@@ -378,13 +378,25 @@ public partial class ModernWiredRuntimeTests
         Assert.Single(f.Room.GetGameMap().GetCoordinatedItems(new(1, 1)));
     }
 
+    [Fact]
+    public void G3ACopyIsPlacedOntoARoller()
+    {
+        var stack = G3PlaceStack(G3Place(null, G3Snap(900, G3Lamp, 1, 1, 0, 0, "0")));
+        using var f = stack.F;
+        f.Target.Definition.Stackable = true;
+        f.Target.Definition.InteractionType = InteractionType.Roller;
+        f.Room.GetGameMap().AddToMap(f.Target);
+        Assert.True(stack.Action.Execute(Context(f.Room, new(WiredEventKind.Use), f.Items.Values.ToArray(), [f.User])));
+        var copy = Assert.Single(G3Temporaries(f.Room));
+        Assert.Equal((1, 1), (copy.GetX, copy.GetY));
+    }
+
     [Theory]
     [InlineData(InteractionType.Gate)]
     [InlineData(InteractionType.OneWayGate)]
-    [InlineData(InteractionType.Roller)]
-    public void G3NoCopyIsPlacedOntoAGateOrRollerEvenWhenItStacks(InteractionType type)
+    public void G3NoCopyIsPlacedOntoAGateEvenWhenItStacks(InteractionType type)
     {
-        // One-way gate, gate and roller templates save, but a copy on top of them is a placement failure; with an
+        // One-way gate and gate templates save, but a copy on top of them is a placement failure; with an
         // offset to a free tile the copy is placed.
         var stack = G3PlaceStack(G3Place(null, G3Snap(900, G3Lamp, 1, 1, 0, 0, "0"), G3Snap(901, G3Lamp, 2, 2, 0, 0, "0")));
         using var f = stack.F;

@@ -118,8 +118,7 @@ public partial class RoomItemHandling
         Gamemap.GetAffectedTiles(definition.Length, definition.Width, x, y, rotation).Values.Select(tile => new Point(tile.X, tile.Y))
             .Append(new Point(x, y)).Distinct()
             .Any(tile => _room.GetGameMap().GetCoordinatedItems(tile).Any(other => other.Definition.InteractionType
-                is InteractionType.Gate or InteractionType.GateVip or InteractionType.GuildGate or InteractionType.OneWayGate
-                or InteractionType.Roller));
+                is InteractionType.Gate or InteractionType.GateVip or InteractionType.GuildGate or InteractionType.OneWayGate));
 
     public bool RemoveTemporaryFloorItem(Item item) => RemoveTemporary(item, true);
 

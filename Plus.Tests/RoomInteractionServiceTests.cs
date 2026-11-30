@@ -174,6 +174,29 @@ public sealed class RoomInteractionServiceTests
         Assert.Equal(1, store.Updates);
     }
 
+    // The note window offers eight colours, and each one saves together with the note text.
+    [Theory]
+    [InlineData("9CCEFF")]
+    [InlineData("FF9CFF")]
+    [InlineData("9CFF9C")]
+    [InlineData("FFFF33")]
+    [InlineData("FFFFFF")]
+    [InlineData("FF9C9C")]
+    [InlineData("FFCC66")]
+    [InlineData("9CFFFF")]
+    public void StickyEditAcceptsEveryColourOfTheNoteWindow(string colour)
+    {
+        var (room, client, _) = Context("owner");
+        var item = AddItem(room, InteractionType.Postit);
+        item.LegacyDataString = "FFFF33 old";
+        var store = new RecordingStore();
+
+        new RoomInteractionService(store, Unfiltered).UpdateSticky(room, client, item.Id, colour, "edited");
+
+        Assert.Equal($"{colour} edited", store.UpdatedData);
+        Assert.Equal($"{colour} edited", item.LegacyDataString);
+    }
+
     // A note keeps at most 500 characters and its line breaks, loses control characters and goes through the word filter.
     [Theory]
     [InlineData("owner")]

@@ -121,7 +121,7 @@ public sealed class RoomInteractionService(IRoomInteractionStore store, IWordFil
                 return;
             }
 
-            if (colour is not ("FFFF33" or "FF9CFF" or "9CCEFF" or "9CFF9C")) {
+            if (colour is not ("9CCEFF" or "FF9CFF" or "9CFF9C" or "FFFF33" or "FFFFFF" or "FF9C9C" or "FFCC66" or "9CFFFF")) {
                 return;
             }
 

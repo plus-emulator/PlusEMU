@@ -119,6 +119,48 @@ public sealed class MonsterPlantStoreDatabaseTests
         Assert.Equal([true, false], scratch.Connection.Query<bool>("SELECT can_breed FROM bots_monsterplants ORDER BY pet_id"));
     }
 
+    [PetPlacementDatabaseFact]
+    public void UsingAProductSavesThePlantAndDeletesTheProductTogether()
+    {
+        using var scratch = Scratch.Create();
+        var dead = new MonsterPlant(16, 3, PlantedAt, PlantedAt.AddDays(1), false, false);
+        MonsterPlantStore.Insert(scratch.Connection, null, dead);
+        var now = PlantedAt.AddDays(4);
+
+        Assert.True(scratch.Store.UseProduct(dead.AfterRevival(now)!, 7, 42, 1));
+
+        Assert.Empty(scratch.Connection.Query<int>("SELECT id FROM items"));
+        var loaded = MonsterPlantStore.LoadForPets(scratch.Connection, [16])[16];
+        Assert.Equal(now + MonsterPlant.GrownMaxWellbeing, loaded.WellbeingUntil);
+    }
+
+    [PetPlacementDatabaseFact]
+    public void AProductTheOwnerDoesNotHaveThereChangesNothing()
+    {
+        using var scratch = Scratch.Create();
+        var dead = new MonsterPlant(16, 3, PlantedAt, PlantedAt.AddDays(1), false, false);
+        MonsterPlantStore.Insert(scratch.Connection, null, dead);
+        var revived = dead.AfterRevival(PlantedAt.AddDays(4))!;
+
+        Assert.False(scratch.Store.UseProduct(revived, 7, 0, 1));
+        Assert.False(scratch.Store.UseProduct(revived, 7, 42, 2));
+        Assert.False(scratch.Store.UseProduct(revived, 8, 42, 1));
+
+        Assert.Equal(1, scratch.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items"));
+        Assert.Equal(dead.WellbeingUntil, MonsterPlantStore.LoadForPets(scratch.Connection, [16])[16].WellbeingUntil);
+    }
+
+    [PetPlacementDatabaseFact]
+    public void AProductForAPlantWithoutARowKeepsTheProduct()
+    {
+        using var scratch = Scratch.Create();
+        var missing = new MonsterPlant(16, 3, PlantedAt, PlantedAt.AddDays(1), false, false);
+
+        Assert.False(scratch.Store.UseProduct(missing.AfterRevival(PlantedAt.AddDays(4))!, 7, 42, 1));
+
+        Assert.Equal(1, scratch.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items"));
+    }
+
     private static readonly ItemDefinition SeedDefinition = new()
     {
         Id = 4582,

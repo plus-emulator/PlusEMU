@@ -25,6 +25,12 @@ public interface IMonsterPlantStore
     /// plant has bred already.
     /// </summary>
     Item? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition seed, Habbo owner, int rarity);
+
+    /// <summary>
+    /// Saves a plant and deletes the product the owner used on it in one transaction. Returns false and changes nothing
+    /// when the owner no longer has the product in that room, or in the inventory for room 0.
+    /// </summary>
+    bool UseProduct(MonsterPlant plant, uint itemId, uint roomId, int ownerId);
 }
 
 public sealed class MonsterPlantStore(IDatabase database, IItemFactory items, ILogger<MonsterPlantStore> logger) : IMonsterPlantStore
@@ -58,15 +64,17 @@ public sealed class MonsterPlantStore(IDatabase database, IItemFactory items, IL
         }
     }
 
+    private const string UpdateSql = """
+        UPDATE bots_monsterplants
+        SET growth_started_at = @GrowthStartedAt, wellbeing_until = @WellbeingUntil,
+            can_breed = @CanBreed, breeding_permission = @BreedingPermission
+        WHERE pet_id = @PetId LIMIT 1
+        """;
+
     public void Save(MonsterPlant plant)
     {
         using var connection = database.Connection();
-        var updated = connection.Execute("""
-            UPDATE bots_monsterplants
-            SET growth_started_at = @GrowthStartedAt, wellbeing_until = @WellbeingUntil,
-                can_breed = @CanBreed, breeding_permission = @BreedingPermission
-            WHERE pet_id = @PetId LIMIT 1
-            """, Row(plant));
+        var updated = connection.Execute(UpdateSql, Row(plant));
 
         if (updated != 1) {
             throw new InvalidOperationException("The monster plant was not saved.");
@@ -95,6 +103,30 @@ public sealed class MonsterPlantStore(IDatabase database, IItemFactory items, IL
             logger.LogError(exception, "Could not breed plants {First} and {Second} for user {OwnerId}", first.PetId, second.PetId, owner.Id);
 
             return null;
+        }
+    }
+
+    public bool UseProduct(MonsterPlant plant, uint itemId, uint roomId, int ownerId)
+    {
+        try {
+            using var connection = database.Connection();
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+
+            if (connection.Execute("DELETE FROM items WHERE id = @itemId AND room_id = @roomId AND user_id = @ownerId LIMIT 1",
+                    new { itemId, roomId, ownerId }, transaction) != 1
+                || connection.Execute(UpdateSql, Row(plant), transaction) != 1) {
+                return false;
+            }
+
+            transaction.Commit();
+
+            return true;
+        }
+        catch (Exception exception) {
+            logger.LogError(exception, "Could not use item {ItemId} on plant {PetId} for user {OwnerId}", itemId, plant.PetId, ownerId);
+
+            return false;
         }
     }
 

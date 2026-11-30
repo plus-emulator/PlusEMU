@@ -322,6 +322,7 @@ public static class ServerPacketHeader
     public const uint PetStatusUpdateComposer = 386;
     public const uint PetLevelUpdateComposer = 1635;
     public const uint PetBreedingResultComposer = 1792;
+    public const uint PetSupplementedNotificationComposer = 2173;
     public const uint FlatAccessDeniedComposer = 559;
     public const uint LatencyPingResponseComposer = 2919;
     public const uint HabboUserBadgesComposer = 1042;

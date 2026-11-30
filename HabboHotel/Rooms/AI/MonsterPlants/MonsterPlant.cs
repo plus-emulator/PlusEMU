@@ -75,6 +75,18 @@ public sealed class MonsterPlant(int petId, int rarity, DateTimeOffset growthSta
     public MonsterPlant? AfterBreeding(DateTimeOffset now) =>
         CanBreedNow(now) ? new(PetId, Rarity, GrowthStartedAt, WellbeingUntil, false, BreedingPermission) : null;
 
+    /// <summary>A revival potion brings a dead plant back to life with full wellbeing.</summary>
+    public MonsterPlant? AfterRevival(DateTimeOffset now) =>
+        IsDead(now) ? new(PetId, Rarity, GrowthStartedAt, now + MaxWellbeing(now), CanBreed, BreedingPermission) : null;
+
+    /// <summary>A rebreeding potion lets a grown living plant that has bred breed once more.</summary>
+    public MonsterPlant? AfterRebreeding(DateTimeOffset now) =>
+        !CanBreed && IsGrown(now) && !IsDead(now) ? new(PetId, Rarity, GrowthStartedAt, WellbeingUntil, true, BreedingPermission) : null;
+
+    /// <summary>A fertiliser makes a growing living plant fully grown at once.</summary>
+    public MonsterPlant? AfterFertilizing(DateTimeOffset now) =>
+        !IsGrown(now) && !IsDead(now) ? new(PetId, Rarity, now - GrowthTime, WellbeingUntil, CanBreed, BreedingPermission) : null;
+
     /// <summary>Treating a living plant fills its wellbeing. A dead plant needs a revival potion instead.</summary>
     public MonsterPlant? AfterTreat(DateTimeOffset now)
     {

@@ -376,6 +376,8 @@ public sealed class MonsterPlantBreedingTests
 
         public void Save(MonsterPlant plant) => Treated.Add(plant);
 
+        public bool UseProduct(MonsterPlant plant, uint itemId, uint roomId, int ownerId) => throw new InvalidOperationException("Breeding uses no product.");
+
         public Item? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition seed, Habbo owner, int rarity)
         {
             BeforeBreed?.Invoke();

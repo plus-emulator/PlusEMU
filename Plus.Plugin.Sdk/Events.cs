@@ -19,10 +19,10 @@ public abstract class EventContext
 
 public readonly record struct Tile(int X, int Y);
 
-public sealed record RoomInfo(int Id, string Name, int OwnerId, string OwnerName);
+public sealed record RoomInfo(RoomId Id, string Name, PlayerId OwnerId, string OwnerName);
 
 /// <param name="State">The furni's state text, such as "0" or "1" for a furni with two states.</param>
-public sealed record FurniInfo(int Id, int DefinitionId, string ItemName, string InteractionName, Tile Tile, double Height, int Rotation, string State, int OwnerId);
+public sealed record FurniInfo(FurniId Id, int DefinitionId, string ItemName, string InteractionName, Tile Tile, double Height, int Rotation, string State, PlayerId OwnerId);
 
 public enum ChatKind
 {
@@ -46,30 +46,30 @@ public sealed record PlayerLoggedOut(IPlayer Player) : IPluginEvent;
 
 public sealed record PlayerEnteredRoom(IPlayer Player, RoomInfo Room) : IPluginEvent;
 
-public sealed record PlayerLeftRoom(IPlayer Player, int RoomId) : IPluginEvent;
+public sealed record PlayerLeftRoom(IPlayer Player, RoomId RoomId) : IPluginEvent;
 
-public sealed record PlayerChatted(IPlayer Player, int RoomId, string Text, ChatKind Kind) : IPluginEvent;
+public sealed record PlayerChatted(IPlayer Player, RoomId RoomId, string Text, ChatKind Kind) : IPluginEvent;
 
 /// <summary>A lossy event: the emulator drops it when the plugin is slow.</summary>
-public sealed record PlayerStepped(IPlayer Player, int RoomId, Tile From, Tile To) : IPluginEvent;
+public sealed record PlayerStepped(IPlayer Player, RoomId RoomId, Tile From, Tile To) : IPluginEvent;
 
-public sealed record FurniPlaced(IPlayer Player, int RoomId, FurniInfo Furni) : IPluginEvent;
+public sealed record FurniPlaced(IPlayer Player, RoomId RoomId, FurniInfo Furni) : IPluginEvent;
 
-public sealed record FurniMoved(IPlayer Player, int RoomId, FurniInfo Furni, Tile From) : IPluginEvent;
+public sealed record FurniMoved(IPlayer Player, RoomId RoomId, FurniInfo Furni, Tile From) : IPluginEvent;
 
-public sealed record FurniRotated(IPlayer Player, int RoomId, FurniInfo Furni, int OldRotation) : IPluginEvent;
+public sealed record FurniRotated(IPlayer Player, RoomId RoomId, FurniInfo Furni, int OldRotation) : IPluginEvent;
 
-public sealed record FurniPickedUp(IPlayer Player, int RoomId, FurniInfo Furni) : IPluginEvent;
+public sealed record FurniPickedUp(IPlayer Player, RoomId RoomId, FurniInfo Furni) : IPluginEvent;
 
-public sealed record FurniUsed(IPlayer Player, int RoomId, FurniInfo Furni) : IPluginEvent;
+public sealed record FurniUsed(IPlayer Player, RoomId RoomId, FurniInfo Furni) : IPluginEvent;
 
 public sealed record PurchaseCompleted(IPlayer Player, int PageId, int OfferId, string OfferName, int Amount, int Credits, int Points, Currency PointsCurrency) : IPluginEvent;
 
-public sealed record TradeCompleted(IPlayer First, IPlayer Second, int RoomId) : IPluginEvent;
+public sealed record TradeCompleted(IPlayer First, IPlayer Second, RoomId RoomId) : IPluginEvent;
 
 public sealed record AchievementUnlocked(IPlayer Player, string Achievement, int Level) : IPluginEvent;
 
-public sealed record GameScoreChanged(int RoomId, GameTeam Team, int Score, IPlayer? Player) : IPluginEvent;
+public sealed record GameScoreChanged(RoomId RoomId, GameTeam Team, int Score, IPlayer? Player) : IPluginEvent;
 
 public sealed record RoomLoaded(RoomInfo Room) : IPluginEvent;
 

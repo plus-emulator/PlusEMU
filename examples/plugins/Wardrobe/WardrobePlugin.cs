@@ -15,7 +15,7 @@ public sealed class SavedLook
 {
     [Key]
     [Index]
-    public int PlayerId { get; set; }
+    public PlayerId PlayerId { get; set; }
 
     [Key]
     [MaxLength(32)]

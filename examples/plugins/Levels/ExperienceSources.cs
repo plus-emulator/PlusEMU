@@ -6,7 +6,7 @@ namespace Examples.Levels;
 public sealed class ChatExperience(Experience experience, IPlayers players, ISettings<LevelSettings> settings)
     : IEventHandler<PlayerChatted>, IEventHandler<PlayerLoggedOut>
 {
-    private readonly Dictionary<int, string> _lastText = [];
+    private readonly Dictionary<PlayerId, string> _lastText = [];
 
     public async ValueTask HandleAsync(PlayerChatted e, EventContext context)
     {

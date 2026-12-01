@@ -36,45 +36,45 @@ public abstract class CancellableHook : IPluginHook
     }
 }
 
-public sealed class PlayerChatting(IPlayer player, int roomId, string text, ChatKind kind) : CancellableHook
+public sealed class PlayerChatting(IPlayer player, RoomId roomId, string text, ChatKind kind) : CancellableHook
 {
     public IPlayer Player { get; } = player;
-    public int RoomId { get; } = roomId;
+    public RoomId RoomId { get; } = roomId;
     public ChatKind Kind { get; } = kind;
 
     /// <summary>The text that the room will see. A hook may change it.</summary>
     public string Text { get; set; } = text;
 }
 
-public sealed class PlayerWalkRequested(IPlayer player, int roomId, Tile from, Tile target, TimeSpan sinceLastRequest) : CancellableHook
+public sealed class PlayerWalkRequested(IPlayer player, RoomId roomId, Tile from, Tile target, TimeSpan sinceLastRequest) : CancellableHook
 {
     public IPlayer Player { get; } = player;
-    public int RoomId { get; } = roomId;
+    public RoomId RoomId { get; } = roomId;
     public Tile From { get; } = from;
     public Tile Target { get; } = target;
     public TimeSpan SinceLastRequest { get; } = sinceLastRequest;
 }
 
-public sealed class FurniUsing(IPlayer player, int roomId, FurniInfo furni) : CancellableHook
+public sealed class FurniUsing(IPlayer player, RoomId roomId, FurniInfo furni) : CancellableHook
 {
     public IPlayer Player { get; } = player;
-    public int RoomId { get; } = roomId;
+    public RoomId RoomId { get; } = roomId;
     public FurniInfo Furni { get; } = furni;
 }
 
-public sealed class FurniPlacing(IPlayer player, int roomId, FurniDefinition furni, Tile tile, int rotation) : CancellableHook
+public sealed class FurniPlacing(IPlayer player, RoomId roomId, FurniDefinition furni, Tile tile, int rotation) : CancellableHook
 {
     public IPlayer Player { get; } = player;
-    public int RoomId { get; } = roomId;
+    public RoomId RoomId { get; } = roomId;
     public FurniDefinition Furni { get; } = furni;
     public Tile Tile { get; } = tile;
     public int Rotation { get; } = rotation;
 }
 
-public sealed class FurniMoving(IPlayer player, int roomId, FurniInfo furni, Tile target, int rotation) : CancellableHook
+public sealed class FurniMoving(IPlayer player, RoomId roomId, FurniInfo furni, Tile target, int rotation) : CancellableHook
 {
     public IPlayer Player { get; } = player;
-    public int RoomId { get; } = roomId;
+    public RoomId RoomId { get; } = roomId;
     public FurniInfo Furni { get; } = furni;
     public Tile Target { get; } = target;
     public int Rotation { get; } = rotation;

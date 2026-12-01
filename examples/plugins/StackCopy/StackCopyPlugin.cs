@@ -35,12 +35,12 @@ public enum Step
     Ready,
 }
 
-public sealed record Selection(int RoomId, Step Step, Tile Source = default, Tile Target = default);
+public sealed record Selection(RoomId RoomId, Step Step, Tile Source = default, Tile Target = default);
 
 // Hooks run on several threads at once, and commands run on the plugin's queue.
 public sealed class Selections
 {
-    private readonly ConcurrentDictionary<int, Selection> _byPlayer = new();
+    private readonly ConcurrentDictionary<PlayerId, Selection> _byPlayer = new();
 
     public Selection? Of(IPlayer player) => _byPlayer.GetValueOrDefault(player.Id);
 
@@ -116,7 +116,7 @@ public sealed class PasteStackCommand(Selections selections, IRooms rooms, ISett
         context.Reply(string.Format(texts.Value.Placed, result.Done, result.Failures.Count));
     }
 
-    private static ValueTask<IReadOnlyList<int>> FindInInventoryAsync(int playerId, IReadOnlyList<FurniInfo> stack) =>
+    private static ValueTask<IReadOnlyList<int>> FindInInventoryAsync(PlayerId playerId, IReadOnlyList<FurniInfo> stack) =>
         throw new NotSupportedException("The SDK has no call that reads the inventory of a player.");
 }
 

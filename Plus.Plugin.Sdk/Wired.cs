@@ -1,8 +1,5 @@
 namespace Plus.Plugin;
 
-/// <summary>An avatar in a room: a player, a bot or a pet. It is not a player id.</summary>
-public readonly record struct AvatarId(int Value);
-
 /// <summary>What a Wired box or a furniture interaction needs to know. The emulator sends only what is asked for.</summary>
 [Flags]
 public enum HookContext
@@ -111,9 +108,9 @@ public sealed record FurniSourceField(string Label) : WiredField(Label);
 public sealed record DelayField(string Label) : WiredField(Label);
 
 /// <summary>What the room owner set in the box.</summary>
-public sealed record WiredSettings(IReadOnlyList<int> Numbers, string Text, IReadOnlyList<int> FurniIds, TimeSpan Delay);
+public sealed record WiredSettings(IReadOnlyList<int> Numbers, string Text, IReadOnlyList<FurniId> FurniIds, TimeSpan Delay);
 
-public sealed record AvatarInfo(AvatarId Id, int? PlayerId, string Name, Tile Tile, double Height, int Rotation, GameTeam Team, int Effect, int HandItem, bool IsBot);
+public sealed record AvatarInfo(AvatarId Id, PlayerId? PlayerId, string Name, Tile Tile, double Height, int Rotation, GameTeam Team, int Effect, int HandItem, bool IsBot);
 
 public sealed record TeamInfo(GameTeam Team, int Score, IReadOnlyList<AvatarId> Members);
 
@@ -123,13 +120,13 @@ public sealed record WiredEventInfo(string Kind, string Text, GameTeam Team, lon
 
 /// <summary>Everything a box gets for one run. Parts that the box did not ask for are empty.</summary>
 public sealed record WiredHook(
-    int RoomId,
+    RoomId RoomId,
     WiredSettings Settings,
     WiredEventInfo Event,
     AvatarInfo? Actor,
     FurniInfo? EventFurni,
     IReadOnlyList<AvatarId> SelectedAvatars,
-    IReadOnlyList<int> SelectedFurniIds,
+    IReadOnlyList<FurniId> SelectedFurniIds,
     IReadOnlyList<FurniInfo> PickedFurni,
     IReadOnlyList<AvatarInfo> Avatars,
     bool GameRunning,
@@ -138,10 +135,10 @@ public sealed record WiredHook(
 /// <summary>The answer of a box or an interaction: a list of things for the emulator to do in the room.</summary>
 public abstract class RoomActions
 {
-    public abstract void Teleport(AvatarId avatar, int toFurniId, bool fast = false);
+    public abstract void Teleport(AvatarId avatar, FurniId toFurniId, bool fast = false);
     public abstract void MoveAvatar(AvatarId avatar, Tile to);
-    public abstract void SetState(int furniId, string state);
-    public abstract void MoveFurni(int furniId, Tile to, int? rotation = null);
+    public abstract void SetState(FurniId furniId, string state);
+    public abstract void MoveFurni(FurniId furniId, Tile to, int? rotation = null);
     public abstract void Effect(AvatarId avatar, int effectId);
     public abstract void HandItem(AvatarId avatar, int handItemId);
     public abstract void Whisper(AvatarId avatar, string text);
@@ -150,10 +147,10 @@ public abstract class RoomActions
     public abstract void JoinTeam(AvatarId avatar, GameTeam team);
     public abstract void LeaveTeam(AvatarId avatar);
     public abstract void AddScore(GameTeam team, int points);
-    public abstract void FireTrigger<TTrigger>(AvatarId? avatar = null, int? furniId = null, int key = 0) where TTrigger : IWiredTrigger;
+    public abstract void FireTrigger<TTrigger>(AvatarId? avatar = null, FurniId? furniId = null, int key = 0) where TTrigger : IWiredTrigger;
 
     /// <summary>Raises the emulator's own collision trigger for an avatar and a furni.</summary>
-    public abstract void Collision(AvatarId avatar, int furniId);
+    public abstract void Collision(AvatarId avatar, FurniId furniId);
 }
 
 /// <summary>Makes a class the behaviour of a furni with this interaction name.</summary>
@@ -174,13 +171,13 @@ public interface IFurniInteraction
     void OnMove(FurniMove move, RoomActions actions) { }
 }
 
-public sealed record FurniUse(int RoomId, FurniInfo Furni, AvatarInfo Avatar, int Request, bool HasRights);
+public sealed record FurniUse(RoomId RoomId, FurniInfo Furni, AvatarInfo Avatar, int Request, bool HasRights);
 
-public sealed record FurniStep(int RoomId, FurniInfo Furni, AvatarInfo Avatar);
+public sealed record FurniStep(RoomId RoomId, FurniInfo Furni, AvatarInfo Avatar);
 
-public sealed record FurniPlacement(int RoomId, FurniInfo Furni, int PlayerId);
+public sealed record FurniPlacement(RoomId RoomId, FurniInfo Furni, PlayerId PlayerId);
 
-public sealed record FurniMove(int RoomId, FurniInfo Furni, Tile From, int FromRotation, int PlayerId);
+public sealed record FurniMove(RoomId RoomId, FurniInfo Furni, Tile From, int FromRotation, PlayerId PlayerId);
 
 /// <summary>Makes a furni with this interaction name a ball, with the plugin's own numbers.</summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]

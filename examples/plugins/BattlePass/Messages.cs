@@ -75,7 +75,7 @@ public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStor
         return ClaimResult.Done;
     }
 
-    private ValueTask<GrantResult> GiveAsync(int playerId, Reward reward, OnceKey once) => reward.Kind switch
+    private ValueTask<GrantResult> GiveAsync(PlayerId playerId, Reward reward, OnceKey once) => reward.Kind switch
     {
         RewardKind.Credits => players.Actions.GiveCurrencyAsync(playerId, Currency.Credits, reward.Amount, once),
         RewardKind.Duckets => players.Actions.GiveCurrencyAsync(playerId, Currency.Duckets, reward.Amount, once),

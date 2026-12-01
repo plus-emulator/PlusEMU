@@ -12,7 +12,7 @@ public sealed class LevelsPlugin : PluginBase
 public sealed class LevelData
 {
     [Key]
-    public int PlayerId { get; set; }
+    public PlayerId PlayerId { get; set; }
 
     [Index]
     public long Xp { get; set; }

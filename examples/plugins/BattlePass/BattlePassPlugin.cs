@@ -38,7 +38,7 @@ public sealed class BattlePassTexts
 public sealed class PassProgress
 {
     [Key]
-    public int PlayerId { get; set; }
+    public PlayerId PlayerId { get; set; }
 
     public int SeasonId { get; set; }
     public long Xp { get; set; }
@@ -49,7 +49,7 @@ public sealed class Claim
 {
     [Key]
     [Index]
-    public int PlayerId { get; set; }
+    public PlayerId PlayerId { get; set; }
 
     [Key]
     public int SeasonId { get; set; }

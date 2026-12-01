@@ -3,7 +3,7 @@ namespace Plus.Plugin;
 /// <summary>A player who is online. The values are kept up to date by the SDK.</summary>
 public interface IPlayer
 {
-    int Id { get; }
+    PlayerId Id { get; }
     string Name { get; }
     string Look { get; }
     string Gender { get; }
@@ -11,7 +11,7 @@ public interface IPlayer
     int Rank { get; }
 
     /// <summary>The room the player is in, or null.</summary>
-    int? RoomId { get; }
+    RoomId? RoomId { get; }
 
     bool IsIdle { get; }
 
@@ -34,16 +34,16 @@ public interface IPlayer
 }
 
 /// <summary>Public data of a player who may be offline.</summary>
-public sealed record PlayerProfile(int Id, string Name, string Look, string Gender, string Motto, int Rank, bool IsOnline);
+public sealed record PlayerProfile(PlayerId Id, string Name, string Look, string Gender, string Motto, int Rank, bool IsOnline);
 
 public interface IPlayers
 {
     IReadOnlyCollection<IPlayer> Online { get; }
 
-    IPlayer? Find(int playerId);
+    IPlayer? Find(PlayerId playerId);
     IPlayer? Find(string name);
 
-    ValueTask<PlayerProfile?> ProfileAsync(int playerId);
+    ValueTask<PlayerProfile?> ProfileAsync(PlayerId playerId);
     ValueTask<PlayerProfile?> ProfileAsync(string name);
 
     /// <summary>Calls that give, take or change something. They also work for a player who is offline.</summary>
@@ -77,20 +77,20 @@ public readonly record struct Currency(int Type)
 
 public interface IPlayerActions
 {
-    ValueTask<GrantResult> GiveCurrencyAsync(int playerId, Currency currency, int amount, OnceKey once);
-    ValueTask<GrantResult> TakeCurrencyAsync(int playerId, Currency currency, int amount, OnceKey once);
-    ValueTask<GrantResult> GiveFurniAsync(int playerId, int furniDefinitionId, int amount, OnceKey once);
-    ValueTask<GrantResult> GiveBadgeAsync(int playerId, string badge, OnceKey once);
-    ValueTask<GrantResult> TakeBadgeAsync(int playerId, string badge, OnceKey once);
+    ValueTask<GrantResult> GiveCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once);
+    ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once);
+    ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once);
+    ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once);
+    ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once);
 
     /// <summary>Changes the look. The emulator refuses clothes that the player does not own.</summary>
-    ValueTask SetLookAsync(int playerId, string look, string gender);
+    ValueTask SetLookAsync(PlayerId playerId, string look, string gender);
 
-    ValueTask SetMottoAsync(int playerId, string motto);
-    ValueTask GiveEffectAsync(int playerId, int effectId, TimeSpan duration);
-    ValueTask KickAsync(int playerId, string reason = "");
-    ValueTask MuteAsync(int playerId, TimeSpan duration);
-    ValueTask BanAsync(int playerId, TimeSpan duration, string reason);
+    ValueTask SetMottoAsync(PlayerId playerId, string motto);
+    ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration);
+    ValueTask KickAsync(PlayerId playerId, string reason = "");
+    ValueTask MuteAsync(PlayerId playerId, TimeSpan duration);
+    ValueTask BanAsync(PlayerId playerId, TimeSpan duration, string reason);
 }
 
 /// <summary>Reads furniture definitions.</summary>

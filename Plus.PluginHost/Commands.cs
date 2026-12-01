@@ -127,13 +127,13 @@ internal sealed class HostPlayer(PluginInstance plugin, PlayerSnapshot snapshot)
 {
     private const string NotYet = "This part of the plugin SDK is not available in this emulator version.";
 
-    public int Id => snapshot.Id;
+    public PlayerId Id => new(snapshot.Id);
     public string Name => snapshot.Name;
     public string Look => snapshot.Look;
     public string Gender => "";
     public string Motto => snapshot.Motto;
     public int Rank => snapshot.Rank;
-    public int? RoomId => snapshot.RoomId == 0 ? null : snapshot.RoomId;
+    public RoomId? RoomId => snapshot.RoomId == 0 ? null : new(snapshot.RoomId);
     public bool IsIdle => false;
     public bool IsOnline => true;
 
@@ -143,9 +143,9 @@ internal sealed class HostPlayer(PluginInstance plugin, PlayerSnapshot snapshot)
 
     public int Number(string permissionKey, int fallback) => throw new NotSupportedException(NotYet);
 
-    public async ValueTask WhisperAsync(string text) => await plugin.CallAsync(CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(Id, text)));
+    public async ValueTask WhisperAsync(string text) => await plugin.CallAsync(CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(Id.Value, text)));
 
-    public async ValueTask AlertAsync(string text) => await plugin.CallAsync(CallKind.PlayerAlert, WireCodec.Encode(new PlayerText(Id, text)));
+    public async ValueTask AlertAsync(string text) => await plugin.CallAsync(CallKind.PlayerAlert, WireCodec.Encode(new PlayerText(Id.Value, text)));
 
     public ValueTask BubbleAsync(string text, string image = "") => throw new NotSupportedException(NotYet);
 }

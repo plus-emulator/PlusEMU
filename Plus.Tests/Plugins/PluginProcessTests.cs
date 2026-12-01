@@ -355,6 +355,32 @@ public sealed class PluginProcessTests
     }
 
     [Fact]
+    public async Task AStopSignalForTheWholeProcessGroupLeavesThePluginProcessToTheEmulator()
+    {
+        if (OperatingSystem.IsWindows()) {
+            return;
+        }
+
+        await using var harness = await new PluginHarness().Add("echo").Started();
+        var process = harness.Status("echo").ProcessId;
+
+        foreach (var signal in new[] { "-TERM", "-INT" }) {
+            using var kill = Process.Start("kill", [signal, process.ToString()]);
+            await kill.WaitForExitAsync();
+        }
+
+        await Task.Delay(500);
+
+        Assert.Equal(">still here", harness.RunAndRead("echo", "echo", "still", "here"));
+        Assert.Equal(process, harness.Status("echo").ProcessId);
+        Assert.Equal(0, harness.Status("echo").Restarts);
+
+        await harness.Manager.StopAsync();
+
+        Assert.Equal("stopped", File.ReadAllText(Path.Combine(harness.DataDirectory("echo"), "stopped.txt")));
+    }
+
+    [Fact]
     public async Task ThePluginProcessEndsWhenTheEmulatorIsGone()
     {
         var launcher = new RecordingLauncher(PluginHarness.RealLauncher());

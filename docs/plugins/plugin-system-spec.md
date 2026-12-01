@@ -1,4 +1,4 @@
-# Plus plugin system - specification (draft 10)
+# Plus plugin system - specification (draft 11)
 
 Status: ready to start phase 0. Phase 0 settles the open points in section 16.1 before any runtime code is written. Nothing in this document is built yet.
 
@@ -143,7 +143,7 @@ Rules:
 
 ### 7.1 Start, groups and limits
 
-Plus starts `Plus.PluginHost` as a child process with a clean environment. The channel is a socket pair that only the child inherits; there is no socket file and nothing listens on the network. The plugin host loads each plugin into its own load context, so two plugins can use different versions of the same library.
+Plus starts its own executable a second time, with the switch `--plugin-host`. So a release is still one file, and the plugin process always matches the emulator. The channel is a pair of pipes that only the child inherits; there is no file and nothing listens on the network. The plugin host loads each plugin into its own load context, so two plugins can use different versions of the same library.
 
 **Process groups.** The owner picks a mode:
 
@@ -154,12 +154,14 @@ Plus starts `Plus.PluginHost` as a child process with a clean environment. The c
 
 The owner can also mark a single plugin to run alone. That is useful for a plugin that crashes often.
 
-**Limits per process** (the owner can change them): a memory limit, a limit on messages per second, a limit on calls in flight, and a largest message size. The plugin process gets a .NET heap limit a little below the memory limit, and it is the first process the system ends when the server runs out of memory. On Windows a job object holds the memory limit and ends the plugin process when the emulator ends.
+**Limits per process** (the owner can change them): a memory limit, a limit on messages per second, a limit on calls in flight, and a largest message size. The plugin process gets a .NET heap limit below the memory limit. The emulator also reads the memory of the process every few seconds and restarts it when it stays above the limit. On Windows a job object holds the memory limit and ends the plugin process when the emulator ends.
 
 ### 7.2 When a plugin process fails
 
 - **Crash or kill.** The emulator sees the channel close. Every waiting hook is skipped at once. Plus restarts the process with a growing delay.
-- **Who did it.** The plugin host tells the emulator which plugin's code it is about to run, as part of the normal messages. A plugin that was running at two crashes in a row is disabled, and the owner is told.
+- **Who did it.** The plugin host tells the emulator which plugin's code it is about to run, as part of the normal messages. A plugin that causes the end of its process twice in 10 minutes is switched off, and the owner is told. Work that went well in between does not reset this count, so a player cannot keep a broken command alive.
+- **A process that keeps ending.** When a plugin process ends 5 times in a row and no single plugin can be named, all its plugins are switched off.
+- **A stuck handler.** A handler on the plugin's queue that runs longer than 30 seconds is reported by the plugin host. The emulator restarts the process and counts it against that plugin.
 - **Hang.** A hook that does not answer in time is skipped (section 9). After three timeouts in a row the emulator stops waiting on that process at all: every hook for it is skipped at once until the process answers a ping. If it stays silent, it is restarted.
 - **Bad messages.** A message that is malformed or breaks a limit ends the process. It is treated like a crash.
 - **Boot.** Plugin processes start after the core services. The network listeners wait for the plugins up to a limit, then open anyway. `--no-plugins` starts the server without plugins.
@@ -246,7 +248,8 @@ Default limits (the owner can change them; phase 0 sets the numbers from measure
 | Timeouts in a row before a process is skipped | 3 |
 | Call from a plugin: time limit | 10 s |
 | Calls in flight per process | 256 |
-| Calls per second per process | 2 000 |
+| Calls per second per plugin | 2 000 |
+| A handler on the plugin's queue may run | 30 s |
 | Largest message from a plugin | 256 KB |
 | Messages from one player to plugins, per second. The ready signal of the client does not count | 10 |
 | Reliable events kept for one process | 20 000 |
@@ -358,7 +361,7 @@ Extension points:
 | Rooms | Snapshots of a room: tiles and heights, avatars, furni and their states, teams and scores. Batch calls to place, move and pick up furni for a player. Create and copy rooms, change the owner of a room | queue |
 | Storage | Tables declared in code, a narrow query builder, player data | queue |
 | Settings and texts | Typed settings class with defaults, change event | any |
-| Permission keys | Keys that the owner gives to ranks (`levels.use`), also keys that carry a number per rank (`wardrobe.max_looks`) | - |
+| Permission keys | Keys that the owner gives to roles (`levels.use`), also keys that carry a number per role (`wardrobe.max_looks`). The emulator only accepts keys from its own list today, so plugin keys must be added to that list while the hotel runs | - |
 | Messages | `[Message("levels.state")]` data records, both ways, between the plugin and its client part. One packet pair of the emulator carries all plugin messages by name, so plugins need no packet ids. A message from the client can ask for an answer; a request number in the packet links the answer to the question. The event "client part ready" tells the plugin when the client part of a player can get messages | queue |
 | Logging and metrics | `IPluginLog`, counters | any |
 | Tests | A small fake emulator in the SDK, so an author can test handlers without a server | - |
@@ -385,7 +388,7 @@ Why not plain SQL from the plugin: the emulator can then save plugin data and th
 
 **Operating.**
 
-- **Console and RCON:** list, info, enable, disable, reload, restart. Staff commands in the game: list, info, disable, restart.
+- **Console and RCON:** `plugins list`, `info`, `enable`, `disable`, `reload`, `restart`. Staff commands in the game: list, info, disable, restart. The command in the game comes with the permission keys of phase 3.
 - **Info for one plugin:** state, version, process group, the SDK parts it uses, everything it registered, calls, failures, timeouts, skipped hooks, slowest handlers, memory of its process, dropped events, restarts.
 - **Logs:** each plugin has its own log category. Output of the plugin process is captured.
 - **Audit log:** state changes of plugins, and the calls named in section 10.
@@ -439,7 +442,7 @@ Definition of done for the release: the level system, room copy, stack copy, cus
 Each point has a direction in this document. Phase 0 proves it with code or a short design note, and changes the spec where the proof says so.
 
 1. **Channel.** The transport on each operating system, many hooks at the same time, the generated message code, flow control, waiting with a short time limit on Windows, and the numbers of section 9 measured on one slow core.
-2. **How the plugin host ships.** The emulator is released as one self-contained file. The plugin host needs the .NET runtime too. This decides disk size and memory.
+2. **How the plugin host ships.** Settled: the emulator starts its own executable in plugin host mode. What is left is to measure the memory of that process on a release build.
 3. **Events saved together with data.** The stored event number, saves of all changed data, direct writes that are applied once, the buffer limits, and the order of events across a restart.
 4. **Wired.** Proxy boxes, kept registry entries, what a box can declare as context, the action list, the skipped result, the named event kind and the core collision trigger. Also the places in the engine that accept only built-in boxes today: the editor data, the stored box settings and the check for silent boxes. A plugin box is found by its interaction name only.
 5. **Player data.** Change tracking, the order of load, events and save per player, a new login during a save, and the rule for hooks that read it.

@@ -144,6 +144,10 @@ public class CommandManager : ICommandManager
         _commands.TryAdd(commandText, command);
     }
 
+    public bool TryRegister(ICommandBase command) => throw new NotImplementedException();
+
+    public bool Unregister(ICommandBase command) => throw new NotImplementedException();
+
     private static string Usage(ICommandBase command) =>
         string.IsNullOrEmpty(command.Parameters) ? $":{command.Key}" : $":{command.Key} {command.Parameters}";
 

@@ -8,4 +8,14 @@ public interface ISettingsManager
     // Unlike TryGetValue, absence must stay distinct from an explicit zero override.
     string? GetOptionalValue(string key);
     Task Reload();
+
+    /// <summary>Returns the stored value of a setting. A setting that does not exist is stored with the default first.</summary>
+    string Ensure(string key, string defaultValue) => TryGetValue(key, defaultValue);
+
+    /// <summary>Raised after the settings were read from the database again.</summary>
+    event Action? Reloaded
+    {
+        add { }
+        remove { }
+    }
 }

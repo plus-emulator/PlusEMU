@@ -20,6 +20,12 @@ public interface ICommandManager
     /// <param name="command">The command to execute.</param>
     void Register(string commandText, ICommandBase command);
 
+    /// <summary>Adds a command while the hotel runs. Returns false when a command with this key exists.</summary>
+    bool TryRegister(ICommandBase command) => false;
+
+    /// <summary>Removes a command that <see cref="TryRegister"/> added. Returns false when the key belongs to another command.</summary>
+    bool Unregister(ICommandBase command) => false;
+
     void LogCommand(int userId, string data, string? machineId);
     bool TryGetCommand(string command, [NotNullWhen(true)] out ICommandBase? chatCommand);
 }

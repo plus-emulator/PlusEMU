@@ -1,0 +1,246 @@
+using System.Data;
+using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
+using MySqlConnector;
+using Plus.Core.Language;
+using Plus.Core.Settings;
+using Plus.Database;
+using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Permissions;
+using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Chat.Commands;
+using Plus.Plugin.Protocol;
+using Plus.Plugins;
+using Xunit;
+
+namespace Plus.Tests;
+
+public partial class PlacedFurniRoomTests
+{
+    private CommandManager HotelCommands(params ICommandBase[] commands) =>
+        new(commands, Proxy<IGameClientManager>((method, _) => method == "GetClientByUsername" ? _client : throw new InvalidOperationException(method)), _database, _interactionClock, NullLogger<CommandManager>.Instance);
+
+    private HotelPluginEnvironment HotelBridge(ICommandManager commands, BridgeValues? settings = null, BridgeValues? texts = null) =>
+        new(commands, Proxy<IGameClientManager>((method, args) => method == "GetClientByUserId" && (int)args[0]! == 7 ? _client : null), settings ?? new(), texts ?? new(), NullLoggerFactory.Instance);
+
+    private void Allow(params string[] keys) =>
+        _client.GetHabbo().Access = UserAccess.Create([], keys.Select(key => new UserPermissionOverride(key, false)), keys);
+
+    [Fact]
+    public void ACommandAddedWhileTheHotelRunsCannotTakeANameThatExists()
+    {
+        var commands = HotelCommands(new BridgeCommand("about"));
+        var own = new BridgeCommand("level");
+
+        Assert.False(commands.TryRegister(new BridgeCommand("about")));
+        Assert.True(commands.TryRegister(own));
+        Assert.False(commands.TryRegister(new BridgeCommand("level")));
+        Assert.True(commands.TryGetCommand("level", out var found));
+        Assert.Same(own, found);
+    }
+
+    [Fact]
+    public void OnlyTheCommandThatWasAddedCanBeRemoved()
+    {
+        var commands = HotelCommands(new BridgeCommand("about"));
+        var own = new BridgeCommand("level");
+        commands.TryRegister(own);
+
+        Assert.False(commands.Unregister(new BridgeCommand("level")));
+        Assert.True(commands.TryGetCommand("level", out _));
+        Assert.True(commands.Unregister(own));
+        Assert.False(commands.TryGetCommand("level", out _));
+        Assert.False(commands.Unregister(own));
+    }
+
+    [Fact]
+    public async Task APluginCommandRunsInItsPluginForAPlayerWhoMayUseIt()
+    {
+        EnterAsOwner();
+        var commands = HotelCommands();
+        var bridge = HotelBridge(commands);
+        var runs = new List<(string Plugin, string Command, PlayerSnapshot Player, string[] Arguments)>();
+        bridge.Execute = (plugin, command, player, arguments) =>
+        {
+            runs.Add((plugin, command, player, arguments));
+
+            return true;
+        };
+
+        Assert.True(bridge.TryAddCommand("levels", new("level", "Shows your level", "[name]", "levels.use"), out _));
+        Assert.True(bridge.TryAddCommand("levels", new("top", "Shows the best players", "", ""), out _));
+
+        Assert.False(await commands.Parse(_client, ":level someone"));
+        Assert.Empty(runs);
+
+        Allow("levels.use");
+        Assert.True(await commands.Parse(_client, ":level someone else"));
+        Assert.True(await commands.Parse(_client, ":top"));
+
+        Assert.Equal(2, runs.Count);
+        Assert.Equal(("levels", "level"), (runs[0].Plugin, runs[0].Command));
+        Assert.Equal(new[] { "someone", "else" }, runs[0].Arguments);
+        Assert.Equal((7, "owner", (int)RoomId), (runs[0].Player.Id, runs[0].Player.Name, runs[0].Player.RoomId));
+        Assert.Equal("top", runs[1].Command);
+    }
+
+    [Fact]
+    public async Task APluginThatIsDownTellsThePlayerThatTheCommandIsNotAvailable()
+    {
+        EnterAsOwner();
+        var commands = HotelCommands();
+        var bridge = HotelBridge(commands);
+        bridge.TryAddCommand("levels", new("top", "", "", ""), out _);
+
+        Assert.True(await commands.Parse(_client, ":top"));
+
+        Assert.Equal("This command is not available right now.", LastWhisper());
+    }
+
+    [Fact]
+    public void APluginCannotTakeACoreCommandOrTheCommandOfAnotherPlugin()
+    {
+        var commands = HotelCommands(new BridgeCommand("about"));
+        var bridge = HotelBridge(commands);
+
+        Assert.False(bridge.TryAddCommand("levels", new("about", "", "", ""), out var coreError));
+        Assert.Contains("about", coreError);
+        Assert.True(bridge.TryAddCommand("levels", new("top", "", "", ""), out _));
+        Assert.True(bridge.TryAddCommand("levels", new("top", "again after a restart", "", ""), out _));
+        Assert.False(bridge.TryAddCommand("ranks", new("top", "", "", ""), out var pluginError));
+        Assert.Contains("top", pluginError);
+
+        bridge.RemoveCommand("ranks", "top");
+        Assert.True(commands.TryGetCommand("top", out _));
+        bridge.RemoveCommand("levels", "top");
+        Assert.False(commands.TryGetCommand("top", out _));
+        Assert.True(commands.TryGetCommand("about", out _));
+    }
+
+    [Fact]
+    public void AWhisperReachesAnOnlinePlayerAndAnOfflinePlayerIsNotFound()
+    {
+        EnterAsOwner();
+        var bridge = HotelBridge(HotelCommands());
+
+        Assert.Equal(CallStatus.Ok, bridge.Whisper(7, "You are level 3."));
+        Assert.Equal("You are level 3.", LastWhisper());
+        Assert.Equal(CallStatus.NotFound, bridge.Whisper(8, "nobody"));
+        Assert.Equal(CallStatus.NotFound, bridge.Alert(8, "nobody"));
+        Assert.Equal(CallStatus.Ok, bridge.Alert(7, "An alert."));
+    }
+
+    [Fact]
+    public void AChangedSettingOfAPluginIsPassedOnAfterAReload()
+    {
+        var settings = new BridgeValues();
+        var texts = new BridgeValues();
+        settings.Values["levels.old"] = "7";
+        var bridge = HotelBridge(HotelCommands(), settings, texts);
+        var changedSettings = new List<(string, string)>();
+        var changedTexts = new List<(string, string)>();
+        bridge.SettingChanged += (key, value) => changedSettings.Add((key, value));
+        bridge.TextChanged += (key, value) => changedTexts.Add((key, value));
+
+        Assert.Equal("5", bridge.EnsureSetting("levels.xp", "5"));
+        Assert.Equal("7", bridge.EnsureSetting("levels.old", "1"));
+        Assert.Equal("Hello", bridge.EnsureText("levels.hello", "Hello"));
+        Assert.Equal("5", settings.Values["levels.xp"]);
+
+        settings.Values["levels.xp"] = "9";
+        settings.Values["hotel.name"] = "Other";
+        settings.RaiseReloaded();
+        texts.Values["levels.hello"] = "Hallo";
+        texts.RaiseReloaded();
+        settings.RaiseReloaded();
+
+        Assert.Equal([("levels.xp", "9")], changedSettings);
+        Assert.Equal([("levels.hello", "Hallo")], changedTexts);
+    }
+
+    [RoomComponentDatabaseFact]
+    public async Task SettingsAndTextsAreStoredOnceAndKeepWhatTheOwnerSet()
+    {
+        var root = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;
+        var schema = "plugin_values_" + Guid.NewGuid().ToString("N");
+
+        using (var server = new MySqlConnection(root)) {
+            server.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+
+        try {
+            var database = new BridgeDatabase(new MySqlConnectionStringBuilder(root) { Database = schema }.ConnectionString);
+
+            using (var connection = database.Connection()) {
+                connection.Execute("CREATE TABLE server_settings(`key` varchar(255) NOT NULL PRIMARY KEY, `value` text NOT NULL); CREATE TABLE server_locale(`key` varchar(255) NOT NULL PRIMARY KEY, `value` text DEFAULT NULL)");
+                connection.Execute("INSERT INTO server_settings VALUES ('levels.old','7')");
+            }
+
+            var settings = new SettingsManager(database, NullLogger<SettingsManager>.Instance);
+            var texts = new LanguageManager(database, NullLogger<LanguageManager>.Instance);
+            await settings.Reload();
+            await texts.Reload();
+            var reloads = 0;
+            settings.Reloaded += () => reloads++;
+
+            Assert.Equal("5", settings.Ensure("levels.xp", "5"));
+            Assert.Equal("5", settings.Ensure("levels.xp", "6"));
+            Assert.Equal("7", settings.Ensure("levels.old", "1"));
+            Assert.Equal("Hello", texts.Ensure("levels.hello", "Hello"));
+            Assert.Equal("Hello", texts.TryGetValue("levels.hello"));
+            Assert.Equal("5", settings.TryGetValue("levels.xp"));
+
+            using (var connection = database.Connection()) {
+                Assert.Equal("5", connection.QuerySingle<string>("SELECT `value` FROM server_settings WHERE `key`='levels.xp'"));
+                Assert.Equal("Hello", connection.QuerySingle<string>("SELECT `value` FROM server_locale WHERE `key`='levels.hello'"));
+                connection.Execute("UPDATE server_settings SET `value`='9' WHERE `key`='levels.xp'");
+            }
+
+            await settings.Reload();
+
+            Assert.Equal(1, reloads);
+            Assert.Equal("9", settings.Ensure("levels.xp", "5"));
+        }
+        finally {
+            using var server = new MySqlConnection(root);
+            server.Execute($"DROP DATABASE `{schema}`");
+        }
+    }
+
+    private sealed class BridgeCommand(string key) : IChatCommand
+    {
+        public string Key => key;
+        public string Parameters => "";
+        public string Description => "";
+        public void Execute(GameClient session, Room room, string[] parameters) { }
+    }
+
+    private sealed class BridgeValues : ISettingsManager, ILanguageManager
+    {
+        public Dictionary<string, string> Values { get; } = new();
+
+        public event Action? Reloaded;
+
+        public void RaiseReloaded() => Reloaded?.Invoke();
+
+        public string TryGetValue(string value) => Values.GetValueOrDefault(value, "0");
+
+        public string? GetOptionalValue(string key) => Values.GetValueOrDefault(key);
+
+        public Task Reload() => Task.CompletedTask;
+
+        public string Ensure(string key, string defaultValue)
+        {
+            Values.TryAdd(key, defaultValue);
+
+            return Values[key];
+        }
+    }
+
+    private sealed class BridgeDatabase(string connectionString) : IDatabase
+    {
+        public bool IsConnected() => true;
+
+        public IDbConnection Connection() => new MySqlConnection(connectionString);
+    }
+}

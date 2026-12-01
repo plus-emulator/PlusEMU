@@ -18,6 +18,7 @@ using Plus.Database.Migrator;
 using Plus.HabboHotel.Camera;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users.Authentication;
+using Plus.PluginHost;
 using Plus.Utilities.DependencyInjection;
 using Scrutor;
 
@@ -30,6 +31,12 @@ public static class Program
     public static async Task Main(string[] args)
     {
         if (args is ["--check-runtime"]) {
+            return;
+        }
+
+        if (args is [PluginHostProgram.Switch, .. var hostArguments]) {
+            Environment.Exit(PluginHostProgram.Run(hostArguments));
+
             return;
         }
 

@@ -2,7 +2,6 @@ using Plus.Plugin;
 
 namespace Examples.RoomCopy;
 
-[PermissionKey("roomcopy.use", Description = "May copy the room they are in for any player")]
 public sealed class RoomCopyPlugin : PluginBase;
 
 [Texts]
@@ -11,7 +10,7 @@ public sealed class RoomCopyTexts
     public string NotInRoom { get; set; } = "Go to the room that you want to copy first.";
     public string NoSuchPlayer { get; set; } = "There is no player with the name {0}.";
     public string CopyName { get; set; } = "{0} (copy)";
-    public string Copied { get; set; } = "The room is copied for {0}. You are on your way there now.";
+    public string Copied { get; set; } = "The room is copied for {0}. {1} furni were left out. You are on your way there now.";
     public string Failed { get; set; } = "The room could not be copied: {0}";
 }
 
@@ -39,9 +38,9 @@ public sealed class CopyRoomCommand(IRooms rooms, IPlayers players, ITexts<RoomC
         var name = arguments.Name.Length > 0 ? arguments.Name : string.Format(texts.Value.CopyName, room.Name);
 
         try {
-            var copyId = await rooms.CopyAsync(roomId, new RoomCopyOptions(owner.Id, name, WithFurni: true));
-            context.Reply(string.Format(texts.Value.Copied, owner.Name));
-            await rooms.SendPlayerAsync(context.Player.Id, copyId);
+            var copy = await rooms.CopyAsync(roomId, new RoomCopyOptions(owner.Id, name, WithFurni: true));
+            context.Reply(string.Format(texts.Value.Copied, owner.Name, copy.FurniLeftOut));
+            await rooms.SendPlayerAsync(context.Player.Id, copy.Room);
         }
         catch (PluginCallException e) {
             context.Reply(string.Format(texts.Value.Failed, e.Message));

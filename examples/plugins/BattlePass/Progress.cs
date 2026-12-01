@@ -43,7 +43,7 @@ public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMes
     public async ValueTask SendStateAsync(IPlayer player)
     {
         var progress = Of(player);
-        var claims = await storage.Table<Claim>().RangeAsync(claim => claim.PlayerId, player.Id, player.Id, 1000);
+        var claims = await storage.Table<Claim>().WhereAsync(claim => claim.PlayerId, player.Id, 1000);
         var claimed = claims.Where(claim => claim.SeasonId == progress.SeasonId).Select(claim => claim.Level).ToList();
         await messages.SendAsync(player, new StateMessage(progress.SeasonId, progress.Xp, catalog.LevelFor(progress.Xp), claimed));
     }

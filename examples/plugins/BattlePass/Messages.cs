@@ -30,19 +30,17 @@ public sealed class SendFirstData(Progress progress) : IEventHandler<ClientPartR
     public ValueTask HandleAsync(ClientPartReady e, EventContext context) => progress.SendAllAsync(e.Player);
 }
 
-public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players) : IMessageHandler<ClaimRequest>
+public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players) : IRequestHandler<ClaimRequest, ClaimResult>
 {
-    public async ValueTask HandleAsync(ClaimRequest message, MessageContext context)
+    public async ValueTask<ClaimResult> HandleAsync(ClaimRequest request, MessageContext context)
     {
-        var result = await ClaimAsync(context.Player, message.Level);
-
-        if (context.IsRequest) {
-            context.Reply(result);
-        }
+        var result = await ClaimAsync(context.Player, request.Level);
 
         if (result.Ok) {
             await progress.SendStateAsync(context.Player);
         }
+
+        return result;
     }
 
     private async ValueTask<ClaimResult> ClaimAsync(IPlayer player, int level)

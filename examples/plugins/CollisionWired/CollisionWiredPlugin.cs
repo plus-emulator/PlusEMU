@@ -8,9 +8,19 @@ public static class Tiles
 {
     /// <summary>0 for the same tile, 1 for tiles next to each other, also on a diagonal.</summary>
     public static int Distance(Tile a, Tile b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
+
+    /// <summary>The distance from a tile to the nearest tile that the furni covers.</summary>
+    public static int Distance(Tile tile, FurniInfo furni)
+    {
+        var x = Math.Max(0, Math.Max(furni.Tile.X - tile.X, tile.X - (furni.Tile.X + furni.Width - 1)));
+        var y = Math.Max(0, Math.Max(furni.Tile.Y - tile.Y, tile.Y - (furni.Tile.Y + furni.Length - 1)));
+
+        return Math.Max(x, y);
+    }
 }
 
-[WiredTrigger("collision_avatars_meet", MatchSlot = AvatarsMeet.DistanceSlot)]
+[WiredTrigger("collision_avatars_meet", MatchSlot = DistanceSlot)]
+[FurniDefinition("collision_avatars_meet", PublicName = "Trigger: avatars meet")]
 public sealed class AvatarsMeet : IWiredTrigger
 {
     public const int DistanceSlot = 0;
@@ -24,48 +34,45 @@ public sealed class MeetFinder(IRooms rooms) : IEventHandler<PlayerStepped>
 {
     public async ValueTask HandleAsync(PlayerStepped e, EventContext context)
     {
-        var room = await rooms.SnapshotAsync(e.RoomId);
-        var walker = room?.Avatars.FirstOrDefault(avatar => avatar.PlayerId == e.Player.Id);
-
-        if (room == null || walker == null) {
+        if (await rooms.SnapshotAsync(e.RoomId) is not { } room) {
             return;
         }
 
-        foreach (var other in room.Avatars.Where(avatar => avatar.Id != walker.Id)) {
+        foreach (var other in room.Avatars.Where(avatar => avatar.Id != e.Avatar)) {
             var distance = Tiles.Distance(e.To, other.Tile);
 
             if (distance > 1 || Tiles.Distance(e.From, other.Tile) <= 1) {
                 continue;
             }
 
-            await rooms.FireTriggerAsync<AvatarsMeet>(e.RoomId, walker.Id, key: distance);
+            await rooms.FireTriggerAsync<AvatarsMeet>(e.RoomId, e.Avatar, key: distance);
             await rooms.FireTriggerAsync<AvatarsMeet>(e.RoomId, other.Id, key: distance);
         }
     }
 }
 
 [WiredCondition("collision_actor_near_avatar", Needs = HookContext.Actor | HookContext.RoomAvatars)]
+[FurniDefinition("collision_actor_near_avatar", PublicName = "Condition: actor near an avatar")]
 public sealed class ActorNearAvatar : IWiredCondition
 {
-    private const int TilesSlot = 0;
-    private const int BotsSlot = 1;
+    private static readonly NumberField MaxTiles = new("Tiles away at most", 0, 0, 5, 1);
+    private static readonly CheckField CountBots = new("Count bots and pets", 1, false);
 
-    public WiredEditor Editor => WiredEditor.Form(
-        new NumberField("Tiles away at most", TilesSlot, 0, 5, 1),
-        new CheckField("Count bots and pets", BotsSlot, false));
+    public WiredEditor Editor => WiredEditor.Form(MaxTiles, CountBots);
 
     public bool Check(WiredHook hook)
     {
-        var tiles = hook.Settings.Numbers[TilesSlot];
-        var countBots = hook.Settings.Numbers[BotsSlot] == 1;
+        var maxTiles = hook.Settings.Number(MaxTiles.Slot, MaxTiles.Default);
+        var countBots = hook.Settings.Number(CountBots.Slot) == 1;
 
         return hook.Actor is { } actor && hook.Avatars.Any(other =>
-            other.Id != actor.Id && (countBots || !other.IsBot) && Tiles.Distance(actor.Tile, other.Tile) <= tiles);
+            other.Id != actor.Id && (countBots || !other.IsBot) && Tiles.Distance(actor.Tile, other.Tile) <= maxTiles);
     }
 }
 
 /// <summary>Raises the collision trigger of the hotel for each avatar on or next to a picked furni.</summary>
-[WiredEffect("collision_hit_picked", Needs = HookContext.PickedFurni | HookContext.AvatarsNearPicked)]
+[WiredEffect("collision_hit_picked", Needs = HookContext.PickedFurni | HookContext.AvatarsOnPicked | HookContext.AvatarsNearPicked)]
+[FurniDefinition("collision_hit_picked", PublicName = "Effect: collide with picked furni")]
 public sealed class HitPickedFurni : IWiredEffect
 {
     public WiredEditor Editor => WiredEditor.Form(new FurniPickerField("Furni", 20), new DelayField("Delay"));
@@ -73,7 +80,7 @@ public sealed class HitPickedFurni : IWiredEffect
     public void Run(WiredHook hook, RoomActions actions)
     {
         foreach (var furni in hook.PickedFurni) {
-            foreach (var avatar in hook.Avatars.Where(avatar => Tiles.Distance(avatar.Tile, furni.Tile) <= 1)) {
+            foreach (var avatar in hook.Avatars.Where(avatar => Tiles.Distance(avatar.Tile, furni) <= 1)) {
                 actions.Collision(avatar.Id, furni.Id);
             }
         }

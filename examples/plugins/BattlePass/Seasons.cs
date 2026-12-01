@@ -20,11 +20,11 @@ public sealed class Season
 [Table("tiers")]
 public sealed class Tier
 {
-    [Key]
+    [Key(0)]
     [Index]
     public int SeasonId { get; set; }
 
-    [Key]
+    [Key(1)]
     public int Level { get; set; }
 
     public long XpNeeded { get; set; }
@@ -42,14 +42,14 @@ public enum RewardKind
 [Table("rewards")]
 public sealed class Reward
 {
-    [Key]
+    [Key(0)]
     [Index]
     public int SeasonId { get; set; }
 
-    [Key]
+    [Key(1)]
     public int Level { get; set; }
 
-    [Key]
+    [Key(2)]
     public int Slot { get; set; }
 
     public RewardKind Kind { get; set; }
@@ -82,8 +82,8 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni)
             return;
         }
 
-        var tiers = await storage.Table<Tier>().RangeAsync(tier => tier.SeasonId, Current.Id, Current.Id, MostTiers);
-        var rewards = await storage.Table<Reward>().RangeAsync(reward => reward.SeasonId, Current.Id, Current.Id, MostTiers * 4);
+        var tiers = await storage.Table<Tier>().WhereAsync(tier => tier.SeasonId, Current.Id, MostTiers);
+        var rewards = await storage.Table<Reward>().WhereAsync(reward => reward.SeasonId, Current.Id, MostTiers * 4);
         Tiers = tiers.OrderBy(tier => tier.Level).ToList();
         Rewards = rewards;
         Message = new SeasonMessage(Current.Id, Current.Name, Current.EndsAt, await TierViewsAsync());

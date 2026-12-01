@@ -11,7 +11,6 @@ public sealed class LevelsPlugin : PluginBase
 [PlayerData("progress")]
 public sealed class LevelData
 {
-    [Key]
     public PlayerId PlayerId { get; set; }
 
     [Index]

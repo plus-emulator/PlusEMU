@@ -3,7 +3,6 @@ using Plus.Plugin;
 
 namespace Examples.BattlePass;
 
-[PermissionKey("battlepass.staff", Description = "May give battle pass XP to players")]
 public sealed class BattlePassPlugin : PluginBase
 {
     public override void Configure(IPluginBuilder builder)
@@ -37,7 +36,6 @@ public sealed class BattlePassTexts
 [PlayerData("progress")]
 public sealed class PassProgress
 {
-    [Key]
     public PlayerId PlayerId { get; set; }
 
     public int SeasonId { get; set; }
@@ -47,14 +45,14 @@ public sealed class PassProgress
 [Table("claims")]
 public sealed class Claim
 {
-    [Key]
+    [Key(0)]
     [Index]
     public PlayerId PlayerId { get; set; }
 
-    [Key]
+    [Key(1)]
     public int SeasonId { get; set; }
 
-    [Key]
+    [Key(2)]
     public int Level { get; set; }
 
     public DateTime ClaimedAt { get; set; }

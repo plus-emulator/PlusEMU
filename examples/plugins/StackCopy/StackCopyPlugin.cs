@@ -4,10 +4,13 @@ using Plus.Plugin;
 
 namespace Examples.StackCopy;
 
-[PermissionKey("stackcopy.use", Description = "May copy stacks of furni in rooms where they have rights")]
 public sealed class StackCopyPlugin : PluginBase
 {
-    public override void Configure(IPluginBuilder builder) => builder.Services.AddSingleton<Selections>();
+    public override void Configure(IPluginBuilder builder)
+    {
+        builder.Services.AddSingleton<Selections>();
+        builder.Services.AddSingleton<StackPaster>();
+    }
 }
 
 [Settings]
@@ -21,10 +24,9 @@ public sealed class StackCopyTexts
 {
     public string PickSource { get; set; } = "Double-click a furni in the stack that you want to copy.";
     public string PickTarget { get; set; } = "Now click the tile where the copy goes.";
-    public string Ready { get; set; } = "Say :pastestack to place the copy with furni from your inventory.";
-    public string NothingPicked { get; set; } = "Say :copystack first.";
     public string EmptyTile { get; set; } = "There is no furni on that tile any more.";
     public string TooBig { get; set; } = "The stack has more than {0} furni.";
+    public string Missing { get; set; } = "You need {0} more furni in your inventory for this stack.";
     public string Placed { get; set; } = "{0} furni placed, {1} not placed.";
 }
 
@@ -32,10 +34,9 @@ public enum Step
 {
     PickSource,
     PickTarget,
-    Ready,
 }
 
-public sealed record Selection(RoomId RoomId, Step Step, Tile Source = default, Tile Target = default);
+public sealed record Selection(RoomId RoomId, Step Step, Tile Source = default);
 
 // Hooks run on several threads at once, and commands run on the plugin's queue.
 public sealed class Selections
@@ -49,7 +50,7 @@ public sealed class Selections
     public void Clear(IPlayer player) => _byPlayer.TryRemove(player.Id, out _);
 }
 
-[Command("copystack", Description = "Starts to copy a stack of furni", Permission = "stackcopy.use")]
+[Command("copystack", Description = "Copies a stack of furni with furni from your inventory", Permission = "stackcopy.use")]
 public sealed class CopyStackCommand(Selections selections, ITexts<StackCopyTexts> texts) : ICommand
 {
     public ValueTask ExecuteAsync(CommandContext context)
@@ -63,61 +64,69 @@ public sealed class CopyStackCommand(Selections selections, ITexts<StackCopyText
     }
 }
 
-public sealed class StackPicker(Selections selections, ITexts<StackCopyTexts> texts) : IHook<FurniUsing>, IHook<PlayerWalkRequested>
+public sealed class StackPicker(Selections selections, StackPaster paster, IPluginQueue queue, ITexts<StackCopyTexts> texts)
+    : IHook<FurniUsing>, IHook<PlayerWalkRequested>
 {
     public void Handle(FurniUsing e)
     {
         if (selections.Of(e.Player) is { Step: Step.PickSource } selection && selection.RoomId == e.RoomId) {
             selections.Set(e.Player, selection with { Step = Step.PickTarget, Source = e.Furni.Tile });
-            e.Cancel(texts.Value.PickTarget);
+            e.Cancel();
+            queue.Post(_ => e.Player.WhisperAsync(texts.Value.PickTarget));
         }
     }
 
     public void Handle(PlayerWalkRequested e)
     {
         if (selections.Of(e.Player) is { Step: Step.PickTarget } selection && selection.RoomId == e.RoomId) {
-            selections.Set(e.Player, selection with { Step = Step.Ready, Target = e.Target });
-            e.Cancel(texts.Value.Ready);
+            selections.Clear(e.Player);
+            e.Cancel();
+            queue.Post(_ => paster.PasteAsync(e.Player, selection.RoomId, selection.Source, e.Target));
         }
     }
 }
 
-[Command("pastestack", Description = "Places a copy of the stack you picked", Permission = "stackcopy.use")]
-public sealed class PasteStackCommand(Selections selections, IRooms rooms, ISettings<StackCopySettings> settings, ITexts<StackCopyTexts> texts) : ICommand
+public sealed class StackPaster(IRooms rooms, IPlayers players, ISettings<StackCopySettings> settings, ITexts<StackCopyTexts> texts)
 {
-    public async ValueTask ExecuteAsync(CommandContext context)
+    public async ValueTask PasteAsync(IPlayer player, RoomId roomId, Tile source, Tile target)
     {
-        if (selections.Of(context.Player) is not { Step: Step.Ready } selection || context.Player.RoomId != selection.RoomId) {
-            context.Reply(texts.Value.NothingPicked);
-
+        if (await rooms.SnapshotAsync(roomId) is not { } room) {
             return;
         }
 
-        var room = await rooms.SnapshotAsync(selection.RoomId);
-        var stack = room?.Furni.Where(furni => furni.Tile == selection.Source).OrderBy(furni => furni.Height).ToList() ?? [];
+        var stack = room.Furni.Where(furni => furni.Tile == source).OrderBy(furni => furni.Height).ToList();
 
         if (stack.Count == 0) {
-            context.Reply(texts.Value.EmptyTile);
+            await player.WhisperAsync(texts.Value.EmptyTile);
 
             return;
         }
 
         if (stack.Count > settings.Value.MaxFurniPerStack) {
-            context.Reply(string.Format(texts.Value.TooBig, settings.Value.MaxFurniPerStack));
+            await player.WhisperAsync(string.Format(texts.Value.TooBig, settings.Value.MaxFurniPerStack));
 
             return;
         }
 
-        var inventoryItemIds = await FindInInventoryAsync(context.Player.Id, stack);
-        var copies = stack.Select((furni, i) => new FurniToPlace(inventoryItemIds[i], selection.Target, furni.Rotation, furni.State)).ToList();
-        var result = await rooms.PlaceAsync(selection.RoomId, context.Player.Id, copies);
+        var missing = 0;
 
-        selections.Clear(context.Player);
-        context.Reply(string.Format(texts.Value.Placed, result.Done, result.Failures.Count));
+        foreach (var kind in stack.GroupBy(furni => furni.DefinitionId)) {
+            missing += Math.Max(0, kind.Count() - await players.CountFurniAsync(player.Id, kind.Key));
+        }
+
+        if (missing > 0) {
+            await player.WhisperAsync(string.Format(texts.Value.Missing, missing));
+
+            return;
+        }
+
+        var lift = HeightOf(room, target) - HeightOf(room, source);
+        var copies = stack.Select(furni => new FurniToPlace(furni.DefinitionId, target, furni.Rotation, furni.State, furni.Height + lift)).ToList();
+        var result = await rooms.PlaceAsync(roomId, player.Id, copies);
+        await player.WhisperAsync(string.Format(texts.Value.Placed, result.Done, result.Failures.Count));
     }
 
-    private static ValueTask<IReadOnlyList<int>> FindInInventoryAsync(PlayerId playerId, IReadOnlyList<FurniInfo> stack) =>
-        throw new NotSupportedException("The SDK has no call that reads the inventory of a player.");
+    private static double HeightOf(RoomSnapshot room, Tile tile) => room.Tiles.FirstOrDefault(info => info.Tile == tile)?.Height ?? 0;
 }
 
 public sealed class ForgetSelection(Selections selections) : IEventHandler<PlayerLeftRoom>

@@ -22,11 +22,12 @@ public sealed class TopLevelsCommand(Experience experience, IStorage storage, IP
     public async ValueTask ExecuteAsync(CommandContext context)
     {
         var rows = await storage.Table<LevelData>().TopAsync(row => row.Xp, settings.Value.TopListSize);
+        var profiles = await players.ProfilesAsync(rows.Select(row => row.PlayerId).ToList());
         var list = new StringBuilder(texts.Value.TopTitle);
 
         for (var i = 0; i < rows.Count; i++) {
-            var profile = await players.ProfileAsync(rows[i].PlayerId);
-            list.Append('\n').AppendFormat(texts.Value.TopLine, i + 1, profile?.Name ?? "?", experience.LevelOf(rows[i].Xp));
+            var name = profiles.GetValueOrDefault(rows[i].PlayerId)?.Name ?? "?";
+            list.Append('\n').AppendFormat(texts.Value.TopLine, i + 1, name, experience.LevelOf(rows[i].Xp));
         }
 
         await context.Player.AlertAsync(list.ToString());

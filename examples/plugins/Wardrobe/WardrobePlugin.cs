@@ -3,7 +3,6 @@ using Plus.Plugin;
 
 namespace Examples.Wardrobe;
 
-[PermissionKey("wardrobe.use", Description = "May save and wear looks")]
 [PermissionKey("wardrobe.max_looks", Description = "How many looks a player may save", HasNumber = true)]
 public sealed class WardrobePlugin : PluginBase
 {
@@ -13,11 +12,11 @@ public sealed class WardrobePlugin : PluginBase
 [Table("looks")]
 public sealed class SavedLook
 {
-    [Key]
+    [Key(0)]
     [Index]
     public PlayerId PlayerId { get; set; }
 
-    [Key]
+    [Key(1)]
     [MaxLength(32)]
     public string Name { get; set; } = "";
 
@@ -54,7 +53,7 @@ public sealed class Looks(IStorage storage, ISettings<WardrobeSettings> settings
     public int MaxFor(IPlayer player) => player.Number("wardrobe.max_looks", settings.Value.MaxLooksWithoutRankNumber);
 
     public ValueTask<IReadOnlyList<SavedLook>> OfAsync(IPlayer player) =>
-        Table.RangeAsync(look => look.PlayerId, player.Id, player.Id, MaxFor(player) + 1);
+        Table.WhereAsync(look => look.PlayerId, player.Id, MaxFor(player) + 1);
 
     public static string Key(LookName name) => name.Name.Trim().ToLowerInvariant();
 }
@@ -91,10 +90,7 @@ public sealed class WearLookCommand(Looks looks, IPlayers players, ITexts<Wardro
             return;
         }
 
-        try {
-            await players.Actions.SetLookAsync(context.Player.Id, saved.Look, saved.Gender);
-        }
-        catch (PluginCallException e) when (e.Error == CallError.Invalid) {
+        if (!await players.Actions.SetLookAsync(context.Player.Id, saved.Look, saved.Gender)) {
             context.Reply(string.Format(texts.Value.NotOwned, name));
         }
     }

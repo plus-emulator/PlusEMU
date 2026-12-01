@@ -1,0 +1,58 @@
+namespace Plus.Plugin;
+
+/// <summary>One room as data, at one moment.</summary>
+public sealed record RoomSnapshot(
+    RoomInfo Room,
+    int Width,
+    int Length,
+    IReadOnlyList<TileInfo> Tiles,
+    IReadOnlyList<AvatarInfo> Avatars,
+    IReadOnlyList<FurniInfo> Furni,
+    bool GameRunning,
+    IReadOnlyList<TeamInfo> Teams);
+
+public sealed record TileInfo(Tile Tile, double Height, bool Walkable);
+
+/// <summary>One furni to place for a player, from the player's inventory.</summary>
+public sealed record FurniToPlace(int InventoryItemId, Tile Tile, int Rotation, string State = "");
+
+/// <summary>One furni to move in the room.</summary>
+public sealed record FurniToMove(int FurniId, Tile Tile, int Rotation);
+
+/// <summary>How many of a batch worked, and the reason for each one that did not.</summary>
+public sealed record BatchResult(int Done, IReadOnlyList<string> Failures);
+
+public sealed record RoomCopyOptions(int NewOwnerId, string Name, bool WithFurni);
+
+public interface IRooms
+{
+    ValueTask<RoomInfo?> FindAsync(int roomId);
+
+    /// <summary>Reads a whole room in one call. The room must be loaded.</summary>
+    ValueTask<RoomSnapshot?> SnapshotAsync(int roomId);
+
+    /// <summary>Places furni from a player's inventory. The emulator applies the same rules as for the player.</summary>
+    ValueTask<BatchResult> PlaceAsync(int roomId, int playerId, IReadOnlyList<FurniToPlace> furni);
+
+    ValueTask<BatchResult> MoveAsync(int roomId, int playerId, IReadOnlyList<FurniToMove> furni);
+
+    /// <summary>Picks furni up into the inventory of the player.</summary>
+    ValueTask<BatchResult> PickUpAsync(int roomId, int playerId, IReadOnlyList<int> furniIds);
+
+    /// <summary>Creates a room for a player and returns its id.</summary>
+    ValueTask<int> CreateAsync(int ownerId, string name, string model);
+
+    /// <summary>
+    /// Copies a room. Furni that can be exchanged for currency and limited furni are left out,
+    /// unless the hotel owner switched that off.
+    /// </summary>
+    ValueTask<int> CopyAsync(int roomId, RoomCopyOptions options);
+
+    ValueTask SetOwnerAsync(int roomId, int newOwnerId);
+
+    /// <summary>Sends an avatar of a player to a room.</summary>
+    ValueTask SendPlayerAsync(int playerId, int roomId);
+
+    /// <summary>Fires a plugin trigger in a room, for code that runs on the plugin's queue.</summary>
+    ValueTask FireTriggerAsync<TTrigger>(int roomId, AvatarId? avatar = null, int? furniId = null, int key = 0) where TTrigger : IWiredTrigger;
+}

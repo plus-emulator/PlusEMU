@@ -1,0 +1,8 @@
+{
+  "id": "battlepass",
+  "name": "Battle Pass",
+  "version": "1.0.0",
+  "authors": ["Plus examples"],
+  "sdk": "1.0",
+  "messages": 1
+}

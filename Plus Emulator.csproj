@@ -23,6 +23,9 @@
 
 	<ItemGroup>
 		<Compile Remove="tools\**" />
+		<Compile Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;examples\**" />
+		<EmbeddedResource Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;examples\**" />
+		<None Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;examples\**" />
 		<Compile Remove="PluginExample\**" />
 		<EmbeddedResource Remove="PluginExample\**" />
 		<None Remove="PluginExample\**" />
@@ -54,6 +57,11 @@
 		<PackageReference Include="NLog" Version="5.1.1" />
 		<PackageReference Include="NLog.Extensions.Logging" Version="5.2.1" />
 		<PackageReference Include="Scrutor" Version="4.2.0" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="Plus.Plugin.Protocol\Plus.Plugin.Protocol.csproj" />
+		<ProjectReference Include="Plus.PluginHost\Plus.PluginHost.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

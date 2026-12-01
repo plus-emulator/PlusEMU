@@ -27,8 +27,16 @@ internal sealed class FrameConnection : IDisposable
     private IFrameHandler? _handler;
     private int _closed;
 
-    public FrameConnection(Stream input, Stream output, int largestIncomingFrame, string name)
+    /// <param name="sendQueueBytes">
+    /// With a value above 0, a send only queues the message and a writer thread sends it. A send then never waits
+    /// for the other side. The connection closes when more bytes than this wait to be sent.
+    /// </param>
+    public FrameConnection(Stream input, Stream output, int largestIncomingFrame, string name, int sendQueueBytes = 0)
     {
+        if (sendQueueBytes > 0) {
+            throw new NotImplementedException();
+        }
+
         _input = input;
         _output = output;
         _largestIncomingFrame = largestIncomingFrame;

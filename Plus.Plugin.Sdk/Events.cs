@@ -1,0 +1,77 @@
+namespace Plus.Plugin;
+
+/// <summary>Something that happened in the hotel. A handler cannot change it.</summary>
+public interface IPluginEvent;
+
+/// <summary>
+/// Runs on the plugin's queue after something happened. Handlers of one plugin run one at a time,
+/// so they need no locks. A handler may make calls.
+/// </summary>
+public interface IEventHandler<in TEvent> where TEvent : IPluginEvent
+{
+    ValueTask HandleAsync(TEvent e, EventContext context);
+}
+
+public abstract class EventContext
+{
+    public abstract CancellationToken Cancellation { get; }
+}
+
+public readonly record struct Tile(int X, int Y);
+
+public sealed record RoomInfo(int Id, string Name, int OwnerId, string OwnerName);
+
+/// <param name="State">The furni's state text, such as "0" or "1" for a furni with two states.</param>
+public sealed record FurniInfo(int Id, int DefinitionId, string ItemName, string InteractionName, Tile Tile, double Height, int Rotation, string State, int OwnerId);
+
+public enum ChatKind
+{
+    Talk,
+    Shout,
+    Whisper,
+}
+
+public enum GameTeam
+{
+    None,
+    Red,
+    Green,
+    Blue,
+    Yellow,
+}
+
+public sealed record PlayerLoggedIn(IPlayer Player) : IPluginEvent;
+
+public sealed record PlayerLoggedOut(IPlayer Player) : IPluginEvent;
+
+public sealed record PlayerEnteredRoom(IPlayer Player, RoomInfo Room) : IPluginEvent;
+
+public sealed record PlayerLeftRoom(IPlayer Player, int RoomId) : IPluginEvent;
+
+public sealed record PlayerChatted(IPlayer Player, int RoomId, string Text, ChatKind Kind) : IPluginEvent;
+
+/// <summary>A lossy event: the emulator drops it when the plugin is slow.</summary>
+public sealed record PlayerStepped(IPlayer Player, int RoomId, Tile From, Tile To) : IPluginEvent;
+
+public sealed record FurniPlaced(IPlayer Player, int RoomId, FurniInfo Furni) : IPluginEvent;
+
+public sealed record FurniMoved(IPlayer Player, int RoomId, FurniInfo Furni, Tile From) : IPluginEvent;
+
+public sealed record FurniRotated(IPlayer Player, int RoomId, FurniInfo Furni, int OldRotation) : IPluginEvent;
+
+public sealed record FurniPickedUp(IPlayer Player, int RoomId, FurniInfo Furni) : IPluginEvent;
+
+public sealed record FurniUsed(IPlayer Player, int RoomId, FurniInfo Furni) : IPluginEvent;
+
+public sealed record PurchaseCompleted(IPlayer Player, int PageId, int OfferId, string OfferName, int Amount, int Credits, int Points, Currency PointsCurrency) : IPluginEvent;
+
+public sealed record TradeCompleted(IPlayer First, IPlayer Second, int RoomId) : IPluginEvent;
+
+public sealed record AchievementUnlocked(IPlayer Player, string Achievement, int Level) : IPluginEvent;
+
+public sealed record GameScoreChanged(int RoomId, GameTeam Team, int Score, IPlayer? Player) : IPluginEvent;
+
+public sealed record RoomLoaded(RoomInfo Room) : IPluginEvent;
+
+/// <summary>The client part of this plugin is ready for this player. Send the first data now.</summary>
+public sealed record ClientPartReady(IPlayer Player, string Version) : IPluginEvent;

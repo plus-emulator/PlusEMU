@@ -1,0 +1,16 @@
+<Project>
+
+  <!-- Settings that every Plus plugin project needs. The NuGet package applies them on its own. -->
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)\plugin.json" LogicalName="plugin.json" Condition="Exists('$(MSBuildProjectDirectory)\plugin.json')" />
+  </ItemGroup>
+
+  <Target Name="PlusPluginNeedsManifest" BeforeTargets="CoreCompile" Condition="!Exists('$(MSBuildProjectDirectory)\plugin.json')">
+    <Error Text="A Plus plugin needs a plugin.json file next to its project file." />
+  </Target>
+
+</Project>

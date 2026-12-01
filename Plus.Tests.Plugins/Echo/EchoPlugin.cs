@@ -1,0 +1,108 @@
+using Microsoft.Extensions.DependencyInjection;
+using Plus.Plugin;
+
+namespace Plus.Tests.Plugins.Echo;
+
+public sealed class EchoPlugin : PluginBase
+{
+    private string _dataDirectory = "";
+
+    public override void Configure(IPluginBuilder builder) => builder.Services.AddSingleton<TickCounter>();
+
+    public override ValueTask StartAsync(IPluginContext context, CancellationToken cancellation)
+    {
+        _dataDirectory = context.Plugin.DataDirectory;
+        File.WriteAllText(Path.Combine(_dataDirectory, "started.txt"), context.Plugin.Version);
+        context.Services.GetRequiredService<IPluginLog>().Info("echo started");
+
+        return ValueTask.CompletedTask;
+    }
+
+    public override ValueTask StopAsync(CancellationToken cancellation)
+    {
+        File.WriteAllText(Path.Combine(_dataDirectory, "stopped.txt"), "stopped");
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+public sealed class TickCounter
+{
+    private int _ticks;
+
+    public int Ticks => Volatile.Read(ref _ticks);
+
+    public void Tick() => Interlocked.Increment(ref _ticks);
+}
+
+[Settings]
+public sealed class EchoSettings
+{
+    public string Prefix { get; set; } = ">";
+    public int Repeat { get; set; } = 1;
+}
+
+[Texts]
+public sealed class EchoTexts
+{
+    public string Greeting { get; set; } = "Hello {0}";
+}
+
+[Command("echo", Description = "Repeats your text")]
+public sealed class EchoCommand(ISettings<EchoSettings> settings) : ICommand
+{
+    public ValueTask ExecuteAsync(CommandContext context)
+    {
+        var text = settings.Value.Prefix + string.Join(' ', context.Arguments);
+
+        for (var i = 0; i < settings.Value.Repeat; i++) {
+            context.Reply(text);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+[Command("add", Description = "Adds two numbers", Permission = "echo.add")]
+public sealed class AddCommand : ICommand<AddCommand.Numbers>
+{
+    public sealed record Numbers(int First, int Second, [Rest] string Note = "");
+
+    public ValueTask ExecuteAsync(CommandContext context, Numbers arguments)
+    {
+        context.Reply($"{arguments.First + arguments.Second}{(arguments.Note.Length > 0 ? " " + arguments.Note : "")}");
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+[Command("whoami")]
+public sealed class WhoAmICommand(ITexts<EchoTexts> texts) : ICommand
+{
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        await context.Player.WhisperAsync(string.Format(texts.Value.Greeting, $"{context.Player.Name}#{context.Player.Id}"));
+    }
+}
+
+[Command("ticks")]
+public sealed class TicksCommand(TickCounter counter) : ICommand
+{
+    public ValueTask ExecuteAsync(CommandContext context)
+    {
+        context.Reply(counter.Ticks.ToString());
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+[Schedule("00:00:00.050")]
+public sealed class TickJob(TickCounter counter) : IScheduledJob
+{
+    public ValueTask RunAsync(CancellationToken cancellation)
+    {
+        counter.Tick();
+
+        return ValueTask.CompletedTask;
+    }
+}

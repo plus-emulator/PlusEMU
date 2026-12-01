@@ -26,9 +26,6 @@
 		<Compile Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;examples\**" />
 		<EmbeddedResource Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;examples\**" />
 		<None Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;examples\**" />
-		<Compile Remove="PluginExample\**" />
-		<EmbeddedResource Remove="PluginExample\**" />
-		<None Remove="PluginExample\**" />
 		<Compile Remove="Plus.Tests\**" />
 		<EmbeddedResource Remove="Plus.Tests\**" />
 		<None Remove="Plus.Tests\**" />

@@ -1,0 +1,110 @@
+namespace Plus.Plugin;
+
+/// <summary>A player who is online. The values are kept up to date by the SDK.</summary>
+public interface IPlayer
+{
+    int Id { get; }
+    string Name { get; }
+    string Look { get; }
+    string Gender { get; }
+    string Motto { get; }
+    int Rank { get; }
+
+    /// <summary>The room the player is in, or null.</summary>
+    int? RoomId { get; }
+
+    bool IsIdle { get; }
+
+    /// <summary>False after the player logged out.</summary>
+    bool IsOnline { get; }
+
+    /// <summary>The row of this player in a <see cref="PlayerDataAttribute"/> class. The SDK loads and saves it.</summary>
+    TData Data<TData>() where TData : class, new();
+
+    bool Has(string permissionKey);
+
+    /// <summary>The number that the player's rank has for a permission key, or the fallback.</summary>
+    int Number(string permissionKey, int fallback);
+
+    ValueTask WhisperAsync(string text);
+    ValueTask AlertAsync(string text);
+
+    /// <summary>Shows a notification bubble.</summary>
+    ValueTask BubbleAsync(string text, string image = "");
+}
+
+/// <summary>Public data of a player who may be offline.</summary>
+public sealed record PlayerProfile(int Id, string Name, string Look, string Gender, string Motto, int Rank, bool IsOnline);
+
+public interface IPlayers
+{
+    IReadOnlyCollection<IPlayer> Online { get; }
+
+    IPlayer? Find(int playerId);
+    IPlayer? Find(string name);
+
+    ValueTask<PlayerProfile?> ProfileAsync(int playerId);
+    ValueTask<PlayerProfile?> ProfileAsync(string name);
+
+    /// <summary>Calls that give, take or change something. They also work for a player who is offline.</summary>
+    IPlayerActions Actions { get; }
+}
+
+/// <summary>
+/// A key that the emulator performs only once, such as <c>reward:42:level10</c>.
+/// A second call with the same key answers <see cref="GrantResult.AlreadyDone"/> and changes nothing.
+/// </summary>
+public readonly record struct OnceKey(string Value, bool KeepForever = false)
+{
+    public static implicit operator OnceKey(string value) => new(value);
+
+    /// <summary>A key for a reward that exists once per account. The emulator never forgets it.</summary>
+    public static OnceKey Forever(string value) => new(value, true);
+}
+
+public enum GrantResult
+{
+    Done,
+    AlreadyDone,
+}
+
+public readonly record struct Currency(int Type)
+{
+    public static readonly Currency Credits = new(-1);
+    public static readonly Currency Duckets = new(0);
+    public static readonly Currency Diamonds = new(5);
+}
+
+public interface IPlayerActions
+{
+    ValueTask<GrantResult> GiveCurrencyAsync(int playerId, Currency currency, int amount, OnceKey once);
+    ValueTask<GrantResult> TakeCurrencyAsync(int playerId, Currency currency, int amount, OnceKey once);
+    ValueTask<GrantResult> GiveFurniAsync(int playerId, int furniDefinitionId, int amount, OnceKey once);
+    ValueTask<GrantResult> GiveBadgeAsync(int playerId, string badge, OnceKey once);
+    ValueTask<GrantResult> TakeBadgeAsync(int playerId, string badge, OnceKey once);
+
+    /// <summary>Changes the look. The emulator refuses clothes that the player does not own.</summary>
+    ValueTask SetLookAsync(int playerId, string look, string gender);
+
+    ValueTask SetMottoAsync(int playerId, string motto);
+    ValueTask GiveEffectAsync(int playerId, int effectId, TimeSpan duration);
+    ValueTask KickAsync(int playerId, string reason = "");
+    ValueTask MuteAsync(int playerId, TimeSpan duration);
+    ValueTask BanAsync(int playerId, TimeSpan duration, string reason);
+}
+
+/// <summary>Reads furniture definitions.</summary>
+public interface IFurniDirectory
+{
+    ValueTask<FurniDefinition?> FindAsync(int definitionId);
+    ValueTask<FurniDefinition?> FindAsync(string itemName);
+}
+
+/// <param name="ClientId">The id that the client uses for this furni.</param>
+public sealed record FurniDefinition(int Id, string ItemName, string PublicName, FurniKind Kind, int ClientId, string InteractionName, int Width, int Length, double Height, bool CanStack, bool CanWalk, bool CanSit);
+
+public enum FurniKind
+{
+    Floor,
+    Wall,
+}

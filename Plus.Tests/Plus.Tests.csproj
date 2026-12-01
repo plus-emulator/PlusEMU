@@ -16,4 +16,16 @@
     <ProjectReference Include="..\Plus Emulator.csproj" />
     <ProjectReference Include="..\tools\Plus.CodeStyle\Plus.CodeStyle.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Plugins that the plugin tests run in a real plugin process. They are built, not referenced. -->
+    <ProjectReference Include="..\Plus.Tests.Plugins\Echo\Echo.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Plus.Tests.Plugins\Faulty\Faulty.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <Target Name="CopyTestPlugins" AfterTargets="Build">
+    <ItemGroup>
+      <TestPlugin Include="..\Plus.Tests.Plugins\Echo\bin\$(Configuration)\$(TargetFramework)\echo.dll" />
+      <TestPlugin Include="..\Plus.Tests.Plugins\Faulty\bin\$(Configuration)\$(TargetFramework)\faulty.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(TestPlugin)" DestinationFolder="$(OutDir)testplugins" SkipUnchangedFiles="true" />
+  </Target>
 </Project>

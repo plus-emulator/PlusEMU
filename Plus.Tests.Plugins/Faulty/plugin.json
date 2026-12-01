@@ -1,0 +1,7 @@
+{
+  "id": "faulty",
+  "name": "Faulty",
+  "version": "0.1.0",
+  "authors": ["Plus tests"],
+  "sdk": "1.0"
+}

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Plus.Plugin.Protocol;
 
@@ -12,6 +13,10 @@ internal sealed partial class PluginManager
 
         private readonly PluginManager _manager;
         private readonly ReplyTable _invokes = new();
+        private readonly ReplyTable _hooks = new();
+        private readonly HookBudgets.Window _hookWindow = new();
+        private int _lateInARow;
+        private int _silent;
         private string? _endReason;
         private int _ended;
         private int _inFlight;
@@ -76,6 +81,83 @@ internal sealed partial class PluginManager
             return busy.Count == 1 ? busy[0] : null;
         }
 
+        /// <summary>Asks a plugin and waits for the answer, but never longer than the limits allow.</summary>
+        public bool TryHook(Entry member, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
+        {
+            answer = [];
+            var options = _manager._options;
+
+            if (Volatile.Read(ref _silent) != 0 || (!options.Debug && !_manager._budgets.Allows(scope, _hookWindow, options))) {
+                Interlocked.Increment(ref member.HooksSkipped);
+
+                return false;
+            }
+
+            var wait = _hooks.BeginBlocking();
+            var started = Stopwatch.GetTimestamp();
+
+            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, payload.ToArray()))) {
+                wait.Wait(TimeSpan.Zero, out _);
+                Interlocked.Increment(ref member.HooksSkipped);
+
+                return false;
+            }
+
+            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(options.HookMicroseconds), out var reply);
+            _manager._budgets.Spend(scope, _hookWindow, Stopwatch.GetTimestamp() - started);
+
+            switch (outcome) {
+                case WaitOutcome.Answered when reply.Status == (byte)HookStatus.Answered:
+                    Volatile.Write(ref _lateInARow, 0);
+                    Interlocked.Increment(ref member.HooksAnswered);
+                    answer = reply.Body;
+
+                    return true;
+                case WaitOutcome.TimedOut:
+                    Interlocked.Increment(ref member.HookTimeouts);
+
+                    if (Interlocked.Increment(ref _lateInARow) >= options.HookTimeoutsBeforeSkip) {
+                        StopWaitingUntilPong();
+                    }
+
+                    return false;
+                default:
+                    Interlocked.Increment(ref member.HooksSkipped);
+
+                    return false;
+            }
+        }
+
+        /// <summary>
+        /// A process that is paused or overloaded would cost every game thread the full time limit on every question.
+        /// So after a few late answers nobody waits for it, until it shows with a pong that it is back.
+        /// </summary>
+        private void StopWaitingUntilPong()
+        {
+            if (Interlocked.Exchange(ref _silent, 1) != 0) {
+                return;
+            }
+
+            var seconds = _manager._options.PingSeconds;
+            var correlation = _invokes.BeginAsync(TimeSpan.FromSeconds(seconds), out var pong);
+            Connection.Send(new Ping(correlation));
+            pong.ContinueWith(task =>
+            {
+                if (Volatile.Read(ref _ended) != 0) {
+                    return;
+                }
+
+                if (task.Result == null) {
+                    End($"The plugin process did not answer for {seconds} seconds.");
+
+                    return;
+                }
+
+                Volatile.Write(ref _lateInARow, 0);
+                Volatile.Write(ref _silent, 0);
+            }, TaskScheduler.Default);
+        }
+
         public Task<Reply?> StopPluginAsync(Entry member, TimeSpan limit)
         {
             var correlation = _invokes.BeginAsync(limit, out var pending);
@@ -132,7 +214,12 @@ internal sealed partial class PluginManager
                     _fatalPlugin = fatal.Plugin;
                     _manager._logger.LogError("The plugin process {Group} ended with an error: {Error}", Name, fatal.Text);
                     break;
+                case MessageKind.HookResult:
+                    var hook = WireCodec.Decode<HookResult>(body);
+                    _hooks.Complete(hook.Correlation, new((byte)hook.Status, "", hook.Body));
+                    break;
                 case MessageKind.Pong:
+                    _invokes.Complete(WireCodec.Decode<Pong>(body).Correlation, new(1, "", []));
                     break;
                 default:
                     throw new WireFormatException($"A message of kind {(byte)kind} is not known.");
@@ -149,6 +236,7 @@ internal sealed partial class PluginManager
 
             var reason = _endReason ?? (error != null ? $"The plugin process broke the protocol: {error.Message}" : "The plugin process ended.");
             _invokes.Close();
+            _hooks.Close();
             Hello.TrySetCanceled();
 
             lock (_manager._lock) {

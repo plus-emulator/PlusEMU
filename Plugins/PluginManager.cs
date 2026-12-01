@@ -28,6 +28,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private readonly Lock _lock = new();
     private readonly ConcurrentDictionary<string, Entry> _entries = new();
     private readonly Dictionary<string, GroupHealth> _health = new();
+    private readonly HookBudgets _budgets = new();
     private readonly List<Group> _groups = [];
     private List<PluginStatus> _rejected = [];
     private ITimer? _memoryCheck;
@@ -91,7 +92,22 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// Asks a plugin and waits a short time for the answer. Returns false when there is no answer to use:
     /// the plugin is not running, it did not answer in time, or a time budget is used up. The caller then goes on without the plugin.
     /// </summary>
-    public bool TryHook(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer) => throw new NotImplementedException();
+    public bool TryHook(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
+    {
+        answer = [];
+
+        if (!_entries.TryGetValue(pluginId, out var entry)) {
+            return false;
+        }
+
+        if (entry is { State: PluginState.Active, Group: { } group }) {
+            return group.TryHook(entry, type, payload, scope, out answer);
+        }
+
+        Interlocked.Increment(ref entry.HooksSkipped);
+
+        return false;
+    }
 
     public void SettingChanged(string key, string value) => SendValue(InvokeKind.SettingChanged, key, value);
 
@@ -482,6 +498,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public int Restarts;
         public long Calls;
         public long Failures;
+        public long HooksAnswered;
+        public long HookTimeouts;
+        public long HooksSkipped;
         public TaskCompletionSource Started = new();
         public readonly HashSet<string> Commands = [];
         public readonly HashSet<string> CommandsThisRun = [];
@@ -491,7 +510,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public PluginManifest Manifest => Candidate.Manifest!;
 
         public PluginStatus Status() =>
-            new(Manifest.Id, Manifest.Name, Manifest.Version, State, Detail, Candidate.Path, Group?.Name ?? "", Group?.Child?.ProcessId ?? 0, Restarts, Interlocked.Read(ref Calls), Interlocked.Read(ref Failures), Commands.Order(StringComparer.Ordinal).ToList());
+            new(Manifest.Id, Manifest.Name, Manifest.Version, State, Detail, Candidate.Path, Group?.Name ?? "", Group?.Child?.ProcessId ?? 0, Restarts, Interlocked.Read(ref Calls), Interlocked.Read(ref Failures), Commands.Order(StringComparer.Ordinal).ToList())
+            {
+                HooksAnswered = Interlocked.Read(ref HooksAnswered),
+                HookTimeouts = Interlocked.Read(ref HookTimeouts),
+                HooksSkipped = Interlocked.Read(ref HooksSkipped),
+            };
     }
 
     /// <summary>Lets a plugin make a set number of calls per second. Only the reader thread of its process uses it.</summary>

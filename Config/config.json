@@ -73,6 +73,12 @@
         "TicketLifetimeSeconds": 60,
         "LauncherTokenLifetimeDays": 30
     },
+    "Plugins": {
+        "Enabled": true,
+        "Directory": "plugins",
+        "Mode": "single",
+        "MemoryLimitMb": 128
+    },
     "WebServer": {
         "Hostname": "127.0.0.1",
         "Port": 8080,

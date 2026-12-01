@@ -19,6 +19,7 @@ using Plus.HabboHotel.Camera;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.PluginHost;
+using Plus.Plugins;
 using Plus.Utilities.DependencyInjection;
 using Scrutor;
 
@@ -74,6 +75,7 @@ public static class Program
         services.AddConfiguration<AirClientConfiguration>(configuration.GetSection("AirClient"));
         services.AddConfiguration<LoginThrottleConfiguration>(configuration.GetSection("LoginThrottle"));
         services.AddConfiguration<ConnectionCheckConfiguration>(configuration.GetSection("ConnectionCheck"));
+        services.AddConfiguration<PluginOptions>(configuration.GetSection("Plugins"));
 
         // Dependency Injection
         services.AddDefaultRules(typeof(Program).Assembly);
@@ -93,7 +95,7 @@ public static class Program
         var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
         ExceptionLogger.Configure(loggerFactory);
         ConsoleCommands.Configure(loggerFactory, serviceProvider.GetRequiredService<IGameClientManager>(),
-            serviceProvider.GetRequiredService<IPlannedShutdown>());
+            serviceProvider.GetRequiredService<IPlannedShutdown>(), serviceProvider.GetRequiredService<IPluginService>());
 
         Console.ForegroundColor = ConsoleColor.White;
         ConsoleWindow.HideCursor();
@@ -152,7 +154,7 @@ public static class Program
 
     public static IServiceCollection AddAssignableTo(this IServiceCollection services, IEnumerable<Assembly> assemblies, Type type, ServiceLifetime lifetime = ServiceLifetime.Singleton) =>
         services.Scan(scan => scan.FromAssemblies(assemblies)
-            .AddClasses(classes => classes.Where(t => t.IsAssignableTo(type) && !t.IsAbstract && !t.IsInterface))
+            .AddClasses(classes => classes.Where(t => t.IsAssignableTo(type) && !t.IsAbstract && !t.IsInterface && !t.IsDefined(typeof(NotInjectedAttribute), false)))
             .UsingRegistrationStrategy(RegistrationStrategy.Append)
             .AsSelfWithInterfaces()
             .WithLifetime(lifetime));

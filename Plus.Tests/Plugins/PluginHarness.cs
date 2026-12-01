@@ -1,0 +1,153 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging.Abstractions;
+using Plus.Plugin.Protocol;
+using Plus.PluginHost;
+using Plus.Plugins;
+using Xunit;
+
+namespace Plus.Tests.Plugins;
+
+/// <summary>A plugins folder on disk, a fake hotel, and a plugin manager that runs real plugin processes.</summary>
+internal sealed class PluginHarness : IAsyncDisposable
+{
+    public static readonly PlayerSnapshot Frank = new(42, "Frank", "hr-100-61", "hello", 7, 15);
+
+    public PluginHarness(Action<PluginOptions>? configure = null, IPluginProcessLauncher? launcher = null)
+    {
+        Root = Directory.CreateTempSubdirectory("plus-plugins-").FullName;
+        Options = new() { Directory = Root, StartSeconds = 20, StopSeconds = 5, FirstRestartDelayMs = 50, LongestRestartDelayMs = 400 };
+        configure?.Invoke(Options);
+        Launcher = launcher ?? RealLauncher();
+        Manager = NewManager();
+    }
+
+    public string Root { get; }
+    public PluginOptions Options { get; }
+    public FakeHotel Hotel { get; } = new();
+    public IPluginProcessLauncher Launcher { get; }
+    public PluginManager Manager { get; private set; }
+
+    public static PluginProcessLauncher RealLauncher() =>
+        new(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Plus Emulator.exe" : "Plus Emulator"), [PluginHostProgram.Switch]);
+
+    public static string TestPlugin(string id) => Path.Combine(AppContext.BaseDirectory, "testplugins", id + ".dll");
+
+    public string DataDirectory(string id) => Directory.CreateDirectory(Path.Combine(Root, ".data", id)).FullName;
+
+    public PluginHarness Add(string id, string? startMode = null)
+    {
+        File.Copy(TestPlugin(id), Path.Combine(Root, id + ".dll"), overwrite: true);
+
+        if (startMode != null) {
+            File.WriteAllText(Path.Combine(DataDirectory(id), "mode.txt"), startMode);
+        }
+
+        return this;
+    }
+
+    public PluginManager NewManager() => Manager = new(Options, Launcher, Hotel, NullLogger.Instance, TimeProvider.System);
+
+    public async Task<PluginHarness> Started()
+    {
+        await Manager.StartAsync();
+
+        return this;
+    }
+
+    public async Task<PluginStatus> WaitFor(string id, PluginState state, int seconds = 30, Func<PluginStatus, bool>? and = null)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        PluginStatus? last = null;
+
+        while (DateTime.UtcNow < deadline) {
+            last = Manager.Find(id);
+
+            if (last?.State == state && (and == null || and(last))) {
+                return last;
+            }
+
+            await Task.Delay(20);
+        }
+
+        Assert.Fail($"'{id}' did not reach {state} in {seconds} s. Last: {last?.State.ToString() ?? "not listed"} {last?.Detail}");
+
+        return last!;
+    }
+
+    public PluginStatus Status(string id) => Manager.Find(id) ?? throw new InvalidOperationException($"'{id}' is not listed.");
+
+    public void Run(string plugin, string command, params string[] arguments) =>
+        Assert.True(Manager.ExecuteCommand(plugin, command, Frank, arguments), $"'{plugin}' did not take the command '{command}'.");
+
+    public string RunAndRead(string plugin, string command, params string[] arguments)
+    {
+        Run(plugin, command, arguments);
+
+        return Hotel.NextWhisper().Text;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await Manager.DisposeAsync();
+
+        try {
+            Directory.Delete(Root, recursive: true);
+        }
+        catch (IOException) {
+        }
+    }
+}
+
+internal sealed class FakeHotel : IPluginEnvironment
+{
+    public ConcurrentDictionary<string, (string Plugin, PluginCommand Command)> Commands { get; } = new();
+    public ConcurrentDictionary<string, string> Settings { get; } = new();
+    public ConcurrentDictionary<string, string> Texts { get; } = new();
+    public HashSet<string> CoreCommands { get; } = [];
+    public BlockingCollection<(int PlayerId, string Text)> Whispers { get; } = new();
+    public BlockingCollection<(int PlayerId, string Text)> Alerts { get; } = new();
+    public ConcurrentQueue<(string Plugin, PluginLogLevel Level, string Message)> Logs { get; } = new();
+
+    public (int PlayerId, string Text) NextWhisper(int seconds = 30) =>
+        Whispers.TryTake(out var whisper, TimeSpan.FromSeconds(seconds)) ? whisper : throw new TimeoutException($"No whisper arrived in {seconds} s.");
+
+    public bool TryAddCommand(string pluginId, PluginCommand command, out string error)
+    {
+        error = "";
+
+        if (CoreCommands.Contains(command.Name) || !Commands.TryAdd(command.Name, (pluginId, command))) {
+            error = $"The command '{command.Name}' is already taken.";
+
+            return Commands.TryGetValue(command.Name, out var existing) && existing.Plugin == pluginId && !CoreCommands.Contains(command.Name);
+        }
+
+        return true;
+    }
+
+    public void RemoveCommand(string pluginId, string name)
+    {
+        if (Commands.TryGetValue(name, out var existing) && existing.Plugin == pluginId) {
+            Commands.TryRemove(name, out _);
+        }
+    }
+
+    public string EnsureSetting(string key, string defaultValue) => Settings.GetOrAdd(key, defaultValue);
+
+    public string EnsureText(string key, string defaultValue) => Texts.GetOrAdd(key, defaultValue);
+
+    public CallStatus Whisper(int playerId, string text)
+    {
+        Whispers.Add((playerId, text));
+
+        return CallStatus.Ok;
+    }
+
+    public CallStatus Alert(int playerId, string text)
+    {
+        Alerts.Add((playerId, text));
+
+        return CallStatus.Ok;
+    }
+
+    public void Log(string pluginId, PluginLogLevel level, string message) => Logs.Enqueue((pluginId, level, message));
+}

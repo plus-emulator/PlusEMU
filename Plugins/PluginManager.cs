@@ -61,6 +61,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         try {
             Rescan();
             await StartGroupsAsync(PlanGroups());
+            _staging.Prune(StagedInUse());
             _memoryCheck ??= _clock.CreateTimer(_ => CheckMemory(), null, MemoryCheckEvery, MemoryCheckEvery);
         }
         finally {
@@ -219,7 +220,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         foreach (var member in members) {
             try {
-                var staged = _staging.Stage(member.Candidate);
+                var staged = member.Staged = _staging.Stage(member.Candidate);
                 var data = Directory.CreateDirectory(Path.Combine(_options.Directory, ".data", member.Manifest.Id)).FullName;
                 loads.Add(new((ushort)started.Count, member.Manifest.Id, member.Manifest.Version, staged, data));
                 started.Add(member);
@@ -245,6 +246,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.State = PluginState.Starting;
                 member.Detail = "";
                 member.Busy = false;
+                member.StartTimedOut = false;
                 member.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 member.CommandsThisRun.Clear();
             }
@@ -286,9 +288,30 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
         catch (TimeoutException) {
             foreach (var member in started.Where(member => member.State == PluginState.Starting && member.Group == group)) {
+                member.StartTimedOut = true;
                 Fail(member, $"The plugin did not start in {_options.StartSeconds} seconds.");
             }
         }
+
+        var hung = started.Where(member => member.StartTimedOut && member.Group == group).ToList();
+
+        if (hung.Count == 0 || group.HasEnded) {
+            return;
+        }
+
+        // A start that never ends still holds a thread and maybe locks of the process. A new process without that plugin is the clean way on.
+        await StopGroupsAsync([group]);
+        List<Entry> rest;
+
+        lock (_lock) {
+            rest = started.Where(member => !member.StartTimedOut && member.State is PluginState.Active or PluginState.Starting).ToList();
+
+            foreach (var member in rest) {
+                member.State = PluginState.Starting;
+            }
+        }
+
+        await StartGroupAsync(name, rest);
     }
 
     private async Task StopGroupsAsync(IEnumerable<Group> groups)
@@ -405,7 +428,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 }
 
                 health.EndsInARow++;
-                survivors = members.Where(member => member.State is not (PluginState.Disabled or PluginState.Stopped)).ToList();
+                // A plugin that failed to start stays failed until the owner starts it again.
+                survivors = members.Where(member => member.State is PluginState.Active or PluginState.Starting or PluginState.Restarting).ToList();
 
                 if (health.EndsInARow >= EndsInARowBeforeSwitchOff) {
                     foreach (var member in survivors) {
@@ -468,14 +492,20 @@ internal sealed partial class PluginManager : IAsyncDisposable
     {
         var limit = (long)_options.MemoryLimitMb * 1024 * 1024;
 
-        foreach (var group in Groups()) {
-            var over = group.Child is { } child && child.MemoryBytes > limit;
+        try {
+            foreach (var group in Groups()) {
+                var over = group.Child is { } child && child.MemoryBytes > limit;
 
-            if (over && group.OverMemoryLimit) {
-                group.End($"The plugin process used more than {_options.MemoryLimitMb} MB of memory.");
+                if (over && group.OverMemoryLimit) {
+                    group.End($"The plugin process used more than {_options.MemoryLimitMb} MB of memory.");
+                }
+
+                group.OverMemoryLimit = over;
             }
-
-            group.OverMemoryLimit = over;
+        }
+        catch (Exception e) {
+            // This runs on a timer thread, where an error that nobody catches ends the emulator.
+            _logger.LogError(e, "The memory of the plugin processes could not be read");
         }
     }
 
@@ -501,6 +531,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public long HooksAnswered;
         public long HookTimeouts;
         public long HooksSkipped;
+        public bool StartTimedOut;
+        public string Staged = "";
         public TaskCompletionSource Started = new();
         public readonly HashSet<string> Commands = [];
         public readonly HashSet<string> CommandsThisRun = [];

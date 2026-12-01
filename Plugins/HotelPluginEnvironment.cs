@@ -80,9 +80,12 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
         }
     }
 
-    public string EnsureSetting(string key, string defaultValue) => _settingValues[key] = _settings.Ensure(key, defaultValue);
+    public string EnsureSetting(string key, string defaultValue) => _settingValues[key] = _settings.Ensure(StoredKey(key), defaultValue);
 
-    public string EnsureText(string key, string defaultValue) => _textValues[key] = _texts.Ensure(key, defaultValue);
+    public string EnsureText(string key, string defaultValue) => _textValues[key] = _texts.Ensure(StoredKey(key), defaultValue);
+
+    // Plugin values have their own part of the hotel's tables, so a plugin id can never match a key of the hotel.
+    private static string StoredKey(string key) => "plugin." + key;
 
     public CallStatus Whisper(int playerId, string text) => Send(playerId, client => client.SendWhisper(text));
 
@@ -111,7 +114,7 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     private static void PassOnChanges(ConcurrentDictionary<string, string> known, Func<string, string, string> read, Action<string, string>? changed)
     {
         foreach (var (key, last) in known.ToArray()) {
-            var current = read(key, last);
+            var current = read(StoredKey(key), last);
 
             if (current != last) {
                 known[key] = current;

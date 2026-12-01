@@ -73,6 +73,8 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
 
     private sealed class Child : IPluginChild
     {
+        private const int LongestOutputLine = 4096;
+
         private readonly Process _process;
         private int _disposed;
 
@@ -82,13 +84,18 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
             ToChild = toChild;
             FromChild = fromChild;
             ProcessId = process.Id;
-            process.OutputDataReceived += (_, e) => Forward(e.Data);
-            process.ErrorDataReceived += (_, e) => Forward(e.Data);
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
+
+            // A process that the plugin started can keep the pipes open after the plugin process is gone.
+            // So the end of the process is watched too, not only the end of the pipes.
+            process.EnableRaisingEvents = true;
+            process.Exited += (_, _) => Exited?.Invoke();
+            _ = Forward(process.StandardOutput);
+            _ = Forward(process.StandardError);
         }
 
         public event Action<string>? Output;
+
+        public event Action? Exited;
 
         public Stream FromChild { get; }
         public Stream ToChild { get; }
@@ -154,10 +161,38 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
             }
         }
 
-        private void Forward(string? line)
+        /// <summary>Passes console output on line by line. A line without an end is cut, so it cannot fill the memory.</summary>
+        private async Task Forward(StreamReader reader)
         {
-            if (!string.IsNullOrEmpty(line)) {
-                Output?.Invoke(line);
+            var buffer = new char[LongestOutputLine];
+            var line = new System.Text.StringBuilder();
+
+            try {
+                int read;
+
+                while ((read = await reader.ReadAsync(buffer)) > 0) {
+                    foreach (var character in buffer.AsSpan(0, read)) {
+                        if (character == '\n' || line.Length >= LongestOutputLine) {
+                            Emit(line);
+                        }
+
+                        if (character is not ('\n' or '\r')) {
+                            line.Append(character);
+                        }
+                    }
+                }
+
+                Emit(line);
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) {
+            }
+        }
+
+        private void Emit(System.Text.StringBuilder line)
+        {
+            if (line.Length > 0) {
+                Output?.Invoke(line.ToString());
+                line.Clear();
             }
         }
     }

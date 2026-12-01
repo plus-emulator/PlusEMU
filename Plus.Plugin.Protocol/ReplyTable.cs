@@ -107,16 +107,18 @@ internal sealed class ReplyTable
                 return;
             }
 
-            _limit = new(limit);
-            _limit.Token.Register(() =>
+            // An answer or a close can dispose the limit at any moment, so it is set up before others can see it.
+            var source = new CancellationTokenSource(limit);
+            source.Token.Register(() =>
             {
                 if (remove()) {
                     _source.TrySetResult(null);
                 }
             });
+            _limit = source;
 
             if (_source.Task.IsCompleted) {
-                _limit.Dispose();
+                source.Dispose();
             }
         }
 

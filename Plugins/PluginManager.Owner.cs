@@ -8,6 +8,10 @@ internal sealed partial class PluginManager
         await _gate.WaitAsync();
 
         try {
+            if (_stopped) {
+                return Stopped;
+            }
+
             if (!_entries.TryGetValue(id, out var entry)) {
                 return NotFound(id);
             }
@@ -80,6 +84,10 @@ internal sealed partial class PluginManager
         await _gate.WaitAsync();
 
         try {
+            if (_stopped) {
+                return Stopped;
+            }
+
             if (id == null) {
                 await StopGroupsAsync(Groups());
                 Rescan();
@@ -91,11 +99,18 @@ internal sealed partial class PluginManager
 
             Rescan();
 
+            // A plugin whose file is gone still runs in its process. That process is replaced too.
+            var withRemoved = Groups().Where(group => group.Members.Any(member => !_entries.TryGetValue(member.Manifest.Id, out var current) || current != member)).ToList();
+            await StopGroupsAsync(withRemoved);
+
             if (!_entries.TryGetValue(id, out var entry)) {
+                await StartGroupsAsync(PlanGroups());
+
                 return NotFound(id);
             }
 
             await RestartGroupAsync(GroupNameOf(entry));
+            await StartGroupsAsync(PlanGroups());
 
             return Summary($"Reloaded the plugin '{id}'.");
         }
@@ -109,6 +124,10 @@ internal sealed partial class PluginManager
         await _gate.WaitAsync();
 
         try {
+            if (_stopped) {
+                return Stopped;
+            }
+
             if (id == null) {
                 await StopGroupsAsync(Groups());
                 await StartGroupsAsync(PlanGroups());
@@ -129,6 +148,8 @@ internal sealed partial class PluginManager
         }
     }
 
+    private const string Stopped = "The plugins are stopped, because the emulator is shutting down.";
+
     private static string NotFound(string id) => $"The plugin '{id}' was not found in the plugins folder.";
 
     private string Summary(string done)
@@ -141,10 +162,7 @@ internal sealed partial class PluginManager
     private List<string> StagedInUse()
     {
         lock (_lock) {
-            return _entries.Values
-                .Where(entry => entry.Group != null)
-                .Select(entry => _staging.Stage(entry.Candidate))
-                .ToList();
+            return _entries.Values.Where(entry => entry.Group != null && entry.Staged.Length > 0).Select(entry => entry.Staged).ToList();
         }
     }
 

@@ -40,37 +40,46 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
         }
 
         using (document) {
-            var root = document.RootElement;
-
-            if (root.ValueKind != JsonValueKind.Object) {
-                throw new PluginRejectedException("The plugin.json file must hold one JSON object.");
+            try {
+                return Read(document.RootElement);
             }
-
-            var id = Text(root, "id");
-            var name = Text(root, "name");
-            var version = Text(root, "version");
-            var sdk = Text(root, "sdk");
-
-            if (!IdRule().IsMatch(id)) {
-                throw new PluginRejectedException($"The id '{id}' is not allowed. An id has 3 to 24 lower-case letters and digits and starts with a letter.");
+            catch (InvalidOperationException) {
+                // A text value with bytes that are not valid text.
+                throw new PluginRejectedException("The plugin.json file holds text that cannot be read.");
             }
-
-            if (ReservedIds.Contains(id)) {
-                throw new PluginRejectedException($"The id '{id}' is reserved.");
-            }
-
-            if (name.Length is 0 or > LongestName) {
-                throw new PluginRejectedException($"The name must have 1 to {LongestName} characters.");
-            }
-
-            if (!VersionRule().IsMatch(version)) {
-                throw new PluginRejectedException($"The version '{version}' is not a semantic version such as 1.2.0.");
-            }
-
-            RequireSdk(sdk);
-
-            return new(id, name, version, ReadAuthors(root), sdk, ReadMessages(root));
         }
+    }
+
+    private static PluginManifest Read(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) {
+            throw new PluginRejectedException("The plugin.json file must hold one JSON object.");
+        }
+
+        var id = Text(root, "id");
+        var name = Text(root, "name");
+        var version = Text(root, "version");
+        var sdk = Text(root, "sdk");
+
+        if (!IdRule().IsMatch(id)) {
+            throw new PluginRejectedException($"The id '{id}' is not allowed. An id has 3 to 24 lower-case letters and digits and starts with a letter.");
+        }
+
+        if (ReservedIds.Contains(id)) {
+            throw new PluginRejectedException($"The id '{id}' is reserved.");
+        }
+
+        if (name.Length is 0 or > LongestName) {
+            throw new PluginRejectedException($"The name must have 1 to {LongestName} characters.");
+        }
+
+        if (!VersionRule().IsMatch(version)) {
+            throw new PluginRejectedException($"The version '{version}' is not a semantic version such as 1.2.0.");
+        }
+
+        RequireSdk(sdk);
+
+        return new(id, name, version, ReadAuthors(root), sdk, ReadMessages(root));
     }
 
     private static string Text(JsonElement root, string field) =>
@@ -116,21 +125,29 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
         }
     }
 
-    [GeneratedRegex("^[a-z][a-z0-9]{2,23}$")]
+    [GeneratedRegex(@"^[a-z][a-z0-9]{2,23}\z")]
     private static partial Regex IdRule();
 
-    [GeneratedRegex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$")]
+    [GeneratedRegex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?\z")]
     private static partial Regex VersionRule();
 
-    [GeneratedRegex(@"^\d{1,4}\.\d{1,4}$")]
+    [GeneratedRegex(@"^\d{1,4}\.\d{1,4}\z")]
     private static partial Regex SdkRule();
 }
 
 /// <summary>The names that a plugin may give to the things it adds.</summary>
-internal static class PluginNames
+internal static partial class PluginNames
 {
     /// <summary>True for a chat command name that a plugin may register.</summary>
-    public static bool IsCommandName(string name) => throw new NotImplementedException();
+    public static bool IsCommandName(string name) => CommandRule().IsMatch(name) && name != ListOfCommands;
+
+    public const string CommandRuleText = "A command name has 1 to 32 lower-case letters, digits and underscores.";
+
+    // The hotel answers ":commands" itself, with the list of commands.
+    private const string ListOfCommands = "commands";
+
+    [GeneratedRegex(@"^[a-z0-9_]{1,32}\z")]
+    private static partial Regex CommandRule();
 }
 
 internal static class PluginManifestReader

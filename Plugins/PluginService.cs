@@ -42,7 +42,16 @@ public sealed class PluginService : IPluginService, IStartable
 
     public async Task Start()
     {
-        await _manager.StartAsync();
+        try {
+            await _manager.StartAsync();
+        }
+        catch (Exception e) {
+            // The hotel starts without plugins rather than not at all.
+            _logger.LogError(e, "The plugins could not be started");
+
+            return;
+        }
+
         var plugins = _manager.List();
 
         if (plugins.Count > 0) {

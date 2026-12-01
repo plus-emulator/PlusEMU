@@ -54,6 +54,10 @@ internal static class PluginDiscovery
         catch (PluginRejectedException rejected) {
             return new(entry, assembly, null, rejected.Message);
         }
+        catch (Exception) {
+            // One file that cannot be read must not keep the other plugins from starting.
+            return new(entry, assembly, null, "The file could not be read as a plugin.");
+        }
     }
 }
 
@@ -107,8 +111,15 @@ internal sealed class PluginStaging
         var inUse = stagedAssembliesInUse.Select(Path.GetDirectoryName).ToHashSet();
 
         foreach (var copy in Directory.EnumerateDirectories(_directory).SelectMany(Directory.EnumerateDirectories)) {
-            if (!inUse.Contains(copy)) {
+            if (inUse.Contains(copy)) {
+                continue;
+            }
+
+            try {
                 Directory.Delete(copy, recursive: true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                // A copy that is still open is removed the next time.
             }
         }
     }

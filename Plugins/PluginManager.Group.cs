@@ -42,12 +42,15 @@ internal sealed partial class PluginManager
         public volatile bool Stopping;
 
         public bool OverMemoryLimit;
+
+        public bool HasEnded => Volatile.Read(ref _ended) != 0;
         public DateTimeOffset? AllActiveSince;
 
         public void Attach(IPluginChild child, int largestFrame)
         {
             Child = child;
             child.Output += OnOutput;
+            child.Exited += () => End("The plugin process ended.");
             Connection = new(child.FromChild, child.ToChild, largestFrame, Name, SendQueueBytes);
             Connection.Start(this);
         }
@@ -168,6 +171,11 @@ internal sealed partial class PluginManager
 
         public void OnFrame(MessageKind kind, ReadOnlySpan<byte> body)
         {
+            // A message that was still on its way when the process ended must not change a plugin that already runs in a new process.
+            if (Volatile.Read(ref _ended) != 0) {
+                return;
+            }
+
             switch (kind) {
                 case MessageKind.Hello:
                     Hello.TrySetResult(WireCodec.Decode<Hello>(body));
@@ -280,6 +288,7 @@ internal sealed partial class PluginManager
                 }
 
                 if (task.Result is not { } reply) {
+                    member.StartTimedOut = true;
                     _manager.Fail(member, $"The plugin did not start in {_manager._options.StartSeconds} seconds.");
                 }
                 else if (reply.Status == 1) {
@@ -303,6 +312,17 @@ internal sealed partial class PluginManager
 
         private void OnRegister(Entry member, Register register)
         {
+            try {
+                Connection.Send(new RegisterResult(register.Correlation, Outcomes(member, register)));
+            }
+            catch (Exception e) {
+                // This runs on a thread of the pool, where an error that nobody catches ends the emulator.
+                _manager._logger.LogError(e, "Plugin {Plugin} could not register what it offers", member.Manifest.Id);
+            }
+        }
+
+        private RegistrationOutcome[] Outcomes(Entry member, Register register)
+        {
             var id = member.Manifest.Id;
             var outcomes = new RegistrationOutcome[register.Items.Length];
 
@@ -313,8 +333,8 @@ internal sealed partial class PluginManager
                     outcomes[i] = item.Kind switch
                     {
                         RegistrationKind.Command => AddCommand(member, item),
-                        RegistrationKind.Setting when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureSetting(item.Name, item.Text)),
-                        RegistrationKind.Text when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureText(item.Name, item.Text)),
+                        RegistrationKind.Setting when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureSetting(item.Name, item.Text) ?? item.Text),
+                        RegistrationKind.Text when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureText(item.Name, item.Text) ?? item.Text),
                         RegistrationKind.Setting or RegistrationKind.Text => new(false, "The key must start with the plugin id and a dot.", item.Text),
                         _ => new(false, "This kind of registration is not known.", ""),
                     };
@@ -325,11 +345,15 @@ internal sealed partial class PluginManager
                 }
             }
 
-            Connection.Send(new RegisterResult(register.Correlation, outcomes));
+            return outcomes;
         }
 
         private RegistrationOutcome AddCommand(Entry member, Registration item)
         {
+            if (!PluginNames.IsCommandName(item.Name)) {
+                return new(false, PluginNames.CommandRuleText, "");
+            }
+
             if (!_manager._environment.TryAddCommand(member.Manifest.Id, new(item.Name, item.Text, item.Usage, item.Permission), out var error)) {
                 return new(false, error, "");
             }

@@ -9,12 +9,15 @@ namespace Plus.PluginHost;
 /// </summary>
 internal sealed class PluginQueue
 {
+    private const string LooseWork = "work that an earlier handler started and did not wait for";
+
     private readonly BlockingCollection<Entry> _inbox = new();
     private readonly Queue<Item> _waiting = new();
     private readonly Context _context;
     private Item? _current;
     private Task? _currentTask;
     private long _currentStarted;
+    private long _looseStarted;
 
     public PluginQueue(string name)
     {
@@ -37,7 +40,13 @@ internal sealed class PluginQueue
             var started = Volatile.Read(ref _currentStarted);
             var current = Volatile.Read(ref _current);
 
-            return started == 0 || current == null ? null : (current.What, Stopwatch.GetElapsedTime(started));
+            if (started != 0 && current != null) {
+                return (current.What, Stopwatch.GetElapsedTime(started));
+            }
+
+            var loose = Volatile.Read(ref _looseStarted);
+
+            return loose == 0 ? null : (LooseWork, Stopwatch.GetElapsedTime(loose));
         }
     }
 
@@ -74,7 +83,13 @@ internal sealed class PluginQueue
             var entry = _inbox.Take();
 
             if (entry.Callback != null) {
+                // Work that an earlier item left behind can block the thread too. It is timed like an item.
+                if (_current == null) {
+                    Volatile.Write(ref _looseStarted, Stopwatch.GetTimestamp());
+                }
+
                 entry.Callback(entry.State);
+                Volatile.Write(ref _looseStarted, 0);
             }
             else if (entry.Item != null) {
                 _waiting.Enqueue(entry.Item);

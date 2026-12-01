@@ -41,9 +41,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         Queue = new(load.Id);
         Queue.Busy += busy =>
         {
-            if (!busy) {
-                Volatile.Write(ref _stuckReported, 0);
-            }
+            Volatile.Write(ref _stuckReported, 0);
 
             _host.Send(new Running(Index, busy));
         };

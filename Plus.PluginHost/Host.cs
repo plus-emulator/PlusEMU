@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using Plus.Plugin;
 using Plus.Plugin.Protocol;
@@ -32,6 +33,10 @@ internal sealed class Host : IFrameHandler
     public int Run()
     {
         AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportFatal(e.ExceptionObject as Exception);
+
+        // A stop signal for the emulator also reaches this process. The emulator decides when plugins stop, so they can save first.
+        using var terminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context => context.Cancel = true);
+        using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, context => context.Cancel = true);
         _connection.Start(this);
         _connection.Send(new Hello(ProtocolVersion.Current, Environment.Version.ToString(), Environment.ProcessId));
         _ended.Wait();

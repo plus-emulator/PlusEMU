@@ -1,0 +1,96 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO.Pipes;
+using Plus.Plugin.Protocol;
+using Xunit;
+
+namespace Plus.Tests.Plugins;
+
+public sealed class FrameConnectionQueueTests
+{
+    [Fact]
+    public void ASendDoesNotWaitForAReaderThatIsNotReading()
+    {
+        using var pipes = new Pipes();
+        using var sender = pipes.Sender(sendQueueBytes: 16 * 1024 * 1024);
+        var text = new string('x', 4000);
+        var watch = Stopwatch.StartNew();
+
+        for (var i = 0; i < 1000; i++) {
+            Assert.True(sender.Send(new Stuck(1, i, text)));
+        }
+
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"1000 sends took {watch.Elapsed.TotalSeconds} s with nobody reading.");
+        Assert.True(sender.IsOpen);
+    }
+
+    [Fact]
+    public void WhenTooManyBytesWaitTheConnectionCloses()
+    {
+        using var pipes = new Pipes();
+        var closed = new BlockingCollection<Exception?>();
+        using var sender = pipes.Sender(sendQueueBytes: 256 * 1024, closed);
+        var text = new string('x', 4000);
+        var accepted = 0;
+
+        while (accepted < 10_000 && sender.Send(new Stuck(1, accepted, text))) {
+            accepted++;
+        }
+
+        Assert.InRange(accepted, 60, 400);
+        Assert.False(sender.IsOpen);
+        Assert.IsType<IOException>(closed.Take(TestTimeouts.Token()));
+    }
+
+    [Fact]
+    public void QueuedMessagesArriveInTheOrderTheyWereSent()
+    {
+        using var pipes = new Pipes();
+        using var sender = pipes.Sender(sendQueueBytes: 16 * 1024 * 1024);
+        var received = new BlockingCollection<int>();
+        using var receiver = pipes.Receiver(received);
+
+        for (var i = 0; i < 5000; i++) {
+            Assert.True(sender.Send(new Ping((uint)i)));
+        }
+
+        for (var i = 0; i < 5000; i++) {
+            Assert.Equal(i, received.Take(TestTimeouts.Token()));
+        }
+    }
+
+    private sealed class Pipes : IDisposable
+    {
+        private readonly AnonymousPipeServerStream _forward = new(PipeDirection.Out);
+        private readonly AnonymousPipeServerStream _backward = new(PipeDirection.Out);
+
+        public FrameConnection Sender(int sendQueueBytes, BlockingCollection<Exception?>? closed = null)
+        {
+            var connection = new FrameConnection(new AnonymousPipeClientStream(PipeDirection.In, _backward.ClientSafePipeHandle), _forward, 1024 * 1024, "sender", sendQueueBytes);
+            connection.Start(new Handler(null, closed));
+
+            return connection;
+        }
+
+        public FrameConnection Receiver(BlockingCollection<int> received)
+        {
+            var connection = new FrameConnection(new AnonymousPipeClientStream(PipeDirection.In, _forward.ClientSafePipeHandle), _backward, 1024 * 1024, "receiver");
+            connection.Start(new Handler(received, null));
+
+            return connection;
+        }
+
+        public void Dispose()
+        {
+            _forward.Dispose();
+            _backward.Dispose();
+        }
+    }
+
+    private sealed class Handler(BlockingCollection<int>? received, BlockingCollection<Exception?>? closed) : IFrameHandler
+    {
+        public void OnFrame(MessageKind kind, ReadOnlySpan<byte> body) => received?.Add((int)WireCodec.Decode<Ping>(body).Correlation);
+
+        public void OnClosed(Exception? error) => closed?.Add(error);
+    }
+}

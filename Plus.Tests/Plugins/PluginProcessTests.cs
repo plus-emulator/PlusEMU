@@ -32,6 +32,21 @@ public sealed class PluginProcessTests
     }
 
     [Fact]
+    public async Task APluginsFolderGivenAsARelativePathWorks()
+    {
+        var harness = new PluginHarness();
+        await using var _ = harness;
+        harness.Add("echo");
+        harness.Options.Directory = Path.GetRelativePath(Environment.CurrentDirectory, harness.Root);
+        harness.NewManager();
+
+        await harness.Manager.StartAsync();
+
+        Assert.Equal(PluginState.Active, harness.Status("echo").State);
+        Assert.Equal(">hi", harness.RunAndRead("echo", "echo", "hi"));
+    }
+
+    [Fact]
     public async Task TypedArgumentsAreReadAndAWrongOneGetsTheUsage()
     {
         await using var harness = await new PluginHarness().Add("echo").Started();

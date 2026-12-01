@@ -30,6 +30,7 @@ internal sealed class FrameConnection : IDisposable
     private IFrameHandler? _handler;
     private int _waitingBytes;
     private int _closed;
+    private int _outputClosed;
 
     /// <param name="sendQueueBytes">
     /// With a value above 0, a send only queues the message and a writer thread sends it. A send then never waits
@@ -80,6 +81,11 @@ internal sealed class FrameConnection : IDisposable
             lock (_sendLock) {
                 _output.Write(frame);
                 _output.Flush();
+
+                // A close that came during the write left the output to this thread.
+                if (!IsOpen) {
+                    CloseOutput();
+                }
             }
 
             return true;
@@ -88,6 +94,19 @@ internal sealed class FrameConnection : IDisposable
             Close(null);
 
             return false;
+        }
+    }
+
+    private void CloseOutput()
+    {
+        if (Interlocked.Exchange(ref _outputClosed, 1) != 0) {
+            return;
+        }
+
+        try {
+            _output.Dispose();
+        }
+        catch (IOException) {
         }
     }
 
@@ -113,10 +132,14 @@ internal sealed class FrameConnection : IDisposable
     {
         foreach (var frame in _sendQueue!.GetConsumingEnumerable()) {
             if (!Write(frame)) {
-                return;
+                break;
             }
 
             Interlocked.Add(ref _waitingBytes, -frame.Length);
+        }
+
+        lock (_sendLock) {
+            CloseOutput();
         }
     }
 
@@ -191,14 +214,19 @@ internal sealed class FrameConnection : IDisposable
             return;
         }
 
-        _sendQueue?.CompleteAdding();
-
-        // Closing a pipe waits for a read that is in progress on it. So only the reader thread closes the input.
-        // Closing the output makes the other side end, and that ends the read.
-        try {
-            _output.Dispose();
+        // Closing a pipe waits for a read or write that is in progress on it, so a close never closes a stream that
+        // another thread uses right now. The reader thread closes the input. The output is closed here when no
+        // write runs, or else by the thread that writes. Closing the output makes the other side end.
+        if (_sendQueue != null && _handler != null) {
+            _sendQueue.CompleteAdding();
         }
-        catch (IOException) {
+        else if (_sendLock.TryEnter()) {
+            try {
+                CloseOutput();
+            }
+            finally {
+                _sendLock.Exit();
+            }
         }
 
         if (_handler == null) {

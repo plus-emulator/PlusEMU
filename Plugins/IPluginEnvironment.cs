@@ -40,21 +40,17 @@ internal interface IPluginChild : IDisposable
     /// <summary>The memory the process uses right now, in bytes. 0 when it is not known.</summary>
     long MemoryBytes { get; }
 
+    /// <summary>A line that the process wrote to its console.</summary>
+    event Action<string>? Output
+    {
+        add { }
+        remove { }
+    }
+
     void Kill();
 }
 
 internal interface IPluginProcessLauncher
 {
     IPluginChild Start(string group, PluginOptions options);
-}
-
-/// <summary>Starts a plugin process from an executable that understands <c>--plugin-host</c>.</summary>
-internal sealed class PluginProcessLauncher : IPluginProcessLauncher
-{
-    public PluginProcessLauncher(string executable, IReadOnlyList<string> leadingArguments) => throw new NotImplementedException();
-
-    /// <summary>The launcher for a running emulator: it starts its own executable again.</summary>
-    public static PluginProcessLauncher ForThisProcess() => throw new NotImplementedException();
-
-    public IPluginChild Start(string group, PluginOptions options) => throw new NotImplementedException();
 }

@@ -1,0 +1,210 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.Loader;
+using Plus.Plugin;
+using Plus.Plugin.Protocol;
+
+namespace Plus.PluginHost;
+
+/// <summary>The plugin process: its connection to the emulator and the plugins that run in it.</summary>
+internal sealed class Host : IFrameHandler
+{
+    private const int LargestFrame = 4 * 1024 * 1024;
+    private const int LogLinesPerMessage = 200;
+    private const int LongestErrorText = 4000;
+
+    private static readonly TimeSpan CallLimit = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan RegisterLimit = TimeSpan.FromSeconds(30);
+
+    private readonly FrameConnection _connection;
+    private readonly ReplyTable _replies = new();
+    private readonly ManualResetEventSlim _ended = new();
+    private readonly ConcurrentQueue<LogLine> _log = new();
+    private PluginInstance[] _plugins = [];
+    private Timer? _pump;
+    private int _exitCode;
+    private int _stopping;
+
+    public Host(Stream input, Stream output) => _connection = new(input, output, LargestFrame, "host");
+
+    public HostLimits Limits { get; private set; }
+
+    public int Run()
+    {
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => ReportFatal(e.ExceptionObject as Exception);
+        _connection.Start(this);
+        _connection.Send(new Hello(ProtocolVersion.Current, Environment.Version.ToString(), Environment.ProcessId));
+        _ended.Wait();
+        FlushLog();
+
+        return _exitCode;
+    }
+
+    public void OnFrame(MessageKind kind, ReadOnlySpan<byte> body)
+    {
+        switch (kind) {
+            case MessageKind.Welcome:
+                Begin(WireCodec.Decode<Welcome>(body));
+                break;
+            case MessageKind.RegisterResult:
+                _replies.Complete(WireCodec.Decode<RegisterResult>(body).Correlation, new(0, "", body.ToArray()));
+                break;
+            case MessageKind.CallResult:
+                var result = WireCodec.Decode<CallResult>(body);
+                _replies.Complete(result.Correlation, new((byte)result.Status, result.Error, result.Body));
+                break;
+            case MessageKind.Invoke:
+                var invoke = WireCodec.Decode<Invoke>(body);
+
+                if (invoke.Plugin < _plugins.Length) {
+                    _plugins[invoke.Plugin].Invoke(invoke);
+                }
+
+                break;
+            case MessageKind.Ping:
+                _connection.Send(new Pong(WireCodec.Decode<Ping>(body).Correlation));
+                break;
+            case MessageKind.Shutdown:
+                BeginStop();
+                break;
+            default:
+                throw new WireFormatException($"The emulator sent a message of kind {(byte)kind} that the plugin process does not know.");
+        }
+    }
+
+    public void OnClosed(Exception? error)
+    {
+        _replies.Close();
+        End(error == null ? 0 : 1);
+    }
+
+    internal bool Send<T>(in T message) where T : IWireMessage<T> => _connection.Send(message);
+
+    internal async ValueTask<byte[]> CallAsync(ushort plugin, CallKind kind, byte[] body)
+    {
+        var correlation = _replies.BeginAsync(CallLimit, out var pending);
+
+        if (!_connection.Send(new Call(correlation, plugin, kind, 0, body))) {
+            throw new PluginCallException(CallError.Unavailable, "The emulator is not reachable.");
+        }
+
+        if (await pending is not { } reply) {
+            throw new PluginCallException(CallError.Unavailable, "The emulator did not answer in time.");
+        }
+
+        return (CallStatus)reply.Status switch
+        {
+            CallStatus.Ok or CallStatus.AlreadyDone => reply.Body,
+            CallStatus.NotFound => throw new PluginCallException(CallError.NotFound, reply.Error),
+            CallStatus.Invalid => throw new PluginCallException(CallError.Invalid, reply.Error),
+            CallStatus.RateLimited => throw new PluginCallException(CallError.RateLimited, reply.Error),
+            CallStatus.TooDeep => throw new PluginCallException(CallError.TooDeep, reply.Error),
+            CallStatus.Unavailable => throw new PluginCallException(CallError.Unavailable, reply.Error),
+            _ => throw new PluginCallException(CallError.Failed, reply.Error),
+        };
+    }
+
+    internal async ValueTask<RegistrationOutcome[]> RegisterAsync(ushort plugin, Registration[] items)
+    {
+        var correlation = _replies.BeginAsync(RegisterLimit, out var pending);
+
+        if (!_connection.Send(new Register(correlation, plugin, items)) || await pending is not { } reply) {
+            throw new PluginCallException(CallError.Unavailable, "The emulator did not confirm what the plugin offers.");
+        }
+
+        return WireCodec.Decode<RegisterResult>(reply.Body).Outcomes;
+    }
+
+    internal void Log(ushort plugin, PluginLogLevel level, string message) => _log.Enqueue(new(plugin, level, message));
+
+    private void Begin(Welcome welcome)
+    {
+        if (welcome.Protocol != ProtocolVersion.Current) {
+            End(4);
+
+            return;
+        }
+
+        Limits = welcome.Limits;
+        _plugins = welcome.Plugins.Select(load => new PluginInstance(this, load)).ToArray();
+
+        foreach (var plugin in _plugins) {
+            plugin.BeginLoad();
+        }
+
+        _pump = new(_ => Pump(), null, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+    }
+
+    private void Pump()
+    {
+        FlushLog();
+
+        if (Limits.Debug) {
+            return;
+        }
+
+        foreach (var plugin in _plugins) {
+            if (plugin.Queue.Current is { } current && current.For.TotalSeconds >= Limits.QueueStuckSeconds && plugin.MarkStuck()) {
+                _connection.Send(new Stuck(plugin.Index, (int)current.For.TotalSeconds, current.What));
+            }
+        }
+    }
+
+    internal void FlushLog()
+    {
+        lock (_log) {
+            SendLog();
+        }
+    }
+
+    private void SendLog()
+    {
+        while (!_log.IsEmpty) {
+            var lines = new List<LogLine>();
+
+            while (lines.Count < LogLinesPerMessage && _log.TryDequeue(out var line)) {
+                lines.Add(line);
+            }
+
+            if (!_connection.Send(new LogBatch(lines.ToArray()))) {
+                return;
+            }
+        }
+    }
+
+    private void BeginStop()
+    {
+        if (Interlocked.Exchange(ref _stopping, 1) != 0) {
+            return;
+        }
+
+        Task.Run(async () =>
+        {
+            await Task.WhenAll(_plugins.Select(plugin => plugin.StopAsync()));
+            End(0);
+        });
+    }
+
+    private void ReportFatal(Exception? exception)
+    {
+        var plugin = -1;
+
+        foreach (var frame in exception == null ? [] : new StackTrace(exception).GetFrames()) {
+            if (frame.GetMethod()?.Module.Assembly is { } assembly && AssemblyLoadContext.GetLoadContext(assembly) is PluginAssemblyLoadContext context) {
+                plugin = context.Plugin;
+
+                break;
+            }
+        }
+
+        var text = exception?.ToString() ?? "An unknown error ended the plugin process.";
+        _connection.Send(new Fatal(plugin, text.Length > LongestErrorText ? text[..LongestErrorText] : text));
+    }
+
+    private void End(int code)
+    {
+        _exitCode = code;
+        _pump?.Dispose();
+        _ended.Set();
+    }
+}

@@ -1,0 +1,325 @@
+using System.Globalization;
+using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Plus.Plugin;
+using Plus.Plugin.Protocol;
+
+namespace Plus.PluginHost;
+
+/// <summary>One plugin in the plugin process: its code, its queue and what it registered.</summary>
+internal sealed class PluginInstance : IPluginContext, IPluginBuilder
+{
+    private const int LongestErrorText = 2000;
+
+    private static readonly TimeSpan ShortestJobInterval = TimeSpan.FromMilliseconds(250);
+
+    private readonly Host _host;
+    private readonly PluginLoad _load;
+    private readonly Dictionary<string, CommandBinding> _commands = new();
+    private readonly List<(Type Type, TimeSpan Every)> _jobs = [];
+    private readonly List<Timer> _timers = [];
+    private readonly List<IChangeListener> _listeners = [];
+    private readonly CancellationTokenSource _stopping = new();
+    private readonly ServiceCollection _services = new();
+    private PluginBase? _plugin;
+    private IServiceProvider? _provider;
+    private bool _started;
+    private int _stuckReported;
+    private int _logLines;
+    private int _logLinesDropped;
+    private long _logWindow;
+
+    public PluginInstance(Host host, PluginLoad load)
+    {
+        _host = host;
+        _load = load;
+        Index = load.Index;
+        Plugin = new(load.Id, load.Id, load.Version, load.DataDirectory);
+        Settings = new(load.Id, message => Log(PluginLogLevel.Warning, message));
+        Texts = new(load.Id, message => Log(PluginLogLevel.Warning, message));
+        Queue = new(load.Id);
+        Queue.Busy += busy =>
+        {
+            if (!busy) {
+                Volatile.Write(ref _stuckReported, 0);
+            }
+
+            _host.Send(new Running(Index, busy));
+        };
+    }
+
+    public ushort Index { get; }
+    public PluginInfo Plugin { get; }
+    public PluginQueue Queue { get; }
+    public ValueStore Settings { get; }
+    public ValueStore Texts { get; }
+    public CancellationToken Stopping => _stopping.Token;
+
+    IServiceCollection IPluginBuilder.Services => _services;
+
+    IServiceProvider IPluginContext.Services => _provider ?? throw new InvalidOperationException("The plugin's services are not built yet.");
+
+    public void BeginLoad() => Queue.Post("load", LoadAsync, error =>
+    {
+        // The log lines of the load reach the emulator before the result does.
+        _host.FlushLog();
+        _host.Send(new PluginLoaded(Index, error == null, Describe(error)));
+    });
+
+    /// <summary>True the first time it is called for the item that runs now.</summary>
+    public bool MarkStuck() => Interlocked.Exchange(ref _stuckReported, 1) == 0;
+
+    public void Listen(IChangeListener listener)
+    {
+        lock (_listeners) {
+            if (!_listeners.Contains(listener)) {
+                _listeners.Add(listener);
+            }
+        }
+    }
+
+    public ValueTask<byte[]> CallAsync(CallKind kind, byte[] body) => _host.CallAsync(Index, kind, body);
+
+    /// <summary>Lets a call run without waiting for it. A failure goes to the plugin's log.</summary>
+    public async void Forget(ValueTask call, string what)
+    {
+        try {
+            await call;
+        }
+        catch (Exception e) {
+            Log(PluginLogLevel.Warning, $"Could not {what}: {e.Message}");
+        }
+    }
+
+    public void Log(PluginLogLevel level, string message)
+    {
+        var window = Environment.TickCount64 / 60_000;
+
+        if (Interlocked.Exchange(ref _logWindow, window) != window) {
+            var dropped = Interlocked.Exchange(ref _logLinesDropped, 0);
+            Interlocked.Exchange(ref _logLines, 0);
+
+            if (dropped > 0) {
+                _host.Log(Index, PluginLogLevel.Warning, $"{dropped} log lines were dropped. The limit is {_host.Limits.LogLinesPerMinute} lines per minute.");
+            }
+        }
+
+        if (Interlocked.Increment(ref _logLines) > _host.Limits.LogLinesPerMinute) {
+            Interlocked.Increment(ref _logLinesDropped);
+
+            return;
+        }
+
+        _host.Log(Index, level, message);
+    }
+
+    public void Invoke(in Invoke invoke)
+    {
+        var correlation = invoke.Correlation;
+
+        switch (invoke.Kind) {
+            case InvokeKind.Start:
+                Queue.Post("start", () => _plugin!.StartAsync(this, _stopping.Token), error =>
+                {
+                    if (error == null) {
+                        _started = true;
+                        StartJobs();
+                    }
+
+                    _host.FlushLog();
+                    _host.Send(new InvokeResult(correlation, error == null, Describe(error)));
+                });
+                break;
+            case InvokeKind.Stop:
+                StopAsync().ContinueWith(_ => _host.Send(new InvokeResult(correlation, true, "")));
+                break;
+            case InvokeKind.Command:
+                var command = WireCodec.Decode<CommandInvocation>(invoke.Body);
+                Queue.Post($"command {command.Command}", () => RunCommand(command), error => OnCommandDone(command, error));
+                break;
+            case InvokeKind.SettingChanged:
+                var setting = WireCodec.Decode<ValueChanged>(invoke.Body);
+                Settings.Set(setting.Key, setting.Value);
+                Queue.Post("settings changed", NotifyListeners, error => ReportFailure("settings changed", error));
+                break;
+            case InvokeKind.TextChanged:
+                var text = WireCodec.Decode<ValueChanged>(invoke.Body);
+                Texts.Set(text.Key, text.Value);
+                break;
+        }
+    }
+
+    public async Task StopAsync()
+    {
+        foreach (var timer in _timers) {
+            timer.Dispose();
+        }
+
+        _timers.Clear();
+
+        if (!_started) {
+            return;
+        }
+
+        _started = false;
+
+        try {
+            await Queue.Run("stop", () => _plugin!.StopAsync(CancellationToken.None));
+        }
+        catch (Exception e) {
+            ReportFailure("stop", e);
+        }
+
+        _stopping.Cancel();
+    }
+
+    private async ValueTask LoadAsync()
+    {
+        var context = new PluginAssemblyLoadContext(Index, _load.AssemblyPath);
+        var assembly = context.LoadFromAssemblyPath(_load.AssemblyPath);
+        var types = TypesOf(assembly);
+        var entry = types.Where(type => type is { IsAbstract: false } && typeof(PluginBase).IsAssignableFrom(type)).ToList();
+
+        if (entry.Count != 1) {
+            throw new InvalidOperationException(entry.Count == 0
+                ? "The plugin has no class that derives from PluginBase."
+                : $"The plugin has {entry.Count} classes that derive from PluginBase. It must have one.");
+        }
+
+        _plugin = (PluginBase)Activator.CreateInstance(entry[0])!;
+        _services.AddSingleton(this);
+        _services.AddSingleton<IPluginContext>(this);
+        _services.AddSingleton(Plugin);
+        _services.AddSingleton<IPluginLog>(new HostLog(this));
+        _services.AddSingleton(typeof(ISettings<>), typeof(SettingsHolder<>));
+        _services.AddSingleton(typeof(ITexts<>), typeof(TextsHolder<>));
+        _plugin.Configure(this);
+
+        var registrations = new List<Registration>();
+        var commands = new List<CommandBinding>();
+
+        foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {
+            if (type.GetCustomAttribute<CommandAttribute>() is { } command) {
+                var binding = new CommandBinding(type, command);
+                _services.TryAddSingleton(type);
+                commands.Add(binding);
+                registrations.Add(new(RegistrationKind.Command, command.Name.ToLowerInvariant(), command.Description, binding.Usage, command.Permission));
+            }
+
+            if (type.GetCustomAttribute<ScheduleAttribute>() is { } schedule && typeof(IScheduledJob).IsAssignableFrom(type)) {
+                var every = TimeSpan.Parse(schedule.Every, CultureInfo.InvariantCulture);
+                _services.TryAddSingleton(type);
+                _jobs.Add((type, every < ShortestJobInterval ? ShortestJobInterval : every));
+            }
+
+            if (type.GetCustomAttribute<SettingsAttribute>() != null) {
+                registrations.AddRange(Settings.Defaults(type).Select(value => new Registration(RegistrationKind.Setting, value.Key, value.Default, "", "")));
+            }
+
+            if (type.GetCustomAttribute<TextsAttribute>() != null) {
+                registrations.AddRange(Texts.Defaults(type).Select(value => new Registration(RegistrationKind.Text, value.Key, value.Default, "", "")));
+            }
+        }
+
+        _provider = _services.BuildServiceProvider();
+        var outcomes = await _host.RegisterAsync(Index, registrations.ToArray());
+        var nextCommand = 0;
+
+        for (var i = 0; i < registrations.Count && i < outcomes.Length; i++) {
+            var (registration, outcome) = (registrations[i], outcomes[i]);
+
+            switch (registration.Kind) {
+                case RegistrationKind.Command when outcome.Accepted:
+                    _commands[registration.Name] = commands[nextCommand++];
+                    break;
+                case RegistrationKind.Command:
+                    nextCommand++;
+                    Log(PluginLogLevel.Warning, $"The command '{registration.Name}' was not added: {outcome.Error}");
+                    break;
+                case RegistrationKind.Setting:
+                    Settings.Set(registration.Name, outcome.Value);
+                    break;
+                case RegistrationKind.Text:
+                    Texts.Set(registration.Name, outcome.Value);
+                    break;
+            }
+        }
+    }
+
+    private ValueTask RunCommand(CommandInvocation invocation)
+    {
+        if (!_started || !_commands.TryGetValue(invocation.Command, out var command)) {
+            return ValueTask.CompletedTask;
+        }
+
+        return command.ExecuteAsync(_provider!, new HostCommandContext(this, new(this, invocation.Player), invocation.Arguments));
+    }
+
+    private void OnCommandDone(CommandInvocation invocation, Exception? error)
+    {
+        if (error == null) {
+            return;
+        }
+
+        ReportFailure($"command {invocation.Command}", error);
+        Forget(new HostPlayer(this, invocation.Player).WhisperAsync("Something went wrong with this command."), "tell the player about the failed command");
+    }
+
+    private ValueTask NotifyListeners()
+    {
+        IChangeListener[] listeners;
+
+        lock (_listeners) {
+            listeners = _listeners.ToArray();
+        }
+
+        foreach (var listener in listeners) {
+            listener.OnChanged();
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private void StartJobs()
+    {
+        foreach (var (type, every) in _jobs) {
+            var busy = 0;
+            _timers.Add(new(_ =>
+            {
+                // A run that is still waiting or running is not queued a second time.
+                if (Interlocked.Exchange(ref busy, 1) != 0) {
+                    return;
+                }
+
+                Queue.Post($"job {type.Name}", () => ((IScheduledJob)_provider!.GetRequiredService(type)).RunAsync(_stopping.Token), error =>
+                {
+                    Volatile.Write(ref busy, 0);
+                    ReportFailure($"job {type.Name}", error);
+                });
+            }, null, every, every));
+        }
+    }
+
+    private void ReportFailure(string what, Exception? error)
+    {
+        if (error == null || error is OperationCanceledException) {
+            return;
+        }
+
+        var text = error.ToString();
+        _host.Send(new HandlerFailed(Index, what, text.Length > LongestErrorText ? text[..LongestErrorText] : text));
+    }
+
+    private static string Describe(Exception? error) => error == null ? "" : $"{error.GetType().Name}: {error.Message}";
+
+    private static Type[] TypesOf(Assembly assembly)
+    {
+        try {
+            return assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException e) {
+            return e.Types.Where(type => type != null).ToArray()!;
+        }
+    }
+}

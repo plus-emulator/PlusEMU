@@ -10,7 +10,7 @@ namespace Plus.Tests.Plugins;
 /// <summary>A plugins folder on disk, a fake hotel, and a plugin manager that runs real plugin processes.</summary>
 internal sealed class PluginHarness : IAsyncDisposable
 {
-    public static readonly PlayerSnapshot Frank = new(42, "Frank", "hr-100-61", "hello", 7, 15);
+    public static readonly PlayerSnapshot Frank = new(42, "Frank", "hr-100-61", "M", "hello", 15);
 
     public PluginHarness(Action<PluginOptions>? configure = null, IPluginProcessLauncher? launcher = null)
     {

@@ -91,7 +91,7 @@ public sealed class WireFormatTests
     [Fact]
     public void EveryMessageReadsBackWhatWasWritten()
     {
-        var player = new PlayerSnapshot(42, "Frank", "hr-100-61", "hello", 7, 15);
+        var player = new PlayerSnapshot(42, "Frank", "hr-100-61", "M", "hello", 15);
 
         AssertRoundTrip(new Hello(ProtocolVersion.Current, "11.0.0", 4242), m => Assert.Equal(4242, m.ProcessId));
         AssertRoundTrip(

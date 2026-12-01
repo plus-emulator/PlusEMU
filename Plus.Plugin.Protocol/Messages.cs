@@ -154,15 +154,15 @@ internal readonly record struct RegisterResult(uint Correlation, RegistrationOut
             WireCodec.ReadList<RegistrationOutcome>(ref reader, 9));
 }
 
-internal readonly record struct PlayerSnapshot(int Id, string Name, string Look, string Motto, int Rank, int RoomId) : IWireBody<PlayerSnapshot>
+internal readonly record struct PlayerSnapshot(int Id, string Name, string Look, string Gender, string Motto, int RoomId) : IWireBody<PlayerSnapshot>
 {
     public void Write(WireWriter writer)
     {
         writer.WriteInt32(Id);
         writer.WriteString(Name);
         writer.WriteString(Look);
+        writer.WriteString(Gender);
         writer.WriteString(Motto);
-        writer.WriteInt32(Rank);
         writer.WriteInt32(RoomId);
     }
 
@@ -171,7 +171,7 @@ internal readonly record struct PlayerSnapshot(int Id, string Name, string Look,
             reader.ReadString(),
             reader.ReadString(),
             reader.ReadString(),
-            reader.ReadInt32(),
+            reader.ReadString(),
             reader.ReadInt32());
 }
 

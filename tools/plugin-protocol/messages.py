@@ -19,7 +19,7 @@ SHAPES = [
     ("Register", "Register", "uint Correlation, ushort Plugin, Registration[] Items"),
     ("RegistrationOutcome", None, "bool Accepted, string Error, string Value"),
     ("RegisterResult", "RegisterResult", "uint Correlation, RegistrationOutcome[] Outcomes"),
-    ("PlayerSnapshot", None, "int Id, string Name, string Look, string Motto, int Rank, int RoomId"),
+    ("PlayerSnapshot", None, "int Id, string Name, string Look, string Gender, string Motto, int RoomId"),
     ("Invoke", "Invoke", "uint Correlation, ushort Plugin, InvokeKind Kind, byte[] Body"),
     ("CommandInvocation", None, "PlayerSnapshot Player, string Command, string[] Arguments"),
     ("ValueChanged", None, "string Key, string Value"),

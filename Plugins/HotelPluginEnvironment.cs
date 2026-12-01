@@ -137,7 +137,7 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
         public void Execute(GameClient session, Room room, string[] parameters)
         {
             var habbo = session.GetHabbo();
-            var player = new PlayerSnapshot(habbo.Id, habbo.Username, habbo.Look, habbo.Motto, 0, (int)room.Id);
+            var player = new PlayerSnapshot(habbo.Id, habbo.Username, habbo.Look, habbo.Gender, habbo.Motto, (int)room.Id);
 
             if (!environment.Execute(pluginId, Key, player, parameters)) {
                 session.SendWhisper(NotAvailable);

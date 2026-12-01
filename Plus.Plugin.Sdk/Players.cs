@@ -8,7 +8,6 @@ public interface IPlayer
     string Look { get; }
     string Gender { get; }
     string Motto { get; }
-    int Rank { get; }
 
     /// <summary>The room the player is in, or null.</summary>
     RoomId? RoomId { get; }
@@ -41,7 +40,7 @@ public interface IPlayer
 }
 
 /// <summary>Public data of a player who may be offline.</summary>
-public sealed record PlayerProfile(PlayerId Id, string Name, string Look, string Gender, string Motto, int Rank, bool IsOnline);
+public sealed record PlayerProfile(PlayerId Id, string Name, string Look, string Gender, string Motto, bool IsOnline);
 
 public interface IPlayers
 {

@@ -35,6 +35,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     public PluginManager(PluginOptions options, IPluginProcessLauncher launcher, IPluginEnvironment environment, ILogger logger, TimeProvider clock)
     {
+        // The plugin process needs full paths. The folder in the config is relative to the emulator's folder.
+        options.Directory = Path.GetFullPath(options.Directory);
         _options = options;
         _launcher = launcher;
         _environment = environment;

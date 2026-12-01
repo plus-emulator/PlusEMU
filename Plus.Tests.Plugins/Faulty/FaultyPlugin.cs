@@ -60,7 +60,18 @@ public sealed class FaultCommand : ICommand
                     }
                 }
 
-                context.Reply($"refused {refused}");
+                // The flood used up the plugin's calls for this second, so the last message is sent until it gets through.
+                while (true) {
+                    try {
+                        await context.Player.WhisperAsync($"refused {refused}");
+
+                        break;
+                    }
+                    catch (PluginCallException e) when (e.Error == CallError.RateLimited) {
+                        await Task.Delay(50);
+                    }
+                }
+
                 break;
             default:
                 context.Reply("ok");

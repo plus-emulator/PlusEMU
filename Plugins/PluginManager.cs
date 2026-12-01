@@ -87,6 +87,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
         && entry is { State: PluginState.Active, Group: { } group }
         && group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Command, WireCodec.Encode(new CommandInvocation(player, command, arguments))));
 
+    /// <summary>
+    /// Asks a plugin and waits a short time for the answer. Returns false when there is no answer to use:
+    /// the plugin is not running, it did not answer in time, or a time budget is used up. The caller then goes on without the plugin.
+    /// </summary>
+    public bool TryHook(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer) => throw new NotImplementedException();
+
     public void SettingChanged(string key, string value) => SendValue(InvokeKind.SettingChanged, key, value);
 
     public void TextChanged(string key, string value) => SendValue(InvokeKind.TextChanged, key, value);

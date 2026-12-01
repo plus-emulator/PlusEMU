@@ -23,6 +23,24 @@ public sealed class PluginOptions
     public int FirstRestartDelayMs { get; set; } = 500;
     public int LongestRestartDelayMs { get; set; } = 30_000;
 
+    /// <summary>How long the game waits for one answer of a plugin, in microseconds.</summary>
+    public int HookMicroseconds { get; set; } = 2000;
+
+    /// <summary>The time all plugin answers in one room may take together, per 50 milliseconds, in microseconds.</summary>
+    public int RoomHookBudgetMicroseconds { get; set; } = 4000;
+
+    /// <summary>The time all plugin answers for one player outside a room may take together, per second, in microseconds.</summary>
+    public int PlayerHookBudgetMicroseconds { get; set; } = 10_000;
+
+    /// <summary>The time the game may wait for one plugin process in all rooms together, per 50 milliseconds, in microseconds.</summary>
+    public int ProcessHookBudgetMicroseconds { get; set; } = 20_000;
+
+    /// <summary>After this many answers in a row that came too late, the game stops waiting for that process until it answers a ping.</summary>
+    public int HookTimeoutsBeforeSkip { get; set; } = 3;
+
+    /// <summary>A process that does not answer a ping in this time is restarted.</summary>
+    public int PingSeconds { get; set; } = 5;
+
     /// <summary>Switches the time limits off, so an author can stop in a debugger.</summary>
     public bool Debug { get; set; }
 }
@@ -61,4 +79,14 @@ public sealed record PluginStatus(
     int Restarts,
     long Calls,
     long Failures,
-    IReadOnlyList<string> Commands);
+    IReadOnlyList<string> Commands)
+{
+    /// <summary>Answers that came in time.</summary>
+    public long HooksAnswered { get; init; }
+
+    /// <summary>Answers that did not come in time.</summary>
+    public long HookTimeouts { get; init; }
+
+    /// <summary>Questions that were not asked: the plugin was down, silent, or a time budget was used up.</summary>
+    public long HooksSkipped { get; init; }
+}

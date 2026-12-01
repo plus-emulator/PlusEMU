@@ -413,6 +413,23 @@ internal readonly record struct Stuck(ushort Plugin, int Seconds, string What) :
             reader.ReadString());
 }
 
+internal readonly record struct HandlerFailed(ushort Plugin, string What, string Error) : IWireMessage<HandlerFailed>
+{
+    public static MessageKind Wire => MessageKind.HandlerFailed;
+
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt16(Plugin);
+        writer.WriteString(What);
+        writer.WriteString(Error);
+    }
+
+    public static HandlerFailed Read(ref WireReader reader) =>
+        new(reader.ReadUInt16(),
+            reader.ReadString(),
+            reader.ReadString());
+}
+
 internal readonly record struct Shutdown(bool Restarting) : IWireMessage<Shutdown>
 {
     public static MessageKind Wire => MessageKind.Shutdown;

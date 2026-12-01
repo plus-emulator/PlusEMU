@@ -35,6 +35,7 @@ SHAPES = [
     ("LogBatch", "Log", "LogLine[] Lines"),
     ("Fatal", "Fatal", "int Plugin, string Text"),
     ("Stuck", "Stuck", "ushort Plugin, int Seconds, string What"),
+    ("HandlerFailed", "HandlerFailed", "ushort Plugin, string What, string Error"),
     ("Shutdown", "Shutdown", "bool Restarting"),
     ("PlayerText", None, "int PlayerId, string Text"),
 ]

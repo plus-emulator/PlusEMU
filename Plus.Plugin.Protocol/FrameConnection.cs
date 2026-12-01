@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 
 namespace Plus.Plugin.Protocol;
 
@@ -24,7 +25,10 @@ internal sealed class FrameConnection : IDisposable
     private readonly int _largestIncomingFrame;
     private readonly string _name;
     private readonly Lock _sendLock = new();
+    private readonly BlockingCollection<byte[]>? _sendQueue;
+    private readonly int _sendQueueBytes;
     private IFrameHandler? _handler;
+    private int _waitingBytes;
     private int _closed;
 
     /// <param name="sendQueueBytes">
@@ -33,14 +37,12 @@ internal sealed class FrameConnection : IDisposable
     /// </param>
     public FrameConnection(Stream input, Stream output, int largestIncomingFrame, string name, int sendQueueBytes = 0)
     {
-        if (sendQueueBytes > 0) {
-            throw new NotImplementedException();
-        }
-
         _input = input;
         _output = output;
         _largestIncomingFrame = largestIncomingFrame;
         _name = name;
+        _sendQueueBytes = sendQueueBytes;
+        _sendQueue = sendQueueBytes > 0 ? new() : null;
     }
 
     public bool IsOpen => Volatile.Read(ref _closed) == 0;
@@ -49,6 +51,10 @@ internal sealed class FrameConnection : IDisposable
     {
         _handler = handler;
         new Thread(ReadLoop) { IsBackground = true, Name = $"plugin-channel-{_name}" }.Start();
+
+        if (_sendQueue != null) {
+            new Thread(WriteLoop) { IsBackground = true, Name = $"plugin-channel-{_name}-send" }.Start();
+        }
     }
 
     /// <summary>Returns false when the connection is closed.</summary>
@@ -65,9 +71,14 @@ internal sealed class FrameConnection : IDisposable
         writer.PatchInt32(header, writer.Length - HeaderSize);
         writer.PatchByte(header + 4, (byte)T.Wire);
 
+        return _sendQueue == null ? Write(writer.Written) : Queue(writer.Written.ToArray());
+    }
+
+    private bool Write(ReadOnlySpan<byte> frame)
+    {
         try {
             lock (_sendLock) {
-                _output.Write(writer.Written);
+                _output.Write(frame);
                 _output.Flush();
             }
 
@@ -77,6 +88,35 @@ internal sealed class FrameConnection : IDisposable
             Close(null);
 
             return false;
+        }
+    }
+
+    private bool Queue(byte[] frame)
+    {
+        if (Interlocked.Add(ref _waitingBytes, frame.Length) > _sendQueueBytes) {
+            Close(new IOException($"More than {_sendQueueBytes} bytes wait to be sent. The other side does not read."));
+
+            return false;
+        }
+
+        try {
+            _sendQueue!.Add(frame);
+
+            return true;
+        }
+        catch (InvalidOperationException) {
+            return false;
+        }
+    }
+
+    private void WriteLoop()
+    {
+        foreach (var frame in _sendQueue!.GetConsumingEnumerable()) {
+            if (!Write(frame)) {
+                return;
+            }
+
+            Interlocked.Add(ref _waitingBytes, -frame.Length);
         }
     }
 
@@ -116,6 +156,12 @@ internal sealed class FrameConnection : IDisposable
         }
 
         Close(error);
+
+        try {
+            _input.Dispose();
+        }
+        catch (IOException) {
+        }
     }
 
     private bool ReadWhole(byte[] buffer, int count, bool endAllowed)
@@ -145,16 +191,18 @@ internal sealed class FrameConnection : IDisposable
             return;
         }
 
+        _sendQueue?.CompleteAdding();
+
+        // Closing a pipe waits for a read that is in progress on it. So only the reader thread closes the input.
+        // Closing the output makes the other side end, and that ends the read.
         try {
             _output.Dispose();
         }
         catch (IOException) {
         }
 
-        try {
+        if (_handler == null) {
             _input.Dispose();
-        }
-        catch (IOException) {
         }
 
         _handler?.OnClosed(error);

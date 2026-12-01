@@ -19,6 +19,7 @@ internal enum MessageKind : byte
     Log = 53,
     Fatal = 54,
     Stuck = 55,
+    HandlerFailed = 56,
     Shutdown = 60,
 }
 

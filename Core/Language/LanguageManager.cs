@@ -23,5 +23,9 @@ public class LanguageManager : ILanguageManager
         _logger.LogInformation("Loaded " + _values.Count + " language locales.");
     }
 
+    public event Action? Reloaded;
+
+    public string Ensure(string key, string defaultValue) => throw new NotImplementedException();
+
     public string TryGetValue(string value) => _values.ContainsKey(value) ? _values[value] : $"No language locale found for [{value}]";
 }

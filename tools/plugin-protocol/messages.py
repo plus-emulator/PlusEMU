@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Writes Plus.Plugin.Protocol/Messages.cs from the table below.
+
+Run it from the repository root after you change a message:
+    python3 tools/plugin-protocol/messages.py
+
+Each row is: name, MessageKind member (None for a nested or body shape), fields.
+A shape must come before the shapes that contain it.
+"""
+from pathlib import Path
+
+SHAPES = [
+    ("Hello", "Hello", "int Protocol, string Runtime, int ProcessId"),
+    ("HostLimits", None, "int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug"),
+    ("PluginLoad", None, "ushort Index, string Id, string Version, string AssemblyPath, string DataDirectory"),
+    ("Welcome", "Welcome", "int Protocol, HostLimits Limits, PluginLoad[] Plugins"),
+    ("PluginLoaded", "PluginLoaded", "ushort Index, bool Ok, string Error"),
+    ("Registration", None, "RegistrationKind Kind, string Name, string Text, string Usage, string Permission"),
+    ("Register", "Register", "uint Correlation, ushort Plugin, Registration[] Items"),
+    ("RegistrationOutcome", None, "bool Accepted, string Error, string Value"),
+    ("RegisterResult", "RegisterResult", "uint Correlation, RegistrationOutcome[] Outcomes"),
+    ("PlayerSnapshot", None, "int Id, string Name, string Look, string Motto, int Rank, int RoomId"),
+    ("Invoke", "Invoke", "uint Correlation, ushort Plugin, InvokeKind Kind, byte[] Body"),
+    ("CommandInvocation", None, "PlayerSnapshot Player, string Command, string[] Arguments"),
+    ("ValueChanged", None, "string Key, string Value"),
+    ("InvokeResult", "InvokeResult", "uint Correlation, bool Ok, string Error"),
+    ("Hook", "Hook", "uint Correlation, ushort Plugin, ushort Type, byte[] Body"),
+    ("HookResult", "HookResult", "uint Correlation, HookStatus Status, byte[] Body"),
+    ("Call", "Call", "uint Correlation, ushort Plugin, CallKind Kind, byte Depth, byte[] Body"),
+    ("CallResult", "CallResult", "uint Correlation, CallStatus Status, string Error, byte[] Body"),
+    ("Ping", "Ping", "uint Correlation"),
+    ("Pong", "Pong", "uint Correlation"),
+    ("Running", "Running", "ushort Plugin, bool Active"),
+    ("LogLine", None, "ushort Plugin, PluginLogLevel Level, string Message"),
+    ("LogBatch", "Log", "LogLine[] Lines"),
+    ("Fatal", "Fatal", "int Plugin, string Text"),
+    ("Stuck", "Stuck", "ushort Plugin, int Seconds, string What"),
+    ("Shutdown", "Shutdown", "bool Restarting"),
+    ("PlayerText", None, "int PlayerId, string Text"),
+]
+
+# type: (write call, read call, smallest size in bytes)
+PRIMITIVES = {
+    "byte": ("WriteByte({0})", "reader.ReadByte()", 1),
+    "bool": ("WriteBool({0})", "reader.ReadBool()", 1),
+    "ushort": ("WriteUInt16({0})", "reader.ReadUInt16()", 2),
+    "int": ("WriteInt32({0})", "reader.ReadInt32()", 4),
+    "uint": ("WriteUInt32({0})", "reader.ReadUInt32()", 4),
+    "long": ("WriteInt64({0})", "reader.ReadInt64()", 8),
+    "ulong": ("WriteUInt64({0})", "reader.ReadUInt64()", 8),
+    "double": ("WriteDouble({0})", "reader.ReadDouble()", 8),
+    "string": ("WriteString({0})", "reader.ReadString()", 4),
+    "byte[]": ("WriteBytes({0})", "reader.ReadBytes().ToArray()", 4),
+    "string[]": ("WriteStrings({0})", "reader.ReadStrings()", 4),
+}
+
+ENUMS = {
+    "RegistrationKind": "byte",
+    "InvokeKind": "byte",
+    "CallKind": "ushort",
+    "CallStatus": "byte",
+    "HookStatus": "byte",
+    "PluginLogLevel": "byte",
+}
+
+
+def main():
+    names = {shape[0] for shape in SHAPES}
+    sizes = {}
+
+    def smallest(type_):
+        if type_ in PRIMITIVES:
+            return PRIMITIVES[type_][2]
+        if type_ in ENUMS:
+            return PRIMITIVES[ENUMS[type_]][2]
+        if type_.endswith("[]"):
+            return 4
+        return sizes[type_]
+
+    out = [
+        "// Written by tools/plugin-protocol/messages.py. Change the table there, not this file.",
+        "namespace Plus.Plugin.Protocol;",
+        "",
+    ]
+
+    for name, kind, fields in SHAPES:
+        parsed = [field.strip().split(" ") for field in fields.split(",")]
+        sizes[name] = sum(smallest(type_) for type_, _ in parsed)
+        writes, reads = [], []
+
+        for type_, field in parsed:
+            if type_ in PRIMITIVES:
+                writes.append("writer." + PRIMITIVES[type_][0].format(field) + ";")
+                reads.append(PRIMITIVES[type_][1])
+            elif type_ in ENUMS:
+                base = ENUMS[type_]
+                writes.append("writer." + PRIMITIVES[base][0].format(f"({base}){field}") + ";")
+                reads.append(f"({type_}){PRIMITIVES[base][1]}")
+            elif type_.endswith("[]") and type_[:-2] in names:
+                item = type_[:-2]
+                writes.append(f"WireCodec.WriteList(writer, {field});")
+                reads.append(f"WireCodec.ReadList<{item}>(ref reader, {sizes[item]})")
+            elif type_ in names:
+                writes.append(f"{field}.Write(writer);")
+                reads.append(f"{type_}.Read(ref reader)")
+            else:
+                raise SystemExit(f"{name}.{field}: unknown type {type_}")
+
+        interface = f"IWireMessage<{name}>" if kind else f"IWireBody<{name}>"
+        out.append(f"internal readonly record struct {name}({fields}) : {interface}")
+        out.append("{")
+
+        if kind:
+            out.append(f"    public static MessageKind Wire => MessageKind.{kind};")
+            out.append("")
+
+        out.append("    public void Write(WireWriter writer)")
+        out.append("    {")
+        out += ["        " + write for write in writes]
+        out.append("    }")
+        out.append("")
+
+        if len(reads) == 1:
+            out.append(f"    public static {name} Read(ref WireReader reader) => new({reads[0]});")
+        else:
+            out.append(f"    public static {name} Read(ref WireReader reader) =>")
+            out.append("        new(" + ",\n            ".join(reads) + ");")
+
+        out.append("}")
+        out.append("")
+
+    Path("Plus.Plugin.Protocol/Messages.cs").write_text("\n".join(out).rstrip("\n") + "\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,4 +1,4 @@
-# Plus plugin system - specification (draft 11)
+# Plus plugin system - specification (draft 12)
 
 Status: ready to start phase 0. Phase 0 settles the open points in section 16.1 before any runtime code is written. Nothing in this document is built yet.
 
@@ -132,7 +132,7 @@ The client part of a plugin and the themes of Volt are not here. They sit in the
 
 Rules:
 
-- `id` matches `^[a-z][a-z0-9]{2,23}$`. It has no separator, so `plg_<id>_<table>` always names one plugin. Names such as `plus`, `admin`, `core`, `volt` and `system` are reserved. The id is the prefix for the plugin's tables, settings, texts, permission keys, Wired boxes, interactions and messages. Two plugins cannot share an id.
+- `id` has 3 to 24 lower-case letters and digits and starts with a letter. It has no separator, so `plg_<id>_<table>` always names one plugin. Names such as `plus`, `admin`, `core`, `volt` and `system` are reserved. The id is the prefix for the plugin's tables, settings, texts, permission keys, Wired boxes, interactions and messages. Two plugins cannot share an id.
 - `version` follows Semantic Versioning. `sdk` is the SDK version the plugin was built for. The host refuses a plugin that needs a newer SDK and tells the owner. The plugin host always supplies its own copy of the SDK runtime, so an older plugin runs against the current one.
 - `messages` is an optional whole number. Without it the number is 0. A plugin with a client part sets it, and raises it when it changes its messages in a way that an older client part cannot read. The client part states the same number. Volt starts the client part only when the two numbers are equal.
 - **The emulator never loads a plugin DLL.** It reads the manifest with a metadata reader, as data, with a size limit.
@@ -161,7 +161,10 @@ The owner can also mark a single plugin to run alone. That is useful for a plugi
 - **Crash or kill.** The emulator sees the channel close. Every waiting hook is skipped at once. Plus restarts the process with a growing delay.
 - **Who did it.** The plugin host tells the emulator which plugin's code it is about to run, as part of the normal messages. A plugin that causes the end of its process twice in 10 minutes is switched off, and the owner is told. Work that went well in between does not reset this count, so a player cannot keep a broken command alive.
 - **A process that keeps ending.** When a plugin process ends 5 times in a row and no single plugin can be named, all its plugins are switched off.
-- **A stuck handler.** A handler on the plugin's queue that runs longer than 30 seconds is reported by the plugin host. The emulator restarts the process and counts it against that plugin.
+- **A stuck handler.** A handler on the plugin's queue that runs longer than 30 seconds is reported by the plugin host. The emulator restarts the process and counts it against that plugin. Work that a handler started and did not wait for is timed in the same way.
+- **A start that never ends.** A plugin that does not start in time is marked as failed. The emulator then replaces the process, so the other plugins run in a clean process without it. A failed plugin stays failed until the owner starts it again.
+- **A process that is gone.** The emulator watches the end of the process itself, not only the end of the channel. A process that the plugin started can keep the channel open.
+- **Console output.** A line that a plugin process writes to its console is cut at 4096 characters, and at most 300 lines per minute reach the log.
 - **Hang.** A hook that does not answer in time is skipped (section 9). After three timeouts in a row the emulator stops waiting on that process at all: every hook for it is skipped at once until the process answers a ping. If it stays silent, it is restarted.
 - **Bad messages.** A message that is malformed or breaks a limit ends the process. It is treated like a crash.
 - **Boot.** Plugin processes start after the core services. The network listeners wait for the plugins up to a limit, then open anyway. `--no-plugins` starts the server without plugins.
@@ -269,7 +272,7 @@ Safety nets against mistakes, on by default:
 - **Rate limits.** Calls that write have a generous rate limit, so a plugin in a loop cannot flood the database or the economy. The owner can change the limits.
 - **Audit log.** Calls that give or take currency, furni or badges, and calls that kick, mute or ban, are written to a log with the plugin id. The owner can see which plugin did what.
 - **What a plugin uses.** The emulator records which parts of the SDK each plugin has used. `plugins info levels` shows it. The author declares nothing.
-- **Names.** A plugin command cannot take the name of a built-in command or of another plugin's command. Names of Wired boxes, interactions, tables, settings and messages start with the plugin id.
+- **Names.** A plugin command cannot take the name of a built-in command or of another plugin's command. A command name has 1 to 32 lower-case letters, digits and underscores. Names of Wired boxes, interactions, tables, settings and messages start with the plugin id. Settings and texts of plugins are stored under `plugin.<id>.<name>`, so they can never match a setting of the hotel.
 - **Messages from players.** A message that a client sends to a plugin is checked for size and has a rate limit per player, before it reaches the plugin. A room copy never includes furni that can be exchanged for currency, or limited furni, unless the owner switches that on.
 - **Clean errors.** A failed call gets a plain error code and a safe text. No detail of the emulator (SQL text, stack traces) crosses the channel.
 

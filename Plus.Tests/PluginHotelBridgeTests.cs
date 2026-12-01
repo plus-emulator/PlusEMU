@@ -135,7 +135,8 @@ public partial class PlacedFurniRoomTests
     {
         var settings = new BridgeValues();
         var texts = new BridgeValues();
-        settings.Values["levels.old"] = "7";
+        settings.Values["plugin.levels.old"] = "7";
+        settings.Values["levels.hotel"] = "a setting of the hotel itself";
         var bridge = HotelBridge(HotelCommands(), settings, texts);
         var changedSettings = new List<(string, string)>();
         var changedTexts = new List<(string, string)>();
@@ -144,13 +145,15 @@ public partial class PlacedFurniRoomTests
 
         Assert.Equal("5", bridge.EnsureSetting("levels.xp", "5"));
         Assert.Equal("7", bridge.EnsureSetting("levels.old", "1"));
+        Assert.Equal("mine", bridge.EnsureSetting("levels.hotel", "mine"));
         Assert.Equal("Hello", bridge.EnsureText("levels.hello", "Hello"));
-        Assert.Equal("5", settings.Values["levels.xp"]);
+        Assert.Equal("5", settings.Values["plugin.levels.xp"]);
+        Assert.False(settings.Values.ContainsKey("levels.xp"));
 
-        settings.Values["levels.xp"] = "9";
+        settings.Values["plugin.levels.xp"] = "9";
         settings.Values["hotel.name"] = "Other";
         settings.RaiseReloaded();
-        texts.Values["levels.hello"] = "Hallo";
+        texts.Values["plugin.levels.hello"] = "Hallo";
         texts.RaiseReloaded();
         settings.RaiseReloaded();
 
@@ -188,6 +191,13 @@ public partial class PlacedFurniRoomTests
             Assert.Equal("7", settings.Ensure("levels.old", "1"));
             Assert.Equal("Hello", texts.Ensure("levels.hello", "Hello"));
             Assert.Equal("Hello", texts.TryGetValue("levels.hello"));
+
+            using (var connection = database.Connection()) {
+                connection.Execute("INSERT INTO server_locale VALUES ('levels.empty', NULL)");
+            }
+
+            await texts.Reload();
+            Assert.Equal("Fallback", texts.Ensure("levels.empty", "Fallback"));
             Assert.Equal("5", settings.TryGetValue("levels.xp"));
 
             using (var connection = database.Connection()) {

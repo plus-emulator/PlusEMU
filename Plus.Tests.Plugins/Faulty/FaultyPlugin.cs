@@ -41,6 +41,21 @@ public sealed class FaultCommand : ICommand
             case "exit":
                 Environment.Exit(3);
                 break;
+            case "orphan":
+                // The plugin leaves a process of its own behind and then ends its host.
+                System.Diagnostics.Process.Start("sleep", "25");
+                Environment.FailFast("fail fast with a child process on purpose");
+                break;
+            case "spam":
+                Console.Out.Write(new string('x', 600_000));
+                Console.Out.Write('\n');
+                Console.Out.Flush();
+                context.Reply("spammed");
+                break;
+            case "hanglater":
+                _ = HangLater();
+                context.Reply("later");
+                break;
             case "memory":
                 var blocks = new List<byte[]>();
 
@@ -77,6 +92,12 @@ public sealed class FaultCommand : ICommand
                 context.Reply("ok");
                 break;
         }
+    }
+
+    private static async Task HangLater()
+    {
+        await Task.Delay(50);
+        Thread.Sleep(Timeout.Infinite);
     }
 
     private static int Overflow(int depth) => Overflow(depth + 1) + depth;

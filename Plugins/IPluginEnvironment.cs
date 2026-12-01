@@ -47,6 +47,13 @@ internal interface IPluginChild : IDisposable
         remove { }
     }
 
+    /// <summary>Raised when the process has ended, for any reason.</summary>
+    event Action? Exited
+    {
+        add { }
+        remove { }
+    }
+
     void Kill();
 }
 

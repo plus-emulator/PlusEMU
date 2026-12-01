@@ -126,6 +126,13 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
     private static partial Regex SdkRule();
 }
 
+/// <summary>The names that a plugin may give to the things it adds.</summary>
+internal static class PluginNames
+{
+    /// <summary>True for a chat command name that a plugin may register.</summary>
+    public static bool IsCommandName(string name) => throw new NotImplementedException();
+}
+
 internal static class PluginManifestReader
 {
     private const string ResourceName = "plugin.json";

@@ -7,7 +7,10 @@ public sealed class CommandAttribute(string name) : Attribute
     public string Name { get; } = name;
     public string Description { get; init; } = "";
 
-    /// <summary>A key that the owner gives to ranks, such as <c>levels.use</c>. Empty means that every player may use the command.</summary>
+    /// <summary>
+    /// A key that the owner gives to ranks, such as <c>levels.use</c>. Empty lets every player use the command.
+    /// A key named here is declared by that alone, so it needs no <see cref="PermissionKeyAttribute"/>.
+    /// </summary>
     public string Permission { get; init; } = "";
 }
 

@@ -11,10 +11,12 @@ public sealed record RoomSnapshot(
     bool GameRunning,
     IReadOnlyList<TeamInfo> Teams);
 
+/// <param name="Height">The height of the floor, without furni.</param>
 public sealed record TileInfo(Tile Tile, double Height, bool Walkable);
 
-/// <summary>One furni to place for a player, from the player's inventory.</summary>
-public sealed record FurniToPlace(int InventoryItemId, Tile Tile, int Rotation, string State = "");
+/// <summary>One furni to place for a player. The emulator takes an item with this definition from the player's inventory.</summary>
+/// <param name="Height">The height in the room. Null puts the furni on top of what is on the tile.</param>
+public sealed record FurniToPlace(int DefinitionId, Tile Tile, int Rotation, string State = "", double? Height = null);
 
 /// <summary>One furni to move in the room.</summary>
 public sealed record FurniToMove(FurniId FurniId, Tile Tile, int Rotation);
@@ -24,6 +26,9 @@ public sealed record BatchResult(int Done, IReadOnlyList<string> Failures);
 
 public sealed record RoomCopyOptions(PlayerId NewOwnerId, string Name, bool WithFurni);
 
+/// <param name="FurniLeftOut">The furni that the copy rules left out.</param>
+public sealed record RoomCopyResult(RoomId Room, int FurniCopied, int FurniLeftOut);
+
 public interface IRooms
 {
     ValueTask<RoomInfo?> FindAsync(RoomId roomId);
@@ -31,7 +36,10 @@ public interface IRooms
     /// <summary>Reads a whole room in one call. The room must be loaded.</summary>
     ValueTask<RoomSnapshot?> SnapshotAsync(RoomId roomId);
 
-    /// <summary>Places furni from a player's inventory. The emulator applies the same rules as for the player.</summary>
+    /// <summary>
+    /// Places furni from a player's inventory, in the order of the list. The emulator applies the same rules as for the player.
+    /// A furni that the player has no item for fails.
+    /// </summary>
     ValueTask<BatchResult> PlaceAsync(RoomId roomId, PlayerId playerId, IReadOnlyList<FurniToPlace> furni);
 
     ValueTask<BatchResult> MoveAsync(RoomId roomId, PlayerId playerId, IReadOnlyList<FurniToMove> furni);
@@ -46,7 +54,7 @@ public interface IRooms
     /// Copies a room. Furni that can be exchanged for currency and limited furni are left out,
     /// unless the hotel owner switched that off.
     /// </summary>
-    ValueTask<RoomId> CopyAsync(RoomId roomId, RoomCopyOptions options);
+    ValueTask<RoomCopyResult> CopyAsync(RoomId roomId, RoomCopyOptions options);
 
     ValueTask SetOwnerAsync(RoomId roomId, PlayerId newOwnerId);
 

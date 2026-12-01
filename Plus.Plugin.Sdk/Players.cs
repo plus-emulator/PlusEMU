@@ -13,17 +13,24 @@ public interface IPlayer
     /// <summary>The room the player is in, or null.</summary>
     RoomId? RoomId { get; }
 
+    /// <summary>The avatar of the player in the current room, or null.</summary>
+    AvatarId? Avatar { get; }
+
     bool IsIdle { get; }
 
     /// <summary>False after the player logged out.</summary>
     bool IsOnline { get; }
 
-    /// <summary>The row of this player in a <see cref="PlayerDataAttribute"/> class. The SDK loads and saves it.</summary>
+    /// <summary>
+    /// The row of this player in a <see cref="PlayerDataAttribute"/> class. The SDK loads and saves it.
+    /// The row is loaded before the plugin gets any event, hook or command for this player.
+    /// </summary>
     TData Data<TData>() where TData : class, new();
 
+    /// <summary>True when the player's rank has the permission key. It is a local read, so a hook may use it.</summary>
     bool Has(string permissionKey);
 
-    /// <summary>The number that the player's rank has for a permission key, or the fallback.</summary>
+    /// <summary>The number that the player's rank has for a permission key, or the fallback. It is a local read, so a hook may use it.</summary>
     int Number(string permissionKey, int fallback);
 
     ValueTask WhisperAsync(string text);
@@ -45,6 +52,12 @@ public interface IPlayers
 
     ValueTask<PlayerProfile?> ProfileAsync(PlayerId playerId);
     ValueTask<PlayerProfile?> ProfileAsync(string name);
+
+    /// <summary>Reads many profiles in one call. A player who does not exist has no entry.</summary>
+    ValueTask<IReadOnlyDictionary<PlayerId, PlayerProfile>> ProfilesAsync(IReadOnlyCollection<PlayerId> players);
+
+    /// <summary>Counts the furni with this definition in the inventory of a player.</summary>
+    ValueTask<int> CountFurniAsync(PlayerId player, int definitionId);
 
     /// <summary>Calls that give, take or change something. They also work for a player who is offline.</summary>
     IPlayerActions Actions { get; }
@@ -83,8 +96,8 @@ public interface IPlayerActions
     ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once);
     ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once);
 
-    /// <summary>Changes the look. The emulator refuses clothes that the player does not own.</summary>
-    ValueTask SetLookAsync(PlayerId playerId, string look, string gender);
+    /// <summary>Changes the look. Returns false when the emulator refused it because the player does not own all of the clothes.</summary>
+    ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender);
 
     ValueTask SetMottoAsync(PlayerId playerId, string motto);
     ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration);

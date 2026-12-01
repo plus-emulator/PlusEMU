@@ -17,9 +17,20 @@ public enum HookContext
 
     /// <summary>The furni that the room owner picked in the box, with position and state.</summary>
     PickedFurni = 8,
+
+    /// <summary>The avatars on the tiles of each picked furni. They come in <see cref="WiredHook.Avatars"/>.</summary>
     AvatarsOnPicked = 16,
+
+    /// <summary>
+    /// The avatars on the tiles around each picked furni, also on a diagonal: the 8 tiles around a furni of one tile.
+    /// They come in <see cref="WiredHook.Avatars"/>.
+    /// </summary>
     AvatarsNearPicked = 32,
+
+    /// <summary>The game teams with their scores and members.</summary>
     Teams = 64,
+
+    /// <summary>All avatars in the room. They come in <see cref="WiredHook.Avatars"/>.</summary>
     RoomAvatars = 128,
 }
 
@@ -107,8 +118,23 @@ public sealed record FurniSourceField(string Label) : WiredField(Label);
 
 public sealed record DelayField(string Label) : WiredField(Label);
 
+/// <summary>A choice of a game team. The slot holds the <see cref="GameTeam"/> value, from 1 for red to 4 for yellow.</summary>
+public sealed record TeamField(string Label, int Slot) : WiredField(Label);
+
 /// <summary>What the room owner set in the box.</summary>
-public sealed record WiredSettings(IReadOnlyList<int> Numbers, string Text, IReadOnlyList<FurniId> FurniIds, TimeSpan Delay);
+public sealed record WiredSettings(IReadOnlyList<int> Numbers, string Text, IReadOnlyList<FurniId> FurniIds, TimeSpan Delay)
+{
+    /// <summary>The number in a slot, or the fallback when the box has no value there, for example a box saved before the field existed.</summary>
+    public int Number(int slot, int fallback = 0) => slot >= 0 && slot < Numbers.Count ? Numbers[slot] : fallback;
+
+    /// <summary>The team in the slot of a <see cref="TeamField"/>, or <see cref="GameTeam.None"/> when the slot holds no team.</summary>
+    public GameTeam Team(int slot)
+    {
+        var team = (GameTeam)Number(slot);
+
+        return team is >= GameTeam.Red and <= GameTeam.Yellow ? team : GameTeam.None;
+    }
+}
 
 public sealed record AvatarInfo(AvatarId Id, PlayerId? PlayerId, string Name, Tile Tile, double Height, int Rotation, GameTeam Team, int Effect, int HandItem, bool IsBot);
 
@@ -188,21 +214,59 @@ public sealed class FurniBallAttribute(string name) : Attribute
 
 public interface IFurniBall
 {
+    /// <summary>The emulator reads it when the plugin starts, and again after a setting of the plugin changes.</summary>
     BallParameters Parameters { get; }
 }
 
 public sealed record BallParameters
 {
+    /// <summary>How many tiles a kick sends the ball.</summary>
     public int KickPower { get; init; } = 6;
+
+    /// <summary>How many tiles a dribble moves the ball. A dribble is a step into the ball during a walk.</summary>
     public int DribblePower { get; init; } = 1;
+
+    /// <summary>The wait between two moves of a slow ball, in milliseconds. A faster ball waits this time divided by its speed.</summary>
     public int StepMilliseconds { get; init; } = 500;
 
-    /// <summary>The furni state for each speed. Without it the emulator uses its own states.</summary>
+    /// <summary>The furni state for each speed, from speed 0 up. Without it the emulator uses its own states.</summary>
     public IReadOnlyList<string>? States { get; init; }
 
+    /// <summary>The weight of the chance that the ball rolls past an avatar in its way.</summary>
     public int AvatarPass { get; init; } = 1;
+
+    /// <summary>The weight of the chance that the ball stops at an avatar in its way.</summary>
     public int AvatarStop { get; init; } = 1;
+
+    /// <summary>The weight of the chance that the ball bounces back from an avatar in its way.</summary>
     public int AvatarBounce { get; init; } = 1;
+
+    /// <summary>How many times the ball may turn around at a blocked tile in one move before it stops.</summary>
     public int MaxTurns { get; init; } = 2;
+
+    /// <summary>How long the goal flashes after a score, in milliseconds.</summary>
     public int GoalFlashMilliseconds { get; init; } = 2000;
+}
+
+/// <summary>
+/// Declares the furniture row of a Wired box, a furni interaction or a ball, so the owner does not add it by hand.
+/// It goes on the class that has the <see cref="WiredEffectAttribute"/>, <see cref="WiredConditionAttribute"/>, <see cref="WiredTriggerAttribute"/>,
+/// <see cref="FurniInteractionAttribute"/> or <see cref="FurniBallAttribute"/>. The row gets the interaction name of that attribute.
+/// The emulator adds the row when the hotel has no furni with this item name. Selling the furni stays the owner's choice.
+/// </summary>
+/// <param name="name">The item name of the furni. It starts with the plugin id and an underscore.</param>
+[AttributeUsage(AttributeTargets.Class, Inherited = false)]
+public sealed class FurniDefinitionAttribute(string name) : Attribute
+{
+    public string Name { get; } = name;
+
+    /// <summary>The name that players see.</summary>
+    public string PublicName { get; init; } = "";
+
+    public FurniKind Kind { get; init; } = FurniKind.Floor;
+    public int Width { get; init; } = 1;
+    public int Length { get; init; } = 1;
+    public bool CanWalk { get; init; }
+    public bool CanSit { get; init; }
+    public bool CanStack { get; init; } = true;
 }

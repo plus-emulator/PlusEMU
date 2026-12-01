@@ -2,7 +2,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Plus.Plugin;
 
-/// <summary>The entry class of a plugin. A plugin has exactly one class that derives from it.</summary>
+/// <summary>
+/// The entry class of a plugin. A plugin has exactly one class that derives from it.
+/// The SDK finds the plugin's handlers, hooks, commands and Wired boxes by their interfaces and attributes.
+/// </summary>
 public abstract class PluginBase
 {
     /// <summary>Adds the plugin's own services. Runs once, before anything else of the plugin.</summary>
@@ -27,6 +30,13 @@ public interface IPluginContext
 {
     PluginInfo Plugin { get; }
     IServiceProvider Services { get; }
+}
+
+/// <summary>Hands work to the plugin's queue. A hook or a Wired box uses it for work that makes calls.</summary>
+public interface IPluginQueue
+{
+    /// <summary>Runs the work on the plugin's queue later, after the work that waits there already.</summary>
+    void Post(Func<CancellationToken, ValueTask> work);
 }
 
 /// <param name="DataDirectory">A folder that belongs to this plugin, for its own files.</param>

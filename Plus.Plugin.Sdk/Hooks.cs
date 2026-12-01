@@ -5,7 +5,8 @@ public interface IPluginHook;
 
 /// <summary>
 /// Runs while the game waits for the answer. A hook is short, does no slow work and makes no calls.
-/// Several hooks can run at the same time, so shared state needs care.
+/// It hands slower work to <see cref="IPluginQueue"/>. Several hooks can run at the same time, so shared state needs care.
+/// One class may implement several handler, hook and command interfaces.
 /// </summary>
 public interface IHook<in THook> where THook : IPluginHook
 {
@@ -52,6 +53,7 @@ public sealed class PlayerWalkRequested(IPlayer player, RoomId roomId, Tile from
     public RoomId RoomId { get; } = roomId;
     public Tile From { get; } = from;
     public Tile Target { get; } = target;
+    /// <summary>The time since the last walk request of this player that was let through. A cancelled request does not count.</summary>
     public TimeSpan SinceLastRequest { get; } = sinceLastRequest;
 }
 

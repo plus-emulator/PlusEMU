@@ -3,6 +3,8 @@ namespace Plus.Plugin;
 /// <summary>
 /// Makes a record a named message between the plugin and its client part.
 /// The name starts with the plugin id and a dot, such as <c>battlepass.state</c>.
+/// A message property may be a <c>bool</c>, <c>int</c>, <c>long</c>, <c>double</c>, <c>string</c>, <see cref="DateTime"/> (in UTC),
+/// an enum, a typed id such as <see cref="PlayerId"/>, a list of these or another record of these.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class MessageAttribute(string name) : Attribute
@@ -10,22 +12,28 @@ public sealed class MessageAttribute(string name) : Attribute
     public string Name { get; } = name;
 }
 
-/// <summary>Handles a message from the client part of a player. Runs on the plugin's queue.</summary>
+/// <summary>
+/// Handles a message from the client part of a player. Runs on the plugin's queue.
+/// One class may implement several handler, hook and command interfaces.
+/// </summary>
 public interface IMessageHandler<in TMessage> where TMessage : class
 {
     ValueTask HandleAsync(TMessage message, MessageContext context);
+}
+
+/// <summary>
+/// Answers a request from the client part of a player. Runs on the plugin's queue.
+/// The request and the answer are both <see cref="MessageAttribute"/> records.
+/// </summary>
+public interface IRequestHandler<in TRequest, TAnswer> where TRequest : class where TAnswer : class
+{
+    ValueTask<TAnswer> HandleAsync(TRequest request, MessageContext context);
 }
 
 public abstract class MessageContext
 {
     public abstract IPlayer Player { get; }
     public abstract CancellationToken Cancellation { get; }
-
-    /// <summary>True when the client waits for an answer.</summary>
-    public abstract bool IsRequest { get; }
-
-    /// <summary>Answers a request of the client. The answer is a message record.</summary>
-    public abstract void Reply(object message);
 }
 
 public interface IClientMessages
@@ -37,7 +45,10 @@ public interface IClientMessages
     ValueTask SendAsync(IPlayer player, object message);
 }
 
-/// <summary>Declares a permission key that the owner gives to ranks, such as <c>levels.use</c>.</summary>
+/// <summary>
+/// Declares a permission key that the owner gives to ranks, such as <c>walklimit.ignore</c>.
+/// Use it only for a key that no <see cref="CommandAttribute.Permission"/> names. A command declares its own key.
+/// </summary>
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
 public sealed class PermissionKeyAttribute(string key) : Attribute
 {

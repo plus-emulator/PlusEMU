@@ -134,6 +134,7 @@ internal sealed class HostPlayer(PluginInstance plugin, PlayerSnapshot snapshot)
     public string Motto => snapshot.Motto;
     public int Rank => snapshot.Rank;
     public RoomId? RoomId => snapshot.RoomId == 0 ? null : new(snapshot.RoomId);
+    public AvatarId? Avatar => throw new NotSupportedException(NotYet);
     public bool IsIdle => false;
     public bool IsOnline => true;
 

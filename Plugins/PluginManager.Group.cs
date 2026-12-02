@@ -105,7 +105,7 @@ internal sealed partial class PluginManager
             var wait = _hooks.BeginBlocking();
             var started = Stopwatch.GetTimestamp();
 
-            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, payload.ToArray()))) {
+            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, 0, payload.ToArray()))) {
                 wait.Wait(TimeSpan.Zero, out _);
                 Interlocked.Increment(ref member.HooksSkipped);
 

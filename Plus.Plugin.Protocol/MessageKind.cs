@@ -12,6 +12,7 @@ internal enum MessageKind : byte
     Event = 25,
     PlayersOnline = 26,
     PlayerData = 27,
+    PlayersGone = 28,
     Hook = 30,
     HookResult = 31,
     Call = 40,

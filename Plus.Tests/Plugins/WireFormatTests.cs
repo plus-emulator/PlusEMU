@@ -123,7 +123,7 @@ public sealed class WireFormatTests
                 Assert.Equal(new[] { "a", "b" }, command.Arguments);
             });
         AssertRoundTrip(new InvokeResult(11, false, "boom"), m => Assert.False(m.Ok));
-        AssertRoundTrip(new Hook(12, 0, 77, [1, 2, 3]), m => Assert.Equal(77, m.Type));
+        AssertRoundTrip(new Hook(12, 0, 77, 0, [1, 2, 3]), m => Assert.Equal(77, m.Type));
         AssertRoundTrip(new HookResult(12, HookStatus.Failed, [4]), m => Assert.Equal(HookStatus.Failed, m.Status));
         AssertRoundTrip(new Call(13, 4, CallKind.PlayerAlert, 3, WireCodec.Encode(new PlayerText(42, "hi"))), m => Assert.Equal("hi", WireCodec.Decode<PlayerText>(m.Body).Text));
         AssertRoundTrip(new CallResult(13, CallStatus.RateLimited, "slow down", []), m => Assert.Equal(CallStatus.RateLimited, m.Status));

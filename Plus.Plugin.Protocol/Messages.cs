@@ -241,7 +241,7 @@ internal readonly record struct InvokeResult(uint Correlation, bool Ok, string E
             reader.ReadString());
 }
 
-internal readonly record struct Hook(uint Correlation, ushort Plugin, ushort Type, byte[] Body) : IWireMessage<Hook>
+internal readonly record struct Hook(uint Correlation, ushort Plugin, ushort Type, ushort Handler, byte[] Body) : IWireMessage<Hook>
 {
     public static MessageKind Wire => MessageKind.Hook;
 
@@ -250,11 +250,13 @@ internal readonly record struct Hook(uint Correlation, ushort Plugin, ushort Typ
         writer.WriteUInt32(Correlation);
         writer.WriteUInt16(Plugin);
         writer.WriteUInt16(Type);
+        writer.WriteUInt16(Handler);
         writer.WriteBytes(Body);
     }
 
     public static Hook Read(ref WireReader reader) =>
         new(reader.ReadUInt32(),
+            reader.ReadUInt16(),
             reader.ReadUInt16(),
             reader.ReadUInt16(),
             reader.ReadBytes().ToArray());
@@ -493,14 +495,19 @@ internal readonly record struct PlayersOnline(ulong Version, PlayerSnapshot[] Pl
             WireCodec.ReadList<PlayerSnapshot>(ref reader, 24));
 }
 
-internal readonly record struct PlayerRef(int PlayerId) : IWireBody<PlayerRef>
+internal readonly record struct PlayersGone(ushort Plugin, PlayerSnapshot[] Players) : IWireMessage<PlayersGone>
 {
+    public static MessageKind Wire => MessageKind.PlayersGone;
+
     public void Write(WireWriter writer)
     {
-        writer.WriteInt32(PlayerId);
+        writer.WriteUInt16(Plugin);
+        WireCodec.WriteList(writer, Players);
     }
 
-    public static PlayerRef Read(ref WireReader reader) => new(reader.ReadInt32());
+    public static PlayersGone Read(ref WireReader reader) =>
+        new(reader.ReadUInt16(),
+            WireCodec.ReadList<PlayerSnapshot>(ref reader, 24));
 }
 
 internal readonly record struct PlayerRoomEntry(int PlayerId, int RoomId, string RoomName, int OwnerId, string OwnerName) : IWireBody<PlayerRoomEntry>

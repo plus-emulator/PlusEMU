@@ -20,6 +20,9 @@ internal sealed class WiredBoxes
 
     public IEnumerable<Type> Classes => _boxes.Select(box => box.Class);
 
+    /// <summary>The names of the plugin's triggers by class, so an answer can fire them.</summary>
+    public IReadOnlyDictionary<Type, string> Triggers => _triggers;
+
     /// <summary>Finds the box classes of a plugin. A class whose attribute does not fit its interface is left out with a warning.</summary>
     public static WiredBoxes Find(IEnumerable<Type> types, Action<string> warn)
     {
@@ -141,7 +144,7 @@ internal sealed class WiredBoxes
         request.GameRunning,
         [.. request.Teams.Select(team => new TeamInfo(Team(team.Team), team.Score, [.. team.Members.Select(id => new AvatarId(id))]))]);
 
-    private static AvatarInfo Avatar(WiredAvatar avatar) => new(new(avatar.Id), avatar.PlayerId > 0 ? new PlayerId(avatar.PlayerId) : null, avatar.Name,
+    internal static AvatarInfo Avatar(WiredAvatar avatar) => new(new(avatar.Id), avatar.PlayerId > 0 ? new PlayerId(avatar.PlayerId) : null, avatar.Name,
         new(avatar.X, avatar.Y), avatar.Z, avatar.Rotation, Team(avatar.Team), avatar.Effect, avatar.HandItem, avatar.IsBot);
 
     private static FurniInfo Furni(FurniSnapshot furni) => new(new(furni.Id), furni.DefinitionId, furni.ItemName, furni.InteractionName,

@@ -1,4 +1,5 @@
 using Plus.HabboHotel.Achievements;
+using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users;
 
@@ -37,6 +38,11 @@ public sealed class ItemInteractorFactory(
 
         if (Plus.HabboHotel.Items.Wired.WiredStackEngine.IsSignalAntenna(item)) {
             return new InteractorWiredAntenna(new InteractorGenericSwitch(quests, rewards));
+        }
+
+        // A plugin interaction is looked up by name on every use, so a furni of a plugin that is gone is a plain furni again.
+        if (PluginFurni.TryGetInteraction(item.Definition.InteractionName, out var interaction)) {
+            return new InteractorPlugin(item, interaction, new InteractorGenericSwitch(quests, rewards));
         }
 
         return item.Definition.InteractionType switch

@@ -806,6 +806,7 @@ public partial class RoomItemHandling
         // A user's move or placement stores only a direction the furni has (FurnitureDirections.Place). A republish in place, such as a
         // data save, is not a move: it keeps the stored rotation (a background saved at 2 keeps 2 though its asset lacks it).
         var inPlace = !newItem && newX == item.GetX && newY == item.GetY && newRot == item.Rotation;
+        var (fromX, fromY, fromRotation) = (item.GetX, item.GetY, item.Rotation);
 
         if (session != null && !inPlace) {
             newRot = FurnitureDirections.Place(item.Definition, newRot);
@@ -990,15 +991,21 @@ public partial class RoomItemHandling
 
         // A newly admitted item's placement normalization is its initial state; a moved item's is a change.
         if (!onRoller && session != null) {
+            var interactor = item.Interactor;
+
             using (newItem ? FurnitureStateEvents.Placing(_room, item) : null) {
                 item.Moving = !newItem;
 
                 try {
-                    item.Interactor.OnPlace(session, item);
+                    interactor.OnPlace(session, item);
                 }
                 finally {
                     item.Moving = false;
                 }
+            }
+
+            if (!newItem && !inPlace) {
+                interactor.OnMove(session, item, fromX, fromY, fromRotation);
             }
         }
 

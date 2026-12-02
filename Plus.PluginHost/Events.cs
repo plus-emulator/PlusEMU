@@ -30,6 +30,7 @@ internal static class EventCodec
         [typeof(AchievementUnlocked)] = PluginEventType.AchievementUnlocked,
         [typeof(GameScoreChanged)] = PluginEventType.GameScoreChanged,
         [typeof(RoomLoaded)] = PluginEventType.RoomLoaded,
+        [typeof(BallScored)] = PluginEventType.BallScored,
     };
 
     public static readonly IReadOnlyDictionary<Type, PluginHookType> Hooks = new Dictionary<Type, PluginHookType>
@@ -91,6 +92,11 @@ internal static class EventCodec
                 var room = WireCodec.Decode<RoomLoad>(body);
 
                 return new RoomLoaded(new(new(room.RoomId), room.RoomName, new(room.OwnerId), room.OwnerName));
+            case PluginEventType.BallScored:
+                var goal = WireCodec.Decode<BallGoal>(body);
+
+                return new BallScored(new(goal.RoomId), Info(goal.Ball), Enum.IsDefined((GameTeam)goal.Team) ? (GameTeam)goal.Team : GameTeam.None,
+                    goal.PlayerId == 0 ? null : plugin.Player(goal.PlayerId));
             default:
                 throw new WireFormatException($"The event {(ushort)type} is not known to this plugin process.");
         }
@@ -112,7 +118,7 @@ internal static class EventCodec
         };
     }
 
-    private static FurniInfo Info(in FurniSnapshot data) =>
+    internal static FurniInfo Info(in FurniSnapshot data) =>
         new(new(data.Id), data.DefinitionId, data.ItemName, data.InteractionName, new(data.X, data.Y), data.Width, data.Length, data.Height, data.Rotation, data.State,
             new(data.OwnerId));
 

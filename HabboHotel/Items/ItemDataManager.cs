@@ -3,6 +3,7 @@ using System.Data;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Plus.Database;
+using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Users.Inventory.Furniture;
@@ -14,6 +15,7 @@ public class ItemDataManager : IItemDataManager, IStartable
 {
     private readonly ILogger<ItemDataManager> _logger;
     private readonly IDatabase _database;
+    private readonly Lock _swap = new();
     public Dictionary<int, uint> Gifts { get; private set; } = new(0); //<SpriteId, Item>
     public Dictionary<uint, ItemDefinition> Items { get; private set; } = new(0);
 
@@ -64,52 +66,7 @@ public class ItemDataManager : IItemDataManager, IStartable
         if (itemData != null) {
             foreach (DataRow row in itemData.Rows) {
                 try {
-                    var productType = Convert.ToString(row["type"])?.ToLowerInvariant() ?? "s";
-                    var definition = new ItemDefinition
-                    {
-                        Id = Convert.ToUInt32(row["id"]),
-                        SpriteId = Convert.ToInt32(row["sprite_id"]),
-                        ItemName = Convert.ToString(row["item_name"]),
-                        PublicName = Convert.ToString(row["public_name"]),
-                        FurniName = itemData.Columns.Contains("name") ? Convert.ToString(row["name"]) ?? "" : "",
-                        ProductType = productType,
-                        Type = productType == "s" ? ItemType.Floor : ItemType.Wall,
-                        Width = Convert.ToInt32(row["width"]),
-                        Length = Convert.ToInt32(row["length"]),
-                        Height = FurnitureNumbers.FromCell(row["stack_height"]),
-                        Stackable = FurnitureNumbers.BooleanFromCell(row["can_stack"]),
-                        Walkable = FurnitureNumbers.BooleanFromCell(row["is_walkable"]),
-                        IsSeat = FurnitureNumbers.BooleanFromCell(row["can_sit"]),
-                        AllowEcotronRecycle = FurnitureNumbers.BooleanFromCell(row["allow_recycle"]),
-                        AllowTrade = FurnitureNumbers.BooleanFromCell(row["allow_trade"]),
-                        AllowMarketplaceSell = FurnitureNumbers.BooleanFromCell(row["allow_marketplace_sell"]),
-                        AllowGift = FurnitureNumbers.BooleanFromCell(row["allow_gift"]),
-                        AllowInventoryStack = FurnitureNumbers.BooleanFromCell(row["allow_inventory_stack"]),
-                        InteractionType = ReadInteractionType(Convert.ToString(row["item_name"]), Convert.ToString(row["interaction_type"]), ReadWiredType(row["wired_id"])),
-                        WiredType = ReadWiredType(row["wired_id"]),
-                        InteractionName = Convert.ToString(row["interaction_type"]) ?? string.Empty,
-                        BehaviourData = Convert.ToInt32(row["behaviour_data"]),
-                        Modes = Convert.ToInt32(row["interaction_modes_count"]),
-                        VendingIds = (!string.IsNullOrEmpty(Convert.ToString(row["vending_ids"])) && Convert.ToString(row["vending_ids"]) != "0")
-                            ? Convert.ToString(row["vending_ids"]).Split(",").Select(FurnitureNumbers.ParseInt).ToList()
-                            : new(0),
-                        AdjustableHeights = (!string.IsNullOrEmpty(Convert.ToString(row["height_adjustable"])) && Convert.ToString(row["height_adjustable"]) != "0")
-                            ? Convert.ToString(row["height_adjustable"]).Split(",").Select(FurnitureNumbers.Parse).ToList()
-                            : new(0),
-                        EffectId = Convert.ToInt32(row["effect_id"]),
-                        IsRare = FurnitureNumbers.BooleanFromCell(row["is_rare"]),
-                        ExtraRot = FurnitureNumbers.BooleanFromCell(row["extra_rot"]),
-                        FurniLine = row.Table.Columns.Contains("furni_line") ? Convert.ToString(row["furni_line"], CultureInfo.InvariantCulture) ?? "" : "",
-                        Directions = FurnitureDirections.For(Convert.ToString(row["item_name"])),
-                        DefaultDirection = row.Table.Columns.Contains("default_dir") && row["default_dir"] is not DBNull ? Convert.ToInt32(row["default_dir"], CultureInfo.InvariantCulture) : 0,
-                        FigureSetIds = ReadFigureSetIds(row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
-                        BreedingPetType = ReadBreedingPetType(Convert.ToString(row["item_name"]), row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
-                        PetPackage = ReadPetPackage(row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null)
-                                     ?? PetPackage.Hatchling(Convert.ToString(row["item_name"]) ?? ""),
-                        Revision = row.Table.Columns.Contains("revision") && row["revision"] is not DBNull ? Convert.ToInt32(row["revision"], CultureInfo.InvariantCulture) : 0,
-                        CustomParams = row.Table.Columns.Contains("custom_params") ? Convert.ToString(row["custom_params"], CultureInfo.InvariantCulture) ?? "" : "",
-                        SpecialType = row.Table.Columns.Contains("special_type") && row["special_type"] is not DBNull ? Convert.ToInt32(row["special_type"], CultureInfo.InvariantCulture) : 1,
-                    };
+                    var definition = Read(row);
 
                     // Rows sharing a classname take the defaultdir of its furnidata row.
                     if (row.Table.Columns.Contains("has_furnidata")) {
@@ -137,13 +94,84 @@ public class ItemDataManager : IItemDataManager, IStartable
             }
         }
 
-        Gifts = gifts;
-        Items = items;
+        lock (_swap) {
+            Gifts = gifts;
+            Items = items;
+        }
+
         _logger.LogInformation("Item Manager -> LOADED");
     }
 
+    private static ItemDefinition Read(DataRow row)
+    {
+        var productType = Convert.ToString(row["type"])?.ToLowerInvariant() ?? "s";
+
+        return new ItemDefinition
+        {
+            Id = Convert.ToUInt32(row["id"]),
+            SpriteId = Convert.ToInt32(row["sprite_id"]),
+            ItemName = Convert.ToString(row["item_name"]),
+            PublicName = Convert.ToString(row["public_name"]),
+            FurniName = row.Table.Columns.Contains("name") ? Convert.ToString(row["name"]) ?? "" : "",
+            ProductType = productType,
+            Type = productType == "s" ? ItemType.Floor : ItemType.Wall,
+            Width = Convert.ToInt32(row["width"]),
+            Length = Convert.ToInt32(row["length"]),
+            Height = FurnitureNumbers.FromCell(row["stack_height"]),
+            Stackable = FurnitureNumbers.BooleanFromCell(row["can_stack"]),
+            Walkable = FurnitureNumbers.BooleanFromCell(row["is_walkable"]),
+            IsSeat = FurnitureNumbers.BooleanFromCell(row["can_sit"]),
+            AllowEcotronRecycle = FurnitureNumbers.BooleanFromCell(row["allow_recycle"]),
+            AllowTrade = FurnitureNumbers.BooleanFromCell(row["allow_trade"]),
+            AllowMarketplaceSell = FurnitureNumbers.BooleanFromCell(row["allow_marketplace_sell"]),
+            AllowGift = FurnitureNumbers.BooleanFromCell(row["allow_gift"]),
+            AllowInventoryStack = FurnitureNumbers.BooleanFromCell(row["allow_inventory_stack"]),
+            InteractionType = ReadInteractionType(Convert.ToString(row["item_name"]), Convert.ToString(row["interaction_type"]), ReadWiredType(row["wired_id"])),
+            WiredType = ReadWiredType(row["wired_id"]),
+            InteractionName = Convert.ToString(row["interaction_type"]) ?? string.Empty,
+            BehaviourData = Convert.ToInt32(row["behaviour_data"]),
+            Modes = Convert.ToInt32(row["interaction_modes_count"]),
+            VendingIds = (!string.IsNullOrEmpty(Convert.ToString(row["vending_ids"])) && Convert.ToString(row["vending_ids"]) != "0")
+                ? Convert.ToString(row["vending_ids"]).Split(",").Select(FurnitureNumbers.ParseInt).ToList()
+                : new(0),
+            AdjustableHeights = (!string.IsNullOrEmpty(Convert.ToString(row["height_adjustable"])) && Convert.ToString(row["height_adjustable"]) != "0")
+                ? Convert.ToString(row["height_adjustable"]).Split(",").Select(FurnitureNumbers.Parse).ToList()
+                : new(0),
+            EffectId = Convert.ToInt32(row["effect_id"]),
+            IsRare = FurnitureNumbers.BooleanFromCell(row["is_rare"]),
+            ExtraRot = FurnitureNumbers.BooleanFromCell(row["extra_rot"]),
+            FurniLine = row.Table.Columns.Contains("furni_line") ? Convert.ToString(row["furni_line"], CultureInfo.InvariantCulture) ?? "" : "",
+            Directions = FurnitureDirections.For(Convert.ToString(row["item_name"])),
+            DefaultDirection = row.Table.Columns.Contains("default_dir") && row["default_dir"] is not DBNull ? Convert.ToInt32(row["default_dir"], CultureInfo.InvariantCulture) : 0,
+            FigureSetIds = ReadFigureSetIds(row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
+            BreedingPetType = ReadBreedingPetType(Convert.ToString(row["item_name"]), row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
+            PetPackage = ReadPetPackage(row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null)
+                         ?? PetPackage.Hatchling(Convert.ToString(row["item_name"]) ?? ""),
+            Revision = row.Table.Columns.Contains("revision") && row["revision"] is not DBNull ? Convert.ToInt32(row["revision"], CultureInfo.InvariantCulture) : 0,
+            CustomParams = row.Table.Columns.Contains("custom_params") ? Convert.ToString(row["custom_params"], CultureInfo.InvariantCulture) ?? "" : "",
+            SpecialType = row.Table.Columns.Contains("special_type") && row["special_type"] is not DBNull ? Convert.ToInt32(row["special_type"], CultureInfo.InvariantCulture) : 1,
+        };
+    }
+
     /// <summary>Adds the definitions of new furniture rows to the loaded ones. A definition that is loaded already keeps its object.</summary>
-    internal void Add(DataTable rows) => throw new NotImplementedException();
+    internal void Add(DataTable rows)
+    {
+        lock (_swap) {
+            var items = new Dictionary<uint, ItemDefinition>(Items);
+            var gifts = new Dictionary<int, uint>(Gifts);
+
+            foreach (DataRow row in rows.Rows) {
+                var definition = Read(row);
+
+                if (items.TryAdd(definition.Id, definition)) {
+                    gifts.TryAdd(definition.SpriteId, definition.Id);
+                }
+            }
+
+            Gifts = gifts;
+            Items = items;
+        }
+    }
 
     public ItemDefinition? GetItemByName(string name)
     {
@@ -186,6 +214,11 @@ public class ItemDataManager : IItemDataManager, IStartable
                 WiredBoxCategory.Condition => InteractionType.WiredCondition,
                 _ => InteractionType.WiredEffect
             };
+        }
+
+        // A ball of a plugin is a ball of the hotel with the plugin's numbers.
+        if (PluginFurni.TryGetBall(interactionType, out _)) {
+            return InteractionType.Football;
         }
 
         if (itemName is "sb_rail" or "sb_ramp" or "sb_block") {

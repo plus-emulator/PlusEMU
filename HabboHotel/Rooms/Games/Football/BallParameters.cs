@@ -27,7 +27,11 @@ internal sealed record BallParameters
     public int GoalFlashMilliseconds { get; init; } = 2000;
 
     /// <summary>The numbers of a plugin ball, or of the hotel's own ball.</summary>
-    public static BallParameters For(Item ball) => throw new NotImplementedException();
+    public static BallParameters For(Item ball) =>
+        PluginFurni.TryGetBall(ball.Definition.InteractionName, out var plugin) ? plugin.Parameters
+        : ball.Definition.ItemName.StartsWith("es_puck", StringComparison.Ordinal) ? Puck : Default;
 
-    public string State(int speed) => throw new NotImplementedException();
+    public string State(int speed) => States.IsDefaultOrEmpty
+        ? (speed * 11).ToString(CultureInfo.InvariantCulture)
+        : States[Math.Clamp(speed, 0, States.Length - 1)];
 }

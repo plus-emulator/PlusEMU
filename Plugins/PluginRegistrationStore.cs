@@ -6,8 +6,8 @@ using Plus.Database;
 namespace Plus.Plugins;
 
 /// <summary>
-/// The rows of plugin registrations in the table <c>plugin_registrations</c>. At boot it fills the Wired registry, before the furniture
-/// definitions load, so furni of plugin boxes are Wired boxes before any plugin process runs.
+/// The rows of plugin registrations in the table <c>plugin_registrations</c>. At boot it fills the Wired registry and the furni table of plugins,
+/// before the furniture definitions load, so furni of plugin boxes are Wired boxes and furni of plugin balls are balls before any plugin process runs.
 /// </summary>
 internal sealed class PluginRegistrationStore(IDatabase database, ILogger<PluginRegistrationStore> logger) : IPluginRegistrationStore, IStartable
 {
@@ -16,15 +16,15 @@ internal sealed class PluginRegistrationStore(IDatabase database, ILogger<Plugin
     public Task Start()
     {
         try {
-            var boxes = PluginRegistrations.Fill(Load());
+            var registrations = PluginRegistrations.Fill(Load());
 
-            if (boxes > 0) {
-                logger.LogInformation("Plugin Wired boxes -> {Boxes} loaded", boxes);
+            if (registrations > 0) {
+                logger.LogInformation("Plugin Wired boxes, interactions and balls -> {Registrations} loaded", registrations);
             }
         }
         catch (Exception e) {
-            // The hotel starts without the kept boxes rather than not at all. Their furni load as unknown boxes until a plugin registers them.
-            logger.LogError(e, "The Wired boxes of plugins could not be read");
+            // The hotel starts without the kept registrations rather than not at all. Their furni load as unknown boxes or plain furni until a plugin registers them.
+            logger.LogError(e, "The registrations of plugins could not be read");
         }
 
         return Task.CompletedTask;

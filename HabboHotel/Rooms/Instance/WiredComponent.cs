@@ -10,6 +10,7 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Interactor;
+using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Configuration;
@@ -455,14 +456,23 @@ public partial class WiredComponent : IWiredRuntimeOperations
         var oldItems = before.DistinctBy(x => x.Id).ToDictionary(x => x.Id);
         var newItems = after.DistinctBy(x => x.Id).ToDictionary(x => x.Id);
 
+        // Only plugin interactions hear of Wired walks, so the hotel's own interactions keep their behaviour.
         foreach (var item in oldItems.Values.Where(x => !newItems.ContainsKey(x.Id)).OrderBy(x => x.GetZ).ThenBy(x => x.Id)) {
             if (ReferenceEquals(_room.GetRoomItemHandler().GetItem(item.Id), item)) {
+                if (PluginFurni.Serves(item)) {
+                    item.Interactor.OnWalkOff(actor);
+                }
+
                 item.UserWalksOffFurni(actor);
             }
         }
 
         foreach (var item in newItems.Values.Where(x => !oldItems.ContainsKey(x.Id)).OrderBy(x => x.GetZ).ThenBy(x => x.Id)) {
             if (ReferenceEquals(_room.GetRoomItemHandler().GetItem(item.Id), item)) {
+                if (PluginFurni.Serves(item)) {
+                    item.Interactor.OnWalkOn(actor);
+                }
+
                 item.UserWalksOnFurni(actor);
             }
         }

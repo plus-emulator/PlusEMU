@@ -59,6 +59,7 @@ internal sealed class PluginService : IPluginService, IStartable
             looks, moderation, bans, effects, inventories, users, clock)
         {
             Registrations = registrations == null ? null : new PluginRegistrations(registrations),
+            FurnitureRows = registrations == null ? null : new PluginFurnitureRows(database),
             Items = items,
             Rooms = rooms,
         };

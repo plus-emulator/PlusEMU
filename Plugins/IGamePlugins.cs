@@ -404,6 +404,25 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         }
     }
 
+    public void BallScored(Room room, Item ball, Team team, RoomUser? kicker)
+    {
+        try {
+            if (ball.Id > int.MaxValue || Wanted(PluginEventType.BallScored) is not { } events) {
+                return;
+            }
+
+            lock (_order) {
+                // A goal is about the room. The kicker is told only when plugins know the player as online.
+                var player = kicker is { IsBot: false } && _online.TryGetValue(kicker.UserId, out var known)
+                    && (ReferenceEquals(known.Avatar, kicker) || ReferenceEquals(kicker.GetClient()?.GetHabbo(), known.Habbo)) ? kicker.UserId : 0;
+                events.BallScored(new BallGoal((int)room.Id, Furni(ball), (byte)team, player));
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
     public void RoomLoaded(Room room)
     {
         try {

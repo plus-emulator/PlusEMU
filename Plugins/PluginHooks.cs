@@ -272,7 +272,7 @@ internal sealed class PluginEvents : IPluginEvents
 
     public void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName) => Tell(PluginEventType.RoomLoaded, new RoomLoad(roomId, roomName, ownerId, ownerName));
 
-    public void BallScored(in BallGoal goal) => throw new NotImplementedException();
+    public void BallScored(in BallGoal goal) => Tell(PluginEventType.BallScored, goal);
 
     public void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body) => _manager.ClientMessage(playerId, name, request, body);
 

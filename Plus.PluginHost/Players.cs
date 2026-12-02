@@ -232,7 +232,8 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
 
     public async ValueTask AlertAsync(string text) => await plugin.CallAsync(CallKind.PlayerAlert, WireCodec.Encode(new PlayerText(state.Id, text)));
 
-    public ValueTask BubbleAsync(string text, string image = "") => throw new NotSupportedException(NotYet);
+    public async ValueTask BubbleAsync(string text, string image = "") =>
+        await plugin.CallAsync(CallKind.PlayerBubble, WireCodec.Encode(new BubbleText(state.Id, text ?? "", image ?? "")));
 }
 
 /// <summary>The calls of one plugin that give, take or change something of a player.</summary>
@@ -257,23 +258,32 @@ internal sealed class HostPlayerActions(PluginInstance plugin) : IPlayerActions
     /// <summary>The emulator answers with one byte: 1 when it did the thing now, 0 when the key was used before.</summary>
     private static GrantResult Result(byte[] answer) => answer is [1] ? GrantResult.Done : GrantResult.AlreadyDone;
 
-    public ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once) =>
+        Result(await plugin.CallAsync(CallKind.PlayerFurni, WireCodec.Encode(new FurniGift(playerId.Value, furniDefinitionId, amount, once.Value ?? "", once.KeepForever))));
 
     public ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once) => BadgeAsync(playerId, badge, once, take: false);
 
     public ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once) => BadgeAsync(playerId, badge, once, take: true);
 
-    public ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender) => throw new NotSupportedException(PluginPlayer.NotYet);
+    /// <summary>The emulator answers with one byte: 1 when it took the look, 0 when it refused it.</summary>
+    public async ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender) =>
+        await plugin.CallAsync(CallKind.PlayerLook, WireCodec.Encode(new LookChange(playerId.Value, look ?? "", gender ?? ""))) is [1];
 
-    public ValueTask SetMottoAsync(PlayerId playerId, string motto) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask SetMottoAsync(PlayerId playerId, string motto) => await plugin.CallAsync(CallKind.PlayerMotto, WireCodec.Encode(new PlayerText(playerId.Value, motto ?? "")));
 
-    public ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration) =>
+        await plugin.CallAsync(CallKind.PlayerEffect, WireCodec.Encode(new EffectGift(playerId.Value, effectId, Seconds(duration))));
 
-    public ValueTask KickAsync(PlayerId playerId, string reason = "") => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask KickAsync(PlayerId playerId, string reason = "") => await plugin.CallAsync(CallKind.PlayerKick, WireCodec.Encode(new PlayerText(playerId.Value, reason ?? "")));
 
-    public ValueTask MuteAsync(PlayerId playerId, TimeSpan duration) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask MuteAsync(PlayerId playerId, TimeSpan duration) =>
+        await plugin.CallAsync(CallKind.PlayerMute, WireCodec.Encode(new Sanction(playerId.Value, Seconds(duration), "")));
 
-    public ValueTask BanAsync(PlayerId playerId, TimeSpan duration, string reason) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask BanAsync(PlayerId playerId, TimeSpan duration, string reason) =>
+        await plugin.CallAsync(CallKind.PlayerBan, WireCodec.Encode(new Sanction(playerId.Value, Seconds(duration), reason ?? "")));
+
+    /// <summary>Whole seconds, rounded up. The emulator checks the range.</summary>
+    private static long Seconds(TimeSpan duration) => (long)Math.Ceiling(duration.TotalSeconds);
 }
 
 internal sealed class HostPlayers(PluginInstance plugin) : IPlayers
@@ -301,5 +311,6 @@ internal sealed class HostPlayers(PluginInstance plugin) : IPlayers
         return answer.Players.Select(row => new PlayerProfile(new(row.Player.Id), row.Player.Name, row.Player.Look, row.Player.Gender, row.Player.Motto, row.Online)).ToList();
     }
 
-    public ValueTask<int> CountFurniAsync(PlayerId player, int definitionId) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask<int> CountFurniAsync(PlayerId player, int definitionId) =>
+        WireCodec.Decode<FurniCount>(await plugin.CallAsync(CallKind.PlayerFurniCount, WireCodec.Encode(new FurniCountQuery(player.Value, definitionId)))).Count;
 }

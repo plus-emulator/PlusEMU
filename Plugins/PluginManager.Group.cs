@@ -493,7 +493,7 @@ internal sealed partial class PluginManager
                     case >= CallKind.StorageDeclare and <= CallKind.PlayerDataSave:
                         answer = await _manager.StorageCallAsync(this, member, call);
                         break;
-                    case >= CallKind.PlayerCurrency and <= CallKind.PlayerProfiles:
+                    case >= CallKind.PlayerCurrency and <= CallKind.PlayerFurniCount:
                         ((status, text), answer) = await _manager.PlayerCallAsync(member, call);
                         break;
                     case CallKind.ClientSend:

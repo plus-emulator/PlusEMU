@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Plugins;
 using Plus.Core.Language;
+using Plus.Communication.Packets.Outgoing.Rooms.Notifications;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Moderation;
@@ -22,6 +23,7 @@ namespace Plus.Plugins;
 internal sealed class HotelPluginEnvironment : IPluginEnvironment
 {
     private const string NotAvailable = "This command is not available right now.";
+    private static readonly CallOutcome NotOnline = new(CallStatus.NotFound, "The player is not online.");
 
     private readonly ICommandManager _commands;
     private readonly IGameClientManager _clients;
@@ -178,10 +180,101 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
         GrantOutcome.InsufficientBalance => new CallOutcome(CallStatus.Invalid, "The player does not have enough of this currency."),
         GrantOutcome.BalanceOverflow => new CallOutcome(CallStatus.Invalid, "The player cannot hold that much of this currency."),
         GrantOutcome.UnknownBadge or GrantOutcome.RestrictedBadge => new CallOutcome(CallStatus.Invalid, "The hotel does not give this badge."),
+        GrantOutcome.UnknownFurniture => new CallOutcome(CallStatus.Invalid, "The hotel has no furni with this definition id."),
+        GrantOutcome.FurnitureNotGrantable => new CallOutcome(CallStatus.Invalid, "The hotel does not give this furni."),
         GrantOutcome.InvalidPayload or GrantOutcome.TooLarge => CallStatus.Invalid,
         GrantOutcome.Busy => CallStatus.Unavailable,
         _ => CallStatus.Failed,
     };
+
+    public async Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount) =>
+        _grants == null ? CallStatus.Unavailable : Outcome(await _grants.GiveFurni(playerId, (uint)definitionId, amount));
+
+    public Task<CallOutcome> SetLookAsync(int playerId, string look, string gender) => OnlineAsync(_looks, playerId,
+        (looks, client) => looks.SetLook(client, look, gender) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The hotel refused the look."));
+
+    public Task<CallOutcome> SetMottoAsync(int playerId, string motto) => OnlineAsync(_looks, playerId, (looks, client) =>
+    {
+        looks.SetMotto(client, motto);
+
+        return CallStatus.Ok;
+    });
+
+    public Task<CallOutcome> GiveEffectAsync(int playerId, int effectId, int seconds) => OnlineAsync(_effects, playerId,
+        (effects, client) => effects.Give(client, effectId, seconds) ? CallStatus.Ok : new CallOutcome(CallStatus.Unavailable, "The effects of the player are not loaded yet."));
+
+    public Task<CallOutcome> KickAsync(int playerId, string reason) => OnlineAsync(_moderation, playerId,
+        (moderation, _) => moderation.Kick(playerId, reason) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The player is not in a room."));
+
+    public Task<CallOutcome> MuteAsync(int playerId, int seconds)
+    {
+        if (_moderation == null || _users == null) {
+            return Task.FromResult<CallOutcome>(CallStatus.Unavailable);
+        }
+
+        if (_users.GetUsername(playerId) == null) {
+            return Task.FromResult<CallOutcome>(CallStatus.NotFound);
+        }
+
+        _moderation.Mute(playerId, seconds);
+
+        return Task.FromResult<CallOutcome>(CallStatus.Ok);
+    }
+
+    public async Task<CallOutcome> BanAsync(string pluginId, int playerId, long seconds, string reason)
+    {
+        if (_bans == null || _users == null) {
+            return CallStatus.Unavailable;
+        }
+
+        if (_users.GetUsername(playerId) is not { } name) {
+            return CallStatus.NotFound;
+        }
+
+        if (!ModerationBanDuration.TryGetExpiry(_clock.GetUtcNow(), TimeSpan.FromSeconds(seconds), out var expiresAt)) {
+            return new CallOutcome(CallStatus.Invalid, "The ban is too long.");
+        }
+
+        // The column for who banned holds 50 characters.
+        var by = "plugin:" + pluginId;
+        await _bans.BanAccount(by.Length > 50 ? by[..50] : by, playerId, name, reason.Length > 0 ? reason : "No reason specified.", expiresAt);
+
+        return CallStatus.Ok;
+    }
+
+    public CallStatus Bubble(int playerId, string text, string image) =>
+        Send(playerId, client => client.Send(new RoomNotificationComposer("plugin", new Dictionary<string, string> { ["display"] = "BUBBLE", ["message"] = text, ["image"] = image })));
+
+    public async Task<(CallOutcome Outcome, int Count)> CountFurniAsync(int playerId, int definitionId)
+    {
+        if (_clients.GetClientByUserId(playerId)?.GetHabbo()?.Inventory is { } inventory) {
+            return (CallStatus.Ok, inventory.Furniture.AllItems.Count(item => item.Definition.Id == definitionId));
+        }
+
+        if (_inventories == null || _users == null) {
+            return (CallStatus.Unavailable, 0);
+        }
+
+        if (_users.GetUsername(playerId) == null) {
+            return (CallStatus.NotFound, 0);
+        }
+
+        return (CallStatus.Ok, (await _inventories.Load(playerId)).Count(item => item.Definition.Id == definitionId));
+    }
+
+    /// <summary>Runs a change on the session of a player who is online, through a service that may be missing in this hotel.</summary>
+    private Task<CallOutcome> OnlineAsync<TService>(TService? service, int playerId, Func<TService, GameClient, CallOutcome> change) where TService : class
+    {
+        if (service == null) {
+            return Task.FromResult<CallOutcome>(CallStatus.Unavailable);
+        }
+
+        if (_clients.GetClientByUserId(playerId) is not { } client || client.GetHabbo() == null) {
+            return Task.FromResult(NotOnline);
+        }
+
+        return Task.FromResult(change(service, client));
+    }
 
     public async Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name)
     {
@@ -245,6 +338,16 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     {
         if (_game == null) {
             use([]);
+        }
+        else {
+            _game.WithOnlinePlayers(use);
+        }
+    }
+
+    public void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>, IReadOnlyList<int>> use)
+    {
+        if (_game == null) {
+            use([], []);
         }
         else {
             _game.WithOnlinePlayers(use);

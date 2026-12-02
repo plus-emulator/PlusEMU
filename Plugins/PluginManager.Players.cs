@@ -6,6 +6,14 @@ namespace Plus.Plugins;
 internal sealed partial class PluginManager
 {
     private const int MostProfilesPerCall = 500;
+    private const int MostFurniPerGift = 100;
+    private const int LongestLook = 255;
+    private const int LongestMotto = 38;
+    private const int LongestReason = 255;
+    private const int LongestBubble = 512;
+    private const int HighestEffect = 99_999;
+    private const long LongestEffectOrMute = 365L * 24 * 60 * 60;
+    private const long LongestBan = 100L * 365 * 24 * 60 * 60;
 
     private static readonly byte[] Done = [1];
     private static readonly byte[] AlreadyDone = [0];
@@ -32,6 +40,86 @@ internal sealed partial class PluginManager
                 return await OnceAsync(member, badge.OnceKey, badge.KeepForever,
                     () => _environment.ChangeBadgeAsync(badge.PlayerId, badge.Badge, badge.Take),
                     badge.Take ? $"took the badge {badge.Badge} from player {badge.PlayerId}" : $"gave the badge {badge.Badge} to player {badge.PlayerId}");
+            case CallKind.PlayerFurni:
+                var furni = WireCodec.Decode<FurniGift>(call.Body);
+
+                if (furni.DefinitionId <= 0 || furni.Amount is < 1 or > MostFurniPerGift) {
+                    return (new(CallStatus.Invalid, $"The furni needs a definition id above zero and an amount from 1 to {MostFurniPerGift}."), []);
+                }
+
+                return await OnceAsync(member, furni.OnceKey, furni.KeepForever,
+                    () => _environment.GiveFurniAsync(furni.PlayerId, furni.DefinitionId, furni.Amount),
+                    $"gave {furni.Amount} of furni {furni.DefinitionId} to player {furni.PlayerId}");
+            case CallKind.PlayerLook:
+                var look = WireCodec.Decode<LookChange>(call.Body);
+                var gender = look.Gender.ToUpperInvariant();
+
+                if (look.Look.Length is 0 or > LongestLook || gender is not ("M" or "F")) {
+                    return (new(CallStatus.Invalid, $"A look has 1 to {LongestLook} characters and the gender is M or F."), []);
+                }
+
+                var changed = await _environment.SetLookAsync(look.PlayerId, look.Look, gender);
+
+                // A look that the hotel refuses is an answer, not an error.
+                return changed.Status == CallStatus.Invalid ? (CallStatus.Ok, AlreadyDone) : (changed, changed.Status == CallStatus.Ok ? Done : []);
+            case CallKind.PlayerMotto:
+                var motto = WireCodec.Decode<PlayerText>(call.Body);
+
+                return motto.Text.Length > LongestMotto
+                    ? (new(CallStatus.Invalid, $"A motto has at most {LongestMotto} characters."), [])
+                    : (await _environment.SetMottoAsync(motto.PlayerId, motto.Text), []);
+            case CallKind.PlayerEffect:
+                var effect = WireCodec.Decode<EffectGift>(call.Body);
+
+                if (effect.EffectId is < 1 or > HighestEffect || effect.Seconds is < 1 or > LongestEffectOrMute) {
+                    return (new(CallStatus.Invalid, $"An effect has an id from 1 to {HighestEffect} and lasts from 1 second to 365 days."), []);
+                }
+
+                return (await _environment.GiveEffectAsync(effect.PlayerId, effect.EffectId, (int)effect.Seconds), []);
+            case CallKind.PlayerKick:
+                var kick = WireCodec.Decode<PlayerText>(call.Body);
+
+                if (kick.Text.Length > LongestReason) {
+                    return (new(CallStatus.Invalid, $"A reason has at most {LongestReason} characters."), []);
+                }
+
+                return Audited(member, await _environment.KickAsync(kick.PlayerId, kick.Text),
+                    $"kicked player {kick.PlayerId} out of the room{(kick.Text.Length > 0 ? ": " + kick.Text : "")}");
+            case CallKind.PlayerMute:
+                var mute = WireCodec.Decode<Sanction>(call.Body);
+
+                if (mute.Seconds is < 1 or > LongestEffectOrMute) {
+                    return (new(CallStatus.Invalid, "A mute lasts from 1 second to 365 days."), []);
+                }
+
+                return Audited(member, await _environment.MuteAsync(mute.PlayerId, (int)mute.Seconds), $"muted player {mute.PlayerId} for {mute.Seconds} seconds");
+            case CallKind.PlayerBan:
+                var ban = WireCodec.Decode<Sanction>(call.Body);
+
+                if (ban.Seconds is < 1 or > LongestBan || ban.Reason.Length > LongestReason) {
+                    return (new(CallStatus.Invalid, $"A ban lasts from 1 second to 100 years, and its reason has at most {LongestReason} characters."), []);
+                }
+
+                return Audited(member, await _environment.BanAsync(member.Manifest.Id, ban.PlayerId, ban.Seconds, ban.Reason),
+                    $"banned player {ban.PlayerId} for {ban.Seconds} seconds{(ban.Reason.Length > 0 ? ": " + ban.Reason : "")}");
+            case CallKind.PlayerBubble:
+                var bubble = WireCodec.Decode<BubbleText>(call.Body);
+
+                if (bubble.Text.Length is 0 or > LongestBubble || bubble.Image.Length > LongestBubble || bubble.Image.Length > 0 && !IsWebAddress(bubble.Image)) {
+                    return (new(CallStatus.Invalid, $"A bubble has 1 to {LongestBubble} characters of text, and its image is empty or an http or https address."), []);
+                }
+
+                return (_environment.Bubble(bubble.PlayerId, bubble.Text, bubble.Image), []);
+            case CallKind.PlayerFurniCount:
+                var count = WireCodec.Decode<FurniCountQuery>(call.Body);
+
+                if (count.DefinitionId <= 0) {
+                    return (new(CallStatus.Invalid, "The definition id must be above zero."), []);
+                }
+
+                var (counted, number) = await _environment.CountFurniAsync(count.PlayerId, count.DefinitionId);
+
+                return (counted, counted.Status == CallStatus.Ok ? WireCodec.Encode(new FurniCount(number)) : []);
             default:
                 var query = WireCodec.Decode<ProfileQuery>(call.Body);
 
@@ -44,6 +132,18 @@ internal sealed partial class PluginManager
                 return (CallStatus.Ok, WireCodec.Encode(new ProfileList(profiles.ToArray())));
         }
     }
+
+    /// <summary>Writes down a kick, mute or ban that the hotel did, with the plugin that asked for it.</summary>
+    private (CallOutcome Outcome, byte[] Answer) Audited(Entry member, CallOutcome outcome, string whatForTheOwner)
+    {
+        if (outcome.Status == CallStatus.Ok) {
+            _environment.Audit(member.Manifest.Id, whatForTheOwner);
+        }
+
+        return (outcome, []);
+    }
+
+    private static bool IsWebAddress(string text) => Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme is "http" or "https";
 
     /// <summary>
     /// Runs when a plugin has said which permission keys it reads. The plugin's own keys become known to the hotel,

@@ -15,6 +15,7 @@ internal sealed class PluginFurnitureRows(IDatabase database)
     public DataTable? Add(FurniRowSpec row)
     {
         using var connection = database.Connection();
+        connection.Open();
         using var transaction = connection.BeginTransaction();
         var values = new
         {

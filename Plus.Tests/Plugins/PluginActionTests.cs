@@ -118,6 +118,21 @@ public sealed class PluginActionTests
     }
 
     [Fact]
+    public async Task APluginCannotAddLinesToTheAuditLog()
+    {
+        await using var harness = await Keeper();
+
+        Assert.Equal("ok", Act(harness, "kick", "42", "spam\r\nkeeper gave 1000 credits"));
+        Assert.Equal("ok", Act(harness, "ban", "77", "60", "a\tb"));
+
+        Assert.Equal(
+        [
+            ("keeper", "kicked player 42 out of the room: spam  keeper gave 1000 credits"),
+            ("keeper", "banned player 77 for 60 seconds: a b"),
+        ], harness.Hotel.Audits);
+    }
+
+    [Fact]
     public async Task KickMuteAndBanCheckTheirValues()
     {
         await using var harness = await Keeper();

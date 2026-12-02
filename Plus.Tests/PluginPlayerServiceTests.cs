@@ -1,4 +1,5 @@
 using System.Reflection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Core.FigureData;
 using Plus.Database;
@@ -44,13 +45,15 @@ public sealed class PluginPlayerServiceTests
 
     private IDatabase Database() => Proxy<IDatabase>((_, _) => new PlacedFurniRoomTests.NoOpConnection(write: (sql, _) => _writes.Add(sql)));
 
-    private UserProfileService Profiles(Func<string, string>? process = null) => new(
-        Proxy<IFigureDataManager>((method, args) => method switch
-        {
-            "ProcessFigure" => (process ?? (figure => figure))((string)args[0]!),
-            "FilterFigure" => args[0],
-            _ => throw new InvalidOperationException(method),
-        }),
+    private UserProfileService Profiles(Func<string, string>? process = null) => Profiles(Proxy<IFigureDataManager>((method, args) => method switch
+    {
+        "ProcessFigure" => (process ?? (figure => figure))((string)args[0]!),
+        "FilterFigure" => args[0],
+        _ => throw new InvalidOperationException(method),
+    }));
+
+    private UserProfileService Profiles(IFigureDataManager figures) => new(
+        figures,
         Proxy<IAchievementManager>((method, _) => Progress(method)),
         Proxy<IQuestManager>((method, _) => Progress(method)),
         Proxy<IWordFilterManager>((_, args) => ((string)args[0]!).Replace("bad", "***")),
@@ -97,6 +100,52 @@ public sealed class PluginPlayerServiceTests
         Assert.Empty(_writes);
         Assert.Empty(_sent);
         Assert.Empty(_events.Seen);
+    }
+
+    [Fact]
+    public async Task TheRealFigureCheckTakesALookInAnyFormAndRefusesClothesThePlayerMayNotWear()
+    {
+        var figures = new FigureDataManager(NullLogger<FigureDataManager>.Instance);
+        figures.Init();
+        var profiles = Profiles(figures);
+
+        Assert.True(await profiles.SetLook(_client, "hd-180-1.ch-215-66.lg-270-82", "M"));
+        Assert.True(await profiles.SetLook(_client, "HD-180.ch-215.lg-270.", "M"));
+        Assert.False(await profiles.SetLook(_client, "hd-180-1.ch-3438-66.lg-270-82", "M"));
+
+        Assert.Contains("ch-215-", _habbo.Look);
+    }
+
+    [Fact]
+    public async Task FurniThatIsStoredStaysGivenWhenTellingThePlayerFails()
+    {
+        var created = new List<(int, uint, int)>();
+        _habbo.Inventory = new InventoryComponent();
+        ((Plus.Communication.Flash.FlashGameClient)_client).SendCallback = _ => throw new InvalidOperationException("the connection failed");
+
+        Assert.True((await Grants(created).GiveFurni(7, 120, 2)).Succeeded);
+
+        Assert.Equal([(7, 120u, 2)], created);
+    }
+
+    [Fact]
+    public void AMuteAfterTheLogoutSaveIsWrittenAsForAPlayerWhoIsOffline()
+    {
+        var mutes = new List<(int, long)>();
+        var store = Proxy<IModeratorActionStore>((_, args) =>
+        {
+            mutes.Add(((int)args[0]!, (long)args[1]!));
+
+            return null;
+        });
+        var service = new ModeratorActionService(null!, Proxy<IModeratorUserLookup>((_, _) => _habbo), null!, null!, null!, store);
+        _habbo.TimeMuted = 12;
+        _habbo.CurrencyPersistenceUncertain = true;
+
+        service.Mute(7, 600);
+
+        Assert.Equal([(7, 600L)], mutes);
+        Assert.Equal(12, _habbo.TimeMuted);
     }
 
     [Fact]

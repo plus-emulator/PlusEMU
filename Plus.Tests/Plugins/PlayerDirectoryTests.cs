@@ -26,4 +26,43 @@ public sealed class PlayerDirectoryTests
         Assert.Equal((false, 0), (grace.IsOnline, grace.RoomId));
         Assert.Equal([42, 44], directory.Online.Select(player => player.Id).Order());
     }
+
+    [Fact]
+    public void AChangeThatArrivesBeforeALateLoginIsKept()
+    {
+        var directory = new PlayerDirectory();
+        directory.Apply(PluginEventType.PlayerChanged, WireCodec.Encode(new PlayerChange(42, "Franky", "hr-2", "F", "new")), 5);
+        directory.Apply(PluginEventType.PlayerIdleChanged, WireCodec.Encode(new PlayerIdle(42, true)), 6);
+
+        directory.Apply(PluginEventType.PlayerLoggedIn, WireCodec.Encode(Frank with { RoomId = 0 }), 4);
+
+        var frank = directory.Find(42)!;
+        Assert.Equal(("Franky", "hr-2", "F", "new", true), (frank.Name, frank.Look, frank.Gender, frank.Motto, frank.IsIdle));
+    }
+
+    [Fact]
+    public void AChangeOlderThanTheLoginIsNotKept()
+    {
+        var directory = new PlayerDirectory();
+        directory.Apply(PluginEventType.PlayerChanged, WireCodec.Encode(new PlayerChange(42, "Franky", "hr-2", "F", "new")), 3);
+
+        directory.Apply(PluginEventType.PlayerLoggedIn, WireCodec.Encode(Frank with { RoomId = 0 }), 4);
+
+        Assert.Equal("Frank", directory.Find(42)!.Name);
+    }
+
+    [Fact]
+    public void AKeptChangeIsForgottenAtALogoutAndAtAFullList()
+    {
+        var directory = new PlayerDirectory();
+        directory.Apply(PluginEventType.PlayerChanged, WireCodec.Encode(new PlayerChange(42, "Franky", "hr-2", "F", "new")), 5);
+        directory.Apply(PluginEventType.PlayerChanged, WireCodec.Encode(new PlayerChange(43, "Gracie", "hr-3", "F", "new")), 6);
+        directory.Apply(PluginEventType.PlayerLoggedOut, WireCodec.Encode(Frank), 7);
+        directory.Replace([], 2);
+
+        directory.Apply(PluginEventType.PlayerLoggedIn, WireCodec.Encode(Frank with { RoomId = 0 }), 4);
+        directory.Apply(PluginEventType.PlayerLoggedIn, WireCodec.Encode(Grace), 3);
+
+        Assert.Equal(("Frank", "Grace"), (directory.Find(42)!.Name, directory.Find(43)!.Name));
+    }
 }

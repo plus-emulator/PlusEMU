@@ -58,6 +58,38 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task FurniForAPlayerIdOfZeroOrBelowIsNotFound()
+    {
+        var grants = Proxy<IUserGrantService>((method, _) => throw new InvalidOperationException(method));
+        var bridge = ActionBridge(grants: grants);
+
+        Assert.Equal(CallStatus.NotFound, (await bridge.GiveFurniAsync(0, 120, 1)).Status);
+        Assert.Equal(CallStatus.NotFound, (await bridge.GiveFurniAsync(-5, 120, 1)).Status);
+    }
+
+    [Fact]
+    public async Task PluginsGetTheGenderInCapitalsFromProfilesAndCommands()
+    {
+        EnterAsOwner();
+        _client.GetHabbo().Gender = "f";
+        var commands = HotelCommands();
+        var bridge = HotelBridge(commands);
+        var players = new List<PlayerSnapshot>();
+        bridge.Execute = (_, _, player, _) =>
+        {
+            players.Add(player);
+
+            return true;
+        };
+        bridge.TryAddCommand("levels", new("top", "", "", ""), out _);
+
+        Assert.True(await commands.Parse(_client, ":top"));
+
+        Assert.Equal("F", Assert.Single(players).Gender);
+        Assert.Equal("F", Assert.Single(await ((IPluginEnvironment)bridge).ProfilesAsync([7], "")).Player.Gender);
+    }
+
+    [Fact]
     public async Task TheHotelChangesTheLookAndMottoOfAPlayerWhoIsOnline()
     {
         var calls = new List<string>();

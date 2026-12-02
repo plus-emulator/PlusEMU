@@ -20,7 +20,7 @@ using Plus.Utilities.DependencyInjection;
 namespace Plus.Plugins;
 
 /// <summary>Connects the plugin manager to the running hotel.</summary>
-internal sealed class HotelPluginEnvironment : IPluginEnvironment
+internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
 {
     private const string NotAvailable = "This command is not available right now.";
     private static readonly CallOutcome NotOnline = new(CallStatus.NotFound, "The player is not online.");
@@ -406,7 +406,7 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
 /// <summary>Turns the owner's "plugins" command into actions and lines of text.</summary>
 internal static class PluginConsole
 {
-    public const string Usage = "plugins list | info <id> | enable <id> | disable <id> | reload [id] | restart [id]";
+    public const string Usage = "plugins list | info <id> | enable <id> | disable <id> | reload [id] | restart [id] | forget <id>";
 
     private const string OnlyOnTheConsole = "Use the server console for this.";
 
@@ -421,6 +421,7 @@ internal static class PluginConsole
         ["reload", var id] => [staff ? OnlyOnTheConsole : await manager.ReloadAsync(id)],
         ["restart"] => [await manager.RestartAsync()],
         ["restart", var id] => [await manager.RestartAsync(id)],
+        ["forget", var id] => [staff ? OnlyOnTheConsole : manager.Forget(id)],
         _ => [Usage],
     };
 

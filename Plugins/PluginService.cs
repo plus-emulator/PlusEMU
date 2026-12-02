@@ -5,8 +5,10 @@ using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.Database;
+using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Moderation;
 using Plus.HabboHotel.Permissions;
+using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Effects;
@@ -49,11 +51,17 @@ internal sealed class PluginService : IPluginService, IStartable
 
     public PluginService(IOptions<PluginOptions> options, ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts,
         ILoggerFactory loggers, TimeProvider clock, GamePlugins game, IPluginStorage storage, IUserMaintenanceService maintenance, IUserGrantService grants, IDatabase database, IAccessControl access,
-        IUserProfileService looks, IModeratorActionService moderation, IModerationManager bans, IAvatarEffectService effects, IFurnitureInventoryLoader inventories, IModeratorUserLookup users)
+        IUserProfileService looks, IModeratorActionService moderation, IModerationManager bans, IAvatarEffectService effects, IFurnitureInventoryLoader inventories, IModeratorUserLookup users,
+        IPluginRegistrationStore? registrations = null, IItemDataManager? items = null, IRoomManager? rooms = null)
     {
         _logger = loggers.CreateLogger<PluginService>();
         var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game, storage, maintenance, grants, new PluginProfileStore(database), access,
-            looks, moderation, bans, effects, inventories, users, clock);
+            looks, moderation, bans, effects, inventories, users, clock)
+        {
+            Registrations = registrations == null ? null : new PluginRegistrations(registrations),
+            Items = items,
+            Rooms = rooms,
+        };
         _manager = new(options.Value, PluginProcessLauncher.ForThisProcess(), environment, _logger, clock);
         environment.Execute = (plugin, command, player, arguments) => _manager.ExecuteCommand(plugin, command, player, arguments);
         environment.SettingChanged += _manager.SettingChanged;
@@ -61,6 +69,7 @@ internal sealed class PluginService : IPluginService, IStartable
 
         if (options.Value.Enabled) {
             game.Attach(new PluginEvents(_manager));
+            game.WiredGate = new PluginHookGate(_manager);
         }
 
         _storage = storage as PluginStorage;

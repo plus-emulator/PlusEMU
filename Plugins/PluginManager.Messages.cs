@@ -38,6 +38,7 @@ internal sealed partial class PluginManager
             var client = new ClientState(_clock);
             _clientStates[playerId] = client;
             SendList(playerId, client);
+            SendWiredList(playerId);
         }
     }
 

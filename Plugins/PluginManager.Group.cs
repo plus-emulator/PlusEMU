@@ -537,6 +537,12 @@ internal sealed partial class PluginManager
                     case CallKind.ClientSend:
                         (status, text) = _manager.SendToClient(member, WireCodec.Decode<ClientMessageOut>(call.Body));
                         break;
+                    case CallKind.WiredRegister:
+                        answer = _manager.RegisterWired(member, WireCodec.Decode<WiredBoxList>(call.Body));
+                        break;
+                    case CallKind.WiredFireTrigger:
+                        status = _manager.FireWiredTrigger(member, WireCodec.Decode<WiredTriggerFire>(call.Body));
+                        break;
                     default:
                         status = CallStatus.Invalid;
                         break;

@@ -1,3 +1,4 @@
+using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Plugins;
 using Plus.HabboHotel.Rooms;
 using Plus.Plugin.Protocol;
@@ -21,6 +22,34 @@ internal interface IWiredPluginLayer
 /// <summary>Asks plugins about their Wired boxes. Every wait is charged to the budget of the room and of the plugin process.</summary>
 internal sealed class PluginHookGate(IWiredPluginLayer plugins) : IPluginHookGate
 {
-    public PluginHookOutcome Ask(Room room, WiredPluginDefinition box, in WiredHookRequest request, out WiredHookAnswer answer) =>
-        throw new NotImplementedException();
+    public PluginHookOutcome Ask(Room room, WiredPluginDefinition box, in WiredHookRequest request, out WiredHookAnswer answer)
+    {
+        answer = default;
+
+        // A box keeps only its name. Which process serves it is looked up on each question, so a restart never rebuilds a box.
+        if (!plugins.TryWiredBinding(box.Name, out var binding)) {
+            return PluginHookOutcome.NotRunning;
+        }
+
+        var type = box.Category == WiredBoxCategory.Condition ? PluginHookType.WiredCondition : PluginHookType.WiredEffect;
+
+        switch (plugins.Ask(binding.PluginId, (ushort)type, WireCodec.Encode(request), HookScope.Room((int)room.Id), out var bytes, binding.Handler)) {
+            case HookOutcome.NotRunning:
+                return PluginHookOutcome.NotRunning;
+            case HookOutcome.NoAnswer:
+                return PluginHookOutcome.NoAnswer;
+        }
+
+        try {
+            answer = WireCodec.Decode<WiredHookAnswer>(bytes);
+
+            return PluginHookOutcome.Answered;
+        }
+        catch (WireFormatException) {
+            // A malformed message ends the plugin process, like every other malformed message. The answer is not used.
+            plugins.EndProcessOf(binding.PluginId, $"An answer of the plugin '{binding.PluginId}' to the Wired box '{box.Name}' could not be read.");
+
+            return PluginHookOutcome.NoAnswer;
+        }
+    }
 }

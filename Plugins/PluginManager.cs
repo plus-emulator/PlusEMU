@@ -183,6 +183,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 .GroupBy(pair => pair.Type, pair => pair.Target)
                 .ToDictionary(group => group.Key, group => group.OrderBy(target => target.Priority).ThenBy(target => target.PluginId, StringComparer.Ordinal).ThenBy(target => target.Handler).ToArray());
             _subscriptions = new(events, hooks);
+            _wiredBindings = WiredBindings(running);
             _anyRunning = running.Count > 0;
             PublishList();
         }
@@ -349,6 +350,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
                 member.KeysThisRun = new(StringComparer.Ordinal);
                 member.HooksThisRun = new();
+                member.WiredThisRun = new(StringComparer.OrdinalIgnoreCase);
                 member.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 member.CommandsThisRun.Clear();
                 member.RconCommandsThisRun = new(StringComparer.Ordinal);
@@ -480,6 +482,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             member.Events = member.EventsThisRun;
             member.Hooks = member.HooksThisRun;
             member.RconCommands = member.RconCommandsThisRun;
+            member.Wired = member.WiredThisRun;
             Rebuild();
         }
 
@@ -729,6 +732,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public HashSet<string> RconCommandsThisRun = new(StringComparer.Ordinal);
         public Dictionary<(PluginHookType Type, ushort Handler), (int Priority, bool CancelOnError)> Hooks = new();
         public Dictionary<(PluginHookType Type, ushort Handler), (int Priority, bool CancelOnError)> HooksThisRun = new();
+
+        /// <summary>The Wired boxes that this run of the plugin serves, by name, with the number of the box in the plugin.</summary>
+        public Dictionary<string, ushort> Wired = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, ushort> WiredThisRun = new(StringComparer.OrdinalIgnoreCase);
         public string Staged = "";
         public TaskCompletionSource Started = new();
         public readonly HashSet<string> Commands = [];

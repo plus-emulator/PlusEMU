@@ -569,4 +569,79 @@ public sealed class RconConnectionTests
             Server.Dispose();
         }
     }
+
+    [Fact]
+    public async Task ACommandOfAPluginAnswersWithTheTextOfThePlugin()
+    {
+        using var sockets = await ConnectedSockets.Create();
+        var plugins = new PluginCommands();
+        using var connection = new RconConnection(sockets.Server, NullLogger<RconConnection>.Instance, new CommandManager([], plugins), new FakeTimeProvider());
+
+        await sockets.Client.SendAsync(Encoding.UTF8.GetBytes("{\"command\":\"echo.sum\",\"parameters\":[\"1\",\"2\"]}\n"));
+
+        var response = await ReadResponse(sockets.Client);
+        Assert.Equal((0, "ok", "sum of 1,2"), (response.GetProperty("status").GetInt32(), response.GetProperty("message").GetString(), response.GetProperty("result").GetString()));
+    }
+
+    [Theory]
+    [InlineData("echo.fails", "internal_error", "the plugin said no")]
+    [InlineData("echo.gone", "busy", "The plugin is not running.")]
+    public async Task ACommandOfAPluginThatFailsOrIsGoneSaysSo(string command, string message, string detail)
+    {
+        using var sockets = await ConnectedSockets.Create();
+        using var connection = new RconConnection(sockets.Server, NullLogger<RconConnection>.Instance, new CommandManager([], new PluginCommands()), new FakeTimeProvider());
+
+        await sockets.Client.SendAsync(Encoding.UTF8.GetBytes($"{{\"command\":\"{command}\",\"parameters\":[]}}\n"));
+
+        var response = await ReadResponse(sockets.Client);
+        Assert.Equal((1, message, detail), (response.GetProperty("status").GetInt32(), response.GetProperty("message").GetString(), response.GetProperty("detail").GetString()));
+    }
+
+    [Fact]
+    public async Task ANameThatNoPluginOffersIsRefusedLikeAnyUnknownCommand()
+    {
+        using var sockets = await ConnectedSockets.Create();
+        var plugins = new PluginCommands();
+        using var connection = new RconConnection(sockets.Server, NullLogger<RconConnection>.Instance, new CommandManager([], plugins), new FakeTimeProvider());
+
+        await sockets.Client.SendAsync(Encoding.UTF8.GetBytes("{\"command\":\"echo.nothing\",\"parameters\":[]}\n"));
+
+        Assert.Equal(1, (await ReadResponse(sockets.Client)).GetProperty("status").GetInt32());
+        Assert.Empty(plugins.Runs);
+    }
+
+    [Fact]
+    public void ACommandOfTheHotelWinsOverACommandOfAPluginWithTheSameName()
+    {
+        var own = new AcknowledgedCommands(_ => Task.FromResult(GrantOutcome.Success("hotel")));
+        var commands = new CommandManager([own], new PluginCommands("acknowledged"));
+
+        Assert.Same(own, commands.Acknowledged("acknowledged"));
+    }
+
+    /// <summary>A plugin service with RCON commands: one that answers, one that fails, one whose plugin is gone when it runs.</summary>
+    private sealed class PluginCommands(params string[] more) : Plus.Plugins.IPluginService
+    {
+        public List<string> Runs { get; } = [];
+
+        public IReadOnlyList<Plus.Plugins.PluginStatus> List() => [];
+
+        public Task<IReadOnlyList<string>> RunCommandAsync(string[] arguments, bool staff) => Task.FromResult<IReadOnlyList<string>>([]);
+
+        public Task StopAsync() => Task.CompletedTask;
+
+        public bool HasRconCommand(string command) => command is "echo.sum" or "echo.fails" or "echo.gone" || more.Contains(command);
+
+        public Task<Plus.Plugins.RconAnswer?> RunRconAsync(string command, string[] arguments)
+        {
+            Runs.Add(command);
+
+            return Task.FromResult<Plus.Plugins.RconAnswer?>(command switch
+            {
+                "echo.sum" => new(true, "sum of " + string.Join(',', arguments)),
+                "echo.fails" => new(false, "the plugin said no"),
+                _ => null,
+            });
+        }
+    }
 }

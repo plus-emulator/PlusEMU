@@ -125,3 +125,22 @@ public sealed class ChatTag : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e) => e.Text += " [echo]";
 }
+
+/// <summary>Adds numbers for an RCON client, so the tests can check commands that a website runs.</summary>
+[RconCommand("echo.sum")]
+public sealed class SumRcon : IRconCommand
+{
+    public ValueTask<string> ExecuteAsync(IReadOnlyList<string> arguments, CancellationToken cancellation) => arguments switch
+    {
+        ["boom"] => throw new InvalidOperationException("the RCON command failed on purpose"),
+        ["long"] => new(new string('x', 40_000)),
+        _ => new(arguments.Sum(int.Parse).ToString()),
+    };
+}
+
+/// <summary>A name without the plugin id. The emulator refuses it.</summary>
+[RconCommand("sum")]
+public sealed class BareRcon : IRconCommand
+{
+    public ValueTask<string> ExecuteAsync(IReadOnlyList<string> arguments, CancellationToken cancellation) => new("never");
+}

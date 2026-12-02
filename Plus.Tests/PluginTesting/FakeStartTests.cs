@@ -78,3 +78,23 @@ public sealed class FakeStartTests
         Assert.Contains("plugin.json", error.Message);
     }
 }
+
+[WiredCondition("demo_always")]
+public sealed class AlwaysCondition(IPlayers players) : IWiredCondition
+{
+    public bool Check(WiredHook hook) => players.Online.Count >= 0;
+}
+
+public sealed class FakeWiredBoxTests
+{
+    [Fact]
+    public async Task AWiredBoxIsInThePluginContainerSoATestCanCallIt()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(AlwaysCondition));
+
+        var box = (AlwaysCondition?)hotel.Services.GetService(typeof(AlwaysCondition));
+
+        Assert.NotNull(box);
+        Assert.True(box.Check(new(new(1), new([], "", [], TimeSpan.Zero), new("", "", GameTeam.None, 0, "", 0), null, null, [], [], [], [], false, [])));
+    }
+}

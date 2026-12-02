@@ -26,6 +26,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private readonly ConcurrentDictionary<int, PluginPlayer> _players = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly ServiceCollection _services = new();
+    private readonly List<TableModel> _tables = [];
+    private PlayerDataStore _data = new([]);
+    private ulong _handled;
+    private ulong _saved;
     private PluginBase? _plugin;
     private IServiceProvider? _provider;
     private bool _started;
@@ -58,6 +62,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     public PluginQueue Queue { get; }
     public ValueStore Settings { get; }
     public ValueStore Texts { get; }
+    public PlayerDataStore PlayerData => _data;
     public CancellationToken Stopping => _stopping.Token;
 
     IServiceCollection IPluginBuilder.Services => _services;
@@ -79,9 +84,15 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <summary>The player who used a command. The command brings the player's values when the plugin process does not know them.</summary>
     public PluginPlayer Player(in PlayerSnapshot snapshot) => Players.Find(snapshot.Id) is { } known ? Player(known) : new(this, PlayerState.From(snapshot, online: true));
 
-    public void OnPlayersOnline(PlayerSnapshot[] online) => Queue.Post("players online", () =>
+    public TableModel Table(Type row) =>
+        _tables.FirstOrDefault(table => table.Class == row) ?? throw new InvalidOperationException($"{row.Name} is not a table class of this plugin. Mark it with [Table] or [PlayerData].");
+
+    /// <summary>Rows of players from the emulator. They are taken in at once, so they are there before the next message is read.</summary>
+    public void OnPlayerData(PlayerDataRow[] rows, ulong login) => _data.Take(rows, login);
+
+    public void OnPlayersOnline(PlayerSnapshot[] online, ulong version) => Queue.Post("players online", () =>
     {
-        foreach (var gone in Players.Replace(online)) {
+        foreach (var gone in Players.Replace(online, version)) {
             _players.TryRemove(gone, out _);
         }
 
@@ -89,48 +100,82 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     });
 
     /// <summary>An event that this plugin did not ask for. It still changes what the plugin knows about players.</summary>
-    public void OnEventOfOthers(PluginEventType type, byte[] body)
+    public void OnEventOfOthers(PluginEventType type, byte[] body, ulong version)
     {
-        if (!_eventHandlers.ContainsKey(type)) {
+        if (!GetsItsOwn(type)) {
             Queue.Post($"update for {type}", () =>
             {
-                Learn(type, body);
+                Learn(type, body, version);
 
                 return ValueTask.CompletedTask;
             });
         }
     }
 
-    private PlayerState? Learn(PluginEventType type, byte[] body)
-    {
-        var about = Players.Apply(type, body);
+    /// <summary>True for an event that the emulator sends to this plugin with the plugin's own number.</summary>
+    private bool GetsItsOwn(PluginEventType type) =>
+        _eventHandlers.ContainsKey(type) || _data.Any && type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut;
 
-        if (type == PluginEventType.PlayerLoggedOut && about != null) {
+    private PlayerState? Learn(PluginEventType type, byte[] body, ulong version)
+    {
+        var about = Players.Apply(type, body, version);
+
+        if (type == PluginEventType.PlayerLoggedOut && about is { IsOnline: false } && Players.Find(about.Id) == null) {
             _players.TryRemove(about.Id, out _);
         }
 
         return about;
     }
 
-    public void OnEvent(PluginEventType type, byte[] body) => Queue.Post($"event {type}", async () =>
+    public void OnEvent(PluginEventType type, byte[] body, ulong sequence, ulong version) => Queue.Post($"event {type}", async () =>
     {
-        var about = Learn(type, body);
+        var about = Learn(type, body, version);
 
-        if (!_started || !_eventHandlers.TryGetValue(type, out var handlers)) {
+        if (_started && _eventHandlers.TryGetValue(type, out var handlers)) {
+            var happened = EventCodec.Event(this, type, body, about);
+
+            foreach (var handler in handlers) {
+                try {
+                    await handler.Handle(_provider!.GetRequiredService(handler.Class), happened, new HostEventContext(_stopping.Token));
+                }
+                catch (Exception e) {
+                    ReportFailure($"event {type} in {handler.Class.Name}", e);
+                }
+            }
+        }
+
+        _handled = sequence;
+
+        if (type == PluginEventType.PlayerLoggedOut && about != null && _data.Any && Players.Find(about.Id) == null) {
+            _data.Leaving(about.Id, sequence);
+            await SaveAsync();
+        }
+    });
+
+    /// <summary>
+    /// Sends the player rows that changed, with the number of the last event that this plugin handled.
+    /// It runs on the plugin's queue, so no handler runs while the rows are read. A save that fails is tried again later.
+    /// </summary>
+    private async ValueTask SaveAsync()
+    {
+        var (rows, stored) = _data.Changed();
+        var handled = _handled;
+
+        if (rows.Length == 0 && handled == _saved) {
+            stored();
+
             return;
         }
 
-        var happened = EventCodec.Event(this, type, body, about);
-
-        foreach (var handler in handlers) {
-            try {
-                await handler.Handle(_provider!.GetRequiredService(handler.Class), happened, new HostEventContext(_stopping.Token));
-            }
-            catch (Exception e) {
-                ReportFailure($"event {type} in {handler.Class.Name}", e);
-            }
+        try {
+            await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(handled, rows)));
+            _saved = handled;
+            stored();
         }
-    });
+        catch (PluginCallException e) {
+            Log(PluginLogLevel.Warning, $"The player data could not be saved, it is tried again: {e.Message}");
+        }
+    }
 
     /// <summary>Answers a question of the emulator on the calling thread. The plugin's hooks run in the order of their priority.</summary>
     public (HookStatus Status, byte[] Body) Answer(PluginHookType type, byte[] body)
@@ -263,6 +308,15 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             ReportFailure("stop", e);
         }
 
+        if (_data.Any) {
+            try {
+                await Queue.Run("save player data", SaveAsync);
+            }
+            catch (Exception e) {
+                ReportFailure("save player data", e);
+            }
+        }
+
         _stopping.Cancel();
     }
 
@@ -289,6 +343,19 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton<IPlayers>(new HostPlayers(this));
         _services.AddSingleton<IStorage>(new HostStorage(this));
         _plugin.Configure(this);
+
+        foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {
+            if (TableModel.Of(type) is { } table) {
+                table.Index = (ushort)_tables.Count;
+                _tables.Add(table);
+            }
+        }
+
+        if (_tables.Count > 0) {
+            // The rows of the players who are online arrive before the answer to this call.
+            _data = new(_tables);
+            await CallAsync(CallKind.StorageDeclare, WireCodec.Encode(new TableList(_tables.Select(table => table.Schema).ToArray())));
+        }
 
         var registrations = new List<Registration>();
         var commands = new List<CommandBinding>();
@@ -398,6 +465,21 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     private void StartJobs()
     {
+        if (_data.Any) {
+            var saving = 0;
+            var every = TimeSpan.FromMilliseconds(Math.Max(50, _host.Limits.SaveMs));
+            _timers.Add(new(_ =>
+            {
+                if (Interlocked.Exchange(ref saving, 1) == 0) {
+                    Queue.Post("save player data", SaveAsync, error =>
+                    {
+                        Volatile.Write(ref saving, 0);
+                        ReportFailure("save player data", error);
+                    });
+                }
+            }, null, every, every));
+        }
+
         foreach (var (type, every) in _jobs) {
             var busy = 0;
             _timers.Add(new(_ =>

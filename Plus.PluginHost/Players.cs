@@ -40,6 +40,7 @@ internal sealed class PlayerState(int id)
 internal sealed class PlayerDirectory
 {
     private readonly ConcurrentDictionary<int, PlayerState> _online = new();
+    private ulong _listVersion;
 
     public IEnumerable<PlayerState> Online => _online.Values;
 
@@ -52,8 +53,9 @@ internal sealed class PlayerDirectory
     /// Takes a new full list and returns the ids of the players who are gone.
     /// A player who is still online stays the same object, so what plugin code holds stays right.
     /// </summary>
-    public IReadOnlyList<int> Replace(PlayerSnapshot[] players)
+    public IReadOnlyList<int> Replace(PlayerSnapshot[] players, ulong version = 0)
     {
+        _listVersion = version;
         var listed = new HashSet<int>();
 
         foreach (var player in players) {
@@ -80,16 +82,25 @@ internal sealed class PlayerDirectory
         return gone;
     }
 
-    /// <summary>Takes in what an event says about a player and returns that player.</summary>
-    public PlayerState? Apply(PluginEventType type, ReadOnlySpan<byte> body)
+    /// <summary>
+    /// Takes in what an event says about a player and returns that player.
+    /// An event that the last full list already includes changes nothing: it arrived late, for example after a restart.
+    /// </summary>
+    public PlayerState? Apply(PluginEventType type, ReadOnlySpan<byte> body, ulong version = 0)
     {
+        var included = version != 0 && version <= _listVersion;
+
         switch (type) {
             case PluginEventType.PlayerLoggedIn:
                 var login = WireCodec.Decode<PlayerSnapshot>(body);
 
-                return _online.GetOrAdd(login.Id, _ => PlayerState.From(login, online: true));
+                return included ? Find(login.Id) ?? PlayerState.From(login, online: true) : _online.GetOrAdd(login.Id, _ => PlayerState.From(login, online: true));
             case PluginEventType.PlayerLoggedOut:
                 var logout = WireCodec.Decode<PlayerSnapshot>(body);
+
+                if (included) {
+                    return PlayerState.From(logout with { RoomId = 0 }, online: false);
+                }
 
                 if (!_online.TryRemove(logout.Id, out var gone)) {
                     gone = PlayerState.From(logout, online: false);
@@ -102,7 +113,7 @@ internal sealed class PlayerDirectory
             case PluginEventType.PlayerEnteredRoom:
                 var entry = WireCodec.Decode<PlayerRoomEntry>(body);
 
-                if (Find(entry.PlayerId) is { } entering) {
+                if (!included && Find(entry.PlayerId) is { } entering) {
                     entering.RoomId = entry.RoomId;
                 }
 
@@ -110,7 +121,7 @@ internal sealed class PlayerDirectory
             case PluginEventType.PlayerLeftRoom:
                 var exit = WireCodec.Decode<PlayerRoomExit>(body);
 
-                if (Find(exit.PlayerId) is { } leaving && leaving.RoomId == exit.RoomId) {
+                if (!included && Find(exit.PlayerId) is { } leaving && leaving.RoomId == exit.RoomId) {
                     leaving.RoomId = 0;
                 }
 
@@ -136,7 +147,7 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
     public bool IsIdle => false;
     public bool IsOnline => state.IsOnline;
 
-    public TData Data<TData>() where TData : class, new() => throw new NotSupportedException(NotYet);
+    public TData Data<TData>() where TData : class, new() => plugin.PlayerData.Get<TData>(state.Id);
 
     public bool Has(string permissionKey) => throw new NotSupportedException(NotYet);
 

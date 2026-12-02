@@ -68,10 +68,18 @@ internal sealed class Host : IFrameHandler
 
                 break;
             case MessageKind.PlayersOnline:
-                var online = WireCodec.Decode<PlayersOnline>(body).Players;
+                var online = WireCodec.Decode<PlayersOnline>(body);
 
                 foreach (var plugin in _plugins) {
-                    plugin.OnPlayersOnline(online);
+                    plugin.OnPlayersOnline(online.Players, online.Version);
+                }
+
+                break;
+            case MessageKind.PlayerData:
+                var data = WireCodec.Decode<PlayerData>(body);
+
+                if (data.Plugin < _plugins.Length) {
+                    _plugins[data.Plugin].OnPlayerData(data.Rows, data.Sequence);
                 }
 
                 break;
@@ -80,12 +88,12 @@ internal sealed class Host : IFrameHandler
                 var type = (PluginEventType)happened.Type;
 
                 if (happened.Plugin < _plugins.Length) {
-                    _plugins[happened.Plugin].OnEvent(type, happened.Body);
+                    _plugins[happened.Plugin].OnEvent(type, happened.Body, happened.Sequence, happened.Version);
                 }
                 else if (happened.Plugin == PluginChannel.NoPlugin) {
                     // The plugins that asked for this event get it with their own number. The others only learn what it changes.
                     foreach (var plugin in _plugins) {
-                        plugin.OnEventOfOthers(type, happened.Body);
+                        plugin.OnEventOfOthers(type, happened.Body, happened.Version);
                     }
                 }
 

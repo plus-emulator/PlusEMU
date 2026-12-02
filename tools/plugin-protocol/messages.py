@@ -56,7 +56,7 @@ SHAPES = [
     ("TableResult", None, "long Number, Row[] Rows"),
     ("TransactionRef", None, "uint Transaction"),
     ("PlayerDataRow", None, "ushort Table, int PlayerId, bool Exists, Cell[] Cells"),
-    ("PlayerData", "PlayerData", "ushort Plugin, PlayerDataRow[] Rows"),
+    ("PlayerData", "PlayerData", "ushort Plugin, ulong Sequence, PlayerDataRow[] Rows"),
     ("PlayerDataSave", None, "ulong LastEvent, PlayerDataRow[] Rows"),
 ]
 

@@ -12,7 +12,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private const int SendQueueBytes = 8 * 1024 * 1024;
     private const int EndsInARowBeforeSwitchOff = 5;
     private const int FaultsBeforeSwitchOff = 2;
-    private const int MostPendingEvents = 20_000;
 
     private static readonly TimeSpan FaultWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan StableAfter = TimeSpan.FromSeconds(60);
@@ -116,54 +115,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
         return HookOutcome.NotRunning;
     }
 
-    /// <summary>True when a running plugin asked for this event. Game code checks it before it builds an event.</summary>
-    public bool HasSubscribers(PluginEventType type) => _subscriptions.Events.ContainsKey(type);
-
-    /// <summary>Sends an event to every plugin that asked for it. Returns at once.</summary>
-    public void Publish(PluginEventType type, ReadOnlySpan<byte> body)
-    {
-        var subscribers = _subscriptions.Events.GetValueOrDefault(type);
-        var aboutPlayers = type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut or PluginEventType.PlayerEnteredRoom or PluginEventType.PlayerLeftRoom;
-
-        if (subscribers == null && !aboutPlayers) {
-            return;
-        }
-
-        var copy = body.ToArray();
-
-        foreach (var entry in subscribers ?? []) {
-            Deliver(entry, type, copy);
-        }
-
-        if (!aboutPlayers) {
-            return;
-        }
-
-        // Every plugin keeps its own list of players. A plugin that did not ask for this event still learns what it changes.
-        foreach (var group in Groups()) {
-            group.Connection?.Send(new Event((ushort)type, PluginChannel.NoPlugin, 0, 0, copy));
-        }
-    }
-
-    /// <summary>Sends an event to one plugin, or keeps it while the plugin restarts.</summary>
-    private void Deliver(Entry entry, PluginEventType type, byte[] body)
-    {
-        lock (entry.EventGate) {
-            if (entry is { Delivering: true, State: PluginState.Active, Group: { } group }) {
-                group.Connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, 0, body));
-
-                return;
-            }
-
-            if (entry.Pending.Count < MostPendingEvents) {
-                entry.Pending.Enqueue((type, body));
-            }
-            else {
-                Interlocked.Increment(ref entry.EventsDropped);
-            }
-        }
-    }
-
     /// <summary>The plugins that answer this question, in the order in which they are asked.</summary>
     public IReadOnlyList<HookTarget> HookTargets(PluginHookType type) => _subscriptions.Hooks.GetValueOrDefault(type) ?? [];
 
@@ -227,16 +178,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         if (separator > 0 && _entries.TryGetValue(key[..separator], out var entry) && entry is { State: PluginState.Active, Group: { } group }) {
             group.Connection.Send(new Invoke(0, entry.Index, kind, WireCodec.Encode(new ValueChanged(key, value))));
-        }
-    }
-
-    private void SendOnlinePlayers(Group group)
-    {
-        try {
-            _environment.WithOnlinePlayers(players => group.Connection?.Send(new PlayersOnline(0, players.ToArray())));
-        }
-        catch (Exception e) {
-            _logger.LogError(e, "The list of online players could not be read for a plugin process");
         }
     }
 
@@ -434,6 +375,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 _groups.Remove(group);
 
                 foreach (var member in group.Members.Where(member => member.Group == group)) {
+                    ProcessGone(member);
                     member.Group = null;
                     member.Busy = false;
                 }
@@ -460,13 +402,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             Rebuild();
         }
 
-        try {
-            _environment.WithOnlinePlayers(players => StartEvents(member, players));
-        }
-        catch (Exception e) {
-            _logger.LogError(e, "The list of online players could not be read for the plugin {Plugin}", member.Manifest.Id);
-            StartEvents(member, null);
-        }
+        StartEvents(member);
 
         member.Started.TrySetResult();
     }
@@ -494,38 +430,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
         StopEvents(member);
         Rebuild();
         _logger.LogError("Plugin {Plugin} was switched off: {Detail}", member.Manifest.Id, detail);
-    }
-
-    /// <summary>
-    /// What happened while the plugin was down goes first. Then the list of players goes again, because the plugin
-    /// may have missed changes while it started. New events follow in order.
-    /// </summary>
-    private static void StartEvents(Entry member, IReadOnlyList<PlayerSnapshot>? players)
-    {
-        lock (member.EventGate) {
-            if (member.Delivering) {
-                return;
-            }
-
-            while (member.Pending.TryDequeue(out var pending) && member.Group is { } group) {
-                group.Connection.Send(new Event((ushort)pending.Type, member.Index, ++member.Sequence, 0, pending.Body));
-            }
-
-            if (players != null) {
-                member.Group?.Connection?.Send(new PlayersOnline(0, players.ToArray()));
-            }
-
-            member.Delivering = true;
-        }
-    }
-
-    /// <summary>A plugin that is off gets no events later for the time it was off.</summary>
-    private static void StopEvents(Entry entry)
-    {
-        lock (entry.EventGate) {
-            entry.Delivering = false;
-            entry.Pending.Clear();
-        }
     }
 
     private void RemoveCommands(Entry entry)
@@ -585,9 +489,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 }
 
                 foreach (var member in members) {
-                    lock (member.EventGate) {
-                        member.Delivering = false;
-                    }
+                    ProcessGone(member);
                 }
 
                 foreach (var member in survivors) {
@@ -684,11 +586,24 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public long HooksSkipped;
         public bool StartTimedOut;
         public bool Delivering;
+        public bool Pumping;
+        public bool Overloaded;
+
+        /// <summary>Goes up each time delivery starts or stops, so work of an earlier start does not send anything.</summary>
+        public int DeliveryRun;
+
         public ulong Sequence;
-        public long EventsDropped;
+        public TableSchema[] Tables = [];
+        public bool HasPlayerData;
         public readonly Lock EventGate = new();
         public readonly ConcurrentDictionary<ushort, byte> AskedTypes = new();
-        public readonly Queue<(PluginEventType Type, byte[] Body)> Pending = new();
+        public readonly Queue<EventItem> Pending = new();
+
+        /// <summary>Events that the plugin got and has not confirmed with a save. Only for a plugin with player data.</summary>
+        public readonly Queue<EventItem> Unsaved = new();
+
+        /// <summary>The players whose rows this run of the plugin has.</summary>
+        public readonly HashSet<int> RowsSent = [];
         public HashSet<PluginEventType> Events = [];
         public HashSet<PluginEventType> EventsThisRun = [];
         public Dictionary<PluginHookType, (int Priority, bool CancelOnError)> Hooks = new();

@@ -735,18 +735,20 @@ internal readonly record struct PlayerDataRow(ushort Table, int PlayerId, bool E
             WireCodec.ReadList<Cell>(ref reader, 12));
 }
 
-internal readonly record struct PlayerData(ushort Plugin, PlayerDataRow[] Rows) : IWireMessage<PlayerData>
+internal readonly record struct PlayerData(ushort Plugin, ulong Sequence, PlayerDataRow[] Rows) : IWireMessage<PlayerData>
 {
     public static MessageKind Wire => MessageKind.PlayerData;
 
     public void Write(WireWriter writer)
     {
         writer.WriteUInt16(Plugin);
+        writer.WriteUInt64(Sequence);
         WireCodec.WriteList(writer, Rows);
     }
 
     public static PlayerData Read(ref WireReader reader) =>
         new(reader.ReadUInt16(),
+            reader.ReadUInt64(),
             WireCodec.ReadList<PlayerDataRow>(ref reader, 11));
 }
 

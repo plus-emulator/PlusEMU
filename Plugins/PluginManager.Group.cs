@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Plus.Plugin.Protocol;
+using Plus.Plugins.Storage;
 
 namespace Plus.Plugins;
 
@@ -424,19 +425,35 @@ internal sealed partial class PluginManager
             }
 
             Interlocked.Increment(ref member.Calls);
-            ThreadPool.UnsafeQueueUserWorkItem(_ => RunCall(member, call), null);
+            ThreadPool.UnsafeQueueUserWorkItem(_ => _ = RunCallAsync(member, call), null);
         }
 
-        private void RunCall(Entry member, Call call)
+        private async Task RunCallAsync(Entry member, Call call)
         {
             try {
-                var status = call.Kind switch
-                {
-                    CallKind.PlayerWhisper => Text(call, _manager._environment.Whisper),
-                    CallKind.PlayerAlert => Text(call, _manager._environment.Alert),
-                    _ => CallStatus.Invalid,
-                };
-                Connection.Send(new CallResult(call.Correlation, status, status == CallStatus.Ok ? "" : Explain(status), []));
+                byte[] answer = [];
+                var status = CallStatus.Ok;
+
+                switch (call.Kind) {
+                    case CallKind.PlayerWhisper:
+                        status = Text(call, _manager._environment.Whisper);
+                        break;
+                    case CallKind.PlayerAlert:
+                        status = Text(call, _manager._environment.Alert);
+                        break;
+                    case >= CallKind.StorageDeclare and <= CallKind.PlayerDataSave:
+                        answer = await _manager.StorageCallAsync(this, member, call);
+                        break;
+                    default:
+                        status = CallStatus.Invalid;
+                        break;
+                }
+
+                Connection.Send(new CallResult(call.Correlation, status, status == CallStatus.Ok ? "" : Explain(status), answer));
+            }
+            catch (PluginStorageException e) {
+                // The text of a storage error is written for the plugin author.
+                Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, e.Message, []));
             }
             catch (WireFormatException) {
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, Explain(CallStatus.Invalid), []));

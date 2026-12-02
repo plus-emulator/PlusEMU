@@ -94,7 +94,15 @@ internal sealed class WiredBoxes
         switch (type) {
             case PluginHookType.WiredEffect when box.Kind == WiredBoxKind.Effect && instance is IWiredEffect effect:
                 var actions = new HostRoomActions(_triggers);
-                effect.Run(Hook(request, request.Actors.Length == 1 ? request.Actors[0] : null), actions);
+
+                // An effect whose avatar source gives several avatars runs once per avatar, each time with that avatar as the actor.
+                if (request.Actors.Length == 0) {
+                    effect.Run(Hook(request, null), actions);
+                }
+
+                foreach (var actor in request.Actors) {
+                    effect.Run(Hook(request, actor), actions);
+                }
 
                 return (HookStatus.Answered, WireCodec.Encode(new WiredHookAnswer([], [.. actions.List])));
             case PluginHookType.WiredCondition when box.Kind == WiredBoxKind.Condition && instance is IWiredCondition condition:

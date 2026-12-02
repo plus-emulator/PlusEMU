@@ -6,7 +6,10 @@ public enum HookContext
 {
     None = 0,
 
-    /// <summary>The avatar that caused the event.</summary>
+    /// <summary>
+    /// The avatar that caused the event. A box with an <see cref="AvatarSourceField"/> gets the avatars of the source that the room owner chose
+    /// instead: an effect runs once per avatar and a condition is checked once per avatar, each time with that avatar in <see cref="WiredHook.Actor"/>.
+    /// </summary>
     Actor = 1,
 
     /// <summary>The furni that caused the event.</summary>
@@ -112,6 +115,10 @@ public sealed record TextField(string Label, int MaxLength) : WiredField(Label);
 
 public sealed record FurniPickerField(string Label, int Max) : WiredField(Label);
 
+/// <summary>
+/// Lets the room owner choose where the box takes its avatars from: the avatar of the event, the avatars of the selectors of the stack,
+/// or the avatars of the signal. The box needs <see cref="HookContext.Actor"/> to get them.
+/// </summary>
 public sealed record AvatarSourceField(string Label) : WiredField(Label);
 
 public sealed record FurniSourceField(string Label) : WiredField(Label);

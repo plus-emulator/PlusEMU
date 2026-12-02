@@ -42,7 +42,7 @@ internal abstract class WiredPluginBox : WiredModernBox
             @event.Value,
             @event.PluginEvent,
             @event.Code,
-            needs.HasFlag(WiredNeeds.Actor) ? [.. actors.Select(Avatar)] : [],
+            needs.HasFlag(WiredNeeds.Actor) ? [.. Actors(context, config, actors).Select(Avatar)] : [],
             needs.HasFlag(WiredNeeds.EventFurni) && @event.EventItem is { } eventItem && Fits(eventItem.Id) ? [GamePlugins.Furni(eventItem)] : [],
             needs.HasFlag(WiredNeeds.Selection) ? [.. context.Selected.UserIds.Order()] : [],
             needs.HasFlag(WiredNeeds.Selection) ? [.. context.Selected.FurniIds.Where(Fits).Order().Select(id => (int)id)] : [],
@@ -58,6 +58,11 @@ internal abstract class WiredPluginBox : WiredModernBox
 
         return _gate() is { } gate ? gate.Ask(context.Room, Definition, request, out answer) : PluginHookOutcome.NotRunning;
     }
+
+    /// <summary>The avatars of the box's avatar source. Without a source, or with the source "avatar of the event", the avatars of the event.</summary>
+    private IEnumerable<RoomUser> Actors(WiredRuntimeContext context, WiredConfiguration config, IReadOnlyList<RoomUser> actors) =>
+        config.UserSources.TryGetValue("users", out var source) && source != WiredSources.Trigger
+            ? Users(context, config, "users").OrderBy(user => user.VirtualId) : actors;
 
     private Item[] PickedFurni(WiredRuntimeContext context, WiredConfiguration config) =>
         config.FurniSources.ContainsKey("items") ? [.. Furni(context, config, "items").Where(item => Fits(item.Id))] : [];

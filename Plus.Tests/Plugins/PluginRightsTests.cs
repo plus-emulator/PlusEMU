@@ -50,6 +50,18 @@ public sealed class PluginRightsTests
     }
 
     [Fact]
+    public async Task APluginThatHandlesNoEventStillGetsTheRightsOfAPlayerWhoLogsIn()
+    {
+        await using var harness = await new PluginHarness().Add("echo").Started();
+        var events = new PluginEvents(harness.Manager);
+        harness.Hotel.Rights[42] = (["echo.loud"], []);
+
+        events.PlayerLoggedIn(Frank);
+
+        Assert.Equal("loud", harness.RunAndRead("echo", "loud"));
+    }
+
+    [Fact]
     public async Task APlayerWithoutAKeyHasTheFallbackNumber()
     {
         await using var harness = await new PluginHarness(WideBudgets).Add("keeper").Started();

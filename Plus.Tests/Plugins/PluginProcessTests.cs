@@ -20,7 +20,7 @@ public sealed class PluginProcessTests
         Assert.Equal("1.2.3", status.Version);
         Assert.NotEqual(0, status.ProcessId);
         Assert.NotEqual(Environment.ProcessId, status.ProcessId);
-        Assert.Equal(new[] { "add", "echo", "ticks", "whoami" }, status.Commands.Order());
+        Assert.Equal(new[] { "add", "echo", "loud", "ticks", "whoami" }, status.Commands.Order());
         Assert.Equal("echo", harness.Hotel.Commands["echo"].Plugin);
         Assert.Equal("Repeats your text", harness.Hotel.Commands["echo"].Command.Description);
         Assert.Equal("echo.add", harness.Hotel.Commands["add"].Command.Permission);

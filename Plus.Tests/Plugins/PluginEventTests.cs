@@ -143,10 +143,14 @@ public sealed class PluginEventTests
         {
             options.HookMicroseconds = 100_000;
             options.RoomHookBudgetMicroseconds = 1_000_000;
+            options.PlayerHookBudgetMicroseconds = 1_000_000;
             options.ProcessHookBudgetMicroseconds = 1_000_000;
         }).Add("echo").Add("watcher").Started();
         var events = new PluginEvents(harness.Manager);
         events.PlayerLoggedIn(PluginHarness.Frank);
+
+        // The first answer of a hook is slow, because the code is compiled then. This line gets that out of the way.
+        events.PlayerChatting(42, 15, "warm up", Talk);
 
         Assert.Equal(new ChatDecision(false, "", "slow [echo]"), events.PlayerChatting(42, 15, "slow", Talk));
         Assert.Equal(1, harness.Status("watcher").HookTimeouts);

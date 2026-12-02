@@ -701,6 +701,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         public PluginStatus Status(int clientPartsReady)
         {
+            int waiting;
+            int unsaved;
+
+            lock (EventGate) {
+                waiting = Pending.Count;
+                unsaved = Unsaved.Count;
+            }
+
             lock (ClientErrors) {
                 return new(Manifest.Id, Manifest.Name, Manifest.Version, State, Detail, Candidate.Path, Group?.Name ?? "", Group?.Child?.ProcessId ?? 0, Restarts, Interlocked.Read(ref Calls), Interlocked.Read(ref Failures), Commands.Order(StringComparer.Ordinal).ToList())
                 {
@@ -708,6 +716,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     HookTimeouts = Interlocked.Read(ref HookTimeouts),
                     HooksSkipped = Interlocked.Read(ref HooksSkipped),
                     EventsDropped = Interlocked.Read(ref EventsDropped),
+                    EventsWaiting = waiting,
+                    EventsUnsaved = unsaved,
                     Messages = Manifest.Messages,
                     ClientPartsReady = clientPartsReady,
                     MessagesIn = Interlocked.Read(ref MessagesIn),

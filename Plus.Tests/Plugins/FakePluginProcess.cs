@@ -57,10 +57,13 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public void ReleasePings()
     {
-        AnswerPings = true;
+        // A ping that arrives at this moment is either held before this runs or answered after it, never left behind.
+        lock (_heldPings) {
+            AnswerPings = true;
 
-        while (_heldPings.TryDequeue(out var correlation)) {
-            _childSide.Send(new Pong(correlation));
+            while (_heldPings.TryDequeue(out var correlation)) {
+                _childSide.Send(new Pong(correlation));
+            }
         }
     }
 
@@ -119,11 +122,13 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
             case MessageKind.Ping:
                 var ping = WireCodec.Decode<Ping>(body).Correlation;
 
-                if (AnswerPings) {
-                    _childSide.Send(new Pong(ping));
-                }
-                else {
-                    _heldPings.Enqueue(ping);
+                lock (_heldPings) {
+                    if (AnswerPings) {
+                        _childSide.Send(new Pong(ping));
+                    }
+                    else {
+                        _heldPings.Enqueue(ping);
+                    }
                 }
 
                 break;

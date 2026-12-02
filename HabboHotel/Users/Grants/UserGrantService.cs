@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using System.Text.Json.Serialization;
 using Plus.Communication.Packets.Outgoing.Inventory.Badges;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
@@ -34,7 +35,7 @@ public interface IUserGrantService
 }
 
 public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate sessionGate, IGameClientManager clients, IItemDataManager itemData,
-    IAccessControl access, ISettingsManager settingsManager, IItemFactory? items = null) : IUserGrantService
+    IAccessControl access, ISettingsManager settingsManager, IItemFactory? items = null, ILogger<UserGrantService>? logger = null) : IUserGrantService
 {
     public async Task<GrantOutcome> GrantBundle(int userId, string? key, string? payloadBase64)
     {
@@ -133,16 +134,22 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         var created = items.CreateMultipleItems(definition!, userId, "", amount);
 
         // The items are stored; an online user whose inventory is not loaded picks them up from storage later.
-        if (habbo?.Inventory is { } inventory) {
-            lock (habbo.InventoryMutationSync) {
-                foreach (var item in created) {
-                    if (inventory.Furniture.AddItem(item.ToInventoryItem())) {
-                        habbo.Client?.Send(new FurniListNotificationComposer(item.Id, item.IsFloorItem ? 1 : 2));
+        // So a failure to show them does not undo the gift.
+        try {
+            if (habbo?.Inventory is { } inventory) {
+                lock (habbo.InventoryMutationSync) {
+                    foreach (var item in created) {
+                        if (inventory.Furniture.AddItem(item.ToInventoryItem())) {
+                            habbo.Client?.Send(new FurniListNotificationComposer(item.Id, item.IsFloorItem ? 1 : 2));
+                        }
                     }
                 }
-            }
 
-            habbo.Client?.Send(new FurniListUpdateComposer());
+                habbo.Client?.Send(new FurniListUpdateComposer());
+            }
+        }
+        catch (Exception e) {
+            logger?.LogError(e, "The furni given to user {UserId} could not be shown", userId);
         }
 
         return GrantOutcome.Success(new { userId, definitionId, amount = created.Count, online = habbo != null });

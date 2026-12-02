@@ -491,17 +491,7 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
                 (user, target, slide, fast, walkMode) => slide
                     ? _movement.MoveAvatar(context, user, target.GetX, target.GetY, true, walkMode)
                     : Teleport(context, user, target, fast),
-                (item, state) =>
-                {
-                    var mark = FurnitureStateEvents.Mark();
-                    item.LegacyDataString = state;
-
-                    context.Room.GetWired().PublishState(item, true);
-
-                    if (FurnitureStateEvents.TakeWriteSince(item, mark)) {
-                        _publish(new(WiredEventKind.StateChanged) { Actor = FurnitureStateEvents.Present(context.Room, context.Event.Actor), EventItem = item });
-                    }
-                },
+                (item, state) => WiredActionVerbs.SetState(context, item, state, _publish),
                 // v2 only: state toggles and snapshot restores go through the per-gate sequencer.
                 GateTransitionService.For(Instance) == null ? null : (item, nextState) => GateTransitionService.ToggleState(item, nextState, GateCloseReason.Wired,
                     afterWrite: _ =>
@@ -555,45 +545,9 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
                 context.Room.GetGameManager().Highscores.Invalidate();
 
                 foreach (var user in Users(context, config, "users")) {
-                    // The own avatar's effect change reaches the client on the next 500 ms state update, for joins and leaves alike.
-                    void Deliver(Action apply)
-                    {
-                        if (!context.Room.GetWired().ScheduleAux(context, 0, apply, alignToStateUpdate: true)) {
-                            apply();
-                        }
-                    }
-
-                    // A frozen user keeps the freeze effect when it joins or leaves a Wired, Battle Banzai or Freeze team. Unfreeze then shows the
-                    // effect of its team at that time (223 Wired Red, 36 Battle Banzai Yellow, 40 Freeze Red), or 0 without a team.
-                    var frozen = WiredAvatarState.For(context.Room);
-                    var moved = name == "wf_act_join_team"
-                        ? WiredGameState.For(context.Room).Join(context.Room, user, Param(config, 0), (Team)Param(config, 1), Param(config, 3), context.Targets.AllUsers(),
-                            (member, team, effect) => Deliver(() =>
-                            {
-                                if (member.IsAttachedTo(context.Room) && member.Team == team
-                                    && !frozen.SetEffectAfterThaw(member, _ => effect)) {
-                                    member.ApplyEffect(effect);
-                                }
-                            }))
-                        : WiredGameState.For(context.Room).Leave(context.Room, user, (member, effect) => Deliver(() =>
-                        {
-                            if (!member.IsAttachedTo(context.Room) || member.Team != Team.None
-                                || frozen.SetEffectAfterThaw(member, previous => previous == effect ? 0 : previous)) {
-                                return;
-                            }
-
-                            if (member.GetClient()?.GetHabbo()?.Effects?.CurrentEffect == effect) {
-                                member.ApplyEffect(0);
-                            }
-                        }));
-
-                    // YouArePlayingGame goes out with the join (true) and the leave (false), in the same tick and ahead of the team effect
-                    // (223 on join, 0 on leave) of the next state update. A leave sends it even outside a team; a join into the user's own team sends nothing.
-                    if (moved || name == "wf_act_leave_team") {
-                        user.GetClient()?.Send(new YouArePlayingGameComposer(name == "wf_act_join_team"));
-                    }
-
-                    changed |= moved;
+                    changed |= name == "wf_act_join_team"
+                        ? WiredActionVerbs.JoinTeam(context, user, Param(config, 0), (Team)Param(config, 1), Param(config, 3))
+                        : WiredActionVerbs.LeaveTeam(context, user);
                 }
 
                 return changed;
@@ -886,47 +840,7 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
                 }
 
                 foreach (var user in Users(context, config, "users")) {
-                    var client = user.GetClient();
-                    var shownToRoom = Param(config, 1) != 0;
-
-                    // A message shown to everyone for a bot is said by the bot (Bot Reached Furni/Avatar + Show Message). A private one has nobody to go to.
-                    if (client == null && !(user.IsBot && shownToRoom)) {
-                        continue;
-                    }
-
-                    var shownAt = context.NowMilliseconds;
-
-                    if (!shownToRoom && !WiredChatRate.For(user).TryAdmit(shownAt)) {
-                        continue;
-                    }
-
-                    var packet = new WiredChatComposer(user.VirtualId, user.VirtualId, FormatLegacyText(context, user, config.Text), Param(config, 2), Param(config, 3, -1), !shownToRoom);
-
-                    var room = context.Room;
-                    var target = client;
-                    // A bot saying the message to everyone turns heads like its own chat.
-                    var turnsHeads = shownToRoom && user.IsBot && !user.IsPet;
-
-                    room.GetWired().AfterFlash(() =>
-                    {
-                        if (packet.Private) {
-                            target!.Send(packet);
-                        }
-                        else {
-                            room.SendChat(receiver => packet with { ReceiverVirtualId = receiver }, receiver => WiredChatRate.For(receiver).TryAdmit(shownAt));
-                        }
-
-                        if (turnsHeads) {
-                            room.GetRoomUserManager().TurnHeadsToward(user);
-                        }
-
-                        // A Show Message wakes a sleeping user on the next room tick, as their own chat does. An awake user's idle time is not touched.
-                        if (!user.IsBot && user.IsAsleep) {
-                            user.UnIdle(atRoomTick: true);
-                        }
-                    }, context);
-
-                    changed = true;
+                    changed |= WiredActionVerbs.ShowMessage(context, user, () => FormatLegacyText(context, user, config.Text), Param(config, 1) != 0, Param(config, 2), Param(config, 3, -1));
                 }
 
                 return changed;
@@ -1007,153 +921,7 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
         _ => throw new ArgumentOutOfRangeException(nameof(choice))
     };
 
-    private bool Teleport(WiredRuntimeContext context, RoomUser user, Item target, bool fast)
-    {
-        // A freeze that ends on teleport ends before the move, including when the user is already there.
-        WiredAvatarState.For(context.Room).Thaw(user, true, out var effectAfterFreeze);
-
-        if (!context.Targets.ResolveFurni(context, [target.Id], 100, raw: true).Any(attached => ReferenceEquals(attached, target))) {
-            return false;
-        }
-
-        // A user already on the target is teleported all the same: it is republished at +1.5 s and relocated onto the target at +2.0 s.
-        var room = context.Room;
-
-        bool Relocate(bool raiseWalkOn = true)
-        {
-            var (x, y) = TeleportLanding(room, user, target);
-
-            return _movement.MoveAvatar(context, user, x, y, false, 2, ignoreOccupants: true, raiseWalkOn: raiseWalkOn);
-        }
-
-        var effects = user.GetClient()?.GetHabbo()?.Effects;
-
-        if (!user.IsBot && effects == null) {
-            return Relocate();
-        }
-
-        // Every step counts in room ticks from the first tick after the firing.
-        // Normal: effect 4 at the firing, the avatar republished on the 3rd tick, relocated on the 4th and the effect dropped on the 7th
-        // (1500 ms after the landing); the walk is not stopped. Fast: effect 235, the walk ends on the tile being stepped onto, the avatar
-        // is republished on the 1st tick, lands on the 2nd and the effect drops on the 3rd. A fast teleport from a walk-off stack fired
-        // with a step's announce arrives on the next tick and lands on the one after.
-        // Each step runs at the start of its tick's room pass, so it goes out with that tick's avatar updates, whatever the phase of the
-        // firing against the 500 ms Wired clock.
-        var wired = room.GetWired();
-        var firstTick = wired.FirstRoomTickAfter(context.NowMilliseconds);
-        var tick = WiredFlashStates.StateUpdateMilliseconds;
-        var (republish, relocate, effectEnd) = fast
-            ? (firstTick, firstTick + tick, firstTick + 2 * tick)
-            : (firstTick + 2 * tick, firstTick + 3 * tick, firstTick + 6 * tick);
-        var release = () => { };
-
-        // Nothing is applied unless the firing can hold its three scheduled steps; the effect starts with the first one.
-        if (!wired.ScheduleOnRoomTick(context, republish, () =>
-            {
-                if (!user.IsAttachedTo(room)) {
-                    return;
-                }
-
-                user.UpdateNeeded = true;
-
-                // A normal teleport raises Walks On with the republish; the landing then raises only Walks Off.
-                if (!fast) {
-                    void RaiseWalkOn(RoomUser actor)
-                    {
-                        var (landingX, landingY) = TeleportLanding(room, actor, target);
-                        var map = room.GetGameMap();
-                        var left = map.GetCoordinatedItems(actor.Coordinate).Select(item => item.Id).ToHashSet();
-
-                        wired.DispatchWalkTransition(actor, [],
-                            map.GetCoordinatedItems(new(landingX, landingY)).Where(item => !left.Contains(item.Id)));
-                    }
-
-                    if (RoomOwnerScope.IsOwner(room)) {
-                        RaiseWalkOn(user);
-                    }
-                    else {
-                        room.GetGameMap().Navigation!.RunOwner(user, (actor, _) => RaiseWalkOn(actor));
-                    }
-                }
-
-                // Bot Teleport fires Bot Reaches Furni with the republish, before the landing.
-                if (user is { IsBot: true, IsPet: false }) {
-                    var (x, y) = TeleportLanding(room, user, target);
-
-                    foreach (var item in room.GetGameMap().GetCoordinatedItems(new(x, y))) {
-                        wired.Dispatch(new(WiredEventKind.BotReachedFurni) { Actor = user, EventItem = item });
-                    }
-                }
-            }, () => release())) {
-            return Relocate();
-        }
-
-        var restore = WiredTemporaryEffects.For(room).Acquire(user, () => user.CurrentEffect, user.ApplyEffect, () => user.IsAttachedTo(room),
-            fast ? FastTeleportEffectId : TeleportEffectId, effectAfterFreeze);
-        release = restore;
-
-        if (fast) {
-            StopAfterCurrentStep(user);
-        }
-
-        if (!wired.ScheduleOnRoomTick(context, relocate, () =>
-            {
-                if (user.IsAttachedTo(room)) {
-                    Relocate(raiseWalkOn: fast);
-                }
-            })) {
-            restore();
-
-            return Relocate();
-        }
-
-        // When the glow ends on a tick that also sends the avatar's status update, the status update goes first and the effect change follows it.
-        if (!wired.ScheduleOnRoomTick(context, effectEnd, restore, restore, afterAvatarUpdates: true)) {
-            restore();
-        }
-
-        return true;
-    }
-
-    // A teleport lands past users standing on the target, and onto furni nobody can stand on it does not land: the user lands on a free
-    // tile next to it, trying north of the target first.
-    private static readonly (int X, int Y)[] TeleportNeighbours = [(0, -1), (1, 0), (0, 1), (-1, 0)];
-
-    private static (int X, int Y) TeleportLanding(Room room, RoomUser user, Item target)
-    {
-        var map = room.GetGameMap();
-        var (x, y) = (target.GetX, target.GetY);
-
-        if (!map.ValidTile(x, y) || map.Model.SqState[x, y] != SquareState.Open || WiredRoomOperations.AvatarCanStand(map, x, y)) {
-            return (x, y);
-        }
-
-        foreach (var (dx, dy) in TeleportNeighbours) {
-            var (nx, ny) = (x + dx, y + dy);
-
-            if (map.ValidTile(nx, ny) && map.Model.SqState[nx, ny] == SquareState.Open && WiredRoomOperations.AvatarCanStand(map, nx, ny)
-                && !map.GetRoomUsers(new(nx, ny)).Any(other => !ReferenceEquals(other, user))) {
-                return (nx, ny);
-            }
-        }
-
-        return (x, y);
-    }
-
-    // The step in progress still lands; the walk ends there.
-    private static void StopAfterCurrentStep(RoomUser user)
-    {
-        if (!user.IsWalking) {
-            return;
-        }
-
-        if (user.SetStep) {
-            user.MoveTo(user.SetX, user.SetY, MoveOrigin.Wired);
-        }
-        else {
-            user.ClearMovement(true);
-        }
-    }
+    private bool Teleport(WiredRuntimeContext context, RoomUser user, Item target, bool fast) => WiredActionVerbs.Teleport(context, _movement, user, target, fast);
 
     // The kick applies avatar effect 4 on the next 500 ms state update and removes the user 2000 ms after the firing.
     // The removal sends no GenericError and closes with the short 2.
@@ -1188,8 +956,6 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
     private const int KickEffectId = 4;
     private const int KickRemoveMilliseconds = 2000;
     private const short KickCloseReason = 2;
-    private const int TeleportEffectId = 4;
-    private const int FastTeleportEffectId = 235;
 
     // A "<...>" segment of Show Message text is removed (brackets included) at output; the stored text is untouched.
     // Unknown $(name) placeholders are left literal by the text formatters.

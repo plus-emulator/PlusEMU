@@ -16,6 +16,8 @@
     <ProjectReference Include="..\Plus Emulator.csproj" />
     <ProjectReference Include="..\tools\Plus.CodeStyle\Plus.CodeStyle.csproj" />
     <ProjectReference Include="..\Plus.Plugin.Testing\Plus.Plugin.Testing.csproj" />
+    <!-- An example that the tests run in the fake hotel, as an author would. -->
+    <ProjectReference Include="..\examples\plugins\BattlePass\BattlePass.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Plugins that the plugin tests run in a real plugin process. They are built, not referenced. -->

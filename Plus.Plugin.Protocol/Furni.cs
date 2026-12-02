@@ -15,9 +15,6 @@ internal enum FurniHookStep : byte
 
 internal static class FurniLimits
 {
-    public const int MostInteractions = 64;
-    public const int MostBalls = 16;
-    public const int MostRows = 64;
     public const int LongestPublicName = 56;
     public const int LargestSide = 32;
     public const int MostStates = 32;

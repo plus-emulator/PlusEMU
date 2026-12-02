@@ -105,6 +105,15 @@ SHAPES = [
     ("WiredAction", None, "WiredActionKind Kind, int Avatar, int Furni, int X, int Y, int Number, string Text"),
     ("WiredHookAnswer", None, "byte[] Passes, WiredAction[] Actions"),
     ("WiredTriggerFire", None, "int RoomId, string Name, int Avatar, int Furni, int Key"),
+    # Furniture of plugins: interactions, balls and furniture rows.
+    ("FurniInteractionSpec", None, "string Name, ushort Handler, int Needs, FurniHookStep Steps"),
+    ("BallSpec", None, "string Name, int KickPower, int DribblePower, int StepMilliseconds, string[] States, int AvatarPass, int AvatarStop, int AvatarBounce, int MaxTurns, int GoalFlashMilliseconds"),
+    ("FurniRowSpec", None, "string ItemName, string InteractionName, string PublicName, byte Kind, int Width, int Length, bool CanWalk, bool CanSit, bool CanStack"),
+    ("FurniRegistration", None, "FurniInteractionSpec[] Interactions, BallSpec[] Balls, FurniRowSpec[] Rows"),
+    ("FurniRegistrationOutcomes", None, "RegistrationOutcome[] Interactions, RegistrationOutcome[] Balls, RegistrationOutcome[] Rows"),
+    ("BallList", None, "BallSpec[] Balls"),
+    ("FurniHookRequest", None, "FurniHookStep Step, int RoomId, FurniSnapshot Furni, WiredAvatar[] Avatar, int PlayerId, int Request, bool HasRights, int FromX, int FromY, int FromRotation"),
+    ("BallGoal", None, "int RoomId, FurniSnapshot Ball, byte Team, int PlayerId"),
 ]
 
 # type: (write call, read call, smallest size in bytes)
@@ -136,6 +145,7 @@ ENUMS = {
     "WiredEditorWay": "byte",
     "WiredFieldKind": "byte",
     "WiredActionKind": "byte",
+    "FurniHookStep": "byte",
 }
 
 

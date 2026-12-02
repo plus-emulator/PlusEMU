@@ -71,6 +71,9 @@ internal enum PluginEventType : ushort
 
     /// <summary>The name, look, gender or motto of a player changed. A state update like <see cref="PlayerIdleChanged"/>.</summary>
     PlayerChanged = 101,
+
+    /// <summary>A ball went into a goal. It goes to every plugin that asked for it, after the goal.</summary>
+    BallScored = 200,
 }
 
 /// <summary>The questions that the emulator asks. The names are the names of the SDK hook classes.</summary>
@@ -89,6 +92,9 @@ internal enum PluginHookType : ushort
 
     /// <summary>A Wired condition of a plugin is checked. The handler is the number of the box in the plugin.</summary>
     WiredCondition = 101,
+
+    /// <summary>A step of a furni interaction of a plugin. The handler is the number of the interaction in the plugin.</summary>
+    FurniInteraction = 200,
 }
 
 internal static partial class PluginChannel
@@ -170,6 +176,15 @@ internal enum CallKind : ushort
 
     /// <summary>Fires a Wired trigger of the plugin in a room, from code on the plugin's queue.</summary>
     WiredFireTrigger = 101,
+
+    /// <summary>
+    /// The furni interactions, balls and furniture rows of a plugin, while it starts. The answer has one outcome per item.
+    /// The value of a row is "added" or "exists".
+    /// </summary>
+    FurniRegister = 220,
+
+    /// <summary>New numbers for balls that the plugin registered, after a setting of the plugin changed.</summary>
+    BallTune = 221,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

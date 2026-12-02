@@ -86,6 +86,11 @@ public sealed record AchievementUnlocked(IPlayer Player, string Achievement, int
 /// <param name="Score">The new total score of the team.</param>
 public sealed record GameScoreChanged(RoomId RoomId, GameTeam Team, int Score, IPlayer? Player) : IPluginEvent;
 
+/// <summary>A ball went into a goal. It comes for every ball of the hotel, also for balls of other plugins.</summary>
+/// <param name="Team">The team of the goal.</param>
+/// <param name="Player">The player who kicked the ball, when the plugin knows the player as online.</param>
+public sealed record BallScored(RoomId RoomId, FurniInfo Ball, GameTeam Team, IPlayer? Player) : IPluginEvent;
+
 public sealed record RoomLoaded(RoomInfo Room) : IPluginEvent;
 
 /// <summary>The client part of this plugin is ready for this player. Send the first data now.</summary>

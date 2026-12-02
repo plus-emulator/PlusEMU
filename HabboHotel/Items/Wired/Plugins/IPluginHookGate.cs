@@ -1,3 +1,4 @@
+using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Rooms;
 using Plus.Plugin.Protocol;
 
@@ -19,4 +20,12 @@ internal enum PluginHookOutcome
 internal interface IPluginHookGate
 {
     PluginHookOutcome Ask(Room room, WiredPluginDefinition box, in WiredHookRequest request, out WiredHookAnswer answer);
+
+    /// <summary>Asks a plugin about a step of its furni interaction. A step of a player is charged to the player's budget too.</summary>
+    PluginHookOutcome Ask(Room room, PluginInteraction interaction, in FurniHookRequest request, out WiredHookAnswer answer)
+    {
+        answer = default;
+
+        return PluginHookOutcome.NotRunning;
+    }
 }

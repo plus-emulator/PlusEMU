@@ -161,6 +161,11 @@ internal interface IPluginEvents
 
     void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName);
 
+    /// <summary>A ball went into a goal.</summary>
+    void BallScored(in BallGoal goal)
+    {
+    }
+
     /// <summary>A named message from the client of a player whom plugins know as online.</summary>
     void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body)
     {

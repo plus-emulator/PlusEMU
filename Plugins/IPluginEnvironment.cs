@@ -114,6 +114,17 @@ internal interface IPluginEnvironment
 
     /// <summary>Fires a plugin trigger in a loaded room. The avatar and the furni are 0 or must be in the room.</summary>
     CallStatus FireWiredTrigger(int roomId, string name, int avatar, int furni, int key) => CallStatus.Unavailable;
+
+    /// <summary>Plugin furni interactions or balls with these names are new. Furni of a new ball become balls, also in loaded rooms.</summary>
+    void FurniAdded(IReadOnlyCollection<string> names)
+    {
+    }
+
+    /// <summary>
+    /// Adds the furniture row of a plugin when the hotel has no furni with its item name. A row of the hotel is never changed.
+    /// The value of an accepted outcome is "added" or "exists".
+    /// </summary>
+    RegistrationOutcome AddFurniRow(string pluginId, FurniRowSpec row) => new(false, "This hotel takes no furniture rows from plugins.", "");
 }
 
 internal interface IPluginChild : IDisposable

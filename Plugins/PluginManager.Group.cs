@@ -543,6 +543,12 @@ internal sealed partial class PluginManager
                     case CallKind.WiredFireTrigger:
                         status = _manager.FireWiredTrigger(member, WireCodec.Decode<WiredTriggerFire>(call.Body));
                         break;
+                    case CallKind.FurniRegister:
+                        answer = _manager.RegisterFurni(member, WireCodec.Decode<FurniRegistration>(call.Body));
+                        break;
+                    case CallKind.BallTune:
+                        answer = _manager.TuneBalls(member, WireCodec.Decode<BallList>(call.Body));
+                        break;
                     default:
                         status = CallStatus.Invalid;
                         break;

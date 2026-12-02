@@ -1908,6 +1908,38 @@ CREATE TABLE `navigator_publics` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `plugin_once_keys`
+--
+
+DROP TABLE IF EXISTS `plugin_once_keys`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `plugin_once_keys` (
+  `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `key_hash` binary(32) NOT NULL,
+  `key_text` varchar(191) NOT NULL DEFAULT '',
+  `keep_forever` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`plugin_id`,`key_hash`),
+  KEY `created_at` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `plugin_storage_state`
+--
+
+DROP TABLE IF EXISTS `plugin_storage_state`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `plugin_storage_state` (
+  `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `last_event` bigint(20) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`plugin_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `quests`
 --
 

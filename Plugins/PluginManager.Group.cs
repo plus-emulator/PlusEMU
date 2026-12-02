@@ -514,6 +514,15 @@ internal sealed partial class PluginManager
             }
 
             Interlocked.Increment(ref member.Calls);
+
+            // What a plugin tells a player keeps its order: the lines of a reply must not arrive mixed up.
+            // These calls only hand a packet to the session, so they run here, one after the other.
+            if (call.Kind is CallKind.PlayerWhisper or CallKind.PlayerAlert or CallKind.PlayerBubble or CallKind.ClientSend) {
+                _ = RunCallAsync(member, call);
+
+                return;
+            }
+
             ThreadPool.UnsafeQueueUserWorkItem(_ => _ = RunCallAsync(member, call), null);
         }
 

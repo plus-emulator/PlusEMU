@@ -36,7 +36,7 @@ internal abstract class WiredPluginBox : WiredModernBox
             config.Text,
             [.. config.SelectedItems.Where(Fits).Select(id => (int)id)],
             (int)Math.Min(int.MaxValue, WiredConfigurationLimits.DelayMilliseconds(config.Delay)),
-            @event.Kind.ToString(),
+            WiredEventNames.Of(@event.Kind),
             @event.Message,
             @event.Team is >= 0 and <= 4 ? (byte)@event.Team : (byte)0,
             @event.Value,

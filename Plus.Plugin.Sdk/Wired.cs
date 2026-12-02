@@ -140,7 +140,7 @@ public sealed record AvatarInfo(AvatarId Id, PlayerId? PlayerId, string Name, Ti
 
 public sealed record TeamInfo(GameTeam Team, int Score, IReadOnlyList<AvatarId> Members);
 
-/// <param name="Kind">The kind of event that started the stack, such as "walks_on_furni".</param>
+/// <param name="Kind">The kind of event that started the stack, one of the names in <see cref="WiredEventKinds"/>, such as "walks_on_furni".</param>
 /// <param name="PluginTrigger">The name of the plugin trigger that started the stack, or empty.</param>
 public sealed record WiredEventInfo(string Kind, string Text, GameTeam Team, long Value, string PluginTrigger, int Key);
 

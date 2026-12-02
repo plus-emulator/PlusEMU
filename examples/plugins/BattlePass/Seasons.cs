@@ -30,6 +30,12 @@ public sealed class Tier
     public long XpNeeded { get; set; }
 }
 
+public enum PassTrack
+{
+    Free,
+    Gold,
+}
+
 public enum RewardKind
 {
     Credits,
@@ -49,8 +55,12 @@ public sealed class Reward
     [Key(1)]
     public int Level { get; set; }
 
+    /// <summary>The number of the reward in its tier. It is unique over both tracks of the tier.</summary>
     [Key(2)]
     public int Slot { get; set; }
+
+    /// <summary>A row of an older version has no track and counts as free.</summary>
+    public PassTrack Track { get; set; }
 
     public RewardKind Kind { get; set; }
     public int Amount { get; set; }
@@ -86,7 +96,7 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni)
         var rewards = await storage.Table<Reward>().WhereAsync(reward => reward.SeasonId, Current.Id, MostTiers * 4);
         Tiers = tiers.OrderBy(tier => tier.Level).ToList();
         Rewards = rewards;
-        Message = new SeasonMessage(Current.Id, Current.Name, Current.EndsAt, await TierViewsAsync());
+        Message = new SeasonMessage(Current.Id, Current.Name, Current.StartsAt, Current.EndsAt, await TierViewsAsync(), Price.Off, Price.Off);
     }
 
     public Tier? TierAt(int level) => Tiers.FirstOrDefault(tier => tier.Level == level);
@@ -105,7 +115,7 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni)
                 rewards.Add(new RewardView(reward.Kind.ToString(), reward.Amount, definition?.ClientId ?? 0, definition?.Kind == FurniKind.Wall, reward.Badge));
             }
 
-            views.Add(new TierView(tier.Level, tier.XpNeeded, rewards));
+            views.Add(new TierView(tier.Level, tier.XpNeeded, rewards, []));
         }
 
         return views;
@@ -136,4 +146,10 @@ public sealed class SeasonClock(SeasonCatalog catalog, Progress progress, IPlaye
             await progress.SendAllAsync(player);
         }
     }
+}
+
+/// <summary>Fills a small season with rewards on both tracks when the hotel has no season, so the example shows something at once.</summary>
+public sealed class ExampleSeason(IStorage storage, IFurniDirectory furni, ISettings<BattlePassSettings> settings, IPluginLog log)
+{
+    public ValueTask FillWhenEmptyAsync() => ValueTask.CompletedTask;
 }

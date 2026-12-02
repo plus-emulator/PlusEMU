@@ -16,8 +16,9 @@ public enum ChatOutcome
 /// <param name="Reason">The reason that a hook gave when it stopped the line. The player also gets it as a whisper.</param>
 public sealed record ChatResult(ChatOutcome Outcome, string Text, string Reason);
 
-/// <param name="Reason">The reason that a hook gave when it stopped the walk. The player also gets it as a whisper.</param>
-public sealed record WalkResult(bool Walked, string Reason);
+/// <param name="Allowed">False when a hook stopped the action.</param>
+/// <param name="Reason">The reason that a hook gave when it stopped the action. The player also gets it, as a whisper or as an alert.</param>
+public sealed record HookResult(bool Allowed, string Reason);
 
 /// <param name="Ok">False when the command failed. The RCON client then gets no text.</param>
 public sealed record RconResult(bool Ok, string Text);

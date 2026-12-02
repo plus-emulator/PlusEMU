@@ -102,11 +102,11 @@ public async Task TheChatHookStopsSpamAndTheWalkHookLimitsClicks()
     Assert.Equal(ChatOutcome.Stopped, line.Outcome);
     Assert.Equal("Please do not spam.", frank.Whispers[^1]);
 
-    Assert.True((await hotel.WalkAsync(frank, new(2, 3))).Walked);
-    Assert.False((await hotel.WalkAsync(frank, new(4, 3))).Walked);
+    Assert.True((await hotel.WalkAsync(frank, new(2, 3))).Allowed);
+    Assert.False((await hotel.WalkAsync(frank, new(4, 3))).Allowed);
 
     await hotel.AdvanceAsync(TimeSpan.FromMilliseconds(200));
-    Assert.True((await hotel.WalkAsync(frank, new(4, 3))).Walked);
+    Assert.True((await hotel.WalkAsync(frank, new(4, 3))).Allowed);
 }
 ```
 

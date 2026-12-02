@@ -148,15 +148,15 @@ public sealed class FakeHookTests
         await using var hotel = await Fake.Start<DemoPlugin>(typeof(WalkLimit));
         var frank = await hotel.InLobby("Frank");
 
-        Assert.Equal(new WalkResult(true, ""), await hotel.WalkAsync(frank, new(3, 4)));
+        Assert.Equal(new HookResult(true, ""), await hotel.WalkAsync(frank, new(3, 4)));
         Assert.Equal(new(3, 4), frank.Tile);
 
         await hotel.AdvanceAsync(TimeSpan.FromMilliseconds(300));
-        Assert.Equal(new WalkResult(false, "Slow down."), await hotel.WalkAsync(frank, new(5, 5)));
+        Assert.Equal(new HookResult(false, "Slow down."), await hotel.WalkAsync(frank, new(5, 5)));
         Assert.Equal(new(3, 4), frank.Tile);
 
         await hotel.AdvanceAsync(TimeSpan.FromMilliseconds(300));
-        Assert.True((await hotel.WalkAsync(frank, new(5, 5))).Walked);
+        Assert.True((await hotel.WalkAsync(frank, new(5, 5))).Allowed);
         Assert.Equal(["Slow down."], frank.Whispers);
     }
 

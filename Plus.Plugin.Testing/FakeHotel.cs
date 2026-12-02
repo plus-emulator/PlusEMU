@@ -256,7 +256,7 @@ public sealed class FakeHotel : IAsyncDisposable
     }
 
     /// <summary>The player clicks a tile in their room. The walk hooks are asked first.</summary>
-    public async Task<WalkResult> WalkAsync(FakePlayer player, Tile target)
+    public async Task<HookResult> WalkAsync(FakePlayer player, Tile target)
     {
         RequireRunning();
         var room = RequireRoom(player);

@@ -377,4 +377,24 @@ public sealed class PluginPlayerDataTests
         await UntilSaved(harness, 3);
         Assert.Single(harness.Hotel.Logs, line => line is { Plugin: "keeper", Level: PluginLogLevel.Error } && line.Message.Contains("LastText"));
     }
+
+    [Fact]
+    public async Task TheStatusShowsTheEventsThatAreNotSavedYet()
+    {
+        var (harness, events) = await Keeper();
+        await using var _ = harness;
+        events.PlayerLoggedIn(Frank);
+        harness.Hotel.Store.FailSaves = true;
+
+        Chat(events, "one", "two");
+        Assert.Equal((42, "chats=2 last=two"), Stats(harness));
+
+        // The login and the two lines are sent, and no save has confirmed them.
+        Assert.Equal((0, 3), (harness.Status("keeper").EventsWaiting, harness.Status("keeper").EventsUnsaved));
+        var info = await PluginConsole.RunAsync(harness.Manager, ["info", "keeper"], staff: false);
+        Assert.Contains("Events: 0 wait to be sent, 3 are sent and not saved yet", info);
+
+        harness.Hotel.Store.FailSaves = false;
+        await PluginHarness.Until(() => harness.Status("keeper").EventsUnsaved == 0, "the save confirmed the events");
+    }
 }

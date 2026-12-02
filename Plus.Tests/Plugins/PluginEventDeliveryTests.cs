@@ -112,6 +112,7 @@ public sealed class PluginEventDeliveryTests
         // The owner puts a version without tables in the folder and restarts. The new process declares nothing.
         await harness.Manager.RestartAsync();
         Assert.Null(launcher.Current.Declare);
+        await PluginHarness.Until(() => harness.Status("echo").EventsWaiting == 0, "the new process has its list of players");
 
         for (var i = 0; i < 60; i++) {
             events.PlayerChatted(42, 15, "line " + i, Talk);

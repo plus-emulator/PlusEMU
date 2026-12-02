@@ -53,6 +53,10 @@ internal sealed class PluginHarness : IAsyncDisposable
     {
         await Manager.StartAsync();
 
+        // A plugin gets the list of players when it becomes active. A test that sends a login right away must come after that list,
+        // because this fake hotel does not put the login and the list in one order as the real hotel does.
+        await Until(() => Manager.List().All(plugin => plugin.State != PluginState.Active || plugin.EventsWaiting == 0), "every active plugin has its list of players");
+
         return this;
     }
 

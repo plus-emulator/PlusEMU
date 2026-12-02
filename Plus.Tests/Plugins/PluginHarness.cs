@@ -115,7 +115,7 @@ internal sealed class PluginHarness : IAsyncDisposable
     }
 }
 
-internal sealed class FakeHotel : IPluginEnvironment
+internal sealed partial class FakeHotel : IPluginEnvironment
 {
     public ConcurrentDictionary<string, (string Plugin, PluginCommand Command)> Commands { get; } = new();
     public ConcurrentDictionary<string, string> Settings { get; } = new();

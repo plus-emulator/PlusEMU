@@ -29,6 +29,9 @@
     <ProjectReference Include="..\examples\plugins\TeamWired\TeamWired.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Furnisher\Furnisher.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\examples\plugins\CustomBall\CustomBall.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Plus.Tests.Plugins\Roomer\Roomer.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\examples\plugins\RoomCopy\RoomCopy.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\examples\plugins\StackCopy\StackCopy.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <Target Name="CopyTestPlugins" AfterTargets="Build">
     <ItemGroup>
@@ -42,6 +45,9 @@
       <TestPlugin Include="..\examples\plugins\TeamWired\bin\$(Configuration)\$(TargetFramework)\teamwired.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Furnisher\bin\$(Configuration)\$(TargetFramework)\furnisher.dll" />
       <TestPlugin Include="..\examples\plugins\CustomBall\bin\$(Configuration)\$(TargetFramework)\customball.dll" />
+      <TestPlugin Include="..\Plus.Tests.Plugins\Roomer\bin\$(Configuration)\$(TargetFramework)\roomer.dll" />
+      <TestPlugin Include="..\examples\plugins\RoomCopy\bin\$(Configuration)\$(TargetFramework)\roomcopy.dll" />
+      <TestPlugin Include="..\examples\plugins\StackCopy\bin\$(Configuration)\$(TargetFramework)\stackcopy.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(TestPlugin)" DestinationFolder="$(OutDir)testplugins" SkipUnchangedFiles="true" />
   </Target>

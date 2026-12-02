@@ -18,15 +18,25 @@ internal sealed class PluginStatement
         return "@p" + (_values.Count - 1);
     }
 
-    public Task<int> ExecuteAsync(MySqlConnection connection, MySqlTransaction? transaction) => Command(connection, transaction).ExecuteNonQueryAsync();
+    public async Task<int> ExecuteAsync(MySqlConnection connection, MySqlTransaction? transaction)
+    {
+        await using var command = Command(connection, transaction);
 
-    public async Task<long> NumberAsync(MySqlConnection connection, MySqlTransaction? transaction) =>
-        Convert.ToInt64(await Command(connection, transaction).ExecuteScalarAsync());
+        return await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task<long> NumberAsync(MySqlConnection connection, MySqlTransaction? transaction)
+    {
+        await using var command = Command(connection, transaction);
+
+        return Convert.ToInt64(await command.ExecuteScalarAsync());
+    }
 
     public async Task<Row[]> ReadAsync(MySqlConnection connection, MySqlTransaction? transaction, PluginTable table)
     {
         var rows = new List<Row>();
-        await using var reader = await Command(connection, transaction).ExecuteReaderAsync();
+        await using var command = Command(connection, transaction);
+        await using var reader = await command.ExecuteReaderAsync();
 
         while (await reader.ReadAsync()) {
             rows.Add(new Row(table.Columns.Select((column, i) => column.Cell(reader.GetValue(i))).ToArray()));

@@ -22,9 +22,13 @@ internal sealed partial class HotelPluginEnvironment
 
         foreach (var room in Rooms?.GetRooms() ?? []) {
             try {
-                // A reload of the furniture gives new definition objects that placed furni do not see, so their own definitions change too.
-                ItemDataManager.RefreshInteractions(room.GetRoomItemHandler().GetWallAndFloor.Select(item => item.Definition).Distinct(), names);
-                room.GetWired().LoadPluginBoxes(names);
+                // The boxes load in a pass of the room, as the room's own work does.
+                room.RunFastPass(() =>
+                {
+                    // A reload of the furniture gives new definition objects that placed furni do not see, so their own definitions change too.
+                    ItemDataManager.RefreshInteractions(room.GetRoomItemHandler().GetWallAndFloor.Select(item => item.Definition).Distinct(), names);
+                    room.GetWired().LoadPluginBoxes(names);
+                });
             }
             catch (Exception e) {
                 _loggers.CreateLogger<HotelPluginEnvironment>().LogError(e, "The new plugin Wired boxes could not be loaded in room {Room}", room.Id);

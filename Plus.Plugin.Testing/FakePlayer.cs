@@ -1,0 +1,104 @@
+namespace Plus.Plugin.Testing;
+
+/// <summary>
+/// A player of the fake hotel. Plugin code sees it as <see cref="IPlayer"/>. A test sets up the player
+/// and reads what the plugin did to them: whispers, alerts, bubbles, messages and what the plugin gave or took.
+/// </summary>
+public sealed class FakePlayer : IPlayer
+{
+    private readonly FakeHotel _hotel;
+    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _numbers = new(StringComparer.Ordinal);
+
+    internal FakePlayer(FakeHotel hotel, PlayerId id, string name)
+    {
+        _hotel = hotel;
+        Id = id;
+        Name = name;
+    }
+
+    public PlayerId Id { get; }
+    public string Name { get; }
+    public string Look { get; set; } = "hr-100-61.hd-180-1.ch-210-66.lg-270-82.sh-290-80";
+    public string Gender { get; set; } = "M";
+    public string Motto { get; set; } = "";
+    public RoomId? RoomId { get; internal set; }
+
+    /// <summary>Rooms are not part of the fake, as in the emulator today.</summary>
+    public AvatarId? Avatar => throw new NotSupportedException("This part of the plugin SDK is not available in this emulator version.");
+
+    public bool IsIdle { get; set; }
+    public bool IsOnline { get; internal set; }
+
+    /// <summary>The tile the player stands on in the room. A walk that no hook stops moves the player to its target at once.</summary>
+    public Tile Tile { get; set; }
+
+    public List<string> Whispers { get; } = [];
+    public List<string> Alerts { get; } = [];
+    public List<Bubble> Bubbles { get; } = [];
+
+    /// <summary>The messages that reached the client part of the player, after the trip through JSON.</summary>
+    public List<object> Messages { get; } = [];
+
+    /// <summary>The amount of each currency. A take fails when the player has less.</summary>
+    public Dictionary<Currency, int> Wallet { get; } = [];
+
+    public HashSet<string> Badges { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The number of furni in the inventory, by furniture definition id.</summary>
+    public Dictionary<int, int> Furni { get; } = [];
+
+    public List<Effect> Effects { get; } = [];
+    public List<Sanction> Sanctions { get; } = [];
+
+    /// <summary>Gives the player's rank a permission key.</summary>
+    public FakePlayer Grant(string permissionKey)
+    {
+        _keys.Add(permissionKey);
+
+        return this;
+    }
+
+    /// <summary>Gives the player's rank a number for a permission key with a number.</summary>
+    public FakePlayer SetNumber(string permissionKey, int number)
+    {
+        _numbers[permissionKey] = number;
+
+        return this;
+    }
+
+    public TData Data<TData>() where TData : class, new() => _hotel.DataOf<TData>(this);
+
+    public bool Has(string permissionKey) => _keys.Contains(_hotel.Declared(permissionKey));
+
+    public int Number(string permissionKey, int fallback) => _numbers.TryGetValue(_hotel.Declared(permissionKey), out var number) ? number : fallback;
+
+    public async ValueTask WhisperAsync(string text)
+    {
+        await _hotel.CallAsync(this, online: true);
+        Whispers.Add(text ?? "");
+    }
+
+    public async ValueTask AlertAsync(string text)
+    {
+        await _hotel.CallAsync(this, online: true);
+        Alerts.Add(text ?? "");
+    }
+
+    public async ValueTask BubbleAsync(string text, string image = "")
+    {
+        await _hotel.CallAsync(this, online: true);
+        text ??= "";
+        image ??= "";
+
+        if (text.Length is 0 or > 512 || image.Length > 512 || image.Length > 0 && !IsWebAddress(image)) {
+            throw new PluginCallException(CallError.Invalid, "A bubble has 1 to 512 characters of text, and its image is empty or an http or https address.");
+        }
+
+        Bubbles.Add(new(text, image));
+    }
+
+    public override string ToString() => $"{Name} ({Id})";
+
+    private static bool IsWebAddress(string text) => Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme is "http" or "https";
+}

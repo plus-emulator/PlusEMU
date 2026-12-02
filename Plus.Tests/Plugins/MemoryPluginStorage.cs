@@ -30,6 +30,10 @@ internal sealed class MemoryPluginStorage : IPluginStorage
     public volatile TaskCompletionSource? HoldSave;
     public int SavesHeld;
 
+    /// <summary>While set, a change of tables waits for it, as a slow database would.</summary>
+    public volatile TaskCompletionSource? HoldDeclare;
+    public int DeclaresHeld;
+
     /// <summary>Runs after a read of player rows saw the tables and before the rows go back.</summary>
     public volatile Action? AfterLoad;
 
@@ -55,8 +59,13 @@ internal sealed class MemoryPluginStorage : IPluginStorage
         }
     }
 
-    public Task DeclareAsync(string pluginId, IReadOnlyList<TableSchema> tables)
+    public async Task DeclareAsync(string pluginId, IReadOnlyList<TableSchema> tables)
     {
+        if (HoldDeclare is { } hold) {
+            Interlocked.Increment(ref DeclaresHeld);
+            await hold.Task;
+        }
+
         lock (_lock) {
             if (tables.FirstOrDefault(table => table.Columns.All(column => column.KeyOrder == 0)) is { Name: not null } keyless) {
                 throw new PluginStorageException($"The table `{keyless.Name}` has no key.");
@@ -69,8 +78,6 @@ internal sealed class MemoryPluginStorage : IPluginStorage
                 own[schema.Name] = new(schema, own.GetValueOrDefault(schema.Name)?.Rows ?? []);
             }
         }
-
-        return Task.CompletedTask;
     }
 
     public Task<TableResult> QueryAsync(string pluginId, TableQuery query)

@@ -51,8 +51,17 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public ConcurrentQueue<Event> EventsSeen { get; } = new();
 
+    /// <summary>The commands, client messages and ready signals that arrived.</summary>
+    public ConcurrentQueue<Invoke> Invokes { get; } = new();
+
     /// <summary>The permission keys that every plugin of this process declares.</summary>
     public string[] Keys { get; set; } = [];
+
+    /// <summary>The RCON commands that every plugin of this process registers. Each one answers "ok".</summary>
+    public string[] Rcon { get; set; } = [];
+
+    /// <summary>While set, the process waits for it before it loads its plugins.</summary>
+    public Task? HoldLoad { get; set; }
 
     /// <summary>The tables that every plugin of this process declares before it registers.</summary>
     public TableSchema[]? Declare { get; set; }
@@ -100,16 +109,13 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     {
         switch (kind) {
             case MessageKind.Welcome:
-                foreach (var plugin in WireCodec.Decode<Welcome>(body).Plugins) {
-                    var index = plugin.Index;
+                var plugins = WireCodec.Decode<Welcome>(body).Plugins.Select(plugin => plugin.Index).ToArray();
 
-                    // Like a real plugin process, it declares its tables first and registers after the answer.
-                    if (Declare is { } tables) {
-                        CallAsync(index, CallKind.StorageDeclare, WireCodec.Encode(new TableList(tables))).ContinueWith(_ => Register(index), TaskScheduler.Default);
-                    }
-                    else {
-                        Register(index);
-                    }
+                if (HoldLoad is { } hold) {
+                    hold.ContinueWith(_ => Load(plugins), TaskScheduler.Default);
+                }
+                else {
+                    Load(plugins);
                 }
 
                 break;
@@ -134,9 +140,10 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 break;
             case MessageKind.Invoke:
                 var invoke = WireCodec.Decode<Invoke>(body);
+                Invokes.Enqueue(invoke with { Body = invoke.Body.ToArray() });
 
                 if (invoke.Correlation != 0) {
-                    _childSide.Send(new InvokeResult(invoke.Correlation, true, ""));
+                    _childSide.Send(new InvokeResult(invoke.Correlation, true, invoke.Kind == InvokeKind.Rcon ? "ok" : ""));
                 }
 
                 break;
@@ -177,11 +184,25 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public void OnClosed(Exception? error) => _ended = true;
 
+    private void Load(ushort[] plugins)
+    {
+        foreach (var index in plugins) {
+            // Like a real plugin process, it declares its tables first and registers after the answer.
+            if (Declare is { } tables) {
+                CallAsync(index, CallKind.StorageDeclare, WireCodec.Encode(new TableList(tables))).ContinueWith(_ => Register(index), TaskScheduler.Default);
+            }
+            else {
+                Register(index);
+            }
+        }
+    }
+
     private void Register(ushort plugin)
     {
         var asked = Events.Select(name => new Registration(RegistrationKind.Event, name, "", "", ""))
             .Concat(Hooks.Select(name => new Registration(RegistrationKind.Hook, name, "0", HooksMustAnswer ? "1" : "", "")))
-            .Concat(Keys.Select(name => new Registration(RegistrationKind.Permission, name, "", "", ""))).ToArray();
+            .Concat(Keys.Select(name => new Registration(RegistrationKind.Permission, name, "", "", "")))
+            .Concat(Rcon.Select(name => new Registration(RegistrationKind.RconCommand, name, "", "", ""))).ToArray();
 
         // Like a real plugin process, it says "loaded" only after the emulator answered what it registered.
         if (asked.Length > 0) {

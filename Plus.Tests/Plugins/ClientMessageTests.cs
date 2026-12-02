@@ -12,7 +12,7 @@ namespace Plus.Tests.Plugins;
 [Collection(nameof(PluginProcessTests))]
 public sealed class ClientMessageTests
 {
-    private const string Ready = "{\"parts\":[{\"id\":\"talker\",\"version\":\"2.1.0-web\",\"messages\":2}]}";
+    private const string Ready = "{\"parts\":[{\"id\":\"talker\",\"version\":\"2.1.0-web\",\"messages\":2,\"start\":1}]}";
     private const string NoPlugins = "{\"plugins\":[]}";
 
     private static readonly PlayerSnapshot Frank = PluginHarness.Frank;
@@ -167,6 +167,47 @@ public sealed class ClientMessageTests
         var status = harness.Status("talker");
         Assert.Equal(1, status.ReadyRefused);
         Assert.Equal(0, status.ClientPartsReady);
+    }
+
+    /// <summary>A ready signal names the start of the plugin that its client part belongs to. A signal of an older start says nothing about the new client part.</summary>
+    [Fact]
+    public async Task AReadySignalOfAnotherStartOfThePluginIsIgnored()
+    {
+        var launcher = new FakeLauncher();
+        await using var harness = await new PluginHarness(launcher: launcher).Add("talker").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(Frank);
+        await harness.Manager.RestartAsync("talker");
+        await harness.WaitFor("talker", PluginState.Active);
+        int Told() => launcher.Current.Invokes.Count(invoke => invoke.Kind == InvokeKind.ClientReady);
+
+        events.ClientMessage(42, "volt.ready", 0, Json(Ready));
+        events.ClientMessage(42, "volt.ready", 0, Json(Ready.Replace(",\"start\":1", "")));
+        var afterOld = harness.Status("talker").ClientPartsReady;
+        events.ClientMessage(42, "volt.ready", 0, Json(Ready.Replace("\"start\":1", "\"start\":2")));
+
+        await PluginHarness.Until(() => Told() >= 1, "the plugin hears of the client part of its own start");
+        Assert.Equal(0, afterOld);
+        Assert.Equal(1, Told());
+        Assert.Equal(0, harness.Status("talker").ReadyRefused);
+    }
+
+    /// <summary>A client part becomes ready once for each start. A second signal does not run the handlers of the plugin again, whatever version it names.</summary>
+    [Fact]
+    public async Task ASecondReadySignalInTheSameStartIsIgnored()
+    {
+        var launcher = new FakeLauncher();
+        await using var harness = await new PluginHarness(launcher: launcher).Add("talker").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(Frank);
+        int Told() => launcher.Current.Invokes.Count(invoke => invoke.Kind == InvokeKind.ClientReady);
+
+        events.ClientMessage(42, "volt.ready", 0, Json(Ready));
+        events.ClientMessage(42, "volt.ready", 0, Json(Ready.Replace("2.1.0-web", "2.2.0-web")));
+        events.ClientMessage(42, "talker.hello", 0, Json("{}"));
+
+        await PluginHarness.Until(() => launcher.Current.Invokes.Any(invoke => invoke.Kind == InvokeKind.ClientMessage), "the plugin has all that the client sent");
+        Assert.Equal(1, Told());
     }
 
     [Fact]

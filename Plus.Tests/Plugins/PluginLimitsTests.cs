@@ -25,8 +25,8 @@ public sealed class PluginLimitsTests
 
     /// <summary>A ready signal or an error report with a text that is not valid UTF-8 must be dropped like any other bad message.</summary>
     [Theory]
-    [InlineData("volt.ready", "{\"parts\":[{\"id\":\"talker\",\"version\":\"#\",\"messages\":2}]}")]
-    [InlineData("volt.ready", "{\"parts\":[{\"id\":\"#\",\"version\":\"1\",\"messages\":2}]}")]
+    [InlineData("volt.ready", "{\"parts\":[{\"id\":\"talker\",\"version\":\"#\",\"messages\":2,\"start\":1}]}")]
+    [InlineData("volt.ready", "{\"parts\":[{\"id\":\"#\",\"version\":\"1\",\"messages\":2,\"start\":1}]}")]
     [InlineData("volt.error", "{\"id\":\"talker\",\"kind\":\"render\",\"text\":\"#\"}")]
     public async Task AVoltMessageWithBrokenTextIsDroppedWithoutAnError(string name, string template)
     {
@@ -52,7 +52,7 @@ public sealed class PluginLimitsTests
         events.PlayerLoggedIn(Frank);
         int Greetings() => harness.Hotel.ClientSends.Count(send => send.Name == "talker.greeting");
 
-        const string part = "{\"id\":\"talker\",\"version\":\"1\",\"messages\":2}";
+        const string part = "{\"id\":\"talker\",\"version\":\"1\",\"messages\":2,\"start\":1}";
         events.ClientMessage(42, "volt.ready", 0, Json("{\"parts\":[" + string.Join(",", Enumerable.Repeat(part, 64)) + "]}"));
 
         await PluginHarness.Until(() => Greetings() >= 1, "the plugin greets the ready client part");
@@ -75,20 +75,114 @@ public sealed class PluginLimitsTests
         Process.GetProcessById(harness.Status("echo").ProcessId).Kill();
         await harness.WaitFor("echo", PluginState.Restarting);
 
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        using var client = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-        await client.ConnectAsync(listener.LocalEndpoint);
-        using var server = await listener.AcceptSocketAsync();
-        var commands = new Plus.Communication.RCON.Commands.CommandManager([], new ManagerAsService(harness.Manager));
-        using var connection = new RconConnection(server, NullLogger<RconConnection>.Instance, commands, TimeProvider.System);
+        Assert.Equal("busy", await RconAnswer(harness.Manager, "echo.sum"));
+    }
 
-        await client.SendAsync(Json("{\"command\":\"echo.sum\",\"parameters\":[\"1\"]}\n"));
-        var buffer = new byte[4096];
-        var read = await client.ReceiveAsync(buffer);
-        using var response = JsonDocument.Parse(buffer.AsMemory(0, read));
+    /// <summary>The same holds while the owner restarts the plugin and its new process loads it.</summary>
+    [Fact]
+    public async Task AnRconCommandOfAPluginThatTheOwnerRestartsAnswersBusy()
+    {
+        Task? hold = null;
+        var launcher = new FakeLauncher(process =>
+        {
+            process.Rcon = ["echo.sum"];
+            process.HoldLoad = hold;
+        });
+        await using var harness = await new PluginHarness(launcher: launcher).Add("echo").Started();
+        Assert.Equal("ok", await RconAnswer(harness.Manager, "echo.sum"));
 
-        Assert.Equal("busy", response.RootElement.GetProperty("message").GetString());
+        var loading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        hold = loading.Task;
+        var restart = harness.Manager.RestartAsync("echo");
+        await PluginHarness.Until(() => launcher.Children.Count == 2 && harness.Status("echo").State == PluginState.Starting, "the new process loads the plugin");
+
+        var answer = await RconAnswer(harness.Manager, "echo.sum");
+        loading.SetResult();
+        await restart;
+
+        Assert.Equal("busy", answer);
+    }
+
+    /// <summary>A client sends its ready signal once. So the signal reaches the plugin also when many commands of players wait for it.</summary>
+    [Fact]
+    public async Task AReadySignalIsNotLostWhileManyCommandsWaitForThePlugin()
+    {
+        var launcher = new FakeLauncher(process => process.Declare = [Stats]);
+        await using var harness = await new PluginHarness(launcher: launcher).Add("talker").Started();
+        var events = new PluginEvents(harness.Manager);
+
+        // The database is down, so the login of Frank waits for his rows and everything behind it waits too.
+        harness.Hotel.Store.FailLoads = true;
+        events.PlayerLoggedIn(Frank);
+
+        for (var i = 0; i < 1100; i++) {
+            harness.Manager.ExecuteCommand("talker", "anything", Frank, []);
+        }
+
+        events.ClientMessage(42, "volt.ready", 0, Json("{\"parts\":[{\"id\":\"talker\",\"version\":\"1\",\"messages\":2,\"start\":1}]}"));
+        harness.Hotel.Store.FailLoads = false;
+
+        await PluginHarness.Until(() => launcher.Current.Invokes.Any(invoke => invoke.Kind == InvokeKind.ClientReady), "the plugin gets the ready signal", 30);
+    }
+
+    /// <summary>Commands of players have their own limit. Events that wait for the plugin do not use it up.</summary>
+    [Fact]
+    public async Task ACommandIsTakenWhileManyEventsWaitForThePlugin()
+    {
+        var launcher = new FakeLauncher(process =>
+        {
+            process.Events = ["PlayerChatted"];
+            process.Declare = [Stats];
+        });
+        await using var harness = await new PluginHarness(launcher: launcher).Add("echo").Started();
+        var events = new PluginEvents(harness.Manager);
+
+        harness.Hotel.Store.FailLoads = true;
+        events.PlayerLoggedIn(Frank);
+
+        for (var i = 0; i < 1000; i++) {
+            events.PlayerChatted(42, 15, "line", Talk);
+        }
+
+        var taken = harness.Manager.ExecuteCommand("echo", "anything", Frank, []);
+        harness.Hotel.Store.FailLoads = false;
+
+        Assert.True(taken, "1,000 events and no command wait for the plugin, and the command was refused.");
+    }
+
+    /// <summary>A change of tables can take long. When the process ends meanwhile, what it declared does not count for the next process.</summary>
+    [Fact]
+    public async Task ADeclareOfAProcessThatEndedDoesNotChangeThePluginOfTheNextProcess()
+    {
+        var processes = 0;
+        var launcher = new FakeLauncher(process =>
+        {
+            process.Events = ["PlayerChatted"];
+            process.Declare = Interlocked.Increment(ref processes) == 1 ? [Stats] : null;
+        });
+        var harness = new PluginHarness(options => options.FirstRestartDelayMs = 50, launcher).Add("echo");
+        await using var _ = harness;
+        var store = harness.Hotel.Store;
+        var change = store.HoldDeclare = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var start = harness.Manager.StartAsync();
+        await PluginHarness.Until(() => store.DeclaresHeld == 1, "the table change of the first process runs");
+
+        // The process ends meanwhile. The next process is a version of the plugin without tables.
+        launcher.Current.Kill();
+        await start;
+        await PluginHarness.Until(() => launcher.Children.Count == 2, "the second process starts");
+        await harness.WaitFor("echo", PluginState.Active);
+
+        store.HoldDeclare = null;
+        change.SetResult();
+        await PluginHarness.Until(() => store.Declared("echo").Length == 1, "the table change of the first process ends");
+        await Task.Delay(300);
+
+        new PluginEvents(harness.Manager).PlayerChatted(42, 15, "one", Talk);
+        await PluginHarness.Until(() => launcher.Current.EventsSeen.Any(sent => (PluginEventType)sent.Type == PluginEventType.PlayerChatted), "the second process gets the line");
+
+        Assert.Equal(0, harness.Status("echo").EventsUnsaved);
     }
 
     /// <summary>
@@ -158,7 +252,7 @@ public sealed class PluginLimitsTests
         var status = harness.Status("echo");
         harness.Hotel.Store.FailLoads = false;
 
-        Assert.True(status.EventsWaiting <= 50, $"{status.EventsWaiting} items wait for the plugin. Its buffer holds 50. State: {status.State}");
+        Assert.True(status.EventsWaiting <= 51, $"{status.EventsWaiting} items wait for the plugin. The login and at most 50 commands may wait. State: {status.State}");
     }
 
     /// <summary>A text of a plugin that does not fit into a packet must be refused. Today the emulator takes it and the packet has no text field at all.</summary>
@@ -197,6 +291,25 @@ public sealed class PluginLimitsTests
 
         Assert.True(last.Status != CallStatus.Ok || store.Row("echo", "stats", 1) != null,
             $"Save 2 was confirmed ({last.Status}, last event {store.LastEvent("echo")}), but the row of its first part is not stored.");
+    }
+
+    /// <summary>Sends one RCON request, as a website does, and returns the "message" of the answer.</summary>
+    private static async Task<string?> RconAnswer(PluginManager manager, string command)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var client = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        await client.ConnectAsync(listener.LocalEndpoint);
+        using var server = await listener.AcceptSocketAsync();
+        var commands = new Plus.Communication.RCON.Commands.CommandManager([], new ManagerAsService(manager));
+        using var connection = new RconConnection(server, NullLogger<RconConnection>.Instance, commands, TimeProvider.System);
+
+        await client.SendAsync(Json("{\"command\":\"" + command + "\",\"parameters\":[\"1\"]}\n"));
+        var buffer = new byte[4096];
+        var read = await client.ReceiveAsync(buffer);
+        using var response = JsonDocument.Parse(buffer.AsMemory(0, read));
+
+        return response.RootElement.GetProperty("message").GetString();
     }
 
     /// <summary>The plugin manager as the service that the RCON command list uses, as <c>PluginService</c> does.</summary>

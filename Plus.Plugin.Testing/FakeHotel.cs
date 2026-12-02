@@ -611,7 +611,11 @@ public sealed partial class FakeHotel : IAsyncDisposable
 
         var json = JsonSerializer.SerializeToUtf8Bytes(message, type, ClientJson.Options);
 
-        if (json.Length > LargestToClient || !answer && !Ready.ContainsKey(player.Id)) {
+        if (json.Length > LargestToClient) {
+            throw new PluginCallException(CallError.Invalid, $"A message to a client has at most {LargestToClient / 1024} KB of JSON.");
+        }
+
+        if (!answer && !Ready.ContainsKey(player.Id)) {
             return null;
         }
 

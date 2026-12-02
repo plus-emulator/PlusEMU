@@ -238,10 +238,27 @@ public partial class PlacedFurniRoomTests
             onRoomPass &= Monitor.IsEntered(_room.NavigationSync);
 
             if (Interlocked.Increment(ref started) == 1) {
+                // The other work of the room keeps trying to take the room. It does not sleep while it waits,
+                // so on a busy machine it still gets the short time between two furni.
                 room = new Thread(() =>
                 {
-                    lock (_room.NavigationSync) {
-                        startedWhenTheRoomRan = Volatile.Read(ref started);
+                    var since = System.Diagnostics.Stopwatch.GetTimestamp();
+
+                    while (Volatile.Read(ref started) < 20 && System.Diagnostics.Stopwatch.GetElapsedTime(since) < TimeSpan.FromSeconds(10)) {
+                        if (!Monitor.TryEnter(_room.NavigationSync)) {
+                            Thread.SpinWait(20);
+
+                            continue;
+                        }
+
+                        try {
+                            startedWhenTheRoomRan = Volatile.Read(ref started);
+
+                            return;
+                        }
+                        finally {
+                            Monitor.Exit(_room.NavigationSync);
+                        }
                     }
                 });
                 room.Start();

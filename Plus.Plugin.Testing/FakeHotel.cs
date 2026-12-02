@@ -31,7 +31,8 @@ public sealed class FakeHotel : IAsyncDisposable
         typeof(AchievementUnlocked), typeof(GameScoreChanged), typeof(RoomLoaded), typeof(ClientPartReady),
     ];
 
-    private static readonly HashSet<Type> Hooks = [typeof(PlayerChatting), typeof(PlayerWalkRequested)];
+    private static readonly HashSet<Type> Hooks =
+        [typeof(PlayerChatting), typeof(PlayerWalkRequested), typeof(FurniUsing), typeof(FurniPlacing), typeof(FurniMoving), typeof(Purchasing), typeof(RoomEntering)];
 
     private static readonly HashSet<Type> EventsWithSteps =
         [typeof(PlayerLoggedIn), typeof(PlayerLoggedOut), typeof(PlayerEnteredRoom), typeof(PlayerLeftRoom), typeof(PlayerChatted), typeof(ClientPartReady)];
@@ -60,6 +61,7 @@ public sealed class FakeHotel : IAsyncDisposable
     private bool _draining;
     private bool _answering;
     private int _failuresSeen;
+    private int _lastFurniId;
 
     private FakeHotel(FakeHotelOptions options, PluginInfo plugin, PluginBase instance)
     {
@@ -203,7 +205,12 @@ public sealed class FakeHotel : IAsyncDisposable
         RequireOnline(player);
 
         if (player.RoomId is { } old) {
+            player.RoomId = null;
             Publish(new PlayerLeftRoom(player, old));
+        }
+
+        if (Decide(() => new RoomEntering(player, room)) is { } stopped) {
+            return await StoppedAsync(player, stopped, alert: true);
         }
 
         player.RoomId = room.Id;
@@ -215,21 +222,85 @@ public sealed class FakeHotel : IAsyncDisposable
     }
 
     /// <summary>The player uses a furni in their room. The furni use hooks are asked first. The player gets a reason as a whisper.</summary>
-    public Task<HookResult> UseFurniAsync(FakePlayer player, FurniInfo furni) => throw new NotImplementedException();
+    public async Task<HookResult> UseFurniAsync(FakePlayer player, FurniInfo furni)
+    {
+        RequireRunning();
+        var room = RequireRoom(player);
+
+        if (Decide(() => new FurniUsing(player, room, furni)) is { } stopped) {
+            return await StoppedAsync(player, stopped, alert: false);
+        }
+
+        Publish(new FurniUsed(player, room, furni));
+        await StepAsync();
+
+        return new(true, "");
+    }
 
     /// <summary>
     /// The player places a furni from the inventory in their room. The furni placing hooks are asked first. The player gets a reason as a whisper.
     /// The furni that the plugin hears of gets a new id.
     /// </summary>
-    public Task<HookResult> PlaceFurniAsync(FakePlayer player, FurniDefinition furni, Tile tile, int rotation = 0) => throw new NotImplementedException();
+    public async Task<HookResult> PlaceFurniAsync(FakePlayer player, FurniDefinition furni, Tile tile, int rotation = 0)
+    {
+        RequireRunning();
+        var room = RequireRoom(player);
+
+        if (Decide(() => new FurniPlacing(player, room, furni, tile, rotation)) is { } stopped) {
+            return await StoppedAsync(player, stopped, alert: false);
+        }
+
+        var (width, length) = Turned(rotation) ? (furni.Length, furni.Width) : (furni.Width, furni.Length);
+        Publish(new FurniPlaced(player, room,
+            new(new(++_lastFurniId), furni.Id, furni.ItemName, furni.InteractionName, tile, width, length, furni.Height, rotation, "", player.Id)));
+        await StepAsync();
+
+        return new(true, "");
+    }
 
     /// <summary>The player moves or turns a furni in their room. The furni moving hooks are asked first. The player gets a reason as a whisper.</summary>
-    public Task<HookResult> MoveFurniAsync(FakePlayer player, FurniInfo furni, Tile target, int rotation) => throw new NotImplementedException();
+    public async Task<HookResult> MoveFurniAsync(FakePlayer player, FurniInfo furni, Tile target, int rotation)
+    {
+        RequireRunning();
+        var room = RequireRoom(player);
+
+        if (Decide(() => new FurniMoving(player, room, furni, target, rotation)) is { } stopped) {
+            return await StoppedAsync(player, stopped, alert: false);
+        }
+
+        var moved = Turned(furni.Rotation) == Turned(rotation)
+            ? furni with { Tile = target, Rotation = rotation }
+            : furni with { Tile = target, Rotation = rotation, Width = furni.Length, Length = furni.Width };
+
+        if (target != furni.Tile) {
+            Publish(new FurniMoved(player, room, moved, furni.Tile));
+        }
+
+        if (rotation != furni.Rotation) {
+            Publish(new FurniRotated(player, room, moved, furni.Rotation));
+        }
+
+        await StepAsync();
+
+        return new(true, "");
+    }
 
     /// <summary>The player buys an offer of the catalogue. The purchase hooks are asked first. The player gets a reason as an alert.</summary>
     /// <param name="amount">How many times the offer is bought.</param>
-    public Task<HookResult> PurchaseAsync(FakePlayer player, int pageId, int offerId, string offerName, int amount = 1, int credits = 0) =>
-        throw new NotImplementedException();
+    public async Task<HookResult> PurchaseAsync(FakePlayer player, int pageId, int offerId, string offerName, int amount = 1, int credits = 0)
+    {
+        RequireRunning();
+        RequireOnline(player);
+
+        if (Decide(() => new Purchasing(player, pageId, offerId, offerName, amount)) is { } stopped) {
+            return await StoppedAsync(player, stopped, alert: true);
+        }
+
+        Publish(new PurchaseCompleted(player, pageId, offerId, offerName, amount, credits, 0, Currency.Duckets));
+        await StepAsync();
+
+        return new(true, "");
+    }
 
     public async Task LeaveRoomAsync(FakePlayer player)
     {
@@ -285,16 +356,8 @@ public sealed class FakeHotel : IAsyncDisposable
         var room = RequireRoom(player);
         var since = _lastWalk.TryGetValue(player.Id, out var last) && Now - last < LongAgo ? Now - last : LongAgo;
 
-        foreach (var hook in HooksOf(typeof(PlayerWalkRequested))) {
-            var question = new PlayerWalkRequested(player, room, player.Tile, target, since);
-            var answered = Ask(hook, question);
-
-            if (answered ? question.IsCancelled : hook.CancelOnError) {
-                var reason = answered ? question.Reason : "";
-                await StoppedAsync(player, new(ChatOutcome.Stopped, "", reason));
-
-                return new(false, reason);
-            }
+        if (Decide(() => new PlayerWalkRequested(player, room, player.Tile, target, since)) is { } stopped) {
+            return await StoppedAsync(player, stopped, alert: false);
         }
 
         _lastWalk[player.Id] = Now;
@@ -714,10 +777,25 @@ public sealed class FakeHotel : IAsyncDisposable
             ExceptionDispatchInfo.Throw(error);
         }
 
+        PrepareHooks();
+
         _failuresSeen = _failures.Count;
 
         foreach (var timer in _timers) {
             timer.Due = Now + timer.Every;
+        }
+    }
+
+    /// <summary>The plugin makes its hook classes when it starts, so the first answer of a hook is short.</summary>
+    private void PrepareHooks()
+    {
+        foreach (var hook in _handlers.Where(handlers => Hooks.Contains(handlers.Key)).SelectMany(handlers => handlers.Value).Select(binding => binding.Class).Distinct()) {
+            try {
+                Services.GetRequiredService(hook);
+            }
+            catch (Exception e) {
+                AddLog(PluginLogLevel.Warning, $"The hook class {hook.Name} could not be made at the start. Its first answer may come late: {e.Message}");
+            }
         }
     }
 
@@ -782,14 +860,39 @@ public sealed class FakeHotel : IAsyncDisposable
 
     private async Task<ChatResult> StoppedAsync(FakePlayer player, ChatResult result)
     {
+        await StoppedAsync(player, new HookResult(false, result.Reason), alert: false);
+
+        return result;
+    }
+
+    /// <summary>The player gets the reason of a stopped action: a whisper, or an alert where the player may not be in a room. An empty reason shows nothing.</summary>
+    private async Task<HookResult> StoppedAsync(FakePlayer player, HookResult result, bool alert)
+    {
         if (result.Reason.Length > 0) {
-            player.Whispers.Add(result.Reason);
+            (alert ? player.Alerts : player.Whispers).Add(result.Reason);
         }
 
         await StepAsync();
 
         return result;
     }
+
+    /// <summary>Asks the hook classes one by one. Returns how the first one that stops the action stopped it, or null.</summary>
+    private HookResult? Decide<THook>(Func<THook> question) where THook : CancellableHook
+    {
+        foreach (var hook in HooksOf(typeof(THook))) {
+            var asked = question();
+            var answered = Ask(hook, asked);
+
+            if (answered ? asked.IsCancelled : hook.CancelOnError) {
+                return new(false, answered ? asked.Reason : "");
+            }
+        }
+
+        return null;
+    }
+
+    private static bool Turned(int rotation) => rotation % 4 == 2;
 
     private (CommandBinding Command, string[] Arguments)? Command(string text)
     {

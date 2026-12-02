@@ -161,11 +161,11 @@ public static class Program
 
     private static IServiceCollection AddDefaultRules(this IServiceCollection services, Assembly assembly)
     {
-        foreach (var type in assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<SingletonAttribute>().Any()).Concat(_defaultTypes[ServiceLifetime.Singleton]).Distinct()) {
+        foreach (var type in assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<SingletonAttribute>().Any()).Concat(_defaultTypes.GetValueOrDefault(ServiceLifetime.Singleton) ?? []).Distinct()) {
             services.AddAssignableTo(assembly, type, ServiceLifetime.Singleton);
         }
 
-        foreach (var type in assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<ScopedAttribute>().Any()).Concat(_defaultTypes[ServiceLifetime.Scoped]).Distinct()) {
+        foreach (var type in assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<ScopedAttribute>().Any()).Concat(_defaultTypes.GetValueOrDefault(ServiceLifetime.Scoped) ?? []).Distinct()) {
             services.AddAssignableTo(assembly, type, ServiceLifetime.Scoped);
         }
 

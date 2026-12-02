@@ -650,20 +650,7 @@ public sealed class RconConnectionTests
     public void TheServiceScanRegistersOnlyRconCommandsThatTheContainerCanMake()
     {
         var collection = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
-        var defaults = typeof(Program).GetField("_defaultTypes", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        var previous = defaults.GetValue(null);
-
-        try {
-            defaults.SetValue(null, new Dictionary<Microsoft.Extensions.DependencyInjection.ServiceLifetime, IEnumerable<Type>>
-            {
-                [Microsoft.Extensions.DependencyInjection.ServiceLifetime.Singleton] = [],
-                [Microsoft.Extensions.DependencyInjection.ServiceLifetime.Scoped] = [],
-            });
-            typeof(Program).GetMethod("AddDefaultRules", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null, [collection, typeof(Program).Assembly]);
-        }
-        finally {
-            defaults.SetValue(null, previous);
-        }
+        typeof(Program).GetMethod("AddDefaultRules", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null, [collection, typeof(Program).Assembly]);
 
         var commands = collection.Select(service => service.ServiceType).Where(type => type.IsClass && typeof(IRconCommand).IsAssignableFrom(type)).Distinct().ToList();
 

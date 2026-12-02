@@ -154,6 +154,17 @@ public sealed class FakeGrantTests
     }
 
     [Fact]
+    public async Task ATakeFindsTheBadgeWhateverTheCaseOfItsCode()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+        frank.Badges.Add("ACH_Chat1");
+
+        Assert.Equal(GrantResult.Done, await Players(hotel).Actions.TakeBadgeAsync(frank.Id, "ach_chat1", "take:1"));
+        Assert.Empty(frank.Badges);
+    }
+
+    [Fact]
     public async Task ProfilesAreReadForPlayersWhoAreOffline()
     {
         await using var hotel = await Fake.Start<DemoPlugin>();

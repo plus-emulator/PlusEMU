@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>watcher</AssemblyName>
+    <RootNamespace>Plus.Tests.Plugins.Watcher</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <Import Project="..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />
+
+</Project>

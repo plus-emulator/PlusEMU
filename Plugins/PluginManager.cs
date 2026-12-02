@@ -110,6 +110,15 @@ internal sealed partial class PluginManager : IAsyncDisposable
         return false;
     }
 
+    /// <summary>True when a running plugin asked for this event. Game code checks it before it builds an event.</summary>
+    public bool HasSubscribers(PluginEventType type) => throw new NotImplementedException();
+
+    /// <summary>Sends an event to every plugin that asked for it. Returns at once.</summary>
+    public void Publish(PluginEventType type, ReadOnlySpan<byte> body) => throw new NotImplementedException();
+
+    /// <summary>The plugins that answer this question, in the order in which they are asked.</summary>
+    public IReadOnlyList<HookTarget> HookTargets(PluginHookType type) => throw new NotImplementedException();
+
     public void SettingChanged(string key, string value) => SendValue(InvokeKind.SettingChanged, key, value);
 
     public void TextChanged(string key, string value) => SendValue(InvokeKind.TextChanged, key, value);

@@ -454,3 +454,144 @@ internal readonly record struct PlayerText(int PlayerId, string Text) : IWireBod
         new(reader.ReadInt32(),
             reader.ReadString());
 }
+
+internal readonly record struct Event(ushort Type, ushort Plugin, ulong Sequence, byte[] Body) : IWireMessage<Event>
+{
+    public static MessageKind Wire => MessageKind.Event;
+
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt16(Type);
+        writer.WriteUInt16(Plugin);
+        writer.WriteUInt64(Sequence);
+        writer.WriteBytes(Body);
+    }
+
+    public static Event Read(ref WireReader reader) =>
+        new(reader.ReadUInt16(),
+            reader.ReadUInt16(),
+            reader.ReadUInt64(),
+            reader.ReadBytes().ToArray());
+}
+
+internal readonly record struct PlayersOnline(PlayerSnapshot[] Players) : IWireMessage<PlayersOnline>
+{
+    public static MessageKind Wire => MessageKind.PlayersOnline;
+
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Players);
+    }
+
+    public static PlayersOnline Read(ref WireReader reader) => new(WireCodec.ReadList<PlayerSnapshot>(ref reader, 24));
+}
+
+internal readonly record struct PlayerRef(int PlayerId) : IWireBody<PlayerRef>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+    }
+
+    public static PlayerRef Read(ref WireReader reader) => new(reader.ReadInt32());
+}
+
+internal readonly record struct PlayerRoomEntry(int PlayerId, int RoomId, string RoomName, int OwnerId, string OwnerName) : IWireBody<PlayerRoomEntry>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(RoomId);
+        writer.WriteString(RoomName);
+        writer.WriteInt32(OwnerId);
+        writer.WriteString(OwnerName);
+    }
+
+    public static PlayerRoomEntry Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct PlayerRoomExit(int PlayerId, int RoomId) : IWireBody<PlayerRoomExit>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(RoomId);
+    }
+
+    public static PlayerRoomExit Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct ChatLine(int PlayerId, int RoomId, string Text, byte Kind) : IWireBody<ChatLine>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(RoomId);
+        writer.WriteString(Text);
+        writer.WriteByte(Kind);
+    }
+
+    public static ChatLine Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadByte());
+}
+
+internal readonly record struct ChatAnswer(bool Cancelled, string Reason, string Text) : IWireBody<ChatAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteBool(Cancelled);
+        writer.WriteString(Reason);
+        writer.WriteString(Text);
+    }
+
+    public static ChatAnswer Read(ref WireReader reader) =>
+        new(reader.ReadBool(),
+            reader.ReadString(),
+            reader.ReadString());
+}
+
+internal readonly record struct WalkRequest(int PlayerId, int RoomId, int FromX, int FromY, int ToX, int ToY, long SinceLastMicroseconds) : IWireBody<WalkRequest>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32(FromX);
+        writer.WriteInt32(FromY);
+        writer.WriteInt32(ToX);
+        writer.WriteInt32(ToY);
+        writer.WriteInt64(SinceLastMicroseconds);
+    }
+
+    public static WalkRequest Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt64());
+}
+
+internal readonly record struct CancelAnswer(bool Cancelled, string Reason) : IWireBody<CancelAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteBool(Cancelled);
+        writer.WriteString(Reason);
+    }
+
+    public static CancelAnswer Read(ref WireReader reader) =>
+        new(reader.ReadBool(),
+            reader.ReadString());
+}

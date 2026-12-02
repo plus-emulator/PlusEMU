@@ -24,6 +24,9 @@ internal interface IPluginEnvironment
     CallStatus Alert(int playerId, string text);
 
     void Log(string pluginId, PluginLogLevel level, string message);
+
+    /// <summary>The players who are online right now, for a plugin process that starts.</summary>
+    IReadOnlyList<PlayerSnapshot> OnlinePlayers() => [];
 }
 
 internal interface IPluginChild : IDisposable

@@ -106,3 +106,9 @@ public sealed class TickJob(TickCounter counter) : IScheduledJob
         return ValueTask.CompletedTask;
     }
 }
+
+[HookOptions(Priority = 20)]
+public sealed class ChatTag : IHook<PlayerChatting>
+{
+    public void Handle(PlayerChatting e) => e.Text += " [echo]";
+}

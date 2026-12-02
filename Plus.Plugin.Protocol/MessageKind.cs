@@ -9,6 +9,8 @@ internal enum MessageKind : byte
     RegisterResult = 11,
     Invoke = 20,
     InvokeResult = 21,
+    Event = 25,
+    PlayersOnline = 26,
     Hook = 30,
     HookResult = 31,
     Call = 40,
@@ -28,6 +30,31 @@ internal enum RegistrationKind : byte
     Command = 1,
     Setting = 2,
     Text = 3,
+    Event = 4,
+    Hook = 5,
+}
+
+/// <summary>The events that the emulator sends. The names are the names of the SDK event records.</summary>
+internal enum PluginEventType : ushort
+{
+    PlayerLoggedIn = 1,
+    PlayerLoggedOut = 2,
+    PlayerEnteredRoom = 3,
+    PlayerLeftRoom = 4,
+    PlayerChatted = 5,
+}
+
+/// <summary>The questions that the emulator asks. The names are the names of the SDK hook classes.</summary>
+internal enum PluginHookType : ushort
+{
+    PlayerChatting = 1,
+    PlayerWalkRequested = 2,
+}
+
+internal static class PluginChannel
+{
+    /// <summary>The plugin number of an event that no plugin asked for. The plugin process only updates what it knows about players.</summary>
+    public const ushort NoPlugin = ushort.MaxValue;
 }
 
 internal enum InvokeKind : byte

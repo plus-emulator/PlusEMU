@@ -38,6 +38,15 @@ SHAPES = [
     ("HandlerFailed", "HandlerFailed", "ushort Plugin, string What, string Error"),
     ("Shutdown", "Shutdown", "bool Restarting"),
     ("PlayerText", None, "int PlayerId, string Text"),
+    ("Event", "Event", "ushort Type, ushort Plugin, ulong Sequence, byte[] Body"),
+    ("PlayersOnline", "PlayersOnline", "PlayerSnapshot[] Players"),
+    ("PlayerRef", None, "int PlayerId"),
+    ("PlayerRoomEntry", None, "int PlayerId, int RoomId, string RoomName, int OwnerId, string OwnerName"),
+    ("PlayerRoomExit", None, "int PlayerId, int RoomId"),
+    ("ChatLine", None, "int PlayerId, int RoomId, string Text, byte Kind"),
+    ("ChatAnswer", None, "bool Cancelled, string Reason, string Text"),
+    ("WalkRequest", None, "int PlayerId, int RoomId, int FromX, int FromY, int ToX, int ToY, long SinceLastMicroseconds"),
+    ("CancelAnswer", None, "bool Cancelled, string Reason"),
 ]
 
 # type: (write call, read call, smallest size in bytes)

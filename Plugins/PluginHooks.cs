@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
 
@@ -86,4 +87,33 @@ internal sealed class HookBudgets
             }
         }
     }
+}
+
+/// <param name="CancelOnError">True when the action must be stopped if this plugin gives no answer.</param>
+internal readonly record struct HookTarget(string PluginId, int Priority, bool CancelOnError);
+
+internal readonly record struct ChatDecision(bool Cancelled, string Reason, string Text);
+
+internal readonly record struct WalkDecision(bool Cancelled, string Reason);
+
+/// <summary>Turns things that happen in the game into events and questions for plugins.</summary>
+internal sealed class PluginEvents
+{
+    public PluginEvents(PluginManager manager) => throw new NotImplementedException();
+
+    public void PlayerLoggedIn(in PlayerSnapshot player) => throw new NotImplementedException();
+
+    public void PlayerLoggedOut(int playerId) => throw new NotImplementedException();
+
+    public void PlayerEnteredRoom(int playerId, int roomId, string roomName, int ownerId, string ownerName) => throw new NotImplementedException();
+
+    public void PlayerLeftRoom(int playerId, int roomId) => throw new NotImplementedException();
+
+    public void PlayerChatted(int playerId, int roomId, string text, byte kind) => throw new NotImplementedException();
+
+    /// <summary>Asks the plugins before a chat line is shown. Each plugin sees the text as the plugin before it left it.</summary>
+    public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind) => throw new NotImplementedException();
+
+    /// <summary>Asks the plugins before a player starts to walk.</summary>
+    public WalkDecision PlayerWalkRequested(int playerId, int roomId, int fromX, int fromY, int toX, int toY) => throw new NotImplementedException();
 }

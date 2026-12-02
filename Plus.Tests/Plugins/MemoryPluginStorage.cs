@@ -17,6 +17,9 @@ internal sealed class MemoryPluginStorage : IPluginStorage
     /// <summary>While true, every save of player data fails.</summary>
     public volatile bool FailSaves;
 
+    /// <summary>How long a read of player rows takes, as a slow database would.</summary>
+    public TimeSpan LoadDelay { get; set; }
+
     public int Saves;
     public int Loads;
 
@@ -122,8 +125,10 @@ internal sealed class MemoryPluginStorage : IPluginStorage
         }
     }
 
-    public Task<PlayerDataRow[]> LoadPlayerDataAsync(string pluginId, IReadOnlyList<int> playerIds)
+    public async Task<PlayerDataRow[]> LoadPlayerDataAsync(string pluginId, IReadOnlyList<int> playerIds)
     {
+        await Task.Delay(LoadDelay);
+
         lock (_lock) {
             Loads++;
             var declared = _declared.GetValueOrDefault(pluginId) ?? [];
@@ -140,7 +145,7 @@ internal sealed class MemoryPluginStorage : IPluginStorage
                 }
             }
 
-            return Task.FromResult(rows.ToArray());
+            return rows.ToArray();
         }
     }
 

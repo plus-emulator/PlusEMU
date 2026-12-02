@@ -124,7 +124,10 @@ internal sealed class FakeHotel : IPluginEnvironment
     /// <summary>False for a hotel that gives plugins no storage.</summary>
     public bool HasStorage { get; set; } = true;
 
-    public IPluginStorage? Storage => HasStorage ? Store : null;
+    /// <summary>A storage on a real database, for the tests that have one. Otherwise the tables are kept in memory.</summary>
+    public IPluginStorage? Database { get; set; }
+
+    public IPluginStorage? Storage => HasStorage ? Database ?? Store : null;
 
     /// <summary>The players who are online when a plugin process starts.</summary>
     public List<PlayerSnapshot> Online { get; } = [];

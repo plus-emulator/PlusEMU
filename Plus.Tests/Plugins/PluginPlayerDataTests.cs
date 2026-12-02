@@ -72,6 +72,19 @@ public sealed class PluginPlayerDataTests
     }
 
     [Fact]
+    public async Task ACommandOfAPlayerWaitsForTheRowsOfThatPlayer()
+    {
+        var (harness, events) = await Keeper();
+        await using var _ = harness;
+        harness.Hotel.Store.LoadDelay = TimeSpan.FromMilliseconds(300);
+
+        events.PlayerLoggedIn(Frank);
+        Chat(events, "one");
+
+        Assert.Equal((42, "chats=1 last=one"), RunStats(harness));
+    }
+
+    [Fact]
     public async Task ChangedPlayerDataIsSavedWithTheNumberOfTheLastEventItIncludes()
     {
         var (harness, events) = await Keeper();

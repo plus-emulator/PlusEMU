@@ -36,6 +36,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private readonly ServiceCollection _services = new();
     private readonly List<TableModel> _tables = [];
     private PlayerDataStore _data = new([]);
+    private WiredBoxes? _wired;
     private ulong _handled;
     private ulong _saved;
     private uint _saves;
@@ -341,6 +342,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <param name="handler">The number of the hook class, in the order in which the plugin registered its hooks for this question.</param>
     public (HookStatus Status, byte[] Body) Answer(PluginHookType type, ushort handler, byte[] body)
     {
+        if (type is PluginHookType.WiredEffect or PluginHookType.WiredCondition) {
+            return AnswerWired(type, handler, body);
+        }
+
         if (!_started || !_hooks.TryGetValue(type, out var hooks) || handler >= hooks.Count) {
             return (HookStatus.Unknown, []);
         }
@@ -623,6 +628,12 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 binding.Priority.ToString(CultureInfo.InvariantCulture), binding.CancelOnError ? "1" : "", handler.ToString(CultureInfo.InvariantCulture))));
         }
 
+        _wired = WiredBoxes.Find(types, message => Log(PluginLogLevel.Warning, message));
+
+        foreach (var box in _wired.Classes) {
+            _services.TryAddSingleton(box);
+        }
+
         Rights.Declare(keys);
         _provider = _services.BuildServiceProvider();
         var outcomes = await _host.RegisterAsync(Index, registrations.ToArray());
@@ -652,6 +663,39 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                     Texts.Set(registration.Name, outcome.Value);
                     break;
             }
+        }
+
+        if (_wired.Any) {
+            await RegisterWiredAsync(_wired);
+        }
+    }
+
+    /// <summary>Registers the Wired boxes. A box that the emulator refuses is logged and never asked.</summary>
+    private async ValueTask RegisterWiredAsync(WiredBoxes wired)
+    {
+        var specs = wired.Specs(_provider!, message => Log(PluginLogLevel.Warning, message));
+        var outcomes = WireCodec.Decode<WiredBoxOutcomes>(await CallAsync(CallKind.WiredRegister, WireCodec.Encode(new WiredBoxList(specs)))).Outcomes;
+
+        for (var i = 0; i < specs.Length && i < outcomes.Length; i++) {
+            if (!outcomes[i].Accepted) {
+                Log(PluginLogLevel.Warning, $"The Wired box '{specs[i].Name}' was not added: {outcomes[i].Error}");
+            }
+        }
+    }
+
+    private (HookStatus Status, byte[] Body) AnswerWired(PluginHookType type, ushort handler, byte[] body)
+    {
+        if (!_started || _wired is null) {
+            return (HookStatus.Unknown, []);
+        }
+
+        try {
+            return _wired.Answer(_provider!, type, handler, body);
+        }
+        catch (Exception e) {
+            ReportFailure($"Wired box {handler}", e);
+
+            return (HookStatus.Failed, []);
         }
     }
 

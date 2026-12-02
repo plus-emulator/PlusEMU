@@ -1,0 +1,7 @@
+{
+  "id": "myplugin",
+  "name": "MyPlugin",
+  "version": "1.0.0",
+  "authors": ["Your name"],
+  "sdk": "1.0"
+}

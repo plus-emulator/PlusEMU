@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Plus",
+  "classifications": ["Plus", "Plugin"],
+  "identity": "Plus.Plugin.Template",
+  "name": "Plus plugin",
+  "shortName": "plus-plugin",
+  "description": "A plugin for the Plus emulator with a command, an event handler, settings, texts and a test project.",
+  "sourceName": "MyPlugin",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "solution"
+  }
+}

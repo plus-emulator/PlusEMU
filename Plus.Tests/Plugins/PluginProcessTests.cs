@@ -189,7 +189,19 @@ public sealed class PluginProcessTests
         Assert.Equal(">back", harness.RunAndRead("echo", "echo", "back"));
         Assert.Equal("ok", harness.RunAndRead("faulty", "fault", "fine"));
 
-        harness.Run("faulty", "fault", fault);
+        // An end of the process counts against a plugin only when no other plugin worked at that moment.
+        // Echo has a job that runs a few times per second, so the kill is repeated until it counts.
+        for (var tries = 0; tries < 6 && harness.Status("faulty").State != PluginState.Disabled; tries++) {
+            var before = harness.Status("faulty").ProcessId;
+            harness.Run("faulty", "fault", fault);
+            await PluginHarness.Until(() =>
+            {
+                var now = harness.Status("faulty");
+
+                return now.State == PluginState.Disabled || (now.State == PluginState.Active && now.ProcessId != 0 && now.ProcessId != before);
+            }, "the plugin is switched off or runs in a new process", 30);
+        }
+
         var off = await harness.WaitFor("faulty", PluginState.Disabled);
 
         Assert.Contains("twice", off.Detail);

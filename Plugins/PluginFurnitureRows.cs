@@ -8,9 +8,12 @@ namespace Plus.Plugins;
 /// <summary>Adds the furniture rows that plugins declare to the table <c>furniture</c>.</summary>
 internal sealed class PluginFurnitureRows(IDatabase database)
 {
+    /// <summary>Sprite ids of plugin rows start here, far above the ids of the furni that an owner imports, so the two never meet.</summary>
+    public const int FirstSpriteId = 900_000_000;
+
     /// <summary>
     /// Adds the row when the hotel has no furni with its item name, and returns the new row. Null when the name is taken.
-    /// The new row gets the next free sprite id of its kind, so the owner can give the client a furni with that id.
+    /// The new row gets the next free sprite id of its kind from <see cref="FirstSpriteId"/> up, so the owner can give the client a furni with that id.
     /// </summary>
     public DataTable? Add(FurniRowSpec row)
     {
@@ -28,6 +31,7 @@ internal sealed class PluginFurnitureRows(IDatabase database)
             row.CanSit,
             row.CanWalk,
             row.InteractionName,
+            Before = FirstSpriteId - 1,
         };
 
         if (connection.ExecuteScalar<long?>("SELECT id FROM furniture WHERE item_name = @ItemName LIMIT 1 FOR UPDATE", values, transaction) != null) {
@@ -35,7 +39,7 @@ internal sealed class PluginFurnitureRows(IDatabase database)
         }
 
         var id = connection.ExecuteScalar<long>("INSERT INTO furniture (item_name, public_name, type, width, length, can_stack, can_sit, is_walkable, interaction_type, sprite_id) "
-            + "SELECT @ItemName, @PublicName, @Type, @Width, @Length, @CanStack, @CanSit, @CanWalk, @InteractionName, COALESCE(MAX(sprite_id), 0) + 1 "
+            + "SELECT @ItemName, @PublicName, @Type, @Width, @Length, @CanStack, @CanSit, @CanWalk, @InteractionName, GREATEST(COALESCE(MAX(sprite_id), 0), @Before) + 1 "
             + "FROM furniture WHERE type = @Type; SELECT LAST_INSERT_ID()", values, transaction);
         var added = new DataTable();
 

@@ -109,6 +109,10 @@ internal sealed partial class PluginManager
             return "This kind of furni is not known.";
         }
 
+        if (row.Kind == 1 && !PluginFurni.TryGetInteraction(row.InteractionName, out _)) {
+            return "A Wired box and a ball are floor furni. Only a furni interaction can have a wall row.";
+        }
+
         return row.Width is < 1 or > FurniLimits.LargestSide || row.Length is < 1 or > FurniLimits.LargestSide
             ? $"A furni is 1 to {FurniLimits.LargestSide} tiles wide and long."
             : null;

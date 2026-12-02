@@ -46,7 +46,8 @@ public sealed class FakePlayer : IPlayer
     /// <summary>The amount of each currency. A take fails when the player has less.</summary>
     public Dictionary<Currency, int> Wallet { get; } = [];
 
-    public HashSet<string> Badges { get; } = new(StringComparer.Ordinal);
+    /// <summary>The badge codes of the player. A code matches in any case, as in the database.</summary>
+    public HashSet<string> Badges { get; } = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The number of furni in the inventory, by furniture definition id.</summary>
     public Dictionary<int, int> Furni { get; } = [];

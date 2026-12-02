@@ -2,6 +2,7 @@ using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Modern.Addons;
 using Plus.HabboHotel.Items.Wired.Modern.Selectors;
 using Plus.HabboHotel.Items.Wired.Modern.Triggers;
+using Plus.HabboHotel.Items.Wired.Plugins;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Variables;
 using Plus.HabboHotel.Rooms;
@@ -515,13 +516,19 @@ internal sealed partial class WiredStackEngine
         var matched = 0;
 
         foreach (var condition in ordinary) {
-            var passed = false;
+            var outcome = WiredConditionResult.Failed;
 
-            foreach (var step in EvaluateCondition(condition, context, actors, result => passed = result)) {
+            foreach (var step in EvaluateCondition(condition, context, actors, result => outcome = result)) {
                 yield return step;
             }
 
-            if (passed) {
+            // A condition without an answer ends the firing: no actions, no "else" actions, no flash of the trigger.
+            if (outcome == WiredConditionResult.Skipped) {
+                firing.Skipped = true;
+                yield break;
+            }
+
+            if (outcome == WiredConditionResult.Passed) {
                 matched++;
                 Flash(condition);
             }
@@ -533,13 +540,18 @@ internal sealed partial class WiredStackEngine
             matched = 0;
 
             foreach (var condition in grouped) {
-                var passed = false;
+                var outcome = WiredConditionResult.Failed;
 
-                foreach (var step in EvaluateCondition(condition, context, actors, result => passed = result)) {
+                foreach (var step in EvaluateCondition(condition, context, actors, result => outcome = result)) {
                     yield return step;
                 }
 
-                if (passed) {
+                if (outcome == WiredConditionResult.Skipped) {
+                    firing.Skipped = true;
+                    yield break;
+                }
+
+                if (outcome == WiredConditionResult.Passed) {
                     matched++;
                     Flash(condition);
                 }
@@ -669,38 +681,88 @@ internal sealed partial class WiredStackEngine
     }
 
     private IEnumerable<EvaluationStep> EvaluateCondition(IWiredItem condition, WiredRuntimeContext context,
-        object[][]? actors, Action<bool> result)
+        object[][]? actors, Action<WiredConditionResult> result)
     {
         if (actors == null) {
-            yield return new(() => result(InvokeRuntime(condition, context, () => ExecuteRuntimeBody(condition, context))));
+            yield return new(() => result(InvokeCondition(condition, context)));
+            yield break;
+        }
+
+        // A plugin condition hears about every avatar in one question.
+        if (condition is WiredPluginCondition plugin) {
+            var asked = actors.Select(arguments => ConditionActor(context, arguments)).OfType<RoomUser>().ToArray();
+            var outcome = WiredConditionResult.Failed;
+
+            if (asked.Length > 0) {
+                yield return new(() =>
+                {
+                    var passed = InvokeRuntime(plugin, context, () => RuntimeSupported(plugin) && (outcome = plugin.EvaluateAny(context, asked)) == WiredConditionResult.Passed);
+                    outcome = passed ? WiredConditionResult.Passed : outcome == WiredConditionResult.Skipped ? WiredConditionResult.Skipped : WiredConditionResult.Failed;
+                });
+            }
+
+            result(outcome);
             yield break;
         }
 
         foreach (var arguments in actors) {
-            var passed = false;
+            var outcome = WiredConditionResult.Failed;
 
             if (condition is not IWiredContextualItem) {
-                yield return new(() => passed = Execute(condition, CreateContext(arguments, context.Depth)));
+                yield return new(() => outcome = Execute(condition, CreateContext(arguments, context.Depth)) ? WiredConditionResult.Passed : WiredConditionResult.Failed);
             }
             else {
-                var actor = arguments.OfType<RoomUser>().FirstOrDefault() ?? _actorVisit?.Invoke(arguments) as RoomUser;
-
-                if (actor == null || !context.UserIdentity.TryGetValue(actor.VirtualId, out var original) || !ReferenceEquals(actor, original)
-                    || !context.Targets.ResolveUsers(context, [actor.VirtualId], WiredSources.Selected, raw: true).Contains(actor)) {
+                if (ConditionActor(context, arguments) is not { } actor) {
                     continue;
                 }
 
                 var actorContext = context.ForActor(actor);
-                yield return new(() => passed = InvokeRuntime(condition, actorContext, () => ExecuteRuntimeBody(condition, actorContext)));
+                yield return new(() => outcome = InvokeCondition(condition, actorContext));
             }
 
-            if (passed) {
-                result(true);
+            if (outcome != WiredConditionResult.Failed) {
+                result(outcome);
                 yield break;
             }
         }
 
-        result(false);
+        result(WiredConditionResult.Failed);
+    }
+
+    /// <summary>The avatar that a condition is asked about, when it is still the avatar of this dispatch and the stack may select it.</summary>
+    private RoomUser? ConditionActor(WiredRuntimeContext context, object[] arguments)
+    {
+        var actor = arguments.OfType<RoomUser>().FirstOrDefault() ?? _actorVisit?.Invoke(arguments) as RoomUser;
+
+        return actor == null || !context.UserIdentity.TryGetValue(actor.VirtualId, out var original) || !ReferenceEquals(actor, original)
+            || !context.Targets.ResolveUsers(context, [actor.VirtualId], WiredSources.Selected, raw: true).Contains(actor) ? null : actor;
+    }
+
+    /// <summary>Runs a condition. Only a condition with three results can give <see cref="WiredConditionResult.Skipped"/>.</summary>
+    private WiredConditionResult InvokeCondition(IWiredItem condition, WiredRuntimeContext context)
+    {
+        if (condition is not IWiredTriStateCondition tristate) {
+            return InvokeRuntime(condition, context, () => ExecuteRuntimeBody(condition, context)) ? WiredConditionResult.Passed : WiredConditionResult.Failed;
+        }
+
+        var outcome = WiredConditionResult.Failed;
+        var passed = InvokeRuntime(condition, context, () =>
+        {
+            if (!RuntimeSupported(tristate)) {
+                return false;
+            }
+
+            try {
+                outcome = tristate.Evaluate(context);
+            }
+            finally {
+                FlushExternal();
+            }
+
+            return outcome == WiredConditionResult.Passed;
+        });
+
+        return passed ? WiredConditionResult.Passed : outcome == WiredConditionResult.Skipped ? WiredConditionResult.Skipped : WiredConditionResult.Failed;
     }
 
     private sealed record EvaluationStep(Action Run, bool CostsExecution = true, bool TransfersReservation = false);
@@ -714,6 +776,9 @@ internal sealed partial class WiredStackEngine
         public IEnumerator<EvaluationStep> Steps { get; set; } = null!;
         public EvaluationStep? Next { get; set; }
         public bool Accepted, Cancelled, ConditionsPassed, HasEffects;
+
+        /// <summary>A condition had no answer, so the firing ended before any action was chosen.</summary>
+        public bool Skipped;
         public List<Item> Flashes { get; } = [];
         public void Dispose() => Steps.Dispose();
     }

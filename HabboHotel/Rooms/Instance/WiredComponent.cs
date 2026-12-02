@@ -110,7 +110,8 @@ public partial class WiredComponent : IWiredRuntimeOperations
             // This add-on only installs a deferred formatter; the message action performs the reads/output.
             || box is WiredVariableAddonBox { Descriptor.CanonicalName: "wf_xtra_text_output_variable" }
             || box.GetType() == typeof(Plus.HabboHotel.Items.Wired.Modern.Triggers.WiredModernTrigger)
-            || box is Plus.HabboHotel.Items.Wired.Modern.Triggers.WiredModernTimedTrigger;
+            || box is Plus.HabboHotel.Items.Wired.Modern.Triggers.WiredModernTimedTrigger
+            || box is Plus.HabboHotel.Items.Wired.Plugins.WiredPluginCondition or Plus.HabboHotel.Items.Wired.Plugins.WiredPluginTrigger;
         _engine.PublicationObserverIsSilent = evt => evt.Kind != WiredEventKind.Leave;
         // This concrete flush seals from each drained snapshot before publishing its work.
         _engine.PublicationFlushIsSilent = () => true;
@@ -1049,17 +1050,21 @@ public partial class WiredComponent : IWiredRuntimeOperations
         }
 
         UpdateClickEnvironment(item.Item.Id, item);
+        CountPluginTrigger(item, 1);
 
         return true;
     });
 
     public bool TryRemove(uint itemId) => _engine.Mutate(() =>
     {
+        _engine.TryGet(itemId, out var box);
+
         if (!_engine.Remove(itemId)) {
             return false;
         }
 
         UpdateClickEnvironment(itemId);
+        CountPluginTrigger(box, -1);
 
         return true;
     });
@@ -1074,6 +1079,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
 
         WiredTemporaryEffects.For(_room).Clear();
         _engine.Clear();
+        ForgetPluginTriggers();
         _selectorState.Reset();
         WiredBotTargets.For(_room).Clear();
         WiredProjectileFlights.For(_room).Clear();

@@ -71,6 +71,14 @@ public sealed class Flat : IFurniBall
     public BallParameters Parameters => new() { KickPower = 0 };
 }
 
+/// <summary>A ball with a wall row. A ball lies on the floor, so the emulator refuses the row and keeps the ball.</summary>
+[FurniBall("furnisher_wallball")]
+[FurniDefinition("furnisher_wallball", Kind = FurniKind.Wall)]
+public sealed class WallBall : IFurniBall
+{
+    public BallParameters Parameters => new();
+}
+
 /// <summary>A name of another plugin. The emulator refuses it.</summary>
 [FurniInteraction("other_lamp")]
 public sealed class Foreign : IFurniInteraction

@@ -33,17 +33,20 @@ public sealed class PluginFurnitureRowsDatabaseTests
             var again = rows.Add(new FurniRowSpec("tfrow_lamp", "tfrow_other", "Other", 0, 1, 1, false, false, true));
             var hotel = rows.Add(new FurniRowSpec("tfrow_hotel", "tfrow_lamp", "Taken", 0, 1, 1, false, false, true));
             var poster = rows.Add(new FurniRowSpec("tfrow_poster", "tfrow_poster", "Poster", 1, 1, 1, false, false, true));
+            var next = rows.Add(new FurniRowSpec("tfrow_next", "tfrow_next", "Next", 0, 1, 1, false, false, true));
 
             Assert.NotNull(added);
             Assert.Null(again);
             Assert.Null(hotel);
             Assert.NotNull(poster);
             var lamp = await database.QuerySingleAsync("SELECT * FROM furniture WHERE item_name = 'tfrow_lamp'");
-            Assert.Equal(("tfrow_lamp", "Lamp", "s", 2, 1, true, false, false, 501), ((string)lamp.interaction_type, (string)lamp.public_name, (string)lamp.type, (int)lamp.width,
+            Assert.Equal(("tfrow_lamp", "Lamp", "s", 2, 1, true, false, false, 900_000_000), ((string)lamp.interaction_type, (string)lamp.public_name, (string)lamp.type, (int)lamp.width,
                 (int)lamp.length, (bool)lamp.is_walkable, (bool)lamp.can_stack, (bool)lamp.can_sit, (int)lamp.sprite_id));
-            Assert.Equal(("i", 1), await database.QuerySingleAsync<(string, int)>("SELECT type, sprite_id FROM furniture WHERE item_name = 'tfrow_poster'"));
+            Assert.Equal(("i", 900_000_000), await database.QuerySingleAsync<(string, int)>("SELECT type, sprite_id FROM furniture WHERE item_name = 'tfrow_poster'"));
+            Assert.NotNull(next);
+            Assert.Equal(900_000_001, await database.ExecuteScalarAsync<int>("SELECT sprite_id FROM furniture WHERE item_name = 'tfrow_next'"));
             Assert.Equal(("Hotel", "default", 3), await database.QuerySingleAsync<(string, string, int)>("SELECT public_name, interaction_type, width FROM furniture WHERE item_name = 'tfrow_hotel'"));
-            Assert.Equal(3, await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM furniture"));
+            Assert.Equal(4, await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM furniture"));
 
             var items = new ItemDataManager(NullLogger<ItemDataManager>.Instance, null!);
             items.Add(added);

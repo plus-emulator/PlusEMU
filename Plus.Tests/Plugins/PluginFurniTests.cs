@@ -34,6 +34,9 @@ public sealed class PluginFurniTests
         Assert.True(harness.Hotel.FurniRows["furnisher_ball"].Row.CanWalk);
         Assert.False(harness.Hotel.FurniRows.ContainsKey("furnisher_slow"));
         Assert.False(harness.Hotel.FurniRows.ContainsKey("furnisher_plain"));
+        Assert.True(PluginFurni.TryGetBall("furnisher_wallball", out _));
+        Assert.False(harness.Hotel.FurniRows.ContainsKey("furnisher_wallball"));
+        Assert.Contains(harness.Hotel.Logs, line => line.Plugin == "furnisher" && line.Message.Contains("furnisher_wallball") && line.Message.Contains("floor"));
         Assert.Contains(harness.Hotel.Audits, audit => audit.Plugin == "furnisher" && audit.Text.Contains("furnisher_lamp"));
         Assert.DoesNotContain(harness.Hotel.Audits, audit => audit.Text.Contains("furnisher_slow"));
     }

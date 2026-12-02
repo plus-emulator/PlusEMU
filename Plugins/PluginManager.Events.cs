@@ -90,21 +90,27 @@ internal sealed partial class PluginManager
     }
 
     /// <summary>
-    /// Sends a command to a plugin. A command goes after the events that wait for the plugin,
-    /// so the plugin has heard of the player, and has the player's rows, when the command runs.
+    /// Sends a command, a client message or a ready signal to a plugin. It goes after the events that wait for the plugin,
+    /// so the plugin has heard of the player, and has the player's rows and rights, when it runs.
     /// </summary>
-    private bool SendCommand(Entry entry, byte[] invocation)
+    /// <param name="type">One of the invoke types of <see cref="EventItem"/>.</param>
+    private bool SendInvoke(Entry entry, PluginEventType type, byte[] body)
     {
         lock (entry.EventGate) {
             if (entry is not { State: PluginState.Active, Group: { } group }) {
                 return false;
             }
 
-            if (entry is { Delivering: true, Pumping: false, Pending.Count: 0 } or { Delivering: false }) {
-                return group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Command, invocation));
+            // A ready signal also goes out with the next list of players, so a plugin that does not take events now gets it then.
+            if (type == EventItem.ClientReady && !entry.Delivering) {
+                return false;
             }
 
-            entry.Pending.Enqueue(new(EventItem.Command, invocation, 0, 0));
+            if (entry is { Delivering: true, Pumping: false, Pending.Count: 0 } or { Delivering: false }) {
+                return group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body));
+            }
+
+            entry.Pending.Enqueue(new(type, body, 0, 0));
             Pump(entry);
 
             return true;
@@ -179,13 +185,13 @@ internal sealed partial class PluginManager
                 if (item.Type == EventItem.ListOfPlayers) {
                     await SendPlayersAsync(entry, run);
                 }
-                else if (item.Type == EventItem.Command) {
+                else if (EventItem.IsInvoke(item.Type)) {
                     lock (entry.EventGate) {
                         if (entry.DeliveryRun != run) {
                             return;
                         }
 
-                        entry.Group?.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Command, item.Body));
+                        entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body));
                     }
                 }
                 else {
@@ -255,6 +261,7 @@ internal sealed partial class PluginManager
                     // After three rounds the list goes out anyway. The plugin then lacks the rows of players who logged in during all of them.
                     if (missing.Count == 0 || attempt == 3) {
                         group.Connection.Send(new PlayersOnline((ulong)Interlocked.Read(ref _playerVersion), players.ToArray()));
+                        AnnounceReady(entry, group, players);
                         sent = true;
                     }
                 }
@@ -343,9 +350,10 @@ internal sealed partial class PluginManager
                 return;
             }
 
-            // A command that waited when the process ended is not run later: the player has moved on.
-            if (member.Unsaved.Count > 0 || member.Pending.Any(item => item.Type == EventItem.Command)) {
-                var again = member.Unsaved.Concat(member.Pending).Where(item => item.Type != EventItem.Command).ToList();
+            // A command or client message that waited when the process ended is not run later: the player has moved on.
+            // Ready signals go out again with the list of players.
+            if (member.Unsaved.Count > 0 || member.Pending.Any(item => EventItem.IsInvoke(item.Type))) {
+                var again = member.Unsaved.Concat(member.Pending).Where(item => !EventItem.IsInvoke(item.Type)).ToList();
                 member.Unsaved.Clear();
                 member.Pending.Clear();
 
@@ -405,10 +413,24 @@ internal sealed partial class PluginManager
     }
 
     /// <summary>Something that waits to be sent to a plugin in order.</summary>
-    /// <param name="Type">An event type, <see cref="ListOfPlayers"/> for the place where the full list of players goes, or <see cref="Command"/> for a command of a player.</param>
+    /// <param name="Type">
+    /// An event type, <see cref="ListOfPlayers"/> for the place where the full list of players goes,
+    /// or one of the invoke types: a command of a player, a client message or a ready signal of a client part.
+    /// </param>
     private readonly record struct EventItem(PluginEventType Type, byte[] Body, ulong Sequence, ulong Version)
     {
         public const PluginEventType ListOfPlayers = 0;
         public const PluginEventType Command = (PluginEventType)ushort.MaxValue;
+        public const PluginEventType ClientMessage = (PluginEventType)(ushort.MaxValue - 1);
+        public const PluginEventType ClientReady = (PluginEventType)(ushort.MaxValue - 2);
+
+        public static bool IsInvoke(PluginEventType type) => type is Command or ClientMessage or ClientReady;
+
+        public static InvokeKind KindOf(PluginEventType type) => type switch
+        {
+            ClientMessage => InvokeKind.ClientMessage,
+            ClientReady => InvokeKind.ClientReady,
+            _ => InvokeKind.Command,
+        };
     }
 }

@@ -71,10 +71,26 @@ internal enum PluginHookType : ushort
     PlayerWalkRequested = 2,
 }
 
-internal static class PluginChannel
+internal static partial class PluginChannel
 {
     /// <summary>The plugin number of an event that no plugin asked for. The plugin process only updates what it knows about players.</summary>
     public const ushort NoPlugin = ushort.MaxValue;
+
+    /// <summary>The largest JSON body of a message from a client part, in bytes.</summary>
+    public const int LargestFromClient = 8 * 1024;
+
+    /// <summary>The largest JSON body of a message to a client part, in bytes.</summary>
+    public const int LargestToClient = 64 * 1024;
+
+    /// <summary>True for the name of a message between a plugin and its client part: the plugin id, a dot, then 1 to 64 letters, digits, dots, hyphens and underscores.</summary>
+    public static bool IsMessageName(string name) => MessageNameRule().IsMatch(name);
+
+    /// <summary>True when the message name starts with the id of this plugin and a dot.</summary>
+    public static bool IsMessageOf(string pluginId, string name) =>
+        IsMessageName(name) && name.Length > pluginId.Length && name[pluginId.Length] == '.' && name.StartsWith(pluginId, StringComparison.Ordinal);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^[a-z][a-z0-9]{2,23}\.[A-Za-z0-9_.-]{1,64}\z")]
+    private static partial System.Text.RegularExpressions.Regex MessageNameRule();
 }
 
 internal enum InvokeKind : byte

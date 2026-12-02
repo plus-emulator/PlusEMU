@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Plus.Communication.Packets.Outgoing.Plugins;
 using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
@@ -209,7 +210,16 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
             numberKeys.Select(key => new RightNumber(key, access.Limit(key, int.MinValue))).Where(number => number.Value != int.MinValue).ToArray());
     }
 
-    public bool SendToClient(int playerId, string name, int request, ReadOnlyMemory<byte> body) => false;
+    public bool SendToClient(int playerId, string name, int request, ReadOnlyMemory<byte> body)
+    {
+        if (_clients.GetClientByUserId(playerId) is not { } client || client.SkipsClientExtensions) {
+            return false;
+        }
+
+        client.Send(new PluginMessageComposer(name, request, body));
+
+        return true;
+    }
 
     public void Audit(string pluginId, string text) => _logs.GetOrAdd("", _ => _loggers.CreateLogger("Plugin.Audit")).LogInformation("{Plugin} {What}", pluginId, text);
 
@@ -313,6 +323,8 @@ internal static class PluginConsole
             $"State: {plugin.State}{(plugin.Detail.Length > 0 ? ". " + plugin.Detail : "")}",
             $"Process: {(plugin.Group.Length > 0 ? plugin.Group : "none")}, process id {plugin.ProcessId}, restarts {plugin.Restarts}",
             $"Calls: {plugin.Calls}, failed handlers: {plugin.Failures}",
+            $"Client messages: number {plugin.Messages}, client parts ready {plugin.ClientPartsReady}, in {plugin.MessagesIn}, out {plugin.MessagesOut}, dropped {plugin.MessagesDropped}, ready refused {plugin.ReadyRefused}",
+            $"Client errors: {plugin.ClientErrorCount}{(plugin.ClientErrors.Count > 0 ? ", last: " + string.Join(" | ", plugin.ClientErrors) : "")}",
             $"Commands: {(plugin.Commands.Count > 0 ? string.Join(", ", plugin.Commands) : "none")}",
             $"File: {plugin.Path}",
         ];

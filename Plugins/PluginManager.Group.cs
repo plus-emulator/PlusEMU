@@ -231,6 +231,9 @@ internal sealed partial class PluginManager
                     Interlocked.Increment(ref failing.Failures);
                     _manager._environment.Log(failing.Manifest.Id, PluginLogLevel.Error, $"{failed.What} failed: {failed.Error}");
                     break;
+                case MessageKind.ClientDropped:
+                    Interlocked.Increment(ref Member(WireCodec.Decode<ClientDropped>(body).Plugin).MessagesDropped);
+                    break;
                 case MessageKind.Running:
                     var running = WireCodec.Decode<Running>(body);
                     Member(running.Plugin).Busy = running.Active;
@@ -492,6 +495,9 @@ internal sealed partial class PluginManager
                         break;
                     case >= CallKind.PlayerCurrency and <= CallKind.PlayerProfiles:
                         ((status, text), answer) = await _manager.PlayerCallAsync(member, call);
+                        break;
+                    case CallKind.ClientSend:
+                        (status, text) = _manager.SendToClient(member, WireCodec.Decode<ClientMessageOut>(call.Body));
                         break;
                     default:
                         status = CallStatus.Invalid;

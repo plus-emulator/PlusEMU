@@ -167,11 +167,14 @@ internal sealed class PluginEvents : IPluginEvents
         if (_manager.HasProcesses) {
             _manager.Publish(PluginEventType.PlayerLoggedIn, WireCodec.Encode(player));
         }
+
+        _manager.ClientLoggedIn(player.Id);
     }
 
     public void PlayerLoggedOut(in PlayerSnapshot player)
     {
         _lastWalk.TryRemove(player.Id, out _);
+        _manager.ClientLoggedOut(player.Id);
 
         if (_manager.HasProcesses) {
             _manager.Publish(PluginEventType.PlayerLoggedOut, WireCodec.Encode(player));
@@ -220,9 +223,7 @@ internal sealed class PluginEvents : IPluginEvents
 
     public void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName) => Tell(PluginEventType.RoomLoaded, new RoomLoad(roomId, roomName, ownerId, ownerName));
 
-    public void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body)
-    {
-    }
+    public void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body) => _manager.ClientMessage(playerId, name, request, body);
 
     private void Tell<TBody>(PluginEventType type, in TBody body) where TBody : struct, IWireBody<TBody>
     {

@@ -75,20 +75,20 @@ internal sealed partial class PluginManager : IAsyncDisposable
     public IReadOnlyList<PluginStatus> List()
     {
         lock (_lock) {
-            return _entries.Values.OrderBy(entry => entry.Manifest.Id, StringComparer.Ordinal).Select(entry => entry.Status()).Concat(_rejected).ToList();
+            return _entries.Values.OrderBy(entry => entry.Manifest.Id, StringComparer.Ordinal).Select(entry => entry.Status(CountReady(entry.Manifest.Id))).Concat(_rejected).ToList();
         }
     }
 
     public PluginStatus? Find(string id)
     {
         lock (_lock) {
-            return _entries.TryGetValue(id, out var entry) ? entry.Status() : null;
+            return _entries.TryGetValue(id, out var entry) ? entry.Status(CountReady(id)) : null;
         }
     }
 
     /// <summary>Hands a chat command to its plugin and returns at once. False when the plugin is not running.</summary>
     public bool ExecuteCommand(string pluginId, string command, in PlayerSnapshot player, string[] arguments) =>
-        _entries.TryGetValue(pluginId, out var entry) && SendCommand(entry, WireCodec.Encode(new CommandInvocation(player, command, arguments)));
+        _entries.TryGetValue(pluginId, out var entry) && SendInvoke(entry, EventItem.Command, WireCodec.Encode(new CommandInvocation(player, command, arguments)));
 
     /// <summary>
     /// Asks a plugin and waits a short time for the answer. Returns false when there is no answer to use:
@@ -149,6 +149,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 .ToDictionary(group => group.Key, group => group.OrderBy(target => target.Priority).ThenBy(target => target.PluginId, StringComparer.Ordinal).ThenBy(target => target.Handler).ToArray());
             _subscriptions = new(events, hooks);
             _anyRunning = running.Count > 0;
+            PublishList();
         }
     }
 
@@ -290,6 +291,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
             for (var i = 0; i < started.Count; i++) {
                 var member = started[i];
+
+                // A plugin that comes back after its process ended keeps its client parts and their ready state.
+                member.Recovering = member.State == PluginState.Restarting;
                 member.Group = group;
                 member.Index = (ushort)i;
                 member.State = PluginState.Starting;
@@ -418,6 +422,13 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.Commands.Remove(stale);
             }
 
+            // A start that the owner asked for gives client parts a new start number, so Volt starts them again.
+            if (!member.Recovering) {
+                member.Starts++;
+                ForgetReady(member.Manifest.Id);
+            }
+
+            member.Recovering = false;
             member.State = PluginState.Active;
             member.Detail = "";
             member.Events = member.EventsThisRun;
@@ -608,6 +619,20 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public long HookTimeouts;
         public long HooksSkipped;
         public long EventsDropped;
+        public long MessagesIn;
+        public long MessagesOut;
+        public long MessagesDropped;
+        public long ReadyRefused;
+
+        /// <summary>The last error reports of client parts. Changed under its own lock, together with <see cref="ClientErrorCount"/>.</summary>
+        public readonly Queue<string> ClientErrors = new();
+        public long ClientErrorCount;
+
+        /// <summary>Goes up each time the owner starts the plugin or loads it again. It stays the same when the process of the plugin ends and starts again.</summary>
+        public int Starts;
+
+        /// <summary>True while the plugin starts again after its process ended.</summary>
+        public bool Recovering;
         public bool StartTimedOut;
         public bool Delivering;
         public bool Pumping;
@@ -647,14 +672,29 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         public PluginManifest Manifest => Candidate.Manifest!;
 
-        public PluginStatus Status() =>
-            new(Manifest.Id, Manifest.Name, Manifest.Version, State, Detail, Candidate.Path, Group?.Name ?? "", Group?.Child?.ProcessId ?? 0, Restarts, Interlocked.Read(ref Calls), Interlocked.Read(ref Failures), Commands.Order(StringComparer.Ordinal).ToList())
-            {
-                HooksAnswered = Interlocked.Read(ref HooksAnswered),
-                HookTimeouts = Interlocked.Read(ref HookTimeouts),
-                HooksSkipped = Interlocked.Read(ref HooksSkipped),
-                EventsDropped = Interlocked.Read(ref EventsDropped),
-            };
+        /// <summary>True for a plugin in the list that clients get. A plugin whose process restarts stays in it, so its client parts keep running.</summary>
+        public bool InList => State is PluginState.Active or PluginState.Restarting || State == PluginState.Starting && Recovering;
+
+        public PluginStatus Status(int clientPartsReady)
+        {
+            lock (ClientErrors) {
+                return new(Manifest.Id, Manifest.Name, Manifest.Version, State, Detail, Candidate.Path, Group?.Name ?? "", Group?.Child?.ProcessId ?? 0, Restarts, Interlocked.Read(ref Calls), Interlocked.Read(ref Failures), Commands.Order(StringComparer.Ordinal).ToList())
+                {
+                    HooksAnswered = Interlocked.Read(ref HooksAnswered),
+                    HookTimeouts = Interlocked.Read(ref HookTimeouts),
+                    HooksSkipped = Interlocked.Read(ref HooksSkipped),
+                    EventsDropped = Interlocked.Read(ref EventsDropped),
+                    Messages = Manifest.Messages,
+                    ClientPartsReady = clientPartsReady,
+                    MessagesIn = Interlocked.Read(ref MessagesIn),
+                    MessagesOut = Interlocked.Read(ref MessagesOut),
+                    MessagesDropped = Interlocked.Read(ref MessagesDropped),
+                    ReadyRefused = Interlocked.Read(ref ReadyRefused),
+                    ClientErrorCount = ClientErrorCount,
+                    ClientErrors = ClientErrors.ToList(),
+                };
+            }
+        }
     }
 
     /// <summary>Lets a plugin make a set number of calls per second. Only the reader thread of its process uses it.</summary>

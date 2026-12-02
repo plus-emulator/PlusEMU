@@ -120,7 +120,8 @@ internal sealed partial class PluginManager
             }
 
             // The line of a plugin can stand still, for example while rows of a player cannot be read. What players send must not grow it without end.
-            if (entry.Pending.Count >= Math.Min(MostWaitingInvokes, _options.EventBuffer)) {
+            // A ready signal comes once for each login and start, and the client does not send it again, so it always waits.
+            if (type != EventItem.ClientReady && entry.WaitingInvokes >= Math.Min(MostWaitingInvokes, _options.EventBuffer)) {
                 return false;
             }
 

@@ -127,7 +127,8 @@ internal sealed partial class PluginManager
 
         foreach (var part in parts.EnumerateArray().Take(PartsPerReadySignal)) {
             if (part.ValueKind != JsonValueKind.Object || Text(part, "id") is not { } id || !named.Add(id) || Text(part, "version") is not { Length: > 0 and <= LongestVersion } version
-                || !part.TryGetProperty("messages", out var number) || number.ValueKind != JsonValueKind.Number || !_entries.TryGetValue(id, out var entry)) {
+                || !part.TryGetProperty("messages", out var number) || number.ValueKind != JsonValueKind.Number
+                || !part.TryGetProperty("start", out var startNumber) || startNumber.ValueKind != JsonValueKind.Number || !_entries.TryGetValue(id, out var entry)) {
                 continue;
             }
 
@@ -137,15 +138,18 @@ internal sealed partial class PluginManager
                 continue;
             }
 
-            // A client part becomes ready once for each start. A signal for a part that is ready already tells the plugin nothing new.
-            if (!entry.InList || client.ReadyVersion(id) == version) {
-                continue;
+            // The start counter changes under this lock, so a signal of an older start cannot count for the new client part.
+            lock (_lock) {
+                // A client part becomes ready once for each start. A signal for a part that is ready already tells the plugin nothing new.
+                if (!entry.InList || !startNumber.TryGetInt32(out var start) || start != entry.Starts || client.ReadyVersion(id) != null) {
+                    continue;
+                }
+
+                client.SetReady(id, version);
+
+                // A plugin that does not take it now hears of it with the list of players when it runs again.
+                SendInvoke(entry, EventItem.ClientReady, WireCodec.Encode(new ClientReadyLine(playerId, version)));
             }
-
-            client.SetReady(id, version);
-
-            // A plugin that does not take it now hears of it with the list of players when it runs again.
-            SendInvoke(entry, EventItem.ClientReady, WireCodec.Encode(new ClientReadyLine(playerId, version)));
         }
     }
 

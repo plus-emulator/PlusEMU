@@ -125,24 +125,31 @@ internal sealed partial class PluginManager
             var saved = await storage.LastEventAsync(plugin);
             var hasPlayerData = tables.Any(table => table.PlayerData);
 
-            lock (member.EventGate) {
-                member.Tables = tables;
-                member.HasPlayerData = hasPlayerData;
+            // The process can also end while the tables change. A plugin gets its next process under this lock.
+            lock (_lock) {
+                if (member.Group != group || group.HasEnded) {
+                    throw new PluginStorageException("The plugin process has ended.");
+                }
 
-                // Event numbers go on from the last save, also after a restart of the emulator.
-                if (member.Sequence < saved) {
-                    member.Sequence = saved;
+                lock (member.EventGate) {
+                    member.Tables = tables;
+                    member.HasPlayerData = hasPlayerData;
+
+                    // Event numbers go on from the last save, also after a restart of the emulator.
+                    if (member.Sequence < saved) {
+                        member.Sequence = saved;
+                    }
+                }
+
+                // The plugin hears of every login and logout, so the rows of a player are loaded and saved at the right time.
+                if (hasPlayerData) {
+                    member.EventsThisRun.Add(PluginEventType.PlayerLoggedIn);
+                    member.EventsThisRun.Add(PluginEventType.PlayerLoggedOut);
                 }
             }
 
             if (!hasPlayerData) {
                 return;
-            }
-
-            // The plugin hears of every login and logout, so the rows of a player are loaded and saved at the right time.
-            lock (_lock) {
-                member.EventsThisRun.Add(PluginEventType.PlayerLoggedIn);
-                member.EventsThisRun.Add(PluginEventType.PlayerLoggedOut);
             }
 
             PlayerSnapshot[] online = [];

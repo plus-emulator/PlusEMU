@@ -89,7 +89,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
-    /// <summary>Hands a chat command to its plugin and returns at once. False when the plugin is not running.</summary>
     /// <summary>
     /// True when a plugin has an RCON command with this name. A plugin whose process starts again still has it,
     /// so an RCON client can tell "try again in a moment" from a wrong name.
@@ -99,7 +98,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         var dot = command.IndexOf('.');
 
         lock (_lock) {
-            return dot > 0 && _entries.TryGetValue(command[..dot], out var entry) && entry.InList && entry.RconCommands.Contains(command);
+            return dot > 0 && _entries.TryGetValue(command[..dot], out var entry) && (entry.InList || entry.State == PluginState.Starting) && entry.RconCommands.Contains(command);
         }
     }
 
@@ -132,6 +131,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
+    /// <summary>Hands a chat command to its plugin and returns at once. False when the plugin is not running.</summary>
     public bool ExecuteCommand(string pluginId, string command, in PlayerSnapshot player, string[] arguments) =>
         _entries.TryGetValue(pluginId, out var entry) && SendInvoke(entry, EventItem.Command, WireCodec.Encode(new CommandInvocation(player, command, arguments)));
 

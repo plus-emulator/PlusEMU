@@ -47,6 +47,17 @@ SHAPES = [
     ("ChatAnswer", None, "bool Cancelled, string Reason, string Text"),
     ("WalkRequest", None, "int PlayerId, int RoomId, int FromX, int FromY, int ToX, int ToY, long SinceLastMicroseconds"),
     ("CancelAnswer", None, "bool Cancelled, string Reason"),
+    ("Column", None, "string Name, ColumnType Type, int Length, byte KeyOrder, bool Index"),
+    ("TableSchema", None, "string Name, bool PlayerData, Column[] Columns"),
+    ("TableList", None, "TableSchema[] Tables"),
+    ("Cell", None, "long Number, string Text"),
+    ("Row", None, "Cell[] Cells"),
+    ("TableQuery", None, "uint Transaction, string Table, TableOp Op, string Column, Cell[] Arguments, int Limit, bool Descending, Row[] Rows"),
+    ("TableResult", None, "long Number, Row[] Rows"),
+    ("TransactionRef", None, "uint Transaction"),
+    ("PlayerDataRow", None, "ushort Table, int PlayerId, bool Exists, Cell[] Cells"),
+    ("PlayerData", "PlayerData", "ushort Plugin, PlayerDataRow[] Rows"),
+    ("PlayerDataSave", None, "ulong LastEvent, PlayerDataRow[] Rows"),
 ]
 
 # type: (write call, read call, smallest size in bytes)
@@ -71,6 +82,8 @@ ENUMS = {
     "CallStatus": "byte",
     "HookStatus": "byte",
     "PluginLogLevel": "byte",
+    "ColumnType": "byte",
+    "TableOp": "byte",
 }
 
 

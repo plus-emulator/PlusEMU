@@ -595,3 +595,163 @@ internal readonly record struct CancelAnswer(bool Cancelled, string Reason) : IW
         new(reader.ReadBool(),
             reader.ReadString());
 }
+
+internal readonly record struct Column(string Name, ColumnType Type, int Length, byte KeyOrder, bool Index) : IWireBody<Column>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Name);
+        writer.WriteByte((byte)Type);
+        writer.WriteInt32(Length);
+        writer.WriteByte(KeyOrder);
+        writer.WriteBool(Index);
+    }
+
+    public static Column Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            (ColumnType)reader.ReadByte(),
+            reader.ReadInt32(),
+            reader.ReadByte(),
+            reader.ReadBool());
+}
+
+internal readonly record struct TableSchema(string Name, bool PlayerData, Column[] Columns) : IWireBody<TableSchema>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Name);
+        writer.WriteBool(PlayerData);
+        WireCodec.WriteList(writer, Columns);
+    }
+
+    public static TableSchema Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadBool(),
+            WireCodec.ReadList<Column>(ref reader, 11));
+}
+
+internal readonly record struct TableList(TableSchema[] Tables) : IWireBody<TableList>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Tables);
+    }
+
+    public static TableList Read(ref WireReader reader) => new(WireCodec.ReadList<TableSchema>(ref reader, 9));
+}
+
+internal readonly record struct Cell(long Number, string Text) : IWireBody<Cell>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt64(Number);
+        writer.WriteString(Text);
+    }
+
+    public static Cell Read(ref WireReader reader) =>
+        new(reader.ReadInt64(),
+            reader.ReadString());
+}
+
+internal readonly record struct Row(Cell[] Cells) : IWireBody<Row>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Cells);
+    }
+
+    public static Row Read(ref WireReader reader) => new(WireCodec.ReadList<Cell>(ref reader, 12));
+}
+
+internal readonly record struct TableQuery(uint Transaction, string Table, TableOp Op, string Column, Cell[] Arguments, int Limit, bool Descending, Row[] Rows) : IWireBody<TableQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt32(Transaction);
+        writer.WriteString(Table);
+        writer.WriteByte((byte)Op);
+        writer.WriteString(Column);
+        WireCodec.WriteList(writer, Arguments);
+        writer.WriteInt32(Limit);
+        writer.WriteBool(Descending);
+        WireCodec.WriteList(writer, Rows);
+    }
+
+    public static TableQuery Read(ref WireReader reader) =>
+        new(reader.ReadUInt32(),
+            reader.ReadString(),
+            (TableOp)reader.ReadByte(),
+            reader.ReadString(),
+            WireCodec.ReadList<Cell>(ref reader, 12),
+            reader.ReadInt32(),
+            reader.ReadBool(),
+            WireCodec.ReadList<Row>(ref reader, 4));
+}
+
+internal readonly record struct TableResult(long Number, Row[] Rows) : IWireBody<TableResult>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt64(Number);
+        WireCodec.WriteList(writer, Rows);
+    }
+
+    public static TableResult Read(ref WireReader reader) =>
+        new(reader.ReadInt64(),
+            WireCodec.ReadList<Row>(ref reader, 4));
+}
+
+internal readonly record struct TransactionRef(uint Transaction) : IWireBody<TransactionRef>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt32(Transaction);
+    }
+
+    public static TransactionRef Read(ref WireReader reader) => new(reader.ReadUInt32());
+}
+
+internal readonly record struct PlayerDataRow(ushort Table, int PlayerId, bool Exists, Cell[] Cells) : IWireBody<PlayerDataRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt16(Table);
+        writer.WriteInt32(PlayerId);
+        writer.WriteBool(Exists);
+        WireCodec.WriteList(writer, Cells);
+    }
+
+    public static PlayerDataRow Read(ref WireReader reader) =>
+        new(reader.ReadUInt16(),
+            reader.ReadInt32(),
+            reader.ReadBool(),
+            WireCodec.ReadList<Cell>(ref reader, 12));
+}
+
+internal readonly record struct PlayerData(ushort Plugin, PlayerDataRow[] Rows) : IWireMessage<PlayerData>
+{
+    public static MessageKind Wire => MessageKind.PlayerData;
+
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt16(Plugin);
+        WireCodec.WriteList(writer, Rows);
+    }
+
+    public static PlayerData Read(ref WireReader reader) =>
+        new(reader.ReadUInt16(),
+            WireCodec.ReadList<PlayerDataRow>(ref reader, 11));
+}
+
+internal readonly record struct PlayerDataSave(ulong LastEvent, PlayerDataRow[] Rows) : IWireBody<PlayerDataSave>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt64(LastEvent);
+        WireCodec.WriteList(writer, Rows);
+    }
+
+    public static PlayerDataSave Read(ref WireReader reader) =>
+        new(reader.ReadUInt64(),
+            WireCodec.ReadList<PlayerDataRow>(ref reader, 11));
+}

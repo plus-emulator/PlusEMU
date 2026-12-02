@@ -11,6 +11,7 @@ internal enum MessageKind : byte
     InvokeResult = 21,
     Event = 25,
     PlayersOnline = 26,
+    PlayerData = 27,
     Hook = 30,
     HookResult = 31,
     Call = 40,
@@ -70,6 +71,58 @@ internal enum CallKind : ushort
 {
     PlayerWhisper = 1,
     PlayerAlert = 2,
+    StorageDeclare = 10,
+    StorageQuery = 11,
+    StorageBegin = 12,
+    StorageCommit = 13,
+    StorageRollback = 14,
+    PlayerDataSave = 15,
+}
+
+/// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>
+internal enum ColumnType : byte
+{
+    /// <summary>0 or 1 in the number.</summary>
+    Bool = 1,
+    Int = 2,
+    Long = 3,
+
+    /// <summary>The bits of the double in the number.</summary>
+    Double = 4,
+    Text = 5,
+
+    /// <summary>UTC ticks in the number.</summary>
+    Time = 6,
+}
+
+internal enum TableOp : byte
+{
+    /// <summary>Arguments: the key. Answer: no row or one row.</summary>
+    Get = 1,
+
+    /// <summary>Rows: one key per row. Answer: the rows that exist.</summary>
+    GetMany = 2,
+
+    /// <summary>Column, arguments: from and to. Answer: rows in the order of the column.</summary>
+    Range = 3,
+
+    /// <summary>Column, arguments: the value.</summary>
+    Where = 4,
+
+    /// <summary>Column and limit. Answer: the rows with the highest values first.</summary>
+    Top = 5,
+
+    /// <summary>Answer: the number of rows.</summary>
+    Count = 6,
+
+    /// <summary>Rows: one full row. Adds it or replaces the row with the same key.</summary>
+    Upsert = 7,
+
+    /// <summary>Column, arguments: the key and then the amount. Answer: the new value.</summary>
+    Add = 8,
+
+    /// <summary>Arguments: the key. Answer: 1 when a row was removed.</summary>
+    Delete = 9,
 }
 
 internal enum CallStatus : byte

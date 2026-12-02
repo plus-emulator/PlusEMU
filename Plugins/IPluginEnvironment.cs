@@ -1,4 +1,5 @@
 using Plus.Plugin.Protocol;
+using Plus.Plugins.Storage;
 
 namespace Plus.Plugins;
 
@@ -30,6 +31,9 @@ internal interface IPluginEnvironment
     /// so the list and the events after it fit together.
     /// </summary>
     void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use) => use([]);
+
+    /// <summary>The tables of plugins, or null in a hotel that gives plugins no storage.</summary>
+    IPluginStorage? Storage => null;
 }
 
 internal interface IPluginChild : IDisposable

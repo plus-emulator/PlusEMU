@@ -5,6 +5,7 @@ using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
+using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
@@ -461,17 +462,106 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         }
     }
 
-    public bool Asks(PluginQuestion question) => throw new NotImplementedException();
+    public bool Asks(PluginQuestion question) => Asking((PluginHookType)question) != null;
 
-    public bool FurniUsing(Habbo habbo, Room room, Item item) => throw new NotImplementedException();
+    public bool FurniUsing(Habbo habbo, Room room, Item item)
+    {
+        HookDecision decision = default;
 
-    public bool FurniPlacing(Habbo habbo, Room room, ItemDefinition definition, int x, int y, int rotation) => throw new NotImplementedException();
+        try {
+            if (item.Id <= int.MaxValue && Asking(PluginHookType.FurniUsing) is { } events) {
+                decision = events.FurniUsing(new FurniChange(habbo.Id, (int)room.Id, Furni(item), 0, 0, 0));
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
 
-    public bool FurniMoving(Habbo habbo, Room room, Item item, int x, int y, int rotation) => throw new NotImplementedException();
+        return Allows(habbo, decision, alert: false);
+    }
 
-    public bool Purchasing(Habbo habbo, int pageId, int offerId, string offerName, int amount) => throw new NotImplementedException();
+    public bool FurniPlacing(Habbo habbo, Room room, ItemDefinition definition, int x, int y, int rotation)
+    {
+        HookDecision decision = default;
 
-    public bool RoomEntering(Habbo habbo, Room room) => throw new NotImplementedException();
+        try {
+            if (definition.Id <= int.MaxValue && Asking(PluginHookType.FurniPlacing) is { } events) {
+                var furni = new FurniDefinitionSnapshot((int)definition.Id, definition.ItemName ?? "", definition.PublicName ?? "",
+                    definition.Type == ItemType.Wall ? (byte)1 : (byte)0, definition.SpriteId, definition.InteractionName ?? "", definition.Width, definition.Length,
+                    definition.Height, definition.Stackable, definition.Walkable, definition.IsSeat);
+                decision = events.FurniPlacing(new FurniPlacement(habbo.Id, (int)room.Id, furni, x, y, rotation));
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+
+        return Allows(habbo, decision, alert: false);
+    }
+
+    public bool FurniMoving(Habbo habbo, Room room, Item item, int x, int y, int rotation)
+    {
+        HookDecision decision = default;
+
+        try {
+            if (item.Id <= int.MaxValue && Asking(PluginHookType.FurniMoving) is { } events) {
+                decision = events.FurniMoving(new FurniMove(habbo.Id, (int)room.Id, Furni(item), x, y, rotation));
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+
+        return Allows(habbo, decision, alert: false);
+    }
+
+    public bool Purchasing(Habbo habbo, int pageId, int offerId, string offerName, int amount)
+    {
+        HookDecision decision = default;
+
+        try {
+            if (Asking(PluginHookType.Purchasing) is { } events) {
+                decision = events.Purchasing(new PurchaseRequest(habbo.Id, pageId, offerId, offerName ?? "", amount));
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+
+        return Allows(habbo, decision, alert: true);
+    }
+
+    public bool RoomEntering(Habbo habbo, Room room)
+    {
+        HookDecision decision = default;
+
+        try {
+            if (Asking(PluginHookType.RoomEntering) is { } events) {
+                decision = events.RoomEntering(new PlayerRoomEntry(habbo.Id, (int)room.Id, room.Name ?? "", room.OwnerId, room.OwnerName ?? ""));
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+
+        return Allows(habbo, decision, alert: true);
+    }
+
+    /// <summary>The plugin layer when a running plugin answers this question, or null. Nothing of the question is built before.</summary>
+    private IPluginEvents? Asking(PluginHookType type)
+    {
+        try {
+            return _events is { } events && events.Asks(type) ? events : null;
+        }
+        catch (Exception e) {
+            Report(e);
+
+            return null;
+        }
+    }
+
+    /// <summary>False when a plugin stopped the action. The player then gets the reason, outside a room as an alert.</summary>
+    private bool Allows(Habbo habbo, HookDecision decision, bool alert) => !decision.Cancelled || !Tell(habbo, decision.Reason ?? "", alert);
 
     /// <summary>The plugin layer while a plugin process runs, or null. A state update is not built before.</summary>
     private IPluginEvents? Running()
@@ -554,11 +644,16 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         _events?.PlayerLeftRoom(presence.Habbo.Id, room);
     }
 
-    /// <summary>Tells the player why a plugin stopped the action. Returns true always: a reason that cannot be sent does not let the action through.</summary>
-    private bool Tell(Habbo habbo, string reason)
+    /// <summary>
+    /// Tells the player why a plugin stopped the action, as a whisper or as an alert. Returns true always: a reason that cannot be sent does not let the action through.
+    /// </summary>
+    private bool Tell(Habbo habbo, string reason, bool alert = false)
     {
         try {
-            if (reason.Length > 0) {
+            if (reason.Length > 0 && alert) {
+                habbo.Client?.SendNotification(reason);
+            }
+            else if (reason.Length > 0) {
                 habbo.Client?.SendWhisper(reason);
             }
         }

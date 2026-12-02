@@ -319,17 +319,40 @@ internal sealed class PluginEvents : IPluginEvents
         return new(false, "");
     }
 
-    public bool Asks(PluginHookType type) => throw new NotImplementedException();
+    public bool Asks(PluginHookType type) => _manager.HookTargets(type).Count > 0;
 
-    public HookDecision FurniUsing(in FurniChange use) => throw new NotImplementedException();
+    public HookDecision FurniUsing(in FurniChange use) => Decide(PluginHookType.FurniUsing, use, new(use.RoomId, use.PlayerId));
 
-    public HookDecision FurniPlacing(in FurniPlacement placement) => throw new NotImplementedException();
+    public HookDecision FurniPlacing(in FurniPlacement placement) => Decide(PluginHookType.FurniPlacing, placement, new(placement.RoomId, placement.PlayerId));
 
-    public HookDecision FurniMoving(in FurniMove move) => throw new NotImplementedException();
+    public HookDecision FurniMoving(in FurniMove move) => Decide(PluginHookType.FurniMoving, move, new(move.RoomId, move.PlayerId));
 
-    public HookDecision Purchasing(in PurchaseRequest purchase) => throw new NotImplementedException();
+    public HookDecision Purchasing(in PurchaseRequest purchase) => Decide(PluginHookType.Purchasing, purchase, HookScope.Player(purchase.PlayerId));
 
-    public HookDecision RoomEntering(in PlayerRoomEntry entry) => throw new NotImplementedException();
+    // The player is not in the room yet, and a teleport asks from the pass of the room it leaves. So only the player's budget counts.
+    public HookDecision RoomEntering(in PlayerRoomEntry entry) => Decide(PluginHookType.RoomEntering, entry, HookScope.Player(entry.PlayerId));
+
+    /// <summary>Asks the plugins one by one until one stops the action.</summary>
+    private HookDecision Decide<TQuestion>(PluginHookType type, in TQuestion body, HookScope scope) where TQuestion : struct, IWireBody<TQuestion>
+    {
+        var targets = _manager.HookTargets(type);
+
+        if (targets.Count == 0) {
+            return new(false, "");
+        }
+
+        var question = WireCodec.Encode(body);
+
+        foreach (var target in targets) {
+            var answer = Ask<CancelAnswer>(target, type, question, scope, out var stop);
+
+            if (stop || answer is { Cancelled: true }) {
+                return new(true, answer?.Reason ?? "");
+            }
+        }
+
+        return new(false, "");
+    }
 
     /// <summary>Asks one plugin. <paramref name="stop"/> is true when the plugin must answer and did not.</summary>
     private TAnswer? Ask<TAnswer>(HookTarget target, PluginHookType type, byte[] question, HookScope scope, out bool stop) where TAnswer : struct, IWireBody<TAnswer>

@@ -36,6 +36,11 @@ internal static class EventCodec
     {
         [typeof(PlayerChatting)] = PluginHookType.PlayerChatting,
         [typeof(PlayerWalkRequested)] = PluginHookType.PlayerWalkRequested,
+        [typeof(FurniUsing)] = PluginHookType.FurniUsing,
+        [typeof(FurniPlacing)] = PluginHookType.FurniPlacing,
+        [typeof(FurniMoving)] = PluginHookType.FurniMoving,
+        [typeof(Purchasing)] = PluginHookType.Purchasing,
+        [typeof(RoomEntering)] = PluginHookType.RoomEntering,
     };
 
     /// <param name="about">The player of an event that changed what the plugin knows about players.</param>
@@ -95,9 +100,7 @@ internal static class EventCodec
     {
         var player = plugin.Player(change.PlayerId);
         var room = new RoomId(change.RoomId);
-        var data = change.Furni;
-        var furni = new FurniInfo(new(data.Id), data.DefinitionId, data.ItemName, data.InteractionName, new(data.X, data.Y), data.Width, data.Length, data.Height, data.Rotation,
-            data.State, new(data.OwnerId));
+        var furni = Info(change.Furni);
 
         return type switch
         {
@@ -108,6 +111,10 @@ internal static class EventCodec
             _ => new FurniUsed(player, room, furni),
         };
     }
+
+    private static FurniInfo Info(in FurniSnapshot data) =>
+        new(new(data.Id), data.DefinitionId, data.ItemName, data.InteractionName, new(data.X, data.Y), data.Width, data.Length, data.Height, data.Rotation, data.State,
+            new(data.OwnerId));
 
     public static IPluginHook Question(PluginInstance plugin, PluginHookType type, byte[] body)
     {
@@ -121,6 +128,30 @@ internal static class EventCodec
 
                 return new PlayerWalkRequested(plugin.Player(walk.PlayerId), new(walk.RoomId), new(walk.FromX, walk.FromY), new(walk.ToX, walk.ToY),
                     TimeSpan.FromMicroseconds(Math.Min(walk.SinceLastMicroseconds, (long)TimeSpan.FromDays(1).TotalMicroseconds)));
+            case PluginHookType.FurniUsing:
+                var use = WireCodec.Decode<FurniChange>(body);
+
+                return new FurniUsing(plugin.Player(use.PlayerId), new(use.RoomId), Info(use.Furni));
+            case PluginHookType.FurniPlacing:
+                var placement = WireCodec.Decode<Plus.Plugin.Protocol.FurniPlacement>(body);
+                var definition = placement.Furni;
+                var kind = Enum.IsDefined((FurniKind)definition.Kind) ? (FurniKind)definition.Kind : FurniKind.Floor;
+
+                return new FurniPlacing(plugin.Player(placement.PlayerId), new(placement.RoomId),
+                    new(definition.Id, definition.ItemName, definition.PublicName, kind, definition.ClientId, definition.InteractionName, definition.Width, definition.Length,
+                        definition.Height, definition.CanStack, definition.CanWalk, definition.CanSit), new(placement.X, placement.Y), placement.Rotation);
+            case PluginHookType.FurniMoving:
+                var move = WireCodec.Decode<Plus.Plugin.Protocol.FurniMove>(body);
+
+                return new FurniMoving(plugin.Player(move.PlayerId), new(move.RoomId), Info(move.Furni), new(move.X, move.Y), move.Rotation);
+            case PluginHookType.Purchasing:
+                var purchase = WireCodec.Decode<PurchaseRequest>(body);
+
+                return new Purchasing(plugin.Player(purchase.PlayerId), purchase.PageId, purchase.OfferId, purchase.OfferName, purchase.Amount);
+            case PluginHookType.RoomEntering:
+                var entry = WireCodec.Decode<PlayerRoomEntry>(body);
+
+                return new RoomEntering(plugin.Player(entry.PlayerId), new(new(entry.RoomId), entry.RoomName, new(entry.OwnerId), entry.OwnerName));
             default:
                 throw new WireFormatException($"The question {(ushort)type} is not known to this plugin process.");
         }

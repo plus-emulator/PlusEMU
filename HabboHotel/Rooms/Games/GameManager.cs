@@ -12,6 +12,11 @@ public class GameManager
     private ConcurrentDictionary<uint, Item> _yellowTeamItems;
     private Room _room;
     private readonly TimeProvider _clock;
+    private readonly Lock _scoreGate = new();
+
+    // The last score of each team that plugins have not heard yet, with the avatar that changed it. One bit per team says which are waiting.
+    private readonly (int Score, RoomUser? Scorer)[] _untold = new (int, RoomUser?)[5];
+    private int _untoldTeams;
 
     public GameManager(Room room, TimeProvider clock)
     {
@@ -55,6 +60,50 @@ public class GameManager
 
         Points[Convert.ToInt32(team)] = newPoints;
         PublishScores(ScoreCounters(team));
+        RecordScore(team, newPoints, scorer);
+    }
+
+    /// <summary>A score counter that a player resets sets its team score to 0.</summary>
+    internal void ClearScore(Team team)
+    {
+        Points[Convert.ToInt32(team)] = 0;
+        RecordScore(team, 0, null);
+    }
+
+    /// <summary>
+    /// Tells plugins the last score of each team that changed. In a room pass the scores wait until the pass ends,
+    /// so a burst of points gives one event per team, sent when the room lock is free.
+    /// </summary>
+    internal void TellScores()
+    {
+        if (Volatile.Read(ref _untoldTeams) == 0 || _room.Plugins is not { } plugins || Monitor.IsEntered(_room.NavigationSync)) {
+            return;
+        }
+
+        lock (_scoreGate) {
+            for (var team = 1; team < _untold.Length; team++) {
+                if ((_untoldTeams & (1 << team)) != 0) {
+                    plugins.GameScoreChanged(_room, (Team)team, _untold[team].Score, _untold[team].Scorer);
+                }
+            }
+
+            _untoldTeams = 0;
+            Array.Clear(_untold);
+        }
+    }
+
+    private void RecordScore(Team team, int score, RoomUser? scorer)
+    {
+        if (team == Team.None || _room.Plugins is not { WantsGameScores: true }) {
+            return;
+        }
+
+        lock (_scoreGate) {
+            _untold[(int)team] = (score, scorer);
+            _untoldTeams |= 1 << (int)team;
+        }
+
+        TellScores();
     }
 
     public void Reset()
@@ -76,6 +125,10 @@ public class GameManager
         }
 
         PublishScores(counters);
+
+        for (var team = 1; team < Points.Length; team++) {
+            RecordScore((Team)team, 0, null);
+        }
     }
 
     // The Banzai and Freeze score counters of one colour show the same number, and football goals and counters never change in a Banzai or Freeze game.

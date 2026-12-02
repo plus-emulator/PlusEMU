@@ -438,6 +438,7 @@ public class Room
         }
         finally {
             _music?.PublishPending();
+            _gameManager?.TellScores();
         }
 
         return;
@@ -453,6 +454,7 @@ public class Room
         }
         finally {
             _music?.PublishPending();
+            _gameManager?.TellScores();
         }
 
         return;
@@ -467,6 +469,7 @@ public class Room
         }
         finally {
             _music?.PublishPending();
+            _gameManager?.TellScores();
         }
 
         return;

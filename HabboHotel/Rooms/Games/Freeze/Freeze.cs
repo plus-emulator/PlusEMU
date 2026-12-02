@@ -215,7 +215,7 @@ public class Freeze
     {
         var teams = _room.GetTeamManagerForFreeze();
         user.GetClient()?.Send(new YouArePlayingGameComposer(false));
-        _room.GetGameManager().AddPointToTeam(user.Team, -10);
+        _room.GetGameManager().AddPointToTeam(user.Team, -10, user);
         teams.OnUserLeave(user);
         user.Team = Team.None;
         user.ApplyEffect(4);
@@ -312,7 +312,7 @@ public class Freeze
             user.FreezeLives = 3;
             user.ShieldActive = false;
             user.ShieldCounter = 11;
-            _room.GetGameManager().AddPointToTeam(user.Team, 40);
+            _room.GetGameManager().AddPointToTeam(user.Team, 40, user);
             user.GetClient().Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
         }
     }
@@ -445,7 +445,7 @@ public class Freeze
             case FreezePowerUp.Heart: {
                     if (user.FreezeLives < 5) {
                         user.FreezeLives++;
-                        _room.GetGameManager().AddPointToTeam(user.Team, 10);
+                        _room.GetGameManager().AddPointToTeam(user.Team, 10, user);
                     }
 
                     user.GetClient().Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
@@ -524,7 +524,7 @@ public class Freeze
         user.FreezeCounter = 0;
         user.FreezeLives--;
 
-        _room.GetGameManager().AddPointToTeam(user.Team, -10);
+        _room.GetGameManager().AddPointToTeam(user.Team, -10, user);
         user.ApplyEffect(12, delay);
         user.GetClient().Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
     }

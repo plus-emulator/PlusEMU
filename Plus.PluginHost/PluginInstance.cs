@@ -414,6 +414,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 Queue.Post("start", () => _plugin!.StartAsync(this, _stopping.Token), error =>
                 {
                     if (error == null) {
+                        PrepareHooks();
                         _started = true;
                         StartJobs();
                     }
@@ -704,6 +705,26 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
 
         return ValueTask.CompletedTask;
+    }
+
+    /// <summary>
+    /// The game waits a short time for the answer of a hook. So what only the first use needs is done at the start:
+    /// the hook classes are made, and their code is compiled.
+    /// </summary>
+    private void PrepareHooks()
+    {
+        foreach (var hook in _hooks.Values.SelectMany(classes => classes).Select(binding => binding.Class).Distinct()) {
+            try {
+                _provider!.GetRequiredService(hook);
+
+                foreach (var method in hook.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Where(method => method is { IsAbstract: false, IsGenericMethodDefinition: false } && method.DeclaringType == hook)) {
+                    System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(method.MethodHandle);
+                }
+            }
+            catch (Exception e) {
+                Log(PluginLogLevel.Warning, $"The hook class {hook.Name} could not be made at the start. Its first answer may come late: {e.Message}");
+            }
+        }
     }
 
     private void StartJobs()

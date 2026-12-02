@@ -108,7 +108,14 @@ public sealed class PluginEventTests
     [Fact]
     public async Task AChatQuestionCanStopTheLineOrChangeItAndPluginsAreAskedInOrder()
     {
-        await using var harness = await new PluginHarness().Add("echo").Add("watcher").Started();
+        // This test is about the order and the answers, not about time. So a busy machine must not make an answer late.
+        await using var harness = await new PluginHarness(options =>
+        {
+            options.HookMicroseconds = 200_000;
+            options.RoomHookBudgetMicroseconds = 60_000_000;
+            options.PlayerHookBudgetMicroseconds = 60_000_000;
+            options.ProcessHookBudgetMicroseconds = 60_000_000;
+        }).Add("echo").Add("watcher").Started();
         var events = new PluginEvents(harness.Manager);
         events.PlayerLoggedIn(PluginHarness.Frank);
 

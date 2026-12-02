@@ -137,11 +137,14 @@ internal sealed partial class PluginManager
     private (CallOutcome Outcome, byte[] Answer) Audited(Entry member, CallOutcome outcome, string whatForTheOwner)
     {
         if (outcome.Status == CallStatus.Ok) {
-            _environment.Audit(member.Manifest.Id, whatForTheOwner);
+            Audit(member.Manifest.Id, whatForTheOwner);
         }
 
         return (outcome, []);
     }
+
+    /// <summary>Text from a plugin is part of the line, so a control character becomes a space and cannot start a line of its own.</summary>
+    private void Audit(string pluginId, string text) => _environment.Audit(pluginId, string.Concat(text.Select(character => char.IsControl(character) ? ' ' : character)));
 
     private static bool IsWebAddress(string text) => Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme is "http" or "https";
 
@@ -229,7 +232,7 @@ internal sealed partial class PluginManager
             return (outcome, []);
         }
 
-        _environment.Audit(plugin, $"{whatForTheOwner} (key {key})");
+        Audit(plugin, $"{whatForTheOwner} (key {key})");
 
         return (outcome, Done);
     }

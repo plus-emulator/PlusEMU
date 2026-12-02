@@ -1,4 +1,4 @@
-# Plus plugin system - specification (draft 12)
+# Plus plugin system - specification (draft 13)
 
 Status: ready to start phase 0. Phase 0 settles the open points in section 16.1 before any runtime code is written. Nothing in this document is built yet.
 
@@ -203,7 +203,15 @@ After a restart the emulator sends the plugin a snapshot of the players who are 
 ### 8.3 Events
 
 - The emulator sends an event only to the processes that asked for it. An event nobody asked for is never built.
-- Events are collected and sent in batches, at the end of a room pass or after a few milliseconds.
+- Events go into a queue and one thread writes them to the plugin process. A game thread never waits for a plugin to read an event.
+- **Order for one player.** Plugins get the events about one player in a fixed order: logged in, then rooms entered and left one at a time, then logged out.
+  - A logout inside a room gives "left the room" first.
+  - When an account logs in a second time, the first session ends for plugins before the new login is told.
+  - A session that ends while it logs in is not told at all.
+  - Entering a room without leaving the last one gives "left the room" for the last one first.
+- **When an event is told.** A login is told when the client has all its welcome packets. A room entry is told when the client has the room. So the client can show what a plugin sends in answer.
+- **Chat.** The chat event is for a line that the room saw, or that the other player of a whisper got. Chat commands and lines that a Wired stack hides give no event.
+- **Emulator shutdown** gives no logout events. Plugins get "save and stop" instead (section 11).
 - Events are **reliable** (login, logout, purchase and most others) or **lossy** (step, and other events that fire many times per second). When a plugin process is slow or restarting, the emulator keeps reliable events in a buffer with a size limit and drops lossy ones, with a counter. If the buffer of reliable events would overflow, the plugin is stopped with the reason "overloaded". Nothing is lost in silence.
 - **Saved together.** Reliable events carry a number. When the SDK runtime saves a plugin's changed data, it sends the number of the last event it has handled in the same message. The emulator stores the data and that number in one database transaction. After a crash of the plugin process the emulator sends again every event after the stored number. So data saved this way counts each event once: not zero times and not twice.
   - A save always holds all changed player data of the plugin, of every player. A save of one player alone would move the number past changes of other players that are not saved yet.
@@ -218,6 +226,9 @@ Calls across the channel are cheap, but thousands of them per second are not. Th
 - **Events carry data.** A chat event holds the player's id, name and room, and the text. A purchase event holds the item and the price.
 - **Snapshots.** One call returns a whole room as data: its furni, tiles and avatars.
 - **Mirrors.** The SDK runtime in the plugin process keeps the public data of online players up to date from events, with the room they are in and whether they are idle. Reading `player.Name` is a local read.
+  - Each plugin has its own list of players. It changes in the order of that plugin's events. So in a handler a player is as they were when the event happened, also when more has happened since.
+  - The emulator sends the full list when a plugin process starts, and again when a plugin becomes active, after the events the plugin missed. No event about a player is sent while the list is read, so the list and the events after it fit together.
+  - A player object that plugin code holds stays the same object for as long as the player is online.
 - **Actions as data.** A Wired box or a furniture interaction gets its context in the hook message and answers with a list of actions ("teleport this avatar to this tile", "set this furni to state 2"). The emulator applies the list.
 - **Batches.** Work on many furni (copy a room, place a stack) is one call with a list. A condition can be asked about many avatars in one hook.
 
@@ -233,10 +244,13 @@ State shared between the two is the plugin's own business. It is normal .NET cod
 **In the emulator**, waiting on a plugin is always bounded:
 
 - **Time limit per hook.** The game thread waits a short time (default 2 ms; a normal answer takes microseconds). Before it gives up, it checks once more if the answer has arrived, so a pause of the emulator itself is not blamed on the plugin.
+- **The first hook of each kind.** .NET compiles a handler when it runs for the first time, and that takes more than 2 ms. So the first hook of each kind after a plugin start gets 100 ms and is not charged to the budgets.
 - **Skipped.** A hook without an answer is skipped: a filter hook gives no vote, an effect does nothing, and a Wired condition stops its stack without running any actions. A filter hook marked "cancel on error" cancels instead. A skipped hook is never an error for the game action: it cannot fail a packet or disconnect a player.
 - **Stop waiting on a silent process.** After three timeouts in a row the emulator skips every hook of that process at once, until the process answers a ping (section 7.2). So a paused plugin process costs each game thread at most a few milliseconds once, not on every action.
 - **Budgets.** All waiting on plugins in one room shares a budget per 50 ms. Hooks outside a room (login, purchase, room entry) share a budget per player. All waiting on one plugin process, in all rooms together, shares one more budget. Without it, a slow plugin with boxes in many rooms could keep the few threads busy that run delayed Wired work for the whole hotel. When a budget is used up, the remaining plugin hooks in that window are skipped. This is counted and shown to staff. It protects against a slow plugin and against players who build very large Wired setups.
 - **Where hooks run.** A hook runs where the game action runs. Some of these places hold the room lock, for example the room pass, Wired passes and furni actions. Others do not, for example a walk request and a chat text before Wired sees it. Phase 0 lists each hook point with the lock it holds.
+- **Chat hook.** Plugins are asked after the chat command check and after the mute and flood checks of talk and shout, and before the word filter. A text that a plugin changed is cleaned and filtered like the text of a player. An empty text stops the line.
+- **A reason for the player.** When a plugin stops a chat line or a walk and gives a reason, the player gets the reason as a whisper.
 - **Cause depth.** A call made while a plugin handles an event carries a depth. A write beyond the depth limit fails with an error. So two handlers cannot feed each other forever.
 - **Debug mode.** A setting for development switches the time limits off, so an author can stop in a debugger.
 

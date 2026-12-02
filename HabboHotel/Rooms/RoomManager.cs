@@ -269,6 +269,22 @@ public class RoomManager : IRoomManager, IStartable
 
     public bool TryLoadRoom(uint roomId, [NotNullWhen(true)] out Room? room)
     {
+        if (!TryLoadRoomCore(roomId, out room, out var loaded)) {
+            return false;
+        }
+
+        if (loaded) {
+            room.Plugins?.RoomLoaded(room);
+        }
+
+        return true;
+    }
+
+    // A new room is told to plugins by the caller, after the global loading lock is released.
+    private bool TryLoadRoomCore(uint roomId, [NotNullWhen(true)] out Room? room, out bool loaded)
+    {
+        loaded = false;
+
         Room? inst = null;
 
         if (_rooms.TryGetValue(roomId, out inst)) {
@@ -321,6 +337,7 @@ public class RoomManager : IRoomManager, IStartable
                     }
                 });
                 room = myInstance;
+                loaded = true;
 
                 return true;
             }

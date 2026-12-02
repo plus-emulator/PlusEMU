@@ -166,6 +166,7 @@ public class AchievementManager : IAchievementManager, IStartable
 
         // Only a committed level reaches friends; the friend bar shows the badge code as "earned an achievement".
         _messenger.BroadcastStatusUpdate(habbo, MessengerEventTypes.AchievementUnlocked, unlock.Badge);
+        _plugins?.AchievementUnlocked(habbo, userData.AchievementGroup, level.Level);
 
         return true;
     }

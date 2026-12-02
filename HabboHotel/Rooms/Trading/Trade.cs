@@ -130,6 +130,8 @@ public sealed class Trade
                     }
                 }
             }
+
+        _instance.Plugins?.TradeCompleted(firstHabbo, secondHabbo, _instance);
     }
 
     public void RemoveTrade(int userId)

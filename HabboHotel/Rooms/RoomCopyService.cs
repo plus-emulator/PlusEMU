@@ -28,7 +28,7 @@ public sealed class RoomCopyService(IRoomManager rooms, IRoomCreationService cre
 
         RoomCreationRequest? request = null;
         RoomDecor? decor = null;
-        List<(Item Item, FurniCopy Copy)> furni = [];
+        List<(FurniCopy Copy, bool Kept)> furni = [];
 
         // The room and its furni are read in one pass of the room, so the copy shows one moment.
         room.RunFastPass(() =>
@@ -38,8 +38,8 @@ public sealed class RoomCopyService(IRoomManager rooms, IRoomCreationService cre
             decor = new(data.Wallpaper ?? "0.0", data.Floor ?? "0.0", data.Landscape ?? "0.0", data.WallThickness, data.FloorThickness);
 
             if (withFurni) {
-                furni = [.. room.GetRoomItemHandler().GetWallAndFloor.Where(item => !item.IsTemporary)
-                    .Select(item => (item, new FurniCopy(item.Definition, item.ExtraData?.Serialize() ?? "", item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates ?? "")))];
+                furni = [.. room.GetRoomItemHandler().GetWallAndFloor.Where(item => !item.IsTemporary).Select(item =>
+                    (new FurniCopy(item.Definition, item.ExtraData?.Serialize() ?? "", item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates ?? ""), Copies(item, keepValuables)))];
             }
         });
 
@@ -53,7 +53,7 @@ public sealed class RoomCopyService(IRoomManager rooms, IRoomCreationService cre
             return new(true, created, 0, 0);
         }
 
-        var kept = furni.Where(entry => Copies(entry.Item, keepValuables)).Select(entry => entry.Copy).ToList();
+        var kept = furni.Where(entry => entry.Kept).Select(entry => entry.Copy).ToList();
 
         if (kept.Count > 0) {
             using var connection = database.Connection();

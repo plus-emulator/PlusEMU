@@ -7,11 +7,11 @@ namespace Plus.PluginHost;
 internal sealed class HostRooms(PluginInstance plugin) : IRooms
 {
     public async ValueTask<RoomInfo?> FindAsync(RoomId roomId) =>
-        await OrNothingAsync(CallKind.RoomFind, WireCodec.Encode(new RoomQuery(roomId.Value))) is { } answer ? Room(WireCodec.Decode<RoomRow>(answer)) : null;
+        await plugin.OrNothingAsync(CallKind.RoomFind, WireCodec.Encode(new RoomQuery(roomId.Value))) is { } answer ? Room(WireCodec.Decode<RoomRow>(answer)) : null;
 
     public async ValueTask<RoomSnapshot?> SnapshotAsync(RoomId roomId)
     {
-        if (await OrNothingAsync(CallKind.RoomSnapshot, WireCodec.Encode(new RoomQuery(roomId.Value))) is not { } answer) {
+        if (await plugin.OrNothingAsync(CallKind.RoomSnapshot, WireCodec.Encode(new RoomQuery(roomId.Value))) is not { } answer) {
             return null;
         }
 
@@ -70,30 +70,16 @@ internal sealed class HostRooms(PluginInstance plugin) : IRooms
     }
 
     private static RoomInfo Room(RoomRow room) => new(new(room.Id), room.Name, new(room.OwnerId), room.OwnerName);
-
-    /// <summary>A room or definition that does not exist is no error for the plugin. It gets null.</summary>
-    private async ValueTask<byte[]?> OrNothingAsync(CallKind kind, byte[] body)
-    {
-        try {
-            return await plugin.CallAsync(kind, body);
-        }
-        catch (PluginCallException e) when (e.Error == CallError.NotFound) {
-            return null;
-        }
-    }
-
-    internal async ValueTask<byte[]?> FindDefinitionAsync(int id, string itemName) =>
-        await OrNothingAsync(CallKind.FurniDefinition, WireCodec.Encode(new FurniDefinitionQuery(id, itemName)));
 }
 
 /// <summary>The furniture definitions of the hotel, as one plugin reads them.</summary>
 internal sealed class HostFurniDirectory(PluginInstance plugin) : IFurniDirectory
 {
-    private readonly HostRooms _calls = new(plugin);
+    public async ValueTask<FurniDefinition?> FindAsync(int definitionId) => definitionId <= 0 ? null : Definition(await FindAsync(definitionId, ""));
 
-    public async ValueTask<FurniDefinition?> FindAsync(int definitionId) => definitionId <= 0 ? null : Definition(await _calls.FindDefinitionAsync(definitionId, ""));
+    public async ValueTask<FurniDefinition?> FindAsync(string itemName) => string.IsNullOrEmpty(itemName) ? null : Definition(await FindAsync(0, itemName));
 
-    public async ValueTask<FurniDefinition?> FindAsync(string itemName) => string.IsNullOrEmpty(itemName) ? null : Definition(await _calls.FindDefinitionAsync(0, itemName));
+    private ValueTask<byte[]?> FindAsync(int id, string itemName) => plugin.OrNothingAsync(CallKind.FurniDefinition, WireCodec.Encode(new FurniDefinitionQuery(id, itemName)));
 
     private static FurniDefinition? Definition(byte[]? answer)
     {
@@ -105,5 +91,19 @@ internal sealed class HostFurniDirectory(PluginInstance plugin) : IFurniDirector
 
         return new(row.Id, row.ItemName, row.PublicName, row.Kind == 1 ? FurniKind.Wall : FurniKind.Floor, row.ClientId, row.InteractionName,
             row.Width, row.Length, row.Height, row.CanStack, row.CanWalk, row.CanSit);
+    }
+}
+
+internal static class HostCalls
+{
+    /// <summary>A room or definition that does not exist is no error for the plugin. It gets null.</summary>
+    public static async ValueTask<byte[]?> OrNothingAsync(this PluginInstance plugin, CallKind kind, byte[] body)
+    {
+        try {
+            return await plugin.CallAsync(kind, body);
+        }
+        catch (PluginCallException e) when (e.Error == CallError.NotFound) {
+            return null;
+        }
     }
 }

@@ -32,6 +32,8 @@ INSERT INTO plg_battlepass_rewards (SeasonId, Level, Slot, Track, Kind, Amount, 
 
 The plugin reads the season again once a minute, and at a restart: `plugins restart battlepass`. A reward row of an older version has no track and counts as free.
 
+Give every season a new id, also after you delete an old season. A reward is paid once per season id, tier, slot and player, for ever, so a reused id does not pay the rewards that were paid before.
+
 ## Settings
 
 The settings are in `server_settings` with the key `plugin.battlepass.<name>`. After a change, type `:update settings`.

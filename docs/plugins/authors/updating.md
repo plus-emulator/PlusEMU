@@ -30,6 +30,8 @@ What happens during the reload:
 | New fields of a Wired box | A box in a loaded room keeps its old fields until the room loads again. A stored value that no longer fits takes the default of the field. |
 | A Wired box of another kind with the same name | The box is not added. A box keeps its kind. |
 | A Wired box that is gone | Its furni stay boxes and are skipped, until the owner runs `plugins forget <id>` after the plugin is gone. |
+| A furni interaction or a ball that is gone | Its furni are plain furni. A ball keeps its last numbers until `plugins forget <id>`. |
+| A changed `[FurniDefinition]` | The row in the table `furniture` stays as it is. The emulator adds a row only for an item name that is new. |
 | A new permission key | The emulator adds it at the start. The owner gives it to ranks. |
 | A message that an older client part cannot read | Raise `messages` in `plugin.json` and in the client part. |
 | A new id | It is a new plugin, with no data. Do not change the id. |

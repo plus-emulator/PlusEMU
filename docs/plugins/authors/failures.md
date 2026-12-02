@@ -31,7 +31,7 @@ In the server console:
 | `Events ... not saved yet` | Events that the plugin got, and that its next save of player data confirms. After a crash the emulator sends them again. |
 | `Client messages`, `Client errors` | See [Messages to the client part](client-messages.md). |
 
-`plugins forget <id>` removes the kept Wired boxes of a plugin that the owner has uninstalled. It refuses while the plugin runs, and the chat command `:plugins` does not have it. See [Wired boxes](wired.md).
+`plugins forget <id>` removes the kept Wired boxes, furni interactions and balls of a plugin that the owner has uninstalled. It refuses while the plugin runs, and the chat command `:plugins` does not have it. See [Wired boxes](wired.md).
 
 The same `plugins` commands work over RCON. See [RCON commands](rcon-commands.md).
 
@@ -70,6 +70,8 @@ In the log of the emulator:
 
 - Its hooks are not asked, also hooks with `CancelOnError`.
 - Its Wired boxes are skipped. The furni stay Wired boxes and keep their settings.
+- Its furni interactions are plain furni: a use switches the state.
+- Its balls keep working with their last numbers.
 - Its commands answer "This command is not available right now."
 - Events wait and come after the restart.
 - After the restart the plugin gets the list of players who are online.

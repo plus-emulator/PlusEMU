@@ -6,7 +6,7 @@ The emulator limits what a plugin may use, so one plugin cannot slow down the ho
 
 | What | Limit |
 |---|---|
-| One answer of a hook or a Wired box | 2 ms. The first answer of each hook after a start gets 100 ms. |
+| One answer of a hook, a Wired box or a furni interaction | 2 ms. The first answer of each hook after a start gets 100 ms. |
 | All hook answers in one room | 4 ms per 50 ms |
 | All hook answers for one player outside a room | 10 ms per second |
 | All hook answers of one plugin process | 20 ms per 50 ms |
@@ -34,6 +34,7 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | Calls that wait at the same time in one process | 256 |
 | One message from the plugin to the emulator | 256 KB |
 | Events that the emulator keeps for one plugin | 20,000 |
+| Commands, client messages and ready signals that wait for one plugin, for example while it restarts | 1,000, or the event limit when that is smaller. One more is not taken. |
 | Memory of one plugin process | 128 MB |
 | Log lines per minute of one plugin | 600 |
 | Console output of the plugin process | 300 lines per minute, 4,096 characters per line |
@@ -44,6 +45,11 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | Furni in one gift | 1 to 100 |
 | A once-only key is kept | 90 days, or for ever with `OnceKey.Forever` |
 | An RCON answer | 32,000 characters |
+| A whisper, an alert of `IPlayer` | 512 characters, 4,096 characters. A longer text is refused with `CallError.Invalid`. |
+| The reason of a hook that stops an action | 512 characters. A longer reason is cut. |
+| Furni in one batch of the rooms API | 1 to 100 |
+| A room snapshot | 1 MB, about 10,000 furni |
+| A room name | 3 to 25 characters |
 | RCON parameters | 8, with no colon and no line break |
 | A message from a client part, to a client part | 8 KB, 64 KB |
 | Messages from one player to plugins | 10 per second |
@@ -51,7 +57,9 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | A command name | 1 to 32 lower-case letters, digits and underscores |
 | A Wired box name | 1 to 64 lower-case letters, digits and underscores, starting with the plugin id and `_` |
 | Fields of a Wired box | 24. Number slots 0 to 15, a text of up to 1,000 characters, 1 to 20 picked furni |
-| Actions in one answer of a Wired box | 256 |
+| Actions in one answer of a Wired box or a furni interaction | 256 |
+| Numbers of a ball | See [Furniture from plugins](furniture.md#balls) |
+| A furniture row | A public name of up to 56 characters, 1 to 32 tiles wide and long |
 
 ## What a hook may not do
 

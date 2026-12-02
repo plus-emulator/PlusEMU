@@ -34,6 +34,7 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
 | `AchievementUnlocked` | A player reached a level of an achievement. |
 | `GameScoreChanged` | The score of a team in a room game changed. |
 | `RoomLoaded` | A room was loaded. |
+| `BallScored` | A ball went into a goal. It comes for every ball of the hotel, also for balls of other plugins. `Player` is the player who kicked it, when the plugin knows the player as online. See [Furniture from plugins](furniture.md#balls). |
 | `ClientPartReady` | The client part of this plugin is ready for a player. See [Messages to the client part](client-messages.md). |
 
 ## Rules

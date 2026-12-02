@@ -80,7 +80,7 @@ public sealed class RingBell : IWiredEffect
 
 - `MatchSlot = 0` lets the trigger start its stack only when the key of the fire equals the number in slot 0 of the box. Without `MatchSlot` every key starts it.
 - A plugin fires only its own triggers.
-- `IRooms.FireTriggerAsync` will fire a trigger from queue code. It needs the rooms API, which is not ready yet.
+- Queue code, such as an event handler, fires a trigger with `IRooms.FireTriggerAsync<TTrigger>(roomId, avatar, furni, key)`. See [The rooms API](rooms.md).
 
 ## What a box asks for
 
@@ -153,11 +153,12 @@ A skip is never an error for the room or the player. The owner sees skipped and 
 
 ## Put a box in the hotel
 
-1. The owner adds a furni for the box: a row in the `furniture` table, for example a copy of the row of a Wired box of the hotel of the same kind, with a new id and item name, and the box name as `interaction_type`.
-2. The owner runs `plugins reload <id>`. When the plugin starts, the emulator makes every furni with a box name a Wired box.
-3. The owner gives the furni to players, for example in the catalogue.
+A box needs a furni whose interaction type is the box name. There are two ways:
 
-`[FurniDefinition]` on a box class names the furniture row that the plugin wants. The emulator does not read it yet, so the owner adds the row by hand.
+- Put `[FurniDefinition("guide_give_points", PublicName = "Effect: give points")]` on the box class. When the plugin starts, the emulator adds that row to the table `furniture`, when no furni has that item name yet. See [Furniture from plugins](furniture.md).
+- Or the owner adds a row to the table `furniture` by hand, with the box name as `interaction_type`, and runs `plugins reload <id>`.
+
+When the plugin starts, the emulator makes every furni with a box name a Wired box. The owner then gives the furni to players, for example in the catalogue. The client needs a furni with the sprite id of the row.
 
 ## Boxes stay
 
@@ -188,6 +189,6 @@ private static WiredHook Hook(AvatarInfo actor, int minVisits) => new(Lobby.Id, 
     new("walks_on_furni", "", GameTeam.None, 0, "", 0), actor, null, [], [], [], [], false, []);
 ```
 
-For an effect, write a small class that derives from `RoomActions` and keeps the actions that the effect asked for.
+For an effect, `hotel.NewActions()` gives a `RoomActions` that keeps each action as a `RoomAction`, with the checks of the plugin process: at most 256 actions, and only triggers of the plugin.
 
 More boxes are in the examples `examples/plugins/CollisionWired` and `examples/plugins/TeamWired`.

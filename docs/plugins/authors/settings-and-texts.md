@@ -10,6 +10,7 @@ public sealed class GuideSettings
     public int PointsPerDay { get; set; } = 10;
     public bool DailyGift { get; set; } = true;
     public TimeSpan TopListEvery { get; set; } = TimeSpan.FromHours(1);
+    public int BallKickPower { get; set; } = 6;
 }
 
 [Texts]

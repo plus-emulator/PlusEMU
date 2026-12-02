@@ -1,6 +1,6 @@
 # How plugin code runs
 
-Plugin code runs in two places. Most code runs on the plugin's queue. Hooks and Wired boxes run on hook threads while the game waits.
+Plugin code runs in two places. Most code runs on the plugin's queue. Hooks, Wired boxes and furni interactions run on hook threads while the game waits.
 
 ## The entry class
 
@@ -40,6 +40,7 @@ Each such class is made once, as a singleton. Its constructor gets what it asks 
 | `IStorage` | The plugin's tables |
 | `ISettings<T>`, `ITexts<T>` | The values of a settings class or a texts class |
 | `IClientMessages` | Messages to the client part |
+| `IRooms`, `IFurniDirectory` | Rooms and furniture definitions. See [The rooms API](rooms.md). |
 | `IPluginQueue` | Work for the queue, from a hook |
 | `IPluginLog` | The plugin's log |
 | `IPluginContext`, `PluginInfo` | The plugin id, version and its own data folder |

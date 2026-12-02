@@ -63,6 +63,28 @@ internal sealed partial class PluginManager
         }
     }
 
+    /// <summary>
+    /// Sends a command to a plugin. A command goes after the events that wait for the plugin,
+    /// so the plugin has heard of the player, and has the player's rows, when the command runs.
+    /// </summary>
+    private bool SendCommand(Entry entry, byte[] invocation)
+    {
+        lock (entry.EventGate) {
+            if (entry is not { State: PluginState.Active, Group: { } group }) {
+                return false;
+            }
+
+            if (entry is { Delivering: true, Pumping: false, Pending.Count: 0 } or { Delivering: false }) {
+                return group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Command, invocation));
+            }
+
+            entry.Pending.Enqueue(new(EventItem.Command, invocation, 0, 0));
+            Pump(entry);
+
+            return true;
+        }
+    }
+
     /// <summary>A login is sent after the rows of that player, so the plugin has them when it hears of the player.</summary>
     private bool NeedsRows(Entry entry, EventItem item) => entry.HasPlayerData && item.Type == PluginEventType.PlayerLoggedIn && _environment.Storage != null;
 
@@ -117,6 +139,15 @@ internal sealed partial class PluginManager
 
                 if (item.Type == EventItem.ListOfPlayers) {
                     await SendPlayersAsync(entry, run);
+                }
+                else if (item.Type == EventItem.Command) {
+                    lock (entry.EventGate) {
+                        if (entry.DeliveryRun != run) {
+                            return;
+                        }
+
+                        entry.Group?.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Command, item.Body));
+                    }
                 }
                 else {
                     var rows = NeedsRows(entry, item) ? await ReadRowsAsync(entry, [WireCodec.Decode<PlayerSnapshot>(item.Body).Id]) : [];
@@ -273,8 +304,9 @@ internal sealed partial class PluginManager
                 return;
             }
 
-            if (member.Unsaved.Count > 0) {
-                var again = member.Unsaved.Concat(member.Pending).ToList();
+            // A command that waited when the process ended is not run later: the player has moved on.
+            if (member.Unsaved.Count > 0 || member.Pending.Any(item => item.Type == EventItem.Command)) {
+                var again = member.Unsaved.Concat(member.Pending).Where(item => item.Type != EventItem.Command).ToList();
                 member.Unsaved.Clear();
                 member.Pending.Clear();
 
@@ -326,9 +358,11 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <param name="Type">An event type, or <see cref="ListOfPlayers"/> for the place in the order where the full list of players goes.</param>
+    /// <summary>Something that waits to be sent to a plugin in order.</summary>
+    /// <param name="Type">An event type, <see cref="ListOfPlayers"/> for the place where the full list of players goes, or <see cref="Command"/> for a command of a player.</param>
     private readonly record struct EventItem(PluginEventType Type, byte[] Body, ulong Sequence, ulong Version)
     {
         public const PluginEventType ListOfPlayers = 0;
+        public const PluginEventType Command = (PluginEventType)ushort.MaxValue;
     }
 }

@@ -86,9 +86,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     /// <summary>Hands a chat command to its plugin and returns at once. False when the plugin is not running.</summary>
     public bool ExecuteCommand(string pluginId, string command, in PlayerSnapshot player, string[] arguments) =>
-        _entries.TryGetValue(pluginId, out var entry)
-        && entry is { State: PluginState.Active, Group: { } group }
-        && group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Command, WireCodec.Encode(new CommandInvocation(player, command, arguments))));
+        _entries.TryGetValue(pluginId, out var entry) && SendCommand(entry, WireCodec.Encode(new CommandInvocation(player, command, arguments)));
 
     /// <summary>
     /// Asks a plugin and waits a short time for the answer. Returns false when there is no answer to use:

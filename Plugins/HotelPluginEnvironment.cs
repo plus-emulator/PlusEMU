@@ -6,6 +6,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.Plugin.Protocol;
+using Plus.Plugins.Storage;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.Plugins;
@@ -27,9 +28,10 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     private readonly ConcurrentDictionary<string, ILogger> _logs = new();
 
     public HotelPluginEnvironment(ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts, ILoggerFactory loggers,
-        GamePlugins? game = null)
+        GamePlugins? game = null, IPluginStorage? storage = null)
     {
         _game = game;
+        Storage = storage;
         _commands = commands;
         _clients = clients;
         _settings = settings;
@@ -38,6 +40,8 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
         settings.Reloaded += () => PassOnChanges(_settingValues, settings.Ensure, SettingChanged);
         texts.Reloaded += () => PassOnChanges(_textValues, texts.Ensure, TextChanged);
     }
+
+    public IPluginStorage? Storage { get; }
 
     /// <summary>Runs a plugin command for a player. Returns false when the plugin does not take it right now.</summary>
     public Func<string, string, PlayerSnapshot, string[], bool> Execute { get; set; } = (_, _, _, _) => false;

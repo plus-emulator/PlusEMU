@@ -5,6 +5,7 @@ using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms.Chat.Commands;
+using Plus.Plugins.Storage;
 
 namespace Plus.Plugins;
 
@@ -21,16 +22,16 @@ public interface IPluginService
 }
 
 /// <summary>Runs the plugin manager as part of the hotel.</summary>
-public sealed class PluginService : IPluginService, IStartable
+internal sealed class PluginService : IPluginService, IStartable
 {
     private readonly PluginManager _manager;
     private readonly ILogger<PluginService> _logger;
 
     public PluginService(IOptions<PluginOptions> options, ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts,
-        ILoggerFactory loggers, TimeProvider clock, GamePlugins game)
+        ILoggerFactory loggers, TimeProvider clock, GamePlugins game, IPluginStorage storage)
     {
         _logger = loggers.CreateLogger<PluginService>();
-        var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game);
+        var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game, storage);
         _manager = new(options.Value, PluginProcessLauncher.ForThisProcess(), environment, _logger, clock);
         environment.Execute = (plugin, command, player, arguments) => _manager.ExecuteCommand(plugin, command, player, arguments);
         environment.SettingChanged += _manager.SettingChanged;

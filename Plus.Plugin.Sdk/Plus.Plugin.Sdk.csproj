@@ -15,6 +15,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- NuGet imports build/<package id>.targets in every project that references the package directly. -->
+    <None Include="build\Plus.Plugin.Sdk.targets" Pack="true" PackagePath="build\" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Plus.PluginHost" />
     <InternalsVisibleTo Include="Plus.Tests" />
   </ItemGroup>

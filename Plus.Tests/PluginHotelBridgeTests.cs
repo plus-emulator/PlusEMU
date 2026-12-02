@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Data;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -86,6 +87,51 @@ public partial class PlacedFurniRoomTests
         var profile = Assert.Single(await bridge.ProfilesAsync([7], ""));
 
         Assert.Equal(new PlayerProfileRow(new(7, "owner", "hr-1", "F", "live", 0), true), profile);
+    }
+
+    [Fact]
+    public void TheHotelTellsWhichKeysAndNumbersAPlayerHas()
+    {
+        EnterAsOwner();
+        var role = new AccessRole(3, "vip", "VIP", 10, 1, "", false, ["keeper.vip", "chat.filter_bypass"], new Dictionary<string, int> { ["keeper.max_notes"] = 12 }.ToFrozenDictionary());
+        _client.GetHabbo().Access = UserAccess.Create([new RoleAssignment(role, null)], registry: ["keeper.vip", "keeper.use", "chat.filter_bypass"]);
+        IPluginEnvironment bridge = HotelBridge(HotelCommands());
+
+        var rights = bridge.RightsOf(7, ["keeper.vip", "keeper.use", "chat.filter_bypass"], ["keeper.max_notes", "keeper.other_number"]);
+
+        Assert.Equal(["keeper.vip", "chat.filter_bypass"], rights.Keys);
+        Assert.Equal([new RightNumber("keeper.max_notes", 12)], rights.Numbers);
+        Assert.Empty(bridge.RightsOf(999, ["keeper.vip"], ["keeper.max_notes"]).Keys);
+    }
+
+    [Fact]
+    public void TheHotelRegistersPluginKeysAndPassesOnAChangeOfRights()
+    {
+        var registered = new List<(string Owner, string[] Keys)>();
+        Action<Habbo>? changed = null;
+        var access = Proxy<IAccessControl>((method, args) =>
+        {
+            switch (method) {
+                case "RegisterKeys":
+                    registered.Add(((string)args[0]!, ((IReadOnlyCollection<PermissionDefinition>)args[1]!).Select(key => $"{key.Key}|{key.Category}|{key.Description}").ToArray()));
+                    break;
+                case "add_AccessChanged":
+                    changed += (Action<Habbo>)args[0]!;
+                    break;
+            }
+
+            return null;
+        });
+        var bridge = new HotelPluginEnvironment(HotelCommands(), Proxy<IGameClientManager>((_, _) => null), new BridgeValues(), new BridgeValues(), NullLoggerFactory.Instance, access: access);
+        var seen = new List<int>();
+        bridge.RightsChanged += seen.Add;
+
+        ((IPluginEnvironment)bridge).RegisterKeys("keeper", [("keeper.vip", "Gets the VIP mark"), ("keeper.use", "")]);
+        changed!(_client.GetHabbo());
+
+        Assert.Equal("plugin:keeper", registered[0].Owner);
+        Assert.Equal(["keeper.vip|keeper|Gets the VIP mark", "keeper.use|keeper|Allows keeper use."], registered[0].Keys);
+        Assert.Equal([7], seen);
     }
 
     [Fact]

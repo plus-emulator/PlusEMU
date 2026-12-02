@@ -1,0 +1,255 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Plus.Plugin.Protocol;
+using Plus.Plugins;
+using Xunit;
+
+namespace Plus.Tests.Plugins;
+
+/// <summary>Events and questions from the game reach plugin code in a real plugin process.</summary>
+[Collection(nameof(PluginProcessTests))]
+public sealed class PluginEventTests
+{
+    private const byte Talk = 0;
+
+    private static readonly PlayerSnapshot Reader = new(1, "Reader", "look-r", "M", "", 0);
+
+    /// <summary>The watcher plugin whispers what it sees to player 1. This reads the next such line.</summary>
+    private static string Seen(PluginHarness harness)
+    {
+        var (player, text) = harness.Hotel.NextWhisper();
+        Assert.Equal(1, player);
+
+        return text;
+    }
+
+    [Fact]
+    public async Task EventsReachThePluginInOrderWithWhatItKnowsAboutThePlayer()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+
+        events.PlayerLoggedIn(Reader);
+        events.PlayerLoggedIn(PluginHarness.Frank with { RoomId = 0 });
+        events.PlayerEnteredRoom(42, 15, "Lobby", 7, "Owner");
+        events.PlayerChatted(42, 15, "hello", Talk);
+        events.PlayerLeftRoom(42, 15);
+        events.PlayerLoggedOut(42);
+
+        Assert.Equal("login Reader look=look-r online=True", Seen(harness));
+        Assert.Equal("login Frank look=hr-100-61 online=True", Seen(harness));
+        Assert.Equal("enter Frank room=15 Lobby owner=Owner now=15", Seen(harness));
+        Assert.Equal("chat Frank in 15: hello (Talk)", Seen(harness));
+        Assert.Equal("leave Frank room=15 now=none", Seen(harness));
+        Assert.Equal("logout Frank online=False known=False", Seen(harness));
+    }
+
+    [Fact]
+    public async Task OnlyAPluginThatAskedIsToldAndAsked()
+    {
+        await using var onlyEcho = await new PluginHarness().Add("echo").Started();
+        await using var both = await new PluginHarness().Add("echo").Add("watcher").Started();
+
+        Assert.False(onlyEcho.Manager.HasSubscribers(PluginEventType.PlayerChatted));
+        Assert.True(both.Manager.HasSubscribers(PluginEventType.PlayerChatted));
+        Assert.Equal(new[] { "echo" }, onlyEcho.Manager.HookTargets(PluginHookType.PlayerChatting).Select(target => target.PluginId));
+        Assert.Equal(new[] { ("watcher", 10), ("echo", 20) }, both.Manager.HookTargets(PluginHookType.PlayerChatting).Select(target => (target.PluginId, target.Priority)));
+        Assert.Empty(onlyEcho.Manager.HookTargets(PluginHookType.PlayerWalkRequested));
+        Assert.True(Assert.Single(both.Manager.HookTargets(PluginHookType.PlayerWalkRequested)).CancelOnError);
+
+        await both.Manager.DisableAsync("watcher");
+
+        Assert.False(both.Manager.HasSubscribers(PluginEventType.PlayerChatted));
+        Assert.Equal(new[] { "echo" }, both.Manager.HookTargets(PluginHookType.PlayerChatting).Select(target => target.PluginId));
+    }
+
+    [Fact]
+    public async Task ThePluginKnowsWhoIsOnlineAndInWhichRoom()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+
+        events.PlayerLoggedIn(Reader);
+        events.PlayerLoggedIn(PluginHarness.Frank with { RoomId = 0 });
+        events.PlayerEnteredRoom(42, 15, "Lobby", 7, "Owner");
+        Seen(harness);
+        Seen(harness);
+        Seen(harness);
+
+        Assert.Equal((42, "Reader@none,Frank@15"), RunWho(harness));
+
+        events.PlayerLoggedOut(42);
+        Seen(harness);
+
+        Assert.Equal((42, "Reader@none"), RunWho(harness));
+    }
+
+    private static (int, string) RunWho(PluginHarness harness)
+    {
+        harness.Run("watcher", "who");
+
+        return harness.Hotel.NextWhisper();
+    }
+
+    [Fact]
+    public async Task APluginProcessThatStartsLearnsWhoIsOnline()
+    {
+        await using var harness = new PluginHarness().Add("watcher");
+        await using var manager = new PluginManager(harness.Options, harness.Launcher, new OnlineHotel(harness.Hotel, Reader, PluginHarness.Frank), NullLogger.Instance, TimeProvider.System);
+
+        await manager.StartAsync();
+        Assert.True(manager.ExecuteCommand("watcher", "who", PluginHarness.Frank, []));
+        Assert.Equal("Reader@none,Frank@15", harness.Hotel.NextWhisper().Text);
+
+        await manager.RestartAsync();
+        Assert.True(manager.ExecuteCommand("watcher", "who", PluginHarness.Frank, []));
+        Assert.Equal("Reader@none,Frank@15", harness.Hotel.NextWhisper().Text);
+    }
+
+    [Fact]
+    public async Task AChatQuestionCanStopTheLineOrChangeItAndPluginsAreAskedInOrder()
+    {
+        await using var harness = await new PluginHarness().Add("echo").Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(PluginHarness.Frank);
+
+        Assert.Equal(new ChatDecision(false, "", "hello [echo]"), events.PlayerChatting(42, 15, "hello", Talk));
+        Assert.Equal(new ChatDecision(false, "", "!HI [echo]"), events.PlayerChatting(42, 15, "!hi", Talk));
+        Assert.Equal(new ChatDecision(false, "", "Frank in 15 (Shout) [echo]"), events.PlayerChatting(42, 15, "who", 1));
+
+        var stopped = events.PlayerChatting(42, 15, "this is forbidden", Talk);
+
+        Assert.True(stopped.Cancelled);
+        Assert.Equal("That word is not allowed.", stopped.Reason);
+        Assert.Equal(4, harness.Status("watcher").HooksAnswered);
+        Assert.Equal(3, harness.Status("echo").HooksAnswered);
+    }
+
+    [Fact]
+    public async Task WithoutAPluginThatAsksTheTextStaysAsItIs()
+    {
+        await using var harness = await new PluginHarness().Add("faulty").Started();
+        var events = new PluginEvents(harness.Manager);
+
+        Assert.Equal(new ChatDecision(false, "", "hello"), events.PlayerChatting(42, 15, "hello", Talk));
+        Assert.Equal(new WalkDecision(false, ""), events.PlayerWalkRequested(42, 15, 1, 1, 2, 2));
+    }
+
+    [Fact]
+    public async Task APluginThatAnswersTooLateOrFailsIsLeftOut()
+    {
+        await using var harness = await new PluginHarness(options => options.HookMicroseconds = 100_000).Add("echo").Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(PluginHarness.Frank);
+
+        Assert.Equal(new ChatDecision(false, "", "slow [echo]"), events.PlayerChatting(42, 15, "slow", Talk));
+        Assert.Equal(1, harness.Status("watcher").HookTimeouts);
+
+        await Task.Delay(400);
+
+        Assert.Equal(new ChatDecision(false, "", "boom [echo]"), events.PlayerChatting(42, 15, "boom", Talk));
+        Assert.Equal(new ChatDecision(false, "", "fine [echo]"), events.PlayerChatting(42, 15, "fine", Talk));
+        Assert.Equal(PluginState.Active, harness.Status("watcher").State);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+
+        while (harness.Status("watcher").Failures == 0 && DateTime.UtcNow < deadline) {
+            await Task.Delay(20);
+        }
+
+        Assert.Equal(1, harness.Status("watcher").Failures);
+        Assert.Contains(harness.Hotel.Logs, line => line.Plugin == "watcher" && line.Level == PluginLogLevel.Error && line.Message.Contains("the chat filter failed on purpose"));
+    }
+
+    [Fact]
+    public async Task ACallFromInsideAQuestionIsRefused()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(PluginHarness.Frank);
+
+        Assert.Equal("InvalidOperationException", events.PlayerChatting(42, 15, "call", Talk).Text);
+        Assert.False(harness.Hotel.Whispers.TryTake(out _, TimeSpan.FromMilliseconds(300)));
+    }
+
+    [Fact]
+    public async Task AWalkIsStoppedByAPluginAndAlsoWhenAPluginThatMustAnswerFails()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(PluginHarness.Frank);
+
+        Assert.Equal(new WalkDecision(false, ""), events.PlayerWalkRequested(42, 15, 1, 1, 2, 2));
+        Assert.Equal(new WalkDecision(true, "slow down"), events.PlayerWalkRequested(42, 15, 1, 1, 3, 3));
+        Assert.Equal(new WalkDecision(true, "slow down"), events.PlayerWalkRequested(42, 15, 1, 1, 4, 4));
+
+        await Task.Delay(150);
+
+        Assert.Equal(new WalkDecision(false, ""), events.PlayerWalkRequested(42, 15, 1, 1, 5, 5));
+
+        await Task.Delay(150);
+
+        Assert.True(events.PlayerWalkRequested(42, 15, 1, 1, 99, 99).Cancelled);
+    }
+
+    [Fact]
+    public async Task EventsForAPluginThatRestartsArriveAfterTheRestart()
+    {
+        await using var harness = new PluginHarness(options => options.FirstRestartDelayMs = 1500).Add("watcher").Add("faulty");
+        await using var manager = new PluginManager(harness.Options, harness.Launcher, new OnlineHotel(harness.Hotel, Reader, PluginHarness.Frank), NullLogger.Instance, TimeProvider.System);
+        var events = new PluginEvents(manager);
+        await manager.StartAsync();
+
+        Assert.True(manager.ExecuteCommand("faulty", "fault", PluginHarness.Frank, ["failfast"]));
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+
+        while (manager.Find("watcher")?.State != PluginState.Restarting && DateTime.UtcNow < deadline) {
+            await Task.Delay(5);
+        }
+
+        Assert.Equal(PluginState.Restarting, manager.Find("watcher")?.State);
+        events.PlayerChatted(42, 15, "said while the plugin was down", Talk);
+        events.PlayerChatted(42, 15, "and one more", Talk);
+
+        Assert.Equal("chat Frank in 15: said while the plugin was down (Talk)", Seen(harness));
+        Assert.Equal("chat Frank in 15: and one more (Talk)", Seen(harness));
+        Assert.Equal(PluginState.Active, manager.Find("watcher")?.State);
+    }
+
+    [Fact]
+    public async Task ManyEventsArriveInTheOrderTheyHappened()
+    {
+        await using var harness = await new PluginHarness(options => options.CallsPerSecond = 1_000_000).Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(Reader);
+        events.PlayerLoggedIn(PluginHarness.Frank);
+        Seen(harness);
+        Seen(harness);
+
+        for (var i = 0; i < 2000; i++) {
+            events.PlayerChatted(42, 15, "line " + i, Talk);
+        }
+
+        for (var i = 0; i < 2000; i++) {
+            Assert.Equal($"chat Frank in 15: line {i} (Talk)", Seen(harness));
+        }
+    }
+
+    /// <summary>A hotel where some players are online when a plugin process starts.</summary>
+    private sealed class OnlineHotel(FakeHotel hotel, params PlayerSnapshot[] online) : IPluginEnvironment
+    {
+        public bool TryAddCommand(string pluginId, PluginCommand command, out string error) => hotel.TryAddCommand(pluginId, command, out error);
+
+        public void RemoveCommand(string pluginId, string name) => hotel.RemoveCommand(pluginId, name);
+
+        public string EnsureSetting(string key, string defaultValue) => hotel.EnsureSetting(key, defaultValue);
+
+        public string EnsureText(string key, string defaultValue) => hotel.EnsureText(key, defaultValue);
+
+        public CallStatus Whisper(int playerId, string text) => hotel.Whisper(playerId, text);
+
+        public CallStatus Alert(int playerId, string text) => hotel.Alert(playerId, text);
+
+        public void Log(string pluginId, PluginLogLevel level, string message) => hotel.Log(pluginId, level, message);
+
+        public IReadOnlyList<PlayerSnapshot> OnlinePlayers() => online;
+    }
+}

@@ -1,4 +1,4 @@
-# Plus plugin system - specification (draft 14)
+# Plus plugin system - specification (draft 15)
 
 Status: ready to start phase 0. Phase 0 settles the open points in section 16.1 before any runtime code is written. Nothing in this document is built yet.
 
@@ -297,9 +297,12 @@ Every plugin can use the whole SDK. There is no permission list and no approval 
 Safety nets against mistakes, on by default:
 
 - **Once only.** Every call that gives or takes currency, furni or badges carries a key from the plugin (for example `reward:42:level10`). The emulator performs one key only once, and keeps used keys for a set time (default 90 days). A plugin can mark a key to be kept for ever, for a reward that exists once per account. So a reward is not paid twice when a plugin is restarted and sees the same event again. A call with a used key answers "already done", which is not an error. So a plugin that crashed between the reward and its own record can finish the record.
+  - The key is taken first. When the hotel then refuses the call or fails, the key is given back, so the plugin can try again. A crash between the two leaves the key taken: nothing is ever given twice.
+  - A key counts for the whole plugin, not for one player. A reward per player has the player id in its key.
 - **Rate limits.** Calls that write have a generous rate limit, so a plugin in a loop cannot flood the database or the economy. The owner can change the limits.
-- **Audit log.** Calls that give or take currency, furni or badges, and calls that kick, mute or ban, are written to a log with the plugin id. The owner can see which plugin did what.
+- **Audit log.** Calls that give or take currency, furni or badges, and calls that kick, mute or ban, are written to a log with the plugin id (log category `Plugin.Audit`). The owner can see which plugin did what.
 - **What a plugin uses.** The emulator records which parts of the SDK each plugin has used. `plugins info levels` shows it. The author declares nothing.
+- **Permission keys.** A plugin declares the keys it reads: with `[PermissionKey]`, or as the key of a command. A key that starts with the plugin id is the plugin's own. It joins the key list of the hotel, and the owner gives it to ranks like any other key (also a number per rank for a key with a number). A key of the hotel can be declared too, to read it. The emulator sends each player's declared keys and numbers before the login event and again when they change. So `player.Has` and `player.Number` are local reads, and a hook may use them. A key that was not declared is refused.
 - **Names.** A plugin command cannot take the name of a built-in command or of another plugin's command. A command name has 1 to 32 lower-case letters, digits and underscores. Names of Wired boxes, interactions, tables, settings and messages start with the plugin id. Settings and texts of plugins are stored under `plugin.<id>.<name>`, so they can never match a setting of the hotel.
 - **Messages from players.** A message that a client sends to a plugin is checked for size and has a rate limit per player, before it reaches the plugin. A room copy never includes furni that can be exchanged for currency, or limited furni, unless the owner switches that on.
 - **Clean errors.** A failed call gets a plain error code and a safe text. No detail of the emulator (SQL text, stack traces) crosses the channel.
@@ -424,7 +427,7 @@ Why not plain SQL from the plugin: the emulator can then save plugin data and th
 
 **Operating.**
 
-- **Console and RCON:** `plugins list`, `info`, `enable`, `disable`, `reload`, `restart`. Staff commands in the game: list, info, disable, restart. The command in the game comes with the permission keys of phase 3.
+- **Console and RCON:** `plugins list`, `info`, `enable`, `disable`, `reload`, `restart`. The chat command `:plugins` in the game can list, show, disable and restart. It needs the key `command.plugins`, which the owner role gets. Switching a plugin on and reading the folder again stay with the console.
 - **Info for one plugin:** state, version, process group, the SDK parts it uses, everything it registered, calls, failures, timeouts, skipped hooks, slowest handlers, memory of its process, dropped events, restarts.
 - **Logs:** each plugin has its own log category. Output of the plugin process is captured.
 - **Audit log:** state changes of plugins, and the calls named in section 10.

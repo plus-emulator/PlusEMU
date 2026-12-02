@@ -18,11 +18,11 @@ internal sealed partial class PluginManager : IWiredPluginLayer
 
     public bool TryWiredBinding(string box, out WiredBinding binding) => _wiredBindings.TryGetValue(box, out binding);
 
-    /// <summary>Removes the kept Wired boxes of a plugin that the owner has uninstalled. A plugin that runs keeps them.</summary>
+    /// <summary>Removes the kept Wired boxes, furni interactions and balls of a plugin that the owner has uninstalled. A plugin that runs keeps them.</summary>
     public string Forget(string pluginId)
     {
         if (_environment.Registrations is not { } registrations) {
-            return "This hotel keeps no Wired boxes of plugins.";
+            return "This hotel keeps no Wired boxes, interactions or balls of plugins.";
         }
 
         if (Find(pluginId) is { State: PluginState.Active or PluginState.Starting or PluginState.Restarting }) {
@@ -32,7 +32,8 @@ internal sealed partial class PluginManager : IWiredPluginLayer
         var removed = registrations.Forget(pluginId);
         PublishWiredList();
 
-        return $"Removed {removed} Wired boxes of the plugin '{pluginId}'. Their furni load as unknown boxes from now on.";
+        return $"Removed {removed} Wired boxes, interactions and balls of the plugin '{pluginId}'. "
+            + "Their Wired furni load as unknown boxes and their interaction furni are plain furni from now on. Their balls keep the hotel's own numbers until the next start.";
     }
 
     /// <summary>Takes the Wired boxes of a plugin that starts. The boxes it serves are bound to it when it becomes active.</summary>

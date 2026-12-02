@@ -36,7 +36,7 @@ internal static class PluginFurni
     }
 
     /// <summary>True when a plugin serves the interaction of this furni.</summary>
-    public static bool Serves(Item item) => TryGetInteraction(item.Definition?.InteractionName, out _);
+    public static bool Serves(Item item) => !Interactions.IsEmpty && TryGetInteraction(item.Definition?.InteractionName, out _);
 
     public static void Add(PluginInteraction interaction) => ImmutableInterlocked.AddOrUpdate(ref _interactions, interaction.Name, interaction, (_, _) => interaction);
 

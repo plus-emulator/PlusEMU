@@ -214,6 +214,8 @@ public static class PermissionKeys
 
     public const string CommandGiveGotw = "command.give_gotw";
 
+    public const string CommandPlugins = "command.plugins";
+
     public static IReadOnlyList<PermissionDefinition> All { get; } = typeof(PermissionKeys)
         .GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(field => field.IsLiteral && field.FieldType == typeof(string))

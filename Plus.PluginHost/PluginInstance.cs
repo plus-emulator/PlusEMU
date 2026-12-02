@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Plus.Plugin;
@@ -23,6 +24,12 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private readonly List<IChangeListener> _listeners = [];
     private readonly Dictionary<PluginEventType, List<HandlerBinding>> _eventHandlers = new();
     private readonly Dictionary<PluginHookType, List<HandlerBinding>> _hooks = new();
+    private readonly Dictionary<string, MessageBinding> _messageHandlers = new(StringComparer.Ordinal);
+    private readonly List<HandlerBinding> _readyHandlers = [];
+
+    /// <summary>The players whose client part of this plugin is ready, with its version. Changed on the queue, read from any thread.</summary>
+    private readonly ConcurrentDictionary<int, string> _ready = new();
+    private readonly JsonSerializerOptions _json = ClientJson.NewOptions();
     private readonly CancellationTokenSource _stopping = new();
     private readonly ServiceCollection _services = new();
     private readonly List<TableModel> _tables = [];
@@ -96,7 +103,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     public void OnPlayersOnline(PlayerSnapshot[] online, ulong version) => Queue.Post("players online", () =>
     {
-        Players.Replace(online, version);
+        foreach (var gone in Players.Replace(online, version)) {
+            _ready.TryRemove(gone, out _);
+        }
+
         Rights.Keep(online.Select(player => player.Id));
 
         return ValueTask.CompletedTask;
@@ -127,7 +137,96 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private bool GetsItsOwn(PluginEventType type) =>
         _eventHandlers.ContainsKey(type) || _data.Any && type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut || Rights.Any && type == PluginEventType.PlayerLoggedIn;
 
-    private PlayerState? Learn(PluginEventType type, byte[] body, ulong version) => Players.Apply(type, body, version);
+    private PlayerState? Learn(PluginEventType type, byte[] body, ulong version)
+    {
+        var about = Players.Apply(type, body, version);
+
+        if (type == PluginEventType.PlayerLoggedOut && about != null && Players.Find(about.Id) == null) {
+            _ready.TryRemove(about.Id, out _);
+        }
+
+        return about;
+    }
+
+    public bool IsReady(int playerId) => _ready.ContainsKey(playerId);
+
+    /// <summary>Sends a message record to the client of a player. The emulator drops it when the client part is not ready and the message is no answer.</summary>
+    public async ValueTask SendToClientAsync(int playerId, object message, int request)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var type = message.GetType();
+        var name = ClientJson.NameOf(type) ?? throw new InvalidOperationException($"{type.Name} needs [Message(\"{Plugin.Id}.<name>\")] to go to a client part.");
+
+        if (!PluginChannel.IsMessageOf(Plugin.Id, name)) {
+            throw new InvalidOperationException($"The message name '{name}' of {type.Name} does not belong to this plugin. It must start with '{Plugin.Id}.'.");
+        }
+
+        var json = JsonSerializer.SerializeToUtf8Bytes(message, type, _json);
+        var tooLarge = json.Length > PluginChannel.LargestToClient;
+
+        // A message that is too large is not sent, but the emulator still counts it as dropped.
+        await CallAsync(CallKind.ClientSend, WireCodec.Encode(new ClientMessageOut(playerId, name, request, tooLarge, tooLarge ? [] : json)));
+    }
+
+    private async ValueTask HandleMessageAsync(ClientMessageIn incoming)
+    {
+        if (!_started || !_messageHandlers.TryGetValue(incoming.Name, out var binding) || ReadMessage(binding.Message, incoming.Body) is not { } message) {
+            _host.Send(new ClientDropped(Index));
+
+            return;
+        }
+
+        object? answer;
+
+        try {
+            answer = await binding.Run(_provider!.GetRequiredService(binding.Class), message, new HostMessageContext(Player(incoming.PlayerId), _stopping.Token));
+        }
+        catch (Exception e) {
+            ReportFailure($"message {incoming.Name} in {binding.Class.Name}", e);
+
+            return;
+        }
+
+        if (answer != null) {
+            await SendToClientAsync(incoming.PlayerId, answer, incoming.Request);
+        }
+    }
+
+    /// <summary>A body that does not fit the record is dropped. It comes from a player, so it is not an error of the plugin.</summary>
+    private object? ReadMessage(Type type, byte[] body)
+    {
+        try {
+            return JsonSerializer.Deserialize(body, type, _json);
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException or ArgumentException) {
+            return null;
+        }
+    }
+
+    private async ValueTask ClientReadyAsync(ClientReadyLine ready)
+    {
+        // A player who logged out meanwhile has no client part any more.
+        if (Players.Find(ready.PlayerId) is not { } state) {
+            return;
+        }
+
+        _ready[ready.PlayerId] = ready.Version;
+
+        if (!_started) {
+            return;
+        }
+
+        var happened = new ClientPartReady(Player(state), ready.Version);
+
+        foreach (var handler in _readyHandlers) {
+            try {
+                await handler.Handle(_provider!.GetRequiredService(handler.Class), happened, new HostEventContext(_stopping.Token));
+            }
+            catch (Exception e) {
+                ReportFailure($"event ClientPartReady in {handler.Class.Name}", e);
+            }
+        }
+    }
 
     public void OnEvent(PluginEventType type, byte[] body, ulong sequence, ulong version) => Queue.Post($"event {type}", async () =>
     {
@@ -280,6 +379,14 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 var text = WireCodec.Decode<ValueChanged>(invoke.Body);
                 Texts.Set(text.Key, text.Value);
                 break;
+            case InvokeKind.ClientMessage:
+                var incoming = WireCodec.Decode<ClientMessageIn>(invoke.Body);
+                Queue.Post($"message {incoming.Name}", () => HandleMessageAsync(incoming), error => ReportFailure($"message {incoming.Name}", error));
+                break;
+            case InvokeKind.ClientReady:
+                var ready = WireCodec.Decode<ClientReadyLine>(invoke.Body);
+                Queue.Post("client part ready", () => ClientReadyAsync(ready), error => ReportFailure("client part ready", error));
+                break;
         }
     }
 
@@ -339,6 +446,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton<IPlayers>(new HostPlayers(this));
         _services.AddSingleton<IStorage>(new HostStorage(this));
         _services.AddSingleton<IPluginQueue>(new HostQueue(this));
+        _services.AddSingleton<IClientMessages>(new HostClientMessages(this));
         _plugin.Configure(this);
 
         foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {
@@ -385,7 +493,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             foreach (var (subject, binding) in EventCodec.Bindings(type)) {
                 _services.TryAddSingleton(type);
 
-                if (EventCodec.Events.TryGetValue(subject, out var eventType)) {
+                if (subject == typeof(ClientPartReady)) {
+                    _readyHandlers.Add(binding);
+                }
+                else if (EventCodec.Events.TryGetValue(subject, out var eventType)) {
                     Add(_eventHandlers, eventType, binding);
                 }
                 else if (EventCodec.Hooks.TryGetValue(subject, out var hookType)) {
@@ -394,6 +505,11 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 else {
                     Log(PluginLogLevel.Warning, $"{type.Name} handles {subject.Name}, which this emulator version does not send yet.");
                 }
+            }
+
+            foreach (var (message, answer, run) in MessageBinding.Of(type)) {
+                _services.TryAddSingleton(type);
+                BindMessage(type, message, answer, run);
             }
 
             if (type.GetCustomAttribute<SettingsAttribute>() != null) {
@@ -436,6 +552,24 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                     Texts.Set(registration.Name, outcome.Value);
                     break;
             }
+        }
+    }
+
+    /// <summary>A handler is bound only when its message, and the answer of a request, carry a name of this plugin. One name has one handler.</summary>
+    private void BindMessage(Type handler, Type message, Type? answer, Func<object, object, MessageContext, ValueTask<object?>> run)
+    {
+        foreach (var record in answer == null ? [message] : new[] { message, answer }) {
+            if (ClientJson.NameOf(record) is not { } name || !PluginChannel.IsMessageOf(Plugin.Id, name)) {
+                Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {record.Name} needs [Message(\"{Plugin.Id}.<name>\")], not '{ClientJson.NameOf(record) ?? "no name"}'.");
+
+                return;
+            }
+        }
+
+        var bound = ClientJson.NameOf(message)!;
+
+        if (!_messageHandlers.TryAdd(bound, new(handler, message, run))) {
+            Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {_messageHandlers[bound].Class.Name} handles the message '{bound}' already.");
         }
     }
 

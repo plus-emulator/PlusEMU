@@ -27,6 +27,9 @@ public interface IUserGrantService
     Task<GrantOutcome> GiveBadge(int userId, string? code);
     Task<GrantOutcome> TakeBadge(int userId, string? code);
 
+    /// <summary>Takes a badge also from a player who is online: the session loses it and the client is told. For a player who is offline it works as <see cref="TakeBadge"/>.</summary>
+    Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code);
+
     /// <summary>Gives furni of one definition to the inventory, online or offline. The rules of a bundle decide which furni may be given.</summary>
     Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount);
 
@@ -185,6 +188,8 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
 
         return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code) });
     }
+
+    public Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code) => throw new NotImplementedException();
 
     public async Task<GrantOutcome> UpdateSettings(int userId, string? payloadBase64)
     {

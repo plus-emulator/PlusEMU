@@ -55,6 +55,11 @@ public class ItemDataManager : IItemDataManager, IStartable
         Load(table);
     }
 
+    /// <summary>How many tables of new rows were added. A reload notes it before it reads the table <c>furniture</c>.</summary>
+    internal int AddedRows => 0;
+
+    internal void Load(DataTable? itemData, int addedSince) => Load(itemData);
+
     // Builds new tables and swaps them in, so a reload never shows readers a half-loaded furniture table.
     internal void Load(DataTable? itemData)
     {

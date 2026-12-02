@@ -213,6 +213,19 @@ internal readonly record struct CommandInvocation(PlayerSnapshot Player, string 
             reader.ReadStrings());
 }
 
+internal readonly record struct RconInvocation(string Command, string[] Arguments) : IWireBody<RconInvocation>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Command);
+        writer.WriteStrings(Arguments);
+    }
+
+    public static RconInvocation Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadStrings());
+}
+
 internal readonly record struct ValueChanged(string Key, string Value) : IWireBody<ValueChanged>
 {
     public void Write(WireWriter writer)

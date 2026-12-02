@@ -1,3 +1,5 @@
+using Plus.Plugins;
+
 namespace Plus.Communication.RCON.Commands;
 
 public class CommandManager : ICommandManager
@@ -6,13 +8,15 @@ public class CommandManager : ICommandManager
     /// Commands registered for use.
     /// </summary>
     private readonly Dictionary<string, IRconCommand> _commands;
+    private readonly IPluginService? _plugins;
 
     /// <summary>
     /// The default initializer for the CommandManager
     /// </summary>
-    public CommandManager(IEnumerable<IRconCommand> commands)
+    public CommandManager(IEnumerable<IRconCommand> commands, IPluginService? plugins = null)
     {
         _commands = commands.ToDictionary(command => command.Key);
+        _plugins = plugins;
     }
 
     /// <summary>

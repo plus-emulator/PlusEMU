@@ -22,6 +22,7 @@ SHAPES = [
     ("PlayerSnapshot", None, "int Id, string Name, string Look, string Gender, string Motto, int RoomId"),
     ("Invoke", "Invoke", "uint Correlation, ushort Plugin, InvokeKind Kind, byte[] Body"),
     ("CommandInvocation", None, "PlayerSnapshot Player, string Command, string[] Arguments"),
+    ("RconInvocation", None, "string Command, string[] Arguments"),
     ("ValueChanged", None, "string Key, string Value"),
     ("InvokeResult", "InvokeResult", "uint Correlation, bool Ok, string Error"),
     ("Hook", "Hook", "uint Correlation, ushort Plugin, ushort Type, ushort Handler, byte[] Body"),

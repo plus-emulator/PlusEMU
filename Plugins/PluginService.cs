@@ -26,7 +26,17 @@ public interface IPluginService
 
     /// <summary>Asks the plugins to stop and ends the plugin processes. Safe to call more than once.</summary>
     Task StopAsync();
+
+    /// <summary>True when a running plugin has an RCON command with this name.</summary>
+    bool HasRconCommand(string command) => false;
+
+    /// <summary>Runs an RCON command of a plugin and returns its answer, or null when no running plugin has the command.</summary>
+    Task<RconAnswer?> RunRconAsync(string command, string[] arguments) => Task.FromResult<RconAnswer?>(null);
 }
+
+/// <param name="Ok">False when the command failed or gave no answer in time.</param>
+/// <param name="Text">The text of the plugin for the RCON client, or why there is none.</param>
+public readonly record struct RconAnswer(bool Ok, string Text);
 
 /// <summary>Runs the plugin manager as part of the hotel.</summary>
 internal sealed class PluginService : IPluginService, IStartable
@@ -85,6 +95,10 @@ internal sealed class PluginService : IPluginService, IStartable
     }
 
     public IReadOnlyList<PluginStatus> List() => _manager.List();
+
+    public bool HasRconCommand(string command) => _manager.HasRconCommand(command);
+
+    public Task<RconAnswer?> RunRconAsync(string command, string[] arguments) => _manager.RunRconAsync(command, arguments);
 
     public Task<IReadOnlyList<string>> RunCommandAsync(string[] arguments, bool staff) => PluginConsole.RunAsync(_manager, arguments, staff);
 

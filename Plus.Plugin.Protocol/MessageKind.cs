@@ -41,6 +41,9 @@ internal enum RegistrationKind : byte
 
     /// <summary>A permission key that the plugin reads. Text is its description, Usage is "1" for a key with a number per rank.</summary>
     Permission = 6,
+
+    /// <summary>A command that an RCON client can run. Its name starts with the plugin id and a dot.</summary>
+    RconCommand = 7,
 }
 
 /// <summary>The events that the emulator sends. The names are the names of the SDK event records.</summary>
@@ -112,6 +115,9 @@ internal enum InvokeKind : byte
 
     /// <summary>The client part of the plugin became ready for a player.</summary>
     ClientReady = 7,
+
+    /// <summary>An RCON command of the plugin. The text of the result is the answer for the RCON client.</summary>
+    Rcon = 8,
 }
 
 internal enum CallKind : ushort

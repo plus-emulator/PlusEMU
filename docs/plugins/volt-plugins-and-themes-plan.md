@@ -468,30 +468,38 @@ A plugin box needs an editor window in Volt. There are three ways. The first two
 
 Two things to install: the folder `plugins/battlepass/` in the Volt folder with its name in the config, and `battlepass.dll` in the `plugins` folder of the emulator. No change in the emulator source and no change in the Volt source.
 
+The pass has two reward tracks over one line of tiers: a free track for every player, and a gold track for players with the gold pass of the season.
+
 **Server part:**
 
-- Tables for seasons, tiers and rewards. Player data for experience points and claimed tiers.
+- Tables for seasons, tiers and rewards. Every reward belongs to a tier and a track, free or gold. A tier can have several rewards per track. A hotel without a season gets a small example season with rewards on both tracks; a hotel with seasons keeps them, and an older reward row counts as free.
+- Player data for the experience points. A table for the claims of each track, and a table for the gold pass of each player and season. The gold pass ends with its season.
 - Event handlers give experience points: time in rooms, chat, achievements, games.
-- A reward is given with a "once only" key, so a player never gets it twice.
-- Messages: `battlepass.season` (the tiers and their rewards) and `battlepass.state` (the progress of the player) to the client, `battlepass.claim` from the client.
-- Settings for the season, a staff command to give points, a schedule that ends the season.
+- A reward is given with a "once only" key, so a player never gets it twice. A free reward needs the tier; a gold reward needs the tier and the gold pass. A player who gets the gold pass later can claim the gold rewards of every tier already reached.
+- The player buys the gold pass or the next tier in the client, at a price that the owner sets (a currency and an amount; 0 stops the sale). Each payment takes the currency with a "once only" key before it gives anything, so a request that is repeated after a crash never takes twice and never gives twice. The request names the price that the player confirmed, so a changed price is refused.
+- Staff give the gold pass with `:givegoldpass <name>`, and a website gives it with the RCON command `battlepass.give_gold_pass <player id>`, for example after a payment on the website.
+- Messages: `battlepass.season` (the tiers, the rewards of both tracks, the end of the season and the prices) and `battlepass.state` (the points, the tier, the gold pass and the claims of each track) to the client. The requests `battlepass.claim`, `battlepass.buy_gold_pass` and `battlepass.buy_level` from the client, each with a typed answer and a short code when it is refused.
+- Settings for the prices and the points, texts for what the server says, a schedule that ends the season, a staff command to give points.
 
 **Client part:**
 
-- A toolbar button with a badge for rewards that can be claimed.
-- A window with the tiers, a progress bar and claim buttons. Each reward shows the name and the picture of the furni or badge, from the game data lookup. For a furni, the server part sends the id that the client uses. It reads that id from the furniture data of the server SDK.
-- A small bar next to the purse with the level.
-- A bubble when the player reaches a tier.
-- Texts in several languages and its own images.
+- A toolbar button with a badge for the rewards that can be claimed on both tracks.
+- One wide window. The header shows the season, the time until its end, the tier and the bar to the next tier, a "Level up" button with its price, and a "Get the gold pass" button with its price, or a "Gold pass active" mark.
+- Below it, the gold track on top, the line of tiers in the middle and the free track at the bottom, beside a fixed column with the names of the tracks. The tracks scroll sideways and open at the tier of the player. The line is filled up to the points of the player.
+- A card per tier and track shows the pictures and the amounts of its rewards, from the game data lookup. A card is not reached yet, ready (a click claims it), claimed (a tick), or locked because the player has no gold pass (a padlock; a click offers the gold pass).
+- Buying asks first, with the price. A refused request says why in plain words.
+- A small bar next to the purse with the tier, and a bubble with a link to the window when the player reaches a tier or gets the gold pass.
+- Texts in English, German and Dutch. The window takes its colours from the values of the theme, and has two colours of its own, for gold and for free, that a theme can set.
 
 **Flow:**
 
 1. The player logs in. The emulator sends its list of plugins. Volt sees `battlepass` with the same `messages` number, starts the client part and sends the ready signal.
 2. The server part gets "client part ready". It sends `battlepass.season` and `battlepass.state`. The button shows the badge.
-3. The player chats. The server part adds points. At a new tier it sends the new state, and the client shows a bubble.
-4. The player clicks "claim" and confirms. The client sends `battlepass.claim` as a question. The server part checks the tier, gives the reward once and answers. The client shows the result and the new state.
+3. The player chats. The server part adds points and sends the new state; the line moves. At a new tier the client shows a bubble.
+4. The player clicks a ready card. The client sends `battlepass.claim` with the tier and the track. The server part checks the tier, the track and the gold pass, gives the rewards once and answers.
+5. The player clicks "Get the gold pass" and confirms the price. The client sends `battlepass.buy_gold_pass` with that price. The server part takes the price once, stores the gold pass and sends the new state; the gold cards of the reached tiers are ready.
 
-The theme of the hotel restyles the battle pass window without extra work, because the window uses the public interface parts.
+The theme of the hotel restyles the battle pass window without extra work, because the window uses the public interface parts and the values of the theme.
 
 ## 15. Tools for authors
 

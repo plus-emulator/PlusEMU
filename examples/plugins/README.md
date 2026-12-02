@@ -12,7 +12,7 @@ Nine small plugins written against the plugin SDK in `Plus.Plugin.Sdk`. Each one
 | `CustomBall` | `customball` | A ball furni with its own numbers through `[FurniBall]`, read from settings, and its furniture row through `[FurniDefinition]`. | Nothing. |
 | `CollisionWired` | `collision` | A Wired trigger that the plugin fires, a condition and an effect, each with a described editor form and a furniture row. | Nothing. |
 | `TeamWired` | `teamwired` | Wired effects and a condition that work with game teams, with a team field in the editor form. | Nothing. |
-| `BattlePass` | `battlepass` | Tables, player data, messages to and from the client part, a request with a typed answer, rewards with once-only keys and a schedule. | Messages to the client part, purchase and furni events. |
+| `BattlePass` | `battlepass` | A free and a gold track, tables, player data, messages to and from the client part, requests with typed answers, purchases and rewards with once-only keys, an RCON command and a schedule. See its [README](BattlePass/README.md). | Messages to the client part, purchase and furni events. |
 
 A part of the SDK that the emulator does not have yet throws `NotSupportedException` with a clear text when a plugin uses it.
 

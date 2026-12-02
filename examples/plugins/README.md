@@ -9,9 +9,9 @@ Nine small plugins written against the plugin SDK in `Plus.Plugin.Sdk`. Each one
 | `Wardrobe` | `wardrobe` | A plugin table with a key of two columns, commands, and a permission key that carries a number per rank. | Nothing. |
 | `RoomCopy` | `roomcopy` | A staff command with typed arguments that copies a room with `IRooms`. | Rooms (`IRooms`). |
 | `StackCopy` | `stackcopy` | Hooks that share state with a command and hand work to the plugin's queue, a room snapshot, an inventory count and a batch call that places furni. | Room snapshots and furni calls. |
-| `CustomBall` | `customball` | A ball furni with its own numbers through `[FurniBall]`, read from settings, and its furniture row through `[FurniDefinition]`. | Furniture from plugins. |
+| `CustomBall` | `customball` | A ball furni with its own numbers through `[FurniBall]`, read from settings, and its furniture row through `[FurniDefinition]`. | Nothing. |
 | `CollisionWired` | `collision` | A Wired trigger that the plugin fires, a condition and an effect, each with a described editor form and a furniture row. | Rooms (`IRooms`) for the room snapshot and firing the trigger from the queue, and furniture rows from plugins. |
-| `TeamWired` | `teamwired` | Wired effects and a condition that work with game teams, with a team field in the editor form. | Furniture rows from plugins (`[FurniDefinition]`). The owner adds the furni rows by hand until then. |
+| `TeamWired` | `teamwired` | Wired effects and a condition that work with game teams, with a team field in the editor form. | Nothing. |
 | `BattlePass` | `battlepass` | Tables, player data, messages to and from the client part, a request with a typed answer, rewards with once-only keys and a schedule. | Messages to the client part, purchase and furni events. |
 
 A part of the SDK that the emulator does not have yet throws `NotSupportedException` with a clear text when a plugin uses it.

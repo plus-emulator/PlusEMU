@@ -19,6 +19,7 @@ using Plus.HabboHotel.Users.Inventory.Badges;
 using Plus.HabboHotel.Users.Inventory.Bots;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.HabboHotel.Users.Inventory.Pets;
+using Plus.Plugin.Protocol;
 using Plus.Plugins;
 using Plus.Tests.Plugins;
 using Xunit;
@@ -329,6 +330,30 @@ public sealed class CatalogGiftPurchaseServiceTests
         await context.Service.Purchase(context.SenderClient, Request());
 
         Assert.Empty(events.Seen);
+    }
+
+    [Theory]
+    [InlineData(false, "purchasing 1 page 1 offer 2 chair x1")]
+    [InlineData(true, "purchasing 1 page 1 offer 2 HC_31 x1")]
+    public async Task APluginIsAskedBeforeAGiftAndAStoppedGiftIsNotBought(bool club, string question)
+    {
+        var events = new RecordingPluginEvents { Asked = type => type == PluginHookType.Purchasing, Answer = _ => new(true, "No gifts today.") };
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        var context = CreateContext(club: club, plugins: plugins);
+        context.Sender.Client = context.SenderClient;
+        plugins.PlayerLoggedIn(context.Sender);
+        events.Forget();
+
+        await context.Service.Purchase(context.SenderClient, Request());
+
+        Assert.Equal([question], events.Seen);
+        Assert.Equal(100, context.Sender.Credits);
+        Assert.Equal((0, 0, 0), (context.Rewards.Charges, context.Store.Creates, context.Memberships.Purchases));
+        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.BroadcastMessageAlertComposer);
+        Assert.DoesNotContain(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+        Assert.Null(context.Sender.LastGiftPurchasedAt);
     }
 
     private static CatalogGiftPurchaseRequest Request(string recipient = "recipient", string extraData = "", string message = "hello") =>

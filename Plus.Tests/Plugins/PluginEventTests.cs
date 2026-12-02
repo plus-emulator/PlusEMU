@@ -484,6 +484,55 @@ public sealed class PluginEventTests
         Assert.Equal(0, harness.Status("echo").EventsDropped);
     }
 
+    private static readonly PluginHookType[] AddedQuestions =
+        [PluginHookType.FurniUsing, PluginHookType.FurniPlacing, PluginHookType.FurniMoving, PluginHookType.Purchasing, PluginHookType.RoomEntering];
+
+    [Fact]
+    public async Task FurniQuestionsReachThePluginWithTheirDataAndItsAnswerIsUsed()
+    {
+        // A long limit keeps a busy machine from turning an answer into "too late".
+        var (harness, events) = await WatcherWithPlayers(options => options.HookMicroseconds = 200_000);
+        await using var _ = harness;
+        var throne = new FurniSnapshot(31, 6, "throne", "default", 2, 3, 1, 1, 1.0, 4, "0", 42);
+        var definition = new FurniDefinitionSnapshot(6, "throne", "Throne", 0, 3006, "default", 1, 2, 1.5, false, true, true);
+
+        Assert.All(AddedQuestions, type => Assert.True(events.Asks(type)));
+        Assert.Equal(new HookDecision(false, ""), events.FurniUsing(new(42, 15, Chair(), 0, 0, 0)));
+        Assert.Equal(new HookDecision(true, "Frank may not use throne 31 at 2,3 state=0 in 15"), events.FurniUsing(new(42, 15, throne, 0, 0, 0)));
+        Assert.Equal(new HookDecision(true, "Frank may not place throne def=6 Throne Floor client=3006 default 1x2 z=1.5 stack=False walk=True sit=True at 4,5 rot 2 in 15"),
+            events.FurniPlacing(new(42, 15, definition, 4, 5, 2)));
+        Assert.Equal(new HookDecision(false, ""), events.FurniPlacing(new(42, 15, definition with { ItemName = "stool" }, 4, 5, 2)));
+        Assert.Equal(new HookDecision(true, "Frank may not move throne 31 from 2,3 rot 4 to 1,1 rot 6 in 15"), events.FurniMoving(new(42, 15, throne, 1, 1, 6)));
+        Assert.Equal(new HookDecision(false, ""), events.FurniMoving(new(42, 15, Chair(), 1, 1, 6)));
+        Assert.Equal(6, harness.Status("watcher").HooksAnswered);
+    }
+
+    [Fact]
+    public async Task PurchaseAndRoomEntryQuestionsReachThePluginAndItsAnswerIsUsed()
+    {
+        var (harness, events) = await WatcherWithPlayers(options => options.HookMicroseconds = 200_000);
+        await using var _ = harness;
+
+        Assert.Equal(new HookDecision(false, ""), events.Purchasing(new(42, 1, 2, "chair", 3)));
+        Assert.Equal(new HookDecision(true, "Frank may not buy throne x3 from page 1 offer 2"), events.Purchasing(new(42, 1, 2, "throne", 3)));
+        Assert.Equal(new HookDecision(false, ""), events.RoomEntering(new(42, 15, "Lobby", 7, "Owner")));
+        Assert.Equal(new HookDecision(true, "Frank may not enter Throne room 16 of Owner (7)"), events.RoomEntering(new(42, 16, "Throne room", 7, "Owner")));
+        Assert.Equal(4, harness.Status("watcher").HooksAnswered);
+    }
+
+    [Fact]
+    public async Task WithoutAPluginThatAnswersTheNewQuestionsTheActionGoesThrough()
+    {
+        await using var harness = await new PluginHarness().Add("echo").Started();
+        var events = new PluginEvents(harness.Manager);
+
+        Assert.All(AddedQuestions, type => Assert.False(events.Asks(type)));
+        Assert.Equal(new HookDecision(false, ""), events.FurniUsing(new(42, 15, Chair(), 0, 0, 0)));
+        Assert.Equal(new HookDecision(false, ""), events.Purchasing(new(42, 1, 2, "throne", 3)));
+        Assert.Equal(new HookDecision(false, ""), events.RoomEntering(new(42, 16, "Throne room", 7, "Owner")));
+        Assert.Equal(0, harness.Status("echo").HooksAnswered);
+    }
+
     /// <summary>A hotel where some players are online when a plugin process starts.</summary>
     private sealed class OnlineHotel(FakeHotel hotel, params PlayerSnapshot[] online) : IPluginEnvironment
     {

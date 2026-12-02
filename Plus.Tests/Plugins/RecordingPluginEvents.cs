@@ -59,6 +59,43 @@ internal sealed class RecordingPluginEvents : IPluginEvents
         return Walk?.Invoke(toX, toY) ?? new(false, "");
     }
 
+    /// <summary>Which of the furni, purchase and room entry questions a plugin answers. None unless the test says otherwise.</summary>
+    public Func<PluginHookType, bool> Asked { get; set; } = _ => false;
+
+    /// <summary>Answers those questions. It gets the line that was written down for the question.</summary>
+    public Func<string, HookDecision>? Answer { get; set; }
+
+    /// <summary>The questions in full, in the order they were asked.</summary>
+    public List<object> Questions { get; } = [];
+
+    public bool Asks(PluginHookType type) => Asked(type);
+
+    public HookDecision FurniUsing(in FurniChange use) =>
+        Decide(use, $"using {use.PlayerId} room {use.RoomId} furni {use.Furni.Id} at {use.Furni.X},{use.Furni.Y}");
+
+    public HookDecision FurniPlacing(in FurniPlacement placement) =>
+        Decide(placement, $"placing {placement.PlayerId} room {placement.RoomId} def {placement.Furni.Id} at {placement.X},{placement.Y} rot {placement.Rotation}");
+
+    public HookDecision FurniMoving(in FurniMove move) =>
+        Decide(move, $"moving {move.PlayerId} room {move.RoomId} furni {move.Furni.Id} from {move.Furni.X},{move.Furni.Y} rot {move.Furni.Rotation} to {move.X},{move.Y} rot {move.Rotation}");
+
+    public HookDecision Purchasing(in PurchaseRequest purchase) =>
+        Decide(purchase, $"purchasing {purchase.PlayerId} page {purchase.PageId} offer {purchase.OfferId} {purchase.OfferName} x{purchase.Amount}");
+
+    public HookDecision RoomEntering(in PlayerRoomEntry entry) =>
+        Decide(entry, $"entering {entry.PlayerId} room {entry.RoomId} {entry.RoomName} owner {entry.OwnerId} {entry.OwnerName}");
+
+    private HookDecision Decide(object question, string line)
+    {
+        lock (_seen) {
+            Questions.Add(question);
+        }
+
+        Add(line);
+
+        return Answer?.Invoke(line) ?? new(false, "");
+    }
+
     /// <summary>Which events a plugin asked for. All of them unless the test says otherwise.</summary>
     public Func<PluginEventType, bool> Wanted { get; set; } = _ => true;
 

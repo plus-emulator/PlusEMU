@@ -5,6 +5,7 @@ using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.Plugin.Protocol;
 using Plus.Plugins;
 using Xunit;
@@ -503,5 +504,111 @@ public sealed class GamePluginsTests
         _plugins.FurniUsed(frank, _lobby, Chair());
         Assert.False(_plugins.WantsGameScores);
         _plugins.RoomLoaded(_lobby);
+    }
+
+    private static readonly PluginQuestion[] Questions =
+        [PluginQuestion.FurniUsing, PluginQuestion.FurniPlacing, PluginQuestion.FurniMoving, PluginQuestion.Purchasing, PluginQuestion.RoomEntering];
+
+    private static ItemDefinition Throne() => new()
+    {
+        Id = 6,
+        ItemName = "throne",
+        PublicName = "Throne",
+        Type = ItemType.Wall,
+        SpriteId = 3006,
+        InteractionName = "default",
+        Width = 1,
+        Length = 2,
+        Height = 1.25,
+        Stackable = true,
+        Walkable = false,
+        IsSeat = true,
+    };
+
+    /// <summary>Asks every new question once about Frank, with the chair, the throne and the garden.</summary>
+    private bool[] AskEveryQuestion(GamePlugins plugins, Habbo frank) =>
+    [
+        plugins.FurniUsing(frank, _lobby, Chair()),
+        plugins.FurniPlacing(frank, _lobby, Throne(), 1, 2, 4),
+        plugins.FurniMoving(frank, _lobby, Chair(), 5, 6, 0),
+        plugins.Purchasing(frank, 1, 2, "throne", 3),
+        plugins.RoomEntering(frank, _garden),
+    ];
+
+    [Fact]
+    public void EachNewQuestionIsAskedOnceWithItsData()
+    {
+        _events.Asked = _ => true;
+
+        Assert.All(AskEveryQuestion(_plugins, Player()), Assert.True);
+
+        Assert.Equal([
+            "using 42 room 15 furni 30 at 3,4",
+            "placing 42 room 15 def 6 at 1,2 rot 4",
+            "moving 42 room 15 furni 30 from 3,4 rot 2 to 5,6 rot 0",
+            "purchasing 42 page 1 offer 2 throne x3",
+            "entering 42 room 16 Garden owner 8 guest",
+        ], _events.Seen);
+        Assert.Equal(new FurniSnapshot(30, 5, "chair", "default", 3, 4, 1, 2, 1.5, 2, "1", 7), ((FurniChange)_events.Questions[0]).Furni);
+        Assert.Equal(new FurniDefinitionSnapshot(6, "throne", "Throne", 1, 3006, "default", 1, 2, 1.25, true, false, true), ((FurniPlacement)_events.Questions[1]).Furni);
+        Assert.Equal(new FurniSnapshot(30, 5, "chair", "default", 3, 4, 1, 2, 1.5, 2, "1", 7), ((FurniMove)_events.Questions[2]).Furni);
+    }
+
+    [Fact]
+    public void APluginThatStopsAnActionStopsIt()
+    {
+        _events.Asked = _ => true;
+        _events.Answer = line => new(!line.StartsWith("moving", StringComparison.Ordinal), "No.");
+
+        Assert.Equal([false, false, true, false, false], AskEveryQuestion(_plugins, Player()));
+    }
+
+    [Fact]
+    public void AQuestionThatNoPluginAnswersIsNotAsked()
+    {
+        var frank = Player();
+        _events.Asked = type => type == PluginHookType.Purchasing;
+
+        Assert.All(AskEveryQuestion(_plugins, frank), Assert.True);
+
+        Assert.Equal(["purchasing 42 page 1 offer 2 throne x3"], _events.Seen);
+        Assert.Equal([false, false, false, true, false], Questions.Select(_plugins.Asks));
+    }
+
+    [Fact]
+    public void WithoutPluginsEveryNewQuestionLetsTheActionThrough()
+    {
+        var plugins = new GamePlugins();
+
+        Assert.All(AskEveryQuestion(plugins, Player()), Assert.True);
+        Assert.All(Questions, question => Assert.False(plugins.Asks(question)));
+    }
+
+    [Fact]
+    public void AFurniWhoseIdDoesNotFitTheSdkIsNotAskedAbout()
+    {
+        _events.Asked = _ => true;
+        _events.Answer = _ => new(true, "");
+        var frank = Player();
+
+        Assert.True(_plugins.FurniUsing(frank, _lobby, Chair(0x8000_0001)));
+        Assert.True(_plugins.FurniMoving(frank, _lobby, Chair(0x8000_0001), 1, 1, 0));
+        Assert.Empty(_events.Seen);
+    }
+
+    [Fact]
+    public void AFailureInThePluginLayerDoesNotReachTheGameForTheNewQuestions()
+    {
+        var frank = Player();
+        _events.Asked = _ => true;
+        _events.Fail = true;
+
+        Assert.All(AskEveryQuestion(_plugins, frank), Assert.True);
+
+        _events.Fail = false;
+        _events.Asked = _ => throw new InvalidOperationException("the plugin layer failed on purpose");
+
+        Assert.All(AskEveryQuestion(_plugins, frank), Assert.True);
+        Assert.All(Questions, question => Assert.False(_plugins.Asks(question)));
     }
 }

@@ -147,3 +147,49 @@ public sealed class WalkLimiter : IHook<PlayerWalkRequested>
         }
     }
 }
+
+/// <summary>Stops every furni action on a throne. The reason repeats what the question carried, so a test can read it.</summary>
+public sealed class ThroneGuard : IHook<FurniUsing>, IHook<FurniPlacing>, IHook<FurniMoving>
+{
+    public void Handle(FurniUsing e)
+    {
+        if (e.Furni.ItemName == "throne") {
+            e.Cancel($"{e.Player.Name} may not use {e.Furni.ItemName} {e.Furni.Id} at {e.Furni.Tile.X},{e.Furni.Tile.Y} state={e.Furni.State} in {e.RoomId}");
+        }
+    }
+
+    public void Handle(FurniPlacing e)
+    {
+        var furni = e.Furni;
+
+        if (furni.ItemName == "throne") {
+            e.Cancel(FormattableString.Invariant(
+                $"{e.Player.Name} may not place {furni.ItemName} def={furni.Id} {furni.PublicName} {furni.Kind} client={furni.ClientId} {furni.InteractionName} {furni.Width}x{furni.Length} z={furni.Height} stack={furni.CanStack} walk={furni.CanWalk} sit={furni.CanSit} at {e.Tile.X},{e.Tile.Y} rot {e.Rotation} in {e.RoomId}"));
+        }
+    }
+
+    public void Handle(FurniMoving e)
+    {
+        if (e.Furni.ItemName == "throne") {
+            e.Cancel($"{e.Player.Name} may not move {e.Furni.ItemName} {e.Furni.Id} from {e.Furni.Tile.X},{e.Furni.Tile.Y} rot {e.Furni.Rotation} to {e.Target.X},{e.Target.Y} rot {e.Rotation} in {e.RoomId}");
+        }
+    }
+}
+
+/// <summary>Stops the purchase of a throne and the entry into the throne room.</summary>
+public sealed class ThroneRoomGuard : IHook<Purchasing>, IHook<RoomEntering>
+{
+    public void Handle(Purchasing e)
+    {
+        if (e.OfferName == "throne") {
+            e.Cancel($"{e.Player.Name} may not buy {e.OfferName} x{e.Amount} from page {e.PageId} offer {e.OfferId}");
+        }
+    }
+
+    public void Handle(RoomEntering e)
+    {
+        if (e.Room.Name == "Throne room") {
+            e.Cancel($"{e.Player.Name} may not enter {e.Room.Name} {e.Room.Id} of {e.Room.OwnerName} ({e.Room.OwnerId})");
+        }
+    }
+}

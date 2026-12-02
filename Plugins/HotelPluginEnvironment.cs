@@ -447,6 +447,7 @@ internal static class PluginConsole
             $"State: {plugin.State}{(plugin.Detail.Length > 0 ? ". " + plugin.Detail : "")}",
             $"Process: {(plugin.Group.Length > 0 ? plugin.Group : "none")}, process id {plugin.ProcessId}, restarts {plugin.Restarts}",
             $"Calls: {plugin.Calls}, failed handlers: {plugin.Failures}",
+            $"Hooks: answered {plugin.HooksAnswered}, late {plugin.HookTimeouts}, skipped {plugin.HooksSkipped}. Events dropped: {plugin.EventsDropped}",
             $"Client messages: number {plugin.Messages}, client parts ready {plugin.ClientPartsReady}, in {plugin.MessagesIn}, out {plugin.MessagesOut}, dropped {plugin.MessagesDropped}, ready refused {plugin.ReadyRefused}",
             $"Client errors: {plugin.ClientErrorCount}{(plugin.ClientErrors.Count > 0 ? ", last: " + string.Join(" | ", plugin.ClientErrors) : "")}",
             $"Commands: {(plugin.Commands.Count > 0 ? string.Join(", ", plugin.Commands) : "none")}",

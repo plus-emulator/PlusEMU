@@ -10,6 +10,7 @@ using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users.Inventory;
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -170,7 +171,15 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                 return;
             }
 
-            if (room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true, height: BuildHeight(room, session, item, x, y, rotation))) {
+            var height = BuildHeight(room, session, item, x, y, rotation);
+
+            if (!MayPlaceFloor(room, session, item, x, y, rotation, height)) {
+                session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
+
+                return;
+            }
+
+            if (room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true, height: height)) {
                 inventory.Furniture.RemoveItem(itemId);
                 session.Send(new FurniListRemoveComposer(itemId));
 
@@ -204,6 +213,13 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
 
             if (wallPos != null) {
                 item.WallCoordinates = wallPos;
+
+                // A wall furni has no tile. The plugins get the furni's own x and y, as in the placed event.
+                if (room.Plugins?.FurniPlacing(session.GetHabbo(), room, item.Definition, item.GetX, item.GetY, item.Rotation) == false) {
+                    session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
+
+                    return;
+                }
 
                 try {
                     if (room.GetRoomItemHandler().SetWallItem(session, item)) {
@@ -246,15 +262,27 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
 
         var (from, fromX, fromY) = (item.WallCoordinates, item.GetX, item.GetY);
+        string? position;
 
         try {
-            item.WallCoordinates = room.GetRoomItemHandler().WallPositionCheck($":{location.Split(':')[1]}");
+            position = room.GetRoomItemHandler().WallPositionCheck($":{location.Split(':')[1]}");
         }
         catch (Exception exception) {
             logger.LogWarning(exception, "Invalid wall move for {ItemId} in {RoomId}", itemId, room.Id);
 
             return;
         }
+
+        // A stopped move shows the furni at its old place again, on the screen of the mover too.
+        if (position != null && position != from && room.Plugins?.FurniMoving(session.GetHabbo(), room, item, item.GetX, item.GetY, item.Rotation) == false) {
+            var unchanged = RoomItemSnapshot.Capture(item);
+            room.SendPacket(new ItemUpdateComposer(unchanged));
+            room.SendPacket(new FurnitureMetadataComposer([unchanged]));
+
+            return;
+        }
+
+        item.WallCoordinates = position;
 
         room.GetRoomItemHandler().UpdateItem(item);
         var furnitureSnapshot = RoomItemSnapshot.Capture(item);
@@ -291,6 +319,10 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             var position = room.GetRoomItemHandler().WallPositionCheck($":{location.Split(':')[1]}");
             var placed = item.ToRoomObject(habbo);
             placed.WallCoordinates = position;
+
+            if (room.Plugins?.FurniPlacing(habbo, room, placed.Definition, placed.GetX, placed.GetY, placed.Rotation) == false) {
+                return;
+            }
 
             if (room.GetRoomItemHandler().SetWallItem(session, placed)) {
                 inventory.Furniture.RemoveItem(itemId);
@@ -341,12 +373,19 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return;
         }
 
+        var height = BuildHeight(room, session, item, x, y, rotation);
+
         if (item.IsTemporary) {
-            if (!room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: BuildHeight(room, session, item, x, y, rotation))) {
-                var furnitureSnapshot = RoomItemSnapshot.Capture(item);
-                room.SendPacket(new ObjectUpdateComposer(furnitureSnapshot));
-                room.SendPacket(new FurnitureMetadataComposer([furnitureSnapshot]));
+            if (!MayMove(room, session, item, x, y, rotation, height) || !room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: height)) {
+                ShowWhereItIs(room, item);
             }
+
+            return;
+        }
+
+        if (!MayMove(room, session, item, x, y, rotation, height)) {
+            ShowWhereItIs(room, item);
+            session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
 
             return;
         }
@@ -362,10 +401,8 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             quests.ProgressUserQuest(session, QuestType.FurniRotate);
         }
 
-        if (!room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: BuildHeight(room, session, item, x, y, rotation))) {
-            var furnitureSnapshot = RoomItemSnapshot.Capture(item);
-            room.SendPacket(new ObjectUpdateComposer(furnitureSnapshot));
-            room.SendPacket(new FurnitureMetadataComposer([furnitureSnapshot]));
+        if (!room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: height)) {
+            ShowWhereItIs(room, item);
 
             // A refused move or rotation also shows the mover the placement error.
             session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
@@ -384,6 +421,25 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         if (item.GetZ >= 0.1) {
             quests.ProgressUserQuest(session, QuestType.FurniStack);
         }
+    }
+
+    // The plugins see only a placement or a move that the hotel allows now. The placement checks the tile again.
+    private static bool MayPlaceFloor(Room room, GameClient session, Item item, int x, int y, int rotation, double height) =>
+        room.Plugins is not { } plugins || !plugins.Asks(PluginQuestion.FurniPlacing)
+        || !room.GetRoomItemHandler().AllowsFloorItem(session, item, x, y, rotation, true, height)
+        || plugins.FurniPlacing(session.GetHabbo(), room, item.Definition, x, y, rotation);
+
+    private static bool MayMove(Room room, GameClient session, Item item, int x, int y, int rotation, double height) =>
+        room.Plugins is not { } plugins || !plugins.Asks(PluginQuestion.FurniMoving) || (x, y, rotation) == (item.GetX, item.GetY, item.Rotation)
+        || !room.GetRoomItemHandler().AllowsFloorItem(session, item, x, y, rotation, false, height)
+        || plugins.FurniMoving(session.GetHabbo(), room, item, x, y, rotation);
+
+    // The client moves the furni at once when the player drags it, so a move that does not happen sends the furni back.
+    private static void ShowWhereItIs(Room room, Item item)
+    {
+        var furnitureSnapshot = RoomItemSnapshot.Capture(item);
+        room.SendPacket(new ObjectUpdateComposer(furnitureSnapshot));
+        room.SendPacket(new FurnitureMetadataComposer([furnitureSnapshot]));
     }
 
     // The :bh height, never below the floor under the item's footprint; -1 keeps normal stacking.

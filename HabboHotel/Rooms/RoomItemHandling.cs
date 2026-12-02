@@ -721,6 +721,10 @@ public partial class RoomItemHandling
         return placed;
     }
 
+    /// <summary>True when a player may place or move the floor furni there now. Nothing changes, and the placement checks again.</summary>
+    internal bool AllowsFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, double height) =>
+        PlaceFloor(session, item, newX, newY, newRot, newItem, false, false, false, height, null, null, checkOnly: true);
+
     private void TellPlugins(IGamePlugins plugins, Habbo habbo, Item item, bool newItem, int fromX, int fromY, int fromRotation)
     {
         if (newItem) {
@@ -797,7 +801,7 @@ public partial class RoomItemHandling
         return false;
     }
 
-    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null)
+    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false)
     {
         // A user's move or placement stores only a direction the furni has (FurnitureDirections.Place). A republish in place, such as a
         // data save, is not a move: it keeps the stored rotation (a background saved at 2 keeps 2 though its asset lacks it).
@@ -835,7 +839,7 @@ public partial class RoomItemHandling
 
         var map = _room.GetGameMap();
 
-        if (newItem && item.IsFloorItem) {
+        if (newItem && item.IsFloorItem && !checkOnly) {
             item.EnableNavigationSynchronization();
         }
 
@@ -902,6 +906,10 @@ public partial class RoomItemHandling
                     newRot = 0;
                 }
 
+                if (checkOnly) {
+                    return true;
+                }
+
                 if (!onRoller && session != null && item.Definition.InteractionType == InteractionType.Hopper) {
                     _travelStore.RegisterHopper(item.Id, _room.RoomId);
                 }
@@ -959,6 +967,10 @@ public partial class RoomItemHandling
                     map.AddItemToMap(item, false, newItem);
                 }
             }
+        }
+
+        if (checkOnly) {
+            return false;
         }
 
         if (duplicate) {

@@ -49,7 +49,9 @@ public class Habbo
     public GameClient? Client { get; set; }
 
     /// <summary>Hears of changes to the name, look, gender and motto. Set when the session is logged in.</summary>
-    internal Plus.Plugins.IGamePlugins? Plugins { get; set; }
+    internal Plus.Plugins.IGamePlugins? Plugins { get => Volatile.Read(ref _plugins); set => Volatile.Write(ref _plugins, value); }
+
+    private Plus.Plugins.IGamePlugins? _plugins;
 
     /// <summary>Tells plugins that the name, look, gender or motto changed. Call it after each change.</summary>
     internal void ProfileChanged() => Plugins?.PlayerProfileChanged(this);

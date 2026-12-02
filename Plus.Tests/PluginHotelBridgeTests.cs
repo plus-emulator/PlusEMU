@@ -4,6 +4,7 @@ using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
+using Plus.Communication.Flash;
 using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.Database;
@@ -290,6 +291,26 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(CallStatus.NotFound, bridge.Whisper(8, "nobody"));
         Assert.Equal(CallStatus.NotFound, bridge.Alert(8, "nobody"));
         Assert.Equal(CallStatus.Ok, bridge.Alert(7, "An alert."));
+    }
+
+    [Fact]
+    public void AMessageOfAPluginGoesToTheClientOfAnOnlinePlayerAsOnePluginPacket()
+    {
+        EnterAsOwner();
+        var bridge = HotelBridge(HotelCommands());
+        _client.Packets.Clear();
+
+        Assert.True(bridge.SendToClient(7, "talker.state", 5, "{\"level\":3}"u8.ToArray()));
+        Assert.False(bridge.SendToClient(8, "talker.state", 0, "{}"u8.ToArray()));
+
+        var packet = new FlashIncomingPacket { Buffer = Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.PluginMessageComposer).Body };
+        Assert.Equal("talker.state", packet.ReadString());
+        Assert.Equal(5, packet.ReadInt());
+        Assert.Equal(11, packet.ReadInt());
+        var body = new byte[11];
+        packet.ReadBytes(body);
+        Assert.Equal("{\"level\":3}", System.Text.Encoding.UTF8.GetString(body));
+        Assert.False(packet.HasDataRemaining());
     }
 
     [Fact]

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plus.Plugin.Protocol;
 using Plus.PluginHost;
@@ -240,4 +241,14 @@ internal sealed class FakeHotel : IPluginEnvironment
     }
 
     public void Log(string pluginId, PluginLogLevel level, string message) => Logs.Enqueue((pluginId, level, message));
+
+    /// <summary>The named messages that went to the clients of players, with the body as text.</summary>
+    public ConcurrentQueue<(int PlayerId, string Name, int Request, string Body)> ClientSends { get; } = new();
+
+    public bool SendToClient(int playerId, string name, int request, ReadOnlyMemory<byte> body)
+    {
+        ClientSends.Enqueue((playerId, name, request, Encoding.UTF8.GetString(body.Span)));
+
+        return true;
+    }
 }

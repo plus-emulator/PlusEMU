@@ -37,6 +37,8 @@ internal sealed class RecordingPluginEvents : IPluginEvents
 
     public void PlayerLoggedOut(in PlayerSnapshot player) => Add($"logout {player.Id} {player.Name}");
 
+    public void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body) => Add($"message {playerId} {name} {request} {System.Text.Encoding.UTF8.GetString(body)}");
+
     public void PlayerEnteredRoom(int playerId, int roomId, string roomName, int ownerId, string ownerName) => Add($"enter {playerId} room {roomId} {roomName} owner {ownerId} {ownerName}");
 
     public void PlayerLeftRoom(int playerId, int roomId) => Add($"leave {playerId} room {roomId}");

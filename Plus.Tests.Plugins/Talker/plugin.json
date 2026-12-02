@@ -1,0 +1,8 @@
+{
+  "id": "talker",
+  "name": "Talker",
+  "version": "2.1.0",
+  "authors": ["Plus tests"],
+  "sdk": "1.0",
+  "messages": 2
+}

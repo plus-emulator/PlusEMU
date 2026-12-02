@@ -22,6 +22,7 @@
     <ProjectReference Include="..\Plus.Tests.Plugins\Faulty\Faulty.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Watcher\Watcher.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Keeper\Keeper.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Plus.Tests.Plugins\Talker\Talker.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <Target Name="CopyTestPlugins" AfterTargets="Build">
     <ItemGroup>
@@ -29,6 +30,7 @@
       <TestPlugin Include="..\Plus.Tests.Plugins\Faulty\bin\$(Configuration)\$(TargetFramework)\faulty.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Watcher\bin\$(Configuration)\$(TargetFramework)\watcher.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Keeper\bin\$(Configuration)\$(TargetFramework)\keeper.dll" />
+      <TestPlugin Include="..\Plus.Tests.Plugins\Talker\bin\$(Configuration)\$(TargetFramework)\talker.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(TestPlugin)" DestinationFolder="$(OutDir)testplugins" SkipUnchangedFiles="true" />
   </Target>

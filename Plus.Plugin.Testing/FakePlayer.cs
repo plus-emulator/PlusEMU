@@ -67,6 +67,9 @@ public sealed class FakePlayer : IPlayer
         return this;
     }
 
+    /// <summary>True when the player's rank has the key, as the hotel checks it for a command.</summary>
+    internal bool HasKey(string permissionKey) => _keys.Contains(permissionKey);
+
     public TData Data<TData>() where TData : class, new() => _hotel.DataOf<TData>(this);
 
     public bool Has(string permissionKey) => _keys.Contains(_hotel.Declared(permissionKey));

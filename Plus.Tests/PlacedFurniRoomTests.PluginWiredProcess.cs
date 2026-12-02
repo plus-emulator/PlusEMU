@@ -1,3 +1,4 @@
+using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Rooms;
 using Plus.Plugins;
@@ -67,14 +68,23 @@ public partial class PlacedFurniRoomTests
         await using var harness = await WirerHarness();
         var actor = PluginActor(1, 0, 1);
         actor.Team = HabboHotel.Rooms.Games.Teams.Team.Green;
+        // A plugin writes a text state only into a furni of its own interaction.
         var lamp = Lamp(300, 1, 2);
-        PlaceBox(200, "wirer_ping", [0]);
-        PlaceBox(201, "wirer_tell", [(int)HabboHotel.Rooms.Games.Teams.Team.Green], picks: [lamp.Id], text: "note");
+        lamp.Definition.InteractionName = "wirer_lamp";
+        PluginFurni.Add(new PluginInteraction("wirer_lamp", "wirer", Plus.Plugin.Protocol.FurniHookStep.None));
 
-        _room.GetWired().FirePluginTrigger("wirer_ping", actor, null, 0);
-        RunWired();
+        try {
+            PlaceBox(200, "wirer_ping", [0]);
+            PlaceBox(201, "wirer_tell", [(int)HabboHotel.Rooms.Games.Teams.Team.Green], picks: [lamp.Id], text: "note");
 
-        Assert.Equal("owner|note|1|1|1", lamp.LegacyDataString);
+            _room.GetWired().FirePluginTrigger("wirer_ping", actor, null, 0);
+            RunWired();
+
+            Assert.Equal("owner|note|1|1|1", lamp.LegacyDataString);
+        }
+        finally {
+            PluginFurni.Remove("wirer_lamp");
+        }
     }
 
     [Fact]

@@ -80,6 +80,16 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task TheHotelTakesABadgeAlsoFromAPlayerWhoIsOnline()
+    {
+        var grants = Proxy<IUserGrantService>((method, _) => Task.FromResult(method == nameof(IUserGrantService.TakeBadge)
+            ? GrantOutcome.Fail(GrantOutcome.UserOnline) : GrantOutcome.Success(new { removed = true })));
+        IPluginEnvironment bridge = new HotelPluginEnvironment(HotelCommands(), Proxy<IGameClientManager>((_, _) => null), new BridgeValues(), new BridgeValues(), NullLoggerFactory.Instance, grants: grants);
+
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeBadgeAsync(42, "ACH_1", take: true)).Status);
+    }
+
+    [Fact]
     public async Task TheProfileOfAPlayerWhoIsOnlineComesFromTheSession()
     {
         EnterAsOwner();

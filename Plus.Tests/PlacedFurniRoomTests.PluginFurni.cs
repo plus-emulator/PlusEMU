@@ -123,6 +123,46 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void ASetStateOfAPluginInteractionLeavesTheTextOfATrophyAlone()
+    {
+        using var interactions = new PluginInteractions();
+        var gate = FurniGate();
+        var lamp = PluginLamp(301, 2, 2, interactions.Add(FurniHookStep.Use));
+        var trophy = Trophy(300, 1, 2);
+        PluginActor(1, 0, 1);
+        gate.Answer = _ => FurniAnswer(new WiredAction(WiredActionKind.SetState, 0, (int)trophy.Id, 0, 0, 0, "1"));
+
+        lamp.Interactor.OnTrigger(_client, lamp, 0, true);
+
+        Assert.Single(gate.Asked);
+        Assert.Equal(TrophyText, trophy.LegacyDataString);
+    }
+
+    [Fact]
+    public void ASetStateOfAPluginInteractionGivesAFurniOfAnotherPluginOnlyAStateItHas()
+    {
+        using var interactions = new PluginInteractions();
+        var gate = FurniGate();
+        var lamp = PluginLamp(301, 2, 2, interactions.Add(FurniHookStep.Use));
+        var foreign = $"{ForeignPlugin}_lamp";
+        PluginFurni.Add(new PluginInteraction(foreign, ForeignPlugin, FurniHookStep.None));
+
+        try {
+            var other = PluginLamp(302, 1, 2, foreign);
+            PluginActor(1, 0, 1);
+            gate.Answer = _ => FurniAnswer(new WiredAction(WiredActionKind.SetState, 0, (int)other.Id, 0, 0, 0, "on"),
+                new WiredAction(WiredActionKind.SetState, 0, (int)lamp.Id, 0, 0, 0, "on"));
+
+            lamp.Interactor.OnTrigger(_client, lamp, 0, true);
+
+            Assert.Equal(("0", "on"), (other.LegacyDataString, lamp.LegacyDataString));
+        }
+        finally {
+            PluginFurni.Remove(foreign);
+        }
+    }
+
+    [Fact]
     public void WalkingOnAndOffAPluginFurniAsksThePlugin()
     {
         using var interactions = new PluginInteractions();

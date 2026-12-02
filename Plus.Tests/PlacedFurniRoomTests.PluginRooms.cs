@@ -1,8 +1,11 @@
 using System.Data.Common;
+using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
+using MySqlConnector;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Core.Settings;
 using Plus.Database;
+using Plus.Database.Migrator;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -10,6 +13,7 @@ using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Moderation;
 using Plus.HabboHotel.Navigator;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Filter;
@@ -408,6 +412,104 @@ public partial class PlacedFurniRoomTests
     }
 
     private static (CallStatus, RoomCopyAnswer) Simple((CallOutcome Outcome, RoomCopyAnswer Answer) result) => (result.Outcome.Status, result.Answer);
+
+    [Fact]
+    public async Task ACopyLeavesOutTheWiredBoxesBecauseTheirSettingsNameFurniOfTheSource()
+    {
+        _room.ModelName = "model_a";
+        Add(30, 0, 0);
+        Add(31, 1, 0, type: InteractionType.WiredEffect);
+        Add(32, 2, 0, type: InteractionType.WiredTrigger);
+        var creation = Proxy<IRoomCreationService>((_, _) => Task.FromResult(new RoomCreationResult(RoomCreationRefusal.None, CreatedRoom(81), 0)));
+        var made = new List<uint>();
+        var items = Proxy<IItemFactory>((_, args) =>
+        {
+            made.Add(1000 + (uint)made.Count);
+
+            return new List<Item> { new() { Id = made[^1], OwnerId = 8, Definition = (ItemDefinition)args[2]! } };
+        });
+        var bridge = RoomsBridge(copier: new RoomCopyService(RoomsManager(), creation, items, RecordingDatabase([])));
+
+        Assert.Equal((CallStatus.Ok, new RoomCopyAnswer(81, 1, 2)), Simple(await bridge.CopyRoomAsync(new(42, 8, "Copy", true), false)));
+        Assert.Single(made);
+    }
+
+    [Fact]
+    public async Task ACopyWhoseFurniCannotBeWrittenRemovesTheNewRoomAgain()
+    {
+        _room.ModelName = "model_a";
+        Add(30, 0, 0);
+        var creation = Proxy<IRoomCreationService>((_, _) => Task.FromResult(new RoomCreationResult(RoomCreationRefusal.None, CreatedRoom(81), 0)));
+        var items = Proxy<IItemFactory>((method, _) => throw new InvalidOperationException(method));
+        var writes = new List<string>();
+        var bridge = RoomsBridge(copier: new RoomCopyService(RoomsManager(), creation, items, RecordingDatabase(writes)));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => bridge.CopyRoomAsync(new(42, 8, "Copy", true), false));
+
+        Assert.Contains(writes, sql => sql.StartsWith("DELETE FROM rooms", StringComparison.Ordinal) && sql.Contains("=81"));
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task ACopyOfARoomWithAFloorPlanOfItsOwnGetsAFloorPlanOfItsOwn()
+    {
+        var server = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;
+        var schema = "room_copy_tests_" + Guid.NewGuid().ToString("N");
+
+        using (var admin = new MySqlConnection(server)) {
+            admin.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        }
+
+        try {
+            var connection = new MySqlConnectionStringBuilder(server) { Database = schema }.ConnectionString;
+            using var setup = new MySqlConnection(connection);
+            setup.Open();
+            setup.Execute("SET FOREIGN_KEY_CHECKS=0");
+
+            foreach (var create in SqlScript.Split(File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql")))
+                         .Where(statement => statement.TrimStart().StartsWith("CREATE TABLE `rooms`", StringComparison.Ordinal)
+                             || statement.TrimStart().StartsWith("CREATE TABLE `room_models`", StringComparison.Ordinal))) {
+                setup.Execute(create);
+            }
+
+            setup.Execute("INSERT INTO room_models (id, door_x, door_y, door_z, door_dir, heightmap, custom, wall_height) VALUES "
+                + "('model_bc_42', 1, 2, 0.5, 4, 'xx0\r000', 1, 3), ('model_a', 0, 0, 0, 2, '0', 0, -1)");
+            setup.Execute("INSERT INTO rooms (id, caption, owner, model_name) VALUES (42, 'Source', 7, 'model_bc_42')");
+            var next = 80u;
+            var creation = Proxy<IRoomCreationService>((_, args) =>
+            {
+                var request = (RoomCreationRequest)args[1]!;
+                var id = ++next;
+                setup.Execute("INSERT INTO rooms (id, caption, owner, model_name) VALUES (@id, @name, 8, @model)", new { id, name = request.Name, model = request.ModelName });
+
+                return Task.FromResult(new RoomCreationResult(RoomCreationRefusal.None, CreatedRoom(id), 0));
+            });
+            var database = new BridgeDatabase(connection);
+            var copier = new RoomCopyService(RoomsManager(), creation, Proxy<IItemFactory>((method, _) => throw new InvalidOperationException(method)), database);
+            var owner = new RoomOwner(8, "offline", 1, UserAccess.Empty);
+
+            _room.ModelName = "model_bc_42";
+            Assert.Equal(81u, (await copier.Copy(42, owner, "Copy", false, false)).Created.Room!.Id);
+
+            Assert.Equal("model_bc_81", setup.QuerySingle<string>("SELECT model_name FROM rooms WHERE id = 81"));
+            Assert.Equal((1, 2, 0.5, 4, "xx0\r000", true, 3), setup.QuerySingle<(int, int, double, int, string, bool, int)>(
+                "SELECT door_x, door_y, door_z, door_dir, heightmap, custom, wall_height FROM room_models WHERE id = 'model_bc_81'"));
+
+            new FloorPlanStore(database).Save(42, "model_bc_42", new(true, null, "000\r000", 0, 0, 0, 2, 0, 0, 5, []));
+
+            Assert.Equal("xx0\r000", setup.QuerySingle<string>("SELECT heightmap FROM room_models WHERE id = 'model_bc_81'"));
+
+            _room.ModelName = "model_a";
+            Assert.Equal(82u, (await copier.Copy(42, owner, "Plain", false, false)).Created.Room!.Id);
+
+            Assert.Equal("model_a", setup.QuerySingle<string>("SELECT model_name FROM rooms WHERE id = 82"));
+            Assert.Equal(0, setup.QuerySingle<int>("SELECT COUNT(*) FROM room_models WHERE id = 'model_bc_82'"));
+        }
+        finally {
+            MySqlConnection.ClearAllPools();
+            using var admin = new MySqlConnection(server);
+            admin.Execute($"DROP DATABASE IF EXISTS `{schema}`");
+        }
+    }
 
     [Fact]
     public async Task ANewOwnerIsStoredAndThePlayersInTheRoomGetTheirNewRights()

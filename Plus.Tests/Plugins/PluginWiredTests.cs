@@ -144,4 +144,34 @@ public sealed class PluginWiredTests
         Assert.False(outcome.Accepted);
         Assert.False(WiredBoxRegistry.TryGetPlugin("echo_late", out _));
     }
+
+    [Fact]
+    public void AnEffectRunsOnceForEachAvatarOfItsAvatarSource()
+    {
+        var boxes = Plus.PluginHost.WiredBoxes.Find([typeof(EachAvatar)], _ => { });
+        var services = new ServiceList(new EachAvatar());
+        WiredAvatar Avatar(int id) => new(id, 0, $"bot{id}", 0, 0, 0, 0, 0, 0, 0, true);
+        var request = new WiredHookRequest(15, [], "", [], 0, "plugin_trigger", "", 0, 0, "", 0, [Avatar(1), Avatar(2)], [], [], [], [], [], false, []);
+
+        var (status, body) = boxes.Answer(services, PluginHookType.WiredEffect, 0, WireCodec.Encode(request));
+
+        Assert.Equal(HookStatus.Answered, status);
+        Assert.Equal([1, 2], WireCodec.Decode<WiredHookAnswer>(body).Actions.Select(action => action.Avatar));
+    }
+
+    [Plus.Plugin.WiredEffect("teach_hand", Needs = Plus.Plugin.HookContext.Actor)]
+    private sealed class EachAvatar : Plus.Plugin.IWiredEffect
+    {
+        public void Run(Plus.Plugin.WiredHook hook, Plus.Plugin.RoomActions actions)
+        {
+            if (hook.Actor is { } actor) {
+                actions.HandItem(actor.Id, 7);
+            }
+        }
+    }
+
+    private sealed class ServiceList(object service) : IServiceProvider
+    {
+        public object? GetService(Type type) => type.IsInstanceOfType(service) ? service : null;
+    }
 }

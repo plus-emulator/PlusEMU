@@ -68,6 +68,39 @@ public sealed class PluginStorageTests : IDisposable
         server.Execute($"DROP DATABASE IF EXISTS `{_schema}`");
     }
 
+    [Fact]
+    public void ATextKeyWithTheDefaultLengthIsRefused()
+    {
+        // 255 is the length that the plugin process sends for a text column without [MaxLength].
+        var error = Assert.Throws<PluginStorageException>(() => PluginTable.Parse("proof",
+            [new("names", false, [new Column("Name", ColumnType.Text, 255, 1, false), new Column("Count", ColumnType.Int, 0, 0, false)])]));
+
+        Assert.Equal("The text column `Name` of the table `names` is a key or has an index, so it can hold at most 191 characters.", error.Message);
+    }
+
+    [Fact]
+    public void AnIndexedTextColumnWithTheDefaultLengthIsRefused()
+    {
+        var error = Assert.Throws<PluginStorageException>(() => PluginTable.Parse("proof",
+            [new("tags", false, [new Column("PlayerId", ColumnType.Int, 0, 1, false), new Column("Tag", ColumnType.Text, 255, 0, true)])]));
+
+        Assert.Contains("at most 191 characters", error.Message);
+    }
+
+    [Fact]
+    public void TwoTablesWithOneNameAndAColumnNameWithOtherLettersAreRefused()
+    {
+        var key = new Column("PlayerId", ColumnType.Int, 0, 1, false);
+
+        Assert.Contains("declared twice", Assert.Throws<PluginStorageException>(() => PluginTable.Parse("proof", [new("scores", false, [key]), new("scores", false, [key])])).Message);
+        Assert.Contains("1 to 48 letters", Assert.Throws<PluginStorageException>(() =>
+            PluginTable.Parse("proof", [new("sizes", false, [key, new Column("Gr\u00f6\u00dfe", ColumnType.Int, 0, 0, false)])])).Message);
+    }
+
+    [Fact]
+    public void ATimeColumnOfANewRowStartsIn1970() =>
+        Assert.Equal("`First` DATETIME(6) NOT NULL DEFAULT '1970-01-01 00:00:00'", new PluginColumn("First", ColumnType.Time, 0, false).Sql);
+
     [FoundationSchemaDatabaseFact]
     public async Task DeclareCreatesTheTableWithItsColumnsKeyAndIndex()
     {

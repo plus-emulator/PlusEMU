@@ -41,6 +41,26 @@ public class ItemDataManagerLoadTests
     }
 
     [Fact]
+    public void ARowThatAPluginAddsWhileAReloadReadsTheTableIsKept()
+    {
+        var manager = new ItemDataManager(new RecordingLogger(), null!);
+        var hotel = CreateFurnitureTable(typeof(object));
+        hotel.Rows.Add("3", "15", "chair", "Chair", "s", "1", "1", "1", true, false, DBNull.Value, true, true, false, true, true,
+            "default", "0", "0", "1", "", "0", "0", false, false);
+        manager.Load(hotel);
+        var plugin = CreateFurnitureTable(typeof(object));
+        plugin.Rows.Add("4", "16", "tfrow_lamp", "Lamp", "s", "1", "1", "1", true, false, DBNull.Value, true, true, false, true, true,
+            "tfrow_lamp", "0", "0", "2", "", "0", "0", false, false);
+
+        var mark = manager.AddedRows;
+        manager.Add(plugin);
+        manager.Load(hotel, mark);
+
+        Assert.Equal([3u, 4u], manager.Items.Keys.Order());
+        Assert.Equal(4u, manager.Gifts[16]);
+    }
+
+    [Fact]
     public void ADefinitionTakesItsAssetDirectionsByClassname()
     {
         var manager = new ItemDataManager(new RecordingLogger(), null!);

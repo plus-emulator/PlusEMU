@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Reflection;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Plugins;
@@ -262,7 +263,7 @@ public partial class PlacedFurniRoomTests
         RunWired();
 
         var asked = Assert.Single(gate.Asked, question => question.Box == after);
-        Assert.Equal("Collision", asked.Request.EventKind);
+        Assert.Equal(Plus.Plugin.WiredEventKinds.Collision, asked.Request.EventKind);
     }
 
     [Fact]
@@ -276,7 +277,7 @@ public partial class PlacedFurniRoomTests
         var bare = boxes.Add(WiredBoxCategory.Action, definition => definition with { Needs = WiredNeeds.None, Fields = PickerFields });
         var full = boxes.Add(WiredBoxCategory.Action, definition => definition with
         {
-            Needs = WiredNeeds.Actor | WiredNeeds.PickedFurni | WiredNeeds.AvatarsOnPicked | WiredNeeds.RoomAvatars | WiredNeeds.Teams,
+            Needs = WiredNeeds.Actor | WiredNeeds.PickedFurni | WiredNeeds.AvatarsNearPicked | WiredNeeds.Teams,
             Fields = PickerFields,
         });
         PlaceBox(200, trigger, [0]);
@@ -302,6 +303,220 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((int)lamp.Id, Assert.Single(rich.Picked).Id);
         Assert.Equal(actor.VirtualId, Assert.Single(rich.Avatars).Id);
         Assert.Equal(4, rich.Teams.Length);
+    }
+
+    // A furni of length 1 stands on (1,2). A furni of length 2 stands on (1,1) and (1,2), and (1,1) is its own tile.
+    [Theory]
+    [InlineData((int)WiredNeeds.AvatarsOnPicked, 1, 1, 2)]
+    [InlineData((int)WiredNeeds.AvatarsNearPicked, 1, 1, 2)]
+    [InlineData((int)WiredNeeds.AvatarsNearPicked, 1, 2, 2)]
+    [InlineData((int)WiredNeeds.AvatarsOnPicked, 2, 1, 1)]
+    [InlineData((int)WiredNeeds.AvatarsOnPicked, 2, 1, 2)]
+    public void AnAvatarOnOrNextToAPickedFurniComesInTheQuestion(int needs, int length, int actorX, int actorY)
+    {
+        var (actor, avatars) = AvatarsAtPicked((WiredNeeds)needs, length, actorX, actorY);
+
+        Assert.Equal([actor.VirtualId], avatars);
+    }
+
+    [Fact]
+    public void AnAvatarTwoTilesAwayFromAPickedFurniIsNotNearIt()
+    {
+        var (_, avatars) = AvatarsAtPicked(WiredNeeds.AvatarsNearPicked, 1, 3, 2);
+
+        Assert.Empty(avatars);
+    }
+
+    [Fact]
+    public void TheAvatarsOfTheRoomAreEveryAvatarAlsoFarFromThePickedFurni()
+    {
+        var other = PluginActor(2, 0, 3);
+        var (actor, avatars) = AvatarsAtPicked(WiredNeeds.RoomAvatars, 1, 3, 2);
+
+        Assert.Equal([actor.VirtualId, other.VirtualId], avatars);
+    }
+
+    private (RoomUser Actor, int[] Avatars) AvatarsAtPicked(WiredNeeds needs, int length, int actorX, int actorY)
+    {
+        using var boxes = new PluginBoxes();
+        var gate = PluginGate();
+        var picked = Furni(300, InteractionType.None, WiredBoxType.None);
+        picked.Definition.Walkable = true;
+        picked.Definition.Height = 0;
+        picked.Definition.Width = 1;
+        picked.Definition.Length = length;
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, picked, 1, length == 1 ? 2 : 1, 0, true, false, false));
+        var actor = PluginActor(1, actorX, actorY);
+        var trigger = boxes.Add(WiredBoxCategory.Trigger);
+        var effect = boxes.Add(WiredBoxCategory.Action, definition => definition with { Needs = needs, Fields = PickerFields });
+        PlaceBox(200, trigger, [0]);
+        PlaceBox(201, effect, [3], picks: [picked.Id]);
+        gate.Answer = (_, _) => Passes(1);
+        Assert.Contains(actor, _room.GetGameMap().GetRoomUsers(new(actorX, actorY)));
+
+        Assert.True(_room.GetWired().FirePluginTrigger(trigger, actor, null, 0));
+        RunWired();
+
+        return (actor, [.. Assert.Single(gate.Asked, question => question.Box == effect).Request.Avatars.Select(avatar => avatar.Id)]);
+    }
+
+    [Fact]
+    public void ABoxThatTakesItsAvatarsFromASelectorGetsNoAvatarWithoutASelector() => Assert.Empty(ActorsWithAvatarSource(WiredSources.Selector));
+
+    [Fact]
+    public void ABoxThatTakesTheAvatarOfTheEventGetsIt() => Assert.Single(ActorsWithAvatarSource(WiredSources.Trigger));
+
+    private WiredAvatar[] ActorsWithAvatarSource(int source)
+    {
+        using var boxes = new PluginBoxes();
+        var gate = PluginGate();
+        var actor = PluginActor(1, 0, 1);
+        var trigger = boxes.Add(WiredBoxCategory.Trigger);
+        var effect = boxes.Add(WiredBoxCategory.Action, definition => definition with
+        {
+            Needs = WiredNeeds.Actor,
+            Fields = [new(WiredFieldKind.Number, "N", 0, 0, 9, 0), new(WiredFieldKind.AvatarSource, "Who")],
+        });
+        PlaceBox(200, trigger, [0]);
+        var box = WiredBox(201, effect, (int)PluginStackX, (int)PluginStackY);
+        var native = WiredNativeEditorProjection.DefaultNative(box.Descriptor) with { OwnedIntParams = [3], UserSourceTypes = [source] };
+        Assert.True(WiredNativeEditorProjection.TryCompile(box.Item.Id, box.Descriptor, native, out var runtime), "The box did not compile.");
+        Assert.Equal(source, runtime.UserSources["users"]);
+        box.ApplyConfiguration(runtime);
+        Assert.True(_room.GetWired().AddBox(box));
+        gate.Answer = (_, _) => Passes(1);
+
+        Assert.True(_room.GetWired().FirePluginTrigger(trigger, actor, null, 0));
+        RunWired();
+
+        return Assert.Single(gate.Asked, question => question.Box == effect).Request.Actors;
+    }
+
+    private const string TrophyText = "Frank\t1-1-2026\tBest builder of the year";
+
+    [Fact]
+    public void ASetStateOfAPluginEffectLeavesTheTextOfATrophyAlone()
+    {
+        using var boxes = new PluginBoxes();
+        var gate = PluginGate();
+        var actor = PluginActor(1, 0, 1);
+        var trophy = Trophy(300, 1, 2);
+        var (trigger, effect) = EffectStack(boxes);
+        gate.Answer = (box, _) => box.Name != effect ? Passes(1) : Actions(new WiredAction(WiredActionKind.SetState, 0, (int)trophy.Id, 0, 0, 0, "1"));
+
+        Assert.True(_room.GetWired().FirePluginTrigger(trigger, actor, null, 0));
+        RunWired();
+
+        Assert.Equal(TrophyText, trophy.LegacyDataString);
+    }
+
+    [Theory]
+    [InlineData("2")]
+    [InlineData("on")]
+    [InlineData("-1")]
+    public void ASetStateOfAPluginEffectGivesAFurniOfTheHotelOnlyAStateItHas(string state)
+    {
+        using var boxes = new PluginBoxes();
+        var gate = PluginGate();
+        var actor = PluginActor(1, 0, 1);
+        var lamp = Lamp(300, 1, 2);
+        var (trigger, effect) = EffectStack(boxes);
+        gate.Answer = (box, _) => box.Name != effect ? Passes(1) : Actions(new WiredAction(WiredActionKind.SetState, 0, (int)lamp.Id, 0, 0, 0, state));
+
+        Assert.True(_room.GetWired().FirePluginTrigger(trigger, actor, null, 0));
+        RunWired();
+
+        Assert.Equal("0", lamp.LegacyDataString);
+    }
+
+    [Fact]
+    public void ASetStateOfAPluginEffectWritesAnyTextIntoAFurniOfItsOwnPlugin()
+    {
+        using var boxes = new PluginBoxes();
+        var gate = PluginGate();
+        var actor = PluginActor(1, 0, 1);
+        var name = $"{PluginBoxes.PluginId}_lamp";
+        PluginFurni.Add(new PluginInteraction(name, PluginBoxes.PluginId, FurniHookStep.None));
+
+        try {
+            var lamp = Lamp(300, 1, 2);
+            lamp.Definition.InteractionName = name;
+            var (trigger, effect) = EffectStack(boxes);
+            gate.Answer = (box, _) => box.Name != effect ? Passes(1) : Actions(new WiredAction(WiredActionKind.SetState, 0, (int)lamp.Id, 0, 0, 0, "red|7"));
+
+            Assert.True(_room.GetWired().FirePluginTrigger(trigger, actor, null, 0));
+            RunWired();
+
+            Assert.Equal("red|7", lamp.LegacyDataString);
+        }
+        finally {
+            PluginFurni.Remove(name);
+        }
+    }
+
+    // The Toggle State box of the hotel changes the lamp with two states and leaves the trophy alone, in the same room and stack.
+    [Fact]
+    public void TheToggleStateOfTheHotelLeavesTheTextOfATrophyAlone()
+    {
+        using var boxes = new PluginBoxes();
+        PluginGate();
+        var actor = PluginActor(1, 0, 1);
+        var trophy = Trophy(300, 1, 2);
+        var lamp = Lamp(302, 2, 2);
+        var trigger = boxes.Add(WiredBoxCategory.Trigger);
+        PlaceBox(200, trigger, [0]);
+        var toggle = WiredBox(201, "wf_act_toggle_state", (int)PluginStackX, (int)PluginStackY);
+        var native = WiredNativeEditorProjection.DefaultNative(toggle.Descriptor) with
+        {
+            PrimaryItems = [new WiredNativeItemReference(trophy.Id, false), new WiredNativeItemReference(lamp.Id, false)],
+        };
+        Assert.True(WiredNativeEditorProjection.TryCompile(toggle.Item.Id, toggle.Descriptor, native, out var runtime), "Toggle State did not compile.");
+        toggle.ApplyConfiguration(runtime);
+        Assert.True(_room.GetWired().AddBox(toggle));
+
+        Assert.True(_room.GetWired().FirePluginTrigger(trigger, actor, null, 0));
+        RunWired();
+
+        Assert.Equal("1", lamp.LegacyDataString);
+        Assert.Equal(TrophyText, trophy.LegacyDataString);
+    }
+
+    private Item Trophy(uint id, int x, int y)
+    {
+        var trophy = Furni(id, InteractionType.Trophy, WiredBoxType.None);
+        trophy.Definition.Walkable = true;
+        trophy.Definition.Width = trophy.Definition.Length = 1;
+        trophy.Definition.Modes = 1;
+        trophy.ExtraData = new Plus.HabboHotel.Items.DataFormat.LegacyDataFormat { Data = TrophyText };
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, trophy, x, y, 0, true, false, false));
+
+        return trophy;
+    }
+
+    [Fact]
+    public void ThePluginGetsTheFixedNameOfTheEventKind()
+    {
+        using var boxes = new PluginBoxes();
+        var gate = PluginGate();
+        var actor = PluginActor(1, 0, 1);
+        var (trigger, effect) = EffectStack(boxes);
+        gate.Answer = (_, _) => Passes(1);
+
+        Assert.True(_room.GetWired().FirePluginTrigger(trigger, actor, null, 0));
+        RunWired();
+
+        Assert.Equal(Plus.Plugin.WiredEventKinds.PluginTrigger, Assert.Single(gate.Asked, question => question.Box == effect).Request.EventKind);
+    }
+
+    [Fact]
+    public void EveryEventKindHasItsOwnNameFromTheNamesOfTheSdk()
+    {
+        var promised = typeof(Plus.Plugin.WiredEventKinds).GetFields().Select(field => (string)field.GetRawConstantValue()!).ToHashSet();
+        var names = Enum.GetValues<WiredEventKind>().Select(WiredEventNames.Of).ToList();
+
+        Assert.Equal(names.Count, names.Distinct().Count());
+        Assert.Equal(promised.Order(), names.Order());
+        Assert.Equal("walks_on_furni", WiredEventNames.Of(WiredEventKind.WalkOn));
     }
 
     [Fact]
@@ -378,6 +593,42 @@ public partial class PlacedFurniRoomTests
         Parallel.For(0, 4, _ => loads.Add(_room.GetWired().LoadPluginBoxes([name])));
 
         Assert.Equal(1, loads.Sum());
+        Assert.True(_room.GetWired().TryGet(item.Id, out var loaded));
+        Assert.IsType<WiredPluginEffect>(loaded);
+    }
+
+    [Fact]
+    public void ANewBoxNameLoadsItsBoxesInThePassOfTheRoom()
+    {
+        using var boxes = new PluginBoxes();
+        PluginGate();
+        var name = boxes.Name();
+        var item = Furni(240, InteractionType.None, WiredBoxType.None);
+        item.Definition.InteractionName = name;
+        item.Definition.ItemName = "plugin_furni";
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, item, 1, 3, 0, true, false, false));
+        boxes.Add(WiredBoxCategory.Action, definition => definition, name);
+        Plus.Plugins.IPluginEnvironment bridge = new Plus.Plugins.HotelPluginEnvironment(HotelCommands(),
+            Proxy<Plus.HabboHotel.GameClients.IGameClientManager>((_, _) => null), new BridgeValues(), new BridgeValues(),
+            Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance)
+        {
+            Rooms = Proxy<IRoomManager>((method, _) => method == nameof(IRoomManager.GetRooms) ? new List<Room> { _room } : throw new InvalidOperationException(method)),
+        };
+        Task added;
+
+        Monitor.Enter(_room.NavigationSync);
+
+        try {
+            added = Task.Run(() => bridge.WiredBoxesAdded([name]));
+
+            Assert.False(added.Wait(TimeSpan.FromMilliseconds(300)), "The boxes loaded while the room pass held the room.");
+            Assert.False(_room.GetWired().TryGet(item.Id, out _));
+        }
+        finally {
+            Monitor.Exit(_room.NavigationSync);
+        }
+
+        Assert.True(added.Wait(TimeSpan.FromSeconds(30)));
         Assert.True(_room.GetWired().TryGet(item.Id, out var loaded));
         Assert.IsType<WiredPluginEffect>(loaded);
     }
@@ -472,6 +723,7 @@ public partial class PlacedFurniRoomTests
     private Item Lamp(uint id, int x, int y)
     {
         var lamp = ExecutorFloor(id, x, y);
+        lamp.Definition.Modes = 2;
         lamp.ExtraData = new Plus.HabboHotel.Items.DataFormat.LegacyDataFormat { Data = "0" };
 
         return lamp;

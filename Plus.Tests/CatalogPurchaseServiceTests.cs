@@ -1263,6 +1263,20 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
+    public async Task AClubPurchaseThatThePlayerCannotPayIsNotBoughtWithoutTheQuestion()
+    {
+        var memberships = new RecordingMembership();
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(club: true, memberships: memberships, plugins: plugins, clubCredits: 500), plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+
+        Assert.Equal(0, memberships.Purchases);
+        Assert.Empty(events.Seen);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+    }
+
+    [Fact]
     public async Task AStoppedClubPurchaseIsNotBought()
     {
         var memberships = new RecordingMembership();

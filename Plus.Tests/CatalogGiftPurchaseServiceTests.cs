@@ -374,6 +374,24 @@ public sealed class CatalogGiftPurchaseServiceTests
         Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
     }
 
+    [Fact]
+    public async Task AClubGiftThatTheBuyerCannotPayIsNotBoughtWithoutTheQuestion()
+    {
+        var events = new RecordingPluginEvents { Asked = type => type == PluginHookType.Purchasing, Answer = _ => new(true, "No gifts today.") };
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        var context = CreateContext(club: true, plugins: plugins);
+        context.Sender.Credits = 5;
+        plugins.PlayerLoggedIn(context.Sender);
+        events.Forget();
+
+        await context.Service.Purchase(context.SenderClient, Request());
+
+        Assert.Empty(events.Seen);
+        Assert.Equal(0, context.Memberships.Purchases);
+        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+    }
+
     private static CatalogGiftPurchaseRequest Request(string recipient = "recipient", string extraData = "", string message = "hello") =>
         new(1, 2, extraData, recipient, message, 3, 4, 5, true);
 

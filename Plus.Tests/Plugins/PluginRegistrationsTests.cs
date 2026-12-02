@@ -120,6 +120,24 @@ public sealed class PluginRegistrationsTests : IDisposable
         Assert.DoesNotContain(registrations.Boxes, box => box.PluginId == _plugin);
     }
 
+    [Fact]
+    public void TheCodeOfAForgottenBoxIsNotGivenToANewBoxWhileTheHotelRuns()
+    {
+        var registrations = new PluginRegistrations(_store);
+        var other = _plugin + "x";
+        registrations.Register(_plugin, [Box("a", WiredBoxKind.Effect)]);
+        registrations.Forget(_plugin);
+
+        try {
+            var outcome = Assert.Single(registrations.Register(other, [Box("b", WiredBoxKind.Effect) with { Name = $"{other}_b" }]).Outcomes);
+
+            Assert.Equal("20001", outcome.Value);
+        }
+        finally {
+            WiredBoxRegistry.RemovePlugin($"{other}_b");
+        }
+    }
+
     public void Dispose()
     {
         foreach (var name in WiredBoxRegistry.Plugins.Keys.Where(name => name.StartsWith(_plugin + "_", StringComparison.Ordinal)).ToList()) {

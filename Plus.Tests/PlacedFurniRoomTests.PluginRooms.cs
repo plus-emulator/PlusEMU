@@ -274,12 +274,36 @@ public partial class PlacedFurniRoomTests
             }
         });
 
-        var (_, answer) = await RoomsBridge(placement).PlaceFurniAsync(new(42, 7, [.. Enumerable.Repeat(new FurniPlaceRow(120, 1, 1, 0, "", false, 0), 20)]));
+        // The batch gives the room away between two furni. This context makes that moment long enough to see on a busy machine.
+        var context = SynchronizationContext.Current;
+        Task<(CallOutcome Outcome, BatchAnswer Answer)> batch;
+        SynchronizationContext.SetSynchronizationContext(new PausedContext());
+
+        try {
+            batch = RoomsBridge(placement).PlaceFurniAsync(new(42, 7, [.. Enumerable.Repeat(new FurniPlaceRow(120, 1, 1, 0, "", false, 0), 20)]));
+        }
+        finally {
+            SynchronizationContext.SetSynchronizationContext(context);
+        }
+
+        var (_, answer) = await batch;
         Assert.True(room!.Join(TimeSpan.FromSeconds(10)));
 
         Assert.Equal(20, answer.Done);
         Assert.True(onRoomPass);
         Assert.InRange(startedWhenTheRoomRan, 1, 19);
+    }
+
+    /// <summary>Runs what waits for it on a thread of its own, after a short pause.</summary>
+    private sealed class PausedContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback callback, object? state) => new Thread(() =>
+        {
+            Thread.Sleep(15);
+            SetSynchronizationContext(this);
+            callback(state);
+        })
+        { IsBackground = true }.Start();
     }
 
     [Fact]

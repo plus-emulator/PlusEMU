@@ -176,9 +176,15 @@ public sealed class ClientMessageTests
         var launcher = new FakeLauncher();
         await using var harness = await new PluginHarness(launcher: launcher).Add("talker").Started();
         var events = new PluginEvents(harness.Manager);
+
+        lock (harness.Hotel.Online) {
+            harness.Hotel.Online.Add(Frank);
+        }
+
         events.PlayerLoggedIn(Frank);
         await harness.Manager.RestartAsync("talker");
         await harness.WaitFor("talker", PluginState.Active);
+        await PluginHarness.Until(() => harness.Status("talker").EventsWaiting == 0, "the new process has its list of players");
         int Told() => launcher.Current.Invokes.Count(invoke => invoke.Kind == InvokeKind.ClientReady);
 
         events.ClientMessage(42, "volt.ready", 0, Json(Ready));

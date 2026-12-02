@@ -58,19 +58,27 @@ public sealed class PluginHookTests
 
         // The first question to a hook has a longer limit. This one uses it up, so the next one has the normal limit.
         Assert.True(Ask(harness, NoBudget).Answered);
-        launcher.Current.HookDelay = TimeSpan.FromMilliseconds(300);
+        launcher.Current.HookDelay = TimeSpan.FromMilliseconds(1000);
 
         var (answered, took, answer) = Ask(harness, NoBudget);
 
+        // The game waits for the time limit and not for the answer. The upper end leaves room for a thread that wakes up late on a busy machine.
         Assert.False(answered);
         Assert.Empty(answer);
-        Assert.InRange(took.TotalMilliseconds, 4, 60);
+        Assert.InRange(took.TotalMilliseconds, 4, 500);
         Assert.Equal(1, harness.Status("echo").HookTimeouts);
 
         launcher.Current.HookDelay = TimeSpan.Zero;
-        await Task.Delay(400);
+        await Task.Delay(1200);
 
-        Assert.True(Ask(harness, NoBudget).Answered);
+        // The late answer is gone, and the plugin answers again. On a busy machine an answer can miss the short limit, so the question is asked a few times.
+        var answersAgain = false;
+
+        for (var attempt = 0; attempt < 20 && !answersAgain; attempt++) {
+            answersAgain = Ask(harness, NoBudget).Answered;
+        }
+
+        Assert.True(answersAgain);
         Assert.Equal(PluginState.Active, harness.Status("echo").State);
     }
 

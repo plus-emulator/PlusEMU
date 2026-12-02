@@ -538,6 +538,13 @@ public class Habbo
             }
         }
 
+        // Asked after every check of the room, so a stopped entry ends like an entry that the room refuses.
+        if (room.Plugins?.RoomEntering(this, room) == false) {
+            Client.Send(new CloseConnectionComposer());
+
+            return false;
+        }
+
         WiredRoomNetworkDestination = networkDestination == id ? id : 0;
         WiredRoomEntrySourceRoomId = sourceRoomId;
         WiredRoomEntryDestinationRoomId = id;

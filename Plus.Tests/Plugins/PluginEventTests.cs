@@ -33,7 +33,7 @@ public sealed class PluginEventTests
         events.PlayerEnteredRoom(42, 15, "Lobby", 7, "Owner");
         events.PlayerChatted(42, 15, "hello", Talk);
         events.PlayerLeftRoom(42, 15);
-        events.PlayerLoggedOut(42);
+        events.PlayerLoggedOut(PluginHarness.Frank);
 
         Assert.Equal("login Reader look=look-r online=True", Seen(harness));
         Assert.Equal("login Frank look=hr-100-61 online=True", Seen(harness));
@@ -77,7 +77,7 @@ public sealed class PluginEventTests
 
         Assert.Equal((42, "Reader@none,Frank@15"), RunWho(harness));
 
-        events.PlayerLoggedOut(42);
+        events.PlayerLoggedOut(PluginHarness.Frank);
         Seen(harness);
 
         Assert.Equal((42, "Reader@none"), RunWho(harness));
@@ -137,7 +137,12 @@ public sealed class PluginEventTests
     [Fact]
     public async Task APluginThatAnswersTooLateOrFailsIsLeftOut()
     {
-        await using var harness = await new PluginHarness(options => options.HookMicroseconds = 100_000).Add("echo").Add("watcher").Started();
+        await using var harness = await new PluginHarness(options =>
+        {
+            options.HookMicroseconds = 100_000;
+            options.RoomHookBudgetMicroseconds = 1_000_000;
+            options.ProcessHookBudgetMicroseconds = 1_000_000;
+        }).Add("echo").Add("watcher").Started();
         var events = new PluginEvents(harness.Manager);
         events.PlayerLoggedIn(PluginHarness.Frank);
 

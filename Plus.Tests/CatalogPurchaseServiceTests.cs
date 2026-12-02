@@ -24,6 +24,8 @@ using Plus.HabboHotel.Users.Inventory.Badges;
 using Plus.HabboHotel.Users.Inventory.Bots;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.HabboHotel.Users.Inventory.Pets;
+using Plus.Plugins;
+using Plus.Tests.Plugins;
 using Xunit;
 
 namespace Plus.Tests;
@@ -641,7 +643,7 @@ public sealed class CatalogPurchaseServiceTests
         string itemName = "chair", CatalogProduct? product = null, Plus.HabboHotel.Catalog.BuildersClub.IBuildersClubService? buildersClub = null,
         IReadOnlyList<CatalogProduct>? products = null, RecordingMembership? memberships = null, IPlannedShutdown? plannedShutdown = null,
         IBadgeManager? badges = null, IAvatarEffectStore? effects = null, IHabbiconService? habbicons = null,
-        IHabbiconAchievementService? habbiconAchievements = null, IAchievementManager? achievements = null)
+        IHabbiconAchievementService? habbiconAchievements = null, IAchievementManager? achievements = null, IGamePlugins? plugins = null)
     {
         var definition = new ItemDefinition
         {
@@ -717,7 +719,7 @@ public sealed class CatalogPurchaseServiceTests
             new FixedClock(new DateTimeOffset(2040, 2, 3, 4, 5, 6, TimeSpan.Zero)),
             NullLogger<CatalogPurchaseService>.Instance,
             buildersClub,
-            plannedShutdown, habbiconAchievements);
+            plannedShutdown, habbiconAchievements, plugins);
 
         return new(service, client, habbo, sent, rewards, factory, botStore, tracks);
     }
@@ -1063,6 +1065,77 @@ public sealed class CatalogPurchaseServiceTests
 
             return Default(targetMethod?.ReturnType);
         }
+    }
+
+    private static (GamePlugins Plugins, RecordingPluginEvents Events) Plugins()
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+
+        return (plugins, events);
+    }
+
+    private static TestContext OnlineForPlugins(TestContext context, GamePlugins plugins, RecordingPluginEvents events)
+    {
+        plugins.PlayerLoggedIn(context.Habbo);
+        events.Forget();
+
+        return context;
+    }
+
+    [Fact]
+    public async Task ACatalogPurchaseIsToldToThePluginsWithTheAmountAndTheTotalPrice()
+    {
+        var (plugins, events) = Plugins();
+        var one = OnlineForPlugins(Context(plugins: plugins), plugins, events);
+        await one.Service.Purchase(one.Client, new(1, 2, "", 1));
+
+        Assert.Equal(["purchase 42 page 1 offer 2 chair x1 credits 10 points 0 type 0"], events.Seen);
+
+        var six = OnlineForPlugins(Context(plugins: plugins, points: 2, pointsType: 5), plugins, events);
+        six.Habbo.Currencies[5] = 100;
+
+        await six.Service.Purchase(six.Client, new(1, 2, "", 6));
+
+        // Every sixth item of a bulk purchase is free.
+        Assert.Equal(["purchase 42 page 1 offer 2 chair x6 credits 50 points 10 type 5"], events.Seen);
+    }
+
+    [Fact]
+    public async Task ARefusedPurchaseIsNotToldToThePlugins()
+    {
+        var (plugins, events) = Plugins();
+        var context = OnlineForPlugins(Context(chargeSucceeds: false, plugins: plugins), plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        Assert.Empty(events.Seen);
+    }
+
+    [Fact]
+    public async Task AHabbiconPurchaseIsToldToThePlugins()
+    {
+        var snapshot = HabbiconTestSupport.Snapshot();
+        var store = CatalogSnapshotTestSupport.Proxy<IHabbiconService>((_, _) => new HabbiconChange(snapshot, [snapshot.RequireItem(61)], null));
+        var (plugins, events) = Plugins();
+        var context = OnlineForPlugins(Context(product: new CatalogProduct { Type = CatalogProductType.Habbicon, HabbiconId = 61 }, habbicons: store, plugins: plugins),
+            plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        Assert.Equal(["purchase 42 page 1 offer 2 chair x1 credits 10 points 0 type 0"], events.Seen);
+    }
+
+    [Fact]
+    public async Task AClubPurchaseIsToldToThePluginsWithTheClubOffer()
+    {
+        var (plugins, events) = Plugins();
+        var context = OnlineForPlugins(Context(club: true, plugins: plugins), plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+
+        Assert.Equal(["purchase 42 page 1 offer 9 HC_31 x1 credits 0 points 0 type 0"], events.Seen);
     }
 
     private sealed class RecordingMembership : IClubMembershipService

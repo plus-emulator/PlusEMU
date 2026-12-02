@@ -19,6 +19,8 @@ using Plus.HabboHotel.Users.Inventory.Badges;
 using Plus.HabboHotel.Users.Inventory.Bots;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.HabboHotel.Users.Inventory.Pets;
+using Plus.Plugins;
+using Plus.Tests.Plugins;
 using Xunit;
 
 namespace Plus.Tests;
@@ -296,13 +298,46 @@ public sealed class CatalogGiftPurchaseServiceTests
         Assert.Equal(GiftWrap.PresentData("recipient", "you badword", 1, 50, 3, 4, 5), context.Store.PresentExtraData);
     }
 
+    [Theory]
+    [InlineData(false, "purchase 1 page 1 offer 2 chair x1 credits 10 points 0 type 0")]
+    [InlineData(true, "purchase 1 page 1 offer 2 HC_31 x1 credits 10 points 0 type 0")]
+    public async Task AGiftIsToldToThePluginsAsThePurchaseOfTheBuyer(bool club, string purchase)
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        var context = CreateContext(club: club, plugins: plugins);
+        plugins.PlayerLoggedIn(context.Sender);
+        plugins.PlayerLoggedIn(context.Recipient);
+        events.Forget();
+
+        await context.Service.Purchase(context.SenderClient, Request());
+
+        Assert.Equal([purchase], events.Seen);
+    }
+
+    [Fact]
+    public async Task AGiftThatIsNotBoughtIsNotToldToThePlugins()
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        var context = CreateContext(recipientAllowsGifts: false, plugins: plugins);
+        plugins.PlayerLoggedIn(context.Sender);
+        events.Forget();
+
+        await context.Service.Purchase(context.SenderClient, Request());
+
+        Assert.Empty(events.Seen);
+    }
+
     private static CatalogGiftPurchaseRequest Request(string recipient = "recipient", string extraData = "", string message = "hello") =>
         new(1, 2, extraData, recipient, message, 3, 4, 5, true);
 
     private static Context CreateContext(bool enabled = true, bool missingRecipient = false,
         bool recipientIsSender = false, bool recipientAllowsGifts = true, bool storeFails = false, string attachedBadge = "",
         bool club = false, IPlannedShutdown? plannedShutdown = null, InteractionType contentType = InteractionType.None,
-        string itemName = "chair")
+        string itemName = "chair", IGamePlugins? plugins = null)
     {
         var content = new ItemDefinition
         {
@@ -365,7 +400,7 @@ public sealed class CatalogGiftPurchaseServiceTests
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<CatalogFurniExtraData>.Instance),
             clock,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<CatalogGiftPurchaseService>.Instance,
-            plannedShutdown);
+            plannedShutdown, plugins);
 
         return new(service, senderClient, sender, recipient, senderPackets, recipientPackets, clients, rewards, store, clock, memberships);
     }

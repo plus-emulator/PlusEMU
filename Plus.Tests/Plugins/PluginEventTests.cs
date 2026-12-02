@@ -318,6 +318,165 @@ public sealed class PluginEventTests
         }
     }
 
+    private static FurniSnapshot Chair(int x = 1, int rotation = 0) => new(30, 5, "chair", "default", x, 1, 1, 2, 0.5, rotation, "1", 42);
+
+    /// <summary>A watcher plugin that knows the reader and Frank, with their logins already read.</summary>
+    private static async Task<(PluginHarness Harness, PluginEvents Events)> WatcherWithPlayers(Action<PluginOptions>? configure = null)
+    {
+        var harness = await new PluginHarness(configure).Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(Reader);
+        events.PlayerLoggedIn(PluginHarness.Frank);
+        Seen(harness);
+        Seen(harness);
+
+        return (harness, events);
+    }
+
+    [Fact]
+    public async Task FurniThatAPlayerPlacesMovesRotatesAndPicksUpReachesThePlugin()
+    {
+        var (harness, events) = await WatcherWithPlayers();
+        await using var _ = harness;
+
+        Assert.True(events.Wants(PluginEventType.FurniPlaced));
+        events.FurniChanged(PluginEventType.FurniPlaced, new(42, 15, Chair(), 0, 0, 0));
+        events.FurniChanged(PluginEventType.FurniMoved, new(42, 15, Chair(x: 2), 1, 1, 0));
+        events.FurniChanged(PluginEventType.FurniRotated, new(42, 15, Chair(x: 2, rotation: 2), 0, 0, 0));
+        events.FurniChanged(PluginEventType.FurniPickedUp, new(42, 15, Chair(x: 2, rotation: 2), 0, 0, 0));
+
+        Assert.Equal("furni placed Frank 30 chair/default def=5 at 1,1 size 1x2 z=0.5 rot 0 state=1 owner=42 in 15", Seen(harness));
+        Assert.Equal("furni moved Frank 30 from 1,1 to 2,1 in 15", Seen(harness));
+        Assert.Equal("furni rotated Frank 30 from 0 to 2 in 15", Seen(harness));
+        Assert.Equal("furni picked up Frank 30 in 15", Seen(harness));
+    }
+
+    [Fact]
+    public async Task AFurniThatAPlayerUsesReachesThePlugin()
+    {
+        var (harness, events) = await WatcherWithPlayers();
+        await using var _ = harness;
+
+        events.FurniChanged(PluginEventType.FurniUsed, new(42, 15, Chair(), 0, 0, 0));
+
+        Assert.Equal("furni used Frank 30 state=1 in 15", Seen(harness));
+    }
+
+    [Fact]
+    public async Task APurchaseReachesThePluginWithItsPrice()
+    {
+        var (harness, events) = await WatcherWithPlayers();
+        await using var _ = harness;
+
+        events.PurchaseCompleted(new(42, 1, 2, "chair", 3, 25, 5, 0));
+
+        Assert.Equal("purchase Frank page 1 offer 2 chair x3 credits 25 points 5 of 0", Seen(harness));
+    }
+
+    [Fact]
+    public async Task ATradeReachesThePluginWithBothPlayers()
+    {
+        var (harness, events) = await WatcherWithPlayers();
+        await using var _ = harness;
+
+        events.TradeCompleted(42, 1, 15);
+
+        Assert.Equal("trade Frank Reader in 15", Seen(harness));
+    }
+
+    [Fact]
+    public async Task AnAchievementLevelReachesThePlugin()
+    {
+        var (harness, events) = await WatcherWithPlayers();
+        await using var _ = harness;
+
+        events.AchievementUnlocked(42, "ACH_RoomEntry", 2);
+
+        Assert.Equal("achievement Frank ACH_RoomEntry 2", Seen(harness));
+    }
+
+    [Fact]
+    public async Task AGameScoreReachesThePluginWithThePlayerWhoScoredWhenThereIsOne()
+    {
+        var (harness, events) = await WatcherWithPlayers();
+        await using var _ = harness;
+
+        events.GameScoreChanged(15, 1, 7, 42);
+        events.GameScoreChanged(15, 3, 2, 0);
+
+        Assert.Equal("score in 15 Red 7 by Frank", Seen(harness));
+        Assert.Equal("score in 15 Blue 2 by nobody", Seen(harness));
+    }
+
+    [Fact]
+    public async Task ALoadedRoomReachesThePlugin()
+    {
+        var (harness, events) = await WatcherWithPlayers();
+        await using var _ = harness;
+
+        events.RoomLoaded(15, "Lobby", 7, "Owner");
+
+        Assert.Equal("room loaded 15 Lobby owner=Owner (7)", Seen(harness));
+    }
+
+    [Fact]
+    public async Task AStepReachesAPluginThatTakesEventsNow()
+    {
+        var (harness, events) = await WatcherWithPlayers();
+        await using var _ = harness;
+
+        Assert.True(events.Wants(PluginEventType.PlayerStepped));
+        events.PlayerStepped(new(42, 15, 3, 1, 1, 2, 1));
+
+        Assert.Equal("step Frank in 15 avatar 3 1,1 to 2,1", Seen(harness));
+        Assert.Equal(0, harness.Status("watcher").EventsDropped);
+    }
+
+    [Fact]
+    public async Task AStepIsNotKeptForAPluginThatRestartsAndIsCounted()
+    {
+        await using var harness = new PluginHarness(options => options.FirstRestartDelayMs = 1500).Add("watcher").Add("faulty");
+        harness.Hotel.Online.AddRange([Reader, PluginHarness.Frank]);
+        await harness.Started();
+        var events = new PluginEvents(harness.Manager);
+        harness.Run("faulty", "fault", "failfast");
+        await harness.WaitFor("watcher", PluginState.Restarting);
+
+        events.PlayerStepped(new(42, 15, 3, 1, 1, 2, 1));
+        events.PlayerChatted(42, 15, "after the step", Talk);
+
+        Assert.Equal("chat Frank in 15: after the step (Talk)", Seen(harness));
+        Assert.Equal(1, harness.Status("watcher").EventsDropped);
+
+        // The plugin takes events again once the events that waited for it are sent.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        var step = "";
+
+        while (step == "" && DateTime.UtcNow < deadline) {
+            events.PlayerStepped(new(42, 15, 3, 2, 1, 3, 1));
+            step = harness.Hotel.Whispers.TryTake(out var whisper, TimeSpan.FromMilliseconds(100)) ? whisper.Text : "";
+        }
+
+        Assert.Equal("step Frank in 15 avatar 3 2,1 to 3,1", step);
+    }
+
+    [Fact]
+    public async Task APluginThatDidNotAskForTheNewEventsIsNotToldAboutThem()
+    {
+        await using var harness = await new PluginHarness().Add("echo").Started();
+        var events = new PluginEvents(harness.Manager);
+        PluginEventType[] added = [PluginEventType.PlayerStepped, PluginEventType.FurniPlaced, PluginEventType.FurniMoved, PluginEventType.FurniRotated,
+            PluginEventType.FurniPickedUp, PluginEventType.FurniUsed, PluginEventType.PurchaseCompleted, PluginEventType.TradeCompleted,
+            PluginEventType.AchievementUnlocked, PluginEventType.GameScoreChanged, PluginEventType.RoomLoaded];
+
+        Assert.All(added, type => Assert.False(events.Wants(type)));
+
+        events.PlayerStepped(new(42, 15, 3, 1, 1, 2, 1));
+        events.RoomLoaded(15, "Lobby", 7, "Owner");
+
+        Assert.Equal(0, harness.Status("echo").EventsDropped);
+    }
+
     /// <summary>A hotel where some players are online when a plugin process starts.</summary>
     private sealed class OnlineHotel(FakeHotel hotel, params PlayerSnapshot[] online) : IPluginEnvironment
     {

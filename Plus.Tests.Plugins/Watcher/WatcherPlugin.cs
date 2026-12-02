@@ -10,7 +10,18 @@ public sealed class Journal(IPlayers players) :
     IEventHandler<PlayerLoggedOut>,
     IEventHandler<PlayerEnteredRoom>,
     IEventHandler<PlayerLeftRoom>,
-    IEventHandler<PlayerChatted>
+    IEventHandler<PlayerChatted>,
+    IEventHandler<PlayerStepped>,
+    IEventHandler<FurniPlaced>,
+    IEventHandler<FurniMoved>,
+    IEventHandler<FurniRotated>,
+    IEventHandler<FurniPickedUp>,
+    IEventHandler<FurniUsed>,
+    IEventHandler<PurchaseCompleted>,
+    IEventHandler<TradeCompleted>,
+    IEventHandler<AchievementUnlocked>,
+    IEventHandler<GameScoreChanged>,
+    IEventHandler<RoomLoaded>
 {
     private static readonly PlayerId Reader = new(1);
 
@@ -23,6 +34,37 @@ public sealed class Journal(IPlayers players) :
     public ValueTask HandleAsync(PlayerLeftRoom e, EventContext context) => Tell($"leave {e.Player.Name} room={e.RoomId} now={e.Player.RoomId?.ToString() ?? "none"}");
 
     public ValueTask HandleAsync(PlayerChatted e, EventContext context) => Tell($"chat {e.Player.Name} in {e.RoomId}: {e.Text} ({e.Kind})");
+
+    public ValueTask HandleAsync(PlayerStepped e, EventContext context) =>
+        Tell($"step {e.Player.Name} in {e.RoomId} avatar {e.Avatar} {e.From.X},{e.From.Y} to {e.To.X},{e.To.Y}");
+
+    public ValueTask HandleAsync(FurniPlaced e, EventContext context)
+    {
+        var furni = e.Furni;
+
+        return Tell(FormattableString.Invariant(
+            $"furni placed {e.Player.Name} {furni.Id} {furni.ItemName}/{furni.InteractionName} def={furni.DefinitionId} at {furni.Tile.X},{furni.Tile.Y} size {furni.Width}x{furni.Length} z={furni.Height} rot {furni.Rotation} state={furni.State} owner={furni.OwnerId} in {e.RoomId}"));
+    }
+
+    public ValueTask HandleAsync(FurniMoved e, EventContext context) =>
+        Tell($"furni moved {e.Player.Name} {e.Furni.Id} from {e.From.X},{e.From.Y} to {e.Furni.Tile.X},{e.Furni.Tile.Y} in {e.RoomId}");
+
+    public ValueTask HandleAsync(FurniRotated e, EventContext context) => Tell($"furni rotated {e.Player.Name} {e.Furni.Id} from {e.OldRotation} to {e.Furni.Rotation} in {e.RoomId}");
+
+    public ValueTask HandleAsync(FurniPickedUp e, EventContext context) => Tell($"furni picked up {e.Player.Name} {e.Furni.Id} in {e.RoomId}");
+
+    public ValueTask HandleAsync(FurniUsed e, EventContext context) => Tell($"furni used {e.Player.Name} {e.Furni.Id} state={e.Furni.State} in {e.RoomId}");
+
+    public ValueTask HandleAsync(PurchaseCompleted e, EventContext context) =>
+        Tell($"purchase {e.Player.Name} page {e.PageId} offer {e.OfferId} {e.OfferName} x{e.Amount} credits {e.Credits} points {e.Points} of {e.PointsCurrency.Type}");
+
+    public ValueTask HandleAsync(TradeCompleted e, EventContext context) => Tell($"trade {e.First.Name} {e.Second.Name} in {e.RoomId}");
+
+    public ValueTask HandleAsync(AchievementUnlocked e, EventContext context) => Tell($"achievement {e.Player.Name} {e.Achievement} {e.Level}");
+
+    public ValueTask HandleAsync(GameScoreChanged e, EventContext context) => Tell($"score in {e.RoomId} {e.Team} {e.Score} by {e.Player?.Name ?? "nobody"}");
+
+    public ValueTask HandleAsync(RoomLoaded e, EventContext context) => Tell($"room loaded {e.Room.Id} {e.Room.Name} owner={e.Room.OwnerName} ({e.Room.OwnerId})");
 
     private ValueTask Tell(string text) => players.Find(Reader)?.WhisperAsync(text) ?? ValueTask.CompletedTask;
 }

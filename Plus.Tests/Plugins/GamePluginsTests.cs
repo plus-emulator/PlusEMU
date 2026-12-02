@@ -1,6 +1,9 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Users;
 using Plus.Plugin.Protocol;
 using Plus.Plugins;
@@ -317,5 +320,188 @@ public sealed class GamePluginsTests
         Assert.True(_plugins.PlayerWalkRequested(frank, _lobby, 1, 2, 3, 4));
         Leave(avatar, _lobby);
         _plugins.PlayerLoggedOut(frank);
+    }
+
+    private static Item Chair(uint id = 30) => new()
+    {
+        Id = id,
+        OwnerId = 7,
+        GetX = 3,
+        GetY = 4,
+        GetZ = 1.5,
+        Rotation = 2,
+        ExtraData = new LegacyDataFormat { Data = "1" },
+        Definition = new ItemDefinition { Id = 5, ItemName = "chair", InteractionName = "default", Width = 2, Length = 1 },
+    };
+
+    private RoomUser LoggedInAndInLobby(Habbo habbo)
+    {
+        _plugins.PlayerLoggedIn(habbo);
+        var avatar = Enter(habbo, _lobby, 3);
+        _events.Forget();
+
+        return avatar;
+    }
+
+    [Fact]
+    public void FurniEventsCarryTheFurniWithItsRotationApplied()
+    {
+        var frank = Player();
+        var chair = Chair();
+        _plugins.PlayerLoggedIn(frank);
+        _events.Forget();
+
+        _plugins.FurniPlaced(frank, _lobby, chair);
+        _plugins.FurniMoved(frank, _lobby, chair, 1, 4);
+        _plugins.FurniRotated(frank, _lobby, chair, 0);
+        _plugins.FurniUsed(frank, _lobby, chair);
+        _plugins.FurniPickedUp(frank, _lobby, chair);
+
+        Assert.Equal([
+            "FurniPlaced 42 room 15 furni 30 at 3,4 rot 2",
+            "FurniMoved 42 room 15 furni 30 at 3,4 rot 2 from 1,4",
+            "FurniRotated 42 room 15 furni 30 at 3,4 rot 2 from rot 0",
+            "FurniUsed 42 room 15 furni 30 at 3,4 rot 2",
+            "FurniPickedUp 42 room 15 furni 30 at 3,4 rot 2",
+        ], _events.Seen);
+
+        // A furni two tiles wide along X covers two tiles along Y when it is turned a quarter.
+        Assert.Equal(new FurniSnapshot(30, 5, "chair", "default", 3, 4, 1, 2, 1.5, 2, "1", 7), _events.FurniChanges[0].Furni);
+    }
+
+    [Fact]
+    public void AFurniWhoseIdDoesNotFitTheSdkGivesNoEvent()
+    {
+        var frank = Player();
+        _plugins.PlayerLoggedIn(frank);
+        _events.Forget();
+
+        _plugins.FurniPlaced(frank, _lobby, Chair(0x8000_0001));
+        _plugins.FurniUsed(frank, _lobby, Chair(0x8000_0001));
+
+        Assert.Empty(_events.Seen);
+    }
+
+    [Fact]
+    public void EventsAboutAPlayerWhoIsNotOnlineAreNotTold()
+    {
+        var frank = Player();
+        var reader = Player(1, "Reader");
+        _plugins.PlayerLoggedIn(reader);
+        _events.Forget();
+
+        _plugins.FurniPlaced(frank, _lobby, Chair());
+        _plugins.FurniUsed(frank, _lobby, Chair());
+        _plugins.PurchaseCompleted(frank, new(1, 2, "chair", 1, 10, 0, 0));
+        _plugins.AchievementUnlocked(frank, "ACH_RoomEntry", 1);
+        _plugins.TradeCompleted(reader, frank, _lobby);
+        _plugins.TradeCompleted(frank, reader, _lobby);
+        _plugins.FurniPlaced(Player(), _lobby, Chair());
+
+        Assert.Empty(_events.Seen);
+    }
+
+    [Fact]
+    public void APurchaseATradeAndAnAchievementAreToldForPlayersWhoAreOnline()
+    {
+        var frank = Player();
+        var reader = Player(1, "Reader");
+        _plugins.PlayerLoggedIn(frank);
+        _plugins.PlayerLoggedIn(reader);
+        _events.Forget();
+
+        _plugins.PurchaseCompleted(frank, new(1, 2, "chair", 3, 25, 5, 101));
+        _plugins.TradeCompleted(frank, reader, _lobby);
+        _plugins.AchievementUnlocked(frank, "ACH_RoomEntry", 2);
+
+        Assert.Equal([
+            "purchase 42 page 1 offer 2 chair x3 credits 25 points 5 type 101",
+            "trade 42 1 room 15",
+            "achievement 42 ACH_RoomEntry level 2",
+        ], _events.Seen);
+    }
+
+    [Fact]
+    public void AStepIsToldOnlyForThePlayersOwnAvatarInThatRoom()
+    {
+        var frank = Player();
+        var avatar = LoggedInAndInLobby(frank);
+        avatar.X = 2;
+        avatar.Y = 1;
+
+        _plugins.PlayerStepped(avatar, _lobby, 1, 1);
+        _plugins.PlayerStepped(Avatar(frank, _lobby, 4), _lobby, 1, 1);
+        _plugins.PlayerStepped(avatar, _garden, 1, 1);
+        Leave(avatar, _lobby);
+        _plugins.PlayerStepped(avatar, _lobby, 2, 1);
+
+        Assert.Equal(["step 42 room 15 avatar 3 1,1 to 2,1", "leave 42 room 15"], _events.Seen);
+    }
+
+    [Fact]
+    public void NothingIsToldWhenNoPluginAskedForTheEvent()
+    {
+        var frank = Player();
+        var avatar = LoggedInAndInLobby(frank);
+        _events.Wanted = _ => false;
+
+        _plugins.PlayerStepped(avatar, _lobby, 1, 1);
+        _plugins.FurniPlaced(frank, _lobby, Chair());
+        _plugins.FurniUsed(frank, _lobby, Chair());
+        _plugins.PurchaseCompleted(frank, new(1, 2, "chair", 1, 10, 0, 0));
+        _plugins.AchievementUnlocked(frank, "ACH_RoomEntry", 1);
+        _plugins.GameScoreChanged(_lobby, Team.Red, 3, avatar);
+        _plugins.RoomLoaded(_lobby);
+
+        Assert.False(_plugins.WantsGameScores);
+        Assert.Empty(_events.Seen);
+    }
+
+    [Fact]
+    public void AScoreIsToldWithTheScorerWhenThePlayerIsOnline()
+    {
+        var frank = Player();
+        var avatar = LoggedInAndInLobby(frank);
+        var stranger = Avatar(Player(9, "Stranger"), _lobby, 5);
+
+        Assert.True(_plugins.WantsGameScores);
+
+        _plugins.GameScoreChanged(_lobby, Team.Red, 3, avatar);
+        _plugins.GameScoreChanged(_lobby, Team.Blue, 1, stranger);
+        _plugins.GameScoreChanged(_lobby, Team.Yellow, 0, null);
+
+        Assert.Equal(["score room 15 Red 3 by 42", "score room 15 Blue 1 by 0", "score room 15 Yellow 0 by 0"], _events.Seen);
+    }
+
+    [Fact]
+    public void ALoadedRoomIsToldWithItsOwner()
+    {
+        _plugins.RoomLoaded(_garden);
+
+        Assert.Equal(["loaded room 16 Garden owner 8 guest"], _events.Seen);
+    }
+
+    [Fact]
+    public void AFailureInThePluginLayerDoesNotReachTheGameForTheNewEvents()
+    {
+        var frank = Player();
+        var avatar = LoggedInAndInLobby(frank);
+        _events.Fail = true;
+
+        _plugins.PlayerStepped(avatar, _lobby, 1, 1);
+        _plugins.FurniPlaced(frank, _lobby, Chair());
+        _plugins.PurchaseCompleted(frank, new(1, 2, "chair", 1, 10, 0, 0));
+        _plugins.TradeCompleted(frank, frank, _lobby);
+        _plugins.AchievementUnlocked(frank, "ACH_RoomEntry", 1);
+        _plugins.GameScoreChanged(_lobby, Team.Red, 3, avatar);
+        _plugins.RoomLoaded(_lobby);
+
+        _events.Fail = false;
+        _events.Wanted = _ => throw new InvalidOperationException("the plugin layer failed on purpose");
+
+        _plugins.PlayerStepped(avatar, _lobby, 1, 1);
+        _plugins.FurniUsed(frank, _lobby, Chair());
+        Assert.False(_plugins.WantsGameScores);
+        _plugins.RoomLoaded(_lobby);
     }
 }

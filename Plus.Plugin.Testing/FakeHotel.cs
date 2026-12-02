@@ -718,6 +718,11 @@ public sealed class FakeHotel : IAsyncDisposable
             BindMessage(binding);
         }
 
+        // The fake runs no Wired. A box class is in the container, so a test can call Run or Check itself.
+        if (typeof(IWiredBox).IsAssignableFrom(type)) {
+            _services.TryAddSingleton(type);
+        }
+
         if (type.GetCustomAttribute<SettingsAttribute>() != null) {
             SetValues(Settings, type, _options.Settings);
         }

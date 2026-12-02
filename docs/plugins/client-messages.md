@@ -201,7 +201,7 @@ A field has a `type` and a `label`:
 | `team` | `slot`, `min` 1, `max` 4, `default` | The same, 1 red, 2 green, 3 blue, 4 yellow |
 | `text` | `max` | The text of the box, at most `max` characters |
 | `furni` | `max` | The picked furni, at most `max`. No wall furni |
-| `userSource` | | The user source: 0 the user of the event, 200 the selector, 201 the signal |
+| `userSource` | | The user source: 0 the user of the event, 200 the selector, 201 the signal. In a stack with the click trigger or the bot trigger, the editor packet also offers the user of that trigger (11 the clicked user, 10 the user that the bot reached), as for the boxes of the hotel, and the emulator takes it on a save |
 | `furniSource` | | The furni source: 0 the furni of the event, 100 the picked furni, 200 the selector, 201 the signal |
 | `delay` | | The delay of an effect, as the hotel's effects have it |
 

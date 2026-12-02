@@ -119,7 +119,7 @@ The room owner sets up a box in an editor window. `Editor` says which one. Witho
 | `TeamField(label, slot)` | 1 to 4 in a slot | Read it with `Settings.Team(slot)`. |
 | `TextField(label, maxLength)` | `Settings.Text` | One per box, 1 to 1,000 characters. |
 | `FurniPickerField(label, max)` | `Settings.FurniIds` | One per box, 1 to 20 furni. |
-| `AvatarSourceField`, `FurniSourceField` | Where the box takes avatars or furni from. The avatars come as `Actor`, one for each run, when the box has `Needs = HookContext.Actor`. | One of each per box. |
+| `AvatarSourceField`, `FurniSourceField` | Where the box takes avatars or furni from. The avatars come as `Actor`, one for each run, when the box has `Needs = HookContext.Actor`. The room owner picks the source in the editor: the avatar of the event, a selector or a signal. In a stack with the click trigger or the bot trigger, the avatar of that trigger is a choice too. | One of each per box. |
 | `DelayField(label)` | `Settings.Delay` | Effects only. |
 
 A box has at most 24 fields, and a label has at most 100 characters. Read a number with `hook.Settings.Number(slot, fallback)`. The fallback counts for a box that was saved before the field existed.

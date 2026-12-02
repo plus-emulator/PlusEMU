@@ -8,7 +8,8 @@ These pages show you how to write, test and load a plugin. Start with [Your firs
 
 - Answer chat commands, such as `:hello`.
 - React to events, such as a login or a chat line.
-- Stop or change an action before it happens, with a hook. Today a hook can see chat lines and walk requests.
+- Stop or change an action before it happens, with a hook: a chat line, a walk, a furni use, place or move, a purchase or a room entry.
+- Add Wired effects, conditions and triggers.
 - Keep settings and texts that the owner can change.
 - Store data in its own tables, and keep data per player.
 - Give or take credits, other currencies, furni and badges, at most once for each key.
@@ -17,7 +18,7 @@ These pages show you how to write, test and load a plugin. Start with [Your firs
 - Answer RCON commands, so a website can talk to it.
 - Send messages to its client part in Volt, and get messages back.
 
-Rooms, Wired boxes and furniture interactions are not ready yet. The SDK has their types, but the emulator does not use them. These pages leave them out.
+The rooms API (`IRooms`) and furniture interactions are not ready yet. The SDK has their types, but the emulator does not use them. These pages leave them out.
 
 ## Pages
 
@@ -26,18 +27,19 @@ Rooms, Wired boxes and furniture interactions are not ready yet. The SDK has the
 3. [How plugin code runs](how-code-runs.md): the queue, hooks and services.
 4. [Commands](commands.md): chat commands with typed arguments.
 5. [Events](events.md): what the plugin hears from the hotel.
-6. [Hooks](hooks.md): stop or change a chat line or a walk.
-7. [Settings and texts](settings-and-texts.md): values that the owner changes.
-8. [Storage and player data](storage.md): tables and one row per player.
-9. [Giving and taking](rewards.md): currencies, furni and badges with once-only keys.
-10. [Permission keys](permission-keys.md): rights that the owner gives to ranks.
-11. [Scheduled jobs](scheduled-jobs.md): work that runs again and again.
-12. [RCON commands](rcon-commands.md): commands for a website.
-13. [Messages to the client part](client-messages.md): talk to the part of the plugin in Volt.
-14. [Testing with the fake hotel](testing.md): unit tests without a server.
-15. [When a plugin fails](failures.md): what the owner sees.
-16. [Limits](limits.md): time limits, sizes and what a hook may not do.
-17. [Updating a plugin](updating.md): a new version without lost data.
+6. [Hooks](hooks.md): stop or change an action of a player.
+7. [Wired boxes](wired.md): effects, conditions and triggers in the Wired of a room.
+8. [Settings and texts](settings-and-texts.md): values that the owner changes.
+9. [Storage and player data](storage.md): tables and one row per player.
+10. [Giving and taking](rewards.md): currencies, furni and badges with once-only keys.
+11. [Permission keys](permission-keys.md): rights that the owner gives to ranks.
+12. [Scheduled jobs](scheduled-jobs.md): work that runs again and again.
+13. [RCON commands](rcon-commands.md): commands for a website.
+14. [Messages to the client part](client-messages.md): talk to the part of the plugin in Volt.
+15. [Testing with the fake hotel](testing.md): unit tests without a server.
+16. [When a plugin fails](failures.md): what the owner sees.
+17. [Limits](limits.md): time limits, sizes and what a hook may not do.
+18. [Updating a plugin](updating.md): a new version without lost data.
 
 ## Words used on these pages
 

@@ -27,6 +27,9 @@ What happens during the reload:
 | A setting or text with a new default | The value that is stored stays. The new default counts only in a new hotel. |
 | A renamed property of a settings class | It is a new setting, with the default. The old value stays in the table. |
 | A new command, hook, handler or job | It works after the reload. |
+| New fields of a Wired box | A box in a loaded room keeps its old fields until the room loads again. A stored value that no longer fits takes the default of the field. |
+| A Wired box of another kind with the same name | The box is not added. A box keeps its kind. |
+| A Wired box that is gone | Its furni stay boxes and are skipped, until the owner runs `plugins forget <id>` after the plugin is gone. |
 | A new permission key | The emulator adds it at the start. The owner gives it to ranks. |
 | A message that an older client part cannot read | Raise `messages` in `plugin.json` and in the client part. |
 | A new id | It is a new plugin, with no data. Do not change the id. |

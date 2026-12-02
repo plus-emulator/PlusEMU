@@ -1,6 +1,6 @@
 # How plugin code runs
 
-Plugin code runs in two places. Most code runs on the plugin's queue. Hooks run on hook threads while the game waits.
+Plugin code runs in two places. Most code runs on the plugin's queue. Hooks and Wired boxes run on hook threads while the game waits.
 
 ## The entry class
 

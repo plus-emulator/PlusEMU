@@ -44,3 +44,18 @@ public sealed class ThankYou(IPluginQueue queue) : IHook<PlayerChatting>
     }
 }
 #endregion
+
+#region entry
+[PermissionKey("guide.vip_rooms", Description = "Enters the rooms for VIPs")]
+public sealed class VipRooms : IHook<RoomEntering>
+{
+    public void Handle(RoomEntering e)
+    {
+        var forVips = e.Room.Name.StartsWith("VIP", StringComparison.OrdinalIgnoreCase);
+
+        if (forVips && e.Room.OwnerId != e.Player.Id && !e.Player.Has("guide.vip_rooms")) {
+            e.Cancel("This room is for VIPs.");
+        }
+    }
+}
+#endregion

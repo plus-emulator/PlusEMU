@@ -1,15 +1,22 @@
 # Hooks
 
-A hook answers a question before something happens: "may this player say this line?" or "may this player walk there?". A hook can stop the action, and the chat hook can change the text. Implement `IHook<THook>`.
+A hook answers a question before something happens, such as "may this player say this line?" or "may this player buy this?". A hook can stop the action, and the chat hook can change the text. Implement `IHook<THook>`.
 
-The emulator asks hooks today for two actions:
+The emulator asks a hook after its own checks have passed, so the hook sees only an action that the hotel would allow. A stopped action changes nothing.
 
-| Hook | Asked when | What the hook can do |
+| Hook | Asked when | The player gets the reason as |
 |---|---|---|
-| `PlayerChatting` | A player says a line in a room. The hotel checks commands, mutes, flood and banned words first. | `Cancel(reason)`, or change `Text`. |
-| `PlayerWalkRequested` | A player clicks a tile, or clicks a furni and walks to it. Walks that Wired, a teleporter or a staff command start are not asked. | `Cancel(reason)`. `SinceLastRequest` is the time since the last walk of this player that was let through. |
+| `PlayerChatting` | A player says a line in a room, after the checks for commands, mutes, flood and banned words. The hook can also change `Text`. | a whisper |
+| `PlayerWalkRequested` | A player clicks a tile, or clicks a furni and walks to it. Walks that Wired, a teleporter or a staff command start are not asked. `SinceLastRequest` is the time since the last walk of this player that was let through. | a whisper |
+| `FurniUsing` | A player uses a furni. A click that only walks the player to the furni is not asked; the use is asked when the player arrives. | a whisper |
+| `FurniPlacing` | A player places a furni from the inventory, also a sticky note. `Tile` and `Rotation` are what the player asked for. A stopped furni stays in the inventory, and the player also gets the error of a furni that cannot be placed there. | a whisper |
+| `FurniMoving` | A player moves or turns a furni. Furni that Wired, rollers, games or a push move are not asked. A stopped furni goes back to its place. | a whisper |
+| `Purchasing` | A player buys an offer of the catalogue, a club offer or a gift, after the price check and before any currency is taken. `Amount` is how many times the offer is bought. A stopped purchase ends with a purchase error. | an alert |
+| `RoomEntering` | A player enters a room, after the checks of the door, bans and a full room, and before the `PlayerEnteredRoom` event. A stopped entry closes the room as a refused entry does. | an alert |
 
-The SDK has more hook types. The emulator does not ask them yet. A plugin that has a handler for one of them still loads, and its log says that the emulator does not send it yet.
+Every hook stops the action with `Cancel(reason)`. An empty reason shows the player nothing. A purchase and a room entry give an alert, because the player may not be in a room.
+
+A furni whose id or definition id does not fit the SDK is not asked about.
 
 ## A chat hook
 
@@ -52,11 +59,30 @@ public sealed class ClickLimit : IHook<PlayerWalkRequested>
 }
 ```
 
+## A room entry hook
+
+<!-- sample: docs/plugins/authors/samples/Guide/Hooks.cs#entry -->
+```csharp
+[PermissionKey("guide.vip_rooms", Description = "Enters the rooms for VIPs")]
+public sealed class VipRooms : IHook<RoomEntering>
+{
+    public void Handle(RoomEntering e)
+    {
+        var forVips = e.Room.Name.StartsWith("VIP", StringComparison.OrdinalIgnoreCase);
+
+        if (forVips && e.Room.OwnerId != e.Player.Id && !e.Player.Has("guide.vip_rooms")) {
+            e.Cancel("This room is for VIPs.");
+        }
+    }
+}
+```
+
 ## Rules for a hook
 
 A hook runs while the game waits for its answer. So:
 
 - It has 2 ms. A hook that does not answer in time is skipped.
+- The plugin makes its hook classes when it starts, so the first answer is short. When the constructor of a hook class throws, the log says so at the start, and the hook fails at each question.
 - It cannot make calls. `WhisperAsync`, table reads and every other call throw `InvalidOperationException` in a hook.
 - It may read player data, settings, texts, `Has` and `Number`. These are local reads.
 - Several hooks can run at the same time. Protect state that hooks share with a lock.
@@ -107,6 +133,25 @@ public async Task TheChatHookStopsSpamAndTheWalkHookLimitsClicks()
 
     await hotel.AdvanceAsync(TimeSpan.FromMilliseconds(200));
     Assert.True((await hotel.WalkAsync(frank, new(4, 3))).Allowed);
+}
+```
+
+The fake hotel has a step for each hook: `SayAsync`, `WalkAsync`, `UseFurniAsync`, `PlaceFurniAsync`, `MoveFurniAsync`, `PurchaseAsync` and `EnterRoomAsync`. Each one asks the hooks, tells the player the reason, and returns a `HookResult`:
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#entry -->
+```csharp
+[Fact]
+public async Task OnlyVipsEnterAVipRoom()
+{
+    await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+    var frank = await hotel.LoginAsync("Frank");
+    var vipLounge = new RoomInfo(new(5), "VIP lounge", new(99), "Owner");
+
+    Assert.Equal(new HookResult(false, "This room is for VIPs."), await hotel.EnterRoomAsync(frank, vipLounge));
+    Assert.Equal("This room is for VIPs.", frank.Alerts[^1]);
+
+    frank.Grant("guide.vip_rooms");
+    Assert.True((await hotel.EnterRoomAsync(frank, vipLounge)).Allowed);
 }
 ```
 

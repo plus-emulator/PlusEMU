@@ -138,4 +138,37 @@ public sealed class GuideTests
         Assert.Equal([10L], top!.Points);
     }
     #endregion
+
+    #region entry
+    [Fact]
+    public async Task OnlyVipsEnterAVipRoom()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+        var vipLounge = new RoomInfo(new(5), "VIP lounge", new(99), "Owner");
+
+        Assert.Equal(new HookResult(false, "This room is for VIPs."), await hotel.EnterRoomAsync(frank, vipLounge));
+        Assert.Equal("This room is for VIPs.", frank.Alerts[^1]);
+
+        frank.Grant("guide.vip_rooms");
+        Assert.True((await hotel.EnterRoomAsync(frank, vipLounge)).Allowed);
+    }
+    #endregion
+
+    #region wired
+    [Fact]
+    public async Task TheConditionCountsTheVisitsOfTheActor()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+        var condition = (VisitedOften)hotel.Services.GetService(typeof(VisitedOften))!;
+        var actor = new AvatarInfo(new(1), frank.Id, "Frank", new(2, 2), 0, 2, GameTeam.None, 0, 0, false);
+
+        Assert.True(condition.Check(Hook(actor, minVisits: 1)));
+        Assert.False(condition.Check(Hook(actor, minVisits: 2)));
+    }
+
+    private static WiredHook Hook(AvatarInfo actor, int minVisits) => new(Lobby.Id, new([minVisits], "", [], TimeSpan.Zero),
+        new("walks_on_furni", "", GameTeam.None, 0, "", 0), actor, null, [], [], [], [], false, []);
+    #endregion
 }

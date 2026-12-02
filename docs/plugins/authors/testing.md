@@ -37,9 +37,11 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `AddPlayer(name)` | A player who exists and is offline. |
 | `LoginAsync(name)` or `LoginAsync(player)` | The player logs in. Player data is loaded, then the plugin gets `PlayerLoggedIn`. |
 | `LogoutAsync(player)` | The player leaves the room, logs out, and the player data is saved. |
-| `EnterRoomAsync(player, room)`, `LeaveRoomAsync(player)` | The player enters or leaves a room. |
+| `EnterRoomAsync(player, room)`, `LeaveRoomAsync(player)` | The player enters or leaves a room. The room entry hooks are asked first. |
 | `SayAsync(player, text)` | The player says a line in the room. A line like `:hello` runs a command, when the player may use it. Any other line goes to the chat hooks and then to `PlayerChatted`. |
 | `WalkAsync(player, tile)` | The player clicks a tile. The walk hooks are asked first. |
+| `UseFurniAsync(player, furni)`, `PlaceFurniAsync(player, definition, tile, rotation)`, `MoveFurniAsync(player, furni, tile, rotation)` | The player uses, places, or moves and turns a furni. The furni hooks are asked first, then the plugin gets the furni event. A placed furni gets a new id. |
+| `PurchaseAsync(player, page, offer, name, amount, credits)` | The player buys an offer. The purchase hooks are asked first, then the plugin gets `PurchaseCompleted`. |
 | `PublishAsync(event)` | Any other event, such as `AchievementUnlocked` or `FurniPlaced`. |
 | `ClientReadyAsync(player)` | The client part is ready. The plugin gets `ClientPartReady`. |
 | `SendFromClientAsync(player, message)`, `RequestFromClientAsync<TAnswer>(player, request)` | The client part sends a message or a request. |
@@ -57,6 +59,7 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `player.Wallet`, `player.Badges`, `player.Furni` | What the player has. A test can fill them first. |
 | `player.Effects`, `player.Sanctions`, `player.Look`, `player.Motto` | What the plugin changed. |
 | The result of `SayAsync` | `Shown`, `Stopped` or `Command`, the text the room saw, and the reason of a hook. |
+| The `HookResult` of the other hook steps | `Allowed`, and the reason when a hook stopped the action. |
 | `hotel.Storage` | The plugin's tables. |
 | `hotel.Log` | The lines of the plugin log. |
 | `hotel.Failures` | Plugin code that threw. |
@@ -75,9 +78,11 @@ A player gets keys with `player.Grant(key)` and numbers with `player.SetNumber(k
 
 ## The same rules as the emulator
 
-The fake hotel follows the rules of the emulator for what it copies: the checks of the manifest, the names of commands and RCON commands, typed command arguments, the order of hooks, the text of a chat hook, calls from a hook, keys that were not declared, storage queries, player data, once-only keys, the checks of gifts and player changes, the 250 ms jobs, settings parsing, and messages through JSON.
+The fake hotel follows the rules of the emulator for what it copies: the checks of the manifest, the names of commands and RCON commands, typed command arguments, the order of hooks, `CancelOnError`, the text of a chat hook, the reason of a stopped action as a whisper or an alert, hook classes made at the start, calls from a hook, keys that were not declared, storage queries, player data, once-only keys, the checks of gifts and player changes, the 250 ms jobs, settings parsing, and messages through JSON.
 
-It does not copy time limits, rate limits, budgets, restarts or the word filter of the hotel. It also has no rooms, furni, Wired boxes or furniture interactions.
+It does not copy time limits, rate limits, budgets, restarts or the word filter of the hotel. It keeps no room and no furni: a step that names a furni takes the `FurniInfo` that the test gives.
+
+The fake hotel does not run Wired. It puts the Wired box classes in the plugin's container, so a test can call `Run` or `Check` itself. See [Wired boxes](wired.md).
 
 ## Run the tests
 

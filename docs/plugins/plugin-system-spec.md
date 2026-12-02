@@ -1,4 +1,4 @@
-# Plus plugin system - specification (draft 13)
+# Plus plugin system - specification (draft 14)
 
 Status: ready to start phase 0. Phase 0 settles the open points in section 16.1 before any runtime code is written. Nothing in this document is built yet.
 
@@ -210,7 +210,11 @@ After a restart the emulator sends the plugin a snapshot of the players who are 
   - A session that ends while it logs in is not told at all.
   - Entering a room without leaving the last one gives "left the room" for the last one first.
 - **When an event is told.** A login is told when the client has all its welcome packets. A room entry is told when the client has the room. So the client can show what a plugin sends in answer.
-- **Chat.** The chat event is for a line that the room saw, or that the other player of a whisper got. Chat commands and lines that a Wired stack hides give no event.
+- **Chat.** The chat event is for a line that the room saw, or that the other player of a whisper got. Chat commands and lines that a Wired stack hides give no event. A line is told between "entered" and "left" of that room, never outside. A line said in the moment the player leaves is not told.
+- **A plugin that restarts.** Its events are kept and sent after the restart, in order, before new ones. A command of a player goes after the events that wait, so the plugin has heard of the player first.
+  - An event that was on its way when a process died is lost for a plugin without player data. A plugin with player data gets it again (see "Saved together").
+  - A late event does not turn the list of players back. The list shows the present, so in the handler of a late logout the player may be online again. A late event about a player who logged out meanwhile still has the player's name and look.
+  - A plugin that falls behind by more than the buffer (20,000 events) is stopped with the reason that it did not keep up. The owner starts it again.
 - **Emulator shutdown** gives no logout events. Plugins get "save and stop" instead (section 11).
 - Events are **reliable** (login, logout, purchase and most others) or **lossy** (step, and other events that fire many times per second). When a plugin process is slow or restarting, the emulator keeps reliable events in a buffer with a size limit and drops lossy ones, with a counter. If the buffer of reliable events would overflow, the plugin is stopped with the reason "overloaded". Nothing is lost in silence.
 - **Saved together.** Reliable events carry a number. When the SDK runtime saves a plugin's changed data, it sends the number of the last event it has handled in the same message. The emulator stores the data and that number in one database transaction. After a crash of the plugin process the emulator sends again every event after the stored number. So data saved this way counts each event once: not zero times and not twice.
@@ -229,6 +233,7 @@ Calls across the channel are cheap, but thousands of them per second are not. Th
   - Each plugin has its own list of players. It changes in the order of that plugin's events. So in a handler a player is as they were when the event happened, also when more has happened since.
   - The emulator sends the full list when a plugin process starts, and again when a plugin becomes active, after the events the plugin missed. No event about a player is sent while the list is read, so the list and the events after it fit together.
   - A player object that plugin code holds stays the same object for as long as the player is online.
+  - Every event about a player and every full list has a number. A plugin process ignores a change that its last full list already includes.
 - **Actions as data.** A Wired box or a furniture interaction gets its context in the hook message and answers with a list of actions ("teleport this avatar to this tile", "set this furni to state 2"). The emulator applies the list.
 - **Batches.** Work on many furni (copy a room, place a stack) is one call with a list. A condition can be asked about many avatars in one hook.
 
@@ -244,12 +249,17 @@ State shared between the two is the plugin's own business. It is normal .NET cod
 **In the emulator**, waiting on a plugin is always bounded:
 
 - **Time limit per hook.** The game thread waits a short time (default 2 ms; a normal answer takes microseconds). Before it gives up, it checks once more if the answer has arrived, so a pause of the emulator itself is not blamed on the plugin.
-- **The first hook of each kind.** .NET compiles a handler when it runs for the first time, and that takes more than 2 ms. So the first hook of each kind after a plugin start gets 100 ms and is not charged to the budgets.
+- **The first answer of each hook.** .NET compiles a hook when it runs for the first time, and that takes more than 2 ms. So until the first answer of a hook has come after a plugin start, every question to it gets 100 ms and is not charged to the budgets.
+- **One hook class, one question.** A plugin may have several hook classes for the same question. Each has its own priority and its own "cancel on error". The emulator asks them one by one, in one order with the hooks of other plugins.
+- **Charged time.** A question is charged with the time it took, but never with more than its time limit. A game thread that wakes up late on a busy machine is not the plugin's time.
+- **A hook that hangs.** The plugin process reports a hook that runs for 5 seconds, and the emulator replaces the process. A ping is answered by the threads that answer hooks, so a process whose hook threads all hang does not pass the ping. At most 1,024 questions wait in a plugin process; more are answered with "failed" at once.
+- **A process that ended.** From the moment the channel closes, its plugins are treated as absent, also for "cancel on error". An answer that cannot be read is not used and ends the process, like every malformed message.
 - **Skipped.** A hook without an answer is skipped: a filter hook gives no vote, an effect does nothing, and a Wired condition stops its stack without running any actions. A filter hook marked "cancel on error" cancels instead. A skipped hook is never an error for the game action: it cannot fail a packet or disconnect a player.
 - **Stop waiting on a silent process.** After three timeouts in a row the emulator skips every hook of that process at once, until the process answers a ping (section 7.2). So a paused plugin process costs each game thread at most a few milliseconds once, not on every action.
-- **Budgets.** All waiting on plugins in one room shares a budget per 50 ms. Hooks outside a room (login, purchase, room entry) share a budget per player. All waiting on one plugin process, in all rooms together, shares one more budget. Without it, a slow plugin with boxes in many rooms could keep the few threads busy that run delayed Wired work for the whole hotel. When a budget is used up, the remaining plugin hooks in that window are skipped. This is counted and shown to staff. It protects against a slow plugin and against players who build very large Wired setups.
+- **Budgets.** All waiting on plugins in one room shares a budget per 50 ms. A question about what a player does in a room is also charged to that player's own budget, so one player who sends many requests cannot use up the time of the room. Hooks outside a room (login, purchase, room entry) use the budget of the player alone. All waiting on one plugin process, in all rooms together, shares one more budget. Without it, a slow plugin with boxes in many rooms could keep the few threads busy that run delayed Wired work for the whole hotel. When a budget is used up, the remaining plugin hooks in that window are skipped. This is counted and shown to staff. It protects against a slow plugin and against players who build very large Wired setups.
 - **Where hooks run.** A hook runs where the game action runs. Some of these places hold the room lock, for example the room pass, Wired passes and furni actions. Others do not, for example a walk request and a chat text before Wired sees it. Phase 0 lists each hook point with the lock it holds.
-- **Chat hook.** Plugins are asked after the chat command check and after the mute and flood checks of talk and shout, and before the word filter. A text that a plugin changed is cleaned and filtered like the text of a player. An empty text stops the line.
+- **Chat hook.** Plugins are asked after the chat command check, the mute and flood checks and the banned phrase check of the player's own text, and before the word filter. A text that a plugin changed is cleaned and filtered like the text of a player. An empty text stops the line. A banned phrase in a plugin's text stops the line too and is not counted against the player. The chat log keeps what the player typed.
+- **Walk hook.** Plugins are asked for a click on a tile and for a click on a furni that makes the player walk to it. Walks that Wired, a teleporter or a staff command start are not asked.
 - **A reason for the player.** When a plugin stops a chat line or a walk and gives a reason, the player gets the reason as a whisper.
 - **Cause depth.** A call made while a plugin handles an event carries a depth. A write beyond the depth limit fails with an error. So two handlers cannot feed each other forever.
 - **Debug mode.** A setting for development switches the time limits off, so an author can stop in a debugger.
@@ -269,7 +279,11 @@ Default limits (the owner can change them; phase 0 sets the numbers from measure
 | A handler on the plugin's queue may run | 30 s |
 | Largest message from a plugin | 256 KB |
 | Messages from one player to plugins, per second. The ready signal of the client does not count | 10 |
-| Reliable events kept for one process | 20 000 |
+| Events kept for one plugin (`EventBuffer`) | 20 000 |
+| Player data is saved every (`PlayerDataSaveMs`) | 5 s |
+| Open storage transactions per plugin, longest time | 4, 10 s |
+| Storage statement time limit, storage connections | 5 s, 8 |
+| Once-only keys are kept | 90 days |
 | Cause depth | 8 |
 | Memory per plugin process | 128 MB |
 | Scheduled jobs per plugin, shortest interval | 64, 250 ms |
@@ -396,7 +410,12 @@ Plugin Wired boxes are effects, conditions and triggers in this release.
 
 **Storage.** A plugin stores game data through SDK calls, and the emulator runs the queries. The plugin process gets no database login from Plus.
 
-- A plugin declares tables in code: columns, key, indexes. The emulator creates them and applies additive changes (new table, new column, new index), with one history per plugin. Table names are `plg_<id>_<name>`.
+- A plugin declares tables in code: columns, key, indexes. The emulator creates them and applies additive changes (new table, new column, new index). Table names are `plg_<id>_<name>`. Nothing is ever dropped or changed: a column whose type changed, or a changed key, stops the plugin with a clear text.
+- Column types: bool, int, long, double, text (255 characters, or `[MaxLength]`), UTC time, enum and the typed ids. Every column is `NOT NULL` with a zero default. Texts compare exactly: "Ann" and "ann" are different keys.
+- **Player data.** A class with `[PlayerData]` is one row per player. The emulator reads the rows of a player and sends them before the login event, so the plugin has them when it hears of the player. The rows of the players who are online arrive before the plugin starts. Changed rows are saved every 5 seconds, at logout and when the plugin stops, always together with the event number (section 8.3). After the save that follows a logout the rows leave the memory of the plugin. A player who logs in again before that save keeps the rows that are in memory.
+  - A hook can run in the first milliseconds after a login, before the rows of that player arrived. It then fails and is skipped. Events and commands always come after the rows.
+- A transaction over the plugin's own tables is open for at most 10 seconds, and a plugin has at most 4 open at a time. What a plugin leaves open is rolled back when its process ends.
+- Plugin storage has its own small connection pool and a statement time limit, so a plugin cannot use up the connections of the hotel.
 - The query builder stays narrow on purpose: get by key, get many by key, range on an indexed column, top N, count, upsert, atomic add, delete, and a transaction over the plugin's own tables. It is not an object mapper and gets no joins. The emulator writes the SQL with parameters.
 - A plugin reads host data through SDK calls such as `IPlayerDirectory`.
 - On uninstall the owner chooses: keep the tables or drop them.

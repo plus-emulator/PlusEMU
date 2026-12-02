@@ -626,7 +626,8 @@ public sealed class RconConnectionTests
 
         public IReadOnlyList<Plus.Plugins.PluginStatus> List() => [];
 
-        public Task<IReadOnlyList<string>> RunCommandAsync(string[] arguments, bool staff) => Task.FromResult<IReadOnlyList<string>>([]);
+        public Task<IReadOnlyList<string>> RunCommandAsync(string[] arguments, bool staff) =>
+            Task.FromResult<IReadOnlyList<string>>(arguments is ["list"] ? ["echo  1.2.3  Active", "keeper  1.0.0  Active"] : [Plus.Plugins.PluginConsole.Usage]);
 
         public Task StopAsync() => Task.CompletedTask;
 
@@ -669,5 +670,32 @@ public sealed class RconConnectionTests
         // The command of a plugin is made by hand for one name. The container cannot make it, and the emulator would not start.
         Assert.NotEmpty(commands);
         Assert.All(commands, command => Assert.DoesNotContain(command.GetConstructors().SelectMany(constructor => constructor.GetParameters()), parameter => parameter.ParameterType == typeof(string)));
+    }
+
+    [Fact]
+    public async Task ThePluginsCommandAnswersAJsonRequestWithItsLines()
+    {
+        using var sockets = await ConnectedSockets.Create();
+        var commands = new CommandManager([new Plus.Communication.RCON.Commands.Hotel.PluginsCommand(new PluginCommands(), NullLogger<Plus.Communication.RCON.Commands.Hotel.PluginsCommand>.Instance)]);
+        using var connection = Connect(sockets, commands, Secret);
+
+        await sockets.Client.SendAsync(Encoding.UTF8.GetBytes($"{{\"secret\":\"{Secret}\",\"command\":\"plugins\",\"parameters\":[\"list\"]}}\n"));
+
+        var response = await ReadResponse(sockets.Client);
+        Assert.Equal((0, "ok"), (response.GetProperty("status").GetInt32(), response.GetProperty("message").GetString()));
+        Assert.Equal(["echo  1.2.3  Active", "keeper  1.0.0  Active"], response.GetProperty("result").EnumerateArray().Select(line => line.GetString()));
+    }
+
+    [Fact]
+    public async Task ThePluginsCommandWithWrongWordsAnswersWithItsUsage()
+    {
+        using var sockets = await ConnectedSockets.Create();
+        var commands = new CommandManager([new Plus.Communication.RCON.Commands.Hotel.PluginsCommand(new PluginCommands(), NullLogger<Plus.Communication.RCON.Commands.Hotel.PluginsCommand>.Instance)]);
+        using var connection = new RconConnection(sockets.Server, NullLogger<RconConnection>.Instance, commands, new FakeTimeProvider());
+
+        await sockets.Client.SendAsync(Encoding.UTF8.GetBytes("{\"command\":\"plugins\",\"parameters\":[\"dance\"]}\n"));
+
+        var response = await ReadResponse(sockets.Client);
+        Assert.Equal((1, "invalid_payload", Plus.Plugins.PluginConsole.Usage), (response.GetProperty("status").GetInt32(), response.GetProperty("message").GetString(), response.GetProperty("detail").GetString()));
     }
 }

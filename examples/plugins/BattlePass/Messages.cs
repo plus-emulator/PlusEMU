@@ -55,6 +55,16 @@ public sealed class SendFirstData(Progress progress) : IEventHandler<ClientPartR
     public ValueTask HandleAsync(ClientPartReady e, EventContext context) => progress.SendAllAsync(e.Player);
 }
 
+public sealed class ForgetAtLogout(Progress progress) : IEventHandler<PlayerLoggedOut>
+{
+    public ValueTask HandleAsync(PlayerLoggedOut e, EventContext context)
+    {
+        progress.Forget(e.Player.Id);
+
+        return ValueTask.CompletedTask;
+    }
+}
+
 public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players, IPluginLog log) : IRequestHandler<ClaimRequest, ClaimResult>
 {
     public async ValueTask<ClaimResult> HandleAsync(ClaimRequest request, MessageContext context)
@@ -115,6 +125,8 @@ public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStor
         else {
             await storage.Table<Claim>().UpsertAsync(new Claim { PlayerId = player.Id, SeasonId = season.Id, Level = level, ClaimedAt = now });
         }
+
+        progress.Forget(player.Id);
 
         return ClaimResult.Done;
     }

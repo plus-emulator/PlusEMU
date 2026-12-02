@@ -85,6 +85,9 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni, IPlug
     public IReadOnlyList<Tier> Tiers { get; private set; } = [];
     public IReadOnlyList<Reward> Rewards { get; private set; } = [];
 
+    /// <summary>Goes up each time the season or anything that the client shows of it changes.</summary>
+    public int Version { get; private set; }
+
     /// <summary>The season and its tiers, without the prices. The prices are settings, so they are added at each send.</summary>
     public SeasonMessage Message { get; private set; } = SeasonMessage.None;
 
@@ -106,6 +109,10 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni, IPlug
         // A record compares its lists by reference, so the JSON texts are compared.
         var changed = JsonSerializer.Serialize(message) != JsonSerializer.Serialize(Message);
         (Current, Tiers, Rewards, Message) = (current, tiers, rewards, message);
+
+        if (changed) {
+            Version++;
+        }
 
         return changed;
     }

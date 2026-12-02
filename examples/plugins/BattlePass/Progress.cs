@@ -2,8 +2,14 @@ using Plus.Plugin;
 
 namespace Examples.BattlePass;
 
+/// <summary>
+/// The progress of the players. The state of each online player is kept in memory, so an XP gain reads no table.
+/// It runs on the plugin's queue only, so one call at a time changes the memory.
+/// </summary>
 public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMessages messages, ITexts<BattlePassTexts> texts, ISettings<BattlePassSettings> settings)
 {
+    private readonly Dictionary<PlayerId, (int SeasonVersion, StateMessage State)> _states = [];
+
     /// <summary>The currency types that the hotel can take: -1 credits, 0 duckets, 5 diamonds and 103 points of the week.</summary>
     public static readonly IReadOnlySet<int> HotelCurrencies = new HashSet<int> { -1, 0, 5, 103 };
 
@@ -52,7 +58,7 @@ public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMes
             return false;
         }
 
-        var before = await XpAsync(player, season.Id);
+        var before = (await StateAsync(player)).Xp;
         await StoreXpAsync(player, season.Id, before, before + amount);
 
         return true;
@@ -81,20 +87,36 @@ public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMes
         return messages.SendAsync(player, season.Id == 0 ? season : season with { GoldPass = GoldPassPrice, Level = LevelPrice });
     }
 
-    public async ValueTask SendStateAsync(IPlayer player)
+    public async ValueTask SendStateAsync(IPlayer player) => await messages.SendAsync(player, await StateAsync(player));
+
+    /// <summary>Call it after a claim or a gold pass is stored, and at logout. The next use reads the state from the tables.</summary>
+    public void Forget(PlayerId playerId) => _states.Remove(playerId);
+
+    private static Price PriceOf(int currency, int amount) => HotelCurrencies.Contains(currency) ? new Price(currency, Math.Max(0, amount)) : Price.Off;
+
+    /// <summary>The state from memory. It is read from the tables the first time, and again after a change of the season or its tiers.</summary>
+    private async ValueTask<StateMessage> StateAsync(IPlayer player)
     {
+        if (_states.TryGetValue(player.Id, out var known) && known.SeasonVersion == catalog.Version) {
+            return known.State;
+        }
+
         var seasonId = catalog.Current?.Id ?? 0;
         var xp = await XpAsync(player, seasonId);
         var state = new StateMessage(seasonId, xp, catalog.LevelFor(xp), await HasGoldPassAsync(player.Id, seasonId), await ClaimedAsync<Claim>(player.Id, seasonId, claim => claim.Level),
             await ClaimedAsync<GoldClaim>(player.Id, seasonId, claim => claim.Level));
-        await messages.SendAsync(player, state);
-    }
+        _states[player.Id] = (catalog.Version, state);
 
-    private static Price PriceOf(int currency, int amount) => HotelCurrencies.Contains(currency) ? new Price(currency, Math.Max(0, amount)) : Price.Off;
+        return state;
+    }
 
     private async ValueTask StoreXpAsync(IPlayer player, int seasonId, long before, long after)
     {
         await storage.Table<SeasonXp>().UpsertAsync(new SeasonXp { PlayerId = player.Id, SeasonId = seasonId, Xp = after });
+
+        if (_states.TryGetValue(player.Id, out var known) && known.State.SeasonId == seasonId) {
+            _states[player.Id] = known with { State = known.State with { Xp = after, Level = catalog.LevelFor(after) } };
+        }
 
         // The client part shows the progress and a new tier itself. A player without it gets the new tier as a bubble.
         if (messages.IsReady(player)) {

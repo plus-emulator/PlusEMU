@@ -32,6 +32,7 @@ public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorag
         }
 
         await storage.Table<GoldPass>().UpsertAsync(new GoldPass { PlayerId = playerId, SeasonId = season.Id, Source = source, GivenAt = DateTime.UtcNow });
+        progress.Forget(playerId);
 
         if (online == null) {
             return GiveResult.Given;

@@ -214,8 +214,9 @@ public sealed class UserProfileService(
         using var account = await accountSessionGate.EnterAsync(habbo.Id);
         var look = figureManager.ProcessFigure(figure, gender, wardrobe.GetClothingParts, ClubAccess.LevelFor(habbo.Access));
 
-        // The figure check replaces clothes the player may not wear. Then the look is not the one that was asked for, so it is refused.
-        if (!look.Split('.').Order(StringComparer.Ordinal).SequenceEqual(figure.Split('.').Order(StringComparer.Ordinal))) {
+        // The figure check replaces or drops clothes the player may not wear, and fixes colours and missing parts.
+        // A look is refused only when one of its clothing sets did not survive the check.
+        if (!ClothingSets(figure).IsSubsetOf(ClothingSets(look))) {
             return false;
         }
 
@@ -228,6 +229,10 @@ public sealed class UserProfileService(
 
         return true;
     }
+
+    /// <summary>The set type and id of each part, such as "hr-100", without colours.</summary>
+    private static HashSet<string> ClothingSets(string figure) =>
+        figure.ToLowerInvariant().Split('.', StringSplitOptions.RemoveEmptyEntries).Select(part => string.Join('-', part.Split('-').Take(2))).ToHashSet(StringComparer.Ordinal);
 
     private void SaveLook(Habbo habbo, string look, string gender)
     {

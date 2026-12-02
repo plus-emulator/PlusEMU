@@ -511,6 +511,16 @@ public sealed partial class FakeHotel : IAsyncDisposable
             : throw new InvalidOperationException($"The data of player {player.Id} is not loaded. Player data is there for players who are online. Use a table read for other players.");
     }
 
+    /// <summary>A call of the plugin took the player out of the room. The plugin hears of it on its queue.</summary>
+    internal async Task TakeOutOfRoomAsync(FakePlayer player)
+    {
+        if (player.RoomId is { } room) {
+            player.RoomId = null;
+            Publish(new PlayerLeftRoom(player, room));
+            await DrainAsync();
+        }
+    }
+
     internal string Declared(string permissionKey) => _keys.Contains(permissionKey)
         ? permissionKey
         : throw new InvalidOperationException(

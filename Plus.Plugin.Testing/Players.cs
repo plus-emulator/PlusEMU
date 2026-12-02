@@ -8,6 +8,7 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
     private const int LongestLook = 255;
     private const int LongestMotto = 38;
     private const int LongestReason = 255;
+    private const int LongestBadgeCode = 35;
     private const int HighestEffect = 99_999;
     private const long LongestEffectOrMute = 365L * 24 * 60 * 60;
     private const long LongestBan = 100L * 365 * 24 * 60 * 60;
@@ -107,15 +108,18 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
     public async ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once)
     {
         await hotel.CallAsync(null, false);
+        CheckBadge(badge);
 
-        return hotel.Once(once, () => Known(playerId).Badges.Add(badge ?? ""));
+        return hotel.Once(once, () => Known(playerId).Badges.Add(badge));
     }
 
+    /// <summary>Takes the badge from a player who is online or offline.</summary>
     public async ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once)
     {
         await hotel.CallAsync(null, false);
+        CheckBadge(badge);
 
-        return hotel.Once(once, () => Known(playerId).Badges.Remove(badge ?? ""));
+        return hotel.Once(once, () => Known(playerId).Badges.Remove(badge));
     }
 
     public async ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender)
@@ -161,11 +165,25 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
     {
         await hotel.CallAsync(null, false);
 
-        if ((reason ?? "").Length > LongestReason) {
+        reason ??= "";
+
+        if (reason.Length > LongestReason) {
             throw Invalid($"A reason has at most {LongestReason} characters.");
         }
 
-        OnlinePlayer(playerId).Sanctions.Add(new("kick", TimeSpan.Zero, reason ?? ""));
+        var player = OnlinePlayer(playerId);
+
+        if (player.RoomId == null) {
+            throw Invalid("The player is not in a room.");
+        }
+
+        player.Sanctions.Add(new("kick", TimeSpan.Zero, reason));
+
+        if (reason.Length > 0) {
+            player.Alerts.Add(reason);
+        }
+
+        await hotel.TakeOutOfRoomAsync(player);
     }
 
     public async ValueTask MuteAsync(PlayerId playerId, TimeSpan duration)
@@ -188,6 +206,13 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
         }
 
         Known(playerId).Sanctions.Add(new("ban", duration, reason ?? ""));
+    }
+
+    private static void CheckBadge(string? badge)
+    {
+        if ((badge ?? "").Length is 0 or > LongestBadgeCode) {
+            throw Invalid($"A badge code has 1 to {LongestBadgeCode} characters.");
+        }
     }
 
     private static PlayerProfile Profile(FakePlayer player) => new(player.Id, player.Name, player.Look, player.Gender, player.Motto, player.IsOnline);

@@ -125,6 +125,65 @@ public sealed class FakeRoomsTests
     }
 
     [Fact]
+    public async Task APlacementTakesOnlyANumberState()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        owner.Furni[Chair.Id] = 2;
+
+        var result = await hotel.Rooms.PlaceAsync(Fake.Lobby.Id, owner.Id, [new(Chair.Id, new(1, 1), 0, "open"), new(Chair.Id, new(2, 1), 0, "-1"), new(Chair.Id, new(3, 1), 0, "1")]);
+
+        Assert.Equal(
+        [
+            "0: The state must be a number state of the furni, and the furni in the inventory must have a number state.",
+            "1: The state must be a number state of the furni, and the furni in the inventory must have a number state.",
+        ], result.Failures);
+        Assert.Equal("1", Assert.Single(room.Furni).State);
+    }
+
+    [Fact]
+    public async Task APickedUpFurniOfAnotherPlayerGoesBackToItsOwner()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        var ann = await hotel.InLobby("Ann");
+        room.Rights.Add(ann.Id);
+        room.Furni.Add(new(new(5), Chair.Id, "chair", "default", new(1, 1), 1, 1, 1, 0, "", owner.Id));
+
+        var result = await hotel.Rooms.PickUpAsync(Fake.Lobby.Id, ann.Id, [new(5)]);
+
+        Assert.Equal(1, result.Done);
+        Assert.Equal((0, 1), (ann.Furni.GetValueOrDefault(Chair.Id), owner.Furni.GetValueOrDefault(Chair.Id)));
+    }
+
+    [Fact]
+    public async Task APlayerPicksUpTheirOwnFurniWithoutRights()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        var ann = await hotel.InLobby("Ann");
+        var bob = await hotel.InLobby("Bob");
+        room.Furni.Add(new(new(5), Chair.Id, "chair", "default", new(1, 1), 1, 1, 1, 0, "", ann.Id));
+        room.Furni.Add(new(new(6), Chair.Id, "chair", "default", new(2, 1), 1, 1, 1, 0, "", owner.Id));
+
+        Assert.Equal(1, (await hotel.Rooms.PickUpAsync(Fake.Lobby.Id, ann.Id, [new(5)])).Done);
+        Assert.Equal(["0: The player may not pick up this furni."], (await hotel.Rooms.PickUpAsync(Fake.Lobby.Id, bob.Id, [new(6)])).Failures);
+        Assert.Equal(1, ann.Furni[Chair.Id]);
+    }
+
+    [Fact]
+    public async Task AMoveWithoutRightsNamesTheRightsFirst()
+    {
+        var (hotel, _, _) = await Lobby();
+        await using var _ = hotel;
+        var ann = await hotel.InLobby("Ann");
+
+        var result = await hotel.Rooms.MoveAsync(Fake.Lobby.Id, ann.Id, [new(new(99), new(1, 1), 0)]);
+
+        Assert.Equal(["0: The player has no rights for furni in this room."], result.Failures);
+    }
+
+    [Fact]
     public async Task RoomsAreCreatedCopiedAndGivenAway()
     {
         var (hotel, owner, room) = await Lobby();

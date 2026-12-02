@@ -24,6 +24,9 @@ public sealed record Answer(string Text);
 
 public sealed record Unnamed(int Value);
 
+[Message("demo.big")]
+public sealed record Big(string Text);
+
 public sealed class StateSender(IClientMessages client) : IEventHandler<ClientPartReady>, IMessageHandler<Bump>, IRequestHandler<Ask, Answer>
 {
     private int _points;
@@ -97,5 +100,21 @@ public sealed class FakeClientMessageTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => hotel.SayAsync(frank, ":unnamed"));
 
         Assert.Contains("needs [Message(\"demo.<name>\")]", error.Message);
+    }
+
+    [Fact]
+    public async Task AMessageOverTheSizeLimitIsRefusedNotDropped()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+        var client = (IClientMessages)hotel.Services.GetService(typeof(IClientMessages))!;
+
+        var notReady = await Assert.ThrowsAsync<PluginCallException>(() => client.SendAsync(frank, new Big(new string('a', 70_000))).AsTask());
+        await hotel.ClientReadyAsync(frank);
+        var ready = await Assert.ThrowsAsync<PluginCallException>(() => client.SendAsync(frank, new Big(new string('a', 70_000))).AsTask());
+
+        Assert.Equal((CallError.Invalid, "A message to a client has at most 64 KB of JSON."), (ready.Error, ready.Message));
+        Assert.Equal(CallError.Invalid, notReady.Error);
+        Assert.Empty(frank.Messages);
     }
 }

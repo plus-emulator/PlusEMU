@@ -65,6 +65,81 @@ public sealed class RingEffect : IWiredEffect
 
 public sealed class OtherTrigger : IWiredTrigger;
 
+[FurniInteraction("demo_loud")]
+public sealed class LoudLamp : IFurniInteraction
+{
+    public void OnUse(FurniUse use, RoomActions actions)
+    {
+        actions.Effect(use.Avatar.Id, 100_000);
+        actions.HandItem(use.Avatar.Id, -1);
+        actions.Whisper(use.Avatar.Id, new string('a', 401));
+        actions.Say(use.Avatar.Id, "");
+        actions.Alert(use.Avatar.Id, "");
+        actions.SetState(use.Furni.Id, new string('s', 65));
+        actions.MoveFurni(use.Furni.Id, new(1, 1), 9);
+        actions.JoinTeam(use.Avatar.Id, GameTeam.Red);
+        actions.LeaveTeam(use.Avatar.Id);
+        actions.AddScore(GameTeam.Red, 5);
+        actions.Effect(use.Avatar.Id, 99_999);
+    }
+}
+
+[WiredEffect("demo_plain")]
+[FurniDefinition("demo_plain")]
+public sealed class NotAnEffect;
+
+[WiredTrigger("demo_keyed", MatchSlot = 3)]
+[FurniDefinition("demo_keyed")]
+public sealed class TriggerWithoutItsField : IWiredTrigger;
+
+[WiredTrigger("demo_counted", MatchSlot = 3)]
+[FurniDefinition("demo_counted")]
+public sealed class TriggerWithItsField : IWiredTrigger
+{
+    public WiredEditor Editor => WiredEditor.Form(new NumberField("Count", 3, 0, 10, 1));
+}
+
+[WiredCondition("demo_late")]
+[FurniDefinition("demo_late")]
+public sealed class ConditionWithADelay : IWiredCondition
+{
+    public WiredEditor Editor => WiredEditor.Form(new DelayField("Wait"));
+
+    public bool Check(WiredHook hook) => true;
+}
+
+[WiredEffect("demo_busy")]
+public sealed class EffectWithTwoTexts : IWiredEffect
+{
+    public WiredEditor Editor => WiredEditor.Form(new TextField("One", 10), new TextField("Two", 10));
+
+    public void Run(WiredHook hook, RoomActions actions) { }
+}
+
+[WiredEffect("demo_same_slot")]
+public sealed class EffectWithOneSlotTwice : IWiredEffect
+{
+    public WiredEditor Editor => WiredEditor.Form(new NumberField("One", 2, 0, 5, 0), new CheckField("Two", 2, false));
+
+    public void Run(WiredHook hook, RoomActions actions) { }
+}
+
+[WiredEffect("demo_bad_range")]
+public sealed class EffectWithABadDefault : IWiredEffect
+{
+    public WiredEditor Editor => WiredEditor.Form(new NumberField("Power", 0, 1, 5, 9));
+
+    public void Run(WiredHook hook, RoomActions actions) { }
+}
+
+[WiredEffect("demo_own_editor")]
+public sealed class EffectWithABadEditorName : IWiredEffect
+{
+    public WiredEditor Editor => WiredEditor.Client("no spaces please");
+
+    public void Run(WiredHook hook, RoomActions actions) { }
+}
+
 public sealed class GoalLog(IPluginLog log) : IEventHandler<BallScored>
 {
     public ValueTask HandleAsync(BallScored e, EventContext context)
@@ -182,5 +257,64 @@ public sealed class FakeFurniTests
         }
 
         Assert.Throws<InvalidOperationException>(() => actions.Say(Frank.Id, "one too many"));
+    }
+
+    [Fact]
+    public async Task AnInteractionAnswerHoldsNoActionThatTheEmulatorDrops()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(LoudLamp));
+
+        var actions = await hotel.UseInteractionAsync(new(Fake.Lobby.Id, Lamp with { InteractionName = "demo_loud" }, Frank, 0, true));
+
+        Assert.Equal([new RoomAction("Effect", Frank.Id, Number: 99_999)], actions);
+        Assert.Contains(new LogLine(PluginLogLevel.Warning, "The emulator drops the action JoinTeam: A furni interaction cannot change teams or scores."), hotel.Log);
+        Assert.Contains(new LogLine(PluginLogLevel.Warning, "The emulator drops the action Whisper: A text has 1 to 400 characters."), hotel.Log);
+    }
+
+    [Fact]
+    public async Task TheActionListOfAnEffectHoldsNoActionThatTheEmulatorDrops()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var actions = hotel.NewActions();
+
+        actions.AddScore(GameTeam.Red, 0);
+        actions.AddScore(GameTeam.Red, 1001);
+        actions.AddScore(GameTeam.None, 5);
+        actions.JoinTeam(Frank.Id, GameTeam.None);
+        actions.Alert(Frank.Id, "");
+        actions.SetState(Lamp.Id, new string('s', 65));
+        actions.AddScore(GameTeam.Blue, -1000);
+        actions.JoinTeam(Frank.Id, GameTeam.Yellow);
+        actions.MoveFurni(Lamp.Id, new(1, 1));
+
+        Assert.Equal(
+        [
+            new RoomAction("AddScore", Number: -1000, Team: GameTeam.Blue),
+            new RoomAction("JoinTeam", Frank.Id, Team: GameTeam.Yellow),
+            new RoomAction("MoveFurni", Furni: Lamp.Id, Tile: new(1, 1)),
+        ], actions.Actions);
+        Assert.Contains(new LogLine(PluginLogLevel.Warning, "The emulator drops the action AddScore: A score goes to a team, with 1 to 1000 points or -1 to -1000 points."), hotel.Log);
+    }
+
+    [Fact]
+    public async Task AWiredBoxThatTheEmulatorRefusesIsNotRegistered()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(NotAnEffect), typeof(TriggerWithoutItsField), typeof(TriggerWithItsField), typeof(ConditionWithADelay),
+            typeof(EffectWithTwoTexts), typeof(EffectWithOneSlotTwice), typeof(EffectWithABadDefault), typeof(EffectWithABadEditorName));
+
+        Assert.Equal(["demo_counted"], hotel.FurnitureRows.Select(row => row.ItemName));
+        Assert.Equal(
+        [
+            "NotAnEffect has a Wired attribute but does not implement IWiredEffect. It is not added.",
+            "The Wired box 'demo_keyed' was not added: The key of a trigger must be the slot of one of its fields.",
+            "The Wired box 'demo_late' was not added: Only an effect has a delay.",
+            "The Wired box 'demo_busy' was not added: A box has at most one field of the kind Text.",
+            "The Wired box 'demo_same_slot' was not added: Each number field has its own slot from 0 to 15.",
+            "The Wired box 'demo_bad_range' was not added: The field 'Power' has no valid range or default.",
+            "The Wired box 'demo_own_editor' was not added: The editor name has 1 to 64 letters, digits, dots, hyphens and underscores.",
+            "The furniture row 'demo_plain' was not added: The row names an interaction, a ball or a Wired box that this plugin did not register.",
+            "The furniture row 'demo_keyed' was not added: The row names an interaction, a ball or a Wired box that this plugin did not register.",
+            "The furniture row 'demo_late' was not added: The row names an interaction, a ball or a Wired box that this plugin did not register.",
+        ], hotel.Log.Where(line => line.Level == PluginLogLevel.Warning).Select(line => line.Message));
     }
 }

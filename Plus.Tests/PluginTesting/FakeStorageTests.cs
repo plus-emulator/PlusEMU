@@ -39,6 +39,83 @@ public sealed class Progress
     public long Xp { get; set; }
 }
 
+[PlayerData("levels")]
+public sealed class Level
+{
+    public PlayerId PlayerId { get; set; }
+
+    public int Number { get; set; } = 1;
+
+    public string Title { get; set; } = "Newcomer";
+}
+
+[Table("visits")]
+public sealed class VisitRow
+{
+    [Key]
+    public PlayerId PlayerId { get; set; }
+
+    public long Count { get; set; }
+
+    public DateTime First { get; set; }
+}
+
+[Table("names")]
+public sealed class NameRow
+{
+    [Key]
+    public string Name { get; set; } = "";
+}
+
+[Table("tags")]
+public sealed class TagRow
+{
+    [Key]
+    public PlayerId PlayerId { get; set; }
+
+    [Index]
+    public string Tag { get; set; } = "";
+}
+
+[Table("short_names")]
+public sealed class ShortNameRow
+{
+    [Key]
+    [MaxLength(191)]
+    public string Name { get; set; } = "";
+
+    [Index]
+    [MaxLength(191)]
+    public string Tag { get; set; } = "";
+}
+
+[Table("scores")]
+public sealed class SecondScoreRow
+{
+    [Key]
+    public PlayerId PlayerId { get; set; }
+}
+
+[Table("odd")]
+public sealed class OddColumnRow
+{
+    [Key]
+    public PlayerId PlayerId { get; set; }
+
+    public int _hidden { get; set; }
+}
+
+[Table("twice")]
+public sealed class TwiceRow
+{
+    [Key]
+    public PlayerId PlayerId { get; set; }
+
+    public int Count { get; set; }
+
+    public int count { get; set; }
+}
+
 public sealed class XpOnChat : IEventHandler<PlayerChatted>
 {
     public ValueTask HandleAsync(PlayerChatted e, EventContext context)
@@ -162,6 +239,118 @@ public sealed class FakeStorageTests
         await hotel.AdvanceAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(5, (await hotel.Storage.Table<Progress>().GetAsync(frank.Id))!.Xp);
+    }
+
+    [Fact]
+    public async Task ATextKeyOrIndexWithoutMaxLengthStopsTheStart()
+    {
+        var key = await Assert.ThrowsAsync<InvalidOperationException>(() => Fake.Start<DemoPlugin>(typeof(NameRow)));
+        var index = await Assert.ThrowsAsync<InvalidOperationException>(() => Fake.Start<DemoPlugin>(typeof(TagRow)));
+
+        Assert.Equal("The text column `Name` of the table `names` is a key or has an index, so it can hold at most 191 characters.", key.Message);
+        Assert.Equal("The text column `Tag` of the table `tags` is a key or has an index, so it can hold at most 191 characters.", index.Message);
+
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(ShortNameRow));
+        await hotel.Storage.Table<ShortNameRow>().UpsertAsync(new() { Name = new string('n', 191), Tag = "a" });
+        Assert.Equal(1, await hotel.Storage.Table<ShortNameRow>().CountAsync());
+    }
+
+    [Fact]
+    public async Task TableAndColumnNamesFollowTheRulesOfTheEmulator()
+    {
+        var twoTables = await Assert.ThrowsAsync<InvalidOperationException>(() => Fake.Start<DemoPlugin>(typeof(ScoreRow), typeof(SecondScoreRow)));
+        var badName = await Assert.ThrowsAsync<InvalidOperationException>(() => Fake.Start<DemoPlugin>(typeof(OddColumnRow)));
+        var twoColumns = await Assert.ThrowsAsync<InvalidOperationException>(() => Fake.Start<DemoPlugin>(typeof(TwiceRow)));
+
+        Assert.Equal("The table `scores` is declared twice.", twoTables.Message);
+        Assert.Equal("The column name `_hidden` of the table `odd` must have 1 to 48 letters, digits and underscores, and start with a letter.", badName.Message);
+        Assert.Equal("The column `count` of the table `twice` is declared twice.", twoColumns.Message);
+    }
+
+    [Fact]
+    public async Task APlayerDataRowThatNobodyChangedIsNotSaved()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(Progress), typeof(XpOnChat));
+        var frank = await hotel.LoginAsync("Frank");
+        var ann = await hotel.InLobby("Ann");
+        await hotel.SayAsync(ann, "hi");
+
+        await hotel.AdvanceAsync(TimeSpan.FromSeconds(5));
+        await hotel.LogoutAsync(frank);
+
+        Assert.Null(await hotel.Storage.Table<Progress>().GetAsync(frank.Id));
+        Assert.Equal(1, await hotel.Storage.Table<Progress>().CountAsync());
+    }
+
+    [Fact]
+    public async Task ASavedPlayerDataRowIsNotSavedAgainOverAWriteOfTheTable()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(Progress), typeof(XpOnChat));
+        var ann = await hotel.InLobby("Ann");
+        await hotel.SayAsync(ann, "hi");
+        await hotel.AdvanceAsync(TimeSpan.FromSeconds(5));
+
+        await hotel.Storage.Table<Progress>().UpsertAsync(new() { PlayerId = ann.Id, Xp = 100 });
+        await hotel.AdvanceAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(100, (await hotel.Storage.Table<Progress>().GetAsync(ann.Id))!.Xp);
+    }
+
+    [Fact]
+    public async Task ANewPlayerDataRowKeepsTheDefaultsOfItsClass()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(Level));
+
+        var frank = await hotel.LoginAsync("Frank");
+
+        Assert.Equal((1, "Newcomer"), (frank.Data<Level>().Number, frank.Data<Level>().Title));
+        Assert.Equal(frank.Id, frank.Data<Level>().PlayerId);
+    }
+
+    [Fact]
+    public async Task AWriteThroughTheOuterStorageIsNotPartOfTheTransaction()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(ScoreRow));
+        var outer = hotel.Storage;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => outer.TransactionAsync(async inner =>
+        {
+            await outer.Table<ScoreRow>().UpsertAsync(new() { PlayerId = new(1), Points = 5 });
+            await inner.Table<ScoreRow>().UpsertAsync(new() { PlayerId = new(2), Points = 5 });
+
+            throw new InvalidOperationException("stop");
+        }).AsTask());
+
+        Assert.NotNull(await outer.Table<ScoreRow>().GetAsync(new PlayerId(1)));
+        Assert.Null(await outer.Table<ScoreRow>().GetAsync(new PlayerId(2)));
+    }
+
+    [Fact]
+    public async Task ATransactionThatEndsWellKeepsItsWritesAndTheOuterWrites()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(ScoreRow));
+        var outer = hotel.Storage;
+        await outer.Table<ScoreRow>().UpsertAsync(new() { PlayerId = new(3), Points = 1 });
+
+        await outer.TransactionAsync(async inner =>
+        {
+            await outer.Table<ScoreRow>().UpsertAsync(new() { PlayerId = new(1), Points = 5 });
+            await inner.Table<ScoreRow>().UpsertAsync(new() { PlayerId = new(2), Points = 6 });
+            await inner.Table<ScoreRow>().DeleteAsync(new PlayerId(3));
+        });
+
+        Assert.Equal([1, 2], (await outer.Table<ScoreRow>().TopAsync(row => row.Points, 10)).Select(row => row.PlayerId.Value).Order());
+    }
+
+    [Fact]
+    public async Task ARowThatAddMakesHasTheTimeDefaultOfTheDatabase()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(VisitRow));
+        var visits = hotel.Storage.Table<VisitRow>();
+
+        await visits.AddAsync(row => row.Count, 1, new PlayerId(1));
+
+        Assert.Equal(DateTime.UnixEpoch, (await visits.GetAsync(new PlayerId(1)))!.First);
     }
 
     [Fact]

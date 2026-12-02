@@ -87,6 +87,17 @@ internal sealed class PluginHarness : IAsyncDisposable
         return Hotel.NextWhisper().Text;
     }
 
+    /// <summary>Waits until something is true that another thread or process brings about.</summary>
+    public static async Task Until(Func<bool> done, string what, int seconds = 15)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+
+        while (!done()) {
+            Assert.True(DateTime.UtcNow < deadline, $"This did not happen in {seconds} s: {what}");
+            await Task.Delay(10);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await Manager.DisposeAsync();
@@ -114,6 +125,16 @@ internal sealed class FakeHotel : IPluginEnvironment
     public bool HasStorage { get; set; } = true;
 
     public IPluginStorage? Storage => HasStorage ? Store : null;
+
+    /// <summary>The players who are online when a plugin process starts.</summary>
+    public List<PlayerSnapshot> Online { get; } = [];
+
+    public void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use)
+    {
+        lock (Online) {
+            use(Online.ToArray());
+        }
+    }
 
     public (int PlayerId, string Text) NextWhisper(int seconds = 30) =>
         Whispers.TryTake(out var whisper, TimeSpan.FromSeconds(seconds)) ? whisper : throw new TimeoutException($"No whisper arrived in {seconds} s.");

@@ -238,7 +238,8 @@ public sealed class PluginEventTests
         events.PlayerLoggedOut(PluginHarness.Frank);
         events.PlayerLoggedIn(PluginHarness.Frank with { RoomId = 0 });
 
-        Assert.Equal("logout Frank online=False known=False", Seen(harness));
+        // The events arrive late. The list of players shows the present, so Frank is known while his old logout is handled.
+        Assert.Equal("logout Frank online=False known=True", Seen(harness));
         Assert.Equal("login Frank look=hr-100-61 online=True", Seen(harness));
 
         var who = "";

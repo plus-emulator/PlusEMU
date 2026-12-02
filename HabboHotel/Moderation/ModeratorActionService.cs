@@ -149,13 +149,22 @@ public sealed class ModeratorActionService(IGameClientManager clients, IModerato
 
     public void Mute(int targetId, long seconds) => Mute(targetId, users.GetById(targetId), seconds);
 
-    // The row goes first. An online player's own value is saved at logout, so it changes too.
+    // The row goes first. The logout save writes an online player's own value under WalletSync, so it changes under that lock.
+    // After the logout save the session is gone for this, and only the row counts.
     private void Mute(int targetId, Habbo? online, long seconds)
     {
-        store.SetMute(targetId, seconds);
+        if (online == null) {
+            store.SetMute(targetId, seconds);
 
-        if (online != null) {
-            online.TimeMuted = seconds;
+            return;
+        }
+
+        lock (online.WalletSync) {
+            store.SetMute(targetId, seconds);
+
+            if (!online.WalletClosed) {
+                online.TimeMuted = seconds;
+            }
         }
     }
 

@@ -147,11 +147,6 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
 
                     break;
                 }
-            case InteractionType.Tent:
-            case InteractionType.TentSmall: {
-                    room.AddTent(item.Id);
-                    break;
-                }
         }
 
         if (!item.IsWallItem) {
@@ -177,6 +172,10 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                 session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
 
                 return;
+            }
+
+            if (item.Definition.InteractionType is InteractionType.Tent or InteractionType.TentSmall) {
+                room.AddTent(item.Id);
             }
 
             if (room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true, height: height)) {

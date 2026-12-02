@@ -26,6 +26,12 @@ jobs:
         run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
       - run: dotnet run --project tools/Plus.CodeStyle -- check
       - run: dotnet build "Plus Emulator.sln" --configuration Release --property:Platform="Any CPU" --maxcpucount:1
+      - name: Test the sample plugin of the author pages
+        run: dotnet test docs/plugins/authors/samples/Guide.Tests --configuration Release --no-build
+      - name: Check the plugin package and template
+        run: |
+          scripts/check-plugin-package.sh "$RUNNER_TEMP/plugin-package"
+          scripts/check-plugin-template.sh "$RUNNER_TEMP/plugin-template"
       - name: Test on MariaDB 10.11 and 11.8
         run: |
           .github/scripts/test-on-mariadb.sh "$PLUS_CI_MARIADB_1011_PORT" > mariadb-10.11.log 2>&1 & old=$!
@@ -60,4 +66,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y mariadb-client
       - run: dotnet run --project tools/Plus.CodeStyle -- check
       - run: dotnet build "Plus Emulator.sln" --configuration Release --property:Platform="Any CPU" --maxcpucount:1
+      - run: dotnet test docs/plugins/authors/samples/Guide.Tests --configuration Release --no-build
+      - run: |
+          scripts/check-plugin-package.sh "$RUNNER_TEMP/plugin-package"
+          scripts/check-plugin-template.sh "$RUNNER_TEMP/plugin-template"
       - run: .github/scripts/test-on-mariadb.sh 3306

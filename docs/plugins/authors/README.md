@@ -52,9 +52,9 @@ These pages show you how to write, test and load a plugin. Start with [Your firs
 
 ## The code on these pages
 
-Every code sample comes from a file that the build of this repository compiles:
+Every code sample comes from a file that the CI of this repository compiles:
 
 - The sample plugin `docs/plugins/authors/samples/Guide` and its tests in `docs/plugins/authors/samples/Guide.Tests`.
-- The template in `templates/plus-plugin`.
+- The template in `templates/plus-plugin`. CI makes a plugin with it and runs that plugin's tests, through `scripts/check-plugin-template.sh`.
 
 A test checks that each sample on these pages is the same as its file. More examples are in `examples/plugins`.

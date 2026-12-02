@@ -34,6 +34,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Keeper", "Plus.Tests.Plugin
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Talker", "Plus.Tests.Plugins\Talker\Talker.csproj", "{5694F036-B183-466B-AB2A-A11627ABD6FC}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Wirer", "Plus.Tests.Plugins\Wirer\Wirer.csproj", "{32007A08-0719-4226-B2A1-2B46189CFF39}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -222,6 +224,22 @@ Global
 		{5694F036-B183-466B-AB2A-A11627ABD6FC}.Release|x86.Build.0 = Release|Any CPU
 		{5694F036-B183-466B-AB2A-A11627ABD6FC}.Release|x64.ActiveCfg = Release|Any CPU
 		{5694F036-B183-466B-AB2A-A11627ABD6FC}.Release|x64.Build.0 = Release|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Debug|Mixed Platforms.ActiveCfg = Debug|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Debug|Mixed Platforms.Build.0 = Debug|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Debug|x86.Build.0 = Debug|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Debug|x64.Build.0 = Debug|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Release|Any CPU.Build.0 = Release|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Release|Mixed Platforms.ActiveCfg = Release|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Release|Mixed Platforms.Build.0 = Release|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Release|x86.ActiveCfg = Release|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Release|x86.Build.0 = Release|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Release|x64.ActiveCfg = Release|Any CPU
+		{32007A08-0719-4226-B2A1-2B46189CFF39}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -233,6 +251,7 @@ Global
 		{B9380BA1-A21F-4219-BC66-E05FCCB307E5} = {D1F0BB57-5FD5-CAED-1DD1-5CFFF658BBB9}
 		{018F4E64-940E-41E7-AECA-0C133E8C151D} = {D1F0BB57-5FD5-CAED-1DD1-5CFFF658BBB9}
 		{5694F036-B183-466B-AB2A-A11627ABD6FC} = {D1F0BB57-5FD5-CAED-1DD1-5CFFF658BBB9}
+		{32007A08-0719-4226-B2A1-2B46189CFF39} = {D1F0BB57-5FD5-CAED-1DD1-5CFFF658BBB9}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {CA63642C-CC4E-449A-A1B0-B645114B3A98}

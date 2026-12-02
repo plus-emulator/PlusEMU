@@ -23,6 +23,9 @@
     <ProjectReference Include="..\Plus.Tests.Plugins\Watcher\Watcher.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Keeper\Keeper.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Talker\Talker.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Plus.Tests.Plugins\Wirer\Wirer.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\examples\plugins\CollisionWired\CollisionWired.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\examples\plugins\TeamWired\TeamWired.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <Target Name="CopyTestPlugins" AfterTargets="Build">
     <ItemGroup>
@@ -31,6 +34,9 @@
       <TestPlugin Include="..\Plus.Tests.Plugins\Watcher\bin\$(Configuration)\$(TargetFramework)\watcher.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Keeper\bin\$(Configuration)\$(TargetFramework)\keeper.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Talker\bin\$(Configuration)\$(TargetFramework)\talker.dll" />
+      <TestPlugin Include="..\Plus.Tests.Plugins\Wirer\bin\$(Configuration)\$(TargetFramework)\wirer.dll" />
+      <TestPlugin Include="..\examples\plugins\CollisionWired\bin\$(Configuration)\$(TargetFramework)\collision.dll" />
+      <TestPlugin Include="..\examples\plugins\TeamWired\bin\$(Configuration)\$(TargetFramework)\teamwired.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(TestPlugin)" DestinationFolder="$(OutDir)testplugins" SkipUnchangedFiles="true" />
   </Target>

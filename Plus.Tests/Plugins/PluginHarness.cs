@@ -353,4 +353,67 @@ internal sealed class FakeHotel : IPluginEnvironment
 
         return true;
     }
+
+    /// <summary>The kept Wired boxes of plugins, in memory. Null for a hotel that takes no Wired boxes from plugins.</summary>
+    public PluginRegistrations? Registrations { get; set; } = new(new MemoryPluginRegistrationStore());
+
+    /// <summary>The names of plugin boxes that were new, in the order in which they came.</summary>
+    public ConcurrentQueue<string> WiredAdded { get; } = new();
+
+    public void WiredBoxesAdded(IReadOnlyCollection<string> names)
+    {
+        foreach (var name in names) {
+            WiredAdded.Enqueue(name);
+        }
+    }
+
+    /// <summary>The plugin triggers that plugins fired with a call: room, name, avatar, furni and key.</summary>
+    public ConcurrentQueue<(int RoomId, string Name, int Avatar, int Furni, int Key)> FiredTriggers { get; } = new();
+
+    /// <summary>The rooms that are loaded in this hotel. A trigger fired in another room is not found.</summary>
+    public HashSet<int> LoadedRooms { get; } = [15];
+
+    public CallStatus FireWiredTrigger(int roomId, string name, int avatar, int furni, int key)
+    {
+        if (!LoadedRooms.Contains(roomId)) {
+            return CallStatus.NotFound;
+        }
+
+        FiredTriggers.Enqueue((roomId, name, avatar, furni, key));
+
+        return CallStatus.Ok;
+    }
+}
+
+/// <summary>The rows of plugin registrations, in memory.</summary>
+internal sealed class MemoryPluginRegistrationStore : IPluginRegistrationStore
+{
+    private readonly Dictionary<string, PluginRegistrationRow> _rows = new(StringComparer.Ordinal);
+
+    public IReadOnlyList<PluginRegistrationRow> Load()
+    {
+        lock (_rows) {
+            return _rows.Values.ToList();
+        }
+    }
+
+    public void Save(PluginRegistrationRow row)
+    {
+        lock (_rows) {
+            _rows[row.Name] = row;
+        }
+    }
+
+    public int Forget(string pluginId)
+    {
+        lock (_rows) {
+            var gone = _rows.Values.Where(row => row.PluginId == pluginId).Select(row => row.Name).ToList();
+
+            foreach (var name in gone) {
+                _rows.Remove(name);
+            }
+
+            return gone.Count;
+        }
+    }
 }

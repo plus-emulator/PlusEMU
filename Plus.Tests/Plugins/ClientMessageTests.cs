@@ -41,13 +41,15 @@ public sealed class ClientMessageTests
         await using var empty = await new PluginHarness().Started();
         new PluginEvents(empty.Manager).PlayerLoggedIn(Frank);
 
-        Assert.Equal([(42, "volt.plugins", 0, NoPlugins)], empty.Hotel.ClientSends);
+        // The list of plugin Wired editors follows the list of plugins, also when it is empty.
+        Assert.Equal([(42, "volt.plugins", 0, NoPlugins)], empty.Hotel.ClientSends.Where(sent => sent.Name != "volt.wired"));
+        Assert.Equal("volt.wired", empty.Hotel.ClientSends.Last().Name);
 
         var (harness, events) = await TalkerAsync();
         await using var _ = harness;
         events.PlayerLoggedIn(Frank);
 
-        Assert.Equal([(42, "volt.plugins", 0, TalkerList(1))], harness.Hotel.ClientSends);
+        Assert.Equal([(42, "volt.plugins", 0, TalkerList(1))], harness.Hotel.ClientSends.Where(sent => sent.Name != "volt.wired"));
     }
 
     [Fact]

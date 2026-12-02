@@ -45,7 +45,14 @@ internal sealed class ApproachCompletion(Room room, RoomNavigation navigation, A
         var item = room.GetRoomItemHandler().GetItem(descriptor.ItemId);
         var interactor = item == null ? null : _resolve(item);
 
-        return interactor != null && interactor.ActionKind == descriptor.ActionKind
-            && interactor.StartFromApproach(item!, actor);
+        if (interactor == null || interactor.ActionKind != descriptor.ActionKind || !interactor.StartFromApproach(item!, actor)) {
+            return false;
+        }
+
+        if (actor.GetClient()?.GetHabbo() is { } habbo) {
+            room.Plugins?.FurniUsed(habbo, room, item!);
+        }
+
+        return true;
     }
 }

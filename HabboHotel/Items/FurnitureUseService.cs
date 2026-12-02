@@ -120,16 +120,17 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
     // A use that waited for the user to walk up to the furni: the same writes and state-change trigger as a use from next to it.
     internal static void UseApproached(Room room, GameClient session, Item item)
     {
-        Trigger(room, session, item, 0, room.CheckRights(session, false, true));
+        Trigger(room, session, item, 0, room.CheckRights(session, false, true), tellPlugins: false);
         room.GetWired().TriggerEvent(WiredBoxType.TriggerStateChanges, session.GetHabbo(), item);
     }
 
     // The state writes the interactor makes for this request are the user's, reported once each, in order,
     // also when the interactor then fails: its exception still propagates.
-    private static void Trigger(Room room, GameClient session, Item item, int request, bool hasRights)
+    private static void Trigger(Room room, GameClient session, Item item, int request, bool hasRights, bool tellPlugins = true)
     {
         var actor = FurnitureStateEvents.Actor(room, session);
         var capture = FurnitureStateEvents.Capture(room);
+        var approaches = actor?.ApproachRequests;
 
         try {
             item.Interactor.OnTrigger(session, item, request, hasRights);
@@ -137,6 +138,11 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
         finally {
             capture.Dispose();
             FurnitureStateEvents.Publish(room, actor, capture.Transitions);
+        }
+
+        // A click that only sends the player to the furni is not a use yet. A use at the end of that walk is told where the walk ends.
+        if (tellPlugins && actor != null && actor.ApproachRequests == approaches && session.GetHabbo() is { } habbo) {
+            room.Plugins?.FurniUsed(habbo, room, item);
         }
     }
 
@@ -216,6 +222,8 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
                 item.UpdateState(true, false);
                 room.SendObjectData(item, FurnitureDataSnapshot.Capture(item.ExtraData), false);
             }
+
+            room.Plugins?.FurniUsed(habbo, room, item);
 
             return;
         }

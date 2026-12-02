@@ -668,6 +668,7 @@ public class RoomUser
     // Walks to the item's approach tile; under v2 with approach_auto_interact the arrival starts the interaction.
     public void ApproachItem(Item item, int actionKind, Point? approachTile = null)
     {
+        ApproachRequests++;
         var room = GetRoom();
 
         if (room == null) {
@@ -688,6 +689,9 @@ public class RoomUser
             MoveTo(front);
         }
     }
+
+    /// <summary>Counts the clicks that sent the avatar to a furni, so a use can tell such a click from a use.</summary>
+    internal int ApproachRequests { get; private set; }
 
     /// <summary>Starts a walk that the player asked for with a click on a furni. A plugin may stop it, like a walk to a clicked tile.</summary>
     public void WalkOnRequest(Point target)

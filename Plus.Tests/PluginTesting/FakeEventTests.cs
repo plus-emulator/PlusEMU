@@ -35,6 +35,12 @@ public sealed class Leaver : IEventHandler<PlayerLeftRoom>, IEventHandler<Player
     }
 }
 
+[HookOptions(Priority = -5)]
+public sealed class LateGreeter : IEventHandler<PlayerLoggedIn>
+{
+    public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) => await e.Player.WhisperAsync("second");
+}
+
 public sealed class Broken : IEventHandler<PlayerLoggedIn>
 {
     public ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) => throw new InvalidOperationException("broken on purpose");
@@ -119,5 +125,15 @@ public sealed class FakeEventTests
         var failure = Assert.Single(hotel.Failures);
         Assert.Equal("event PlayerLoggedIn in Broken", failure.What);
         Assert.Equal("Welcome, Frank. 1 online.", Assert.Single(frank.Whispers));
+    }
+
+    [Fact]
+    public async Task EventHandlersRunInTheOrderOfTheClassesWithoutAHookPriority()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(Greeter), typeof(LateGreeter));
+
+        var frank = await hotel.LoginAsync("Frank");
+
+        Assert.Equal(["Welcome, Frank. 1 online.", "second"], frank.Whispers);
     }
 }

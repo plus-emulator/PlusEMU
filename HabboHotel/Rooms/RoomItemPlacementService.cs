@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Rooms.Notifications;
@@ -8,6 +7,7 @@ using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
+using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users.Inventory;
@@ -186,7 +186,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             }
 
             if (plugin.State.Length > 0) {
-                if (!IsNumberState(inventoryItem, plugin.State)) {
+                if (!PluginStates.IsNumberState(inventoryItem.Definition, inventoryItem.ExtraData, plugin.State)) {
                     return FurniRefusal.State;
                 }
 
@@ -345,15 +345,6 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
     }
 
-    // A plugin may set only a plain number state that the furni has, and only on a furni whose own state is a plain number.
-    private static bool IsNumberState(InventoryItem inventoryItem, string state) =>
-        int.TryParse(state, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number < Math.Max(1, inventoryItem.Definition.Modes)
-        && inventoryItem.ExtraData switch
-        {
-            EmptyDataFormat => true,
-            LegacyDataFormat legacy => legacy.Data.Length == 0 || int.TryParse(legacy.Data, NumberStyles.None, CultureInfo.InvariantCulture, out _),
-            _ => false,
-        };
     public void MoveWall(Room room, GameClient session, uint itemId, string location)
     {
         if (!ReferenceEquals(session.GetHabbo().CurrentRoom, room) || !room.CheckRights(session)) {

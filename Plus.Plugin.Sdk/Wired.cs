@@ -170,7 +170,13 @@ public abstract class RoomActions
 {
     public abstract void Teleport(AvatarId avatar, FurniId toFurniId, bool fast = false);
     public abstract void MoveAvatar(AvatarId avatar, Tile to);
+
+    /// <summary>
+    /// Sets the state of a furni, at most 64 characters. A furni of an interaction of this plugin takes any text. Any other furni takes only
+    /// a number below its count of states, as the Toggle State box gives it, and never a Wired box.
+    /// </summary>
     public abstract void SetState(FurniId furniId, string state);
+
     public abstract void MoveFurni(FurniId furniId, Tile to, int? rotation = null);
     public abstract void Effect(AvatarId avatar, int effectId);
     public abstract void HandItem(AvatarId avatar, int handItemId);

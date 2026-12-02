@@ -53,7 +53,8 @@ internal static class PluginFurniActions
                 return Avatar(room, action.Avatar) is { } walker && room.GetGameMap().ValidTile(action.X, action.Y)
                     && WiredRoomOperations.RelocateAvatar(room, walker, action.X, action.Y, slide: true);
             case WiredActionKind.SetState:
-                if (Furni(room, action.Furni) is not { } switched || action.Text.Length > WiredLimits.LongestState) {
+                if (Furni(room, action.Furni) is not { } switched || action.Text.Length > WiredLimits.LongestState
+                    || !PluginStates.MaySet(switched, action.Text, interaction.PluginId)) {
                     return false;
                 }
 

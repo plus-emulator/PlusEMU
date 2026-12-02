@@ -1,4 +1,5 @@
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Rooms;
@@ -53,7 +54,7 @@ internal static class WiredPluginActions
                     && box.Movement.MoveAvatar(context, walker, action.X, action.Y, true, 2);
             case WiredActionKind.SetState:
                 return Furni(context, action.Furni) is { } switched && action.Text.Length <= WiredLimits.LongestState
-                    && WiredActionVerbs.WriteState(context, switched, action.Text, @event => wired.Dispatch(@event));
+                    && PluginStates.MaySet(switched, action.Text, box.Definition.PluginId) && WiredActionVerbs.WriteState(context, switched, action.Text, @event => wired.Dispatch(@event));
             case WiredActionKind.MoveFurni:
                 return Furni(context, action.Furni) is { IsFloorItem: true } moved && room.GetGameMap().ValidTile(action.X, action.Y) && action.Number is >= -1 and <= 7
                     && box.Movement.MoveFurniture(context, moved, action.X, action.Y, action.Number < 0 ? moved.Rotation : action.Number, null);

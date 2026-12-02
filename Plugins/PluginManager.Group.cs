@@ -14,6 +14,9 @@ internal sealed partial class PluginManager
         private const int FirstQuestionMicroseconds = 100_000;
 
         private readonly PluginManager _manager;
+        private const int LongestWhisper = 512;
+        private const int LongestAlert = 4096;
+
         private readonly ReplyTable _invokes = new();
         private readonly ReplyTable _hooks = new();
         private readonly HookBudgets.Window _hookWindow = new();
@@ -523,10 +526,10 @@ internal sealed partial class PluginManager
 
                 switch (call.Kind) {
                     case CallKind.PlayerWhisper:
-                        status = Text(call, _manager._environment.Whisper);
+                        (status, text) = Text(call, _manager._environment.Whisper, LongestWhisper);
                         break;
                     case CallKind.PlayerAlert:
-                        status = Text(call, _manager._environment.Alert);
+                        (status, text) = Text(call, _manager._environment.Alert, LongestAlert);
                         break;
                     case >= CallKind.StorageDeclare and <= CallKind.PlayerDataSave:
                         answer = await _manager.StorageCallAsync(this, member, call);
@@ -567,11 +570,14 @@ internal sealed partial class PluginManager
             }
         }
 
-        private static CallStatus Text(Call call, Func<int, string, CallStatus> send)
+        private static (CallStatus Status, string Text) Text(Call call, Func<int, string, CallStatus> send, int longest)
         {
             var text = WireCodec.Decode<PlayerText>(call.Body);
 
-            return send(text.PlayerId, text.Text);
+            // A text from a plugin is checked like a text from a client. One that is too long would not fit into the packet.
+            return text.Text.Length > longest
+                ? (CallStatus.Invalid, $"The text has {text.Text.Length} characters. The limit is {longest}.")
+                : (send(text.PlayerId, text.Text), "");
         }
 
         private static string Explain(CallStatus status) => status switch

@@ -90,8 +90,18 @@ internal sealed partial class PluginManager : IAsyncDisposable
     }
 
     /// <summary>Hands a chat command to its plugin and returns at once. False when the plugin is not running.</summary>
-    /// <summary>True when a running plugin has an RCON command with this name.</summary>
-    public bool HasRconCommand(string command) => RconOwner(command) != null;
+    /// <summary>
+    /// True when a plugin has an RCON command with this name. A plugin whose process starts again still has it,
+    /// so an RCON client can tell "try again in a moment" from a wrong name.
+    /// </summary>
+    public bool HasRconCommand(string command)
+    {
+        var dot = command.IndexOf('.');
+
+        lock (_lock) {
+            return dot > 0 && _entries.TryGetValue(command[..dot], out var entry) && entry.InList && entry.RconCommands.Contains(command);
+        }
+    }
 
     /// <summary>Runs an RCON command of a plugin and returns its answer, or null when no running plugin has the command.</summary>
     public async Task<RconAnswer?> RunRconAsync(string command, string[] arguments)
@@ -718,6 +728,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         /// <summary>The hooks that were asked since the start, and whether the first answer has come. Until then a hook has the long time limit.</summary>
         public readonly ConcurrentDictionary<uint, bool> AskedTypes = new();
         public readonly Queue<EventItem> Pending = new();
+
+        /// <summary>How many of the waiting items are commands, client messages and ready signals. Changed under the event gate.</summary>
+        public int WaitingInvokes;
 
         /// <summary>Events that the plugin got and has not confirmed with a save. Only for a plugin with player data.</summary>
         public readonly Queue<EventItem> Unsaved = new();

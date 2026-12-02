@@ -10,6 +10,7 @@ internal sealed partial class PluginManager
     private const int MostRowBytesPerMessage = 1024 * 1024;
     private const int MostRightsPerMessage = 500;
     private const int FirstReadPauseMs = 250;
+    private const int MostWaitingInvokes = 1000;
     private const int LongestReadPauseMs = 5000;
 
     private long _playerVersion;
@@ -75,7 +76,8 @@ internal sealed partial class PluginManager
     private void Deliver(Entry entry, PluginEventType type, byte[] body, ulong version)
     {
         lock (entry.EventGate) {
-            if (entry.Pending.Count + entry.Unsaved.Count >= _options.EventBuffer) {
+            // Commands and client messages that wait are not events. They have their own limit and do not stop a plugin.
+            if (entry.Pending.Count - entry.WaitingInvokes + entry.Unsaved.Count >= _options.EventBuffer) {
                 if (!entry.Overloaded) {
                     entry.Overloaded = true;
                     _ = Task.Run(() => StopOverloadedAsync(entry));
@@ -117,7 +119,13 @@ internal sealed partial class PluginManager
                 return group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body));
             }
 
+            // The line of a plugin can stand still, for example while rows of a player cannot be read. What players send must not grow it without end.
+            if (entry.Pending.Count >= Math.Min(MostWaitingInvokes, _options.EventBuffer)) {
+                return false;
+            }
+
             entry.Pending.Enqueue(new(type, body, 0, 0));
+            entry.WaitingInvokes++;
             Pump(entry);
 
             return true;
@@ -236,6 +244,7 @@ internal sealed partial class PluginManager
 
             if (EventItem.IsInvoke(item.Type)) {
                 entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body));
+                entry.WaitingInvokes--;
             }
             else if (!Send(entry, item)) {
                 entry.Pumping = false;
@@ -275,7 +284,7 @@ internal sealed partial class PluginManager
                 }
 
                 if (entry.Group is { } group) {
-                    SendRows(group.Connection, entry.Index, item.Sequence, rows);
+                    SendRows(entry, group.Connection, item.Sequence, rows);
                 }
 
                 if (andEvent && !Send(entry, item)) {
@@ -345,7 +354,7 @@ internal sealed partial class PluginManager
                     }
 
                     if (entry.Group is { } group) {
-                        SendRows(group.Connection, entry.Index, 0, rows);
+                        SendRows(entry, group.Connection, 0, rows);
                     }
                 }
             }
@@ -363,13 +372,7 @@ internal sealed partial class PluginManager
         }
 
         try {
-            var rows = await storage.LoadPlayerDataAsync(entry.Manifest.Id, players);
-
-            lock (entry.EventGate) {
-                entry.RowsSent.UnionWith(players);
-            }
-
-            return rows;
+            return await storage.LoadPlayerDataAsync(entry.Manifest.Id, players);
         }
         catch (Exception e) {
             _logger.LogError(e, "The player data of the plugin {Plugin} could not be read", entry.Manifest.Id);
@@ -378,12 +381,17 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <summary>Sends rows of players in messages that the plugin process can read, also when the rows are many or large.</summary>
-    private static void SendRows(FrameConnection connection, ushort plugin, ulong sequence, PlayerDataRow[] rows)
+    /// <summary>
+    /// Sends rows of players in messages that the plugin process can read, also when the rows are many or large.
+    /// The players count as "this process has their rows" only here, where the rows go out. Runs under the event gate of the entry.
+    /// </summary>
+    private static void SendRows(Entry entry, FrameConnection connection, ulong sequence, PlayerDataRow[] rows)
     {
         foreach (var part in RowParts.Split(rows, MostRowBytesPerMessage)) {
-            connection.Send(new PlayerData(plugin, sequence, part));
+            connection.Send(new PlayerData(entry.Index, sequence, part));
         }
+
+        entry.RowsSent.UnionWith(rows.Select(row => row.PlayerId));
     }
 
     /// <summary>
@@ -452,6 +460,7 @@ internal sealed partial class PluginManager
             var again = member.Unsaved.Concat(member.Pending).Where(item => !EventItem.IsInvoke(item.Type) && !EventItem.IsStep(item.Type)).ToList();
             member.Unsaved.Clear();
             member.Pending.Clear();
+            member.WaitingInvokes = 0;
 
             // A late event about a player who logged out meanwhile still shows who the player was.
             var gone = again.Where(item => item.Type == PluginEventType.PlayerLoggedOut).Select(item => WireCodec.Decode<PlayerSnapshot>(item.Body)).ToArray();
@@ -507,6 +516,7 @@ internal sealed partial class PluginManager
             entry.Pumping = false;
             entry.Overloaded = false;
             entry.Pending.Clear();
+            entry.WaitingInvokes = 0;
             entry.Unsaved.Clear();
             entry.RowsSent.Clear();
         }

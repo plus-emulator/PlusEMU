@@ -74,8 +74,8 @@ internal sealed partial class PluginManager
             return;
         }
 
-        if (!PluginChannel.IsMessageName(name) || request < 0 || body.Length > PluginChannel.LargestFromClient || entry.State != PluginState.Active || !IsJsonObject(body)
-            || !client.Messages.TryTake(_options.ClientMessagesPerSecond, Second)
+        if (!PluginChannel.IsMessageName(name) || request < 0 || body.Length > PluginChannel.LargestFromClient || entry.State != PluginState.Active
+            || !client.Messages.TryTake(_options.ClientMessagesPerSecond, Second) || !IsJsonObject(body)
             || !SendInvoke(entry, EventItem.ClientMessage, WireCodec.Encode(new ClientMessageIn(playerId, name, request, body.ToArray())))) {
             Interlocked.Increment(ref entry.MessagesDropped);
 
@@ -123,8 +123,10 @@ internal sealed partial class PluginManager
             return;
         }
 
+        var named = new HashSet<string>(StringComparer.Ordinal);
+
         foreach (var part in parts.EnumerateArray().Take(PartsPerReadySignal)) {
-            if (part.ValueKind != JsonValueKind.Object || Text(part, "id") is not { } id || Text(part, "version") is not { Length: > 0 and <= LongestVersion } version
+            if (part.ValueKind != JsonValueKind.Object || Text(part, "id") is not { } id || !named.Add(id) || Text(part, "version") is not { Length: > 0 and <= LongestVersion } version
                 || !part.TryGetProperty("messages", out var number) || number.ValueKind != JsonValueKind.Number || !_entries.TryGetValue(id, out var entry)) {
                 continue;
             }
@@ -135,7 +137,8 @@ internal sealed partial class PluginManager
                 continue;
             }
 
-            if (!entry.InList) {
+            // A client part becomes ready once for each start. A signal for a part that is ready already tells the plugin nothing new.
+            if (!entry.InList || client.ReadyVersion(id) == version) {
                 continue;
             }
 
@@ -189,6 +192,8 @@ internal sealed partial class PluginManager
             foreach (var item in kept) {
                 entry.Pending.Enqueue(item);
             }
+
+            entry.WaitingInvokes = kept.Count(item => EventItem.IsInvoke(item.Type));
         }
     }
 
@@ -296,8 +301,16 @@ internal sealed partial class PluginManager
         }
     }
 
-    private static string? Text(JsonElement element, string property) =>
-        element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    private static string? Text(JsonElement element, string property)
+    {
+        try {
+            return element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        }
+        catch (InvalidOperationException) {
+            // The bytes of the text are not valid UTF-8. It is a text that does not fit, like any other.
+            return null;
+        }
+    }
 
     /// <summary>Client text goes to the console, so control characters become spaces.</summary>
     private static string Printable(string text)

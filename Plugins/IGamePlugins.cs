@@ -647,12 +647,19 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         _events?.PlayerLeftRoom(presence.Habbo.Id, room);
     }
 
+    private const int LongestReason = 512;
+
     /// <summary>
     /// Tells the player why a plugin stopped the action, as a whisper or as an alert. Returns true always: a reason that cannot be sent does not let the action through.
     /// </summary>
     private bool Tell(Habbo habbo, string reason, bool alert = false)
     {
         try {
+            // The reason is a text of a plugin for a client. It is cut like a chat line that is too long.
+            if (reason.Length > LongestReason) {
+                reason = reason[..LongestReason];
+            }
+
             if (reason.Length > 0 && alert) {
                 habbo.Client?.SendNotification(reason);
             }

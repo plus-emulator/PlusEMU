@@ -50,6 +50,11 @@ internal sealed partial class PluginManager
         PlayerDataRow[] rows;
 
         lock (member.EventGate) {
+            // A part of an older save must not throw away the parts of a newer one that arrive now.
+            if (member.SaveOf.Group == group && part.Save < member.SaveOf.Number) {
+                throw new PluginStorageException("This save is older than the save that arrives now. It was not stored.");
+            }
+
             if (member.SaveOf != (group, part.Save)) {
                 member.SaveOf = (group, part.Save);
                 member.SaveRows = [];
@@ -104,6 +109,11 @@ internal sealed partial class PluginManager
         await member.DataGate.WaitAsync();
 
         try {
+            // A process that ended while it waited must not change what the next process declared.
+            if (member.Group != group || group.HasEnded) {
+                throw new PluginStorageException("The plugin process has ended.");
+            }
+
             var started = Stopwatch.GetTimestamp();
             await storage.DeclareAsync(plugin, tables);
 
@@ -141,7 +151,11 @@ internal sealed partial class PluginManager
                 ?? throw new PluginStorageException("The storage could not load the player data.");
 
             // The rows go before the answer to the call, so the plugin has them when it starts.
-            SendRows(group.Connection, member.Index, 0, rows);
+            lock (member.EventGate) {
+                if (member.Group == group && !group.HasEnded) {
+                    SendRows(member, group.Connection, 0, rows);
+                }
+            }
         }
         finally {
             member.DataGate.Release();

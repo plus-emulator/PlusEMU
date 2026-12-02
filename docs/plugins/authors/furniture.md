@@ -114,7 +114,8 @@ public sealed class GoalBell(IRooms rooms, IPlayers players) : IEventHandler<Bal
 `[FurniDefinition]` on the class of an interaction, a ball or a Wired box declares the furniture row of its furni:
 
 - When the plugin starts, the emulator adds the row to the table `furniture`, when no furni has that item name yet. A row of the hotel is never changed.
-- The row gets the interaction name of the class and the next free sprite id of its kind. The client needs a furni with that sprite id.
+- The row gets the interaction name of the class and the next free sprite id of its kind, from 900,000,000 up. So a furni that the owner imports later never gets the same id. The client needs a furni with that sprite id.
+- A wall row (`Kind = FurniKind.Wall`) is only for a furni interaction. A Wired box and a ball are floor furni, and the emulator refuses a wall row for them.
 - The item name follows the rule of the names: the plugin id, an underscore, then lower-case letters, digits and underscores, 64 characters at most.
 - A public name has at most 56 characters. A furni is 1 to 32 tiles wide and long.
 - `Kind`, `Width`, `Length`, `CanWalk`, `CanSit` and `CanStack` set the row. `CanStack` is true by default.

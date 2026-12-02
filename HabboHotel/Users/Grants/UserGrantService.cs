@@ -64,12 +64,8 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
 
         // Definitions can change between retries, so they are checked only after a receipt had its chance to replay.
         foreach (var (baseId, _) in bundle.Furniture) {
-            if (!itemData.Items.TryGetValue(baseId, out var definition)) {
-                return GrantOutcome.Fail(GrantOutcome.UnknownFurniture, baseId.ToString());
-            }
-
-            if (!definition.AllowGift || definition.ProductType is not ("s" or "i") || ItemGrants.NeedsLinkedData(definition)) {
-                return GrantOutcome.Fail(GrantOutcome.FurnitureNotGrantable, baseId.ToString());
+            if (Grantable(baseId, out _) is { } refused) {
+                return refused;
             }
         }
 
@@ -113,7 +109,56 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         return GrantOutcome.Success(new { userId, badge = definition.Code, granted, online = habbo != null });
     }
 
-    public Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount) => throw new NotImplementedException();
+    public async Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount)
+    {
+        if (userId <= 0 || amount is < 1 or > Bundle.MaxFurnitureAmount) {
+            return GrantOutcome.Fail(GrantOutcome.InvalidPayload, $"userId must be positive and the amount 1..{Bundle.MaxFurnitureAmount}.");
+        }
+
+        if (Grantable(definitionId, out var definition) is { } refused) {
+            return refused;
+        }
+
+        if (items == null) {
+            return GrantOutcome.Fail(GrantOutcome.InternalError);
+        }
+
+        using var held = await sessionGate.EnterAsync(userId);
+        var habbo = Online(userId);
+
+        if (habbo == null && !store.UserExists(userId)) {
+            return GrantOutcome.Fail(GrantOutcome.UserNotFound);
+        }
+
+        var created = items.CreateMultipleItems(definition!, userId, "", amount);
+
+        // The items are stored; an online user whose inventory is not loaded picks them up from storage later.
+        if (habbo?.Inventory is { } inventory) {
+            lock (habbo.InventoryMutationSync) {
+                foreach (var item in created) {
+                    if (inventory.Furniture.AddItem(item.ToInventoryItem())) {
+                        habbo.Client?.Send(new FurniListNotificationComposer(item.Id, item.IsFloorItem ? 1 : 2));
+                    }
+                }
+            }
+
+            habbo.Client?.Send(new FurniListUpdateComposer());
+        }
+
+        return GrantOutcome.Success(new { userId, definitionId, amount = created.Count, online = habbo != null });
+    }
+
+    /// <summary>Null when this furni may be given. Furni that needs linked rows, such as a teleporter or a trophy, cannot be given this way.</summary>
+    private GrantOutcome? Grantable(uint definitionId, out ItemDefinition? definition)
+    {
+        if (!itemData.Items.TryGetValue(definitionId, out definition)) {
+            return GrantOutcome.Fail(GrantOutcome.UnknownFurniture, definitionId.ToString());
+        }
+
+        return !definition.AllowGift || definition.ProductType is not ("s" or "i") || ItemGrants.NeedsLinkedData(definition)
+            ? GrantOutcome.Fail(GrantOutcome.FurnitureNotGrantable, definitionId.ToString())
+            : null;
+    }
 
     public async Task<GrantOutcome> TakeBadge(int userId, string? code)
     {

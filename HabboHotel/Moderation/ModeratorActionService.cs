@@ -7,6 +7,7 @@ using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Moderation;
 
@@ -106,8 +107,7 @@ public sealed class ModeratorActionService(IGameClientManager clients, IModerato
         }
 
         var seconds = (long)minutes * 60;
-        store.SetMute(target.Id, seconds);
-        target.TimeMuted = seconds;
+        Mute(target.Id, target, seconds);
         target.Client?.SendNotification($"You have been muted by a moderator for {seconds.ToString(CultureInfo.InvariantCulture)} seconds!");
     }
 
@@ -130,9 +130,34 @@ public sealed class ModeratorActionService(IGameClientManager clients, IModerato
         room.GetRoomUserManager().RemoveUserFromRoom(target!, true);
     }
 
-    public bool Kick(int targetId, string reason) => throw new NotImplementedException();
+    public bool Kick(int targetId, string reason)
+    {
+        var target = clients.GetClientByUserId(targetId);
 
-    public void Mute(int targetId, long seconds) => throw new NotImplementedException();
+        if (target?.GetHabbo() is not { CurrentRoom: { } room } habbo || room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) == null) {
+            return false;
+        }
+
+        if (reason.Length > 0) {
+            target.SendNotification(reason);
+        }
+
+        room.GetRoomUserManager().RemoveUserFromRoom(target, true);
+
+        return true;
+    }
+
+    public void Mute(int targetId, long seconds) => Mute(targetId, users.GetById(targetId), seconds);
+
+    // The row goes first. An online player's own value is saved at logout, so it changes too.
+    private void Mute(int targetId, Habbo? online, long seconds)
+    {
+        store.SetMute(targetId, seconds);
+
+        if (online != null) {
+            online.TimeMuted = seconds;
+        }
+    }
 
     public void ModerateRoom(GameClient actor, ModerateRoomRequest request)
     {

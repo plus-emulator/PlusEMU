@@ -104,6 +104,8 @@ internal sealed class RecordingPluginEvents : IPluginEvents
 
     public bool Wants(PluginEventType type) => Wanted(type);
 
+    public void BallScored(in BallGoal goal) => Add($"goal room {goal.RoomId} ball {goal.Ball.Id} team {goal.Team} player {goal.PlayerId}");
+
     public void PlayerStepped(in StepLine step) => Add($"step {step.PlayerId} room {step.RoomId} avatar {step.Avatar} {step.FromX},{step.FromY} to {step.ToX},{step.ToY}");
 
     public void FurniChanged(PluginEventType type, in FurniChange change)

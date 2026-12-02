@@ -27,6 +27,8 @@
     <ProjectReference Include="..\Plus.Tests.Plugins\Wirer\Wirer.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\examples\plugins\CollisionWired\CollisionWired.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\examples\plugins\TeamWired\TeamWired.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Plus.Tests.Plugins\Furnisher\Furnisher.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\examples\plugins\CustomBall\CustomBall.csproj" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
   <Target Name="CopyTestPlugins" AfterTargets="Build">
     <ItemGroup>
@@ -38,6 +40,8 @@
       <TestPlugin Include="..\Plus.Tests.Plugins\Wirer\bin\$(Configuration)\$(TargetFramework)\wirer.dll" />
       <TestPlugin Include="..\examples\plugins\CollisionWired\bin\$(Configuration)\$(TargetFramework)\collision.dll" />
       <TestPlugin Include="..\examples\plugins\TeamWired\bin\$(Configuration)\$(TargetFramework)\teamwired.dll" />
+      <TestPlugin Include="..\Plus.Tests.Plugins\Furnisher\bin\$(Configuration)\$(TargetFramework)\furnisher.dll" />
+      <TestPlugin Include="..\examples\plugins\CustomBall\bin\$(Configuration)\$(TargetFramework)\customball.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(TestPlugin)" DestinationFolder="$(OutDir)testplugins" SkipUnchangedFiles="true" />
   </Target>

@@ -263,7 +263,7 @@ public partial class PlacedFurniRoomTests
         private sealed class Observer(IFurniInteractor inner, Item item, Action<RoomUser, Item> action) : IFurniInteractor
         {
             public void OnPlace(GameClient? session, Item placed) => inner.OnPlace(session, placed);
-            public void OnMove(GameClient? session, ThreeDCoord from, ThreeDCoord to) => inner.OnMove(session, from, to);
+            public void OnMove(GameClient? session, Item moved, int fromX, int fromY, int fromRotation) => inner.OnMove(session, moved, fromX, fromY, fromRotation);
             public void OnRemove(GameClient? session, Item removed) => inner.OnRemove(session, removed);
             public void OnTrigger(GameClient? session, Item triggered, int request, bool hasRights) => inner.OnTrigger(session, triggered, request, hasRights);
             public void OnWiredTrigger(Item triggered) => inner.OnWiredTrigger(triggered);

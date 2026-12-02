@@ -424,7 +424,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
     }
 
     // The plugins see only a placement or a move that the hotel allows now. The placement checks the tile again.
-    private static bool MayPlaceFloor(Room room, GameClient session, Item item, int x, int y, int rotation, double height) =>
+    internal static bool MayPlaceFloor(Room room, GameClient session, Item item, int x, int y, int rotation, double height) =>
         room.Plugins is not { } plugins || !plugins.Asks(PluginQuestion.FurniPlacing)
         || !room.GetRoomItemHandler().AllowsFloorItem(session, item, x, y, rotation, true, height)
         || plugins.FurniPlacing(session.GetHabbo(), room, item.Definition, x, y, rotation);

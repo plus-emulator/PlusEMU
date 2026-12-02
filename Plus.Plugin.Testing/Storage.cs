@@ -18,7 +18,7 @@ internal enum ColumnKind
 /// <summary>One column of a table class. A cell is a long, a double or a string, as the emulator stores it.</summary>
 internal sealed class ColumnModel
 {
-    private const int LongestText = 16_000;
+    public const int LongestText = 16_000;
 
     private readonly PropertyInfo _property;
     private readonly Type _type;
@@ -32,10 +32,6 @@ internal sealed class ColumnModel
         Length = Kind == ColumnKind.Text ? property.GetCustomAttribute<MaxLengthAttribute>()?.Length ?? 255 : 0;
         Index = property.GetCustomAttribute<IndexAttribute>() != null;
         KeyOrder = property.GetCustomAttribute<KeyAttribute>()?.Order;
-
-        if (Kind == ColumnKind.Text && Length is < 1 or > LongestText) {
-            throw new InvalidOperationException($"The text column `{Name}` of the table `{table}` can hold 1 to {LongestText} characters.");
-        }
     }
 
     public string Name { get; }
@@ -106,6 +102,9 @@ internal sealed class ColumnModel
 /// <summary>How a table class maps to a table: its columns in order and its key.</summary>
 internal sealed partial class TableModel
 {
+    /// <summary>The longest text that utf8mb4 fits into an index.</summary>
+    private const int LongestIndexedText = 191;
+
     private TableModel(Type type, string name, bool playerData, string pluginId)
     {
         if (!NameRule().IsMatch(name)) {
@@ -139,6 +138,8 @@ internal sealed partial class TableModel
         if (Key.Length == 0) {
             throw new InvalidOperationException($"The table class {type.Name} has no key. Mark one property or more with [Key].");
         }
+
+        CheckColumns();
     }
 
     public Type Class { get; }
@@ -195,8 +196,36 @@ internal sealed partial class TableModel
     /// <summary>Why the emulator would refuse this row, or null.</summary>
     public string? Refusal(object[] cells) => Columns.Select((column, i) => column.Refusal(cells[i], Name)).FirstOrDefault(reason => reason != null);
 
+    /// <summary>The checks of the emulator for the columns that the plugin declares.</summary>
+    private void CheckColumns()
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var column in Columns) {
+            if (!ColumnRule().IsMatch(column.Name)) {
+                throw new InvalidOperationException($"The column name `{column.Name}` of the table `{Name}` must have 1 to 48 letters, digits and underscores, and start with a letter.");
+            }
+
+            if (column.Kind == ColumnKind.Text && column.Length is < 1 or > ColumnModel.LongestText) {
+                throw new InvalidOperationException($"The text column `{column.Name}` of the table `{Name}` can hold 1 to {ColumnModel.LongestText} characters.");
+            }
+
+            if (column.Kind == ColumnKind.Text && (column.Index || Key.Contains(column)) && column.Length > LongestIndexedText) {
+                throw new InvalidOperationException(
+                    $"The text column `{column.Name}` of the table `{Name}` is a key or has an index, so it can hold at most {LongestIndexedText} characters.");
+            }
+
+            if (!names.Add(column.Name)) {
+                throw new InvalidOperationException($"The column `{column.Name}` of the table `{Name}` is declared twice.");
+            }
+        }
+    }
+
     [GeneratedRegex(@"^[a-z][a-z0-9_]{0,23}\z")]
     private static partial Regex NameRule();
+
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_]{0,47}\z")]
+    private static partial Regex ColumnRule();
 }
 
 /// <summary>Orders cells like the database: numbers by value, texts exactly, character by character.</summary>

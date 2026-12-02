@@ -656,9 +656,15 @@ public sealed partial class FakeHotel : IAsyncDisposable
         _plugin.Configure(new Context(this));
 
         foreach (var type in types) {
-            if (TableModel.Of(type, Plugin.Id) is { } table) {
-                _tables.Add(table);
+            if (TableModel.Of(type, Plugin.Id) is not { } table) {
+                continue;
             }
+
+            if (_tables.Any(known => known.Name == table.Name)) {
+                throw new InvalidOperationException($"The table `{table.Name}` is declared twice.");
+            }
+
+            _tables.Add(table);
         }
 
         foreach (var type in types) {

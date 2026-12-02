@@ -52,6 +52,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     private TimeSpan StartLimit => _options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_options.StartSeconds);
 
+    /// <summary>How long an RCON client waits for the answer of a plugin.</summary>
+    private TimeSpan RconLimit => _options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(5);
+
     /// <summary>Starts every enabled plugin. Returns when each one is active or has failed, or when the start limit has passed.</summary>
     public async Task StartAsync()
     {
@@ -88,10 +91,36 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     /// <summary>Hands a chat command to its plugin and returns at once. False when the plugin is not running.</summary>
     /// <summary>True when a running plugin has an RCON command with this name.</summary>
-    public bool HasRconCommand(string command) => false;
+    public bool HasRconCommand(string command) => RconOwner(command) != null;
 
     /// <summary>Runs an RCON command of a plugin and returns its answer, or null when no running plugin has the command.</summary>
-    public Task<RconAnswer?> RunRconAsync(string command, string[] arguments) => Task.FromResult<RconAnswer?>(null);
+    public async Task<RconAnswer?> RunRconAsync(string command, string[] arguments)
+    {
+        if (RconOwner(command) is not var (entry, group)) {
+            return null;
+        }
+
+        var reply = await group.InvokeAsync(entry, InvokeKind.Rcon, WireCodec.Encode(new RconInvocation(command, arguments)), RconLimit);
+
+        return reply switch
+        {
+            { Status: 1 } => new(true, reply.Value.Error),
+            null => new(false, "The plugin did not answer in time."),
+            _ => new(false, "The command of the plugin failed."),
+        };
+    }
+
+    /// <summary>The running plugin that offers this RCON command. The name of the command starts with the id of its plugin.</summary>
+    private (Entry Entry, Group Group)? RconOwner(string command)
+    {
+        var dot = command.IndexOf('.');
+
+        lock (_lock) {
+            return dot > 0 && _entries.TryGetValue(command[..dot], out var entry) && entry is { State: PluginState.Active, Group: { } group } && entry.RconCommands.Contains(command)
+                ? (entry, group)
+                : null;
+        }
+    }
 
     public bool ExecuteCommand(string pluginId, string command, in PlayerSnapshot player, string[] arguments) =>
         _entries.TryGetValue(pluginId, out var entry) && SendInvoke(entry, EventItem.Command, WireCodec.Encode(new CommandInvocation(player, command, arguments)));
@@ -322,6 +351,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.HooksThisRun = new();
                 member.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 member.CommandsThisRun.Clear();
+                member.RconCommandsThisRun = new(StringComparer.Ordinal);
             }
         }
 
@@ -449,6 +479,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             member.Detail = "";
             member.Events = member.EventsThisRun;
             member.Hooks = member.HooksThisRun;
+            member.RconCommands = member.RconCommandsThisRun;
             Rebuild();
         }
 
@@ -489,6 +520,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
 
         entry.Commands.Clear();
+        entry.RconCommands = new(StringComparer.Ordinal);
     }
 
     /// <summary>Runs after a plugin process ended on its own. Finds the cause, switches off what keeps failing and starts the rest again.</summary>
@@ -691,6 +723,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public readonly HashSet<int> RowsSent = [];
         public HashSet<PluginEventType> Events = [];
         public HashSet<PluginEventType> EventsThisRun = [];
+
+        /// <summary>The RCON commands of the plugin. Changed under the lock of the manager.</summary>
+        public HashSet<string> RconCommands = new(StringComparer.Ordinal);
+        public HashSet<string> RconCommandsThisRun = new(StringComparer.Ordinal);
         public Dictionary<(PluginHookType Type, ushort Handler), (int Priority, bool CancelOnError)> Hooks = new();
         public Dictionary<(PluginHookType Type, ushort Handler), (int Priority, bool CancelOnError)> HooksThisRun = new();
         public string Staged = "";

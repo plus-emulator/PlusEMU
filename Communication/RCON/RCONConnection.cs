@@ -187,7 +187,7 @@ public sealed class RconConnection : IDisposable
 
             var acknowledged = request?.Command == null ? null : Commands.Acknowledged(request.Command);
 
-            if (!Valid(request, acknowledged != null ? MaxRequestBytes : MaxLegacyParameterLength)) {
+            if (!Valid(request, acknowledged != null ? MaxRequestBytes : MaxLegacyParameterLength, acknowledged is PluginRconCommand)) {
                 Reject(InvalidRequest);
 
                 return;
@@ -240,9 +240,10 @@ public sealed class RconConnection : IDisposable
     private bool Authorized(string? secret) =>
         _secret == null || (secret != null && CryptographicOperations.FixedTimeEquals(_secret, Encoding.UTF8.GetBytes(secret)));
 
-    private static bool Valid(AcknowledgedRequest? request, int maxParameterLength)
+    /// <param name="ofPlugin">True for a command that a running plugin offers. Its name is not in the fixed list.</param>
+    private static bool Valid(AcknowledgedRequest? request, int maxParameterLength, bool ofPlugin)
     {
-        if (request?.Command == null || request.Parameters == null || !AcknowledgedCommands.Contains(request.Command)) {
+        if (request?.Command == null || request.Parameters == null || !ofPlugin && !AcknowledgedCommands.Contains(request.Command)) {
             return false;
         }
 

@@ -185,6 +185,18 @@ internal sealed partial class PluginManager
             }, TaskScheduler.Default);
         }
 
+        /// <summary>Asks a plugin to run something and waits for the result. No result means the time limit passed or the process ended.</summary>
+        public Task<Reply?> InvokeAsync(Entry member, InvokeKind kind, byte[] body, TimeSpan limit)
+        {
+            var correlation = _invokes.BeginAsync(limit, out var pending);
+
+            if (!Connection.Send(new Invoke(correlation, member.Index, kind, body))) {
+                return Task.FromResult<Reply?>(null);
+            }
+
+            return pending;
+        }
+
         public Task<Reply?> StopPluginAsync(Entry member, TimeSpan limit)
         {
             var correlation = _invokes.BeginAsync(limit, out var pending);
@@ -370,6 +382,7 @@ internal sealed partial class PluginManager
                     {
                         RegistrationKind.Command => AddCommand(member, item),
                         RegistrationKind.Permission => AddKey(member, item.Name, item.Text, item.Usage.Length > 0),
+                        RegistrationKind.RconCommand => AddRconCommand(member, item.Name),
                         RegistrationKind.Setting when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureSetting(item.Name, item.Text) ?? item.Text),
                         RegistrationKind.Text when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureText(item.Name, item.Text) ?? item.Text),
                         RegistrationKind.Setting or RegistrationKind.Text => new(false, "The key must start with the plugin id and a dot.", item.Text),
@@ -399,6 +412,20 @@ internal sealed partial class PluginManager
 
             lock (member.EventGate) {
                 member.KeysThisRun[key] = member.KeysThisRun.TryGetValue(key, out var known) && description.Length == 0 ? known : (description, hasNumber);
+            }
+
+            return new(true, "", "");
+        }
+
+        private RegistrationOutcome AddRconCommand(Entry member, string name)
+        {
+            // The id in the name keeps the commands of plugins apart from each other and from the commands of the hotel.
+            if (!OwnsKey(member.Manifest.Id, name) || name.Length > 64 || name.Any(letter => letter is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '.'))) {
+                return new(false, $"The name of an RCON command starts with '{member.Manifest.Id}.' and has lower-case letters, digits, '_' and '.', at most 64 characters.", "");
+            }
+
+            lock (_manager._lock) {
+                member.RconCommandsThisRun.Add(name);
             }
 
             return new(true, "", "");

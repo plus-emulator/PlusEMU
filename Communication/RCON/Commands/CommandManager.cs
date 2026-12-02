@@ -45,6 +45,13 @@ public class CommandManager : ICommandManager
         return false;
     }
 
-    public IAcknowledgedRconCommand? Acknowledged(string command) =>
-        _commands.TryGetValue(command, out var registered) ? registered as IAcknowledgedRconCommand : null;
+    public IAcknowledgedRconCommand? Acknowledged(string command)
+    {
+        // A command of the hotel always wins, so a plugin cannot take its place.
+        if (_commands.TryGetValue(command, out var registered)) {
+            return registered as IAcknowledgedRconCommand;
+        }
+
+        return _plugins?.HasRconCommand(command) == true ? new PluginRconCommand(_plugins, command) : null;
+    }
 }

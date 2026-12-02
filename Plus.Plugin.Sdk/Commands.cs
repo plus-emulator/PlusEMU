@@ -42,7 +42,12 @@ public abstract class CommandContext
     public abstract void Reply(string text);
 }
 
-/// <summary>Makes a class an RCON command, so a website can talk to the plugin.</summary>
+/// <summary>
+/// Makes a class an RCON command, so a website can talk to the plugin. The class implements <see cref="IRconCommand"/>.
+/// </summary>
+/// <param name="name">
+/// Starts with the plugin id and a dot, for example <c>levels.top</c>. After that: lower-case letters, digits, <c>_</c> and <c>.</c>.
+/// </param>
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class RconCommandAttribute(string name) : Attribute
 {
@@ -51,7 +56,11 @@ public sealed class RconCommandAttribute(string name) : Attribute
 
 public interface IRconCommand
 {
-    /// <summary>Returns the text that the RCON client gets back.</summary>
+    /// <summary>
+    /// Returns the text that the RCON client gets back, at most 32,000 characters. The command runs on the plugin's queue.
+    /// The RCON client waits 5 seconds. When the command throws, the client only learns that it failed; the error is in the plugin log.
+    /// </summary>
+    /// <param name="arguments">At most 8 texts. A text has no colon and no line break.</param>
     ValueTask<string> ExecuteAsync(IReadOnlyList<string> arguments, CancellationToken cancellation);
 }
 

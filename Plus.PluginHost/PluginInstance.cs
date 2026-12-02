@@ -13,12 +13,14 @@ namespace Plus.PluginHost;
 internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 {
     private const int LongestErrorText = 2000;
+    private const int LongestRconAnswer = 32_000;
 
     private static readonly TimeSpan ShortestJobInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly Host _host;
     private readonly PluginLoad _load;
     private readonly Dictionary<string, CommandBinding> _commands = new();
+    private readonly Dictionary<string, Type> _rconCommands = new(StringComparer.Ordinal);
     private readonly List<(Type Type, TimeSpan Every)> _jobs = [];
     private readonly List<Timer> _timers = [];
     private readonly List<IChangeListener> _listeners = [];
@@ -444,7 +446,31 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 var ready = WireCodec.Decode<ClientReadyLine>(invoke.Body);
                 Queue.Post("client part ready", () => ClientReadyAsync(ready), error => ReportFailure("client part ready", error));
                 break;
+            case InvokeKind.Rcon:
+                var rcon = WireCodec.Decode<RconInvocation>(invoke.Body);
+                var answer = "";
+                Queue.Post($"rcon {rcon.Command}", async () => answer = await RunRcon(rcon), error =>
+                {
+                    ReportFailure($"rcon {rcon.Command}", error);
+
+                    // The RCON client gets the text of the plugin, or no detail at all when the command failed.
+                    _host.Send(new InvokeResult(correlation, error == null, error == null ? answer : ""));
+                });
+                break;
         }
+    }
+
+    private async ValueTask<string> RunRcon(RconInvocation invocation)
+    {
+        if (!_started || !_rconCommands.TryGetValue(invocation.Command, out var type)) {
+            throw new InvalidOperationException($"The RCON command '{invocation.Command}' is not available.");
+        }
+
+        var answer = await ((IRconCommand)_provider!.GetRequiredService(type)).ExecuteAsync(invocation.Arguments, _stopping.Token) ?? "";
+
+        return answer.Length <= LongestRconAnswer
+            ? answer
+            : throw new InvalidOperationException($"The answer of the RCON command '{invocation.Command}' has {answer.Length} characters. The limit is {LongestRconAnswer}.");
     }
 
     public async Task StopAsync()
@@ -525,6 +551,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
         var registrations = new List<Registration>();
         var commands = new List<CommandBinding>();
+        var rconCommands = new Dictionary<string, Type>(StringComparer.Ordinal);
         var keys = new List<string>();
 
         foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {
@@ -543,6 +570,11 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 _services.TryAddSingleton(type);
                 commands.Add(binding);
                 registrations.Add(new(RegistrationKind.Command, command.Name.ToLowerInvariant(), command.Description, binding.Usage, command.Permission));
+            }
+
+            if (type.GetCustomAttribute<RconCommandAttribute>() is { } rcon && typeof(IRconCommand).IsAssignableFrom(type) && rconCommands.TryAdd(rcon.Name, type)) {
+                _services.TryAddSingleton(type);
+                registrations.Add(new(RegistrationKind.RconCommand, rcon.Name, "", "", ""));
             }
 
             if (type.GetCustomAttribute<ScheduleAttribute>() is { } schedule && typeof(IScheduledJob).IsAssignableFrom(type)) {
@@ -605,6 +637,12 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 case RegistrationKind.Command:
                     nextCommand++;
                     Log(PluginLogLevel.Warning, $"The command '{registration.Name}' was not added: {outcome.Error}");
+                    break;
+                case RegistrationKind.RconCommand when outcome.Accepted:
+                    _rconCommands[registration.Name] = rconCommands[registration.Name];
+                    break;
+                case RegistrationKind.RconCommand:
+                    Log(PluginLogLevel.Warning, $"The RCON command '{registration.Name}' was not added: {outcome.Error}");
                     break;
                 case RegistrationKind.Setting:
                     Settings.Set(registration.Name, outcome.Value);

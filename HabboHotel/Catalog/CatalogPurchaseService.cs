@@ -21,6 +21,7 @@ using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Groups.Forums;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Habbicons;
 using Plus.Communication.Packets.Outgoing.Habbicons;
@@ -154,7 +155,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     throw new HabbiconRejected(HabbiconActionError.InvalidRequest);
                 }
 
-                if (!MayBuy(session, pageId, offerId, offer.LocalizationKey, 1)) {
+                if (WouldSellHabbicon(session.GetHabbo(), offer, product.HabbiconId) && !MayBuy(session, pageId, offerId, offer.LocalizationKey, 1)) {
                     return;
                 }
 
@@ -458,6 +459,13 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         return false;
     }
 
+    // Only read when a plugin answers the question. BuyCatalog checks again under the wallet lock.
+    private bool WouldSellHabbicon(Habbo habbo, CatalogOffer offer, int habbiconId) =>
+        _plugins?.Asks(PluginQuestion.Purchasing) == true && !habbo.WalletClosed
+        && offer.CostCredits >= 0 && offer.CostPoints >= 0 && ActivityPointType.IsValid(offer.PointsType)
+        && habbo.Credits >= offer.CostCredits && habbo.Currencies[offer.PointsType] >= offer.CostPoints
+        && _habbicons.Load(habbo.Id).RequireItem(habbiconId).State == HabbiconState.NotOwned;
+
     // Buying a group's first forum terminal is what gives the group its forum.
     private void EnableBoughtForum(string extraData)
     {
@@ -473,7 +481,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         DateTimeOffset? expiry = null;
 
         if (_catalogManager.TryGetClubOffer(offerId, out var offer)) {
-            if (!MayBuy(session, pageId, offer.Id, offer.Name, 1)) {
+            if (ClubMembershipService.WouldSell(habbo, offer, gift: false) && !MayBuy(session, pageId, offer.Id, offer.Name, 1)) {
                 return;
             }
 

@@ -17,6 +17,12 @@ public class ClubMembershipService(IDatabase database, IAccessControl permission
         return connection.ExecuteScalar<DateTimeOffset?>("SELECT expires_at FROM user_club_memberships WHERE user_id = @userId", new { userId });
     }
 
+    /// <summary>True when the hotel would sell the offer to this player now. <see cref="Purchase"/> checks again under the wallet lock.</summary>
+    public static bool WouldSell(Habbo habbo, ClubOffer offer, bool gift) =>
+        offer.Days is > 0 and <= 36500 && offer.Credits >= 0 && offer.Points >= 0 && (!gift || offer.Giftable) && !habbo.WalletClosed
+        && habbo.Credits >= offer.Credits
+        && (offer.Points == 0 || ActivityPointType.IsValid(offer.PointsType) && habbo.Currencies[offer.PointsType] >= offer.Points);
+
     public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null)
     {
         if (offer.Days <= 0 || offer.Days > 36500 || offer.Credits < 0 || offer.Points < 0 || recipientId.HasValue && !offer.Giftable) {

@@ -129,6 +129,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
 
             if (receiver == null || receiver.Id == session.GetHabbo().Id || !receiver.AllowGifts ||
                 !_catalogManager.TryGetClubOffer(itemId, out var offer) || !offer.Giftable ||
+                _plugins?.Purchasing(session.GetHabbo(), pageId, offer.Id, offer.Name, 1) == false ||
                 _clubMemberships.Purchase(session.GetHabbo(), offer, receiver.Id) == null) {
                 session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
 
@@ -224,6 +225,11 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
 
             if (_furniExtraData.Read(session, item.Product, data, utcNow) is not { } itemExtraData) {
                 return Reject(session, "extra data {ExtraData} is not valid for offer {OfferId}", data, itemId);
+            }
+
+            // Only this buyer's gift purchases wait on the lock while the plugins answer.
+            if (_plugins?.Purchasing(sender, pageId, item.Id, item.LocalizationKey, 1) == false) {
+                return Reject(session, "a plugin stopped the purchase");
             }
 
             Plus.HabboHotel.Users.Inventory.Furniture.InventoryItem? giveItem = null;

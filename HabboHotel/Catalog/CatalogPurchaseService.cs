@@ -154,6 +154,10 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     throw new HabbiconRejected(HabbiconActionError.InvalidRequest);
                 }
 
+                if (!MayBuy(session, pageId, offerId, offer.LocalizationKey, 1)) {
+                    return;
+                }
+
                 var change = _habbicons.BuyCatalog(session.GetHabbo(), product.HabbiconId, offer.CostCredits, offer.CostPoints, offer.PointsType);
                 HabbiconMessages.Publish(session, change);
                 session.Send(new PurchaseOKComposer());
@@ -219,11 +223,23 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 break;
         }
 
+        var stopped = false;
+
         bool ChargePurchase(Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool>? deliver = null)
         {
             var soldOut = false;
 
-            if (!offer.CanPurchase(session.GetHabbo()) || !_clubRewards.Charge(session.GetHabbo(), totalCreditsCost, totalPointsCost, offer.PointsType, (connection, transaction) =>
+            if (!offer.CanPurchase(session.GetHabbo())) {
+                return false;
+            }
+
+            if (!MayBuy(session, pageId, offerId, offer.LocalizationKey, amount)) {
+                stopped = true;
+
+                return false;
+            }
+
+            if (!_clubRewards.Charge(session.GetHabbo(), totalCreditsCost, totalPointsCost, offer.PointsType, (connection, transaction) =>
             {
                 if (!offer.CanPurchase(session.GetHabbo())) {
                     return false;
@@ -391,7 +407,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                     if (!ChargePurchase((connection, transaction) => (pet = PetUtility.CreatePet(connection, transaction,
                             utcNow, session.GetHabbo().Username, session.GetHabbo().Id, petName, product.PetType, race, color)) != null)) {
-                        session.SendNotification("Oops! There was an error whilst purchasing this pet.");
+                        if (!stopped) {
+                            session.SendNotification("Oops! There was an error whilst purchasing this pet.");
+                        }
 
                         return;
                     }
@@ -428,6 +446,18 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, amount, totalCreditsCost, totalPointsCost, offer.PointsType));
     }
 
+    // The plugins are asked after the hotel's own checks and before any currency is taken. A stopped purchase ends the buy dialog like a refused one.
+    private bool MayBuy(GameClient session, int pageId, int offerId, string offerName, int amount)
+    {
+        if (_plugins?.Purchasing(session.GetHabbo(), pageId, offerId, offerName, amount) != false) {
+            return true;
+        }
+
+        session.Send(new PurchaseErrorComposer(PurchaseError.Rejected));
+
+        return false;
+    }
+
     // Buying a group's first forum terminal is what gives the group its forum.
     private void EnableBoughtForum(string extraData)
     {
@@ -443,6 +473,10 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         DateTimeOffset? expiry = null;
 
         if (_catalogManager.TryGetClubOffer(offerId, out var offer)) {
+            if (!MayBuy(session, pageId, offer.Id, offer.Name, 1)) {
+                return;
+            }
+
             expiry = _clubMemberships.Purchase(habbo, offer);
         }
 

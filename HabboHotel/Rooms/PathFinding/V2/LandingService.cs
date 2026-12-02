@@ -6,6 +6,7 @@ internal sealed class LandingService(Room room, RoomNavigation navigation, Movem
     {
         var state = actor.Movement;
         var revision = state.LocationRevision;
+        var (fromX, fromY) = (actor.X, actor.Y);
         var wasLaying = actor.HasStatus("lay");
         var wasSitting = actor.HasStatus("sit");
         var initial = context.Graph.Position(surface, view);
@@ -18,6 +19,11 @@ internal sealed class LandingService(Room room, RoomNavigation navigation, Movem
         navigation.ApplyDirty();
         var landing = context.Graph.ResolveLanding(surface, view, initial.Z);
         SetLandingPosition(actor, landing);
+
+        // A step comes before the door tile sends the player out, so plugins see it before "left the room".
+        if (!actor.IsBot && actor.Stress == null && (actor.X != fromX || actor.Y != fromY)) {
+            room.Plugins?.PlayerStepped(actor, room, fromX, fromY);
+        }
 
         if (surface.Tile == navigation.Grid.DoorTile && !actor.IsBot && room.Behavior.LeaveOnDoorTile) {
             room.GetRoomUserManager().RemoveUserFromRoom(actor.GetClient(), true, closeReason: RoomUserManager.HotelViewCloseReason);

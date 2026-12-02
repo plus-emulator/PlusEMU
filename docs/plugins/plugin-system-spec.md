@@ -403,7 +403,7 @@ Extension points:
 | After-events | `IEventHandler<T>`: login, logout, enter and leave room, chat, step, furni placed, moved, rotated, picked up, used, purchase, trade, achievement, game score, room loaded, client part ready | queue |
 | Hooks | `IHook<T>` with `Cancel()` and changeable values: chat, walk, furni use, furni place and move, purchase, room entry. Ordered by a declared priority, then by plugin id | hook thread |
 | Commands | `[Command]` + `ICommand`. Typed arguments, usage text made by the SDK. Each command has a permission key that the owner gives to ranks | queue |
-| RCON commands | `[RconCommand]`, so a website can talk to the plugin | queue |
+| RCON commands | `[RconCommand("levels.top")]` + `IRconCommand`, so a website can talk to the plugin. The name starts with the plugin id and a dot. The command returns a text | queue |
 | Scheduler | `[Schedule("00:05:00")]` + `IScheduledJob`, and normal .NET timers and tasks | queue |
 | Players | Read public data. Send alerts, bubbles and whispers. Change look, motto and effects, with clothing checks. Give and take currency, furni and badges, also for a player who is offline. Kick, mute and ban | queue |
 | Game data | Read furniture definitions: name, kind and the id that the client uses for the furni | queue |
@@ -448,6 +448,7 @@ Why not plain SQL from the plugin: the emulator can then save plugin data and th
 
 **Operating.**
 
+- **RCON commands of plugins.** A website runs one with the JSON request format of RCON: `{"secret": "...", "command": "levels.top", "parameters": ["10"]}`. The answer is `{"status": 0, "message": "ok", "result": "<text of the plugin>"}`. A command that fails answers `status` 1 with `internal_error`, and a plugin that is not running at that moment answers `busy`. A command of the hotel always wins over a plugin command, and the plugin id in the name keeps plugins apart. The limits are those of RCON: at most 8 parameters, no colon and no line break in a parameter. The plugin has 5 seconds to answer, with at most 32,000 characters.
 - **Console and RCON:** `plugins list`, `info`, `enable`, `disable`, `reload`, `restart`. The chat command `:plugins` in the game can list, show, disable and restart. It needs the key `command.plugins`, which the owner role gets. Switching a plugin on and reading the folder again stay with the console.
 - **Info for one plugin:** state, version, process group, the SDK parts it uses, everything it registered, calls, failures, timeouts, skipped hooks, slowest handlers, memory of its process, dropped events, restarts. Today it shows the state, the process, calls, failed handlers, hooks (answered, late, skipped), dropped events, client messages and commands.
 - **Logs:** each plugin has its own log category. Output of the plugin process is captured.

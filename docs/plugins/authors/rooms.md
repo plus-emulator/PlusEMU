@@ -14,7 +14,7 @@ Each call does what the hotel does for a player, with the same checks. A call is
 | `MoveAsync(roomId, playerId, furni)` | Moves and turns furni in the room. |
 | `PickUpAsync(roomId, playerId, furniIds)` | Picks furni up. Each furni goes back to the inventory of its owner. A player picks up their own furni without rights, and the furni of other players with rights in the room. |
 | `CreateAsync(ownerId, name, model)` | Creates a room for a player and returns its id. |
-| `CopyAsync(roomId, options)` | Copies a room for a new owner, with or without its furni. |
+| `CopyAsync(roomId, options)` | Copies a room for a new owner, with or without its furni. Wired boxes stay behind. |
 | `SetOwnerAsync(roomId, newOwnerId)` | Gives a room to another player. |
 | `SendPlayerAsync(playerId, roomId)` | Sends a player who is online to a room, as a staff summon does. |
 | `FireTriggerAsync<TTrigger>(roomId, avatar, furni, key)` | Fires a Wired trigger of the plugin in a loaded room. |
@@ -72,7 +72,7 @@ A snapshot holds at most 1 MB, which is about 10,000 furni. A larger room answer
 - A room name has 3 to 25 characters, also after the word filter of the hotel.
 - The model must be a room model that the owner may use, and the owner must have room for one more room.
 - A copy takes the name, the settings and the decoration of the room, and the furni when `WithFurni` is true. The new owner owns the copied furni.
-- A copy leaves out furni that can be exchanged for currency and limited furni, unless the owner set `Plugins:CopyKeepsValuables` in `config.json`. It always leaves out furni with linked data, such as teleporters and trophies, and Builders Club furni. `FurniLeftOut` counts them.
+- A copy leaves out furni that can be exchanged for currency and limited furni, unless the owner set `Plugins:CopyKeepsValuables` in `config.json`. It always leaves out Wired boxes, furni with linked data, such as teleporters and trophies, and Builders Club furni. `FurniLeftOut` counts them.
 - A room of a group keeps its owner.
 
 <!-- sample: docs/plugins/authors/samples/Guide/Rooms.cs#copy -->
@@ -195,4 +195,4 @@ public async Task AGoalRingsTheBellAndRewardsThePlayer()
 }
 ```
 
-The fake checks rights, the owner of a furni, the inventory, wall furni, number states and the size of the room. It does not check how many states a furni has, the furni limit, stacking or the room models. The examples `examples/plugins/RoomCopy` and `examples/plugins/StackCopy` use the rooms API too.
+The fake leaves Wired boxes out of a copy. It knows the boxes of the plugin and of the hotel, not those of other plugins. It checks rights, the owner of a furni, the inventory, wall furni, number states and the size of the room. It does not check how many states a furni has, the furni limit, stacking or the room models. The examples `examples/plugins/RoomCopy` and `examples/plugins/StackCopy` use the rooms API too.

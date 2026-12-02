@@ -48,6 +48,7 @@ public sealed class GuideLamp : IFurniInteraction
 A step answers with actions on `RoomActions`, the same list as a [Wired effect](wired.md#the-actions-of-an-effect), with these differences:
 
 - `JoinTeam`, `LeaveTeam` and `AddScore` do nothing in an interaction.
+- `SetState` writes any text into a furni of an interaction of this plugin, such as the furni of the step. Any other furni takes only a number state that it has, and a Wired box takes none.
 - `FireTrigger` fires only triggers of the same plugin.
 
 ### While the plugin is off

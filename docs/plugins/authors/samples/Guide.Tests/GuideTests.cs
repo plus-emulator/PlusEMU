@@ -169,7 +169,27 @@ public sealed class GuideTests
     }
 
     private static WiredHook Hook(AvatarInfo actor, int minVisits) => new(Lobby.Id, new([minVisits], "", [], TimeSpan.Zero),
-        new("walks_on_furni", "", GameTeam.None, 0, "", 0), actor, null, [], [], [], [], false, []);
+        new(WiredEventKinds.WalksOnFurni, "", GameTeam.None, 0, "", 0), actor, null, [], [], [], [], false, []);
+    #endregion
+
+    #region effect
+    [Fact]
+    public async Task TheEffectGivesPointsToEachAvatarOfItsSource()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+        var ann = await hotel.LoginAsync("Ann");
+        var frank = await hotel.LoginAsync("Frank");
+        var hook = new WiredHook(Lobby.Id, new([5], "", [], TimeSpan.Zero), new(WiredEventKinds.UsesFurni, "", GameTeam.None, 0, "", 0),
+            null, null, [], [], [], [], false, []);
+
+        // The room owner chose a selector as the avatar source, and it picked Ann and Frank. The effect runs once for each.
+        var actions = await hotel.RunEffectAsync<GivePointsEffect>(hook, Avatar(ann, 1), Avatar(frank, 2));
+
+        Assert.Equal([new AvatarId(1), new AvatarId(2)], actions!.Select(action => action.Avatar!.Value));
+        Assert.Equal(5, (await hotel.Storage.Table<PointsRow>().GetAsync(frank.Id))!.Points);
+    }
+
+    private static AvatarInfo Avatar(FakePlayer player, int id) => new(new(id), player.Id, player.Name, new(2, 2), 0, 2, GameTeam.None, 0, 0, false);
     #endregion
 
     #region furni

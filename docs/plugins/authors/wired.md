@@ -20,7 +20,7 @@ public sealed class GivePointsEffect(IPluginQueue queue, Points points) : IWired
 {
     private static readonly NumberField Amount = new("Points", 0, 1, 100, 10);
 
-    public WiredEditor Editor => WiredEditor.Form(Amount, new DelayField("Delay"));
+    public WiredEditor Editor => WiredEditor.Form(Amount, new AvatarSourceField("Give to"), new DelayField("Delay"));
 
     public void Run(WiredHook hook, RoomActions actions)
     {
@@ -39,6 +39,8 @@ public sealed class GivePointsEffect(IPluginQueue queue, Points points) : IWired
 
 `Else = true` in `[WiredEffect]` makes an effect that runs when the conditions of the stack fail.
 
+The room owner chooses in the field "Give to" which avatars the box gets: the avatar of the event, the avatars of the selectors, or the avatars of the signal. When the box gets several avatars, the plugin runs `Run` once for each avatar, with that avatar as `Actor`. All actions of these runs form one answer.
+
 ## A condition
 
 <!-- sample: docs/plugins/authors/samples/Guide/Wired.cs#condition -->
@@ -55,7 +57,7 @@ public sealed class VisitedOften(IPlayers players) : IWiredCondition
 }
 ```
 
-When the stack asks a condition about several avatars, the plugin calls `Check` once for each avatar, with that avatar as `Actor`. One avatar that passes is enough.
+When the stack asks a condition about several avatars, for example the avatars of its avatar source, the plugin calls `Check` once for each avatar, with that avatar as `Actor`. One avatar that passes is enough.
 
 ## A trigger
 
@@ -88,16 +90,18 @@ public sealed class RingBell : IWiredEffect
 
 | `HookContext` | What `WiredHook` then has |
 |---|---|
-| `Actor` | `Actor`: the avatar that caused the event. |
+| `Actor` | `Actor`: the avatar that caused the event. A box with an `AvatarSourceField` gets the avatars of its source instead, one avatar for each run. |
 | `EventFurni` | `EventFurni`: the furni that caused the event. |
 | `Selection` | `SelectedAvatars` and `SelectedFurniIds`: what the selectors of the stack picked. |
 | `PickedFurni` | `PickedFurni`: the furni that the room owner picked in the box, with position and state. |
-| `AvatarsOnPicked` | In `Avatars`: the avatars on the tiles of the picked furni. |
-| `AvatarsNearPicked` | In `Avatars`: the avatars on and around the picked furni, also on a diagonal. |
+| `AvatarsOnPicked` | In `Avatars`: the avatars on every tile that the picked furni cover, the base tile included. |
+| `AvatarsNearPicked` | In `Avatars`: the avatars on and around the tiles of the picked furni, also on a diagonal. |
 | `Teams` | `Teams` and `GameRunning`: the teams with their scores and members. |
 | `RoomAvatars` | In `Avatars`: every avatar in the room. Use it only when you need it: a full room sends much data. |
 
 Combine flags with `|`, such as `HookContext.Actor | HookContext.PickedFurni`. Parts that the box did not ask for are empty.
+
+`hook.Event.Kind` names the kind of event that started the stack. The names stay the same in every version. Compare them with the constants of `WiredEventKinds`, such as `WiredEventKinds.WalksOnFurni`. When a trigger of a plugin started the stack, the kind is `WiredEventKinds.PluginTrigger` and `hook.Event.PluginTrigger` has the name of the trigger.
 
 ## The editor of a box
 
@@ -115,7 +119,7 @@ The room owner sets up a box in an editor window. `Editor` says which one. Witho
 | `TeamField(label, slot)` | 1 to 4 in a slot | Read it with `Settings.Team(slot)`. |
 | `TextField(label, maxLength)` | `Settings.Text` | One per box, 1 to 1,000 characters. |
 | `FurniPickerField(label, max)` | `Settings.FurniIds` | One per box, 1 to 20 furni. |
-| `AvatarSourceField`, `FurniSourceField` | Where the box takes avatars or furni from | One of each per box. |
+| `AvatarSourceField`, `FurniSourceField` | Where the box takes avatars or furni from. The avatars come as `Actor`, one for each run, when the box has `Needs = HookContext.Actor`. | One of each per box. |
 | `DelayField(label)` | `Settings.Delay` | Effects only. |
 
 A box has at most 24 fields, and a label has at most 100 characters. Read a number with `hook.Settings.Number(slot, fallback)`. The fallback counts for a box that was saved before the field existed.
@@ -128,7 +132,7 @@ An effect answers with actions on `RoomActions`. The emulator checks each action
 |---|---|
 | `Teleport(avatar, furni)` | Teleports an avatar to a floor furni. |
 | `MoveAvatar(avatar, tile)` | Moves an avatar to a tile. |
-| `SetState(furni, state)` | Sets the state of a furni, at most 64 characters. |
+| `SetState(furni, state)` | Sets the state of a furni, at most 64 characters. A furni of an interaction of this plugin takes any text. Any other furni takes only a number state that it has, as the Toggle State box gives it. A Wired box takes no state. |
 | `MoveFurni(furni, tile, rotation)` | Moves a floor furni, and turns it to a rotation from 0 to 7 when one is given. |
 | `Effect(avatar, effectId)` | Gives an avatar an effect, 0 to 99,999. |
 | `HandItem(avatar, itemId)` | Gives an avatar a hand item, 0 to 99,999. |
@@ -188,9 +192,34 @@ public async Task TheConditionCountsTheVisitsOfTheActor()
 }
 
 private static WiredHook Hook(AvatarInfo actor, int minVisits) => new(Lobby.Id, new([minVisits], "", [], TimeSpan.Zero),
-    new("walks_on_furni", "", GameTeam.None, 0, "", 0), actor, null, [], [], [], [], false, []);
+    new(WiredEventKinds.WalksOnFurni, "", GameTeam.None, 0, "", 0), actor, null, [], [], [], [], false, []);
 ```
 
 For an effect, `hotel.NewActions()` gives a `RoomActions` that keeps each action as a `RoomAction`, with the checks of the plugin process: at most 256 actions, and only triggers of the plugin. An action that the emulator drops for its values is not in the list, and `hotel.Log` has a warning that says why. The fake does not check that avatars and furni are in the room.
+
+`hotel.RunEffectAsync<TEffect>(hook, avatars)` runs an effect as the plugin process does. With avatars, as from an avatar source, it runs the effect once for each avatar. It returns the actions of the answer, or null when the emulator did not take the box:
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#effect -->
+```csharp
+[Fact]
+public async Task TheEffectGivesPointsToEachAvatarOfItsSource()
+{
+    await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+    var ann = await hotel.LoginAsync("Ann");
+    var frank = await hotel.LoginAsync("Frank");
+    var hook = new WiredHook(Lobby.Id, new([5], "", [], TimeSpan.Zero), new(WiredEventKinds.UsesFurni, "", GameTeam.None, 0, "", 0),
+        null, null, [], [], [], [], false, []);
+
+    // The room owner chose a selector as the avatar source, and it picked Ann and Frank. The effect runs once for each.
+    var actions = await hotel.RunEffectAsync<GivePointsEffect>(hook, Avatar(ann, 1), Avatar(frank, 2));
+
+    Assert.Equal([new AvatarId(1), new AvatarId(2)], actions!.Select(action => action.Avatar!.Value));
+    Assert.Equal(5, (await hotel.Storage.Table<PointsRow>().GetAsync(frank.Id))!.Points);
+}
+
+private static AvatarInfo Avatar(FakePlayer player, int id) => new(new(id), player.Id, player.Name, new(2, 2), 0, 2, GameTeam.None, 0, 0, false);
+```
+
+The fake also drops a `SetState` that the emulator would drop, when it knows the furni: from the hook, or from `hotel.Rooms`. It does not know how many states a furni has, or the boxes of other plugins.
 
 More boxes are in the examples `examples/plugins/CollisionWired` and `examples/plugins/TeamWired`.

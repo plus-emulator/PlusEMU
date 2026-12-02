@@ -8,7 +8,7 @@ public sealed class GivePointsEffect(IPluginQueue queue, Points points) : IWired
 {
     private static readonly NumberField Amount = new("Points", 0, 1, 100, 10);
 
-    public WiredEditor Editor => WiredEditor.Form(Amount, new DelayField("Delay"));
+    public WiredEditor Editor => WiredEditor.Form(Amount, new AvatarSourceField("Give to"), new DelayField("Delay"));
 
     public void Run(WiredHook hook, RoomActions actions)
     {

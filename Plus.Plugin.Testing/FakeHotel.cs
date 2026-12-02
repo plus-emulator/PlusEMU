@@ -103,6 +103,32 @@ public sealed class FakeHotel : IAsyncDisposable
     /// <summary>The plugin's own container. A test can take a service of the plugin from it.</summary>
     public IServiceProvider Services => _provider ?? throw new InvalidOperationException("The plugin's services are not built yet.");
 
+    /// <summary>The rooms and furniture definitions that plugin code reads through <see cref="IRooms"/> and <see cref="IFurniDirectory"/>.</summary>
+    public FakeRooms Rooms => throw new NotImplementedException();
+
+    /// <summary>The numbers of the plugin's balls that the emulator accepts, by ball name, as the ball classes give them now.</summary>
+    public IReadOnlyDictionary<string, BallParameters> Balls => throw new NotImplementedException();
+
+    /// <summary>The furniture rows of the plugin that the emulator accepts.</summary>
+    public IReadOnlyList<FurnitureRow> FurnitureRows => throw new NotImplementedException();
+
+    /// <summary>A new list for the actions of a Wired effect that a test runs itself.</summary>
+    public ActionRecorder NewActions() => throw new NotImplementedException();
+
+    /// <summary>
+    /// Runs the use step of the plugin furni with the interaction name of <see cref="FurniUse.Furni"/>, as on a hook thread.
+    /// Returns the actions, or null when the emulator would not ask the plugin: no interaction has that name, or its class does not implement the step.
+    /// </summary>
+    public Task<IReadOnlyList<RoomAction>?> UseInteractionAsync(FurniUse use) => throw new NotImplementedException();
+
+    public Task<IReadOnlyList<RoomAction>?> WalkOnInteractionAsync(FurniStep step) => throw new NotImplementedException();
+
+    public Task<IReadOnlyList<RoomAction>?> WalkOffInteractionAsync(FurniStep step) => throw new NotImplementedException();
+
+    public Task<IReadOnlyList<RoomAction>?> PlaceInteractionAsync(FurniPlacement placement) => throw new NotImplementedException();
+
+    public Task<IReadOnlyList<RoomAction>?> MoveInteractionAsync(FurniMove move) => throw new NotImplementedException();
+
     /// <summary>The plugin's tables, to set up rows before a step or to read them after it.</summary>
     public IStorage Storage { get; }
 

@@ -84,6 +84,39 @@ public sealed class LoudLamp : IFurniInteraction
     }
 }
 
+[WiredEffect("demo_greet", Needs = HookContext.Actor)]
+public sealed class GreetEffect : IWiredEffect
+{
+    public WiredEditor Editor => WiredEditor.Form(new AvatarSourceField("Avatars"));
+
+    public void Run(WiredHook hook, RoomActions actions) => actions.Whisper(hook.Actor?.Id ?? new(0), $"hi {hook.Actor?.Name ?? "nobody"}");
+}
+
+[WiredEffect("demo_broken")]
+public sealed class BrokenEffect : IWiredEffect
+{
+    public void Run(WiredHook hook, RoomActions actions) => throw new InvalidOperationException("broken");
+}
+
+[WiredEffect("demo_paint", Needs = HookContext.PickedFurni)]
+public sealed class PaintEffect : IWiredEffect
+{
+    public WiredEditor Editor => WiredEditor.Form(new TextField("State", 64), new FurniPickerField("Furni", 10));
+
+    public void Run(WiredHook hook, RoomActions actions)
+    {
+        foreach (var furni in hook.PickedFurni) {
+            actions.SetState(furni.Id, hook.Settings.Text);
+        }
+    }
+}
+
+[FurniInteraction("demo_neighbour")]
+public sealed class NeighbourSwitch : IFurniInteraction
+{
+    public void OnUse(FurniUse use, RoomActions actions) => actions.SetState(new(71), use.Request == 0 ? "on" : "1");
+}
+
 [WiredEffect("demo_plain")]
 [FurniDefinition("demo_plain")]
 public sealed class NotAnEffect;
@@ -154,6 +187,9 @@ public sealed class FakeFurniTests
 {
     private static readonly FurniInfo Lamp = new(new(70), 30, "demo_lamp", "demo_lamp", new(2, 2), 2, 1, 1, 0, "off", new(1));
     private static readonly AvatarInfo Frank = new(new(4), new(1), "Frank", new(2, 2), 0, 2, GameTeam.None, 0, 0, false);
+
+    private static WiredHook Hook(AvatarInfo actor, string text = "", params FurniInfo[] picked) => new(Fake.Lobby.Id, new([], text, [.. picked.Select(furni => furni.Id)], TimeSpan.Zero),
+        new(WiredEventKinds.WalksOnFurni, "", GameTeam.None, 0, "", 0), actor, null, [], [], picked, [], false, []);
 
     [Fact]
     public async Task EachStepThatTheClassImplementsAnswersWithActions()
@@ -294,6 +330,64 @@ public sealed class FakeFurniTests
             new RoomAction("MoveFurni", Furni: Lamp.Id, Tile: new(1, 1)),
         ], actions.Actions);
         Assert.Contains(new LogLine(PluginLogLevel.Warning, "The emulator drops the action AddScore: A score goes to a team, with 1 to 1000 points or -1 to -1000 points."), hotel.Log);
+    }
+
+    [Fact]
+    public async Task AnEffectRunsOnceForEachAvatarOfItsSource()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(GreetEffect));
+        var ann = Frank with { Id = new(5), Name = "Ann" };
+        var bob = Frank with { Id = new(6), Name = "Bob" };
+
+        var fromSource = await hotel.RunEffectAsync<GreetEffect>(Hook(Frank), ann, bob);
+        var fromEvent = await hotel.RunEffectAsync<GreetEffect>(Hook(Frank));
+
+        Assert.Equal([new RoomAction("Whisper", ann.Id, Text: "hi Ann"), new RoomAction("Whisper", bob.Id, Text: "hi Bob")], fromSource);
+        Assert.Equal([new RoomAction("Whisper", Frank.Id, Text: "hi Frank")], fromEvent);
+    }
+
+    [Fact]
+    public async Task AnEffectThatFailsDoesNothingAndARefusedEffectIsNotRun()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(options => options.ThrowFailures = false, typeof(BrokenEffect), typeof(EffectWithABadDefault));
+
+        Assert.Equal([], await hotel.RunEffectAsync<BrokenEffect>(Hook(Frank), Frank, Frank with { Id = new(5) }));
+        Assert.Equal("Wired effect demo_broken", Assert.Single(hotel.Failures).What);
+        Assert.Null(await hotel.RunEffectAsync<EffectWithABadDefault>(Hook(Frank)));
+    }
+
+    [Fact]
+    public async Task AnEffectWritesAnyStateOnlyIntoFurniOfAnInteractionOfThePlugin()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(DemoLamp), typeof(PaintEffect));
+        FurniInfo[] picked =
+        [
+            Lamp,
+            Lamp with { Id = new(71), InteractionName = "default", State = "0" },
+            Lamp with { Id = new(72), InteractionName = "wf_act_toggle_state", State = "0" },
+            Lamp with { Id = new(73), InteractionName = "demo_paint", State = "0" },
+            Lamp with { Id = new(74), ItemName = "wf_floor_switch1", InteractionName = "switch", State = "0" },
+            Lamp with { Id = new(75), InteractionName = "default", State = "Frank wins" },
+        ];
+
+        var text = await hotel.RunEffectAsync<PaintEffect>(Hook(Frank, "on", picked));
+        var number = await hotel.RunEffectAsync<PaintEffect>(Hook(Frank, "1", picked));
+
+        Assert.Equal([Lamp.Id], text!.Select(action => action.Furni!.Value));
+        Assert.Equal([Lamp.Id, new FurniId(71)], number!.Select(action => action.Furni!.Value));
+        Assert.Contains(new LogLine(PluginLogLevel.Warning, "The emulator drops the action SetState: A Wired box takes no state from a plugin."), hotel.Log);
+    }
+
+    [Fact]
+    public async Task AnInteractionWritesOnlyANumberStateIntoAnotherFurni()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(NeighbourSwitch));
+        var room = hotel.Rooms.AddRoom(Fake.Lobby);
+        room.Furni.Add(Lamp with { Id = new(71), InteractionName = "default", State = "0" });
+        var use = new FurniUse(Fake.Lobby.Id, Lamp with { InteractionName = "demo_neighbour" }, Frank, 0, true);
+
+        Assert.Equal([], await hotel.UseInteractionAsync(use));
+        Assert.Equal([new RoomAction("SetState", Furni: new(71), Text: "1")], await hotel.UseInteractionAsync(use with { Request = 1 }));
     }
 
     [Fact]

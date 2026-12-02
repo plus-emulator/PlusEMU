@@ -184,6 +184,21 @@ public sealed class FakeRoomsTests
     }
 
     [Fact]
+    public async Task ACopyLeavesWiredBoxesOut()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        room.Furni.Add(new(new(5), Chair.Id, "chair", "default", new(1, 1), 1, 1, 1, 0, "", owner.Id));
+        room.Furni.Add(new(new(6), 40, "wf_act_toggle_state", "wf_act_toggle_state", new(2, 1), 1, 1, 0.5, 0, "", owner.Id));
+        room.Furni.Add(new(new(7), 41, "demo_alarm", "demo_alarm", new(3, 1), 1, 1, 0.5, 0, "", owner.Id));
+
+        var copy = await hotel.Rooms.CopyAsync(Fake.Lobby.Id, new(owner.Id, "Lobby copy", true));
+
+        Assert.Equal((1, 2), (copy.FurniCopied, copy.FurniLeftOut));
+        Assert.Equal("chair", Assert.Single(hotel.Rooms.All, made => made.Info.Id == copy.Room).Furni.Single().ItemName);
+    }
+
+    [Fact]
     public async Task RoomsAreCreatedCopiedAndGivenAway()
     {
         var (hotel, owner, room) = await Lobby();

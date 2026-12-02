@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,6 +15,15 @@ public sealed partial class FakeHotel
     private const int LongestState = 64;
     private const HookContext AllContext = (HookContext)255;
 
+    private static readonly string[] HotelBoxPrefixes = ["wf_act_", "wf_cnd_", "wf_trg_", "wf_slc_", "wf_xtra_", "wf_var_", "wired_"];
+
+    // Toggle State never changes these furni, whatever states they have.
+    private static readonly HashSet<string> ToggleLeavesAlone = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "wf_floor_switch1", "wf_floor_switch2", "wf_antenna1", "wf_antenna2", "wf_pressureplate", "wf_arrowplate", "wf_arrowplate_8dir",
+        "wf_ringplate", "wf_box", "wf_pyramid", "wf_tile1", "wf_tile2",
+    };
+
     private static readonly HashSet<string> Steps =
         [nameof(IFurniInteraction.OnUse), nameof(IFurniInteraction.OnWalkOn), nameof(IFurniInteraction.OnWalkOff), nameof(IFurniInteraction.OnPlace), nameof(IFurniInteraction.OnMove)];
 
@@ -22,6 +32,7 @@ public sealed partial class FakeHotel
     private readonly List<FurnitureRow> _rows = [];
     private readonly Dictionary<Type, string> _triggers = [];
     private readonly List<WiredBox> _boxes = [];
+    private readonly Dictionary<Type, WiredBox> _registered = [];
 
     // The names of the interactions, balls and Wired boxes that the emulator took. A furniture row must name one of them.
     private readonly HashSet<string> _owned = new(StringComparer.OrdinalIgnoreCase);
@@ -39,7 +50,7 @@ public sealed partial class FakeHotel
     public IReadOnlyList<FurnitureRow> FurnitureRows => _rows;
 
     /// <summary>A new list for the actions of a Wired effect that a test runs itself.</summary>
-    public ActionRecorder NewActions() => new(_triggers, wired: true, Dropped);
+    public ActionRecorder NewActions() => Recorder(wired: true, []);
 
     /// <summary>
     /// Runs the use step of the plugin furni with the interaction name of <see cref="FurniUse.Furni"/>, as on a hook thread.
@@ -61,14 +72,79 @@ public sealed partial class FakeHotel
 
     /// <summary>
     /// Runs a Wired effect of the plugin as the plugin process does, as on a hook thread. With avatars, as from an avatar source, the effect runs once
-    /// for each avatar, with that avatar as <see cref="WiredHook.Actor"/>. Returns all actions of the answer, or null when the emulator took no such box.
+    /// for each avatar, with that avatar as <see cref="WiredHook.Actor"/>. Without avatars it runs once with the hook as it is.
+    /// Returns all actions of the answer, or null when the emulator took no such box. An effect that throws answers no actions.
     /// </summary>
-    public Task<IReadOnlyList<RoomAction>?> RunEffectAsync<TEffect>(WiredHook hook, params AvatarInfo[] avatars) where TEffect : IWiredEffect =>
-        throw new NotImplementedException();
+    public async Task<IReadOnlyList<RoomAction>?> RunEffectAsync<TEffect>(WiredHook hook, params AvatarInfo[] avatars) where TEffect : IWiredEffect
+    {
+        RequireRunning();
+
+        if (!_registered.TryGetValue(typeof(TEffect), out var box)) {
+            return null;
+        }
+
+        var actions = Recorder(wired: true, [.. hook.PickedFurni ?? [], .. hook.EventFurni is { } eventFurni ? [eventFurni] : Array.Empty<FurniInfo>()]);
+        IReadOnlyList<RoomAction> answer = [];
+        _answering = true;
+
+        try {
+            var effect = (IWiredEffect)Services.GetRequiredService(box.Class);
+
+            if (avatars.Length == 0) {
+                effect.Run(hook, actions);
+            }
+
+            foreach (var avatar in avatars) {
+                effect.Run(hook with { Actor = avatar }, actions);
+            }
+
+            answer = actions.Actions;
+        }
+        catch (Exception e) {
+            Fail($"Wired effect {box.Name}", e);
+        }
+        finally {
+            _answering = false;
+        }
+
+        await StepAsync();
+
+        return answer;
+    }
 
     internal string? TriggerName(Type trigger) => _triggers.GetValueOrDefault(trigger);
 
+    /// <summary>True for a Wired box of this plugin that the emulator took, or a Wired box of the hotel. The fake does not know the boxes of other plugins.</summary>
+    internal bool IsWiredBox(string interactionName) =>
+        _registered.Values.Any(box => string.Equals(box.Name, interactionName, StringComparison.OrdinalIgnoreCase))
+        || HotelBoxPrefixes.Any(prefix => interactionName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
     private void Dropped(string message) => AddLog(PluginLogLevel.Warning, message);
+
+    private ActionRecorder Recorder(bool wired, IReadOnlyList<FurniInfo> given) => new(_triggers, wired, Dropped, (id, state) => StateRefusal(id, state, given));
+
+    /// <summary>
+    /// Why the emulator would not write this state into the furni, or null. A furni of an interaction of this plugin takes any text. Any other furni takes
+    /// only a plain number state, and only when its own state is a plain number or empty. A furni that the fake does not know is not checked,
+    /// and neither is the number of states of a furni.
+    /// </summary>
+    private string? StateRefusal(FurniId id, string state, IReadOnlyList<FurniInfo> given)
+    {
+        if ((given.FirstOrDefault(furni => furni.Id == id) ?? Rooms.All.SelectMany(room => room.Furni).FirstOrDefault(furni => furni.Id == id)) is not { } target
+            || _interactions.ContainsKey(target.InteractionName)) {
+            return null;
+        }
+
+        if (IsWiredBox(target.InteractionName)) {
+            return "A Wired box takes no state from a plugin.";
+        }
+
+        return ToggleLeavesAlone.Contains(target.ItemName) || !IsNumberState(state) || (target.State ?? "").Length > 0 && !IsNumberState(target.State!)
+            ? "A furni that is not of an interaction of this plugin takes only a number state that it has, as Toggle State gives it."
+            : null;
+    }
+
+    private static bool IsNumberState(string state) => int.TryParse(state, NumberStyles.None, CultureInfo.InvariantCulture, out _);
 
     /// <summary>A step that fails changes nothing, as in the emulator. Its error is a failure of the plugin.</summary>
     private async Task<IReadOnlyList<RoomAction>?> InteractAsync(FurniInfo furni, string step, Action<IFurniInteraction, RoomActions> run)
@@ -79,7 +155,7 @@ public sealed partial class FakeHotel
             return null;
         }
 
-        var actions = new ActionRecorder(_triggers, wired: false, Dropped);
+        var actions = Recorder(wired: false, [furni]);
         IReadOnlyList<RoomAction> answer = [];
         _answering = true;
 
@@ -163,6 +239,7 @@ public sealed partial class FakeHotel
             }
 
             _owned.Add(box.Name);
+            _registered[box.Class] = box;
         }
 
         foreach (var type in types) {

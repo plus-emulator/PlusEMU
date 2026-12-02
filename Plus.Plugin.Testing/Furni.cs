@@ -23,13 +23,15 @@ public sealed class ActionRecorder : RoomActions
     private readonly IReadOnlyDictionary<Type, string> _triggers;
     private readonly bool _wired;
     private readonly Action<string> _dropped;
+    private readonly Func<FurniId, string, string?> _stateRefusal;
     private readonly List<RoomAction> _actions = [];
 
-    internal ActionRecorder(IReadOnlyDictionary<Type, string> triggers, bool wired, Action<string> dropped)
+    internal ActionRecorder(IReadOnlyDictionary<Type, string> triggers, bool wired, Action<string> dropped, Func<FurniId, string, string?> stateRefusal)
     {
         _triggers = triggers;
         _wired = wired;
         _dropped = dropped;
+        _stateRefusal = stateRefusal;
     }
 
     public IReadOnlyList<RoomAction> Actions => _actions;
@@ -75,7 +77,7 @@ public sealed class ActionRecorder : RoomActions
             throw new InvalidOperationException($"An answer has at most {MostActions} actions.");
         }
 
-        if (Dropped(action) is { } reason) {
+        if ((Dropped(action) ?? (action is { Kind: "SetState", Furni: { } furni } ? _stateRefusal(furni, action.Text) : null)) is { } reason) {
             _dropped($"The emulator drops the action {action.Kind}: {reason}");
 
             return;

@@ -9,6 +9,8 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands;
+using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 using Plus.Plugins;
 using Xunit;
@@ -25,6 +27,66 @@ public partial class PlacedFurniRoomTests
 
     private void Allow(params string[] keys) =>
         _client.GetHabbo().Access = UserAccess.Create([], keys.Select(key => new UserPermissionOverride(key, false)), keys);
+
+    [Fact]
+    public async Task TheHotelGivesAndTakesTheCurrenciesItKnows()
+    {
+        var calls = new List<string>();
+        var maintenance = Proxy<IUserMaintenanceService>((method, args) =>
+        {
+            calls.Add($"{method} {args[0]} {args[1]} {args[2]}");
+
+            return Task.FromResult((int)args[0]! switch
+            {
+                404 => GrantOutcome.Fail(GrantOutcome.UserNotFound),
+                402 => GrantOutcome.Fail(GrantOutcome.InsufficientBalance),
+                _ => GrantOutcome.Success(new { }),
+            });
+        });
+        IPluginEnvironment bridge = new HotelPluginEnvironment(HotelCommands(), Proxy<IGameClientManager>((_, _) => null), new BridgeValues(), new BridgeValues(), NullLoggerFactory.Instance, maintenance: maintenance);
+
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeCurrencyAsync(42, -1, 50)).Status);
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeCurrencyAsync(42, 0, 7)).Status);
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeCurrencyAsync(42, 5, -20)).Status);
+        Assert.Equal(CallStatus.NotFound, (await bridge.ChangeCurrencyAsync(404, -1, 5)).Status);
+        Assert.Equal(new CallOutcome(CallStatus.Invalid, "The player does not have enough of this currency."), await bridge.ChangeCurrencyAsync(402, 5, -9));
+        Assert.Equal(CallStatus.Invalid, (await bridge.ChangeCurrencyAsync(42, 99, 5)).Status);
+
+        Assert.Equal(["GiveCurrency 42 credits 50", "GiveCurrency 42 duckets 7", "TakeCurrency 42 diamonds 20", "GiveCurrency 404 credits 5", "TakeCurrency 402 diamonds 9"], calls);
+    }
+
+    [Fact]
+    public async Task TheHotelGivesAndTakesBadges()
+    {
+        var calls = new List<string>();
+        var grants = Proxy<IUserGrantService>((method, args) =>
+        {
+            calls.Add($"{method} {args[0]} {args[1]}");
+
+            return Task.FromResult((string)args[1]! == "NOPE" ? GrantOutcome.Fail(GrantOutcome.UnknownBadge) : GrantOutcome.Success(new { }));
+        });
+        IPluginEnvironment bridge = new HotelPluginEnvironment(HotelCommands(), Proxy<IGameClientManager>((_, _) => null), new BridgeValues(), new BridgeValues(), NullLoggerFactory.Instance, grants: grants);
+
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeBadgeAsync(42, "ACH_1", take: false)).Status);
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeBadgeAsync(42, "ACH_1", take: true)).Status);
+        Assert.Equal(CallStatus.Invalid, (await bridge.ChangeBadgeAsync(42, "NOPE", take: false)).Status);
+
+        Assert.Equal(["GiveBadge 42 ACH_1", "TakeBadge 42 ACH_1", "GiveBadge 42 NOPE"], calls);
+    }
+
+    [Fact]
+    public async Task TheProfileOfAPlayerWhoIsOnlineComesFromTheSession()
+    {
+        EnterAsOwner();
+        _client.GetHabbo().Look = "hr-1";
+        _client.GetHabbo().Gender = "F";
+        _client.GetHabbo().Motto = "live";
+        IPluginEnvironment bridge = HotelBridge(HotelCommands());
+
+        var profile = Assert.Single(await bridge.ProfilesAsync([7], ""));
+
+        Assert.Equal(new PlayerProfileRow(new(7, "owner", "hr-1", "F", "live", 0), true), profile);
+    }
 
     [Fact]
     public void ACommandAddedWhileTheHotelRunsCannotTakeANameThatExists()

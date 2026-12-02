@@ -115,7 +115,7 @@ internal sealed class PluginHarness : IAsyncDisposable
     }
 }
 
-internal sealed class FakeHotel : IPluginEnvironment
+internal sealed partial class FakeHotel : IPluginEnvironment
 {
     public ConcurrentDictionary<string, (string Plugin, PluginCommand Command)> Commands { get; } = new();
     public ConcurrentDictionary<string, string> Settings { get; } = new();
@@ -382,6 +382,29 @@ internal sealed class FakeHotel : IPluginEnvironment
         FiredTriggers.Enqueue((roomId, name, avatar, furni, key));
 
         return CallStatus.Ok;
+    }
+
+    /// <summary>The item names of furni that this hotel has of its own.</summary>
+    public HashSet<string> HotelFurni { get; } = ["furnisher_slow"];
+
+    /// <summary>The furniture rows that plugins added, by item name.</summary>
+    public ConcurrentDictionary<string, (string Plugin, FurniRowSpec Row)> FurniRows { get; } = new();
+
+    /// <summary>The names of plugin interactions and balls that were new, in the order in which they came.</summary>
+    public ConcurrentQueue<string> FurniNamesAdded { get; } = new();
+
+    public void FurniAdded(IReadOnlyCollection<string> names)
+    {
+        foreach (var name in names) {
+            FurniNamesAdded.Enqueue(name);
+        }
+    }
+
+    public RegistrationOutcome AddFurniRow(string pluginId, FurniRowSpec row)
+    {
+        lock (HotelFurni) {
+            return HotelFurni.Contains(row.ItemName) || !FurniRows.TryAdd(row.ItemName, (pluginId, row)) ? new(true, "", "exists") : new(true, "", "added");
+        }
     }
 }
 

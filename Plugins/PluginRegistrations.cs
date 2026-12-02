@@ -33,10 +33,13 @@ internal sealed partial class PluginRegistrations(IPluginRegistrationStore store
 
     private readonly Lock _gate = new();
 
-    /// <summary>Fills the Wired registry with the boxes in the rows. It runs before the furniture definitions load.</summary>
+    /// <summary>
+    /// Fills the Wired registry with the boxes in the rows, and the furni table of plugins with the interactions and balls.
+    /// It runs before the furniture definitions load.
+    /// </summary>
     public static int Fill(IReadOnlyList<PluginRegistrationRow> rows)
     {
-        var filled = 0;
+        var filled = FillFurni(rows);
 
         foreach (var row in rows) {
             if (Read(row) is { } box) {
@@ -82,7 +85,7 @@ internal sealed partial class PluginRegistrations(IPluginRegistrationStore store
         return (outcomes, added);
     }
 
-    /// <summary>Removes every kept box of a plugin, from the rows and from the Wired registry.</summary>
+    /// <summary>Removes every kept box, interaction and ball of a plugin, from the rows, the Wired registry and the furni table of plugins.</summary>
     public int Forget(string pluginId)
     {
         lock (_gate) {
@@ -91,6 +94,8 @@ internal sealed partial class PluginRegistrations(IPluginRegistrationStore store
             foreach (var name in WiredBoxRegistry.Plugins.Values.Where(box => box.PluginId == pluginId).Select(box => box.CanonicalName).ToList()) {
                 WiredBoxRegistry.RemovePlugin(name);
             }
+
+            ForgetFurni(pluginId);
 
             return removed;
         }

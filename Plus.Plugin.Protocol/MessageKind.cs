@@ -71,6 +71,9 @@ internal enum PluginEventType : ushort
 
     /// <summary>The name, look, gender or motto of a player changed. A state update like <see cref="PlayerIdleChanged"/>.</summary>
     PlayerChanged = 101,
+
+    /// <summary>A ball went into a goal. It goes to every plugin that asked for it, after the goal.</summary>
+    BallScored = 200,
 }
 
 /// <summary>The questions that the emulator asks. The names are the names of the SDK hook classes.</summary>
@@ -89,6 +92,9 @@ internal enum PluginHookType : ushort
 
     /// <summary>A Wired condition of a plugin is checked. The handler is the number of the box in the plugin.</summary>
     WiredCondition = 101,
+
+    /// <summary>A step of a furni interaction of a plugin. The handler is the number of the interaction in the plugin.</summary>
+    FurniInteraction = 200,
 }
 
 internal static partial class PluginChannel
@@ -170,6 +176,35 @@ internal enum CallKind : ushort
 
     /// <summary>Fires a Wired trigger of the plugin in a room, from code on the plugin's queue.</summary>
     WiredFireTrigger = 101,
+
+    /// <summary>A room, loaded or not. Not found when the room does not exist.</summary>
+    RoomFind = 200,
+
+    /// <summary>A whole loaded room in one answer. Not found when the room is not loaded.</summary>
+    RoomSnapshot = 201,
+
+    /// <summary>Places furni from the inventory of a player who is in the room. The answer has one failure per furni that was not placed.</summary>
+    RoomPlace = 202,
+    RoomMove = 203,
+    RoomPickUp = 204,
+
+    /// <summary>Creates a room. The answer is the id of the new room.</summary>
+    RoomCreate = 205,
+    RoomCopy = 206,
+    RoomSetOwner = 207,
+    RoomSendPlayer = 208,
+
+    /// <summary>A furniture definition by id or by item name.</summary>
+    FurniDefinition = 209,
+
+    /// <summary>
+    /// The furni interactions, balls and furniture rows of a plugin, while it starts. The answer has one outcome per item.
+    /// The value of a row is "added" or "exists".
+    /// </summary>
+    FurniRegister = 220,
+
+    /// <summary>New numbers for balls that the plugin registered, after a setting of the plugin changed.</summary>
+    BallTune = 221,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Rooms.Notifications;
@@ -6,6 +7,7 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users.Inventory;
@@ -20,6 +22,40 @@ public interface IRoomItemPlacementService
     void Move(Room room, GameClient session, uint itemId, int x, int y, int rotation);
     void MoveWall(Room room, GameClient session, uint itemId, string location);
     void PlaceSticky(Room room, GameClient session, uint itemId, string location);
+
+    /// <summary>
+    /// Places a floor furni with this definition from the inventory of the player, for a plugin, with the rules of a player.
+    /// Plugins are not asked or told, and the player gets no notice and no progress.
+    /// </summary>
+    /// <param name="state">A number state that the furni has, or empty to keep the state of the furni in the inventory.</param>
+    /// <param name="height">The height in the room, or null for normal stacking.</param>
+    FurniRefusal PlaceForPlugin(Room room, GameClient session, uint definitionId, int x, int y, int rotation, string state, double? height) => FurniRefusal.Ignored;
+
+    /// <summary>Moves a floor furni for a plugin, with the rules of the player. Plugins are not asked or told.</summary>
+    FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => FurniRefusal.Ignored;
+}
+
+/// <summary>Why the hotel did not place or move a furni. A player gets a notice for some of these, and a plugin gets a reason.</summary>
+public enum FurniRefusal
+{
+    None,
+
+    /// <summary>The request did not fit, or the item is busy. A player gets no notice.</summary>
+    Ignored,
+    NoRights,
+    RoomFull,
+    NotInInventory,
+    ExchangeElsewhere,
+    OneMoodlight,
+    OneToner,
+    TypeLimit,
+    OneHopper,
+
+    /// <summary>The tile, the rotation or the height does not allow the furni.</summary>
+    NotHere,
+    WallFurni,
+    State,
+    NotInRoom,
 }
 
 public sealed class RoomItemPlacementService(ISettingsManager settings, IAchievementManager achievements,
@@ -34,18 +70,32 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return;
         }
 
+        Notify(session, Place(room, session, itemId, data, null));
+    }
+
+    public FurniRefusal PlaceForPlugin(Room room, GameClient session, uint definitionId, int x, int y, int rotation, string state, double? height)
+    {
+        if (session.GetHabbo().Inventory?.Furniture.AllItems.FirstOrDefault(item => item.Definition.Id == definitionId) is not { } inventoryItem) {
+            return FurniRefusal.NotInInventory;
+        }
+
+        return Place(room, session, inventoryItem.Id, [], new(x, y, rotation, state, height));
+    }
+
+    /// <summary>Where a plugin puts a floor furni, and the state it asks for.</summary>
+    private sealed record PluginPlacement(int X, int Y, int Rotation, string State, double? Height);
+
+    /// <param name="plugin">Set for a placement of a plugin: plugins are not asked or told, and the player gets no progress.</param>
+    private FurniRefusal Place(Room room, GameClient session, uint itemId, string[] data, PluginPlacement? plugin)
+    {
         var hasRights = room.CheckRights(session, false, true);
 
         if (!hasRights) {
-            session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_not_owner}"));
-
-            return;
+            return FurniRefusal.NoRights;
         }
 
-        if (room.GetRoomItemHandler().GetWallAndFloor.Count() > Convert.ToInt32(settings.TryGetValue("room.item.placement_limit"))) {
-            session.SendNotification($"You cannot have more than {Convert.ToInt32(settings.TryGetValue("room.item.placement_limit"))} items in a room!");
-
-            return;
+        if (room.GetRoomItemHandler().GetWallAndFloor.Count() > PlacementLimit) {
+            return FurniRefusal.RoomFull;
         }
 
         // Placed furniture comes out of the loaded inventory, so nothing is placed without one.
@@ -53,56 +103,100 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         var inventoryItem = inventory?.Furniture.GetItem(itemId);
 
         if (inventory == null || inventoryItem == null) {
-            return;
+            return FurniRefusal.NotInInventory;
         }
 
         if (!inventoryItem.TryReserve()) {
-            return;
+            return FurniRefusal.Ignored;
         }
 
         try {
             var habbo = session.GetHabbo();
 
             if (habbo.WalletClosed || !ReferenceEquals(inventory.Furniture.GetItem(itemId), inventoryItem)) {
-                return;
+                return FurniRefusal.Ignored;
             }
 
-            PlaceReserved(room, session, data, inventory, inventoryItem);
+            return PlaceReserved(room, session, data, plugin, inventory, inventoryItem);
         }
         finally {
             inventoryItem.ReleaseReservation();
         }
     }
 
-    private void PlaceReserved(Room room, GameClient session, string[] data, InventoryComponent inventory, InventoryItem inventoryItem)
+    private int PlacementLimit => Convert.ToInt32(settings.TryGetValue("room.item.placement_limit"));
+
+    // The notice that a player gets when the hotel does not place a furni.
+    private void Notify(GameClient session, FurniRefusal refusal)
+    {
+        switch (refusal) {
+            case FurniRefusal.NoRights:
+                session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_not_owner}"));
+                break;
+            case FurniRefusal.RoomFull:
+                session.SendNotification($"You cannot have more than {PlacementLimit} items in a room!");
+                break;
+            case FurniRefusal.ExchangeElsewhere:
+                session.SendNotification("You cannot place exchange items in other people's rooms!");
+                break;
+            case FurniRefusal.OneMoodlight:
+                session.SendNotification("You can only have one background moodlight per room!");
+                break;
+            case FurniRefusal.OneToner:
+                session.SendNotification("You can only have one background toner per room!");
+                break;
+            case FurniRefusal.TypeLimit:
+                ConfigurationItemStates.SendTypeLimit(session);
+                break;
+            case FurniRefusal.OneHopper:
+                session.SendNotification("You can only have one hopper per room!");
+                break;
+            case FurniRefusal.NotHere:
+                session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
+                break;
+        }
+    }
+
+    private FurniRefusal PlaceReserved(Room room, GameClient session, string[] data, PluginPlacement? plugin, InventoryComponent inventory, InventoryItem inventoryItem)
     {
         if (!Music.RoomMusicDefinition.IsPlayer(inventoryItem.Definition)) {
-            PlaceReservedCore(room, session, data, inventory, inventoryItem);
-
-            return;
+            return PlaceReservedCore(room, session, data, plugin, inventory, inventoryItem);
         }
 
         if (!room.Music.TryBeginPlacement()) {
-            return;
+            return FurniRefusal.Ignored;
         }
 
         try {
-            PlaceReservedCore(room, session, data, inventory, inventoryItem);
+            return PlaceReservedCore(room, session, data, plugin, inventory, inventoryItem);
         }
         finally {
             room.Music.EndPlacement();
         }
     }
 
-    private void PlaceReservedCore(Room room, GameClient session, string[] data, InventoryComponent inventory, InventoryItem inventoryItem)
+    private FurniRefusal PlaceReservedCore(Room room, GameClient session, string[] data, PluginPlacement? plugin, InventoryComponent inventory, InventoryItem inventoryItem)
     {
         var itemId = inventoryItem.Id;
         var item = inventoryItem.ToRoomObject(session.GetHabbo());
 
-        if (item.Definition.InteractionType == InteractionType.Exchange && room.OwnerId != session.GetHabbo().Id && !session.GetHabbo().Access.Can(PermissionKeys.RoomItemPlaceExchangeAnywhere)) {
-            session.SendNotification("You cannot place exchange items in other people's rooms!");
+        if (plugin != null) {
+            if (item.IsWallItem) {
+                return FurniRefusal.WallFurni;
+            }
 
-            return;
+            if (plugin.State.Length > 0) {
+                if (!IsNumberState(inventoryItem, plugin.State)) {
+                    return FurniRefusal.State;
+                }
+
+                // A new data object, so the furni in the inventory keeps its state when the placement fails.
+                item.ExtraData = new LegacyDataFormat { Data = plugin.State };
+            }
+        }
+
+        if (item.Definition.InteractionType == InteractionType.Exchange && room.OwnerId != session.GetHabbo().Id && !session.GetHabbo().Access.Can(PermissionKeys.RoomItemPlaceExchangeAnywhere)) {
+            return FurniRefusal.ExchangeElsewhere;
         }
 
         //TODO: Make neat.
@@ -111,9 +205,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                     var moodData = room.MoodlightData;
 
                     if (moodData != null && room.GetRoomItemHandler().GetItem(moodData.ItemId) != null) {
-                        session.SendNotification("You can only have one background moodlight per room!");
-
-                        return;
+                        return FurniRefusal.OneMoodlight;
                     }
 
                     break;
@@ -122,27 +214,21 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                     var tonerData = room.TonerData;
 
                     if (tonerData != null && room.GetRoomItemHandler().GetItem(tonerData.ItemId) != null) {
-                        session.SendNotification("You can only have one background toner per room!");
-
-                        return;
+                        return FurniRefusal.OneToner;
                     }
 
                     break;
                 }
             case var type when ConfigurationItemStates.IsLimitedToOne(type): {
                     if (ConfigurationItemStates.TypeLimitReached(room, item.Definition)) {
-                        ConfigurationItemStates.SendTypeLimit(session);
-
-                        return;
+                        return FurniRefusal.TypeLimit;
                     }
 
                     break;
                 }
             case InteractionType.Hopper: {
                     if (room.GetRoomItemHandler().HopperCount > 0) {
-                        session.SendNotification("You can only have one hopper per room!");
-
-                        return;
+                        return FurniRefusal.OneHopper;
                     }
 
                     break;
@@ -150,98 +236,124 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
 
         if (!item.IsWallItem) {
-            if (data.Length < 4) {
-                return;
+            int x, y, rotation;
+            double height;
+
+            if (plugin != null) {
+                (x, y, rotation) = (plugin.X, plugin.Y, plugin.Rotation);
+                height = plugin.Height is { } asked ? AboveFloor(room, item, x, y, rotation, asked) : -1;
+            }
+            else {
+                if (data.Length < 4) {
+                    return FurniRefusal.Ignored;
+                }
+
+                if (!int.TryParse(data[1], out x)) {
+                    return FurniRefusal.Ignored;
+                }
+
+                if (!int.TryParse(data[2], out y)) {
+                    return FurniRefusal.Ignored;
+                }
+
+                if (!int.TryParse(data[3], out rotation)) {
+                    return FurniRefusal.Ignored;
+                }
+
+                height = BuildHeight(room, session, item, x, y, rotation);
+
+                if (!MayPlaceFloor(room, session, item, x, y, rotation, height)) {
+                    return FurniRefusal.NotHere;
+                }
             }
 
-            if (!int.TryParse(data[1], out var x)) {
-                return;
-            }
-
-            if (!int.TryParse(data[2], out var y)) {
-                return;
-            }
-
-            if (!int.TryParse(data[3], out var rotation)) {
-                return;
-            }
-
-            var height = BuildHeight(room, session, item, x, y, rotation);
-
-            if (!MayPlaceFloor(room, session, item, x, y, rotation, height)) {
-                session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
-
-                return;
-            }
-
+            // A tent is noted only when the placement goes on, so a stopped placement leaves no tent in the room.
             if (item.Definition.InteractionType is InteractionType.Tent or InteractionType.TentSmall) {
                 room.AddTent(item.Id);
             }
 
-            if (room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true, height: height)) {
-                inventory.Furniture.RemoveItem(itemId);
-                session.Send(new FurniListRemoveComposer(itemId));
+            if (!room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true, height: height, tellPlugins: plugin == null)) {
+                return FurniRefusal.NotHere;
+            }
 
+            inventory.Furniture.RemoveItem(itemId);
+            session.Send(new FurniListRemoveComposer(itemId));
+
+            if (plugin == null) {
                 if (session.GetHabbo().Id == room.OwnerId) {
                     achievements.ProgressAchievement(session, "ACH_RoomDecoFurniCount", 1);
                 }
 
                 rewardTracks.Progress(session, RewardTrackActions.PlaceItem);
-
-                if (item.IsWired) {
-                    try {
-                        room.GetWired().LoadWiredBox(item);
-                    }
-                    catch (Exception exception) {
-                        logger.LogError(exception, "Failed to load placed Wired item {ItemId} in room {RoomId}", item.Id, room.Id);
-                    }
-                }
             }
-            else {
-                session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
-            }
-        }
-        else if (item.IsWallItem) {
-            var correctedData = new string[data.Length - 1];
-
-            for (var i = 1; i < data.Length; i++) {
-                correctedData[i - 1] = data[i];
+            else if (plugin.State.Length > 0) {
+                // The state is stored with the next save of moved furni.
+                room.GetRoomItemHandler().UpdateItem(item);
             }
 
-            var wallPos = room.GetRoomItemHandler().WallPositionCheck(string.Join(" ", correctedData));
-
-            if (wallPos != null) {
-                item.WallCoordinates = wallPos;
-
-                // A wall furni has no tile. The plugins get the furni's own x and y, as in the placed event.
-                if (room.Plugins?.FurniPlacing(session.GetHabbo(), room, item.Definition, item.GetX, item.GetY, item.Rotation) == false) {
-                    session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
-
-                    return;
-                }
-
+            if (item.IsWired) {
                 try {
-                    if (room.GetRoomItemHandler().SetWallItem(session, item)) {
-                        inventory.Furniture.RemoveItem(itemId);
-                        session.Send(new FurniListRemoveComposer(itemId));
-
-                        if (session.GetHabbo().Id == room.OwnerId) {
-                            achievements.ProgressAchievement(session, "ACH_RoomDecoFurniCount", 1);
-                        }
-
-                        rewardTracks.Progress(session, RewardTrackActions.PlaceItem);
-                    }
+                    room.GetWired().LoadWiredBox(item);
                 }
                 catch (Exception exception) {
-                    logger.LogError(exception, "Failed to place wall item {ItemId} in room {RoomId}", item.Id, room.Id);
-                    session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
+                    logger.LogError(exception, "Failed to load placed Wired item {ItemId} in room {RoomId}", item.Id, room.Id);
                 }
             }
-            else {
-                session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
+
+            return FurniRefusal.None;
+        }
+
+        var correctedData = new string[data.Length - 1];
+
+        for (var i = 1; i < data.Length; i++) {
+            correctedData[i - 1] = data[i];
+        }
+
+        var wallPos = room.GetRoomItemHandler().WallPositionCheck(string.Join(" ", correctedData));
+
+        if (wallPos == null) {
+            return FurniRefusal.NotHere;
+        }
+
+        item.WallCoordinates = wallPos;
+
+        // A wall furni has no tile. The plugins get the furni's own x and y, as in the placed event.
+        if (room.Plugins?.FurniPlacing(session.GetHabbo(), room, item.Definition, item.GetX, item.GetY, item.Rotation) == false) {
+            return FurniRefusal.NotHere;
+        }
+
+        try {
+            if (!room.GetRoomItemHandler().SetWallItem(session, item)) {
+                return FurniRefusal.Ignored;
             }
+
+            inventory.Furniture.RemoveItem(itemId);
+            session.Send(new FurniListRemoveComposer(itemId));
+
+            if (session.GetHabbo().Id == room.OwnerId) {
+                achievements.ProgressAchievement(session, "ACH_RoomDecoFurniCount", 1);
+            }
+
+            rewardTracks.Progress(session, RewardTrackActions.PlaceItem);
+
+            return FurniRefusal.None;
+        }
+        catch (Exception exception) {
+            logger.LogError(exception, "Failed to place wall item {ItemId} in room {RoomId}", item.Id, room.Id);
+
+            return FurniRefusal.NotHere;
         }
     }
+
+    // A plugin may set only a plain number state that the furni has, and only on a furni whose own state is a plain number.
+    private static bool IsNumberState(InventoryItem inventoryItem, string state) =>
+        int.TryParse(state, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number < Math.Max(1, inventoryItem.Definition.Modes)
+        && inventoryItem.ExtraData switch
+        {
+            EmptyDataFormat => true,
+            LegacyDataFormat legacy => legacy.Data.Length == 0 || int.TryParse(legacy.Data, NumberStyles.None, CultureInfo.InvariantCulture, out _),
+            _ => false,
+        };
     public void MoveWall(Room room, GameClient session, uint itemId, string location)
     {
         if (!ReferenceEquals(session.GetHabbo().CurrentRoom, room) || !room.CheckRights(session)) {
@@ -336,10 +448,15 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
     }
 
-    public void Move(Room room, GameClient session, uint itemId, int x, int y, int rotation)
+    public void Move(Room room, GameClient session, uint itemId, int x, int y, int rotation) => Move(room, session, itemId, x, y, rotation, byPlugin: false);
+
+    public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => Move(room, session, itemId, x, y, rotation, byPlugin: true);
+
+    /// <param name="byPlugin">True for a move of a plugin: plugins are not asked or told, and nobody gets a notice or progress.</param>
+    private FurniRefusal Move(Room room, GameClient session, uint itemId, int x, int y, int rotation, bool byPlugin)
     {
         if (itemId == 0) {
-            return;
+            return FurniRefusal.NotInRoom;
         }
 
         Item item;
@@ -348,65 +465,74 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             if (!room.CheckRights(session, false, true)) {
                 item = room.GetRoomItemHandler().GetItem(itemId);
 
-                if (item == null || item.IsTemporary) {
-                    return;
+                if (item == null || item.IsTemporary || byPlugin) {
+                    return FurniRefusal.NoRights;
                 }
 
                 var furnitureSnapshot = RoomItemSnapshot.Capture(item);
                 session.Send(new ObjectUpdateComposer(furnitureSnapshot));
                 session.Send(new FurnitureMetadataComposer([furnitureSnapshot]));
 
-                return;
+                return FurniRefusal.NoRights;
             }
         }
         else {
             if (!room.CheckRights(session)) {
-                return;
+                return FurniRefusal.NoRights;
             }
         }
 
         item = room.GetRoomItemHandler().GetItem(itemId);
 
         // A visitor with rights is offered Move and Rotate on a copy placed by Place Furni, and the move is applied; without rights nothing is offered.
-        if (item == null || item.IsTemporary && !room.GetRoomItemHandler().OwnsTemporary(item)) {
-            return;
+        // A plugin moves only furni that are stored.
+        if (item == null || item.IsTemporary && (byPlugin || !room.GetRoomItemHandler().OwnsTemporary(item))) {
+            return FurniRefusal.NotInRoom;
         }
 
-        var height = BuildHeight(room, session, item, x, y, rotation);
+        var height = byPlugin ? -1 : BuildHeight(room, session, item, x, y, rotation);
 
         if (item.IsTemporary) {
             if (!MayMove(room, session, item, x, y, rotation, height) || !room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: height)) {
                 ShowWhereItIs(room, item);
+
+                return FurniRefusal.NotHere;
             }
 
-            return;
+            return FurniRefusal.None;
         }
 
-        if (!MayMove(room, session, item, x, y, rotation, height)) {
+        if (!byPlugin && !MayMove(room, session, item, x, y, rotation, height)) {
             ShowWhereItIs(room, item);
             session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
 
-            return;
+            return FurniRefusal.NotHere;
         }
 
         var moved = x != item.GetX || y != item.GetY;
         var rotated = rotation != item.Rotation;
 
-        if (moved) {
+        if (moved && !byPlugin) {
             quests.ProgressUserQuest(session, QuestType.FurniMove);
         }
 
-        if (rotated) {
+        if (rotated && !byPlugin) {
             quests.ProgressUserQuest(session, QuestType.FurniRotate);
         }
 
-        if (!room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: height)) {
-            ShowWhereItIs(room, item);
+        if (!room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: height, tellPlugins: !byPlugin)) {
+            if (!byPlugin) {
+                ShowWhereItIs(room, item);
 
-            // A refused move or rotation also shows the mover the placement error.
-            session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
+                // A refused move or rotation also shows the mover the placement error.
+                session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
+            }
 
-            return;
+            return FurniRefusal.NotHere;
+        }
+
+        if (byPlugin) {
+            return FurniRefusal.None;
         }
 
         if (moved) {
@@ -420,6 +546,8 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         if (item.GetZ >= 0.1) {
             quests.ProgressUserQuest(session, QuestType.FurniStack);
         }
+
+        return FurniRefusal.None;
     }
 
     // The plugins see only a placement or a move that the hotel allows now. The placement checks the tile again.
@@ -442,12 +570,12 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
     }
 
     // The :bh height, never below the floor under the item's footprint; -1 keeps normal stacking.
-    private static double BuildHeight(Room room, GameClient session, Item item, int x, int y, int rotation)
-    {
-        if (room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id)?.BuildHeight is not { } height) {
-            return -1;
-        }
+    private static double BuildHeight(Room room, GameClient session, Item item, int x, int y, int rotation) =>
+        room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id)?.BuildHeight is { } height ? AboveFloor(room, item, x, y, rotation, height) : -1;
 
+    // A height never below the floor under the item's footprint, or -1 when the footprint leaves the map.
+    private static double AboveFloor(Room room, Item item, int x, int y, int rotation, double height)
+    {
         var map = room.GetGameMap();
         var footprint = Gamemap.GetAffectedTiles(item.Definition.Length, item.Definition.Width, x, y, rotation).Values
             .Select(tile => (X: tile.X, Y: tile.Y)).Append((X: x, Y: y)).ToArray();

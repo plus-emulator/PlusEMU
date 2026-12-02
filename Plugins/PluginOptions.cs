@@ -64,6 +64,9 @@ public sealed class PluginOptions
 
     /// <summary>Switches the time limits off, so an author can stop in a debugger.</summary>
     public bool Debug { get; set; }
+
+    /// <summary>A room copy of a plugin keeps furni that can be exchanged for currency and limited furni. They are left out by default.</summary>
+    public bool CopyKeepsValuables { get; set; }
 }
 
 public enum PluginState

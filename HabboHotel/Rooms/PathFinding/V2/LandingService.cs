@@ -1,3 +1,5 @@
+using Plus.HabboHotel.Items.Plugins;
+
 namespace Plus.HabboHotel.Rooms.PathFinding;
 
 internal sealed class LandingService(Room room, RoomNavigation navigation, MovementContext context, MovementCancellation cancellation)
@@ -36,6 +38,15 @@ internal sealed class LandingService(Room room, RoomNavigation navigation, Movem
     private bool LeaveOrigin(RoomUser actor, long revision)
     {
         foreach (var item in SurfaceContacts.Of(room, actor, room.GetGameMap().GetCoordinatedItems(new(actor.X, actor.Y)))) {
+            // Only a plugin interaction hears of a walk off. The hotel's own interactions have no walk off step.
+            if (PluginFurni.Serves(item)) {
+                item.Interactor.OnWalkOff(actor);
+
+                if (actor.Movement.LocationRevision != revision || actor.Movement.State != NavState.Active) {
+                    return false;
+                }
+            }
+
             // The Wired walk events went out when the step was announced (AnnounceService).
             item.UserWalksOffFurni(actor, false);
 

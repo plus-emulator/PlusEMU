@@ -37,6 +37,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private readonly List<TableModel> _tables = [];
     private PlayerDataStore _data = new([]);
     private WiredBoxes? _wired;
+    private FurniClasses? _furni;
     private ulong _handled;
     private ulong _saved;
     private uint _saves;
@@ -346,6 +347,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             return AnswerWired(type, handler, body);
         }
 
+        if (type == PluginHookType.FurniInteraction) {
+            return AnswerFurni(handler, body);
+        }
+
         if (!_started || !_hooks.TryGetValue(type, out var hooks) || handler >= hooks.Count) {
             return (HookStatus.Unknown, []);
         }
@@ -376,6 +381,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     }
 
     public ValueTask<byte[]> CallAsync(CallKind kind, byte[] body) => _host.CallAsync(Index, kind, body);
+
+    /// <summary>The name of a Wired trigger of this plugin, or null when the class is none of its triggers.</summary>
+    public string? TriggerName(Type type) => _wired?.TriggerName(type);
 
     /// <summary>Lets a call run without waiting for it. A failure goes to the plugin's log.</summary>
     public async void Forget(ValueTask call, string what)
@@ -438,7 +446,11 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             case InvokeKind.SettingChanged:
                 var setting = WireCodec.Decode<ValueChanged>(invoke.Body);
                 Settings.Set(setting.Key, setting.Value);
-                Queue.Post("settings changed", NotifyListeners, error => ReportFailure("settings changed", error));
+                Queue.Post("settings changed", async () =>
+                {
+                    await NotifyListeners();
+                    await TuneBallsAsync();
+                }, error => ReportFailure("settings changed", error));
                 break;
             case InvokeKind.TextChanged:
                 var text = WireCodec.Decode<ValueChanged>(invoke.Body);
@@ -540,6 +552,8 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton<IStorage>(new HostStorage(this));
         _services.AddSingleton<IPluginQueue>(new HostQueue(this));
         _services.AddSingleton<IClientMessages>(new HostClientMessages(this));
+        _services.AddSingleton<IRooms>(new HostRooms(this));
+        _services.AddSingleton<IFurniDirectory>(new HostFurniDirectory(this));
         _plugin.Configure(this);
 
         foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {
@@ -634,6 +648,12 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             _services.TryAddSingleton(box);
         }
 
+        _furni = FurniClasses.Find(types, message => Log(PluginLogLevel.Warning, message));
+
+        foreach (var furni in _furni.Classes) {
+            _services.TryAddSingleton(furni);
+        }
+
         Rights.Declare(keys);
         _provider = _services.BuildServiceProvider();
         var outcomes = await _host.RegisterAsync(Index, registrations.ToArray());
@@ -668,6 +688,41 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         if (_wired.Any) {
             await RegisterWiredAsync(_wired);
         }
+
+        // The rows of Wired boxes name boxes that are registered now.
+        if (_furni.Any) {
+            await RegisterFurniAsync(_furni);
+        }
+    }
+
+    /// <summary>Registers the furni interactions, balls and furniture rows. What the emulator refuses is logged and never asked.</summary>
+    private async ValueTask RegisterFurniAsync(FurniClasses furni)
+    {
+        var registration = furni.Registration(_provider!, message => Log(PluginLogLevel.Warning, message));
+        var outcomes = WireCodec.Decode<FurniRegistrationOutcomes>(await CallAsync(CallKind.FurniRegister, WireCodec.Encode(registration)));
+
+        Refused("furni interaction", registration.Interactions.Select(interaction => interaction.Name), outcomes.Interactions);
+        Refused("ball", registration.Balls.Select(ball => ball.Name), outcomes.Balls);
+        Refused("furniture row", registration.Rows.Select(row => row.ItemName), outcomes.Rows);
+    }
+
+    /// <summary>Sends the numbers of the balls again, after a setting changed, because a ball may read its numbers from settings.</summary>
+    private async ValueTask TuneBallsAsync()
+    {
+        if (!_started || _furni is not { HasBalls: true } furni) {
+            return;
+        }
+
+        var balls = furni.Balls(_provider!, message => Log(PluginLogLevel.Warning, message));
+        var outcomes = WireCodec.Decode<WiredBoxOutcomes>(await CallAsync(CallKind.BallTune, WireCodec.Encode(new BallList(balls)))).Outcomes;
+        Refused("new numbers of the ball", balls.Select(ball => ball.Name), outcomes);
+    }
+
+    private void Refused(string what, IEnumerable<string> names, RegistrationOutcome[] outcomes)
+    {
+        foreach (var (name, outcome) in names.Zip(outcomes).Where(pair => !pair.Second.Accepted)) {
+            Log(PluginLogLevel.Warning, $"The {what} '{name}' was not added: {outcome.Error}");
+        }
     }
 
     /// <summary>Registers the Wired boxes. A box that the emulator refuses is logged and never asked.</summary>
@@ -694,6 +749,22 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
         catch (Exception e) {
             ReportFailure($"Wired box {handler}", e);
+
+            return (HookStatus.Failed, []);
+        }
+    }
+
+    private (HookStatus Status, byte[] Body) AnswerFurni(ushort handler, byte[] body)
+    {
+        if (!_started || _furni is null) {
+            return (HookStatus.Unknown, []);
+        }
+
+        try {
+            return _furni.Answer(_provider!, _wired?.Triggers ?? new Dictionary<Type, string>(), handler, body);
+        }
+        catch (Exception e) {
+            ReportFailure($"furni interaction {handler}", e);
 
             return (HookStatus.Failed, []);
         }

@@ -114,6 +114,45 @@ internal interface IPluginEnvironment
 
     /// <summary>Fires a plugin trigger in a loaded room. The avatar and the furni are 0 or must be in the room.</summary>
     CallStatus FireWiredTrigger(int roomId, string name, int avatar, int furni, int key) => CallStatus.Unavailable;
+
+    /// <summary>Plugin furni interactions or balls with these names are new. Furni of a new ball become balls, also in loaded rooms.</summary>
+    void FurniAdded(IReadOnlyCollection<string> names)
+    {
+    }
+
+    /// <summary>
+    /// Adds the furniture row of a plugin when the hotel has no furni with its item name. A row of the hotel is never changed.
+    /// The value of an accepted outcome is "added" or "exists".
+    /// </summary>
+    RegistrationOutcome AddFurniRow(string pluginId, FurniRowSpec row) => new(false, "This hotel takes no furniture rows from plugins.", "");
+
+    // Rooms API of plugins. A room or player that does not exist answers not found.
+
+    /// <summary>A room, loaded or not. Null when it does not exist.</summary>
+    Task<RoomRow?> FindRoomAsync(int roomId) => Task.FromResult<RoomRow?>(null);
+
+    /// <summary>A loaded room as data, read in one pass of the room. Null when the room is not loaded.</summary>
+    Task<RoomSnapshotRow?> SnapshotRoomAsync(int roomId) => Task.FromResult<RoomSnapshotRow?>(null);
+
+    /// <summary>Places furni from the inventory of a player who is in the room, one furni per pass of the room. Plugin hooks are not asked.</summary>
+    Task<(CallOutcome Outcome, BatchAnswer Answer)> PlaceFurniAsync(FurniPlaceBatch batch) => Task.FromResult<(CallOutcome, BatchAnswer)>((CallStatus.Unavailable, default));
+
+    Task<(CallOutcome Outcome, BatchAnswer Answer)> MoveFurniAsync(FurniMoveBatch batch) => Task.FromResult<(CallOutcome, BatchAnswer)>((CallStatus.Unavailable, default));
+
+    Task<(CallOutcome Outcome, BatchAnswer Answer)> PickUpFurniAsync(FurniPickUpBatch batch) => Task.FromResult<(CallOutcome, BatchAnswer)>((CallStatus.Unavailable, default));
+
+    Task<(CallOutcome Outcome, int RoomId)> CreateRoomAsync(RoomCreation creation) => Task.FromResult<(CallOutcome, int)>((CallStatus.Unavailable, 0));
+
+    /// <param name="keepValuables">True when the owner lets a copy keep furni that can be exchanged for currency and limited furni.</param>
+    Task<(CallOutcome Outcome, RoomCopyAnswer Answer)> CopyRoomAsync(RoomCopyRequest request, bool keepValuables) => Task.FromResult<(CallOutcome, RoomCopyAnswer)>((CallStatus.Unavailable, default));
+
+    Task<CallOutcome> SetRoomOwnerAsync(RoomOwnerChange change) => Unavailable;
+
+    /// <summary>Sends a player who is online to a room, as a staff summon does.</summary>
+    Task<CallOutcome> SendPlayerAsync(PlayerSend send) => Unavailable;
+
+    /// <summary>A furniture definition by id, or by item name when the id is 0. Null when there is none.</summary>
+    Task<FurniDefinitionSnapshot?> FurniDefinitionAsync(int id, string itemName) => Task.FromResult<FurniDefinitionSnapshot?>(null);
 }
 
 internal interface IPluginChild : IDisposable

@@ -161,6 +161,11 @@ internal interface IPluginEvents
 
     void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName);
 
+    /// <summary>A ball went into a goal.</summary>
+    void BallScored(in BallGoal goal)
+    {
+    }
+
     /// <summary>A named message from the client of a player whom plugins know as online.</summary>
     void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body)
     {
@@ -266,6 +271,8 @@ internal sealed class PluginEvents : IPluginEvents
     public void GameScoreChanged(int roomId, byte team, int score, int playerId) => Tell(PluginEventType.GameScoreChanged, new ScoreLine(roomId, team, score, playerId));
 
     public void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName) => Tell(PluginEventType.RoomLoaded, new RoomLoad(roomId, roomName, ownerId, ownerName));
+
+    public void BallScored(in BallGoal goal) => Tell(PluginEventType.BallScored, goal);
 
     public void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body) => _manager.ClientMessage(playerId, name, request, body);
 

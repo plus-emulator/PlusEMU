@@ -100,7 +100,7 @@ internal abstract class WiredPluginBox : WiredModernBox
             [.. users.Where(user => (int)user.Team == team).Select(user => user.VirtualId).Order()]))];
     }
 
-    private static WiredAvatar Avatar(RoomUser user) => new(user.VirtualId, user.IsBot ? 0 : user.HabboId, user.GetUsername() ?? "", user.X, user.Y, user.Z,
+    internal static WiredAvatar Avatar(RoomUser user) => new(user.VirtualId, user.IsBot ? 0 : user.HabboId, user.GetUsername() ?? "", user.X, user.Y, user.Z,
         user.RotBody, user.Team is >= Team.None and <= Team.Yellow ? (byte)user.Team : (byte)0, user.CurrentEffect, user.CarryItemId, user.IsBot);
 
     // The SDK carries furni ids as int. A furni with a larger id is left out, as in events.

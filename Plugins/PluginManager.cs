@@ -194,6 +194,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 .ToDictionary(group => group.Key, group => group.OrderBy(target => target.Priority).ThenBy(target => target.PluginId, StringComparer.Ordinal).ThenBy(target => target.Handler).ToArray());
             _subscriptions = new(events, hooks);
             _wiredBindings = WiredBindings(running);
+            _furniBindings = FurniBindings(running);
             _anyRunning = running.Count > 0;
             PublishList();
         }
@@ -361,6 +362,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.KeysThisRun = new(StringComparer.Ordinal);
                 member.HooksThisRun = new();
                 member.WiredThisRun = new(StringComparer.OrdinalIgnoreCase);
+                member.FurniThisRun = new(StringComparer.OrdinalIgnoreCase);
                 member.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 member.CommandsThisRun.Clear();
                 member.RconCommandsThisRun = new(StringComparer.Ordinal);
@@ -493,6 +495,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             member.Hooks = member.HooksThisRun;
             member.RconCommands = member.RconCommandsThisRun;
             member.Wired = member.WiredThisRun;
+            member.Furni = member.FurniThisRun;
             Rebuild();
         }
 
@@ -749,6 +752,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
         /// <summary>The Wired boxes that this run of the plugin serves, by name, with the number of the box in the plugin.</summary>
         public Dictionary<string, ushort> Wired = new(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, ushort> WiredThisRun = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The furni interactions that this run of the plugin serves, by name, with the number of the interaction in the plugin.</summary>
+        public Dictionary<string, ushort> Furni = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, ushort> FurniThisRun = new(StringComparer.OrdinalIgnoreCase);
         public string Staged = "";
         public TaskCompletionSource Started = new();
         public readonly HashSet<string> Commands = [];

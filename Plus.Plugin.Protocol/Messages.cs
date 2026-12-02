@@ -1607,3 +1607,428 @@ internal readonly record struct WiredTriggerFire(int RoomId, string Name, int Av
             reader.ReadInt32(),
             reader.ReadInt32());
 }
+
+internal readonly record struct FurniInteractionSpec(string Name, ushort Handler, int Needs, FurniHookStep Steps) : IWireBody<FurniInteractionSpec>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Name);
+        writer.WriteUInt16(Handler);
+        writer.WriteInt32(Needs);
+        writer.WriteByte((byte)Steps);
+    }
+
+    public static FurniInteractionSpec Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadUInt16(),
+            reader.ReadInt32(),
+            WireCodec.Known((FurniHookStep)reader.ReadByte()));
+}
+
+internal readonly record struct BallSpec(string Name, int KickPower, int DribblePower, int StepMilliseconds, string[] States, int AvatarPass, int AvatarStop, int AvatarBounce, int MaxTurns, int GoalFlashMilliseconds) : IWireBody<BallSpec>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Name);
+        writer.WriteInt32(KickPower);
+        writer.WriteInt32(DribblePower);
+        writer.WriteInt32(StepMilliseconds);
+        writer.WriteStrings(States);
+        writer.WriteInt32(AvatarPass);
+        writer.WriteInt32(AvatarStop);
+        writer.WriteInt32(AvatarBounce);
+        writer.WriteInt32(MaxTurns);
+        writer.WriteInt32(GoalFlashMilliseconds);
+    }
+
+    public static BallSpec Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadStrings(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct FurniRowSpec(string ItemName, string InteractionName, string PublicName, byte Kind, int Width, int Length, bool CanWalk, bool CanSit, bool CanStack) : IWireBody<FurniRowSpec>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(ItemName);
+        writer.WriteString(InteractionName);
+        writer.WriteString(PublicName);
+        writer.WriteByte(Kind);
+        writer.WriteInt32(Width);
+        writer.WriteInt32(Length);
+        writer.WriteBool(CanWalk);
+        writer.WriteBool(CanSit);
+        writer.WriteBool(CanStack);
+    }
+
+    public static FurniRowSpec Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadByte(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadBool(),
+            reader.ReadBool(),
+            reader.ReadBool());
+}
+
+internal readonly record struct FurniRegistration(FurniInteractionSpec[] Interactions, BallSpec[] Balls, FurniRowSpec[] Rows) : IWireBody<FurniRegistration>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Interactions);
+        WireCodec.WriteList(writer, Balls);
+        WireCodec.WriteList(writer, Rows);
+    }
+
+    public static FurniRegistration Read(ref WireReader reader) =>
+        new(WireCodec.ReadList<FurniInteractionSpec>(ref reader, 11),
+            WireCodec.ReadList<BallSpec>(ref reader, 40),
+            WireCodec.ReadList<FurniRowSpec>(ref reader, 24));
+}
+
+internal readonly record struct FurniRegistrationOutcomes(RegistrationOutcome[] Interactions, RegistrationOutcome[] Balls, RegistrationOutcome[] Rows) : IWireBody<FurniRegistrationOutcomes>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Interactions);
+        WireCodec.WriteList(writer, Balls);
+        WireCodec.WriteList(writer, Rows);
+    }
+
+    public static FurniRegistrationOutcomes Read(ref WireReader reader) =>
+        new(WireCodec.ReadList<RegistrationOutcome>(ref reader, 9),
+            WireCodec.ReadList<RegistrationOutcome>(ref reader, 9),
+            WireCodec.ReadList<RegistrationOutcome>(ref reader, 9));
+}
+
+internal readonly record struct BallList(BallSpec[] Balls) : IWireBody<BallList>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Balls);
+    }
+
+    public static BallList Read(ref WireReader reader) => new(WireCodec.ReadList<BallSpec>(ref reader, 40));
+}
+
+internal readonly record struct FurniHookRequest(FurniHookStep Step, int RoomId, FurniSnapshot Furni, WiredAvatar[] Avatar, int PlayerId, int Request, bool HasRights, int FromX, int FromY, int FromRotation) : IWireBody<FurniHookRequest>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteByte((byte)Step);
+        writer.WriteInt32(RoomId);
+        Furni.Write(writer);
+        WireCodec.WriteList(writer, Avatar);
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(Request);
+        writer.WriteBool(HasRights);
+        writer.WriteInt32(FromX);
+        writer.WriteInt32(FromY);
+        writer.WriteInt32(FromRotation);
+    }
+
+    public static FurniHookRequest Read(ref WireReader reader) =>
+        new(WireCodec.Known((FurniHookStep)reader.ReadByte()),
+            reader.ReadInt32(),
+            FurniSnapshot.Read(ref reader),
+            WireCodec.ReadList<WiredAvatar>(ref reader, 42),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadBool(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct BallGoal(int RoomId, FurniSnapshot Ball, byte Team, int PlayerId) : IWireBody<BallGoal>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        Ball.Write(writer);
+        writer.WriteByte(Team);
+        writer.WriteInt32(PlayerId);
+    }
+
+    public static BallGoal Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            FurniSnapshot.Read(ref reader),
+            reader.ReadByte(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct RoomQuery(int RoomId) : IWireBody<RoomQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+    }
+
+    public static RoomQuery Read(ref WireReader reader) => new(reader.ReadInt32());
+}
+
+internal readonly record struct RoomRow(int Id, string Name, int OwnerId, string OwnerName) : IWireBody<RoomRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteString(Name);
+        writer.WriteInt32(OwnerId);
+        writer.WriteString(OwnerName);
+    }
+
+    public static RoomRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct TileRow(int X, int Y, double Height, bool Walkable) : IWireBody<TileRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(X);
+        writer.WriteInt32(Y);
+        writer.WriteDouble(Height);
+        writer.WriteBool(Walkable);
+    }
+
+    public static TileRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadDouble(),
+            reader.ReadBool());
+}
+
+internal readonly record struct RoomSnapshotRow(RoomRow Room, int Width, int Length, TileRow[] Tiles, WiredAvatar[] Avatars, FurniSnapshot[] Furni, bool GameRunning, WiredTeam[] Teams) : IWireBody<RoomSnapshotRow>
+{
+    public void Write(WireWriter writer)
+    {
+        Room.Write(writer);
+        writer.WriteInt32(Width);
+        writer.WriteInt32(Length);
+        WireCodec.WriteList(writer, Tiles);
+        WireCodec.WriteList(writer, Avatars);
+        WireCodec.WriteList(writer, Furni);
+        writer.WriteBool(GameRunning);
+        WireCodec.WriteList(writer, Teams);
+    }
+
+    public static RoomSnapshotRow Read(ref WireReader reader) =>
+        new(RoomRow.Read(ref reader),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            WireCodec.ReadList<TileRow>(ref reader, 17),
+            WireCodec.ReadList<WiredAvatar>(ref reader, 42),
+            WireCodec.ReadList<FurniSnapshot>(ref reader, 52),
+            reader.ReadBool(),
+            WireCodec.ReadList<WiredTeam>(ref reader, 9));
+}
+
+internal readonly record struct FurniPlaceRow(int DefinitionId, int X, int Y, int Rotation, string State, bool HasHeight, double Height) : IWireBody<FurniPlaceRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(DefinitionId);
+        writer.WriteInt32(X);
+        writer.WriteInt32(Y);
+        writer.WriteInt32(Rotation);
+        writer.WriteString(State);
+        writer.WriteBool(HasHeight);
+        writer.WriteDouble(Height);
+    }
+
+    public static FurniPlaceRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadBool(),
+            reader.ReadDouble());
+}
+
+internal readonly record struct FurniPlaceBatch(int RoomId, int PlayerId, FurniPlaceRow[] Furni) : IWireBody<FurniPlaceBatch>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32(PlayerId);
+        WireCodec.WriteList(writer, Furni);
+    }
+
+    public static FurniPlaceBatch Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            WireCodec.ReadList<FurniPlaceRow>(ref reader, 29));
+}
+
+internal readonly record struct FurniMoveRow(int FurniId, int X, int Y, int Rotation) : IWireBody<FurniMoveRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(FurniId);
+        writer.WriteInt32(X);
+        writer.WriteInt32(Y);
+        writer.WriteInt32(Rotation);
+    }
+
+    public static FurniMoveRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct FurniMoveBatch(int RoomId, int PlayerId, FurniMoveRow[] Furni) : IWireBody<FurniMoveBatch>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32(PlayerId);
+        WireCodec.WriteList(writer, Furni);
+    }
+
+    public static FurniMoveBatch Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            WireCodec.ReadList<FurniMoveRow>(ref reader, 16));
+}
+
+internal readonly record struct FurniPickUpBatch(int RoomId, int PlayerId, int[] FurniIds) : IWireBody<FurniPickUpBatch>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32s(FurniIds);
+    }
+
+    public static FurniPickUpBatch Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32s());
+}
+
+internal readonly record struct BatchFailure(int Index, string Reason) : IWireBody<BatchFailure>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Index);
+        writer.WriteString(Reason);
+    }
+
+    public static BatchFailure Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct BatchAnswer(int Done, BatchFailure[] Failures) : IWireBody<BatchAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Done);
+        WireCodec.WriteList(writer, Failures);
+    }
+
+    public static BatchAnswer Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            WireCodec.ReadList<BatchFailure>(ref reader, 8));
+}
+
+internal readonly record struct RoomCreation(int OwnerId, string Name, string Model) : IWireBody<RoomCreation>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(OwnerId);
+        writer.WriteString(Name);
+        writer.WriteString(Model);
+    }
+
+    public static RoomCreation Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadString());
+}
+
+internal readonly record struct RoomCopyRequest(int RoomId, int NewOwnerId, string Name, bool WithFurni) : IWireBody<RoomCopyRequest>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32(NewOwnerId);
+        writer.WriteString(Name);
+        writer.WriteBool(WithFurni);
+    }
+
+    public static RoomCopyRequest Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadBool());
+}
+
+internal readonly record struct RoomCopyAnswer(int RoomId, int FurniCopied, int FurniLeftOut) : IWireBody<RoomCopyAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32(FurniCopied);
+        writer.WriteInt32(FurniLeftOut);
+    }
+
+    public static RoomCopyAnswer Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct RoomOwnerChange(int RoomId, int NewOwnerId) : IWireBody<RoomOwnerChange>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32(NewOwnerId);
+    }
+
+    public static RoomOwnerChange Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct PlayerSend(int PlayerId, int RoomId) : IWireBody<PlayerSend>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(RoomId);
+    }
+
+    public static PlayerSend Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct FurniDefinitionQuery(int Id, string ItemName) : IWireBody<FurniDefinitionQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteString(ItemName);
+    }
+
+    public static FurniDefinitionQuery Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString());
+}

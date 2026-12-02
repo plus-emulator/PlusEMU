@@ -52,15 +52,24 @@ internal sealed class PluginService : IPluginService, IStartable
     public PluginService(IOptions<PluginOptions> options, ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts,
         ILoggerFactory loggers, TimeProvider clock, GamePlugins game, IPluginStorage storage, IUserMaintenanceService maintenance, IUserGrantService grants, IDatabase database, IAccessControl access,
         IUserProfileService looks, IModeratorActionService moderation, IModerationManager bans, IAvatarEffectService effects, IFurnitureInventoryLoader inventories, IModeratorUserLookup users,
-        IPluginRegistrationStore? registrations = null, IItemDataManager? items = null, IRoomManager? rooms = null)
+        IPluginRegistrationStore? registrations = null, IItemDataManager? items = null, IRoomManager? rooms = null, IRoomDataLoader? roomData = null,
+        IRoomItemPlacementService? placement = null, IRoomItemPickupService? pickup = null, IRoomCreationService? creation = null, IRoomCopyService? copier = null,
+        IRoomOwnerService? owners = null)
     {
         _logger = loggers.CreateLogger<PluginService>();
         var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game, storage, maintenance, grants, new PluginProfileStore(database), access,
             looks, moderation, bans, effects, inventories, users, clock)
         {
             Registrations = registrations == null ? null : new PluginRegistrations(registrations),
+            FurnitureRows = registrations == null ? null : new PluginFurnitureRows(database),
             Items = items,
             Rooms = rooms,
+            RoomData = roomData,
+            Placement = placement,
+            Pickup = pickup,
+            Creation = creation,
+            Copier = copier,
+            Owners = owners,
         };
         _manager = new(options.Value, PluginProcessLauncher.ForThisProcess(), environment, _logger, clock);
         environment.Execute = (plugin, command, player, arguments) => _manager.ExecuteCommand(plugin, command, player, arguments);

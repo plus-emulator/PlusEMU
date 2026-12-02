@@ -85,6 +85,38 @@ public interface IGamePlugins
 
     /// <summary>The name, look, gender or motto of a player who is online changed.</summary>
     void PlayerProfileChanged(Habbo habbo);
+
+    /// <summary>True when a running plugin answers this question. The game checks it before work that only the question needs.</summary>
+    bool Asks(PluginQuestion question);
+
+    /// <summary>
+    /// Asks the plugins before a player uses a furni. Returns false when a plugin stopped the use.
+    /// The player then has the plugin's reason as a whisper, when it gave one. A furni whose id does not fit the SDK is not asked about.
+    /// </summary>
+    bool FurniUsing(Habbo habbo, Room room, Item item);
+
+    /// <summary>Asks the plugins before a player places a furni from the inventory, with the tile and rotation that the player asked for.</summary>
+    bool FurniPlacing(Habbo habbo, Room room, ItemDefinition definition, int x, int y, int rotation);
+
+    /// <summary>Asks the plugins before a player moves or turns a furni in a room.</summary>
+    bool FurniMoving(Habbo habbo, Room room, Item item, int x, int y, int rotation);
+
+    /// <summary>Asks the plugins before a player buys a catalog offer. The player gets the plugin's reason as an alert.</summary>
+    /// <param name="amount">How many times the offer is bought.</param>
+    bool Purchasing(Habbo habbo, int pageId, int offerId, string offerName, int amount);
+
+    /// <summary>Asks the plugins before a player enters a room. The player gets the plugin's reason as an alert.</summary>
+    bool RoomEntering(Habbo habbo, Room room);
+}
+
+/// <summary>The questions that the game asks plugins before an action.</summary>
+public enum PluginQuestion : ushort
+{
+    FurniUsing = PluginHookType.FurniUsing,
+    FurniPlacing = PluginHookType.FurniPlacing,
+    FurniMoving = PluginHookType.FurniMoving,
+    Purchasing = PluginHookType.Purchasing,
+    RoomEntering = PluginHookType.RoomEntering,
 }
 
 /// <param name="Amount">How many times the offer was bought.</param>
@@ -428,6 +460,18 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
             Report(e);
         }
     }
+
+    public bool Asks(PluginQuestion question) => throw new NotImplementedException();
+
+    public bool FurniUsing(Habbo habbo, Room room, Item item) => throw new NotImplementedException();
+
+    public bool FurniPlacing(Habbo habbo, Room room, ItemDefinition definition, int x, int y, int rotation) => throw new NotImplementedException();
+
+    public bool FurniMoving(Habbo habbo, Room room, Item item, int x, int y, int rotation) => throw new NotImplementedException();
+
+    public bool Purchasing(Habbo habbo, int pageId, int offerId, string offerName, int amount) => throw new NotImplementedException();
+
+    public bool RoomEntering(Habbo habbo, Room room) => throw new NotImplementedException();
 
     /// <summary>The plugin layer while a plugin process runs, or null. A state update is not built before.</summary>
     private IPluginEvents? Running()

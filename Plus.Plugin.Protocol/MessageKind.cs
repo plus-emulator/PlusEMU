@@ -78,6 +78,11 @@ internal enum PluginHookType : ushort
 {
     PlayerChatting = 1,
     PlayerWalkRequested = 2,
+    FurniUsing = 3,
+    FurniPlacing = 4,
+    FurniMoving = 5,
+    Purchasing = 6,
+    RoomEntering = 7,
 }
 
 internal static partial class PluginChannel

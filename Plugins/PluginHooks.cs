@@ -100,6 +100,8 @@ internal readonly record struct ChatDecision(bool Cancelled, string Reason, stri
 
 internal readonly record struct WalkDecision(bool Cancelled, string Reason);
 
+internal readonly record struct HookDecision(bool Cancelled, string Reason);
+
 internal enum HookOutcome
 {
     Answered,
@@ -125,6 +127,19 @@ internal interface IPluginEvents
     ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind);
 
     WalkDecision PlayerWalkRequested(int playerId, int roomId, int fromX, int fromY, int toX, int toY);
+
+    /// <summary>True when a running plugin answers this question. Nothing of the question is built before.</summary>
+    bool Asks(PluginHookType type);
+
+    HookDecision FurniUsing(in FurniChange use);
+
+    HookDecision FurniPlacing(in FurniPlacement placement);
+
+    HookDecision FurniMoving(in FurniMove move);
+
+    HookDecision Purchasing(in PurchaseRequest purchase);
+
+    HookDecision RoomEntering(in PlayerRoomEntry entry);
 
     /// <summary>True when a running plugin asked for this event. Nothing of the event is built before.</summary>
     bool Wants(PluginEventType type);
@@ -303,6 +318,18 @@ internal sealed class PluginEvents : IPluginEvents
 
         return new(false, "");
     }
+
+    public bool Asks(PluginHookType type) => throw new NotImplementedException();
+
+    public HookDecision FurniUsing(in FurniChange use) => throw new NotImplementedException();
+
+    public HookDecision FurniPlacing(in FurniPlacement placement) => throw new NotImplementedException();
+
+    public HookDecision FurniMoving(in FurniMove move) => throw new NotImplementedException();
+
+    public HookDecision Purchasing(in PurchaseRequest purchase) => throw new NotImplementedException();
+
+    public HookDecision RoomEntering(in PlayerRoomEntry entry) => throw new NotImplementedException();
 
     /// <summary>Asks one plugin. <paramref name="stop"/> is true when the plugin must answer and did not.</summary>
     private TAnswer? Ask<TAnswer>(HookTarget target, PluginHookType type, byte[] question, HookScope scope, out bool stop) where TAnswer : struct, IWireBody<TAnswer>

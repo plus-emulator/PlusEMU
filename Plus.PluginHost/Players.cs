@@ -71,12 +71,12 @@ internal sealed class PlayerDirectory
         foreach (var player in players) {
             listed.Add(player.Id);
 
-            if (_online.TryGetValue(player.Id, out var known)) {
-                known.Take(player);
+            if (!_online.TryGetValue(player.Id, out var known)) {
+                known = _online[player.Id] = PlayerState.From(player, online: true);
             }
-            else {
-                _online[player.Id] = PlayerState.From(player, online: true);
-            }
+
+            known.Take(player);
+            known.IsIdle = idle?.Contains(player.Id) == true;
         }
 
         var gone = new List<int>();
@@ -118,6 +118,7 @@ internal sealed class PlayerDirectory
 
                 gone.IsOnline = false;
                 gone.RoomId = 0;
+                gone.IsIdle = false;
 
                 return gone;
             case PluginEventType.PlayerEnteredRoom:
@@ -125,6 +126,7 @@ internal sealed class PlayerDirectory
 
                 if (!included && Find(entry.PlayerId) is { } entering) {
                     entering.RoomId = entry.RoomId;
+                    entering.IsIdle = false;
                 }
 
                 return Find(entry.PlayerId);
@@ -133,9 +135,29 @@ internal sealed class PlayerDirectory
 
                 if (!included && Find(exit.PlayerId) is { } leaving && leaving.RoomId == exit.RoomId) {
                     leaving.RoomId = 0;
+                    leaving.IsIdle = false;
                 }
 
                 return Find(exit.PlayerId);
+            case PluginEventType.PlayerIdleChanged:
+                var idle = WireCodec.Decode<PlayerIdle>(body);
+
+                if (!included && Find(idle.PlayerId) is { } resting) {
+                    resting.IsIdle = idle.Idle;
+                }
+
+                return Find(idle.PlayerId);
+            case PluginEventType.PlayerChanged:
+                var change = WireCodec.Decode<PlayerChange>(body);
+
+                if (!included && Find(change.PlayerId) is { } changed) {
+                    changed.Name = change.Name;
+                    changed.Look = change.Look;
+                    changed.Gender = change.Gender;
+                    changed.Motto = change.Motto;
+                }
+
+                return Find(change.PlayerId);
             default:
                 return null;
         }
@@ -197,7 +219,7 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
     public string Motto => state.Motto;
     public RoomId? RoomId => state.RoomId == 0 ? null : new(state.RoomId);
     public AvatarId? Avatar => throw new NotSupportedException(NotYet);
-    public bool IsIdle => false;
+    public bool IsIdle => state.IsIdle;
     public bool IsOnline => state.IsOnline;
 
     public TData Data<TData>() where TData : class, new() => plugin.PlayerData.Get<TData>(state.Id);

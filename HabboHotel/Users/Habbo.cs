@@ -52,9 +52,7 @@ public class Habbo
     internal Plus.Plugins.IGamePlugins? Plugins { get; set; }
 
     /// <summary>Tells plugins that the name, look, gender or motto changed. Call it after each change.</summary>
-    internal void ProfileChanged()
-    {
-    }
+    internal void ProfileChanged() => Plugins?.PlayerProfileChanged(this);
 
     public ClothingComponent? Clothing { get; set; }
 

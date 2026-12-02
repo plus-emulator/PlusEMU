@@ -81,6 +81,7 @@ public sealed class ClubLifecycle(IAccessControl permissions, IClubRewards rewar
             habbo.Look = look;
             using var connection = database.Connection();
             connection.Execute("UPDATE users SET look = @look WHERE id = @id", new { id = habbo.Id, look });
+            habbo.ProfileChanged();
             habbo.Client?.Send(new AvatarAspectUpdateComposer(look, habbo.Gender));
 
             if (habbo.CurrentRoom?.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } user) {

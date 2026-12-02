@@ -57,6 +57,7 @@ internal class FacelessCommand : IChatCommand
         using var connection = _database.Connection();
         connection.Execute("UPDATE users SET look=@look WHERE id=@userId LIMIT 1",
             new { look = session.GetHabbo().Look, userId = session.GetHabbo().Id });
+        session.GetHabbo().ProfileChanged();
         session.Send(new UserChangeComposer(AvatarChangeSnapshot.Capture(user, true)));
         session.GetHabbo().CurrentRoom.SendPacket(new UserChangeComposer(AvatarChangeSnapshot.Capture(user, false)));
     }

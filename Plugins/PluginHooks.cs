@@ -217,6 +217,22 @@ internal sealed class PluginEvents : IPluginEvents
 
     public bool Wants(PluginEventType type) => _manager.HasSubscribers(type);
 
+    public bool HasProcesses => _manager.HasProcesses;
+
+    public void PlayerIdleChanged(int playerId, bool idle)
+    {
+        if (_manager.HasProcesses) {
+            _manager.Publish(PluginEventType.PlayerIdleChanged, WireCodec.Encode(new PlayerIdle(playerId, idle)));
+        }
+    }
+
+    public void PlayerChanged(in PlayerChange change)
+    {
+        if (_manager.HasProcesses) {
+            _manager.Publish(PluginEventType.PlayerChanged, WireCodec.Encode(change));
+        }
+    }
+
     public void PlayerStepped(in StepLine step)
     {
         if (_manager.HasSubscribers(PluginEventType.PlayerStepped)) {

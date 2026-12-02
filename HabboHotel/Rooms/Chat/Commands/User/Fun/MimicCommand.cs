@@ -52,6 +52,7 @@ internal class MimicCommand : ITargetChatCommand
         using var connection = _database.Connection();
         connection.Execute("UPDATE users SET gender=@gender,look=@look WHERE id=@id LIMIT 1",
             new { session.GetHabbo().Gender, session.GetHabbo().Look, session.GetHabbo().Id });
+        session.GetHabbo().ProfileChanged();
         var user = room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id);
 
         if (user != null) {

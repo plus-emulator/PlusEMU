@@ -142,8 +142,7 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
             user.WakePending = false;
 
             if (!user.IsAsleep) {
-                user.IsAsleep = true;
-                room.SendPacket(new SleepComposer(user.VirtualId, true));
+                user.FallAsleep(room);
             }
         }
 

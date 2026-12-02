@@ -450,6 +450,14 @@ public class RoomUser
         }
     }
 
+    /// <summary>Puts the avatar to sleep and shows it to the room.</summary>
+    internal void FallAsleep(Room room)
+    {
+        IsAsleep = true;
+        room.SendPacket(new SleepComposer(VirtualId, true));
+        room.Plugins?.PlayerIdleChanged(this, room, true);
+    }
+
     private void WakeUp(Room room)
     {
         WakePending = false;
@@ -460,6 +468,7 @@ public class RoomUser
 
         IsAsleep = false;
         room.SendPacket(new SleepComposer(VirtualId, false));
+        room.Plugins?.PlayerIdleChanged(this, room, false);
         room.GetWired().Dispatch(new(WiredEventKind.AvatarAction) { Actor = this, Action = (int)WiredAvatarAction.Awake });
     }
 

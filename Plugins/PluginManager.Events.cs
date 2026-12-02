@@ -16,7 +16,8 @@ internal sealed partial class PluginManager
     public void Publish(PluginEventType type, ReadOnlySpan<byte> body)
     {
         var subscribers = _subscriptions.Events.GetValueOrDefault(type);
-        var aboutPlayers = type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut or PluginEventType.PlayerEnteredRoom or PluginEventType.PlayerLeftRoom;
+        var aboutPlayers = type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut or PluginEventType.PlayerEnteredRoom or PluginEventType.PlayerLeftRoom
+            or PluginEventType.PlayerIdleChanged or PluginEventType.PlayerChanged;
 
         if (subscribers == null && !aboutPlayers) {
             return;
@@ -245,7 +246,7 @@ internal sealed partial class PluginManager
             var missing = new List<int>();
             var sent = false;
 
-            _environment.WithOnlinePlayers(players =>
+            _environment.WithOnlinePlayers((players, idle) =>
             {
                 lock (entry.EventGate) {
                     if (entry.DeliveryRun != run || entry.Group is not { } group) {
@@ -260,7 +261,7 @@ internal sealed partial class PluginManager
 
                     // After three rounds the list goes out anyway. The plugin then lacks the rows of players who logged in during all of them.
                     if (missing.Count == 0 || attempt == 3) {
-                        group.Connection.Send(new PlayersOnline((ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), []));
+                        group.Connection.Send(new PlayersOnline((ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), idle.ToArray()));
                         AnnounceReady(entry, group, players);
                         sent = true;
                     }
@@ -332,7 +333,7 @@ internal sealed partial class PluginManager
     private void SendOnlinePlayers(Group group)
     {
         try {
-            _environment.WithOnlinePlayers(players => group.Connection?.Send(new PlayersOnline((ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), [])));
+            _environment.WithOnlinePlayers((players, idle) => group.Connection?.Send(new PlayersOnline((ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), idle.ToArray())));
         }
         catch (Exception e) {
             _logger.LogError(e, "The list of online players could not be read for a plugin process");

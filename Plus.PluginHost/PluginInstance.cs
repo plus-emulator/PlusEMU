@@ -101,9 +101,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <summary>Rights of players from the emulator. They are taken in at once, so they are there before the next message is read.</summary>
     public void OnPlayerRights(PlayerRightsRow[] rows) => Rights.Take(rows);
 
-    public void OnPlayersOnline(PlayerSnapshot[] online, ulong version) => Queue.Post("players online", () =>
+    public void OnPlayersOnline(PlayerSnapshot[] online, ulong version, int[] idle) => Queue.Post("players online", () =>
     {
-        foreach (var gone in Players.Replace(online, version)) {
+        foreach (var gone in Players.Replace(online, version, idle)) {
             _ready.TryRemove(gone, out _);
         }
 

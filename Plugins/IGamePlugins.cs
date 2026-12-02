@@ -116,7 +116,13 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
     }
 
     /// <summary>The same list, with the ids of the players whose avatar is idle.</summary>
-    internal void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>, IReadOnlyList<int>> use) => WithOnlinePlayers(players => use(players, []));
+    internal void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>, IReadOnlyList<int>> use)
+    {
+        lock (_order) {
+            use(_online.Values.Select(presence => Snapshot(presence.Habbo, presence.RoomId)).ToArray(),
+                _online.Values.Where(presence => presence.Avatar is { IsAsleep: true }).Select(presence => presence.Habbo.Id).ToArray());
+        }
+    }
 
     public void PlayerLoggedIn(Habbo habbo)
     {
@@ -137,6 +143,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
                 }
 
                 _online[habbo.Id] = new(habbo);
+                habbo.Plugins = this;
                 _events?.PlayerLoggedIn(Snapshot(habbo, 0));
             }
         }
@@ -387,10 +394,52 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
 
     public void PlayerIdleChanged(RoomUser avatar, Room room, bool idle)
     {
+        try {
+            if (Running() is not { } events) {
+                return;
+            }
+
+            lock (_order) {
+                if (_online.TryGetValue(avatar.UserId, out var known) && ReferenceEquals(known.Avatar, avatar) && known.RoomId == (int)room.Id) {
+                    events.PlayerIdleChanged(avatar.UserId, idle);
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
     }
 
     public void PlayerProfileChanged(Habbo habbo)
     {
+        try {
+            if (Running() is not { } events) {
+                return;
+            }
+
+            lock (_order) {
+                if (IsOnline(habbo)) {
+                    var snapshot = Snapshot(habbo, 0);
+                    events.PlayerChanged(new PlayerChange(habbo.Id, snapshot.Name, snapshot.Look, snapshot.Gender, snapshot.Motto));
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
+    /// <summary>The plugin layer while a plugin process runs, or null. A state update is not built before.</summary>
+    private IPluginEvents? Running()
+    {
+        try {
+            return _events is { HasProcesses: true } events ? events : null;
+        }
+        catch (Exception e) {
+            Report(e);
+
+            return null;
+        }
     }
 
     /// <summary>The plugin layer when a plugin asked for this event, or null. Nothing of an event is built before.</summary>
@@ -476,7 +525,9 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         return true;
     }
 
-    private static PlayerSnapshot Snapshot(Habbo habbo, int roomId) => new(habbo.Id, habbo.Username ?? "", habbo.Look ?? "", habbo.Gender ?? "", habbo.Motto ?? "", roomId);
+    // The hotel keeps the gender in either case. Plugins always get capitals.
+    private static PlayerSnapshot Snapshot(Habbo habbo, int roomId) =>
+        new(habbo.Id, habbo.Username ?? "", habbo.Look ?? "", (habbo.Gender ?? "").ToUpperInvariant(), habbo.Motto ?? "", roomId);
 
     private void Report(Exception e) => logger?.LogError(e, "The plugins could not be told or asked about something in the game");
 

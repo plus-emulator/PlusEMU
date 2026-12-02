@@ -73,7 +73,7 @@ internal sealed class Host : IFrameHandler
                 var online = WireCodec.Decode<PlayersOnline>(body);
 
                 foreach (var plugin in _plugins) {
-                    plugin.OnPlayersOnline(online.Players, online.Version);
+                    plugin.OnPlayersOnline(online.Players, online.Version, online.Idle);
                 }
 
                 break;

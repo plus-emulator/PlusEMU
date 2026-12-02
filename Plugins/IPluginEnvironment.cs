@@ -38,11 +38,42 @@ internal interface IPluginEnvironment
     /// </summary>
     void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use) => use([]);
 
+    /// <summary>The same list, with the ids of the players whose avatar is idle.</summary>
+    void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>, IReadOnlyList<int>> use) => WithOnlinePlayers(players => use(players, []));
+
     /// <summary>Gives currency to a player, or takes it with a negative amount. Works for a player who is offline too.</summary>
     /// <param name="type">The currency number of the client: -1 credits, 0 duckets, 5 diamonds.</param>
     Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount) => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
 
     Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take) => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
+
+    /// <summary>Gives furni to the inventory of a player. Works for a player who is offline too.</summary>
+    Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount) => Unavailable;
+
+    /// <summary>Changes the look of a player who is online. <see cref="CallStatus.Invalid"/> when the hotel refuses the look.</summary>
+    Task<CallOutcome> SetLookAsync(int playerId, string look, string gender) => Unavailable;
+
+    Task<CallOutcome> SetMottoAsync(int playerId, string motto) => Unavailable;
+
+    /// <summary>Adds an effect to the effects of a player who is online, as a purchase does.</summary>
+    Task<CallOutcome> GiveEffectAsync(int playerId, int effectId, int seconds) => Unavailable;
+
+    /// <summary>Takes a player out of the room the player is in, with the reason as an alert when there is one.</summary>
+    Task<CallOutcome> KickAsync(int playerId, string reason) => Unavailable;
+
+    /// <summary>Mutes a player, online or offline.</summary>
+    Task<CallOutcome> MuteAsync(int playerId, int seconds) => Unavailable;
+
+    /// <summary>Bans the account of a player, online or offline, through the hotel's ban service.</summary>
+    Task<CallOutcome> BanAsync(string pluginId, int playerId, long seconds, string reason) => Unavailable;
+
+    /// <summary>Shows a notification bubble to a player who is online. The image is a web address or empty.</summary>
+    CallStatus Bubble(int playerId, string text, string image) => CallStatus.Unavailable;
+
+    /// <summary>How many furni with this definition a player has in the inventory, online or offline.</summary>
+    Task<(CallOutcome Outcome, int Count)> CountFurniAsync(int playerId, int definitionId) => Task.FromResult<(CallOutcome, int)>((CallStatus.Unavailable, 0));
+
+    private static Task<CallOutcome> Unavailable => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
 
     /// <summary>The public data of players, by id or by name. A player who does not exist has no entry.</summary>
     Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name) => Task.FromResult<IReadOnlyList<PlayerProfileRow>>([]);

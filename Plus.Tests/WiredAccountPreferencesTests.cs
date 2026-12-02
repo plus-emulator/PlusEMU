@@ -243,6 +243,8 @@ public sealed class WiredAccountPreferencesTests
         public void UpdateFigure(Plus.HabboHotel.GameClients.GameClient session, FigureUpdateRequest request) { }
         public void ApplyMannequin(Plus.HabboHotel.GameClients.GameClient session, FigureUpdateRequest request) { }
         public void ChangeMotto(Plus.HabboHotel.GameClients.GameClient session, string motto) { }
+        public bool SetLook(Plus.HabboHotel.GameClients.GameClient session, string figure, string gender) => throw new NotSupportedException();
+        public void SetMotto(Plus.HabboHotel.GameClients.GameClient session, string motto) => throw new NotSupportedException();
         public void SetFocusPreference(Plus.HabboHotel.GameClients.GameClient session, bool enabled) { }
         public Task SetChatStylePreference(Plus.HabboHotel.GameClients.GameClient session, int bubbleId) => Task.CompletedTask;
         public void SetFriendBarState(Plus.HabboHotel.GameClients.GameClient session, int state) { }

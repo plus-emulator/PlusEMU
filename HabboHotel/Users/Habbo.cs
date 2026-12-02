@@ -47,6 +47,15 @@ public class Habbo
     private readonly DateTimeOffset? _cachedAt;
 
     public GameClient? Client { get; set; }
+
+    /// <summary>Hears of changes to the name, look, gender and motto. Set when the session is logged in.</summary>
+    internal Plus.Plugins.IGamePlugins? Plugins { get; set; }
+
+    /// <summary>Tells plugins that the name, look, gender or motto changed. Call it after each change.</summary>
+    internal void ProfileChanged()
+    {
+    }
+
     public ClothingComponent? Clothing { get; set; }
 
     private bool _disconnected;

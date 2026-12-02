@@ -140,6 +140,8 @@ public sealed class UserProfileEventTests
         public void UpdateFigure(GameClient session, FigureUpdateRequest request) => Figure = request;
         public void ApplyMannequin(GameClient session, FigureUpdateRequest request) => Figure = request;
         public void ChangeMotto(GameClient session, string motto) => Motto = motto;
+        public bool SetLook(GameClient session, string figure, string gender) => throw new NotSupportedException();
+        public void SetMotto(GameClient session, string motto) => throw new NotSupportedException();
         public void SetFocusPreference(GameClient session, bool enabled) => Focus = enabled;
         public Task SetChatStylePreference(GameClient session, int bubbleId)
         {

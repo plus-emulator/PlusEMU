@@ -79,6 +79,12 @@ public interface IGamePlugins
     /// A message that fails a check is dropped and counted. It never disconnects the player.
     /// </summary>
     void ClientMessage(Habbo habbo, string name, int request, ReadOnlySpan<byte> body);
+
+    /// <summary>The avatar of a player went idle or woke up.</summary>
+    void PlayerIdleChanged(RoomUser avatar, Room room, bool idle);
+
+    /// <summary>The name, look, gender or motto of a player who is online changed.</summary>
+    void PlayerProfileChanged(Habbo habbo);
 }
 
 /// <param name="Amount">How many times the offer was bought.</param>
@@ -108,6 +114,9 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
             use(_online.Values.Select(presence => Snapshot(presence.Habbo, presence.RoomId)).ToArray());
         }
     }
+
+    /// <summary>The same list, with the ids of the players whose avatar is idle.</summary>
+    internal void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>, IReadOnlyList<int>> use) => WithOnlinePlayers(players => use(players, []));
 
     public void PlayerLoggedIn(Habbo habbo)
     {
@@ -374,6 +383,14 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         catch (Exception e) {
             Report(e);
         }
+    }
+
+    public void PlayerIdleChanged(RoomUser avatar, Room room, bool idle)
+    {
+    }
+
+    public void PlayerProfileChanged(Habbo habbo)
+    {
     }
 
     /// <summary>The plugin layer when a plugin asked for this event, or null. Nothing of an event is built before.</summary>

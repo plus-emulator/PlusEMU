@@ -480,7 +480,7 @@ internal readonly record struct Event(ushort Type, ushort Plugin, ulong Sequence
             reader.ReadBytes().ToArray());
 }
 
-internal readonly record struct PlayersOnline(ulong Version, PlayerSnapshot[] Players) : IWireMessage<PlayersOnline>
+internal readonly record struct PlayersOnline(ulong Version, PlayerSnapshot[] Players, int[] Idle) : IWireMessage<PlayersOnline>
 {
     public static MessageKind Wire => MessageKind.PlayersOnline;
 
@@ -488,11 +488,13 @@ internal readonly record struct PlayersOnline(ulong Version, PlayerSnapshot[] Pl
     {
         writer.WriteUInt64(Version);
         WireCodec.WriteList(writer, Players);
+        writer.WriteInt32s(Idle);
     }
 
     public static PlayersOnline Read(ref WireReader reader) =>
         new(reader.ReadUInt64(),
-            WireCodec.ReadList<PlayerSnapshot>(ref reader, 24));
+            WireCodec.ReadList<PlayerSnapshot>(ref reader, 24),
+            reader.ReadInt32s());
 }
 
 internal readonly record struct PlayersGone(ushort Plugin, PlayerSnapshot[] Players) : IWireMessage<PlayersGone>
@@ -776,6 +778,38 @@ internal readonly record struct RoomLoad(int RoomId, string RoomName, int OwnerI
             reader.ReadString());
 }
 
+internal readonly record struct PlayerIdle(int PlayerId, bool Idle) : IWireBody<PlayerIdle>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteBool(Idle);
+    }
+
+    public static PlayerIdle Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadBool());
+}
+
+internal readonly record struct PlayerChange(int PlayerId, string Name, string Look, string Gender, string Motto) : IWireBody<PlayerChange>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Name);
+        writer.WriteString(Look);
+        writer.WriteString(Gender);
+        writer.WriteString(Motto);
+    }
+
+    public static PlayerChange Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadString());
+}
+
 internal readonly record struct Column(string Name, ColumnType Type, int Length, byte KeyOrder, bool Index) : IWireBody<Column>
 {
     public void Write(WireWriter writer)
@@ -974,6 +1008,108 @@ internal readonly record struct BadgeChange(int PlayerId, string Badge, bool Tak
             reader.ReadBool(),
             reader.ReadString(),
             reader.ReadBool());
+}
+
+internal readonly record struct FurniGift(int PlayerId, int DefinitionId, int Amount, string OnceKey, bool KeepForever) : IWireBody<FurniGift>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(DefinitionId);
+        writer.WriteInt32(Amount);
+        writer.WriteString(OnceKey);
+        writer.WriteBool(KeepForever);
+    }
+
+    public static FurniGift Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadBool());
+}
+
+internal readonly record struct LookChange(int PlayerId, string Look, string Gender) : IWireBody<LookChange>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Look);
+        writer.WriteString(Gender);
+    }
+
+    public static LookChange Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadString());
+}
+
+internal readonly record struct EffectGift(int PlayerId, int EffectId, long Seconds) : IWireBody<EffectGift>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(EffectId);
+        writer.WriteInt64(Seconds);
+    }
+
+    public static EffectGift Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt64());
+}
+
+internal readonly record struct Sanction(int PlayerId, long Seconds, string Reason) : IWireBody<Sanction>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt64(Seconds);
+        writer.WriteString(Reason);
+    }
+
+    public static Sanction Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt64(),
+            reader.ReadString());
+}
+
+internal readonly record struct BubbleText(int PlayerId, string Text, string Image) : IWireBody<BubbleText>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Text);
+        writer.WriteString(Image);
+    }
+
+    public static BubbleText Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadString());
+}
+
+internal readonly record struct FurniCountQuery(int PlayerId, int DefinitionId) : IWireBody<FurniCountQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(DefinitionId);
+    }
+
+    public static FurniCountQuery Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct FurniCount(int Count) : IWireBody<FurniCount>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Count);
+    }
+
+    public static FurniCount Read(ref WireReader reader) => new(reader.ReadInt32());
 }
 
 internal readonly record struct ProfileQuery(int[] Ids, string Name) : IWireBody<ProfileQuery>

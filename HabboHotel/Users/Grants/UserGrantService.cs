@@ -26,12 +26,15 @@ public interface IUserGrantService
     Task<GrantOutcome> GiveBadge(int userId, string? code);
     Task<GrantOutcome> TakeBadge(int userId, string? code);
 
+    /// <summary>Gives furni of one definition to the inventory, online or offline. The rules of a bundle decide which furni may be given.</summary>
+    Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount);
+
     /// <summary>Sets the settings the logout save writes from memory (home room, friend bar state), online or offline.</summary>
     Task<GrantOutcome> UpdateSettings(int userId, string? payloadBase64);
 }
 
 public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate sessionGate, IGameClientManager clients, IItemDataManager itemData,
-    IAccessControl access, ISettingsManager settingsManager) : IUserGrantService
+    IAccessControl access, ISettingsManager settingsManager, IItemFactory? items = null) : IUserGrantService
 {
     public async Task<GrantOutcome> GrantBundle(int userId, string? key, string? payloadBase64)
     {
@@ -109,6 +112,8 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
 
         return GrantOutcome.Success(new { userId, badge = definition.Code, granted, online = habbo != null });
     }
+
+    public Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount) => throw new NotImplementedException();
 
     public async Task<GrantOutcome> TakeBadge(int userId, string? code)
     {

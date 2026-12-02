@@ -162,6 +162,8 @@ public sealed class ModeratorActionServiceTests
         public void Caution(GameClient actor, int targetId, string message) => CautionRequest = (targetId, message);
         public void Mute(GameClient actor, int targetId, int minutes) => MuteRequest = (targetId, minutes);
         public void Kick(GameClient actor, int targetId) => KickId = targetId;
+        public bool Kick(int targetId, string reason) => throw new NotSupportedException();
+        public void Mute(int targetId, long seconds) => throw new NotSupportedException();
         public void ModerateRoom(GameClient actor, ModerateRoomRequest request) => RoomRequest = request;
     }
 }

@@ -36,6 +36,12 @@ public interface IUserProfileService
     void UpdateFigure(GameClient session, FigureUpdateRequest request);
     void ApplyMannequin(GameClient session, FigureUpdateRequest request);
     void ChangeMotto(GameClient session, string motto);
+
+    /// <summary>Changes the look for the hotel, for example for a plugin. Returns false when the player does not own all of the clothes or the look is not valid.</summary>
+    bool SetLook(GameClient session, string figure, string gender);
+
+    /// <summary>Changes the motto for the hotel, with the length and word filter rules of a change by the player.</summary>
+    void SetMotto(GameClient session, string motto);
     void SetFocusPreference(GameClient session, bool enabled);
     Task SetChatStylePreference(GameClient session, int bubbleId);
     Task SetChatDisplayPreferences(GameClient session, int chatMode, int bubbleWidth, int scrollSpeed);
@@ -221,6 +227,10 @@ public sealed class UserProfileService(
         session.Send(new UserChangeComposer(AvatarChangeSnapshot.Capture(roomUser, true)));
         habbo.CurrentRoom.SendPacket(new UserChangeComposer(AvatarChangeSnapshot.Capture(roomUser, false)));
     }
+
+    public bool SetLook(GameClient session, string figure, string gender) => throw new NotImplementedException();
+
+    public void SetMotto(GameClient session, string motto) => throw new NotImplementedException();
 
     public void ChangeMotto(GameClient session, string motto)
     {

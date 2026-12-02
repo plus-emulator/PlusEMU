@@ -14,6 +14,7 @@ internal sealed class PlayerState(int id)
     public volatile string Motto = "";
     public volatile int RoomId;
     public volatile bool IsOnline;
+    public volatile bool IsIdle;
 
     /// <summary>The player object that plugin code gets for this player. It is made once, so there is one object per player and session.</summary>
     public object? Wrapper;
@@ -60,7 +61,8 @@ internal sealed class PlayerDirectory
     /// Takes a new full list and returns the ids of the players who are gone.
     /// A player who is still online stays the same object, so what plugin code holds stays right.
     /// </summary>
-    public IReadOnlyList<int> Replace(PlayerSnapshot[] players, ulong version = 0)
+    /// <param name="idle">The players whose avatar is idle.</param>
+    public IReadOnlyList<int> Replace(PlayerSnapshot[] players, ulong version = 0, IReadOnlyCollection<int>? idle = null)
     {
         _listVersion = version;
         _gone = [];

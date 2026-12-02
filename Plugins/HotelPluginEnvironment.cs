@@ -4,11 +4,14 @@ using Plus.Communication.Packets.Outgoing.Plugins;
 using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Users.Grants;
+using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.Plugin.Protocol;
 using Plus.Plugins.Storage;
 using Plus.Utilities.DependencyInjection;
@@ -30,6 +33,13 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     private readonly IUserGrantService? _grants;
     private readonly PluginProfileStore? _profiles;
     private readonly IAccessControl? _access;
+    private readonly IUserProfileService? _looks;
+    private readonly IModeratorActionService? _moderation;
+    private readonly IModerationManager? _bans;
+    private readonly IAvatarEffectService? _effects;
+    private readonly IFurnitureInventoryLoader? _inventories;
+    private readonly IModeratorUserLookup? _users;
+    private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<string, ChatCommand> _added = new();
     private readonly ConcurrentDictionary<string, string> _settingValues = new();
     private readonly ConcurrentDictionary<string, string> _textValues = new();
@@ -37,8 +47,16 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
 
     public HotelPluginEnvironment(ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts, ILoggerFactory loggers,
         GamePlugins? game = null, IPluginStorage? storage = null, IUserMaintenanceService? maintenance = null, IUserGrantService? grants = null,
-        PluginProfileStore? profiles = null, IAccessControl? access = null)
+        PluginProfileStore? profiles = null, IAccessControl? access = null, IUserProfileService? looks = null, IModeratorActionService? moderation = null,
+        IModerationManager? bans = null, IAvatarEffectService? effects = null, IFurnitureInventoryLoader? inventories = null, IModeratorUserLookup? users = null, TimeProvider? clock = null)
     {
+        _users = users;
+        _looks = looks;
+        _moderation = moderation;
+        _bans = bans;
+        _effects = effects;
+        _inventories = inventories;
+        _clock = clock ?? TimeProvider.System;
         _access = access;
 
         if (access != null) {

@@ -21,9 +21,12 @@ public interface IAvatarEffectService
 
     // The full effects list at one captured instant, with remaining time measured against that instant.
     ImmutableArray<AvatarEffectEntry> Capture(Habbo habbo);
+
+    // Adds one of the effect to the effects list, as a purchase does. False when the effects of the player are not loaded.
+    bool Give(GameClient session, int effectId, int seconds);
 }
 
-public sealed class AvatarEffectService(TimeProvider time) : IAvatarEffectService
+public sealed class AvatarEffectService(TimeProvider time, IAvatarEffectStore? store = null, Plus.Database.IDatabase? database = null) : IAvatarEffectService
 {
     public void Activate(GameClient session, int effectId)
     {
@@ -37,6 +40,8 @@ public sealed class AvatarEffectService(TimeProvider time) : IAvatarEffectServic
         effect.Activate(now);
         session.Send(new AvatarEffectActivatedComposer(new AvatarEffectActivation(effect.SpriteId, WireDuration(effect), effect.IsPermanent)));
     }
+
+    public bool Give(GameClient session, int effectId, int seconds) => throw new NotImplementedException();
 
     public void Select(GameClient session, int effectId)
     {

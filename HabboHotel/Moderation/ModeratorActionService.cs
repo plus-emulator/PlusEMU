@@ -58,6 +58,12 @@ public interface IModeratorActionService
     void Caution(GameClient actor, int targetId, string message);
     void Mute(GameClient actor, int targetId, int minutes);
     void Kick(GameClient actor, int targetId);
+
+    /// <summary>Takes a player out of the room without a moderator, with the reason as an alert when there is one. False when the player is not in a room.</summary>
+    bool Kick(int targetId, string reason);
+
+    /// <summary>Mutes a player without a moderator, online or offline.</summary>
+    void Mute(int targetId, long seconds);
     void ModerateRoom(GameClient actor, ModerateRoomRequest request);
 }
 
@@ -123,6 +129,10 @@ public sealed class ModeratorActionService(IGameClientManager clients, IModerato
 
         room.GetRoomUserManager().RemoveUserFromRoom(target!, true);
     }
+
+    public bool Kick(int targetId, string reason) => throw new NotImplementedException();
+
+    public void Mute(int targetId, long seconds) => throw new NotImplementedException();
 
     public void ModerateRoom(GameClient actor, ModerateRoomRequest request)
     {

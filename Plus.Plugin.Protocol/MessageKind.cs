@@ -62,6 +62,12 @@ internal enum PluginEventType : ushort
     AchievementUnlocked = 14,
     GameScoreChanged = 15,
     RoomLoaded = 16,
+
+    /// <summary>A player went idle or woke up. A state update and no SDK event: every plugin process gets it, so its players stay right.</summary>
+    PlayerIdleChanged = 100,
+
+    /// <summary>The name, look, gender or motto of a player changed. A state update like <see cref="PlayerIdleChanged"/>.</summary>
+    PlayerChanged = 101,
 }
 
 /// <summary>The questions that the emulator asks. The names are the names of the SDK hook classes.</summary>
@@ -126,8 +132,21 @@ internal enum CallKind : ushort
     /// <summary>Public data of players by id or by name, online or not.</summary>
     PlayerProfiles = 22,
 
+    /// <summary>Gives furni to the inventory. Needs a once-only key.</summary>
+    PlayerFurni = 23,
+
+    /// <summary>Answers 1 when the hotel took the look, 0 when it refused it.</summary>
+    PlayerLook = 24,
+    PlayerMotto = 25,
+    PlayerEffect = 26,
+    PlayerKick = 27,
+    PlayerMute = 28,
+    PlayerBan = 29,
+    PlayerBubble = 30,
+    PlayerFurniCount = 31,
+
     /// <summary>A message to the client part of a player.</summary>
-    ClientSend = 30,
+    ClientSend = 40,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

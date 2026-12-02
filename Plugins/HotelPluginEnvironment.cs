@@ -188,7 +188,7 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     };
 
     public async Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount) =>
-        _grants == null ? CallStatus.Unavailable : Outcome(await _grants.GiveFurni(playerId, (uint)definitionId, amount));
+        _grants == null ? CallStatus.Unavailable : playerId <= 0 ? CallStatus.NotFound : Outcome(await _grants.GiveFurni(playerId, (uint)definitionId, amount));
 
     public Task<CallOutcome> SetLookAsync(int playerId, string look, string gender) => OnlineAsync(_looks, playerId,
         async (looks, client) => await looks.SetLook(client, look, gender) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The hotel refused the look."));
@@ -305,7 +305,10 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
         return found.Values.ToList();
     }
 
-    private static PlayerProfileRow Online(Habbo habbo) => new(new(habbo.Id, habbo.Username ?? "", habbo.Look ?? "", habbo.Gender ?? "", habbo.Motto ?? "", 0), true);
+    private static PlayerProfileRow Online(Habbo habbo) => new(new(habbo.Id, habbo.Username ?? "", habbo.Look ?? "", Gender(habbo), habbo.Motto ?? "", 0), true);
+
+    /// <summary>The hotel keeps the gender in either case. Plugins always get capitals.</summary>
+    private static string Gender(Habbo habbo) => (habbo.Gender ?? "").ToUpperInvariant();
 
     public void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) =>
         _access?.RegisterKeys("plugin:" + pluginId, keys.Select(key => new PermissionDefinition(key.Key, pluginId,
@@ -391,7 +394,7 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
         public void Execute(GameClient session, Room room, string[] parameters)
         {
             var habbo = session.GetHabbo();
-            var player = new PlayerSnapshot(habbo.Id, habbo.Username, habbo.Look, habbo.Gender, habbo.Motto, (int)room.Id);
+            var player = new PlayerSnapshot(habbo.Id, habbo.Username, habbo.Look, Gender(habbo), habbo.Motto, (int)room.Id);
 
             if (!environment.Execute(pluginId, Key, player, parameters)) {
                 session.SendWhisper(NotAvailable);

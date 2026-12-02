@@ -1,6 +1,6 @@
 # Wired boxes and furniture interactions from plugins - design note
 
-Status: design note of phase 0 (spec section 16.1, point 4). Nothing here is built yet. File and line numbers refer to the code at the time of writing.
+Status: sections 2 to 9 and the Wired part of section 11 are built. Furniture interactions and balls (section 10) and the rooms API are not built yet. File and line numbers refer to the code at the time of writing. Section 13 lists where the code settled a point differently from the text above it, and section 12 has the answers to the open questions that the code settled.
 
 ## 1. The decisions in short
 
@@ -536,3 +536,28 @@ Each point can only be settled with code. The experiment says how.
 11. **The ball parameters.** Do the parameters cover the reference ball? Experiment: build the custom ball of the reference set with `BallParameters` only, and list what it cannot do (for example its own rule for a valid move).
 12. **Size of `RoomAvatars`.** A box with this flag in a full room on a fast repeat trigger may send much data. Experiment: a 200-avatar room with a 50 ms repeat stack using the flag. Measure bytes per second and time to gather. If too high, cap the list or refuse the flag on repeat triggers.
 13. **Team data source.** Wired teams, Battle Banzai teams and Freeze teams are kept in different places (`WiredGameState`, `TeamManager`). Experiment: set up all three kinds of team in one room and check that the `Teams` context shows the same members as the built-in team conditions.
+
+**Answers that the code gives.**
+
+- **5. Field changes of a loaded box.** Both choices, each where it is safe. A loaded box keeps the fields it was made with until its room loads again, so its settings stay bound and its editor still opens. When a box loads, a stored row that no longer fits the fields is fitted: a value outside its field takes the field's default, a missing slot gets its default, extra ints, a text that is too long and picks without a picker are cut. The row in the database stays as it was until the owner saves the box.
+- **6. Borrowable editors.** A plugin box can borrow the editor of a built-in box of the same kind that has a native editor, no variables, no hidden state and a default that saves as it is. Not borrowable: the snapshot boxes (`wf_act_match_to_sshot`, `wf_cnd_match_snapshot`, `wf_cnd_not_match_snap`, `wf_trg_stuff_state`), `wf_act_move_rotate` (a frame int of the hotel), the signal and group move boxes with a second pick list (`wf_act_send_signal`, `wf_act_neg_send_signal`, `wf_trg_recv_signal`, `wf_act_move_furni_as_group`), the chest and transaction boxes, and the variable boxes. `WiredPluginEditor.Borrowable` gives the list, and a test checks for each one that the plugin gets the ints as the editor sent them.
+- **7. A new `WiredEventKind` member.** `Plugin` is the last member, so no other member changed its number. Every switch over the enum has a default branch, and no built-in trigger lists `Plugin`. The Wired tests pass unchanged.
+- **10. Refresh while rooms run.** `ItemDataManager.RefreshInteractions` sets the type on the shared definitions and on the definitions of placed furni in loaded rooms. `WiredComponent.LoadPluginBoxes` loads the new boxes under the engine lock and skips a box that the engine holds, so each box loads once, also when several threads refresh at the same time. A pass that reads the old type sees an ordinary furni until then.
+- **Can break a hotel.** Points 1, 2 and 4 are not measured: a slow plugin can delay delayed effects in other rooms on a server with few cores, and waiting under the engine lock slows clicks in the same room. The budgets bound it, but the numbers are not proven. Point 12 can send much data from a full room on a fast repeat stack.
+
+## 13. How the code settled it
+
+Where the built code differs from the sections above, the code and this section are right.
+
+- **Proxy boxes.** `WiredPluginEffect`, `WiredPluginCondition` and `WiredPluginTrigger` are internal classes in `HabboHotel/Items/Wired/Plugins/`. The descriptor holds the whole box definition (`WiredBoxDescriptor.Plugin`, a `WiredPluginDefinition`), and `PluginId` reads it. A box keeps the definition it was made with until its room loads again.
+- **The gate.** The gate is not a constructor argument of `WiredComponent`, because its types are internal. `WiredComponent.PluginGate` is an internal property. Without a value set by a test it is `GamePlugins.WiredGate`, which `PluginService` sets when the plugin system is on. `PluginHookGate` talks to the plugin manager through `IWiredPluginLayer`.
+- **Room budget.** The room budget is the room window of `HookBudgets` that chat and walk hooks use too. So all waiting on plugins in one room shares one budget, as spec section 9 says. A Wired question uses `HookScope.Room` and so is charged to the room and to the plugin process, never to a player.
+- **Registration.** A plugin sends its boxes with the call `CallKind.WiredRegister` while it starts. The answer has one outcome per box, with the editor code as its value. A box name has 1 to 64 lower-case letters, digits and underscores, so migration 182 widens `furniture.interaction_type` to 64 characters. A box keeps its kind for the life of its row. `InteractionTypes.GetTypeFromString` knows plugin boxes too.
+- **Codes.** A code from the plugin range is given when a box first registers with a form or a client editor, and it stays in the row also when the box later uses a borrowed editor. The next free code is counted per kind from the rows.
+- **`plugins forget <id>`** is a console command. It refuses while the plugin runs.
+- **Context.** The actor of an effect and of a condition is the actor of the event. `Teams` lists teams 1 to 4 with the score of `GameManager.Points` and the avatars whose `RoomUser.Team` is that team. A furni or a pick whose id does not fit an `int` is left out.
+- **Actions.** `WiredActionVerbs` holds the teleport, the message, the state write and the team join and leave of the built-in boxes. `SetState` goes through `GateTransitionService` in a room with sequenced gates. `Whisper` and `Say` use the bubble of a Show Message box that was never saved (style 202). `Alert` reaches players only. `Effect` and `HandItem` take 0 to 99,999, `AddScore` -1000 to 1000 and not 0, `MoveFurni` a rotation of 0 to 7 or none. A teleport or a furni move names a floor furni.
+- **Several avatars.** For the `actors` loop, `WiredPluginCondition.EvaluateAny` sends one question with all avatars, and the plugin process calls `Check` once per avatar.
+- **Triggers from queue code.** The call `CallKind.WiredFireTrigger` fires a trigger of the calling plugin in a loaded room. The SDK side of it waits for `IRooms`.
+- **Editor list.** The list goes to Volt as the message `volt.wired` (see `client-messages.md`). Boxes with a borrowed editor are not in it.
+- **SDK.** The SDK in `Plus.Plugin.Sdk/Wired.cs` did not change for this part. It uses the names of that file, not the listing in section 11: `RoomActions`, `FurniPickerField`, `AvatarSourceField`, `TeamField`, `WiredTriggerAttribute.MatchSlot`, `Tile`.

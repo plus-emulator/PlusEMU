@@ -166,3 +166,43 @@ An error of a client part, for a plugin that has a server part.
 
 - The emulator counts the reports per plugin and keeps the last 5. The owner sees them with `plugins info <id>`.
 - A report for a plugin that the emulator does not know is ignored.
+
+### `volt.wired` (server to client)
+
+The editors of the Wired boxes that plugins bring, for the boxes with a described form (way 2) or an editor of the plugin's client part (way 3). A box that uses the editor of a built-in box (way 1) is not in the list: its editor packet carries the built-in box's code, and Volt draws that editor as usual.
+
+```json
+{"editors":[{"kind":"effect","code":20000,"plugin":"teamwired","box":"teamwired_add_score","way":2,
+  "fields":[{"type":"number","label":"Points for the team of the actor","slot":0,"min":1,"max":100,"default":1}]},
+ {"kind":"condition","code":20001,"plugin":"wirer","box":"wirer_client","way":3,"component":"wirer.check",
+  "fields":[{"type":"check","label":"On","slot":0,"min":0,"max":1,"default":1}]}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `effect`, `condition` or `trigger`. Each kind has its own code space, as the editor packets of the hotel have |
+| `code` | The code in the editor packet of the box, from 20000 to 29999. It stays the same while the hotel keeps the box |
+| `plugin`, `box` | The plugin id and the interaction name of the box |
+| `way` | 2 for a form that Volt builds from the fields, 3 for an editor that the client part of the plugin registers under `component` |
+| `component` | Only for way 3. The name of the editor in the plugin's client part |
+| `fields` | The fields of the box, in the order in which the plugin declared them |
+
+A field has a `type` and a `label`:
+
+| `type` | More fields | What it edits |
+|---|---|---|
+| `number` | `slot`, `min`, `max`, `default` | The int at the index `slot` of the box's ints |
+| `check` | `slot`, `min` 0, `max` 1, `default` | The same, 0 or 1 |
+| `choice` | `slot`, `min` 0, `max`, `default`, `options` | The same, the index of the chosen option |
+| `team` | `slot`, `min` 1, `max` 4, `default` | The same, 1 red, 2 green, 3 blue, 4 yellow |
+| `text` | `max` | The text of the box, at most `max` characters |
+| `furni` | `max` | The picked furni, at most `max`. No wall furni |
+| `userSource` | | The user source: 0 the user of the event, 200 the selector, 201 the signal |
+| `furniSource` | | The furni source: 0 the furni of the event, 100 the picked furni, 200 the selector, 201 the signal |
+| `delay` | | The delay of an effect, as the hotel's effects have it |
+
+- The emulator sends the list to a client right after the login, after `volt.plugins`, also when it is empty: `{"editors":[]}`.
+- It sends the list again to every online client when a plugin adds or changes a box, or when the owner removes the boxes of a plugin. The list also holds the boxes of plugins that are off, so the owner can still open and save them.
+- The editor itself uses the hotel's editor packets. When the code in a Wired editor packet is in the range 20000 to 29999, Volt looks for the entry with that `kind` and `code` and draws its fields. The packet carries the ints, the text, the picks, the furni and user sources and the delay as for a built-in box. A slot without a field holds 0.
+- A save uses the hotel's save packets. It sends one int per slot (from slot 0 to the highest slot of a field), the text, the picks, the delay, and one furni and one user source when the box has those fields. The emulator refuses a save whose values are outside the fields and keeps the old settings.
+- The request number is always 0.

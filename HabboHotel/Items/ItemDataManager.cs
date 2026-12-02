@@ -156,10 +156,35 @@ public class ItemDataManager : IItemDataManager, IStartable
     }
 
     /// <summary>Sets the interaction type again on each definition with one of these interaction names. Returns how many changed.</summary>
-    internal static int RefreshInteractions(IEnumerable<ItemDefinition> definitions, IReadOnlyCollection<string> names) => throw new NotImplementedException();
+    internal static int RefreshInteractions(IEnumerable<ItemDefinition> definitions, IReadOnlyCollection<string> names)
+    {
+        var wanted = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var changed = 0;
+
+        foreach (var definition in definitions.Where(definition => wanted.Contains(definition.InteractionName))) {
+            var type = ReadInteractionType(definition.ItemName, definition.InteractionName, definition.WiredType);
+
+            if (definition.InteractionType != type) {
+                definition.InteractionType = type;
+                changed++;
+            }
+        }
+
+        return changed;
+    }
 
     internal static InteractionType ReadInteractionType(string itemName, string interactionType, WiredBoxType wiredType = WiredBoxType.None)
     {
+        // A plugin box is found by its interaction name only. It gives the category of the box.
+        if (WiredBoxRegistry.TryGetPlugin(interactionType, out var plugin)) {
+            return plugin.Category switch
+            {
+                WiredBoxCategory.Trigger => InteractionType.WiredTrigger,
+                WiredBoxCategory.Condition => InteractionType.WiredCondition,
+                _ => InteractionType.WiredEffect
+            };
+        }
+
         if (itemName is "sb_rail" or "sb_ramp" or "sb_block") {
             return InteractionType.Skateboard;
         }

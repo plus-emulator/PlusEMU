@@ -19,7 +19,7 @@ public static class WiredNativeEditorProjection
 
     // The auxiliary editor is asked first for every category (variable/chest triggers, conditions and effects live there);
     // the ordinary per-category helpers handle the rest. A name belongs to exactly one helper.
-    public static bool Supports(string name) => BuiltIn.Contains(name) || WiredNativeAuxiliaryEditor.Supports(name)
+    public static bool Supports(string name) => WiredBoxRegistry.TryGetPlugin(name, out _) || BuiltIn.Contains(name) || WiredNativeAuxiliaryEditor.Supports(name)
         || WiredBoxRegistry.TryGet(name, out var descriptor) && descriptor.Category switch
         {
             WiredBoxCategory.Trigger => WiredNativeTriggerEditor.Supports(name),
@@ -30,7 +30,8 @@ public static class WiredNativeEditorProjection
         };
 
     /// <summary>The registry editor code; code 0 is a valid dialog (says-something, toggle-state).</summary>
-    public static int Code(string name) => WiredBoxRegistry.TryGet(name, out var descriptor) ? descriptor.EditorCode
+    public static int Code(string name) => WiredBoxRegistry.TryGetPlugin(name, out var plugin) ? plugin.EditorCode
+        : WiredBoxRegistry.TryGet(name, out var descriptor) ? descriptor.EditorCode
         : throw new InvalidDataException("This native editor projection is unavailable.");
 
     // Cards reopen their picks, and a second pick list, in Java HashSet order (see WiredLegacyProtocol.JavaHashSetOrder).
@@ -54,6 +55,10 @@ public static class WiredNativeEditorProjection
 
     public static WiredNativeEditorMetadata Metadata(string name)
     {
+        if (WiredBoxRegistry.TryGetPlugin(name, out var plugin)) {
+            return Plugins.WiredPluginEditor.Metadata(plugin.Plugin!);
+        }
+
         var metadata = Define(name);
 
         // These four cards refuse every save with picks in the first list (chests, a room linker)
@@ -414,6 +419,10 @@ public static class WiredNativeEditorProjection
     public static bool TryCompile(uint itemId, WiredBoxDescriptor descriptor, WiredNativeEditorConfiguration native,
         out WiredConfiguration runtime, ImmutableArray<int> triggerContext = default, bool storedRow = false, bool fresh = false)
     {
+        if (descriptor.Plugin != null) {
+            return Plugins.WiredPluginEditor.TryCompile(itemId, descriptor, native, storedRow, out runtime);
+        }
+
         runtime = new();
         var name = descriptor.CanonicalName;
 
@@ -991,6 +1000,10 @@ public static class WiredNativeEditorProjection
     /// <summary>The editor record every card starts from: category metadata defaults, valid by construction.</summary>
     public static WiredNativeEditorConfiguration DefaultNative(WiredBoxDescriptor descriptor)
     {
+        if (descriptor.Plugin != null) {
+            return Plugins.WiredPluginEditor.DefaultNative(descriptor);
+        }
+
         var metadata = Metadata(descriptor.CanonicalName);
 
         return new()

@@ -52,7 +52,7 @@ public sealed class WiredConfigurationStore(IDatabase database) : IWiredConfigur
     internal static WiredConfiguration? DecodeRow(uint itemId, string boxName, string json)
     {
         try {
-            return WiredBoxRegistry.TryGet(boxName, out var descriptor) && JsonSerializer.Deserialize<WiredNativeEditorConfiguration>(json) is { } native
+            return (WiredBoxRegistry.TryGetPlugin(boxName, out var descriptor) || WiredBoxRegistry.TryGet(boxName, out descriptor)) && JsonSerializer.Deserialize<WiredNativeEditorConfiguration>(json) is { } native
                 && WiredNativeEditorProjection.TryCompile(itemId, descriptor, native, out var runtime, storedRow: true) ? runtime : null;
         }
         catch (JsonException) {

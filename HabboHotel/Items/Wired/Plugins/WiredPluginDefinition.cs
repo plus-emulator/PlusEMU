@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.Plugin.Protocol;
 
@@ -9,6 +10,7 @@ internal sealed record WiredPluginField(WiredFieldKind Kind, string Label, int S
 {
     public ImmutableArray<string> Options { get; init; } = [];
 
+    [JsonIgnore]
     public bool HasSlot => Kind is WiredFieldKind.Number or WiredFieldKind.Check or WiredFieldKind.Choice or WiredFieldKind.Team;
 }
 
@@ -38,6 +40,16 @@ internal sealed record WiredPluginDefinition(string Name, string PluginId, Wired
 
     public const int LastCode = 29999;
 
+    /// <summary>The code in the editor packet: the borrowed box's code for an existing editor, otherwise the code from the plugin range.</summary>
+    [JsonIgnore]
+    public int EditorCode => Way == WiredEditorWay.Existing && WiredBoxRegistry.TryGet(Editor, out var borrowed) ? borrowed.EditorCode : Code;
+
+    /// <summary>The number of number slots: one more than the highest slot of a field.</summary>
+    [JsonIgnore]
+    public int Slots => Fields.Where(item => item.HasSlot).Select(item => item.Slot + 1).DefaultIfEmpty(0).Max();
+
+    public WiredPluginField? Field(WiredFieldKind kind) => Fields.FirstOrDefault(field => field.Kind == kind);
+
     /// <summary>The descriptor of the box for the Wired engine.</summary>
-    public WiredBoxDescriptor Descriptor() => throw new NotImplementedException();
+    public WiredBoxDescriptor Descriptor() => new(Name, Category, EditorCode, $"plugin:{PluginId}") { Plugin = this };
 }

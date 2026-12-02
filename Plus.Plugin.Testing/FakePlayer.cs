@@ -6,6 +6,9 @@ namespace Plus.Plugin.Testing;
 /// </summary>
 public sealed class FakePlayer : IPlayer
 {
+    private const int LongestWhisper = 512;
+    private const int LongestAlert = 4096;
+
     private readonly FakeHotel _hotel;
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _numbers = new(StringComparer.Ordinal);
@@ -79,13 +82,13 @@ public sealed class FakePlayer : IPlayer
     public async ValueTask WhisperAsync(string text)
     {
         await _hotel.CallAsync(this, online: true);
-        Whispers.Add(text ?? "");
+        Whispers.Add(Checked(text, LongestWhisper));
     }
 
     public async ValueTask AlertAsync(string text)
     {
         await _hotel.CallAsync(this, online: true);
-        Alerts.Add(text ?? "");
+        Alerts.Add(Checked(text, LongestAlert));
     }
 
     public async ValueTask BubbleAsync(string text, string image = "")
@@ -102,6 +105,10 @@ public sealed class FakePlayer : IPlayer
     }
 
     public override string ToString() => $"{Name} ({Id})";
+
+    /// <summary>A text from a plugin is checked like a text from a client. One that is too long would not fit into the packet.</summary>
+    private static string Checked(string? text, int longest) =>
+        (text ?? "").Length <= longest ? text ?? "" : throw new PluginCallException(CallError.Invalid, $"The text has {text!.Length} characters. The limit is {longest}.");
 
     private static bool IsWebAddress(string text) => Uri.TryCreate(text, UriKind.Absolute, out var address) && address.Scheme is "http" or "https";
 }

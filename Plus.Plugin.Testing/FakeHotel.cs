@@ -12,12 +12,15 @@ namespace Plus.Plugin.Testing;
 /// A test makes things happen in the hotel and then checks what the plugin did.
 /// Plugin code runs on one queue, as in the emulator. Each step of a test returns after the queue is empty.
 /// </summary>
-public sealed class FakeHotel : IAsyncDisposable
+public sealed partial class FakeHotel : IAsyncDisposable
 {
     private const string HostSdk = "1.0";
     private const int LongestRconAnswer = 32_000;
     private const int LargestFromClient = 8 * 1024;
     private const int LargestToClient = 64 * 1024;
+
+    // The reason of a stopped action is cut like a chat line that is too long.
+    private const int LongestReason = 512;
 
     private static readonly TimeSpan ShortestJobInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan PlayerDataSaves = TimeSpan.FromSeconds(5);
@@ -28,7 +31,7 @@ public sealed class FakeHotel : IAsyncDisposable
     [
         typeof(PlayerLoggedIn), typeof(PlayerLoggedOut), typeof(PlayerEnteredRoom), typeof(PlayerLeftRoom), typeof(PlayerChatted), typeof(PlayerStepped),
         typeof(FurniPlaced), typeof(FurniMoved), typeof(FurniRotated), typeof(FurniPickedUp), typeof(FurniUsed), typeof(PurchaseCompleted), typeof(TradeCompleted),
-        typeof(AchievementUnlocked), typeof(GameScoreChanged), typeof(RoomLoaded), typeof(ClientPartReady),
+        typeof(AchievementUnlocked), typeof(GameScoreChanged), typeof(RoomLoaded), typeof(ClientPartReady), typeof(BallScored),
     ];
 
     private static readonly HashSet<Type> Hooks =
@@ -71,6 +74,7 @@ public sealed class FakeHotel : IAsyncDisposable
         Settings = new(plugin.Id, message => AddLog(PluginLogLevel.Warning, message));
         Texts = new(plugin.Id, message => AddLog(PluginLogLevel.Warning, message));
         Storage = new MemoryStorage(this);
+        Rooms = new(this);
     }
 
     /// <summary>Loads the plugin and starts it. Its commands, handlers, hooks, settings and tables are ready when this returns.</summary>
@@ -102,32 +106,6 @@ public sealed class FakeHotel : IAsyncDisposable
 
     /// <summary>The plugin's own container. A test can take a service of the plugin from it.</summary>
     public IServiceProvider Services => _provider ?? throw new InvalidOperationException("The plugin's services are not built yet.");
-
-    /// <summary>The rooms and furniture definitions that plugin code reads through <see cref="IRooms"/> and <see cref="IFurniDirectory"/>.</summary>
-    public FakeRooms Rooms => throw new NotImplementedException();
-
-    /// <summary>The numbers of the plugin's balls that the emulator accepts, by ball name, as the ball classes give them now.</summary>
-    public IReadOnlyDictionary<string, BallParameters> Balls => throw new NotImplementedException();
-
-    /// <summary>The furniture rows of the plugin that the emulator accepts.</summary>
-    public IReadOnlyList<FurnitureRow> FurnitureRows => throw new NotImplementedException();
-
-    /// <summary>A new list for the actions of a Wired effect that a test runs itself.</summary>
-    public ActionRecorder NewActions() => throw new NotImplementedException();
-
-    /// <summary>
-    /// Runs the use step of the plugin furni with the interaction name of <see cref="FurniUse.Furni"/>, as on a hook thread.
-    /// Returns the actions, or null when the emulator would not ask the plugin: no interaction has that name, or its class does not implement the step.
-    /// </summary>
-    public Task<IReadOnlyList<RoomAction>?> UseInteractionAsync(FurniUse use) => throw new NotImplementedException();
-
-    public Task<IReadOnlyList<RoomAction>?> WalkOnInteractionAsync(FurniStep step) => throw new NotImplementedException();
-
-    public Task<IReadOnlyList<RoomAction>?> WalkOffInteractionAsync(FurniStep step) => throw new NotImplementedException();
-
-    public Task<IReadOnlyList<RoomAction>?> PlaceInteractionAsync(FurniPlacement placement) => throw new NotImplementedException();
-
-    public Task<IReadOnlyList<RoomAction>?> MoveInteractionAsync(FurniMove move) => throw new NotImplementedException();
 
     /// <summary>The plugin's tables, to set up rows before a step or to read them after it.</summary>
     public IStorage Storage { get; }
@@ -466,6 +444,7 @@ public sealed class FakeHotel : IAsyncDisposable
             return ValueTask.CompletedTask;
         });
         await StepAsync();
+        CheckBalls("new numbers of the ball");
     }
 
     /// <summary>The owner changes a text, by its name such as <c>level_up</c>.</summary>
@@ -672,6 +651,8 @@ public sealed class FakeHotel : IAsyncDisposable
         _services.AddSingleton(Storage);
         _services.AddSingleton<IPluginQueue>(new FakeQueue(this));
         _services.AddSingleton<IClientMessages>(new FakeClient(this));
+        _services.AddSingleton<IRooms>(Rooms);
+        _services.AddSingleton<IFurniDirectory>(Rooms);
         _plugin.Configure(new Context(this));
 
         foreach (var type in types) {
@@ -684,6 +665,7 @@ public sealed class FakeHotel : IAsyncDisposable
             Register(type);
         }
 
+        FindFurni(types);
         _provider = _services.BuildServiceProvider();
     }
 
@@ -809,6 +791,7 @@ public sealed class FakeHotel : IAsyncDisposable
         }
 
         PrepareHooks();
+        CheckFurni();
 
         _failuresSeen = _failures.Count;
 
@@ -900,7 +883,7 @@ public sealed class FakeHotel : IAsyncDisposable
     private async Task<HookResult> StoppedAsync(FakePlayer player, HookResult result, bool alert)
     {
         if (result.Reason.Length > 0) {
-            (alert ? player.Alerts : player.Whispers).Add(result.Reason);
+            (alert ? player.Alerts : player.Whispers).Add(result.Reason.Length > LongestReason ? result.Reason[..LongestReason] : result.Reason);
         }
 
         await StepAsync();

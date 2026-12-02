@@ -155,6 +155,9 @@ public class ItemDataManager : IItemDataManager, IStartable
         return null;
     }
 
+    /// <summary>Sets the interaction type again on each definition with one of these interaction names. Returns how many changed.</summary>
+    internal static int RefreshInteractions(IEnumerable<ItemDefinition> definitions, IReadOnlyCollection<string> names) => throw new NotImplementedException();
+
     internal static InteractionType ReadInteractionType(string itemName, string interactionType, WiredBoxType wiredType = WiredBoxType.None)
     {
         if (itemName is "sb_rail" or "sb_ramp" or "sb_block") {

@@ -137,6 +137,9 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
 
     internal void Attach(IPluginEvents events) => _events = events;
 
+    /// <summary>The gate through which Wired boxes of plugins ask their plugin. Null in a hotel whose plugin system is off.</summary>
+    internal Plus.HabboHotel.Items.Wired.Plugins.IPluginHookGate? WiredGate { get; set; }
+
     /// <summary>
     /// Gives the players who are online to <paramref name="use"/>. No event about a player is sent while it runs,
     /// so the list and the events after it fit together.
@@ -613,7 +616,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         }
     }
 
-    private static FurniSnapshot Furni(Item item)
+    internal static FurniSnapshot Furni(Item item)
     {
         var definition = item.Definition;
 

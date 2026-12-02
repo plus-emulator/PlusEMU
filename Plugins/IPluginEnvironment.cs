@@ -103,6 +103,17 @@ internal interface IPluginEnvironment
 
     /// <summary>The tables of plugins, or null in a hotel that gives plugins no storage.</summary>
     IPluginStorage? Storage => null;
+
+    /// <summary>The kept Wired boxes of plugins, or null in a hotel that takes no Wired boxes from plugins.</summary>
+    PluginRegistrations? Registrations => null;
+
+    /// <summary>Plugin boxes with these names are new. Furni with these interaction names become Wired boxes, also in loaded rooms.</summary>
+    void WiredBoxesAdded(IReadOnlyCollection<string> names)
+    {
+    }
+
+    /// <summary>Fires a plugin trigger in a loaded room. The avatar and the furni are 0 or must be in the room.</summary>
+    CallStatus FireWiredTrigger(int roomId, string name, int avatar, int furni, int key) => CallStatus.Unavailable;
 }
 
 internal interface IPluginChild : IDisposable

@@ -94,6 +94,17 @@ SHAPES = [
     ("ClientReadyLine", None, "int PlayerId, string Version"),
     ("ClientMessageOut", None, "int PlayerId, string Name, int Request, bool TooLarge, byte[] Body"),
     ("ClientDropped", "ClientDropped", "ushort Plugin"),
+    # Wired boxes of plugins.
+    ("WiredFieldSpec", None, "WiredFieldKind Kind, string Label, int Slot, int Min, int Max, int Default, string[] Options"),
+    ("WiredBoxSpec", None, "string Name, WiredBoxKind Kind, ushort Handler, int Needs, bool Else, int MatchSlot, WiredEditorWay Way, string Editor, WiredFieldSpec[] Fields"),
+    ("WiredBoxList", None, "WiredBoxSpec[] Boxes"),
+    ("WiredBoxOutcomes", None, "RegistrationOutcome[] Outcomes"),
+    ("WiredAvatar", None, "int Id, int PlayerId, string Name, int X, int Y, double Z, int Rotation, byte Team, int Effect, int HandItem, bool IsBot"),
+    ("WiredTeam", None, "byte Team, int Score, int[] Members"),
+    ("WiredHookRequest", None, "int RoomId, int[] Numbers, string Text, int[] FurniIds, int DelayMs, string EventKind, string EventText, byte EventTeam, long EventValue, string PluginTrigger, int Key, WiredAvatar[] Actors, FurniSnapshot[] EventFurni, int[] SelectedAvatars, int[] SelectedFurni, FurniSnapshot[] Picked, WiredAvatar[] Avatars, bool GameRunning, WiredTeam[] Teams"),
+    ("WiredAction", None, "WiredActionKind Kind, int Avatar, int Furni, int X, int Y, int Number, string Text"),
+    ("WiredHookAnswer", None, "byte[] Passes, WiredAction[] Actions"),
+    ("WiredTriggerFire", None, "int RoomId, string Name, int Avatar, int Furni, int Key"),
 ]
 
 # type: (write call, read call, smallest size in bytes)
@@ -121,6 +132,10 @@ ENUMS = {
     "PluginLogLevel": "byte",
     "ColumnType": "byte",
     "TableOp": "byte",
+    "WiredBoxKind": "byte",
+    "WiredEditorWay": "byte",
+    "WiredFieldKind": "byte",
+    "WiredActionKind": "byte",
 }
 
 

@@ -1389,3 +1389,221 @@ internal readonly record struct ClientDropped(ushort Plugin) : IWireMessage<Clie
 
     public static ClientDropped Read(ref WireReader reader) => new(reader.ReadUInt16());
 }
+
+internal readonly record struct WiredFieldSpec(WiredFieldKind Kind, string Label, int Slot, int Min, int Max, int Default, string[] Options) : IWireBody<WiredFieldSpec>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteByte((byte)Kind);
+        writer.WriteString(Label);
+        writer.WriteInt32(Slot);
+        writer.WriteInt32(Min);
+        writer.WriteInt32(Max);
+        writer.WriteInt32(Default);
+        writer.WriteStrings(Options);
+    }
+
+    public static WiredFieldSpec Read(ref WireReader reader) =>
+        new(WireCodec.Known((WiredFieldKind)reader.ReadByte()),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadStrings());
+}
+
+internal readonly record struct WiredBoxSpec(string Name, WiredBoxKind Kind, ushort Handler, int Needs, bool Else, int MatchSlot, WiredEditorWay Way, string Editor, WiredFieldSpec[] Fields) : IWireBody<WiredBoxSpec>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Name);
+        writer.WriteByte((byte)Kind);
+        writer.WriteUInt16(Handler);
+        writer.WriteInt32(Needs);
+        writer.WriteBool(Else);
+        writer.WriteInt32(MatchSlot);
+        writer.WriteByte((byte)Way);
+        writer.WriteString(Editor);
+        WireCodec.WriteList(writer, Fields);
+    }
+
+    public static WiredBoxSpec Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            WireCodec.Known((WiredBoxKind)reader.ReadByte()),
+            reader.ReadUInt16(),
+            reader.ReadInt32(),
+            reader.ReadBool(),
+            reader.ReadInt32(),
+            WireCodec.Known((WiredEditorWay)reader.ReadByte()),
+            reader.ReadString(),
+            WireCodec.ReadList<WiredFieldSpec>(ref reader, 25));
+}
+
+internal readonly record struct WiredBoxList(WiredBoxSpec[] Boxes) : IWireBody<WiredBoxList>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Boxes);
+    }
+
+    public static WiredBoxList Read(ref WireReader reader) => new(WireCodec.ReadList<WiredBoxSpec>(ref reader, 25));
+}
+
+internal readonly record struct WiredBoxOutcomes(RegistrationOutcome[] Outcomes) : IWireBody<WiredBoxOutcomes>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Outcomes);
+    }
+
+    public static WiredBoxOutcomes Read(ref WireReader reader) => new(WireCodec.ReadList<RegistrationOutcome>(ref reader, 9));
+}
+
+internal readonly record struct WiredAvatar(int Id, int PlayerId, string Name, int X, int Y, double Z, int Rotation, byte Team, int Effect, int HandItem, bool IsBot) : IWireBody<WiredAvatar>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Name);
+        writer.WriteInt32(X);
+        writer.WriteInt32(Y);
+        writer.WriteDouble(Z);
+        writer.WriteInt32(Rotation);
+        writer.WriteByte(Team);
+        writer.WriteInt32(Effect);
+        writer.WriteInt32(HandItem);
+        writer.WriteBool(IsBot);
+    }
+
+    public static WiredAvatar Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadDouble(),
+            reader.ReadInt32(),
+            reader.ReadByte(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadBool());
+}
+
+internal readonly record struct WiredTeam(byte Team, int Score, int[] Members) : IWireBody<WiredTeam>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteByte(Team);
+        writer.WriteInt32(Score);
+        writer.WriteInt32s(Members);
+    }
+
+    public static WiredTeam Read(ref WireReader reader) =>
+        new(reader.ReadByte(),
+            reader.ReadInt32(),
+            reader.ReadInt32s());
+}
+
+internal readonly record struct WiredHookRequest(int RoomId, int[] Numbers, string Text, int[] FurniIds, int DelayMs, string EventKind, string EventText, byte EventTeam, long EventValue, string PluginTrigger, int Key, WiredAvatar[] Actors, FurniSnapshot[] EventFurni, int[] SelectedAvatars, int[] SelectedFurni, FurniSnapshot[] Picked, WiredAvatar[] Avatars, bool GameRunning, WiredTeam[] Teams) : IWireBody<WiredHookRequest>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32s(Numbers);
+        writer.WriteString(Text);
+        writer.WriteInt32s(FurniIds);
+        writer.WriteInt32(DelayMs);
+        writer.WriteString(EventKind);
+        writer.WriteString(EventText);
+        writer.WriteByte(EventTeam);
+        writer.WriteInt64(EventValue);
+        writer.WriteString(PluginTrigger);
+        writer.WriteInt32(Key);
+        WireCodec.WriteList(writer, Actors);
+        WireCodec.WriteList(writer, EventFurni);
+        writer.WriteInt32s(SelectedAvatars);
+        writer.WriteInt32s(SelectedFurni);
+        WireCodec.WriteList(writer, Picked);
+        WireCodec.WriteList(writer, Avatars);
+        writer.WriteBool(GameRunning);
+        WireCodec.WriteList(writer, Teams);
+    }
+
+    public static WiredHookRequest Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32s(),
+            reader.ReadString(),
+            reader.ReadInt32s(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadByte(),
+            reader.ReadInt64(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            WireCodec.ReadList<WiredAvatar>(ref reader, 42),
+            WireCodec.ReadList<FurniSnapshot>(ref reader, 52),
+            reader.ReadInt32s(),
+            reader.ReadInt32s(),
+            WireCodec.ReadList<FurniSnapshot>(ref reader, 52),
+            WireCodec.ReadList<WiredAvatar>(ref reader, 42),
+            reader.ReadBool(),
+            WireCodec.ReadList<WiredTeam>(ref reader, 9));
+}
+
+internal readonly record struct WiredAction(WiredActionKind Kind, int Avatar, int Furni, int X, int Y, int Number, string Text) : IWireBody<WiredAction>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteByte((byte)Kind);
+        writer.WriteInt32(Avatar);
+        writer.WriteInt32(Furni);
+        writer.WriteInt32(X);
+        writer.WriteInt32(Y);
+        writer.WriteInt32(Number);
+        writer.WriteString(Text);
+    }
+
+    public static WiredAction Read(ref WireReader reader) =>
+        new(WireCodec.Known((WiredActionKind)reader.ReadByte()),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct WiredHookAnswer(byte[] Passes, WiredAction[] Actions) : IWireBody<WiredHookAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteBytes(Passes);
+        WireCodec.WriteList(writer, Actions);
+    }
+
+    public static WiredHookAnswer Read(ref WireReader reader) =>
+        new(reader.ReadBytes().ToArray(),
+            WireCodec.ReadList<WiredAction>(ref reader, 25));
+}
+
+internal readonly record struct WiredTriggerFire(int RoomId, string Name, int Avatar, int Furni, int Key) : IWireBody<WiredTriggerFire>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteString(Name);
+        writer.WriteInt32(Avatar);
+        writer.WriteInt32(Furni);
+        writer.WriteInt32(Key);
+    }
+
+    public static WiredTriggerFire Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}

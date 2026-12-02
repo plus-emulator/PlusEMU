@@ -6,4 +6,9 @@ public sealed record WiredBoxDescriptor(string CanonicalName, WiredBoxCategory C
 {
     public WiredBoxSupport Support { get; init; } = WiredBoxSupport.DescriptorOnly;
     public WiredBoxCategory Envelope => Category;
+
+    /// <summary>The box of a plugin that this descriptor stands for, or null for a built-in box.</summary>
+    internal Plugins.WiredPluginDefinition? Plugin { get; init; }
+
+    public string? PluginId => Plugin?.PluginId;
 }

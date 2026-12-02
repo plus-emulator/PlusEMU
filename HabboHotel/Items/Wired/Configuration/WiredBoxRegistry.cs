@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 
 namespace Plus.HabboHotel.Items.Wired.Configuration;
 
@@ -226,6 +227,25 @@ public static class WiredBoxRegistry
     }.ToFrozenDictionary(descriptor => descriptor.CanonicalName, StringComparer.OrdinalIgnoreCase);
 
     public static IReadOnlyCollection<WiredBoxDescriptor> All => Descriptors.Values;
+
+    private static ImmutableDictionary<string, WiredBoxDescriptor> _plugins = ImmutableDictionary.Create<string, WiredBoxDescriptor>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The boxes of plugins, by interaction name. A write swaps the whole table, so readers never lock.</summary>
+    internal static ImmutableDictionary<string, WiredBoxDescriptor> Plugins => Volatile.Read(ref _plugins);
+
+    /// <summary>Finds the box of a plugin by the interaction name of its furni. The item name is never used for plugin boxes.</summary>
+    internal static bool TryGetPlugin(string? interactionName, out WiredBoxDescriptor descriptor) => throw new NotImplementedException();
+
+    /// <summary>Adds or replaces the box of a plugin. The descriptor must stand for a plugin box.</summary>
+    internal static void AddPlugin(WiredBoxDescriptor descriptor) => throw new NotImplementedException();
+
+    internal static bool RemovePlugin(string name) => throw new NotImplementedException();
+
+    /// <summary>
+    /// Why a plugin may not use this name for a box, or null when it may. A name starts with the plugin id and an underscore,
+    /// and is no built-in box name and no built-in interaction name.
+    /// </summary>
+    internal static string? PluginNameRefusal(string pluginId, string name) => throw new NotImplementedException();
 
     public static bool TryGet(string? name, out WiredBoxDescriptor descriptor)
     {

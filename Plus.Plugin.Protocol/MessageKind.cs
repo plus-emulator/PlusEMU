@@ -83,6 +83,12 @@ internal enum PluginHookType : ushort
     FurniMoving = 5,
     Purchasing = 6,
     RoomEntering = 7,
+
+    /// <summary>A Wired effect of a plugin runs. The handler is the number of the box in the plugin.</summary>
+    WiredEffect = 100,
+
+    /// <summary>A Wired condition of a plugin is checked. The handler is the number of the box in the plugin.</summary>
+    WiredCondition = 101,
 }
 
 internal static partial class PluginChannel
@@ -158,6 +164,12 @@ internal enum CallKind : ushort
 
     /// <summary>A message to the client part of a player.</summary>
     ClientSend = 40,
+
+    /// <summary>The Wired boxes of a plugin, while it starts. The answer has one outcome per box, with its editor code as the value.</summary>
+    WiredRegister = 100,
+
+    /// <summary>Fires a Wired trigger of the plugin in a room, from code on the plugin's queue.</summary>
+    WiredFireTrigger = 101,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

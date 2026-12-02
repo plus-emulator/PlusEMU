@@ -171,4 +171,70 @@ public sealed class GuideTests
     private static WiredHook Hook(AvatarInfo actor, int minVisits) => new(Lobby.Id, new([minVisits], "", [], TimeSpan.Zero),
         new("walks_on_furni", "", GameTeam.None, 0, "", 0), actor, null, [], [], [], [], false, []);
     #endregion
+
+    #region furni
+    [Fact]
+    public async Task TheLampSwitchesForAPlayerWithRights()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+        var lamp = new FurniInfo(new(70), 30, "guide_lamp", "guide_lamp", new(2, 2), 1, 1, 1, 0, "0", new(99));
+        var frank = new AvatarInfo(new(4), new(1), "Frank", new(2, 2), 0, 2, GameTeam.None, 0, 0, false);
+
+        var withRights = await hotel.UseInteractionAsync(new(Lobby.Id, lamp, frank, 0, HasRights: true));
+        var without = await hotel.UseInteractionAsync(new(Lobby.Id, lamp, frank, 0, HasRights: false));
+
+        Assert.Equal([new RoomAction("SetState", Furni: lamp.Id, Text: "1")], withRights);
+        Assert.Equal("Whisper", Assert.Single(without!).Kind);
+        Assert.Null(await hotel.PlaceInteractionAsync(new(Lobby.Id, lamp, new(1))));
+        Assert.Contains(hotel.FurnitureRows, row => row is { ItemName: "guide_lamp", PublicName: "Guide lamp", CanStack: false });
+    }
+    #endregion
+
+    #region ball
+    [Fact]
+    public async Task TheBallTakesItsKickPowerFromTheSettings()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+
+        await hotel.ChangeSettingAsync("ball_kick_power", "9");
+
+        Assert.Equal(9, hotel.Balls["guide_ball"].KickPower);
+    }
+    #endregion
+
+    #region goal
+    [Fact]
+    public async Task AGoalRingsTheBellAndRewardsThePlayer()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+        hotel.Rooms.AddRoom(Lobby);
+        var frank = await hotel.LoginAsync("Frank");
+        var ball = new FurniInfo(new(80), 31, "guide_ball", "guide_ball", new(4, 4), 1, 1, 0.5, 0, "0", new(99));
+
+        await hotel.PublishAsync(new BallScored(Lobby.Id, ball, GameTeam.Blue, frank));
+
+        Assert.Equal([new FiredTrigger(Lobby.Id, "guide_bell", null, null, (int)GameTeam.Blue)], hotel.Rooms.Fired);
+        Assert.Equal(5, frank.Wallet[Currency.Duckets]);
+    }
+    #endregion
+
+    #region rooms
+    [Fact]
+    public async Task PickUpMineTakesOnlyTheFurniOfThePlayer()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+        var room = hotel.Rooms.AddRoom(Lobby);
+        var frank = await hotel.LoginAsync("Frank");
+        await hotel.EnterRoomAsync(frank, Lobby);
+        room.Rights.Add(frank.Id);
+        room.Furni.Add(new(new(5), 30, "chair", "default", new(1, 1), 1, 1, 1, 0, "", frank.Id));
+        room.Furni.Add(new(new(6), 30, "chair", "default", new(2, 1), 1, 1, 1, 0, "", new(99)));
+
+        await hotel.SayAsync(frank, ":pickupmine");
+
+        Assert.Equal("Picked up 1 furni.", frank.Whispers[^1]);
+        Assert.Equal(new FurniId(6), Assert.Single(room.Furni).Id);
+        Assert.Equal(1, frank.Furni[30]);
+    }
+    #endregion
 }

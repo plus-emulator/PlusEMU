@@ -5,6 +5,9 @@ namespace Plus.Plugins;
 /// <summary>Furni interactions, balls and furniture rows of plugins.</summary>
 internal sealed partial class PluginManager
 {
+    /// <summary>False when no running plugin serves the furni interaction.</summary>
+    public bool TryFurniBinding(string interaction, out WiredBinding binding) => throw new NotImplementedException();
+
     /// <summary>Takes the furni interactions, balls and furniture rows of a plugin that starts.</summary>
     private byte[] RegisterFurni(Entry member, FurniRegistration registration) => throw new NotImplementedException();
 

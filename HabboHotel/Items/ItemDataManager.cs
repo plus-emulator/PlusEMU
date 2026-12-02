@@ -142,6 +142,9 @@ public class ItemDataManager : IItemDataManager, IStartable
         _logger.LogInformation("Item Manager -> LOADED");
     }
 
+    /// <summary>Adds the definitions of new furniture rows to the loaded ones. A definition that is loaded already keeps its object.</summary>
+    internal void Add(DataTable rows) => throw new NotImplementedException();
+
     public ItemDefinition? GetItemByName(string name)
     {
         foreach (var entry in Items) {

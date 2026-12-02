@@ -130,7 +130,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 return;
             }
 
-            PurchaseClubOffer(session, offerId, utcNow);
+            PurchaseClubOffer(session, pageId, offerId, utcNow);
 
             return;
         }
@@ -157,6 +157,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 var change = _habbicons.BuyCatalog(session.GetHabbo(), product.HabbiconId, offer.CostCredits, offer.CostPoints, offer.PointsType);
                 HabbiconMessages.Publish(session, change);
                 session.Send(new PurchaseOKComposer());
+                _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, 1, offer.CostCredits, offer.CostPoints, offer.PointsType));
                 _habbiconAchievements?.Reconcile(session, change.Snapshot);
             }
             catch (HabbiconRejected rejected) {
@@ -424,6 +425,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
         session.Send(new PurchaseOKComposer(CatalogPurchaseConfirmation.Capture(offer)));
         session.Send(new FurniListUpdateComposer());
+        _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, amount, totalCreditsCost, totalPointsCost, offer.PointsType));
     }
 
     // Buying a group's first forum terminal is what gives the group its forum.
@@ -435,7 +437,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         }
     }
 
-    private void PurchaseClubOffer(GameClient session, int offerId, DateTimeOffset utcNow)
+    private void PurchaseClubOffer(GameClient session, int pageId, int offerId, DateTimeOffset utcNow)
     {
         var habbo = session.GetHabbo();
         DateTimeOffset? expiry = null;
@@ -460,6 +462,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         }
 
         session.Send(new PurchaseOKComposer());
+        _plugins?.PurchaseCompleted(habbo, new(pageId, offer.Id, offer.Name, 1, offer.Credits, offer.Points, offer.PointsType));
         var membershipEnd = expiry.Value;
         // The client caches offers; resend them so the next confirmation shows the new end date.
         session.Send(new HabboClubOffersComposer(ClubOfferSnapshotFactory.Capture(_catalogManager.ClubOffers, ClubWindow, membershipEnd, utcNow)));

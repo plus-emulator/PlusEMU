@@ -142,6 +142,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             }
 
             session.Send(new PurchaseOKComposer());
+            _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offer.Id, offer.Name, 1, offer.Credits, offer.Points, offer.PointsType));
 
             return Task.CompletedTask;
         }
@@ -277,6 +278,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             }
 
             sender.LastGiftPurchasedAt = utcNow;
+            _plugins?.PurchaseCompleted(sender, new(pageId, item.Id, item.LocalizationKey, 1, item.CostCredits, item.CostPoints, item.PointsType));
 
             return Task.CompletedTask;
         }

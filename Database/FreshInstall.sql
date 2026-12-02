@@ -1177,7 +1177,7 @@ CREATE TABLE `furniture` (
   `allow_marketplace_sell` tinyint(1) NOT NULL DEFAULT 1,
   `allow_gift` tinyint(1) NOT NULL DEFAULT 1,
   `allow_inventory_stack` tinyint(1) NOT NULL DEFAULT 1,
-  `interaction_type` varchar(25) NOT NULL DEFAULT 'default',
+  `interaction_type` varchar(64) NOT NULL DEFAULT 'default',
   `behaviour_data` int(11) NOT NULL DEFAULT 0,
   `interaction_modes_count` int(11) NOT NULL DEFAULT 1,
   `vending_ids` varchar(255) NOT NULL DEFAULT '0',
@@ -1922,6 +1922,27 @@ CREATE TABLE `plugin_once_keys` (
   `created_at` datetime NOT NULL,
   PRIMARY KEY (`plugin_id`,`key_hash`),
   KEY `created_at` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `plugin_registrations`
+--
+
+DROP TABLE IF EXISTS `plugin_registrations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `plugin_registrations` (
+  `name` varchar(64) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+  `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `kind` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `editor_way` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `editor_code` int(11) NOT NULL DEFAULT 0,
+  `definition` mediumtext NOT NULL,
+  `first_seen` datetime NOT NULL,
+  `last_seen` datetime NOT NULL,
+  PRIMARY KEY (`name`),
+  KEY `plugin_id` (`plugin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 

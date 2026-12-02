@@ -457,6 +457,7 @@ internal sealed partial class PluginManager
             try {
                 byte[] answer = [];
                 var status = CallStatus.Ok;
+                var text = "";
 
                 switch (call.Kind) {
                     case CallKind.PlayerWhisper:
@@ -468,12 +469,15 @@ internal sealed partial class PluginManager
                     case >= CallKind.StorageDeclare and <= CallKind.PlayerDataSave:
                         answer = await _manager.StorageCallAsync(this, member, call);
                         break;
+                    case >= CallKind.PlayerCurrency and <= CallKind.PlayerProfiles:
+                        ((status, text), answer) = await _manager.PlayerCallAsync(member, call);
+                        break;
                     default:
                         status = CallStatus.Invalid;
                         break;
                 }
 
-                Connection.Send(new CallResult(call.Correlation, status, status == CallStatus.Ok ? "" : Explain(status), answer));
+                Connection.Send(new CallResult(call.Correlation, status, status is CallStatus.Ok or CallStatus.AlreadyDone ? "" : text.Length > 0 ? text : Explain(status), answer));
             }
             catch (PluginStorageException e) {
                 // The text of a storage error is written for the plugin author.

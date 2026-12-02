@@ -171,15 +171,30 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
 /// <summary>The calls of one plugin that give, take or change something of a player.</summary>
 internal sealed class HostPlayerActions(PluginInstance plugin) : IPlayerActions
 {
-    public ValueTask<GrantResult> GiveCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public ValueTask<GrantResult> GiveCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once) => CurrencyAsync(playerId, currency, amount, once, give: true);
 
-    public ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once) => CurrencyAsync(playerId, currency, amount, once, give: false);
+
+    private async ValueTask<GrantResult> CurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once, bool give)
+    {
+        if (amount <= 0) {
+            throw new PluginCallException(CallError.Invalid, "The amount must be above zero.");
+        }
+
+        return Result(await plugin.CallAsync(CallKind.PlayerCurrency, WireCodec.Encode(new CurrencyChange(playerId.Value, currency.Type, give ? amount : -amount, once.Value ?? "", once.KeepForever))));
+    }
+
+    private async ValueTask<GrantResult> BadgeAsync(PlayerId playerId, string badge, OnceKey once, bool take) =>
+        Result(await plugin.CallAsync(CallKind.PlayerBadge, WireCodec.Encode(new BadgeChange(playerId.Value, badge ?? "", take, once.Value ?? "", once.KeepForever))));
+
+    /// <summary>The emulator answers with one byte: 1 when it did the thing now, 0 when the key was used before.</summary>
+    private static GrantResult Result(byte[] answer) => answer is [1] ? GrantResult.Done : GrantResult.AlreadyDone;
 
     public ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
 
-    public ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once) => BadgeAsync(playerId, badge, once, take: false);
 
-    public ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once) => BadgeAsync(playerId, badge, once, take: true);
 
     public ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender) => throw new NotSupportedException(PluginPlayer.NotYet);
 
@@ -205,11 +220,19 @@ internal sealed class HostPlayers(PluginInstance plugin) : IPlayers
     public IPlayer? Find(string name) =>
         plugin.Players.Online.FirstOrDefault(player => string.Equals(player.Name, name, StringComparison.OrdinalIgnoreCase)) is { } state ? plugin.Player(state) : null;
 
-    public ValueTask<PlayerProfile?> ProfileAsync(PlayerId playerId) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask<PlayerProfile?> ProfileAsync(PlayerId playerId) => (await AskAsync([playerId.Value], "")).FirstOrDefault();
 
-    public ValueTask<PlayerProfile?> ProfileAsync(string name) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask<PlayerProfile?> ProfileAsync(string name) => string.IsNullOrEmpty(name) ? null : (await AskAsync([], name)).FirstOrDefault();
 
-    public ValueTask<IReadOnlyDictionary<PlayerId, PlayerProfile>> ProfilesAsync(IReadOnlyCollection<PlayerId> players) => throw new NotSupportedException(PluginPlayer.NotYet);
+    public async ValueTask<IReadOnlyDictionary<PlayerId, PlayerProfile>> ProfilesAsync(IReadOnlyCollection<PlayerId> players) =>
+        (await AskAsync(players.Select(player => player.Value).Distinct().ToArray(), "")).ToDictionary(profile => profile.Id);
+
+    private async ValueTask<List<PlayerProfile>> AskAsync(int[] ids, string name)
+    {
+        var answer = WireCodec.Decode<ProfileList>(await plugin.CallAsync(CallKind.PlayerProfiles, WireCodec.Encode(new ProfileQuery(ids, name))));
+
+        return answer.Players.Select(row => new PlayerProfile(new(row.Player.Id), row.Player.Name, row.Player.Look, row.Player.Gender, row.Player.Motto, row.Online)).ToList();
+    }
 
     public ValueTask<int> CountFurniAsync(PlayerId player, int definitionId) => throw new NotSupportedException(PluginPlayer.NotYet);
 }

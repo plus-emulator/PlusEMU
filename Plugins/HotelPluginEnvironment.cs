@@ -116,6 +116,77 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
             _ => LogLevel.Information,
         }, "{Message}", message);
 
+    public async Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount)
+    {
+        if (_maintenance == null) {
+            return CallStatus.Unavailable;
+        }
+
+        // The numbers are the currency numbers of the client.
+        var currency = type switch
+        {
+            -1 => "credits",
+            0 => "duckets",
+            5 => "diamonds",
+            103 => "gotw",
+            _ => null,
+        };
+
+        if (currency == null) {
+            return new(CallStatus.Invalid, $"This hotel has no currency with the number {type}.");
+        }
+
+        return Outcome(amount > 0 ? await _maintenance.GiveCurrency(playerId, currency, amount) : await _maintenance.TakeCurrency(playerId, currency, -amount));
+    }
+
+    public async Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take) =>
+        _grants == null ? CallStatus.Unavailable : Outcome(take ? await _grants.TakeBadge(playerId, badge) : await _grants.GiveBadge(playerId, badge));
+
+    private static CallOutcome Outcome(GrantOutcome outcome) => outcome.Code switch
+    {
+        _ when outcome.Succeeded => CallStatus.Ok,
+        GrantOutcome.UserNotFound => CallStatus.NotFound,
+        GrantOutcome.InsufficientBalance => new CallOutcome(CallStatus.Invalid, "The player does not have enough of this currency."),
+        GrantOutcome.BalanceOverflow => new CallOutcome(CallStatus.Invalid, "The player cannot hold that much of this currency."),
+        GrantOutcome.UnknownBadge or GrantOutcome.RestrictedBadge => new CallOutcome(CallStatus.Invalid, "The hotel does not give this badge."),
+        GrantOutcome.InvalidPayload or GrantOutcome.TooLarge => CallStatus.Invalid,
+        GrantOutcome.Busy => CallStatus.Unavailable,
+        _ => CallStatus.Failed,
+    };
+
+    public async Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name)
+    {
+        var found = new Dictionary<int, PlayerProfileRow>();
+        var offline = new List<int>();
+
+        foreach (var id in ids.Distinct()) {
+            if (_clients.GetClientByUserId(id)?.GetHabbo() is { } habbo) {
+                found[id] = Online(habbo);
+            }
+            else {
+                offline.Add(id);
+            }
+        }
+
+        var named = name.Length > 0 ? _clients.GetClientByUsername(name)?.GetHabbo() : null;
+
+        if (named != null) {
+            found[named.Id] = Online(named);
+        }
+
+        if (_profiles != null && (offline.Count > 0 || name.Length > 0 && named == null)) {
+            foreach (var player in await _profiles.ReadAsync(offline, named == null ? name : "")) {
+                found.TryAdd(player.Id, new(player, false));
+            }
+        }
+
+        return found.Values.ToList();
+    }
+
+    private static PlayerProfileRow Online(Habbo habbo) => new(new(habbo.Id, habbo.Username ?? "", habbo.Look ?? "", habbo.Gender ?? "", habbo.Motto ?? "", 0), true);
+
+    public void Audit(string pluginId, string text) => _logs.GetOrAdd("", _ => _loggers.CreateLogger("Plugin.Audit")).LogInformation("{Plugin} {What}", pluginId, text);
+
     public void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use)
     {
         if (_game == null) {

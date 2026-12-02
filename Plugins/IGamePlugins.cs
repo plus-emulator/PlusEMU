@@ -237,29 +237,168 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         return reason == null || !Tell(habbo, reason);
     }
 
-    public void PlayerStepped(RoomUser avatar, Room room, int fromX, int fromY) { }
+    public void PlayerStepped(RoomUser avatar, Room room, int fromX, int fromY)
+    {
+        try {
+            if (Wanted(PluginEventType.PlayerStepped) is not { } events) {
+                return;
+            }
 
-    public void FurniPlaced(Habbo habbo, Room room, Item item) { }
+            lock (_order) {
+                if (_online.TryGetValue(avatar.UserId, out var known) && ReferenceEquals(known.Avatar, avatar) && known.RoomId == (int)room.Id) {
+                    events.PlayerStepped(new StepLine(avatar.UserId, known.RoomId, avatar.VirtualId, fromX, fromY, avatar.X, avatar.Y));
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
 
-    public void FurniMoved(Habbo habbo, Room room, Item item, int fromX, int fromY) { }
+    public void FurniPlaced(Habbo habbo, Room room, Item item) => TellFurni(PluginEventType.FurniPlaced, habbo, room, item, 0, 0, 0);
 
-    public void FurniRotated(Habbo habbo, Room room, Item item, int oldRotation) { }
+    public void FurniMoved(Habbo habbo, Room room, Item item, int fromX, int fromY) => TellFurni(PluginEventType.FurniMoved, habbo, room, item, fromX, fromY, 0);
 
-    public void FurniPickedUp(Habbo habbo, Room room, Item item) { }
+    public void FurniRotated(Habbo habbo, Room room, Item item, int oldRotation) => TellFurni(PluginEventType.FurniRotated, habbo, room, item, 0, 0, oldRotation);
 
-    public void FurniUsed(Habbo habbo, Room room, Item item) { }
+    public void FurniPickedUp(Habbo habbo, Room room, Item item) => TellFurni(PluginEventType.FurniPickedUp, habbo, room, item, 0, 0, 0);
 
-    public void PurchaseCompleted(Habbo habbo, PluginPurchase purchase) { }
+    public void FurniUsed(Habbo habbo, Room room, Item item) => TellFurni(PluginEventType.FurniUsed, habbo, room, item, 0, 0, 0);
 
-    public void TradeCompleted(Habbo first, Habbo second, Room room) { }
+    public void PurchaseCompleted(Habbo habbo, PluginPurchase purchase)
+    {
+        try {
+            if (Wanted(PluginEventType.PurchaseCompleted) is not { } events) {
+                return;
+            }
 
-    public void AchievementUnlocked(Habbo habbo, string achievement, int level) { }
+            lock (_order) {
+                if (IsOnline(habbo)) {
+                    events.PurchaseCompleted(new PurchaseLine(habbo.Id, purchase.PageId, purchase.OfferId, purchase.OfferName, purchase.Amount, purchase.Credits,
+                        purchase.Points, purchase.PointsType));
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
 
-    public bool WantsGameScores => false;
+    public void TradeCompleted(Habbo first, Habbo second, Room room)
+    {
+        try {
+            if (Wanted(PluginEventType.TradeCompleted) is not { } events) {
+                return;
+            }
 
-    public void GameScoreChanged(Room room, Team team, int score, RoomUser? scorer) { }
+            lock (_order) {
+                if (IsOnline(first) && IsOnline(second)) {
+                    events.TradeCompleted(first.Id, second.Id, (int)room.Id);
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
 
-    public void RoomLoaded(Room room) { }
+    public void AchievementUnlocked(Habbo habbo, string achievement, int level)
+    {
+        try {
+            if (Wanted(PluginEventType.AchievementUnlocked) is not { } events) {
+                return;
+            }
+
+            lock (_order) {
+                if (IsOnline(habbo)) {
+                    events.AchievementUnlocked(habbo.Id, achievement, level);
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
+    public bool WantsGameScores => Wanted(PluginEventType.GameScoreChanged) != null;
+
+    public void GameScoreChanged(Room room, Team team, int score, RoomUser? scorer)
+    {
+        try {
+            if (Wanted(PluginEventType.GameScoreChanged) is not { } events) {
+                return;
+            }
+
+            lock (_order) {
+                // A score is about the room. The player who scored is told only when plugins know the player as online.
+                var player = scorer is { IsBot: false } && _online.TryGetValue(scorer.UserId, out var known)
+                    && (ReferenceEquals(known.Avatar, scorer) || ReferenceEquals(scorer.GetClient()?.GetHabbo(), known.Habbo)) ? scorer.UserId : 0;
+                events.GameScoreChanged((int)room.Id, (byte)team, score, player);
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
+    public void RoomLoaded(Room room)
+    {
+        try {
+            Wanted(PluginEventType.RoomLoaded)?.RoomLoaded((int)room.Id, room.Name ?? "", room.OwnerId, room.OwnerName ?? "");
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
+    /// <summary>The plugin layer when a plugin asked for this event, or null. Nothing of an event is built before.</summary>
+    private IPluginEvents? Wanted(PluginEventType type)
+    {
+        try {
+            return _events is { } events && events.Wants(type) ? events : null;
+        }
+        catch (Exception e) {
+            Report(e);
+
+            return null;
+        }
+    }
+
+    /// <summary>True when plugins know this session as online. Runs under the order lock.</summary>
+    private bool IsOnline(Habbo habbo) => _online.TryGetValue(habbo.Id, out var known) && ReferenceEquals(known.Habbo, habbo);
+
+    /// <summary>A furni whose id does not fit the SDK gives no event.</summary>
+    private void TellFurni(PluginEventType type, Habbo habbo, Room room, Item item, int fromX, int fromY, int oldRotation)
+    {
+        try {
+            if (item.Id > int.MaxValue || Wanted(type) is not { } events) {
+                return;
+            }
+
+            var change = new FurniChange(habbo.Id, (int)room.Id, Furni(item), fromX, fromY, oldRotation);
+
+            lock (_order) {
+                if (IsOnline(habbo)) {
+                    events.FurniChanged(type, change);
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
+    private static FurniSnapshot Furni(Item item)
+    {
+        var definition = item.Definition;
+
+        // As on the game map: a furni turned a quarter covers its length along X, and a diagonal counts as the next quarter.
+        var quarter = (item.Rotation % 2 == 1 ? (item.Rotation + 1) % 8 : item.Rotation) is 2 or 6;
+        var (width, length) = quarter ? (definition.Length, definition.Width) : (definition.Width, definition.Length);
+
+        return new((int)item.Id, (int)definition.Id, definition.ItemName ?? "", definition.InteractionName ?? "", item.GetX, item.GetY, width, length, item.GetZ,
+            item.Rotation, item.LegacyDataString, item.OwnerId <= int.MaxValue ? (int)item.OwnerId : 0);
+    }
 
     private void End(Presence presence)
     {

@@ -190,6 +190,10 @@ internal ref struct WireReader
 
 internal static class WireCodec
 {
+    /// <summary>Refuses a number that is not a member of the enum. A message with such a value is malformed.</summary>
+    public static T Known<T>(T value) where T : struct, Enum =>
+        Enum.IsDefined(value) ? value : throw new WireFormatException($"{value} is not a known {typeof(T).Name}.");
+
     public static byte[] Encode<T>(in T message) where T : IWireBody<T>
     {
         var writer = new WireWriter();

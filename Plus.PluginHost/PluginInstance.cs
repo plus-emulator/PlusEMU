@@ -23,7 +23,6 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private readonly List<IChangeListener> _listeners = [];
     private readonly Dictionary<PluginEventType, List<HandlerBinding>> _eventHandlers = new();
     private readonly Dictionary<PluginHookType, List<HandlerBinding>> _hooks = new();
-    private readonly ConcurrentDictionary<int, PluginPlayer> _players = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly ServiceCollection _services = new();
     private readonly List<TableModel> _tables = [];
@@ -32,7 +31,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private ulong _saved;
     private PluginBase? _plugin;
     private IServiceProvider? _provider;
-    private bool _started;
+    private volatile bool _started;
     private int _stuckReported;
     private int _logLines;
     private int _logLinesDropped;
@@ -79,7 +78,8 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <summary>The player of an event or a command, as this plugin sees them.</summary>
     public PluginPlayer Player(int id) => Player(Players.Of(id));
 
-    public PluginPlayer Player(PlayerState state) => state.IsOnline ? _players.GetOrAdd(state.Id, _ => new(this, state)) : new(this, state);
+    public PluginPlayer Player(PlayerState state) =>
+        (PluginPlayer)(Volatile.Read(ref state.Wrapper) ?? Interlocked.CompareExchange(ref state.Wrapper, new PluginPlayer(this, state), null) ?? state.Wrapper!);
 
     /// <summary>The player who used a command. The command brings the player's values when the plugin process does not know them.</summary>
     public PluginPlayer Player(in PlayerSnapshot snapshot) => Players.Find(snapshot.Id) is { } known ? Player(known) : new(this, PlayerState.From(snapshot, online: true));
@@ -92,40 +92,37 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     public void OnPlayersOnline(PlayerSnapshot[] online, ulong version) => Queue.Post("players online", () =>
     {
-        foreach (var gone in Players.Replace(online, version)) {
-            _players.TryRemove(gone, out _);
-        }
+        Players.Replace(online, version);
 
         return ValueTask.CompletedTask;
     });
 
     /// <summary>An event that this plugin did not ask for. It still changes what the plugin knows about players.</summary>
-    public void OnEventOfOthers(PluginEventType type, byte[] body, ulong version)
+    public void OnEventOfOthers(PluginEventType type, byte[] body, ulong version) => Queue.Post($"update for {type}", () =>
     {
+        // The handlers are read here, on the queue, because the queue is where they are filled while the plugin loads.
         if (!GetsItsOwn(type)) {
-            Queue.Post($"update for {type}", () =>
-            {
-                Learn(type, body, version);
-
-                return ValueTask.CompletedTask;
-            });
+            Learn(type, body, version);
         }
-    }
+
+        return ValueTask.CompletedTask;
+    });
+
+    public void OnPlayersGone(PlayerSnapshot[] gone) => Queue.Post("players gone", () =>
+    {
+        Players.Remember(gone);
+
+        return ValueTask.CompletedTask;
+    });
+
+    /// <summary>Runs work that plugin code handed to the queue, for example from a hook.</summary>
+    public void PostWork(Func<CancellationToken, ValueTask> work) => Queue.Post("posted work", () => work(_stopping.Token), error => ReportFailure("posted work", error));
 
     /// <summary>True for an event that the emulator sends to this plugin with the plugin's own number.</summary>
     private bool GetsItsOwn(PluginEventType type) =>
         _eventHandlers.ContainsKey(type) || _data.Any && type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut;
 
-    private PlayerState? Learn(PluginEventType type, byte[] body, ulong version)
-    {
-        var about = Players.Apply(type, body, version);
-
-        if (type == PluginEventType.PlayerLoggedOut && about is { IsOnline: false } && Players.Find(about.Id) == null) {
-            _players.TryRemove(about.Id, out _);
-        }
-
-        return about;
-    }
+    private PlayerState? Learn(PluginEventType type, byte[] body, ulong version) => Players.Apply(type, body, version);
 
     public void OnEvent(PluginEventType type, byte[] body, ulong sequence, ulong version) => Queue.Post($"event {type}", async () =>
     {
@@ -178,22 +175,16 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     }
 
     /// <summary>Answers a question of the emulator on the calling thread. The plugin's hooks run in the order of their priority.</summary>
-    public (HookStatus Status, byte[] Body) Answer(PluginHookType type, byte[] body)
+    /// <param name="handler">The number of the hook class, in the order in which the plugin registered its hooks for this question.</param>
+    public (HookStatus Status, byte[] Body) Answer(PluginHookType type, ushort handler, byte[] body)
     {
-        if (!_started || !_hooks.TryGetValue(type, out var hooks)) {
+        if (!_started || !_hooks.TryGetValue(type, out var hooks) || handler >= hooks.Count) {
             return (HookStatus.Unknown, []);
         }
 
         try {
             var question = EventCodec.Question(this, type, body);
-
-            foreach (var hook in hooks) {
-                hook.Answer(_provider!.GetRequiredService(hook.Class), question);
-
-                if (question is CancellableHook { IsCancelled: true }) {
-                    break;
-                }
-            }
+            hooks[handler].Answer(_provider!.GetRequiredService(hooks[handler].Class), question);
 
             return (HookStatus.Answered, EventCodec.Answer(question));
         }
@@ -342,6 +333,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton(typeof(ITexts<>), typeof(TextsHolder<>));
         _services.AddSingleton<IPlayers>(new HostPlayers(this));
         _services.AddSingleton<IStorage>(new HostStorage(this));
+        _services.AddSingleton<IPluginQueue>(new HostQueue(this));
         _plugin.Configure(this);
 
         foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {
@@ -398,10 +390,11 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
 
         registrations.AddRange(_eventHandlers.Keys.Select(type => new Registration(RegistrationKind.Event, type.ToString(), "", "", "")));
-        registrations.AddRange(_hooks.Select(hook => new Registration(RegistrationKind.Hook, hook.Key.ToString(), hook.Value.Min(binding => binding.Priority).ToString(CultureInfo.InvariantCulture), hook.Value.Any(binding => binding.CancelOnError) ? "1" : "", "")));
 
-        foreach (var hooks in _hooks.Values) {
-            hooks.Sort((left, right) => left.Priority.CompareTo(right.Priority));
+        // Each hook class is registered on its own. The emulator asks them one by one, in one order with the hooks of other plugins.
+        foreach (var (hook, classes) in _hooks) {
+            registrations.AddRange(classes.Select((binding, handler) => new Registration(RegistrationKind.Hook, hook.ToString(),
+                binding.Priority.ToString(CultureInfo.InvariantCulture), binding.CancelOnError ? "1" : "", handler.ToString(CultureInfo.InvariantCulture))));
         }
 
         _provider = _services.BuildServiceProvider();

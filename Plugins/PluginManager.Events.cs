@@ -5,6 +5,8 @@ namespace Plus.Plugins;
 
 internal sealed partial class PluginManager
 {
+    private const int MostBytesInFlight = 1024 * 1024;
+
     private long _playerVersion;
 
     /// <summary>True when a running plugin asked for this event. Game code checks it before it builds an event.</summary>
@@ -95,7 +97,10 @@ internal sealed partial class PluginManager
             return false;
         }
 
-        group.Connection.Send(new Event((ushort)item.Type, entry.Index, item.Sequence, item.Version, item.Body));
+        // A closed connection sends nothing. The event then waits for the next process.
+        if (!group.Connection.Send(new Event((ushort)item.Type, entry.Index, item.Sequence, item.Version, item.Body))) {
+            return false;
+        }
 
         // A plugin with player data confirms events with its saves. Until then an event is kept, to send it again after a crash.
         if (entry.HasPlayerData) {
@@ -135,6 +140,11 @@ internal sealed partial class PluginManager
                     }
 
                     item = entry.Pending.Peek();
+                }
+
+                // Many waiting events are sent no faster than the plugin process reads them, so the send queue never fills up.
+                for (var waited = 0; waited < 2500 && entry.Group?.Connection is { WaitingBytes: > MostBytesInFlight }; waited++) {
+                    await Task.Delay(2);
                 }
 
                 if (item.Type == EventItem.ListOfPlayers) {
@@ -313,6 +323,13 @@ internal sealed partial class PluginManager
                 foreach (var item in again) {
                     member.Pending.Enqueue(item);
                 }
+            }
+
+            // A late event about a player who logged out meanwhile still shows who the player was.
+            var gone = member.Pending.Where(item => item.Type == PluginEventType.PlayerLoggedOut).Select(item => WireCodec.Decode<PlayerSnapshot>(item.Body)).ToArray();
+
+            if (gone.Length > 0) {
+                member.Group?.Connection.Send(new PlayersGone(member.Index, gone));
             }
 
             member.Pending.Enqueue(new(EventItem.ListOfPlayers, [], 0, 0));

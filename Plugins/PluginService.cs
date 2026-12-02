@@ -36,7 +36,10 @@ internal sealed class PluginService : IPluginService, IStartable
         environment.Execute = (plugin, command, player, arguments) => _manager.ExecuteCommand(plugin, command, player, arguments);
         environment.SettingChanged += _manager.SettingChanged;
         environment.TextChanged += _manager.TextChanged;
-        game.Attach(new PluginEvents(_manager));
+
+        if (options.Value.Enabled) {
+            game.Attach(new PluginEvents(_manager));
+        }
     }
 
     // Plugins start after the hotel's own services, so everything they can reach is ready.

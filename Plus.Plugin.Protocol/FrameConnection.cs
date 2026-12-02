@@ -30,6 +30,7 @@ internal sealed class FrameConnection : IDisposable
     private IFrameHandler? _handler;
     private int _waitingBytes;
     private int _closed;
+    private int _refusing;
     private int _outputClosed;
 
     /// <param name="sendQueueBytes">
@@ -46,7 +47,10 @@ internal sealed class FrameConnection : IDisposable
         _sendQueue = sendQueueBytes > 0 ? new() : null;
     }
 
-    public bool IsOpen => Volatile.Read(ref _closed) == 0;
+    public bool IsOpen => Volatile.Read(ref _closed) == 0 && Volatile.Read(ref _refusing) == 0;
+
+    /// <summary>The bytes that wait to be written to the other side.</summary>
+    public int WaitingBytes => Volatile.Read(ref _waitingBytes);
 
     public void Start(IFrameHandler handler)
     {
@@ -113,7 +117,10 @@ internal sealed class FrameConnection : IDisposable
     private bool Queue(byte[] frame)
     {
         if (Interlocked.Add(ref _waitingBytes, frame.Length) > _sendQueueBytes) {
-            Close(new IOException($"More than {_sendQueueBytes} bytes wait to be sent. The other side does not read."));
+            // The sender may hold locks of its own, and the close handler takes other locks. So the close runs on another thread.
+            var error = new IOException($"More than {_sendQueueBytes} bytes wait to be sent. The other side does not read.");
+            Volatile.Write(ref _refusing, 1);
+            ThreadPool.UnsafeQueueUserWorkItem(_ => Close(error), null);
 
             return false;
         }

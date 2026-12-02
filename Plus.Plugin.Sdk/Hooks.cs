@@ -33,7 +33,7 @@ public abstract class CancellableHook : IPluginHook
     public void Cancel(string reason = "")
     {
         IsCancelled = true;
-        Reason = reason;
+        Reason = reason ?? "";
     }
 }
 
@@ -43,8 +43,14 @@ public sealed class PlayerChatting(IPlayer player, RoomId roomId, string text, C
     public RoomId RoomId { get; } = roomId;
     public ChatKind Kind { get; } = kind;
 
+    private string _text = text ?? "";
+
     /// <summary>The text that the room will see. A hook may change it.</summary>
-    public string Text { get; set; } = text;
+    public string Text
+    {
+        get => _text;
+        set => _text = value ?? "";
+    }
 }
 
 public sealed class PlayerWalkRequested(IPlayer player, RoomId roomId, Tile from, Tile target, TimeSpan sinceLastRequest) : CancellableHook

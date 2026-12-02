@@ -15,6 +15,9 @@ internal sealed class PlayerState(int id)
     public volatile int RoomId;
     public volatile bool IsOnline;
 
+    /// <summary>The player object that plugin code gets for this player. It is made once, so there is one object per player and session.</summary>
+    public object? Wrapper;
+
     public static PlayerState From(in PlayerSnapshot snapshot, bool online)
     {
         var state = new PlayerState(snapshot.Id) { IsOnline = online };
@@ -41,13 +44,17 @@ internal sealed class PlayerDirectory
 {
     private readonly ConcurrentDictionary<int, PlayerState> _online = new();
     private ulong _listVersion;
+    private Dictionary<int, PlayerState> _gone = [];
 
     public IEnumerable<PlayerState> Online => _online.Values;
 
     public PlayerState? Find(int id) => _online.GetValueOrDefault(id);
 
     /// <summary>The player of an event or a question. A player this plugin does not know has only an id.</summary>
-    public PlayerState Of(int id) => _online.GetValueOrDefault(id) ?? new PlayerState(id);
+    public PlayerState Of(int id) => _online.GetValueOrDefault(id) ?? _gone.GetValueOrDefault(id) ?? new PlayerState(id);
+
+    /// <summary>Players who logged out while the plugin was down. Late events about them still show who they were, until the next full list.</summary>
+    public void Remember(PlayerSnapshot[] gone) => _gone = gone.ToDictionary(player => player.Id, player => PlayerState.From(player with { RoomId = 0 }, online: false));
 
     /// <summary>
     /// Takes a new full list and returns the ids of the players who are gone.
@@ -56,6 +63,7 @@ internal sealed class PlayerDirectory
     public IReadOnlyList<int> Replace(PlayerSnapshot[] players, ulong version = 0)
     {
         _listVersion = version;
+        _gone = [];
         var listed = new HashSet<int>();
 
         foreach (var player in players) {

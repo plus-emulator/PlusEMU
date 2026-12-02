@@ -123,11 +123,6 @@ public sealed class RoomChatService(
             return;
         }
 
-        // Plugins see what the player typed. The word filter still checks what they make of it.
-        if (!AskPlugins(habbo, room, shout ? PluginChatKind.Shout : PluginChatKind.Talk, ref message)) {
-            return;
-        }
-
         if (wordFilterManager.CheckBannedWords(message)) {
             habbo.BannedPhraseCount++;
 
@@ -143,6 +138,11 @@ public sealed class RoomChatService(
                 ? new ShoutComposer(user.VirtualId, message, 0, colour, user.VirtualId)
                 : new ChatComposer(user.VirtualId, message, 0, colour, user.VirtualId));
 
+            return;
+        }
+
+        // Plugins see what the player typed. The word filter still checks what they make of it.
+        if (!AskPlugins(habbo, room, shout ? PluginChatKind.Shout : PluginChatKind.Talk, ref message)) {
             return;
         }
 
@@ -216,9 +216,7 @@ public sealed class RoomChatService(
             return;
         }
 
-        if (!AskPlugins(habbo, room, PluginChatKind.Whisper, ref message)) {
-            return;
-        }
+        var typed = message;
 
         if (!habbo.Access.Can(PermissionKeys.ChatFilterBypass)) {
             message = wordFilterManager.CheckMessage(message);
@@ -262,6 +260,17 @@ public sealed class RoomChatService(
             session.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, user.VirtualId));
 
             return;
+        }
+
+        // The chat log and the banned phrase count above are about the player's own text. Plugins come after them.
+        var asked = typed;
+
+        if (!AskPlugins(habbo, room, PluginChatKind.Whisper, ref asked)) {
+            return;
+        }
+
+        if (asked != typed) {
+            message = habbo.Access.Can(PermissionKeys.ChatFilterBypass) ? asked : wordFilterManager.CheckMessage(asked);
         }
 
         if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, user.LastBubble, false)) {
@@ -328,7 +337,10 @@ public sealed class RoomChatService(
         }
     }
 
-    /// <summary>Returns false when a plugin stopped the line. A text that a plugin changed is cleaned like the text of a player.</summary>
+    /// <summary>
+    /// Returns false when a plugin stopped the line. A text that a plugin changed is cleaned like the text of a player.
+    /// A banned phrase in it stops the line and is not counted against the player.
+    /// </summary>
     private bool AskPlugins(Habbo habbo, Room room, PluginChatKind kind, ref string message)
     {
         if (plugins == null) {
@@ -347,7 +359,7 @@ public sealed class RoomChatService(
 
         message = Clean(message);
 
-        return message.Length > 0;
+        return message.Length > 0 && !wordFilterManager.CheckBannedWords(message);
     }
 
     // Longer talk is echoed with its first 200 characters.

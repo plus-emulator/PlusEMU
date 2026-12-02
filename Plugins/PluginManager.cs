@@ -30,6 +30,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private readonly Dictionary<string, GroupHealth> _health = new();
     private readonly HookBudgets _budgets = new();
     private volatile Subscriptions _subscriptions = new(new(), new());
+    private volatile bool _anyRunning;
     private readonly List<Group> _groups = [];
     private List<PluginStatus> _rejected = [];
     private ITimer? _memoryCheck;
@@ -96,7 +97,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
         Ask(pluginId, type, payload, scope, out answer) == HookOutcome.Answered;
 
     /// <summary>Like <see cref="TryHook"/>, and also says whether the plugin was running at all.</summary>
-    public HookOutcome Ask(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
+    /// <param name="handler">The number of the hook class inside the plugin.</param>
+    public HookOutcome Ask(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer, ushort handler = 0)
     {
         answer = [];
 
@@ -105,12 +107,26 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
 
         if (entry is { State: PluginState.Active, Group: { } group }) {
-            return group.TryHook(entry, type, payload, scope, out answer) ? HookOutcome.Answered : HookOutcome.NoAnswer;
+            return group.TryHook(entry, type, handler, payload, scope, out answer);
         }
 
         Interlocked.Increment(ref entry.HooksSkipped);
 
         return HookOutcome.NotRunning;
+    }
+
+    /// <summary>
+    /// True while a plugin runs, starts or restarts. Without one, the game builds no event at all.
+    /// A plugin that restarts counts, because its events are kept for it.
+    /// </summary>
+    public bool HasProcesses => _anyRunning;
+
+    /// <summary>Ends the process of a plugin that broke a rule of the channel. The plugins of that process start again.</summary>
+    public void EndProcessOf(string pluginId, string reason)
+    {
+        if (_entries.TryGetValue(pluginId, out var entry)) {
+            entry.Group?.End(reason);
+        }
     }
 
     /// <summary>The plugins that answer this question, in the order in which they are asked.</summary>
@@ -127,10 +143,11 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 .ToDictionary(group => group.Key, group => group.OrderBy(entry => entry.Manifest.Id, StringComparer.Ordinal).ToArray());
             var hooks = running
                 .Where(entry => entry.State == PluginState.Active)
-                .SelectMany(entry => entry.Hooks.Select(hook => (hook.Key, Target: new HookTarget(entry.Manifest.Id, hook.Value.Priority, hook.Value.CancelOnError))))
-                .GroupBy(pair => pair.Key, pair => pair.Target)
-                .ToDictionary(group => group.Key, group => group.OrderBy(target => target.Priority).ThenBy(target => target.PluginId, StringComparer.Ordinal).ToArray());
+                .SelectMany(entry => entry.Hooks.Select(hook => (hook.Key.Type, Target: new HookTarget(entry.Manifest.Id, hook.Key.Handler, hook.Value.Priority, hook.Value.CancelOnError))))
+                .GroupBy(pair => pair.Type, pair => pair.Target)
+                .ToDictionary(group => group.Key, group => group.OrderBy(target => target.Priority).ThenBy(target => target.PluginId, StringComparer.Ordinal).ThenBy(target => target.Handler).ToArray());
             _subscriptions = new(events, hooks);
+            _anyRunning = running.Count > 0;
         }
     }
 
@@ -355,6 +372,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         foreach (var group in stopping) {
             group.Stopping = true;
+
+            // An event from now on is for the next process. The one that stops would not handle it any more.
+            foreach (var member in group.Members.Where(member => member.Group == group)) {
+                PauseEvents(member);
+            }
+
             group.Connection?.Send(new Shutdown(false));
         }
 
@@ -594,7 +617,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public TableSchema[] Tables = [];
         public bool HasPlayerData;
         public readonly Lock EventGate = new();
-        public readonly ConcurrentDictionary<ushort, byte> AskedTypes = new();
+        /// <summary>The hooks that were asked since the start, and whether the first answer has come. Until then a hook has the long time limit.</summary>
+        public readonly ConcurrentDictionary<uint, bool> AskedTypes = new();
         public readonly Queue<EventItem> Pending = new();
 
         /// <summary>Events that the plugin got and has not confirmed with a save. Only for a plugin with player data.</summary>
@@ -604,8 +628,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public readonly HashSet<int> RowsSent = [];
         public HashSet<PluginEventType> Events = [];
         public HashSet<PluginEventType> EventsThisRun = [];
-        public Dictionary<PluginHookType, (int Priority, bool CancelOnError)> Hooks = new();
-        public Dictionary<PluginHookType, (int Priority, bool CancelOnError)> HooksThisRun = new();
+        public Dictionary<(PluginHookType Type, ushort Handler), (int Priority, bool CancelOnError)> Hooks = new();
+        public Dictionary<(PluginHookType Type, ushort Handler), (int Priority, bool CancelOnError)> HooksThisRun = new();
         public string Staged = "";
         public TaskCompletionSource Started = new();
         public readonly HashSet<string> Commands = [];

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Reflection;
 using Plus.Plugin;
 using Plus.Plugin.Protocol;
@@ -111,32 +112,77 @@ internal sealed class HostEventContext(CancellationToken cancellation) : EventCo
 /// <summary>Threads that answer the emulator's questions. They are apart from the plugin queues, so a busy queue never delays an answer.</summary>
 internal sealed class HookWorkers
 {
+    private const int MostWaiting = 1024;
+
     private readonly BlockingCollection<Action> _work = new();
+    private readonly long[] _since;
+    private readonly int[] _plugin;
 
     [ThreadStatic]
     private static bool _answering;
 
+    [ThreadStatic]
+    private static int _thread;
+
     public HookWorkers(int threads)
     {
+        _since = new long[threads];
+        _plugin = new int[threads];
+
         for (var i = 0; i < threads; i++) {
-            new Thread(Run) { IsBackground = true, Name = $"plugin-hook-{i}" }.Start();
+            var thread = i;
+            new Thread(() => Run(thread)) { IsBackground = true, Name = $"plugin-hook-{i}" }.Start();
         }
     }
 
     /// <summary>True on a thread that answers a question right now. Calls to the emulator are refused there.</summary>
     public static bool Answering => _answering;
 
-    public void Post(Action work) => _work.Add(work);
-
-    private void Run()
+    /// <summary>Returns false when too much work waits already. That happens when the threads hang in plugin code.</summary>
+    public bool Post(Action work)
     {
+        if (_work.Count >= MostWaiting) {
+            return false;
+        }
+
+        _work.Add(work);
+
+        return true;
+    }
+
+    /// <summary>Says which plugin the calling thread answers for now, so a hook that never ends can be named.</summary>
+    public void Answers(int plugin) => Volatile.Write(ref _plugin[_thread], plugin);
+
+    /// <summary>The thread that has been in one answer for the longest time, with the plugin it answers for.</summary>
+    public (TimeSpan For, int Plugin) Longest()
+    {
+        var longest = (For: TimeSpan.Zero, Plugin: -1);
+
+        for (var i = 0; i < _since.Length; i++) {
+            var since = Volatile.Read(ref _since[i]);
+
+            if (since != 0 && Stopwatch.GetElapsedTime(since) > longest.For) {
+                longest = (Stopwatch.GetElapsedTime(since), Volatile.Read(ref _plugin[i]));
+            }
+        }
+
+        return longest;
+    }
+
+    private void Run(int thread)
+    {
+        _thread = thread;
+
         foreach (var work in _work.GetConsumingEnumerable()) {
             _answering = true;
+            Volatile.Write(ref _plugin[thread], -1);
+            Volatile.Write(ref _since[thread], Stopwatch.GetTimestamp());
 
             try {
                 work();
             }
             finally {
+                Volatile.Write(ref _since[thread], 0);
                 _answering = false;
             }
         }

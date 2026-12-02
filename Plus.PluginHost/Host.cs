@@ -12,6 +12,7 @@ internal sealed class Host : IFrameHandler
 {
     private const int LargestFrame = 4 * 1024 * 1024;
     private const int LogLinesPerMessage = 200;
+    private const int HookStuckSeconds = 5;
     private const int LongestErrorText = 4000;
 
     private static readonly TimeSpan CallLimit = TimeSpan.FromSeconds(10);
@@ -26,6 +27,7 @@ internal sealed class Host : IFrameHandler
     private Timer? _pump;
     private int _exitCode;
     private int _stopping;
+    private int _hookStuckReported;
 
     public Host(Stream input, Stream output) => _connection = new(input, output, LargestFrame, "host");
 
@@ -75,6 +77,14 @@ internal sealed class Host : IFrameHandler
                 }
 
                 break;
+            case MessageKind.PlayersGone:
+                var gone = WireCodec.Decode<PlayersGone>(body);
+
+                if (gone.Plugin < _plugins.Length) {
+                    _plugins[gone.Plugin].OnPlayersGone(gone.Players);
+                }
+
+                break;
             case MessageKind.PlayerData:
                 var data = WireCodec.Decode<PlayerData>(body);
 
@@ -100,10 +110,16 @@ internal sealed class Host : IFrameHandler
                 break;
             case MessageKind.Hook:
                 var hook = WireCodec.Decode<Hook>(body);
-                _hookWorkers.Post(() => Answer(hook));
+
+                if (!_hookWorkers.Post(() => Answer(hook))) {
+                    _connection.Send(new HookResult(hook.Correlation, HookStatus.Failed, []));
+                }
+
                 break;
             case MessageKind.Ping:
-                _connection.Send(new Pong(WireCodec.Decode<Ping>(body).Correlation));
+                // The pong shows that the threads which answer questions are free. So one of them sends it.
+                var ping = WireCodec.Decode<Ping>(body).Correlation;
+                _hookWorkers.Post(() => _connection.Send(new Pong(ping)));
                 break;
             case MessageKind.Shutdown:
                 BeginStop();
@@ -170,7 +186,8 @@ internal sealed class Host : IFrameHandler
             return;
         }
 
-        var (status, body) = _plugins[hook.Plugin].Answer((PluginHookType)hook.Type, hook.Body);
+        _hookWorkers.Answers(hook.Plugin);
+        var (status, body) = _plugins[hook.Plugin].Answer((PluginHookType)hook.Type, hook.Handler, hook.Body);
         _connection.Send(new HookResult(hook.Correlation, status, body));
     }
 
@@ -204,6 +221,13 @@ internal sealed class Host : IFrameHandler
             if (plugin.Queue.Current is { } current && current.For.TotalSeconds >= Limits.QueueStuckSeconds && plugin.MarkStuck()) {
                 _connection.Send(new Stuck(plugin.Index, (int)current.For.TotalSeconds, current.What));
             }
+        }
+
+        // A hook answers in microseconds. One that runs for seconds hangs, and it holds a thread that all plugins share.
+        var (hookFor, hookPlugin) = _hookWorkers.Longest();
+
+        if (hookFor.TotalSeconds >= Math.Min(Limits.QueueStuckSeconds, HookStuckSeconds) && hookPlugin >= 0 && hookPlugin < _plugins.Length && Interlocked.Exchange(ref _hookStuckReported, 1) == 0) {
+            _connection.Send(new Stuck((ushort)hookPlugin, (int)hookFor.TotalSeconds, "a hook"));
         }
     }
 

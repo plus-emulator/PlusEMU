@@ -144,7 +144,16 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
     public void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind)
     {
         try {
-            _events?.PlayerChatted(habbo.Id, (int)room.Id, text, (byte)kind);
+            if (_events is not { } events) {
+                return;
+            }
+
+            lock (_order) {
+                // A line is told between "entered" and "left" of that room, never outside. A line said in the moment the player leaves is not told.
+                if (_online.TryGetValue(habbo.Id, out var known) && ReferenceEquals(known.Habbo, habbo) && known.Avatar != null && known.RoomId == (int)room.Id) {
+                    events.PlayerChatted(habbo.Id, known.RoomId, text, (byte)kind);
+                }
+            }
         }
         catch (Exception e) {
             Report(e);
@@ -153,40 +162,41 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
 
     public bool PlayerChatting(Habbo habbo, Room room, PluginChatKind kind, ref string text)
     {
+        string? reason = null;
+
         try {
             if (_events?.PlayerChatting(habbo.Id, (int)room.Id, text, (byte)kind) is not { } decision) {
                 return true;
             }
 
             if (decision.Cancelled) {
-                Tell(habbo, decision.Reason);
-
-                return false;
+                reason = decision.Reason;
             }
-
-            text = decision.Text;
+            else {
+                text = decision.Text;
+            }
         }
         catch (Exception e) {
             Report(e);
         }
 
-        return true;
+        return reason == null || !Tell(habbo, reason);
     }
 
     public bool PlayerWalkRequested(Habbo habbo, Room room, int fromX, int fromY, int toX, int toY)
     {
+        string? reason = null;
+
         try {
             if (_events?.PlayerWalkRequested(habbo.Id, (int)room.Id, fromX, fromY, toX, toY) is { Cancelled: true } decision) {
-                Tell(habbo, decision.Reason);
-
-                return false;
+                reason = decision.Reason;
             }
         }
         catch (Exception e) {
             Report(e);
         }
 
-        return true;
+        return reason == null || !Tell(habbo, reason);
     }
 
     private void End(Presence presence)
@@ -208,11 +218,19 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         _events?.PlayerLeftRoom(presence.Habbo.Id, room);
     }
 
-    private static void Tell(Habbo habbo, string reason)
+    /// <summary>Tells the player why a plugin stopped the action. Returns true always: a reason that cannot be sent does not let the action through.</summary>
+    private bool Tell(Habbo habbo, string reason)
     {
-        if (reason.Length > 0) {
-            habbo.Client?.SendWhisper(reason);
+        try {
+            if (reason.Length > 0) {
+                habbo.Client?.SendWhisper(reason);
+            }
         }
+        catch (Exception e) {
+            Report(e);
+        }
+
+        return true;
     }
 
     private static PlayerSnapshot Snapshot(Habbo habbo, int roomId) => new(habbo.Id, habbo.Username ?? "", habbo.Look ?? "", habbo.Gender ?? "", habbo.Motto ?? "", roomId);

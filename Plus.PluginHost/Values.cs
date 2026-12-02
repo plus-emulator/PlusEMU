@@ -91,8 +91,8 @@ internal sealed class ValueStore(string pluginId, Action<string> warn)
 
 internal sealed class SettingsHolder<TSettings>(PluginInstance plugin) : ISettings<TSettings>, IChangeListener where TSettings : class, new()
 {
-    private TSettings? _value;
-    private int _version = -1;
+    // Hooks read this from several threads. The value and its version change together, as one object.
+    private volatile Tuple<int, TSettings>? _current;
 
     public event Action? Changed;
 
@@ -101,14 +101,14 @@ internal sealed class SettingsHolder<TSettings>(PluginInstance plugin) : ISettin
         get
         {
             var version = plugin.Settings.Version;
+            var current = _current;
 
-            if (_value == null || version != _version) {
-                _value = plugin.Settings.Build<TSettings>();
-                _version = version;
+            if (current == null || current.Item1 != version) {
+                _current = current = new(version, plugin.Settings.Build<TSettings>());
                 plugin.Listen(this);
             }
 
-            return _value;
+            return current.Item2;
         }
     }
 
@@ -122,21 +122,20 @@ internal interface IChangeListener
 
 internal sealed class TextsHolder<TTexts>(PluginInstance plugin) : ITexts<TTexts> where TTexts : class, new()
 {
-    private TTexts? _value;
-    private int _version = -1;
+    private volatile Tuple<int, TTexts>? _current;
 
     public TTexts Value
     {
         get
         {
             var version = plugin.Texts.Version;
+            var current = _current;
 
-            if (_value == null || version != _version) {
-                _value = plugin.Texts.Build<TTexts>();
-                _version = version;
+            if (current == null || current.Item1 != version) {
+                _current = current = new(version, plugin.Texts.Build<TTexts>());
             }
 
-            return _value;
+            return current.Item2;
         }
     }
 }

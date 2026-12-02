@@ -176,6 +176,12 @@ internal sealed class TableModel
     }
 }
 
+/// <summary>Hands work of plugin code to the plugin's queue.</summary>
+internal sealed class HostQueue(PluginInstance plugin) : IPluginQueue
+{
+    public void Post(Func<CancellationToken, ValueTask> work) => plugin.PostWork(work);
+}
+
 /// <summary>The tables of one plugin.</summary>
 internal sealed class HostStorage(PluginInstance plugin, uint transaction = 0) : IStorage
 {

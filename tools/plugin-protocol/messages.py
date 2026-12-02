@@ -118,7 +118,7 @@ def main():
             elif type_ in ENUMS:
                 base = ENUMS[type_]
                 writes.append("writer." + PRIMITIVES[base][0].format(f"({base}){field}") + ";")
-                reads.append(f"({type_}){PRIMITIVES[base][1]}")
+                reads.append(f"WireCodec.Known(({type_}){PRIMITIVES[base][1]})")
             elif type_.endswith("[]") and type_[:-2] in names:
                 item = type_[:-2]
                 writes.append(f"WireCodec.WriteList(writer, {field});")

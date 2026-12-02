@@ -4,7 +4,10 @@ using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
 
-/// <summary>Whose time budget a question to a plugin uses: a room, or a player outside a room.</summary>
+/// <summary>
+/// Whose time budgets a question to a plugin uses: a room, a player, or both.
+/// A question about what a player does in a room uses both, so one player cannot use up the time of the room.
+/// </summary>
 internal readonly record struct HookScope(int RoomId, int PlayerId)
 {
     public static HookScope Room(int roomId) => new(roomId, 0);
@@ -89,8 +92,9 @@ internal sealed class HookBudgets
     }
 }
 
-/// <param name="CancelOnError">True when the action must be stopped if this plugin gives no answer.</param>
-internal readonly record struct HookTarget(string PluginId, int Priority, bool CancelOnError);
+/// <param name="Handler">The number of the hook class inside the plugin.</param>
+/// <param name="CancelOnError">True when the action must be stopped if this hook gives no answer.</param>
+internal readonly record struct HookTarget(string PluginId, ushort Handler, int Priority, bool CancelOnError);
 
 internal readonly record struct ChatDecision(bool Cancelled, string Reason, string Text);
 
@@ -133,18 +137,35 @@ internal sealed class PluginEvents : IPluginEvents
 
     public PluginEvents(PluginManager manager) => _manager = manager;
 
-    public void PlayerLoggedIn(in PlayerSnapshot player) => _manager.Publish(PluginEventType.PlayerLoggedIn, WireCodec.Encode(player));
+    public void PlayerLoggedIn(in PlayerSnapshot player)
+    {
+        if (_manager.HasProcesses) {
+            _manager.Publish(PluginEventType.PlayerLoggedIn, WireCodec.Encode(player));
+        }
+    }
 
     public void PlayerLoggedOut(in PlayerSnapshot player)
     {
         _lastWalk.TryRemove(player.Id, out _);
-        _manager.Publish(PluginEventType.PlayerLoggedOut, WireCodec.Encode(player));
+
+        if (_manager.HasProcesses) {
+            _manager.Publish(PluginEventType.PlayerLoggedOut, WireCodec.Encode(player));
+        }
     }
 
-    public void PlayerEnteredRoom(int playerId, int roomId, string roomName, int ownerId, string ownerName) =>
-        _manager.Publish(PluginEventType.PlayerEnteredRoom, WireCodec.Encode(new PlayerRoomEntry(playerId, roomId, roomName, ownerId, ownerName)));
+    public void PlayerEnteredRoom(int playerId, int roomId, string roomName, int ownerId, string ownerName)
+    {
+        if (_manager.HasProcesses) {
+            _manager.Publish(PluginEventType.PlayerEnteredRoom, WireCodec.Encode(new PlayerRoomEntry(playerId, roomId, roomName, ownerId, ownerName)));
+        }
+    }
 
-    public void PlayerLeftRoom(int playerId, int roomId) => _manager.Publish(PluginEventType.PlayerLeftRoom, WireCodec.Encode(new PlayerRoomExit(playerId, roomId)));
+    public void PlayerLeftRoom(int playerId, int roomId)
+    {
+        if (_manager.HasProcesses) {
+            _manager.Publish(PluginEventType.PlayerLeftRoom, WireCodec.Encode(new PlayerRoomExit(playerId, roomId)));
+        }
+    }
 
     public void PlayerChatted(int playerId, int roomId, string text, byte kind)
     {
@@ -157,7 +178,7 @@ internal sealed class PluginEvents : IPluginEvents
     public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind)
     {
         foreach (var target in _manager.HookTargets(PluginHookType.PlayerChatting)) {
-            var answer = Ask<ChatAnswer>(target, PluginHookType.PlayerChatting, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)), HookScope.Room(roomId), out var stop);
+            var answer = Ask<ChatAnswer>(target, PluginHookType.PlayerChatting, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)), new(roomId, playerId), out var stop);
 
             if (stop || answer is { Cancelled: true }) {
                 return new(true, answer?.Reason ?? "", text);
@@ -183,7 +204,7 @@ internal sealed class PluginEvents : IPluginEvents
         var request = WireCodec.Encode(new WalkRequest(playerId, roomId, fromX, fromY, toX, toY, sinceLast));
 
         foreach (var target in targets) {
-            var answer = Ask<CancelAnswer>(target, PluginHookType.PlayerWalkRequested, request, HookScope.Room(roomId), out var stop);
+            var answer = Ask<CancelAnswer>(target, PluginHookType.PlayerWalkRequested, request, new(roomId, playerId), out var stop);
 
             if (stop || answer is { Cancelled: true }) {
                 return new(true, answer?.Reason ?? "");
@@ -199,7 +220,7 @@ internal sealed class PluginEvents : IPluginEvents
     /// <summary>Asks one plugin. <paramref name="stop"/> is true when the plugin must answer and did not.</summary>
     private TAnswer? Ask<TAnswer>(HookTarget target, PluginHookType type, byte[] question, HookScope scope, out bool stop) where TAnswer : struct, IWireBody<TAnswer>
     {
-        var outcome = _manager.Ask(target.PluginId, (ushort)type, question, scope, out var answer);
+        var outcome = _manager.Ask(target.PluginId, (ushort)type, question, scope, out var answer, target.Handler);
         stop = outcome == HookOutcome.NoAnswer && target.CancelOnError;
 
         if (outcome != HookOutcome.Answered) {
@@ -210,6 +231,8 @@ internal sealed class PluginEvents : IPluginEvents
             return WireCodec.Decode<TAnswer>(answer);
         }
         catch (WireFormatException) {
+            // A malformed message ends the plugin process, like every other malformed message. The answer is not used.
+            _manager.EndProcessOf(target.PluginId, $"An answer of the plugin '{target.PluginId}' could not be read.");
             stop = target.CancelOnError;
 
             return null;

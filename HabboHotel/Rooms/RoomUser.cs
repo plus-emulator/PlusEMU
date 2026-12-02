@@ -676,6 +676,10 @@ public class RoomUser
 
         var front = approachTile ?? item.SquareInFront;
 
+        if (!MayWalkTo(front.X, front.Y)) {
+            return;
+        }
+
         if (!IsBot && !TeleportEnabled && room.GetGameMap()?.Navigation is { Settings.ApproachAutoInteract: true } navigation
             && navigation.DescribeApproach(item, actionKind) is { } approach) {
             navigation.Move(this, front.X, front.Y, MoveOrigin.User, MoveFlags.None, approach);
@@ -684,6 +688,17 @@ public class RoomUser
             MoveTo(front);
         }
     }
+
+    /// <summary>Starts a walk that the player asked for with a click on a furni. A plugin may stop it, like a walk to a clicked tile.</summary>
+    public void WalkOnRequest(Point target)
+    {
+        if (MayWalkTo(target.X, target.Y)) {
+            MoveTo(target);
+        }
+    }
+
+    private bool MayWalkTo(int x, int y) =>
+        IsBot || GetRoom() is not { Plugins: { } plugins } room || GetClient()?.GetHabbo() is not { } habbo || plugins.PlayerWalkRequested(habbo, room, X, Y, x, y);
 
     public void MoveTo(int x, int y, MoveOrigin origin, MoveFlags flags = MoveFlags.None)
     {

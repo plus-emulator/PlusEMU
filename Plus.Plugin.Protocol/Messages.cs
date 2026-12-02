@@ -102,7 +102,7 @@ internal readonly record struct Registration(RegistrationKind Kind, string Name,
     }
 
     public static Registration Read(ref WireReader reader) =>
-        new((RegistrationKind)reader.ReadByte(),
+        new(WireCodec.Known((RegistrationKind)reader.ReadByte()),
             reader.ReadString(),
             reader.ReadString(),
             reader.ReadString(),
@@ -192,7 +192,7 @@ internal readonly record struct Invoke(uint Correlation, ushort Plugin, InvokeKi
     public static Invoke Read(ref WireReader reader) =>
         new(reader.ReadUInt32(),
             reader.ReadUInt16(),
-            (InvokeKind)reader.ReadByte(),
+            WireCodec.Known((InvokeKind)reader.ReadByte()),
             reader.ReadBytes().ToArray());
 }
 
@@ -275,7 +275,7 @@ internal readonly record struct HookResult(uint Correlation, HookStatus Status, 
 
     public static HookResult Read(ref WireReader reader) =>
         new(reader.ReadUInt32(),
-            (HookStatus)reader.ReadByte(),
+            WireCodec.Known((HookStatus)reader.ReadByte()),
             reader.ReadBytes().ToArray());
 }
 
@@ -295,7 +295,7 @@ internal readonly record struct Call(uint Correlation, ushort Plugin, CallKind K
     public static Call Read(ref WireReader reader) =>
         new(reader.ReadUInt32(),
             reader.ReadUInt16(),
-            (CallKind)reader.ReadUInt16(),
+            WireCodec.Known((CallKind)reader.ReadUInt16()),
             reader.ReadByte(),
             reader.ReadBytes().ToArray());
 }
@@ -314,7 +314,7 @@ internal readonly record struct CallResult(uint Correlation, CallStatus Status, 
 
     public static CallResult Read(ref WireReader reader) =>
         new(reader.ReadUInt32(),
-            (CallStatus)reader.ReadByte(),
+            WireCodec.Known((CallStatus)reader.ReadByte()),
             reader.ReadString(),
             reader.ReadBytes().ToArray());
 }
@@ -369,7 +369,7 @@ internal readonly record struct LogLine(ushort Plugin, PluginLogLevel Level, str
 
     public static LogLine Read(ref WireReader reader) =>
         new(reader.ReadUInt16(),
-            (PluginLogLevel)reader.ReadByte(),
+            WireCodec.Known((PluginLogLevel)reader.ReadByte()),
             reader.ReadString());
 }
 
@@ -623,7 +623,7 @@ internal readonly record struct Column(string Name, ColumnType Type, int Length,
 
     public static Column Read(ref WireReader reader) =>
         new(reader.ReadString(),
-            (ColumnType)reader.ReadByte(),
+            WireCodec.Known((ColumnType)reader.ReadByte()),
             reader.ReadInt32(),
             reader.ReadByte(),
             reader.ReadBool());
@@ -694,7 +694,7 @@ internal readonly record struct TableQuery(uint Transaction, string Table, Table
     public static TableQuery Read(ref WireReader reader) =>
         new(reader.ReadUInt32(),
             reader.ReadString(),
-            (TableOp)reader.ReadByte(),
+            WireCodec.Known((TableOp)reader.ReadByte()),
             reader.ReadString(),
             WireCodec.ReadList<Cell>(ref reader, 12),
             reader.ReadInt32(),

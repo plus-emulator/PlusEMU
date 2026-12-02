@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Collections.Concurrent;
 
 namespace Plus.Plugin.Protocol;
@@ -166,7 +167,7 @@ internal sealed class BlockingReply
 
     public WaitOutcome Wait(TimeSpan limit, out Reply reply)
     {
-        if (!_signal.Wait(limit) && _table.Remove(Correlation)) {
+        if (!WaitFor(limit) && _table.Remove(Correlation)) {
             reply = default;
             _signal.Dispose();
 
@@ -179,6 +180,38 @@ internal sealed class BlockingReply
         _signal.Dispose();
 
         return Volatile.Read(ref _state) == Answered ? WaitOutcome.Answered : WaitOutcome.Closed;
+    }
+
+    /// <summary>
+    /// A timed wait of the signal counts in whole milliseconds, and on Windows in steps of about 15 milliseconds.
+    /// So the last part of the time is spent in a loop. A limit of 900 microseconds then waits 900 microseconds.
+    /// </summary>
+    private bool WaitFor(TimeSpan limit)
+    {
+        if (limit == Timeout.InfiniteTimeSpan) {
+            _signal.Wait();
+
+            return true;
+        }
+
+        var deadline = Stopwatch.GetTimestamp() + (long)(limit.TotalSeconds * Stopwatch.Frequency);
+        var blocking = (int)limit.TotalMilliseconds - (OperatingSystem.IsWindows() ? 16 : 1);
+
+        if (blocking > 0 && _signal.Wait(blocking)) {
+            return true;
+        }
+
+        var spin = new SpinWait();
+
+        while (!_signal.IsSet) {
+            if (Stopwatch.GetTimestamp() >= deadline) {
+                return false;
+            }
+
+            spin.SpinOnce(sleep1Threshold: -1);
+        }
+
+        return true;
     }
 
     internal void Answer(in Reply reply)

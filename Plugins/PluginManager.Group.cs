@@ -87,57 +87,71 @@ internal sealed partial class PluginManager
         }
 
         /// <summary>Asks a plugin and waits for the answer, but never longer than the limits allow.</summary>
-        public bool TryHook(Entry member, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
+        public HookOutcome TryHook(Entry member, ushort type, ushort handler, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
         {
             answer = [];
             var options = _manager._options;
 
-            // The plugin process compiles its code on first use, so the first question of each kind after a start is slow.
-            // It gets a longer limit and is not charged to a budget.
-            var first = member.AskedTypes.TryAdd(type, 0);
+            // A process that has ended is treated as absent. The manager has only not handled its end yet.
+            if (Volatile.Read(ref _ended) != 0) {
+                return HookOutcome.NotRunning;
+            }
 
-            if (Volatile.Read(ref _silent) != 0 || (!options.Debug && !first && !_manager._budgets.Allows(scope, _hookWindow, options))) {
+            // The plugin process compiles a hook on first use, so the first answer of each hook after a start is slow.
+            // Until that answer has come, every question to the hook gets a longer limit and is not charged to a budget.
+            var hook = ((uint)type << 16) | handler;
+            var warm = member.AskedTypes.GetOrAdd(hook, false);
+
+            if (Volatile.Read(ref _silent) != 0 || (!options.Debug && warm && !_manager._budgets.Allows(scope, _hookWindow, options))) {
                 Interlocked.Increment(ref member.HooksSkipped);
 
-                return false;
+                return HookOutcome.NoAnswer;
             }
 
             var wait = _hooks.BeginBlocking();
             var started = Stopwatch.GetTimestamp();
 
-            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, 0, payload.ToArray()))) {
+            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, handler, payload.ToArray()))) {
                 wait.Wait(TimeSpan.Zero, out _);
                 Interlocked.Increment(ref member.HooksSkipped);
 
-                return false;
+                return HookOutcome.NotRunning;
             }
 
-            var limit = TimeSpan.FromMicroseconds(first ? Math.Max(options.HookMicroseconds, FirstQuestionMicroseconds) : options.HookMicroseconds);
-            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : limit, out var reply);
+            var limitMicroseconds = warm ? options.HookMicroseconds : Math.Max(options.HookMicroseconds, FirstQuestionMicroseconds);
+            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(limitMicroseconds), out var reply);
 
-            if (!first) {
-                _manager._budgets.Spend(scope, _hookWindow, Stopwatch.GetTimestamp() - started);
+            if (warm) {
+                // The game thread may wake up late on a busy machine. That is not the plugin's time, so at most the limit is charged.
+                _manager._budgets.Spend(scope, _hookWindow, Math.Min(Stopwatch.GetTimestamp() - started, HookBudgets.Ticks(limitMicroseconds)));
             }
 
             switch (outcome) {
                 case WaitOutcome.Answered when reply.Status == (byte)HookStatus.Answered:
+                    member.AskedTypes[hook] = true;
                     Volatile.Write(ref _lateInARow, 0);
                     Interlocked.Increment(ref member.HooksAnswered);
                     answer = reply.Body;
 
-                    return true;
+                    return HookOutcome.Answered;
+                case WaitOutcome.Answered:
+                    member.AskedTypes[hook] = true;
+                    Interlocked.Increment(ref member.HooksSkipped);
+
+                    return HookOutcome.NoAnswer;
                 case WaitOutcome.TimedOut:
+                    member.AskedTypes[hook] = true;
                     Interlocked.Increment(ref member.HookTimeouts);
 
                     if (Interlocked.Increment(ref _lateInARow) >= options.HookTimeoutsBeforeSkip) {
                         StopWaitingUntilPong();
                     }
 
-                    return false;
+                    return HookOutcome.NoAnswer;
                 default:
                     Interlocked.Increment(ref member.HooksSkipped);
 
-                    return false;
+                    return HookOutcome.NotRunning;
             }
         }
 
@@ -229,7 +243,7 @@ internal sealed partial class PluginManager
                     break;
                 case MessageKind.Fatal:
                     var fatal = WireCodec.Decode<Fatal>(body);
-                    _fatalPlugin = fatal.Plugin;
+                    _fatalPlugin = fatal.Plugin >= 0 && fatal.Plugin < Members.Count ? fatal.Plugin : -1;
                     _manager._logger.LogError("The plugin process {Group} ended with an error: {Error}", Name, fatal.Text);
                     break;
                 case MessageKind.HookResult:
@@ -336,6 +350,13 @@ internal sealed partial class PluginManager
             var id = member.Manifest.Id;
             var outcomes = new RegistrationOutcome[register.Items.Length];
 
+            // What a plugin offers is fixed when it runs. A later message cannot change the lists that game threads read.
+            if (member.State is not (PluginState.Starting or PluginState.Restarting)) {
+                Array.Fill(outcomes, new(false, "A plugin can only register while it starts.", ""));
+
+                return outcomes;
+            }
+
             for (var i = 0; i < outcomes.Length; i++) {
                 var item = register.Items[i];
 
@@ -379,8 +400,11 @@ internal sealed partial class PluginManager
                 return new(false, "This emulator does not ask that question.", "");
             }
 
+            // A plugin registers each hook class on its own. The number of the class is in the last field.
+            ushort.TryParse(item.Permission, out var handler);
+
             lock (_manager._lock) {
-                member.HooksThisRun[type] = (int.TryParse(item.Text, out var priority) ? priority : 0, item.Usage.Length > 0);
+                member.HooksThisRun[(type, handler)] = (int.TryParse(item.Text, out var priority) ? priority : 0, item.Usage.Length > 0);
             }
 
             return new(true, "", "");

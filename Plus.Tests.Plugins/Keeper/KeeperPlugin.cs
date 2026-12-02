@@ -113,6 +113,38 @@ public sealed class LateMark : IHook<PlayerChatting>
     }
 }
 
+/// <summary>Gives and takes with once-only keys and reads profiles, so the tests can check these calls.</summary>
+[Command("grant")]
+public sealed class GrantCommand(IPlayers players) : ICommand
+{
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        var words = context.Arguments;
+
+        try {
+            context.Reply(words[0] switch
+            {
+                "give" => (await players.Actions.GiveCurrencyAsync(new(int.Parse(words[1])), Currency.Credits, int.Parse(words[2]), words[3])).ToString(),
+                "take" => (await players.Actions.TakeCurrencyAsync(new(int.Parse(words[1])), Currency.Diamonds, int.Parse(words[2]), OnceKey.Forever(words[3]))).ToString(),
+                "badge" => (await players.Actions.GiveBadgeAsync(context.Player.Id, words[1], words[2])).ToString(),
+                "unbadge" => (await players.Actions.TakeBadgeAsync(context.Player.Id, words[1], words[2])).ToString(),
+                "profiles" => Show(await players.ProfilesAsync(words.Skip(1).Select(word => new PlayerId(int.Parse(word))).ToList())),
+                "profile" => Show(int.TryParse(words[1], out var id) ? await players.ProfileAsync(new PlayerId(id)) : await players.ProfileAsync(words[1])),
+                _ => "unknown",
+            });
+        }
+        catch (PluginCallException e) {
+            context.Reply($"error {e.Error}: {e.Message}");
+        }
+    }
+
+    private static string Show(IReadOnlyDictionary<PlayerId, PlayerProfile> profiles) =>
+        string.Join(",", profiles.Values.OrderBy(profile => profile.Id.Value).Select(profile => Show(profile)).DefaultIfEmpty("nobody"));
+
+    private static string Show(PlayerProfile? profile) =>
+        profile == null ? "none" : $"{profile.Id}:{profile.Name}:{profile.Look}:{profile.Gender}:{profile.Motto}:{(profile.IsOnline ? "online" : "offline")}";
+}
+
 [Command("keep")]
 public sealed class KeepCommand(IStorage storage) : ICommand
 {

@@ -771,3 +771,77 @@ internal readonly record struct PlayerDataSave(ulong LastEvent, PlayerDataRow[] 
         new(reader.ReadUInt64(),
             WireCodec.ReadList<PlayerDataRow>(ref reader, 11));
 }
+
+internal readonly record struct CurrencyChange(int PlayerId, int Type, int Amount, string OnceKey, bool KeepForever) : IWireBody<CurrencyChange>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(Type);
+        writer.WriteInt32(Amount);
+        writer.WriteString(OnceKey);
+        writer.WriteBool(KeepForever);
+    }
+
+    public static CurrencyChange Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadBool());
+}
+
+internal readonly record struct BadgeChange(int PlayerId, string Badge, bool Take, string OnceKey, bool KeepForever) : IWireBody<BadgeChange>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Badge);
+        writer.WriteBool(Take);
+        writer.WriteString(OnceKey);
+        writer.WriteBool(KeepForever);
+    }
+
+    public static BadgeChange Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadBool(),
+            reader.ReadString(),
+            reader.ReadBool());
+}
+
+internal readonly record struct ProfileQuery(int[] Ids, string Name) : IWireBody<ProfileQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32s(Ids);
+        writer.WriteString(Name);
+    }
+
+    public static ProfileQuery Read(ref WireReader reader) =>
+        new(reader.ReadInt32s(),
+            reader.ReadString());
+}
+
+internal readonly record struct PlayerProfileRow(PlayerSnapshot Player, bool Online) : IWireBody<PlayerProfileRow>
+{
+    public void Write(WireWriter writer)
+    {
+        Player.Write(writer);
+        writer.WriteBool(Online);
+    }
+
+    public static PlayerProfileRow Read(ref WireReader reader) =>
+        new(PlayerSnapshot.Read(ref reader),
+            reader.ReadBool());
+}
+
+internal readonly record struct ProfileList(PlayerProfileRow[] Players) : IWireBody<ProfileList>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Players);
+    }
+
+    public static ProfileList Read(ref WireReader reader) => new(WireCodec.ReadList<PlayerProfileRow>(ref reader, 25));
+}

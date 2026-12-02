@@ -58,6 +58,11 @@ SHAPES = [
     ("PlayerDataRow", None, "ushort Table, int PlayerId, bool Exists, Cell[] Cells"),
     ("PlayerData", "PlayerData", "ushort Plugin, ulong Sequence, PlayerDataRow[] Rows"),
     ("PlayerDataSave", None, "ulong LastEvent, PlayerDataRow[] Rows"),
+    ("CurrencyChange", None, "int PlayerId, int Type, int Amount, string OnceKey, bool KeepForever"),
+    ("BadgeChange", None, "int PlayerId, string Badge, bool Take, string OnceKey, bool KeepForever"),
+    ("ProfileQuery", None, "int[] Ids, string Name"),
+    ("PlayerProfileRow", None, "PlayerSnapshot Player, bool Online"),
+    ("ProfileList", None, "PlayerProfileRow[] Players"),
 ]
 
 # type: (write call, read call, smallest size in bytes)
@@ -73,6 +78,7 @@ PRIMITIVES = {
     "string": ("WriteString({0})", "reader.ReadString()", 4),
     "byte[]": ("WriteBytes({0})", "reader.ReadBytes().ToArray()", 4),
     "string[]": ("WriteStrings({0})", "reader.ReadStrings()", 4),
+    "int[]": ("WriteInt32s({0})", "reader.ReadInt32s()", 4),
 }
 
 ENUMS = {

@@ -5,6 +5,8 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands;
+using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 using Plus.Plugins.Storage;
 using Plus.Utilities.DependencyInjection;
@@ -22,15 +24,22 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     private readonly ILanguageManager _texts;
     private readonly ILoggerFactory _loggers;
     private readonly GamePlugins? _game;
+    private readonly IUserMaintenanceService? _maintenance;
+    private readonly IUserGrantService? _grants;
+    private readonly PluginProfileStore? _profiles;
     private readonly ConcurrentDictionary<string, ChatCommand> _added = new();
     private readonly ConcurrentDictionary<string, string> _settingValues = new();
     private readonly ConcurrentDictionary<string, string> _textValues = new();
     private readonly ConcurrentDictionary<string, ILogger> _logs = new();
 
     public HotelPluginEnvironment(ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts, ILoggerFactory loggers,
-        GamePlugins? game = null, IPluginStorage? storage = null)
+        GamePlugins? game = null, IPluginStorage? storage = null, IUserMaintenanceService? maintenance = null, IUserGrantService? grants = null,
+        PluginProfileStore? profiles = null)
     {
         _game = game;
+        _maintenance = maintenance;
+        _grants = grants;
+        _profiles = profiles;
         Storage = storage;
         _commands = commands;
         _clients = clients;

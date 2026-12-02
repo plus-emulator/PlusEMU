@@ -168,11 +168,37 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
     public ValueTask BubbleAsync(string text, string image = "") => throw new NotSupportedException(NotYet);
 }
 
+/// <summary>The calls of one plugin that give, take or change something of a player.</summary>
+internal sealed class HostPlayerActions(PluginInstance plugin) : IPlayerActions
+{
+    public ValueTask<GrantResult> GiveCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask SetMottoAsync(PlayerId playerId, string motto) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask KickAsync(PlayerId playerId, string reason = "") => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask MuteAsync(PlayerId playerId, TimeSpan duration) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask BanAsync(PlayerId playerId, TimeSpan duration, string reason) => throw new NotSupportedException(PluginPlayer.NotYet);
+}
+
 internal sealed class HostPlayers(PluginInstance plugin) : IPlayers
 {
     public IReadOnlyCollection<IPlayer> Online => plugin.Players.Online.Select(plugin.Player).ToList();
 
-    public IPlayerActions Actions => throw new NotSupportedException(PluginPlayer.NotYet);
+    public IPlayerActions Actions { get; } = new HostPlayerActions(plugin);
 
     public IPlayer? Find(PlayerId playerId) => plugin.Players.Find(playerId.Value) is { } state ? plugin.Player(state) : null;
 

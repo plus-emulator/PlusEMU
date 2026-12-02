@@ -5,6 +5,12 @@ namespace Plus.Plugins;
 
 internal sealed record PluginCommand(string Name, string Description, string Usage, string Permission);
 
+/// <summary>How a call of a plugin ended in the hotel. The text is for the plugin author and names nothing of the emulator's inside.</summary>
+internal readonly record struct CallOutcome(CallStatus Status, string Text = "")
+{
+    public static implicit operator CallOutcome(CallStatus status) => new(status);
+}
+
 /// <summary>
 /// What plugins can reach in the hotel. The plugin manager talks to the game only through this,
 /// so it can be tested without a running hotel.
@@ -31,6 +37,20 @@ internal interface IPluginEnvironment
     /// so the list and the events after it fit together.
     /// </summary>
     void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use) => use([]);
+
+    /// <summary>Gives currency to a player, or takes it with a negative amount. Works for a player who is offline too.</summary>
+    /// <param name="type">The currency number of the client: -1 credits, 0 duckets, 5 diamonds.</param>
+    Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount) => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
+
+    Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take) => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
+
+    /// <summary>The public data of players, by id or by name. A player who does not exist has no entry.</summary>
+    Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name) => Task.FromResult<IReadOnlyList<PlayerProfileRow>>([]);
+
+    /// <summary>Writes down what a plugin gave, took or did to a player, so the owner can see which plugin did what.</summary>
+    void Audit(string pluginId, string text)
+    {
+    }
 
     /// <summary>The tables of plugins, or null in a hotel that gives plugins no storage.</summary>
     IPluginStorage? Storage => null;

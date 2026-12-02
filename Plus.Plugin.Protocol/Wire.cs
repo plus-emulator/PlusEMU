@@ -71,6 +71,15 @@ internal sealed class WireWriter
         }
     }
 
+    public void WriteInt32s(IReadOnlyList<int> values)
+    {
+        WriteInt32(values.Count);
+
+        for (var i = 0; i < values.Count; i++) {
+            WriteInt32(values[i]);
+        }
+    }
+
     /// <summary>Leaves room at the current position and returns where it is.</summary>
     public int Skip(int count)
     {
@@ -151,6 +160,17 @@ internal ref struct WireReader
 
         for (var i = 0; i < values.Length; i++) {
             values[i] = ReadString();
+        }
+
+        return values;
+    }
+
+    public int[] ReadInt32s()
+    {
+        var values = new int[ReadCount(smallestItemSize: 4)];
+
+        for (var i = 0; i < values.Length; i++) {
+            values[i] = ReadInt32();
         }
 
         return values;

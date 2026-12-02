@@ -129,6 +129,43 @@ internal sealed class FakeHotel : IPluginEnvironment
 
     public IPluginStorage? Storage => HasStorage ? Database ?? Store : null;
 
+    /// <summary>What players own in this hotel, by player and currency number. A player who is not here does not exist.</summary>
+    public ConcurrentDictionary<(int Player, int Type), int> Wallets { get; } = new();
+    public ConcurrentDictionary<(int Player, string Badge), bool> Badges { get; } = new();
+    public ConcurrentDictionary<int, PlayerProfileRow> Profiles { get; } = new();
+    public ConcurrentQueue<(string Plugin, string Text)> Audits { get; } = new();
+
+    public Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount)
+    {
+        if (!Wallets.TryGetValue((playerId, type), out var balance)) {
+            return Task.FromResult<CallOutcome>(CallStatus.NotFound);
+        }
+
+        if (balance + amount < 0) {
+            return Task.FromResult(new CallOutcome(CallStatus.Invalid, "The player does not have enough of this currency."));
+        }
+
+        Wallets[(playerId, type)] = balance + amount;
+
+        return Task.FromResult<CallOutcome>(CallStatus.Ok);
+    }
+
+    public Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take)
+    {
+        if (take) {
+            return Task.FromResult<CallOutcome>(Badges.TryRemove((playerId, badge), out _) ? CallStatus.Ok : CallStatus.NotFound);
+        }
+
+        Badges[(playerId, badge)] = true;
+
+        return Task.FromResult<CallOutcome>(CallStatus.Ok);
+    }
+
+    public Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name) =>
+        Task.FromResult<IReadOnlyList<PlayerProfileRow>>(Profiles.Values.Where(profile => ids.Contains(profile.Player.Id) || name.Length > 0 && profile.Player.Name == name).ToList());
+
+    public void Audit(string pluginId, string text) => Audits.Enqueue((pluginId, text));
+
     /// <summary>The players who are online when a plugin process starts.</summary>
     public List<PlayerSnapshot> Online { get; } = [];
 

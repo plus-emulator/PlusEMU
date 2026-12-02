@@ -78,6 +78,13 @@ internal enum CallKind : ushort
     StorageCommit = 13,
     StorageRollback = 14,
     PlayerDataSave = 15,
+
+    /// <summary>Gives currency, or takes it with a negative amount. Needs a once-only key.</summary>
+    PlayerCurrency = 20,
+    PlayerBadge = 21,
+
+    /// <summary>Public data of players by id or by name, online or not.</summary>
+    PlayerProfiles = 22,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

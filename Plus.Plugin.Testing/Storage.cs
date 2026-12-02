@@ -159,6 +159,15 @@ internal sealed partial class TableModel
 
     public object[] Cells(object row) => Columns.Select(column => column.Get(row)).ToArray();
 
+    /// <summary>A new player data row: an object of the class with its own default values and the player id.</summary>
+    public object NewRow(PlayerId player)
+    {
+        var row = Activator.CreateInstance(Class)!;
+        Key[0].Set(row, (long)player.Value);
+
+        return row;
+    }
+
     public object Row(object[] cells)
     {
         var row = Activator.CreateInstance(Class)!;
@@ -170,8 +179,8 @@ internal sealed partial class TableModel
         return row;
     }
 
-    /// <summary>A row with zero and empty values, as the emulator creates it.</summary>
-    public object[] EmptyCells() => Columns.Select(column => column.ToCell(column.Kind == ColumnKind.Time ? new DateTime(0, DateTimeKind.Utc) : null)).ToArray();
+    /// <summary>A row with the defaults of the database: zero, an empty text and 1970-01-01 for a time.</summary>
+    public object[] EmptyCells() => Columns.Select(column => column.ToCell(column.Kind == ColumnKind.Time ? DateTime.UnixEpoch : null)).ToArray();
 
     public object[] KeyCells(object[] values)
     {
@@ -256,39 +265,53 @@ internal sealed class CellComparer : IComparer<object>, IComparer<object[]>
 }
 
 /// <summary>The plugin's tables in memory. A row goes in and out as a copy, as through the database.</summary>
-internal sealed class MemoryStorage(FakeHotel hotel, bool inTransaction = false) : IStorage
+internal sealed class MemoryStorage(FakeHotel hotel, MemoryTransaction? transaction = null) : IStorage
 {
-    public ITable<TRow> Table<TRow>() where TRow : class, new() => new MemoryTable<TRow>(hotel, hotel.Table(typeof(TRow)));
+    public ITable<TRow> Table<TRow>() where TRow : class, new() => new MemoryTable<TRow>(hotel, hotel.Table(typeof(TRow)), transaction);
 
+    /// <summary>Only the storage that the work gets is part of the transaction. A write through another storage is a write of its own.</summary>
     public async ValueTask TransactionAsync(Func<IStorage, ValueTask> work)
     {
-        if (inTransaction) {
+        if (transaction != null) {
             throw new InvalidOperationException("A transaction is already open here.");
         }
 
         await hotel.CallAsync(null, false);
-        var before = hotel.Rows.ToDictionary(table => table.Key, table => new SortedDictionary<object[], object[]>(table.Value, CellComparer.Instance));
+        var opened = new MemoryTransaction(hotel);
+        await work(new MemoryStorage(hotel, opened));
+        opened.Commit();
+    }
+}
 
-        try {
-            await work(new MemoryStorage(hotel, true));
-        }
-        catch {
-            hotel.Rows.Clear();
+/// <summary>The rows as one transaction sees them. Its writes reach the tables of the hotel only when the work ends without an error.</summary>
+internal sealed class MemoryTransaction(FakeHotel hotel)
+{
+    private readonly Dictionary<TableModel, SortedDictionary<object[], object[]>> _rows = [];
+    private readonly List<(TableModel Table, object[] Key)> _written = [];
 
-            foreach (var (table, rows) in before) {
-                hotel.Rows[table] = rows;
+    public SortedDictionary<object[], object[]> RowsOf(TableModel table) =>
+        _rows.TryGetValue(table, out var rows) ? rows : _rows[table] = new(hotel.RowsOf(table), CellComparer.Instance);
+
+    public void Written(TableModel table, object[] key) => _written.Add((table, key));
+
+    public void Commit()
+    {
+        foreach (var (table, key) in _written) {
+            if (_rows[table].TryGetValue(key, out var row)) {
+                hotel.RowsOf(table)[key] = row;
             }
-
-            throw;
+            else {
+                hotel.RowsOf(table).Remove(key);
+            }
         }
     }
 }
 
-internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model) : ITable<TRow> where TRow : class, new()
+internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, MemoryTransaction? transaction) : ITable<TRow> where TRow : class, new()
 {
     private const int LargestLimit = 1000;
 
-    private SortedDictionary<object[], object[]> Rows => hotel.RowsOf(model);
+    private SortedDictionary<object[], object[]> Rows => transaction?.RowsOf(model) ?? hotel.RowsOf(model);
 
     public async ValueTask<TRow?> GetAsync(params object[] key)
     {
@@ -382,6 +405,7 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model) : ITa
     {
         var cells = model.KeyCells(key);
         await hotel.CallAsync(null, false);
+        transaction?.Written(model, cells);
 
         return Rows.Remove(cells);
     }
@@ -392,7 +416,9 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model) : ITa
             throw Invalid(reason);
         }
 
-        Rows[model.KeyOf(cells)] = cells;
+        var key = model.KeyOf(cells);
+        transaction?.Written(model, key);
+        Rows[key] = cells;
     }
 
     private int Searchable(ColumnModel column) =>

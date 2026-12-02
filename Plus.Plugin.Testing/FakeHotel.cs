@@ -47,7 +47,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
     private readonly List<LogLine> _log = [];
     private readonly List<FakePlayer> _players = [];
     private readonly List<TableModel> _tables = [];
-    private readonly Dictionary<(Type Table, PlayerId Player), object> _data = [];
+    private readonly Dictionary<(Type Table, PlayerId Player), HeldRow> _data = [];
     private readonly Dictionary<Type, List<HandlerBinding>> _handlers = [];
     private readonly Dictionary<string, CommandBinding> _commands = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Type> _rconCommands = new(StringComparer.Ordinal);
@@ -164,8 +164,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
         player.IsOnline = true;
 
         foreach (var table in _tables.Where(table => table.PlayerData)) {
-            var key = table.KeyCells([player.Id]);
-            _data[(table.Class, player.Id)] = table.Row(RowsOf(table).TryGetValue(key, out var stored) ? stored : WithKey(table, key));
+            var row = RowsOf(table).TryGetValue(table.KeyCells([player.Id]), out var stored) ? table.Row(stored) : table.NewRow(player.Id);
+            _data[(table.Class, player.Id)] = new(row, table.Cells(row));
         }
 
         Publish(new PlayerLoggedIn(player));
@@ -506,8 +506,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
             throw new InvalidOperationException($"{typeof(TData).Name} is not a player data class of this plugin. Mark it with [PlayerData].");
         }
 
-        return _data.TryGetValue((typeof(TData), player.Id), out var row)
-            ? (TData)row
+        return _data.TryGetValue((typeof(TData), player.Id), out var held)
+            ? (TData)held.Row
             : throw new InvalidOperationException($"The data of player {player.Id} is not loaded. Player data is there for players who are online. Use a table read for other players.");
     }
 
@@ -819,32 +819,31 @@ public sealed partial class FakeHotel : IAsyncDisposable
         }
     }
 
-    /// <summary>Saves the player rows that are in memory. A row that does not fit its columns is left out, and the log says why.</summary>
+    /// <summary>
+    /// Saves the player rows that changed since they were loaded or saved. A row that does not fit its columns is left out, and the log says why.
+    /// Such a row is not tried again until it changes.
+    /// </summary>
     private void Save(PlayerId? only)
     {
-        foreach (var ((type, playerId), row) in _data.Where(held => only == null || held.Key.Player == only).ToList()) {
+        foreach (var ((type, playerId), held) in _data.Where(held => only == null || held.Key.Player == only).ToList()) {
             var table = Table(type);
-            var cells = table.Cells(row);
+            var cells = table.Cells(held.Row);
+
+            if (cells.SequenceEqual(held.Saved) || held.Refused != null && cells.SequenceEqual(held.Refused)) {
+                continue;
+            }
 
             if (table.Refusal(cells) is { } reason) {
+                held.Refused = cells;
                 AddLog(PluginLogLevel.Error, $"The data of player {playerId} in the table '{table.Name}' was not saved: {reason}");
 
                 continue;
             }
 
             RowsOf(table)[table.KeyOf(cells)] = cells;
+            held.Saved = cells;
+            held.Refused = null;
         }
-    }
-
-    private static object[] WithKey(TableModel table, object[] key)
-    {
-        var cells = table.EmptyCells();
-
-        for (var i = 0; i < table.Key.Length; i++) {
-            cells[Array.IndexOf(table.Columns, table.Key[i])] = key[i];
-        }
-
-        return cells;
     }
 
     private void Publish(IPluginEvent e)
@@ -1043,6 +1042,17 @@ public sealed partial class FakeHotel : IAsyncDisposable
         catch (ReflectionTypeLoadException e) {
             return e.Types.Where(type => type != null).ToArray()!;
         }
+    }
+
+    private sealed class HeldRow(object row, object[] saved)
+    {
+        public object Row { get; } = row;
+
+        /// <summary>The cells as the table has them. A row that nobody changed is not saved.</summary>
+        public object[] Saved { get; set; } = saved;
+
+        /// <summary>The cells that were refused last, or null.</summary>
+        public object[]? Refused { get; set; }
     }
 
     private sealed class Timer(string what, TimeSpan every, Func<ValueTask> work)

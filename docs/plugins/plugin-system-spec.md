@@ -284,7 +284,9 @@ Default limits (the owner can change them; phase 0 sets the numbers from measure
 | Calls per second per plugin | 2 000 |
 | A handler on the plugin's queue may run | 30 s |
 | Largest message from a plugin | 256 KB |
-| Messages from one player to plugins, per second. The ready signal of the client does not count | 10 |
+| Messages from one player to plugins, per second. The ready signal and the error reports of the client do not count | 10 |
+| Ready signals and error reports from one player, per minute | 10 each |
+| Body of a message from a client part, to a client part | 8 KB, 64 KB |
 | Events kept for one plugin (`EventBuffer`) | 20 000 |
 | Player data is saved every (`PlayerDataSaveMs`) | 5 s |
 | Open storage transactions per plugin, longest time | 4, 10 s |
@@ -463,7 +465,7 @@ Changes in the emulator:
 - Wired: a proxy box for effects, conditions and triggers; registry entries that plugins can add under their id prefix and that the emulator keeps while the plugin is not loaded; a "skipped" result for a condition; a named plugin event kind for triggers; the action list that a box returns, applied through the engine's own way to publish changes. The Wired engine is the most complex area; phase 0 writes its design note, because the SDK depends on it.
 - Furniture: a lookup by interaction name before the enum switch in `ItemInteractorFactory`, a refresh of the item definitions when a plugin adds a name while the server runs, and parameters for the ball logic. The emulator calls the walk-on step of an interaction in one place only today, and never calls the walk-off and move steps. These call sites are added. The room map knows only the built-in ball; it also registers a ball from a plugin.
 - Rooms: an inbox with a time limit and a size limit for room actions that come from a plugin call. A full inbox refuses the call at once.
-- One packet pair for plugin messages in a custom range, with its entries in the revision maps, and the same pair in Volt. Outgoing packets get a way to write a block of bytes. The plugin packets are marked as client extension packets, so a client of another kind never gets them. An older Volt without plugin support ignores them.
+- One packet pair for plugin messages in a custom range, with its entries in the revision maps, and the same pair in Volt. Outgoing packets get a way to write a block of bytes. The plugin packets are marked as client extension packets, so a client of another kind never gets them. An older Volt without plugin support ignores them. The pair is packet 4090 in both directions, in the range `client_extensions`. [Client messages](client-messages.md) gives the byte layout, the JSON rules and the messages of Volt.
 - For the client parts in Volt: the ready signal and its event; the list of active plugins with their `messages` number and a start counter, sent to a client after login, also when it is empty, and again when a plugin starts or stops; the error reports of client parts, counted for the plugins the emulator knows; and the list of Wired editors. The emulator remembers which client parts of a player are ready, and gives the event "client part ready" again after a restart of the plugin process. The emulator does not store or serve client files and themes.
 - Installers: the `plugins` folder of the emulator is added to the backup.
 - Settings, texts and permission keys: registration with an owner prefix.

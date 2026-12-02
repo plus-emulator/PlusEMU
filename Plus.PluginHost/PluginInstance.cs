@@ -377,6 +377,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     public ValueTask<byte[]> CallAsync(CallKind kind, byte[] body) => _host.CallAsync(Index, kind, body);
 
+    /// <summary>The name of a Wired trigger of this plugin, or null when the class is none of its triggers.</summary>
+    public string? TriggerName(Type type) => _wired?.TriggerName(type);
+
     /// <summary>Lets a call run without waiting for it. A failure goes to the plugin's log.</summary>
     public async void Forget(ValueTask call, string what)
     {

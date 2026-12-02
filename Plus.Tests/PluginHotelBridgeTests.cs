@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Data;
 using Dapper;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
 using Plus.Core.Language;
@@ -9,7 +10,9 @@ using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
+using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Rooms.Chat.Commands;
+using Plus.HabboHotel.Rooms.Chat.Commands.Administrator;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
@@ -132,6 +135,57 @@ public partial class PlacedFurniRoomTests
         Assert.Equal("plugin:keeper", registered[0].Owner);
         Assert.Equal(["keeper.vip|keeper|Gets the VIP mark", "keeper.use|keeper|Allows keeper use."], registered[0].Keys);
         Assert.Equal([7], seen);
+    }
+
+    [Fact]
+    public async Task StaffWithTheKeySeeThePluginsAndOthersDoNot()
+    {
+        EnterAsOwner();
+        _client.GetHabbo().Client = _client;
+        var service = new StaffPluginService();
+        var commands = HotelCommands(new PluginsCommand(new ServiceCollection().AddSingleton<IPluginService>(service).BuildServiceProvider()));
+
+        Assert.False(await commands.Parse(_client, ":plugins list"));
+        Assert.Empty(service.Runs);
+
+        Allow(PermissionKeys.CommandPlugins);
+        _client.Packets.Clear();
+        Assert.True(await commands.Parse(_client, ":plugins info levels"));
+        await service.Done.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await PluginHarnessWait(() => _client.Sent.Contains(ServerPacketHeader.BroadcastMessageAlertComposer));
+
+        // The command in the game is the staff form: it cannot switch a plugin on or read the folder again.
+        Assert.Equal(["info", "levels"], service.Runs[0].Arguments);
+        Assert.True(service.Runs[0].Staff);
+    }
+
+    private static async Task PluginHarnessWait(Func<bool> done)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+
+        while (!done() && DateTime.UtcNow < deadline) {
+            await Task.Delay(10);
+        }
+
+        Assert.True(done());
+    }
+
+    private sealed class StaffPluginService : IPluginService
+    {
+        public List<(string[] Arguments, bool Staff)> Runs { get; } = [];
+        public TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IReadOnlyList<PluginStatus> List() => [];
+
+        public Task<IReadOnlyList<string>> RunCommandAsync(string[] arguments, bool staff)
+        {
+            Runs.Add((arguments, staff));
+            Done.TrySetResult();
+
+            return Task.FromResult<IReadOnlyList<string>>(["Levels (levels), version 1.0.0", "State: Active"]);
+        }
+
+        public Task StopAsync() => Task.CompletedTask;
     }
 
     [Fact]

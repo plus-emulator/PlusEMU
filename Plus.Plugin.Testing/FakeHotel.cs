@@ -193,7 +193,11 @@ public sealed class FakeHotel : IAsyncDisposable
         await StepAsync();
     }
 
-    public async Task EnterRoomAsync(FakePlayer player, RoomInfo room)
+    /// <summary>
+    /// The player enters a room. A player in another room leaves it first. Then the room entry hooks are asked.
+    /// A stopped player is in no room and gets the reason as an alert.
+    /// </summary>
+    public async Task<HookResult> EnterRoomAsync(FakePlayer player, RoomInfo room)
     {
         RequireRunning();
         RequireOnline(player);
@@ -206,7 +210,26 @@ public sealed class FakeHotel : IAsyncDisposable
         player.Tile = default;
         Publish(new PlayerEnteredRoom(player, room));
         await StepAsync();
+
+        return new(true, "");
     }
+
+    /// <summary>The player uses a furni in their room. The furni use hooks are asked first. The player gets a reason as a whisper.</summary>
+    public Task<HookResult> UseFurniAsync(FakePlayer player, FurniInfo furni) => throw new NotImplementedException();
+
+    /// <summary>
+    /// The player places a furni from the inventory in their room. The furni placing hooks are asked first. The player gets a reason as a whisper.
+    /// The furni that the plugin hears of gets a new id.
+    /// </summary>
+    public Task<HookResult> PlaceFurniAsync(FakePlayer player, FurniDefinition furni, Tile tile, int rotation = 0) => throw new NotImplementedException();
+
+    /// <summary>The player moves or turns a furni in their room. The furni moving hooks are asked first. The player gets a reason as a whisper.</summary>
+    public Task<HookResult> MoveFurniAsync(FakePlayer player, FurniInfo furni, Tile target, int rotation) => throw new NotImplementedException();
+
+    /// <summary>The player buys an offer of the catalogue. The purchase hooks are asked first. The player gets a reason as an alert.</summary>
+    /// <param name="amount">How many times the offer is bought.</param>
+    public Task<HookResult> PurchaseAsync(FakePlayer player, int pageId, int offerId, string offerName, int amount = 1, int credits = 0) =>
+        throw new NotImplementedException();
 
     public async Task LeaveRoomAsync(FakePlayer player)
     {

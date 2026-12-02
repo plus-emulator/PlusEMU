@@ -18,7 +18,7 @@ internal readonly record struct Hello(int Protocol, string Runtime, int ProcessI
             reader.ReadInt32());
 }
 
-internal readonly record struct HostLimits(int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug) : IWireBody<HostLimits>
+internal readonly record struct HostLimits(int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug, int SaveMs) : IWireBody<HostLimits>
 {
     public void Write(WireWriter writer)
     {
@@ -26,13 +26,15 @@ internal readonly record struct HostLimits(int QueueStuckSeconds, int LogLinesPe
         writer.WriteInt32(LogLinesPerMinute);
         writer.WriteInt32(StartSeconds);
         writer.WriteBool(Debug);
+        writer.WriteInt32(SaveMs);
     }
 
     public static HostLimits Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadInt32(),
             reader.ReadInt32(),
-            reader.ReadBool());
+            reader.ReadBool(),
+            reader.ReadInt32());
 }
 
 internal readonly record struct PluginLoad(ushort Index, string Id, string Version, string AssemblyPath, string DataDirectory) : IWireBody<PluginLoad>
@@ -455,7 +457,7 @@ internal readonly record struct PlayerText(int PlayerId, string Text) : IWireBod
             reader.ReadString());
 }
 
-internal readonly record struct Event(ushort Type, ushort Plugin, ulong Sequence, byte[] Body) : IWireMessage<Event>
+internal readonly record struct Event(ushort Type, ushort Plugin, ulong Sequence, ulong Version, byte[] Body) : IWireMessage<Event>
 {
     public static MessageKind Wire => MessageKind.Event;
 
@@ -464,6 +466,7 @@ internal readonly record struct Event(ushort Type, ushort Plugin, ulong Sequence
         writer.WriteUInt16(Type);
         writer.WriteUInt16(Plugin);
         writer.WriteUInt64(Sequence);
+        writer.WriteUInt64(Version);
         writer.WriteBytes(Body);
     }
 
@@ -471,19 +474,23 @@ internal readonly record struct Event(ushort Type, ushort Plugin, ulong Sequence
         new(reader.ReadUInt16(),
             reader.ReadUInt16(),
             reader.ReadUInt64(),
+            reader.ReadUInt64(),
             reader.ReadBytes().ToArray());
 }
 
-internal readonly record struct PlayersOnline(PlayerSnapshot[] Players) : IWireMessage<PlayersOnline>
+internal readonly record struct PlayersOnline(ulong Version, PlayerSnapshot[] Players) : IWireMessage<PlayersOnline>
 {
     public static MessageKind Wire => MessageKind.PlayersOnline;
 
     public void Write(WireWriter writer)
     {
+        writer.WriteUInt64(Version);
         WireCodec.WriteList(writer, Players);
     }
 
-    public static PlayersOnline Read(ref WireReader reader) => new(WireCodec.ReadList<PlayerSnapshot>(ref reader, 24));
+    public static PlayersOnline Read(ref WireReader reader) =>
+        new(reader.ReadUInt64(),
+            WireCodec.ReadList<PlayerSnapshot>(ref reader, 24));
 }
 
 internal readonly record struct PlayerRef(int PlayerId) : IWireBody<PlayerRef>

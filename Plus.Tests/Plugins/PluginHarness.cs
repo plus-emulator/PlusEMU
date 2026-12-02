@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Plus.Plugin.Protocol;
 using Plus.PluginHost;
 using Plus.Plugins;
+using Plus.Plugins.Storage;
 using Xunit;
 
 namespace Plus.Tests.Plugins;
@@ -107,6 +108,12 @@ internal sealed class FakeHotel : IPluginEnvironment
     public BlockingCollection<(int PlayerId, string Text)> Whispers { get; } = new();
     public BlockingCollection<(int PlayerId, string Text)> Alerts { get; } = new();
     public ConcurrentQueue<(string Plugin, PluginLogLevel Level, string Message)> Logs { get; } = new();
+    public MemoryPluginStorage Store { get; } = new();
+
+    /// <summary>False for a hotel that gives plugins no storage.</summary>
+    public bool HasStorage { get; set; } = true;
+
+    public IPluginStorage? Storage => HasStorage ? Store : null;
 
     public (int PlayerId, string Text) NextWhisper(int seconds = 30) =>
         Whispers.TryTake(out var whisper, TimeSpan.FromSeconds(seconds)) ? whisper : throw new TimeoutException($"No whisper arrived in {seconds} s.");

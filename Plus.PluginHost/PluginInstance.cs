@@ -287,6 +287,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton(typeof(ISettings<>), typeof(SettingsHolder<>));
         _services.AddSingleton(typeof(ITexts<>), typeof(TextsHolder<>));
         _services.AddSingleton<IPlayers>(new HostPlayers(this));
+        _services.AddSingleton<IStorage>(new HostStorage(this));
         _plugin.Configure(this);
 
         var registrations = new List<Registration>();

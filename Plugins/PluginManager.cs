@@ -141,7 +141,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         // Every plugin keeps its own list of players. A plugin that did not ask for this event still learns what it changes.
         foreach (var group in Groups()) {
-            group.Connection?.Send(new Event((ushort)type, PluginChannel.NoPlugin, 0, copy));
+            group.Connection?.Send(new Event((ushort)type, PluginChannel.NoPlugin, 0, 0, copy));
         }
     }
 
@@ -150,7 +150,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     {
         lock (entry.EventGate) {
             if (entry is { Delivering: true, State: PluginState.Active, Group: { } group }) {
-                group.Connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, body));
+                group.Connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, 0, body));
 
                 return;
             }
@@ -233,7 +233,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private void SendOnlinePlayers(Group group)
     {
         try {
-            _environment.WithOnlinePlayers(players => group.Connection?.Send(new PlayersOnline(players.ToArray())));
+            _environment.WithOnlinePlayers(players => group.Connection?.Send(new PlayersOnline(0, players.ToArray())));
         }
         catch (Exception e) {
             _logger.LogError(e, "The list of online players could not be read for a plugin process");
@@ -375,7 +375,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             return;
         }
 
-        var limits = new HostLimits(_options.QueueStuckSeconds, _options.LogLinesPerMinute, _options.StartSeconds, _options.Debug);
+        var limits = new HostLimits(_options.QueueStuckSeconds, _options.LogLinesPerMinute, _options.StartSeconds, _options.Debug, _options.PlayerDataSaveMs);
         group.Connection.Send(new Welcome(ProtocolVersion.Current, limits, loads.ToArray()));
         SendOnlinePlayers(group);
 
@@ -508,11 +508,11 @@ internal sealed partial class PluginManager : IAsyncDisposable
             }
 
             while (member.Pending.TryDequeue(out var pending) && member.Group is { } group) {
-                group.Connection.Send(new Event((ushort)pending.Type, member.Index, ++member.Sequence, pending.Body));
+                group.Connection.Send(new Event((ushort)pending.Type, member.Index, ++member.Sequence, 0, pending.Body));
             }
 
             if (players != null) {
-                member.Group?.Connection?.Send(new PlayersOnline(players.ToArray()));
+                member.Group?.Connection?.Send(new PlayersOnline(0, players.ToArray()));
             }
 
             member.Delivering = true;

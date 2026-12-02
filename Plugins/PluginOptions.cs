@@ -20,6 +20,12 @@ public sealed class PluginOptions
     public int CallsInFlight { get; set; } = 256;
     public int LargestMessageKb { get; set; } = 256;
     public int LogLinesPerMinute { get; set; } = 600;
+    /// <summary>How often a plugin saves the player data that changed, in milliseconds.</summary>
+    public int PlayerDataSaveMs { get; set; } = 5000;
+
+    /// <summary>The events that the emulator keeps for one plugin that is slow, restarts or has not saved yet. A plugin that falls further behind is stopped.</summary>
+    public int EventBuffer { get; set; } = 20_000;
+
     public int FirstRestartDelayMs { get; set; } = 500;
     public int LongestRestartDelayMs { get; set; } = 30_000;
 

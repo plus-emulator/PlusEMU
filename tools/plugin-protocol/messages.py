@@ -11,7 +11,7 @@ from pathlib import Path
 
 SHAPES = [
     ("Hello", "Hello", "int Protocol, string Runtime, int ProcessId"),
-    ("HostLimits", None, "int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug"),
+    ("HostLimits", None, "int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug, int SaveMs"),
     ("PluginLoad", None, "ushort Index, string Id, string Version, string AssemblyPath, string DataDirectory"),
     ("Welcome", "Welcome", "int Protocol, HostLimits Limits, PluginLoad[] Plugins"),
     ("PluginLoaded", "PluginLoaded", "ushort Index, bool Ok, string Error"),
@@ -38,8 +38,8 @@ SHAPES = [
     ("HandlerFailed", "HandlerFailed", "ushort Plugin, string What, string Error"),
     ("Shutdown", "Shutdown", "bool Restarting"),
     ("PlayerText", None, "int PlayerId, string Text"),
-    ("Event", "Event", "ushort Type, ushort Plugin, ulong Sequence, byte[] Body"),
-    ("PlayersOnline", "PlayersOnline", "PlayerSnapshot[] Players"),
+    ("Event", "Event", "ushort Type, ushort Plugin, ulong Sequence, ulong Version, byte[] Body"),
+    ("PlayersOnline", "PlayersOnline", "ulong Version, PlayerSnapshot[] Players"),
     ("PlayerRef", None, "int PlayerId"),
     ("PlayerRoomEntry", None, "int PlayerId, int RoomId, string RoomName, int OwnerId, string OwnerName"),
     ("PlayerRoomExit", None, "int PlayerId, int RoomId"),

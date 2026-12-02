@@ -1,0 +1,171 @@
+using System.Globalization;
+using Microsoft.Extensions.DependencyInjection;
+using Plus.Plugin;
+
+namespace Plus.Tests.Plugins.Keeper;
+
+/// <summary>Keeps notes in tables and counts chat lines per player, so the tests can check plugin storage and player data.</summary>
+public sealed class KeeperPlugin : PluginBase
+{
+    /// <summary>The players and their chat counts as the plugin saw them when it started.</summary>
+    public static string StartedWith { get; private set; } = "";
+
+    public override ValueTask StartAsync(IPluginContext context, CancellationToken cancellation)
+    {
+        var online = context.Services.GetRequiredService<IPlayers>().Online.OrderBy(player => player.Id.Value);
+        StartedWith = string.Join(",", online.Select(player => $"{player.Name}:{player.Data<Stats>().Chats}").DefaultIfEmpty("nobody"));
+
+        return ValueTask.CompletedTask;
+    }
+}
+
+public enum Mood
+{
+    Calm,
+    Happy,
+    Loud,
+}
+
+[Table("notes")]
+public sealed class Note
+{
+    [Key]
+    public int Id { get; set; }
+
+    [MaxLength(40)]
+    public string Text { get; set; } = "";
+
+    [Index]
+    public long Score { get; set; }
+
+    public bool Pinned { get; set; }
+    public double Weight { get; set; }
+    public DateTime At { get; set; }
+    public Mood Mood { get; set; }
+    public PlayerId Author { get; set; }
+}
+
+[Table("visits")]
+public sealed class Visit
+{
+    [Key(0)]
+    public PlayerId Player { get; set; }
+
+    [Key(1)]
+    public RoomId Room { get; set; }
+
+    public long Times { get; set; }
+}
+
+[PlayerData("stats")]
+public sealed class Stats
+{
+    public PlayerId PlayerId { get; set; }
+    public long Chats { get; set; }
+    public string LastText { get; set; } = "";
+}
+
+public sealed class ChatCounter(IPlayers players) : IEventHandler<PlayerChatted>, IEventHandler<PlayerLoggedIn>
+{
+    private static readonly PlayerId Reader = new(1);
+
+    public ValueTask HandleAsync(PlayerChatted e, EventContext context)
+    {
+        var stats = e.Player.Data<Stats>();
+        stats.Chats++;
+        stats.LastText = e.Text;
+
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) =>
+        players.Find(Reader)?.WhisperAsync($"login {e.Player.Name} chats={e.Player.Data<Stats>().Chats} id={e.Player.Data<Stats>().PlayerId}") ?? ValueTask.CompletedTask;
+}
+
+[Command("keep")]
+public sealed class KeepCommand(IStorage storage) : ICommand
+{
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        try {
+            context.Reply(await RunAsync(context, context.Arguments));
+        }
+        catch (PluginCallException e) {
+            context.Reply($"error {e.Error}: {e.Message}");
+        }
+    }
+
+    private async ValueTask<string> RunAsync(CommandContext context, IReadOnlyList<string> words)
+    {
+        var notes = storage.Table<Note>();
+
+        switch (words[0]) {
+            case "put":
+                await notes.UpsertAsync(NoteOf(context, int.Parse(words[1]), long.Parse(words[2]), words[3]));
+
+                return "ok";
+            case "get":
+                return await notes.GetAsync(int.Parse(words[1])) is { } found ? Show(found) : "none";
+            case "many":
+                return Ids(await notes.GetManyAsync(words.Skip(1).Select(word => (object)int.Parse(word))));
+            case "range":
+                return Ids(await notes.RangeAsync(note => note.Score, long.Parse(words[1]), long.Parse(words[2]), 10, words.Count > 3));
+            case "where":
+                return Ids(await notes.WhereAsync(note => note.Score, long.Parse(words[1]), 10));
+            case "top":
+                return Ids(await notes.TopAsync(note => note.Score, int.Parse(words[1])));
+            case "count":
+                return (await notes.CountAsync()).ToString(CultureInfo.InvariantCulture);
+            case "add":
+                return (await notes.AddAsync(note => note.Score, long.Parse(words[2]), int.Parse(words[1]))).ToString(CultureInfo.InvariantCulture);
+            case "delete":
+                return (await notes.DeleteAsync(int.Parse(words[1]))).ToString();
+            case "visit":
+                return (await storage.Table<Visit>().AddAsync(visit => visit.Times, 1, context.Player.Id, new RoomId(int.Parse(words[1])))).ToString(CultureInfo.InvariantCulture);
+            case "both":
+                try {
+                    await storage.TransactionAsync(async inside =>
+                    {
+                        await inside.Table<Note>().UpsertAsync(NoteOf(context, int.Parse(words[1]), 1, "first"));
+                        await inside.Table<Note>().UpsertAsync(NoteOf(context, int.Parse(words[2]), 2, "second"));
+
+                        if (words.Count > 3) {
+                            throw new InvalidOperationException("stop the transaction");
+                        }
+                    });
+                }
+                catch (InvalidOperationException) {
+                    return "rolled back";
+                }
+
+                return "committed";
+            case "weights":
+                return Ids(await notes.TopAsync(note => note.Weight, 3));
+            case "stats":
+                var stats = context.Player.Data<Stats>();
+
+                return $"chats={stats.Chats} last={stats.LastText}";
+            case "started":
+                return KeeperPlugin.StartedWith;
+            default:
+                return "unknown";
+        }
+    }
+
+    private static Note NoteOf(CommandContext context, int id, long score, string text) => new()
+    {
+        Id = id,
+        Text = text,
+        Score = score,
+        Pinned = id % 2 == 0,
+        Weight = id + 0.5,
+        At = new DateTime(2030, 1, 1, 12, 0, 0, DateTimeKind.Utc).AddDays(id),
+        Mood = (Mood)(id % 3),
+        Author = context.Player.Id,
+    };
+
+    private static string Ids(IEnumerable<Note> notes) => string.Join(",", notes.Select(note => note.Id).DefaultIfEmpty(0));
+
+    private static string Show(Note note) =>
+        $"{note.Id}|{note.Text}|{note.Score}|{note.Pinned}|{note.Weight.ToString(CultureInfo.InvariantCulture)}|{note.At:yyyy-MM-ddTHH:mm:ss}{note.At.Kind}|{note.Mood}|{note.Author}";
+}

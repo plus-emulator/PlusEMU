@@ -95,7 +95,7 @@ public sealed class WireFormatTests
 
         AssertRoundTrip(new Hello(ProtocolVersion.Current, "11.0.0", 4242), m => Assert.Equal(4242, m.ProcessId));
         AssertRoundTrip(
-            new Welcome(1, new(30, 600, 30, true), [new(0, "levels", "1.2.0", "/stage/levels.dll", "/data/levels"), new(1, "wardrobe", "0.1.0", "/stage/w/wardrobe.dll", "/data/wardrobe")]),
+            new Welcome(1, new(30, 600, 30, true, 5000), [new(0, "levels", "1.2.0", "/stage/levels.dll", "/data/levels"), new(1, "wardrobe", "0.1.0", "/stage/w/wardrobe.dll", "/data/wardrobe")]),
             m =>
             {
                 Assert.Equal(2, m.Plugins.Length);

@@ -234,7 +234,7 @@ public sealed class FakeHotel : IAsyncDisposable
             return new(ChatOutcome.Command, text, "");
         }
 
-        foreach (var hook in HandlersOf(typeof(PlayerChatting))) {
+        foreach (var hook in HooksOf(typeof(PlayerChatting))) {
             var question = new PlayerChatting(player, room, text, kind);
             var answered = Ask(hook, question);
 
@@ -262,7 +262,7 @@ public sealed class FakeHotel : IAsyncDisposable
         var room = RequireRoom(player);
         var since = _lastWalk.TryGetValue(player.Id, out var last) && Now - last < LongAgo ? Now - last : LongAgo;
 
-        foreach (var hook in HandlersOf(typeof(PlayerWalkRequested))) {
+        foreach (var hook in HooksOf(typeof(PlayerWalkRequested))) {
             var question = new PlayerWalkRequested(player, room, player.Tile, target, since);
             var answered = Ask(hook, question);
 
@@ -728,14 +728,14 @@ public sealed class FakeHotel : IAsyncDisposable
 
     private void Publish(IPluginEvent e)
     {
-        foreach (var handler in HandlersOf(e.GetType())) {
+        foreach (var handler in _handlers.GetValueOrDefault(e.GetType()) ?? []) {
             Post($"event {e.GetType().Name} in {handler.Class.Name}",
                 () => (ValueTask)handler.Invoke(Services.GetRequiredService(handler.Class), e, new FakeEventContext(Stopping))!);
         }
     }
 
-    /// <summary>The handlers of an event in the order of the classes, or the hooks of a question in the order of their priority.</summary>
-    private List<HandlerBinding> HandlersOf(Type subject) => _handlers.TryGetValue(subject, out var list) ? list.OrderBy(binding => binding.Priority).ToList() : [];
+    /// <summary>The hooks of a question in the order of their priority. Hooks with the same priority keep the order of their classes.</summary>
+    private List<HandlerBinding> HooksOf(Type subject) => _handlers.TryGetValue(subject, out var list) ? list.OrderBy(binding => binding.Priority).ToList() : [];
 
     /// <summary>Asks one hook class. False when it threw: the hook is then skipped, or it stops the action when it has "cancel on error".</summary>
     private bool Ask(HandlerBinding hook, IPluginHook question)

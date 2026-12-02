@@ -21,6 +21,10 @@ public sealed partial class FakeHotel
     private readonly List<(Type Class, string Name)> _balls = [];
     private readonly List<FurnitureRow> _rows = [];
     private readonly Dictionary<Type, string> _triggers = [];
+    private readonly List<WiredBox> _boxes = [];
+
+    // The names of the interactions, balls and Wired boxes that the emulator took. A furniture row must name one of them.
+    private readonly HashSet<string> _owned = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The rooms and furniture definitions that plugin code reads through <see cref="IRooms"/> and <see cref="IFurniDirectory"/>.</summary>
     public FakeRooms Rooms { get; }
@@ -88,18 +92,18 @@ public sealed partial class FakeHotel
         return answer;
     }
 
+    /// <summary>Finds the Wired boxes, furni interactions and balls before the plugin's container is built.</summary>
     private void FindFurni(Type[] types)
     {
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var owned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var type in types) {
-            if (type.GetCustomAttribute<WiredTriggerAttribute>() is { } trigger && typeof(IWiredTrigger).IsAssignableFrom(type) && NameRefusal(trigger.Name) == null) {
-                _triggers[type] = trigger.Name;
-            }
+            if (WiredBox.Of(type, message => AddLog(PluginLogLevel.Warning, message)) is { } box) {
+                _boxes.Add(box);
 
-            if (WiredName(type) is { } box && NameRefusal(box) == null) {
-                owned.Add(box);
+                if (box.Kind == WiredBoxKind.Trigger && NameRefusal(box.Name) == null) {
+                    _triggers[type] = box.Name;
+                }
             }
 
             if (type.GetCustomAttribute<FurniInteractionAttribute>() is { } interaction && typeof(IFurniInteraction).IsAssignableFrom(type)) {
@@ -110,13 +114,13 @@ public sealed partial class FakeHotel
 
                 if (Accept("furni interaction", interaction.Name, refusal, type)) {
                     _interactions[interaction.Name] = (type, steps);
-                    owned.Add(interaction.Name);
+                    _owned.Add(interaction.Name);
                 }
             }
             else if (type.GetCustomAttribute<FurniBallAttribute>() is { } ball && typeof(IFurniBall).IsAssignableFrom(type)) {
                 if (Accept("ball", ball.Name, Named(ball.Name, names), type)) {
                     _balls.Add((type, ball.Name));
-                    owned.Add(ball.Name);
+                    _owned.Add(ball.Name);
                 }
             }
             else if (type.GetCustomAttribute<FurniInteractionAttribute>() != null) {
@@ -125,6 +129,33 @@ public sealed partial class FakeHotel
             else if (type.GetCustomAttribute<FurniBallAttribute>() != null) {
                 AddLog(PluginLogLevel.Warning, $"{type.Name} has [FurniBall] but does not implement {nameof(IFurniBall)}. It is not added.");
             }
+        }
+    }
+
+    /// <summary>Registers the Wired boxes with the editors that their classes give, then adds the furniture rows, as the plugin process does at the start.</summary>
+    private void AddBoxesAndRows(Type[] types)
+    {
+        foreach (var box in _boxes) {
+            string? refusal;
+
+            try {
+                var editor = ((IWiredBox)Services.GetRequiredService(box.Class)).Editor;
+                WiredBoxRules.CheckFields(editor);
+                refusal = NameRefusal(box.Name) ?? WiredBoxRules.Refusal(box, editor);
+            }
+            catch (Exception e) {
+                AddLog(PluginLogLevel.Warning, $"The Wired box '{box.Name}' was not added, because its editor could not be read: {e.Message}");
+
+                continue;
+            }
+
+            if (refusal != null) {
+                AddLog(PluginLogLevel.Warning, $"The Wired box '{box.Name}' was not added: {refusal}");
+
+                continue;
+            }
+
+            _owned.Add(box.Name);
         }
 
         foreach (var type in types) {
@@ -139,7 +170,7 @@ public sealed partial class FakeHotel
             }
 
             var refusal = NameRefusal(row.Name)?.Replace("box name", "item name", StringComparison.Ordinal)
-                          ?? (!owned.Contains(interactionName) ? "The row names an interaction, a ball or a Wired box that this plugin did not register." : null)
+                          ?? (!_owned.Contains(interactionName) ? "The row names an interaction, a ball or a Wired box that this plugin did not register." : null)
                           ?? ((row.PublicName ?? "").Length > LongestPublicName ? $"A public name has at most {LongestPublicName} characters." : null)
                           ?? (row.Width is < 1 or > LargestSide || row.Length is < 1 or > LargestSide ? $"A furni is 1 to {LargestSide} tiles wide and long." : null);
 

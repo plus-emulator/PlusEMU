@@ -673,6 +673,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
 
         FindFurni(types);
         _provider = _services.BuildServiceProvider();
+        AddBoxesAndRows(types);
     }
 
     private void Register(Type type)

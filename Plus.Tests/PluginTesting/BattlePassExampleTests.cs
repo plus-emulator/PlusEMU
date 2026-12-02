@@ -255,8 +255,8 @@ public sealed class BattlePassExampleTests
         var frank = await ReadyPlayerAsync(hotel, "Frank", diamonds: 10);
         await BuyLevelAsync(hotel, frank, 1);
 
-        // A crash after the payment and before the new XP was saved.
-        frank.Data<PassProgress>().Xp = 0;
+        // A crash after the payment and before the new XP was stored.
+        await hotel.Storage.Table<SeasonXp>().DeleteAsync(frank.Id, 1);
         var repeated = await BuyLevelAsync(hotel, frank, 1);
 
         Assert.Equal(PurchaseResult.Done, repeated);

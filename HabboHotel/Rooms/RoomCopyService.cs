@@ -10,7 +10,7 @@ public interface IRoomCopyService
 {
     /// <summary>
     /// Creates a room like the source, with the checks of room creation for the new owner, and copies its furni when asked.
-    /// Furni that need linked data are left out, and furni that can be exchanged for currency and limited furni too, unless
+    /// Furni that need linked data are left out, Wired boxes too, and furni that can be exchanged for currency and limited furni unless
     /// <paramref name="keepValuables"/> is true. A copy of a room with a floor plan of its own gets its own copy of that floor plan.
     /// </summary>
     Task<RoomCopyOutcome> Copy(uint roomId, RoomOwner owner, string name, bool withFurni, bool keepValuables);
@@ -94,9 +94,10 @@ public sealed class RoomCopyService(IRoomManager rooms, IRoomCreationService cre
         }
     }
 
-    // Furni with linked data have no complete copy, and exchange and limited furni would make value from nothing.
+    // Furni with linked data have no complete copy. The settings of a Wired box are such data, and they name furni of the source.
+    // Exchange and limited furni would make value from nothing.
     private static bool Copies(Item item, bool keepValuables) =>
-        !item.IsBuildersClub && !ItemGrants.NeedsLinkedData(item.Definition)
+        !item.IsBuildersClub && !item.IsWired && !ItemGrants.NeedsLinkedData(item.Definition)
         && (keepValuables || item.Definition.InteractionType != InteractionType.Exchange && item.UniqueNumber == 0);
 
     private sealed record FurniCopy(ItemDefinition Definition, string ExtraData, int X, int Y, double Z, int Rotation, string WallPosition);

@@ -27,7 +27,7 @@ public sealed record BatchResult(int Done, IReadOnlyList<string> Failures);
 
 public sealed record RoomCopyOptions(PlayerId NewOwnerId, string Name, bool WithFurni);
 
-/// <param name="FurniLeftOut">The furni that the copy rules left out.</param>
+/// <param name="FurniLeftOut">The furni that the copy rules left out, Wired boxes included.</param>
 public sealed record RoomCopyResult(RoomId Room, int FurniCopied, int FurniLeftOut);
 
 public interface IRooms
@@ -53,7 +53,8 @@ public interface IRooms
 
     /// <summary>
     /// Copies a room. Furni that can be exchanged for currency and limited furni are left out,
-    /// unless the hotel owner switched that off.
+    /// unless the hotel owner switched that off. Wired boxes and furni with linked data, such as teleporters and trophies,
+    /// are always left out. A room with a floor plan of its own gives the copy its own copy of that floor plan.
     /// </summary>
     ValueTask<RoomCopyResult> CopyAsync(RoomId roomId, RoomCopyOptions options);
 

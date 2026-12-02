@@ -244,8 +244,15 @@ public sealed class PluginHookTests
     [Fact]
     public async Task ManyThreadsCanAskAtTheSameTime()
     {
-        // This test is about each thread getting its own answer. A long limit keeps a busy machine from making answers late.
-        var (harness, _) = await Started(options => options.HookMicroseconds = 2_000_000, process => process.HookDelay = TimeSpan.FromMilliseconds(1));
+        // This test is about each thread getting its own answer. A long limit and long budgets keep a busy machine
+        // from making answers late or from using up the time that a room and a process may take.
+        var (harness, _) = await Started(options =>
+        {
+            options.HookMicroseconds = 2_000_000;
+            options.RoomHookBudgetMicroseconds = 600_000_000;
+            options.PlayerHookBudgetMicroseconds = 600_000_000;
+            options.ProcessHookBudgetMicroseconds = 600_000_000;
+        }, process => process.HookDelay = TimeSpan.FromMilliseconds(1));
         await using var _1 = harness;
 
         var answers = await Task.WhenAll(Enumerable.Range(0, 16).Select(room => Task.Run(() =>

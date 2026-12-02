@@ -47,6 +47,15 @@ public sealed class PluginOptions
     /// <summary>A process that does not answer a ping in this time is restarted.</summary>
     public int PingSeconds { get; set; } = 5;
 
+    /// <summary>The largest number of database connections that plugin storage uses. They are not taken from the hotel's pool.</summary>
+    public int StoragePoolSize { get; set; } = 8;
+
+    /// <summary>A storage query that runs longer than this is stopped.</summary>
+    public int StorageStatementSeconds { get; set; } = 5;
+
+    /// <summary>How long a once-only key is kept, unless the plugin keeps it for ever.</summary>
+    public int OnceKeyDays { get; set; } = 90;
+
     /// <summary>Switches the time limits off, so an author can stop in a debugger.</summary>
     public bool Debug { get; set; }
 }

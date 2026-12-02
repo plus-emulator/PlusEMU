@@ -1,18 +1,20 @@
 # Example plugins
 
-Nine small plugins written against the plugin SDK in `Plus.Plugin.Sdk`. Each one shows a part of the SDK in real code. They build, but they do not run yet: most of the SDK has no implementation in the emulator so far.
+Nine small plugins written against the plugin SDK in `Plus.Plugin.Sdk`. Each one shows a part of the SDK in real code. All of them build. `Levels` runs in the emulator today. The others use parts of the SDK that the emulator does not have yet, and the list below says which.
 
-| Plugin | Id | What it shows |
-|---|---|---|
-| `Levels` | `levels` | Player data, event handlers, commands, settings, texts, a scheduled job, a top list from storage and a reward with a once-only key. |
-| `RoomCopy` | `roomcopy` | A staff command with typed arguments that copies a room with `IRooms`. |
-| `StackCopy` | `stackcopy` | Hooks that share state with a command and hand work to the plugin's queue, a room snapshot, an inventory count and a batch call that places furni. |
-| `CustomBall` | `customball` | A ball furni with its own numbers through `[FurniBall]`, read from settings, and its furniture row through `[FurniDefinition]`. |
-| `WalkLimit` | `walklimit` | A hook that stops walk requests that come too fast, with a permission key that skips the limit. |
-| `CollisionWired` | `collision` | A Wired trigger that the plugin fires, a condition and an effect, each with a described editor form and a furniture row. |
-| `TeamWired` | `teamwired` | Wired effects and a condition that work with game teams, with a team field in the editor form. |
-| `Wardrobe` | `wardrobe` | A plugin table with a key of two columns, commands, and a permission key that carries a number per rank. |
-| `BattlePass` | `battlepass` | Tables, player data, messages to and from the client part, a request with a typed answer, rewards with once-only keys and a schedule. |
+| Plugin | Id | What it shows | Still missing in the emulator |
+|---|---|---|---|
+| `Levels` | `levels` | Player data, event handlers, commands, settings, texts, a scheduled job, a top list from storage and a reward with a once-only key. | Nothing. `IsIdle` is always false for now. |
+| `WalkLimit` | `walklimit` | A hook that stops walk requests that come too fast, with a permission key that skips the limit. | Nothing. |
+| `Wardrobe` | `wardrobe` | A plugin table with a key of two columns, commands, and a permission key that carries a number per rank. | Changing a look (`SetLookAsync`). |
+| `RoomCopy` | `roomcopy` | A staff command with typed arguments that copies a room with `IRooms`. | Rooms (`IRooms`). |
+| `StackCopy` | `stackcopy` | Hooks that share state with a command and hand work to the plugin's queue, a room snapshot, an inventory count and a batch call that places furni. | Room snapshots, furni calls and the inventory count. |
+| `CustomBall` | `customball` | A ball furni with its own numbers through `[FurniBall]`, read from settings, and its furniture row through `[FurniDefinition]`. | Furniture from plugins. |
+| `CollisionWired` | `collision` | A Wired trigger that the plugin fires, a condition and an effect, each with a described editor form and a furniture row. | Wired boxes from plugins. |
+| `TeamWired` | `teamwired` | Wired effects and a condition that work with game teams, with a team field in the editor form. | Wired boxes from plugins. |
+| `BattlePass` | `battlepass` | Tables, player data, messages to and from the client part, a request with a typed answer, rewards with once-only keys and a schedule. | Messages to the client part, purchase and furni events. |
+
+A part of the SDK that the emulator does not have yet throws `NotSupportedException` with a clear text when a plugin uses it.
 
 ## Build
 

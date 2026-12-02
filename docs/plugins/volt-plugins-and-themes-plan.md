@@ -134,11 +134,10 @@ A web server cannot tell Volt which folders exist, so the config names them. To 
   "name": "Battle Pass",
   "version": "1.0.0",
   "authors": ["Example Author"],
-  "api": "1.0",
+  "api": "1.1",
   "entry": "index-3f9a1c.js",
   "styles": ["style.css"],
   "texts": { "en": "texts/en.json", "de": "texts/de.json" },
-  "server": true,
   "messages": 1
 }
 ```
@@ -148,8 +147,8 @@ Rules:
 - The folder name is the plugin id. It follows the rule of the server: lower-case letters and digits, 3 to 24 characters, the first one a letter. The names `core` and `volt` are reserved. The id is the prefix of everything the plugin adds: windows, buttons, commands, texts, messages and saved values.
 - `entry` is the file that Volt runs. The project template gives it a name with a hash, and writes that name into `plugin.json`. So a new build has a new address, and a browser never runs an old copy.
 - `api` is the version of the stable plugin API that the plugin was built for. Volt refuses a plugin that needs a newer version and reports it.
-- `server: true` means that the plugin needs its server part. The server part has the same id.
-- `messages` is a whole number. Both parts state it. Without it the number is 0. The author raises it when the messages change in a way that the other part cannot read. Volt starts the client part only when both numbers are equal. So an old client part never talks to a new server part.
+- `messages` is a whole number. A client part that states it needs its server part, which has the same id and states the same number. A client part without `messages` has no server part and starts on its own. The author raises the number when the messages change in a way that the other part cannot read. Volt starts the client part only when both numbers are equal. So an old client part never talks to a new server part.
+- A client part with `messages` needs plugin API 1.1 and a `version` of 1 to 32 characters.
 - A plugin that uses open access (section 8) also states the Volt version it was built for.
 - The `theme.json` file is described in section 12.
 
@@ -163,7 +162,7 @@ Rules:
 4. For a theme with code, Volt waits for the code before it draws the interface. The wait runs next to the start of the game and ends after 10 seconds at most. The loading screen stays visible during the wait. Theme code that comes later is not used in that session: Volt draws its own interface and tells staff.
 5. Volt downloads the plugin files next to the rest of the start.
 6. When the game is ready, Volt runs each plugin and calls `activate`. The order is the plugin id. Volt does not wait for a slow plugin. A plugin that is ready later adds its parts then, and they appear in the running client.
-7. After login the emulator sends the list of its active plugins (section 10). A client plugin with `server: true` starts only when its server part is in that list with the same `messages` number. Volt checks this each time the list arrives and each time a `plugin.json` is loaded, in any order.
+7. After login the emulator sends the list of its active plugins (section 10). A client plugin that states `messages` starts only when its server part is in that list with the same `messages` number. Volt checks this each time the list arrives and each time a `plugin.json` is loaded, in any order.
 8. When `activate` of a plugin is done, Volt tells the emulator that this client part is ready (section 10).
 
 **Addresses.** All addresses of plugin and theme files start at the address where the Volt files are, also when Volt runs under a path such as `/client/`. Nothing is taken from the page address.

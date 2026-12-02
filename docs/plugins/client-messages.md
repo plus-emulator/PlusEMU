@@ -84,7 +84,7 @@ A message from a client must fit the record of its handler:
 |---|---|
 | Body of a message from a client | 8 KB (8192 bytes) |
 | Body of a message to a client | 64 KB (65536 bytes) |
-| Messages from one player to plugins | 10 per second. `volt.ready` and `volt.error` do not count |
+| Messages from one player to plugins | 10 per second. `volt.ready` and `volt.error` do not count. Volt does not hold messages back: the emulator drops the extra ones and counts them |
 | `volt.ready` from one player | 10 per minute |
 | `volt.error` from one player | 10 per minute |
 | Client parts in one `volt.ready` | 64 |
@@ -139,14 +139,14 @@ The client parts that became ready. Several parts that become ready at the same 
 | Field | Meaning |
 |---|---|
 | `id` | The plugin id |
-| `version` | The version of the client part, 1 to 32 characters |
+| `version` | The version of the client part, 1 to 32 characters. Volt does not load a client part with `messages` whose version is empty or longer |
 | `messages` | The `messages` number of the client part |
 
 - Send it when `activate` of the client part is done, once for each start of the client part.
 - The server part gets the event `ClientPartReady` with the player and the version. Messages from the server part to this player go through from then on.
 - A part with another `messages` number than the server plugin is ignored and counted.
 - A part for a plugin that is not in the list is ignored.
-- The emulator remembers the ready client parts of a player until the player logs out.
+- The emulator remembers the ready client parts of a player until the player logs out. After a new login in the same page, Volt sends `volt.ready` again for the client parts that run, when the next list arrives.
 - After the plugin process ends and starts again, the emulator gives the server part the event again for every online player whose client part is ready. Volt does not send `volt.ready` again for that.
 - When the start counter goes up, the emulator forgets the ready client parts of that plugin. The new client part sends `volt.ready` again.
 
@@ -161,7 +161,7 @@ An error of a client part, for a plugin that has a server part.
 | Field | Meaning |
 |---|---|
 | `id` | The plugin id |
-| `kind` | A short word for where the error happened, such as `activate`, `render`, `message` or `timer`. 1 to 32 characters |
+| `kind` | A short word for where the error happened, such as `activate`, `render`, `message` or `timer`. 1 to 32 characters. Volt sends an error at the start as `activate`, and an error while a window draws as `render` with the id of the window at the start of `text` |
 | `text` | A short text. The emulator keeps the first 200 characters |
 
 - The emulator counts the reports per plugin and keeps the last 5. The owner sees them with `plugins info <id>`.

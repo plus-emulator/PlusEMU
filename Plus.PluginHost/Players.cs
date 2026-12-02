@@ -149,6 +149,9 @@ internal sealed class PlayerRightsStore
     private readonly ConcurrentDictionary<int, (HashSet<string> Keys, Dictionary<string, int> Numbers)> _players = new();
     private HashSet<string> _declared = [];
 
+    /// <summary>True when the plugin reads at least one key. The emulator then sends it every login with its own number.</summary>
+    public bool Any => _declared.Count > 0;
+
     public void Declare(IEnumerable<string> keys) => _declared = keys.ToHashSet(StringComparer.Ordinal);
 
     public void Take(PlayerRightsRow[] rows)

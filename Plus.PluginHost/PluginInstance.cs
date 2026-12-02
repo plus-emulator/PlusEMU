@@ -125,7 +125,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     /// <summary>True for an event that the emulator sends to this plugin with the plugin's own number.</summary>
     private bool GetsItsOwn(PluginEventType type) =>
-        _eventHandlers.ContainsKey(type) || _data.Any && type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut;
+        _eventHandlers.ContainsKey(type) || _data.Any && type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut || Rights.Any && type == PluginEventType.PlayerLoggedIn;
 
     private PlayerState? Learn(PluginEventType type, byte[] body, ulong version) => Players.Apply(type, body, version);
 

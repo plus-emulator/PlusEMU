@@ -67,6 +67,11 @@ internal sealed partial class PluginManager
             return;
         }
 
+        // The plugin hears of every login, so the rights of a player go to it before anything else about that player.
+        lock (_lock) {
+            member.EventsThisRun.Add(PluginEventType.PlayerLoggedIn);
+        }
+
         // A key of the hotel that the plugin only reads is known already.
         _environment.RegisterKeys(member.Manifest.Id, own);
         PlayerSnapshot[] online = [];

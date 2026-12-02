@@ -31,6 +31,7 @@ internal sealed class FrameConnection : IDisposable
     private int _waitingBytes;
     private int _closed;
     private int _refusing;
+    private Exception? _refused;
     private int _outputClosed;
 
     /// <param name="sendQueueBytes">
@@ -118,7 +119,9 @@ internal sealed class FrameConnection : IDisposable
     {
         if (Interlocked.Add(ref _waitingBytes, frame.Length) > _sendQueueBytes) {
             // The sender may hold locks of its own, and the close handler takes other locks. So the close runs on another thread.
+            // Another thread may close first, for example the one that writes. It then closes with this reason.
             var error = new IOException($"More than {_sendQueueBytes} bytes wait to be sent. The other side does not read.");
+            Interlocked.CompareExchange(ref _refused, error, null);
             Volatile.Write(ref _refusing, 1);
             ThreadPool.UnsafeQueueUserWorkItem(_ => Close(error), null);
 
@@ -220,6 +223,8 @@ internal sealed class FrameConnection : IDisposable
         if (Interlocked.Exchange(ref _closed, 1) != 0) {
             return;
         }
+
+        error ??= Volatile.Read(ref _refused);
 
         // Closing a pipe waits for a read or write that is in progress on it, so a close never closes a stream that
         // another thread uses right now. The reader thread closes the input. The output is closed here when no

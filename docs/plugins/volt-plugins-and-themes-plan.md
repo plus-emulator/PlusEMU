@@ -8,7 +8,7 @@ A hotel owner puts a folder in the `plugins` folder or the `themes` folder of Vo
 
 - **A client plugin** is code that runs in Volt. It can add windows, toolbar buttons, menu entries, chat commands, settings pages and more.
 - **A plugin can have a server part too.** The server part is a DLL in the `plugins` folder of the emulator. The two parts talk with named messages. The emulator never stores or serves client files.
-- **A theme** changes how the hotel looks. A hotel has one theme. Players do not choose.
+- **A theme** changes how the hotel looks. The hotel names the themes it offers. Each player picks one in the settings of the client. Without a choice the player gets the standard look of Volt, or the theme that the hotel made its default.
 - **A theme can go as far as the author wants:** from a few colours to a complete interface of its own, built on the Renderer in the same way as the interface of Volt.
 - **A whole battle pass** is one client folder and one DLL. Section 14 shows it.
 
@@ -120,9 +120,13 @@ themes/
 ```json
 {
   "plugins.enabled": ["battlepass", "clock"],
-  "theme.active": "neon"
+  "theme.active": "",
+  "theme.choices": ["liquid-glass"]
 }
 ```
+
+- `theme.active` is the theme of a player who did not choose. Empty means the standard look of Volt.
+- `theme.choices` lists the themes that a player can pick in the settings. An empty list means no choice: every player gets `theme.active`.
 
 A web server cannot tell Volt which folders exist, so the config names them. To switch a plugin off, the owner removes its name. Without the two settings Volt starts with no plugins and the standard look.
 
@@ -348,7 +352,13 @@ A client plugin runs in the page, next to Volt. Volt cannot put it in a separate
 
 ### 12.1 What a theme is
 
-A theme is a folder with a `theme.json` file. A hotel has one active theme, named in the config. Every player gets it. Players cannot choose.
+A theme is a folder with a `theme.json` file. The hotel names its themes in the config, and each player picks one.
+
+- **The choice.** The settings window of Volt has a "Theme" option when `theme.choices` is not empty. It lists "Standard" (the look of Volt) and each theme of `theme.choices` with the name from its `theme.json`. A pick applies at once, without a new login.
+- **Where the choice is kept.** In the browser of the player, per device. Volt must know the theme before the login, so a theme never shows up late over the standard look. A player on a new device starts with `theme.active`.
+- **What the hotel controls.** Only themes in `theme.choices` and the theme in `theme.active` can run. A stored choice that the hotel no longer offers is dropped, and the player gets `theme.active` again.
+- **A theme that fails.** A theme that fails or freezes is switched off on that device, as before. The player then sees the standard look and a notice, and can pick another theme.
+- **Standard themes.** Volt ships its own themes in its `themes` folder. The first one is `liquid-glass`: the same interface with a modern glass look. The standard look of Volt stays the default.
 
 ```json
 {
@@ -558,7 +568,7 @@ All decided:
 
 - The old plugin API of Volt is removed. Nobody uses it.
 - Client plugins and themes sit in the Volt folder. The emulator handles its own plugins and the messages only.
-- A hotel serves one theme. Players do not choose.
+- The hotel names the themes it offers, and each player picks one in the settings. The choice is kept per device. The standard look of Volt is the default. (This replaces the earlier decision "a hotel serves one theme, players do not choose".)
 - A theme can be a complete interface of its own, built on the Renderer like the interface of Volt.
 - Plugins are trusted code. There is no approval step. There is one release.
 

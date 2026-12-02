@@ -33,6 +33,9 @@ internal sealed partial class PluginRegistrations(IPluginRegistrationStore store
 
     private readonly Lock _gate = new();
 
+    // Loaded rooms keep the boxes of a forgotten plugin with their codes until they load again, so those codes are not given again while the hotel runs.
+    private readonly HashSet<(string Kind, int Code)> _retired = [];
+
     /// <summary>
     /// Fills the Wired registry with the boxes in the rows, and the furni table of plugins with the interactions and balls.
     /// It runs before the furniture definitions load.
@@ -89,6 +92,7 @@ internal sealed partial class PluginRegistrations(IPluginRegistrationStore store
     public int Forget(string pluginId)
     {
         lock (_gate) {
+            _retired.UnionWith(store.Load().Where(row => row.PluginId == pluginId && row.EditorCode > 0).Select(row => (row.Kind, row.EditorCode)));
             var removed = store.Forget(pluginId);
 
             foreach (var name in WiredBoxRegistry.Plugins.Values.Where(box => box.PluginId == pluginId).Select(box => box.CanonicalName).ToList()) {
@@ -105,13 +109,15 @@ internal sealed partial class PluginRegistrations(IPluginRegistrationStore store
 
     internal IPluginRegistrationStore Store => store;
 
-    private static WiredPluginDefinition Definition(string pluginId, in WiredBoxSpec spec, PluginRegistrationRow? known, IEnumerable<PluginRegistrationRow> rows)
+    private WiredPluginDefinition Definition(string pluginId, in WiredBoxSpec spec, PluginRegistrationRow? known, IEnumerable<PluginRegistrationRow> rows)
     {
         var category = CategoryOf(spec.Kind);
         var code = known?.EditorCode ?? 0;
 
         if (spec.Way != WiredEditorWay.Existing && code == 0) {
-            var taken = rows.Where(row => row.Kind == KindName(category)).Select(row => row.EditorCode).ToHashSet();
+            var kind = KindName(category);
+            var taken = rows.Where(row => row.Kind == kind).Select(row => row.EditorCode)
+                .Concat(_retired.Where(retired => retired.Kind == kind).Select(retired => retired.Code)).ToHashSet();
             code = Enumerable.Range(WiredPluginDefinition.FirstCode, WiredPluginDefinition.LastCode - WiredPluginDefinition.FirstCode + 1).First(free => !taken.Contains(free));
         }
 

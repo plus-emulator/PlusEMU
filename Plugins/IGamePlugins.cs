@@ -76,9 +76,7 @@ public interface IGamePlugins
     void RoomLoaded(Room room);
 
     /// <summary>A ball went into the goal of a team. The kicker is the avatar that kicked it last, when there is one.</summary>
-    void BallScored(Room room, Item ball, Team team, RoomUser? kicker)
-    {
-    }
+    void BallScored(Room room, Item ball, Team team, RoomUser? kicker) { }
 
     /// <summary>
     /// A named message from the client of a player, for a plugin or for the plugin layer itself (names that start with <c>volt.</c>).

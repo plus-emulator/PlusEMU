@@ -28,9 +28,12 @@ public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMes
         progress.Xp += amount;
         var after = catalog.LevelFor(progress.Xp);
 
-        if (after > before) {
-            await player.BubbleAsync(string.Format(texts.Value.TierReached, after));
+        // The client part shows the progress and a new tier itself. A player without it gets the new tier as a bubble.
+        if (messages.IsReady(player)) {
             await SendStateAsync(player);
+        }
+        else if (after > before) {
+            await player.BubbleAsync(string.Format(texts.Value.TierReached, after));
         }
     }
 

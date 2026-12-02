@@ -175,6 +175,47 @@ public sealed class GrantCommand(IPlayers players) : ICommand
         profile == null ? "none" : $"{profile.Id}:{profile.Name}:{profile.Look}:{profile.Gender}:{profile.Motto}:{(profile.IsOnline ? "online" : "offline")}";
 }
 
+/// <summary>Runs the actions that change a player, and shows a player as the plugin knows them, so the tests can check these calls.</summary>
+[Command("act")]
+public sealed class ActCommand(IPlayers players) : ICommand
+{
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        var words = context.Arguments;
+        var actions = players.Actions;
+        var player = new PlayerId(int.Parse(words[1]));
+
+        try {
+            context.Reply(words[0] switch
+            {
+                "furni" => (await actions.GiveFurniAsync(player, int.Parse(words[2]), int.Parse(words[3]), words[4])).ToString(),
+                "look" => (await actions.SetLookAsync(player, words[2], words[3])).ToString(),
+                "motto" => await Done(actions.SetMottoAsync(player, words[2])),
+                "effect" => await Done(actions.GiveEffectAsync(player, int.Parse(words[2]), Seconds(words[3]))),
+                "kick" => await Done(actions.KickAsync(player, words.Count > 2 ? words[2] : "")),
+                "mute" => await Done(actions.MuteAsync(player, Seconds(words[2]))),
+                "ban" => await Done(actions.BanAsync(player, Seconds(words[2]), words[3])),
+                "bubble" => await Done((players.Find(player) ?? context.Player).BubbleAsync(words[2], words.Count > 3 ? words[3] : "")),
+                "count" => (await players.CountFurniAsync(player, int.Parse(words[2]))).ToString(CultureInfo.InvariantCulture),
+                "whois" => players.Find(player) is { } known ? $"{known.Name}:{known.Look}:{known.Gender}:{known.Motto}:idle={known.IsIdle}" : "none",
+                _ => "unknown",
+            });
+        }
+        catch (PluginCallException e) {
+            context.Reply($"error {e.Error}: {e.Message}");
+        }
+    }
+
+    private static TimeSpan Seconds(string word) => TimeSpan.FromSeconds(double.Parse(word, CultureInfo.InvariantCulture));
+
+    private static async ValueTask<string> Done(ValueTask call)
+    {
+        await call;
+
+        return "ok";
+    }
+}
+
 [Command("keep")]
 public sealed class KeepCommand(IStorage storage) : ICommand
 {

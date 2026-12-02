@@ -96,6 +96,13 @@ internal sealed class RecordingPluginEvents : IPluginEvents
 
     public void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName) => Add($"loaded room {roomId} {roomName} owner {ownerId} {ownerName}");
 
+    /// <summary>False for a hotel where no plugin process runs.</summary>
+    public bool HasProcesses { get; set; } = true;
+
+    public void PlayerIdleChanged(int playerId, bool idle) => Add($"{(idle ? "idle" : "awake")} {playerId}");
+
+    public void PlayerChanged(in PlayerChange change) => Add($"changed {change.PlayerId} {change.Name} {change.Look} {change.Gender} {change.Motto}");
+
     private void Add(string line)
     {
         if (Fail) {

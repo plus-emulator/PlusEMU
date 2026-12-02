@@ -253,6 +253,21 @@ public sealed class UserMaintenanceServiceTests
     }
 
     [Fact]
+    public async Task AReloadedMottoIsToldToPlugins()
+    {
+        var (habbo, _, _, clients) = Setup();
+        var events = new Plus.Tests.Plugins.RecordingPluginEvents();
+        var plugins = new Plus.Plugins.GamePlugins();
+        plugins.Attach(events);
+        plugins.PlayerLoggedIn(habbo);
+        events.Forget();
+
+        Assert.True(await Service(new RecordingStore { Motto = "fresh" }, clients).ReloadMotto(7));
+
+        Assert.Equal(["changed 7 target   fresh"], events.Seen);
+    }
+
+    [Fact]
     public async Task AnAccountGateHeldByAnotherLoginDelaysTheChangeUntilReleaseAndCleansUp()
     {
         var (habbo, _, sent, clients) = Setup();

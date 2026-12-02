@@ -140,6 +140,26 @@ public sealed class UserNameServiceTests
     }
 
     [Fact]
+    public async Task ANewNameIsToldToPlugins()
+    {
+        var context = Context();
+        var room = context.Habbo.CurrentRoom!;
+        var map = new Gamemap(room, new RoomModel("rename", 0, 0, 0, 0, "00\r00", 0, 0, true),
+            TestLogging.Navigation, TestRoomSettings.Empty, TestGroupManager.Empty, TestNavigationDatabase.Instance, TestNavigationRewards.Instance);
+        typeof(Room).GetField("_gamemap", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(room, map);
+        map.AddUserToMap(room.GetRoomUserManager().GetRoomUserByHabbo(context.Habbo.Id)!, new(0, 0));
+        var events = new Plus.Tests.Plugins.RecordingPluginEvents();
+        var plugins = new Plus.Plugins.GamePlugins();
+        plugins.Attach(events);
+        plugins.PlayerLoggedIn(context.Habbo);
+        events.Forget();
+
+        await context.Service.Change(context.Client, "Renamed");
+
+        Assert.Single(events.Seen, line => line.StartsWith("changed 42 Renamed "));
+    }
+
+    [Fact]
     public void ClientNameReservationRefusesAnotherSessionAndCanBeRolledBack()
     {
         var manager = ClientManager();

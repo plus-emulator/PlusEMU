@@ -167,6 +167,64 @@ internal sealed class FakeHotel : IPluginEnvironment
 
     public void Audit(string pluginId, string text) => Audits.Enqueue((pluginId, text));
 
+    /// <summary>The furni that players have in the inventory, by player and definition.</summary>
+    public ConcurrentDictionary<(int Player, int Definition), int> Inventory { get; } = new();
+
+    /// <summary>What the actions of plugins did, one line each, in order.</summary>
+    public ConcurrentQueue<string> Done { get; } = new();
+
+    /// <summary>A furni that this hotel never gives.</summary>
+    public const int Ungivable = 666;
+
+    private bool Exists(int playerId) => Wallets.Keys.Any(key => key.Player == playerId);
+
+    private Task<CallOutcome> Act(int playerId, string line, CallOutcome? refused = null)
+    {
+        if (!Exists(playerId)) {
+            return Task.FromResult<CallOutcome>(CallStatus.NotFound);
+        }
+
+        if (refused is { } outcome) {
+            return Task.FromResult(outcome);
+        }
+
+        Done.Enqueue(line);
+
+        return Task.FromResult<CallOutcome>(CallStatus.Ok);
+    }
+
+    public Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount)
+    {
+        var outcome = Act(playerId, $"furni {playerId} {definitionId} x{amount}", definitionId == Ungivable ? new CallOutcome(CallStatus.Invalid, "The hotel does not give this furni.") : null);
+
+        if (outcome.Result.Status == CallStatus.Ok) {
+            Inventory.AddOrUpdate((playerId, definitionId), amount, (_, held) => held + amount);
+        }
+
+        return outcome;
+    }
+
+    public Task<CallOutcome> SetLookAsync(int playerId, string look, string gender) =>
+        Act(playerId, $"look {playerId} {look} {gender}", look.Contains("nope") ? new CallOutcome(CallStatus.Invalid, "refused") : null);
+
+    public Task<CallOutcome> SetMottoAsync(int playerId, string motto) => Act(playerId, $"motto {playerId} {motto}");
+
+    public Task<CallOutcome> GiveEffectAsync(int playerId, int effectId, int seconds) => Act(playerId, $"effect {playerId} {effectId} {seconds}s");
+
+    public Task<CallOutcome> KickAsync(int playerId, string reason) => Act(playerId, $"kick {playerId} {reason}".TrimEnd());
+
+    public Task<CallOutcome> MuteAsync(int playerId, int seconds) => Act(playerId, $"mute {playerId} {seconds}s");
+
+    public Task<CallOutcome> BanAsync(string pluginId, int playerId, long seconds, string reason) => Act(playerId, $"ban {playerId} {seconds}s by {pluginId}: {reason}");
+
+    public CallStatus Bubble(int playerId, string text, string image) => Act(playerId, $"bubble {playerId} {text} {image}".TrimEnd()).Result.Status;
+
+    public Task<(CallOutcome Outcome, int Count)> CountFurniAsync(int playerId, int definitionId) =>
+        Task.FromResult<(CallOutcome, int)>(Exists(playerId) ? (CallStatus.Ok, Inventory.GetValueOrDefault((playerId, definitionId))) : (CallStatus.NotFound, 0));
+
+    /// <summary>The players among <see cref="Online"/> whose avatar is idle.</summary>
+    public HashSet<int> Idle { get; } = [];
+
     /// <summary>The keys that each plugin made known to the hotel.</summary>
     public ConcurrentDictionary<string, (string Key, string Description)[]> RegisteredKeys { get; } = new();
 
@@ -196,6 +254,13 @@ internal sealed class FakeHotel : IPluginEnvironment
     {
         lock (Online) {
             use(Online.ToArray());
+        }
+    }
+
+    public void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>, IReadOnlyList<int>> use)
+    {
+        lock (Online) {
+            use(Online.ToArray(), Idle.ToArray());
         }
     }
 

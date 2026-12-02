@@ -47,6 +47,21 @@ internal interface IPluginEnvironment
     /// <summary>The public data of players, by id or by name. A player who does not exist has no entry.</summary>
     Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name) => Task.FromResult<IReadOnlyList<PlayerProfileRow>>([]);
 
+    /// <summary>Makes the plugin's own permission keys known to the hotel, so the owner can give them to ranks.</summary>
+    void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys)
+    {
+    }
+
+    /// <summary>Which of these keys a player has, and the number of each number key that the player's ranks set. A player who is not online has none.</summary>
+    PlayerRightsRow RightsOf(int playerId, IReadOnlyList<string> keys, IReadOnlyList<string> numberKeys) => new(playerId, [], []);
+
+    /// <summary>Raised with the player id when the rights of a player who is online changed.</summary>
+    event Action<int>? RightsChanged
+    {
+        add { }
+        remove { }
+    }
+
     /// <summary>Writes down what a plugin gave, took or did to a player, so the owner can see which plugin did what.</summary>
     void Audit(string pluginId, string text)
     {

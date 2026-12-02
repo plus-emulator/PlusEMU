@@ -166,6 +166,28 @@ internal sealed class FakeHotel : IPluginEnvironment
 
     public void Audit(string pluginId, string text) => Audits.Enqueue((pluginId, text));
 
+    /// <summary>The keys that each plugin made known to the hotel.</summary>
+    public ConcurrentDictionary<string, (string Key, string Description)[]> RegisteredKeys { get; } = new();
+
+    /// <summary>The keys and numbers that a player has in this hotel.</summary>
+    public ConcurrentDictionary<int, (string[] Keys, Dictionary<string, int> Numbers)> Rights { get; } = new();
+
+    public event Action<int>? RightsChanged;
+
+    public void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) => RegisteredKeys[pluginId] = keys.ToArray();
+
+    public PlayerRightsRow RightsOf(int playerId, IReadOnlyList<string> keys, IReadOnlyList<string> numberKeys) =>
+        Rights.TryGetValue(playerId, out var rights)
+            ? new(playerId, keys.Where(rights.Keys.Contains).ToArray(), numberKeys.Where(rights.Numbers.ContainsKey).Select(key => new RightNumber(key, rights.Numbers[key])).ToArray())
+            : new(playerId, [], []);
+
+    /// <summary>Gives a player new rights, as a change of rank does.</summary>
+    public void SetRights(int playerId, string[] keys, Dictionary<string, int>? numbers = null)
+    {
+        Rights[playerId] = (keys, numbers ?? []);
+        RightsChanged?.Invoke(playerId);
+    }
+
     /// <summary>The players who are online when a plugin process starts.</summary>
     public List<PlayerSnapshot> Online { get; } = [];
 

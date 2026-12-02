@@ -845,3 +845,46 @@ internal readonly record struct ProfileList(PlayerProfileRow[] Players) : IWireB
 
     public static ProfileList Read(ref WireReader reader) => new(WireCodec.ReadList<PlayerProfileRow>(ref reader, 25));
 }
+
+internal readonly record struct RightNumber(string Key, int Value) : IWireBody<RightNumber>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Key);
+        writer.WriteInt32(Value);
+    }
+
+    public static RightNumber Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct PlayerRightsRow(int PlayerId, string[] Keys, RightNumber[] Numbers) : IWireBody<PlayerRightsRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteStrings(Keys);
+        WireCodec.WriteList(writer, Numbers);
+    }
+
+    public static PlayerRightsRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadStrings(),
+            WireCodec.ReadList<RightNumber>(ref reader, 8));
+}
+
+internal readonly record struct PlayerRights(ushort Plugin, PlayerRightsRow[] Players) : IWireMessage<PlayerRights>
+{
+    public static MessageKind Wire => MessageKind.PlayerRights;
+
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt16(Plugin);
+        WireCodec.WriteList(writer, Players);
+    }
+
+    public static PlayerRights Read(ref WireReader reader) =>
+        new(reader.ReadUInt16(),
+            WireCodec.ReadList<PlayerRightsRow>(ref reader, 12));
+}

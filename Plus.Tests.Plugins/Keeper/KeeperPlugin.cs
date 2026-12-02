@@ -5,6 +5,9 @@ using Plus.Plugin;
 namespace Plus.Tests.Plugins.Keeper;
 
 /// <summary>Keeps notes in tables and counts chat lines per player, so the tests can check plugin storage and player data.</summary>
+[PermissionKey("keeper.vip", Description = "Gets the VIP mark of the keeper")]
+[PermissionKey("keeper.max_notes", Description = "How many notes a player may keep", HasNumber = true)]
+[PermissionKey("chat.filter_bypass")]
 public sealed class KeeperPlugin : PluginBase
 {
     /// <summary>The players and their chat counts as the plugin saw them when it started.</summary>
@@ -92,6 +95,11 @@ public sealed class EarlyMark : IHook<PlayerChatting>
             throw new InvalidOperationException("the early hook failed on purpose");
         }
 
+        // A hook may read rights, because they are kept in the plugin process.
+        if (e.Text == "vip?") {
+            e.Text = e.Player.Has("keeper.vip") ? "a vip" : "no vip";
+        }
+
         if (e.Text.Contains("order", StringComparison.Ordinal) || e.Text.Contains("fail", StringComparison.Ordinal)) {
             e.Text += " [k5]";
         }
@@ -110,6 +118,28 @@ public sealed class LateMark : IHook<PlayerChatting>
         if (e.Text.Contains("order", StringComparison.Ordinal) || e.Text.Contains("fail", StringComparison.Ordinal)) {
             e.Text += " [k30]";
         }
+    }
+}
+
+/// <summary>Shows the rights of the player as the plugin knows them. Only a player with the key of the command may use it.</summary>
+[Command("rights", Permission = "keeper.use")]
+public sealed class RightsCommand : ICommand
+{
+    public ValueTask ExecuteAsync(CommandContext context)
+    {
+        var player = context.Player;
+        string undeclared;
+
+        try {
+            undeclared = player.Has("keeper.other").ToString();
+        }
+        catch (InvalidOperationException) {
+            undeclared = "refused";
+        }
+
+        context.Reply($"vip={player.Has("keeper.vip")} use={player.Has("keeper.use")} bypass={player.Has("chat.filter_bypass")} notes={player.Number("keeper.max_notes", 3)} other={undeclared}");
+
+        return ValueTask.CompletedTask;
     }
 }
 

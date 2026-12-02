@@ -63,6 +63,9 @@ SHAPES = [
     ("ProfileQuery", None, "int[] Ids, string Name"),
     ("PlayerProfileRow", None, "PlayerSnapshot Player, bool Online"),
     ("ProfileList", None, "PlayerProfileRow[] Players"),
+    ("RightNumber", None, "string Key, int Value"),
+    ("PlayerRightsRow", None, "int PlayerId, string[] Keys, RightNumber[] Numbers"),
+    ("PlayerRights", "PlayerRights", "ushort Plugin, PlayerRightsRow[] Players"),
 ]
 
 # type: (write call, read call, smallest size in bytes)

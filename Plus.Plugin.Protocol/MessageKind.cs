@@ -13,6 +13,7 @@ internal enum MessageKind : byte
     PlayersOnline = 26,
     PlayerData = 27,
     PlayersGone = 28,
+    PlayerRights = 29,
     Hook = 30,
     HookResult = 31,
     Call = 40,
@@ -34,6 +35,9 @@ internal enum RegistrationKind : byte
     Text = 3,
     Event = 4,
     Hook = 5,
+
+    /// <summary>A permission key that the plugin reads. Text is its description, Usage is "1" for a key with a number per rank.</summary>
+    Permission = 6,
 }
 
 /// <summary>The events that the emulator sends. The names are the names of the SDK event records.</summary>

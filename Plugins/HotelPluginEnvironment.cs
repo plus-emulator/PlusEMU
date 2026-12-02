@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Users;
@@ -27,6 +28,7 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     private readonly IUserMaintenanceService? _maintenance;
     private readonly IUserGrantService? _grants;
     private readonly PluginProfileStore? _profiles;
+    private readonly IAccessControl? _access;
     private readonly ConcurrentDictionary<string, ChatCommand> _added = new();
     private readonly ConcurrentDictionary<string, string> _settingValues = new();
     private readonly ConcurrentDictionary<string, string> _textValues = new();
@@ -34,8 +36,9 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
 
     public HotelPluginEnvironment(ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts, ILoggerFactory loggers,
         GamePlugins? game = null, IPluginStorage? storage = null, IUserMaintenanceService? maintenance = null, IUserGrantService? grants = null,
-        PluginProfileStore? profiles = null)
+        PluginProfileStore? profiles = null, IAccessControl? access = null)
     {
+        _access = access;
         _game = game;
         _maintenance = maintenance;
         _grants = grants;
@@ -59,6 +62,9 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     public event Action<string, string>? SettingChanged;
 
     public event Action<string, string>? TextChanged;
+
+    /// <summary>Raised with the player id when the rights of a player who is online changed.</summary>
+    public event Action<int>? RightsChanged;
 
     public bool TryAddCommand(string pluginId, PluginCommand command, out string error)
     {

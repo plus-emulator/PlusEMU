@@ -159,7 +159,7 @@ Rules:
 1. The page starts and shows the loading screen of Volt, as today. Volt applies the theme values that it saved in the browser on the last visit. On a first visit the standard look shows for a moment.
 2. The start fetches `ui-config.json` early, next to the download of the game code. As soon as Volt knows the two settings, it fetches `theme.json` of the active theme and `plugin.json` of each plugin in the list. The start does not wait for the plugins.
 3. Volt applies the theme: values, images and CSS.
-4. For a theme with code, Volt waits for the code before it draws the interface. The wait runs next to the start of the game and ends after 10 seconds at most. The loading screen stays visible during the wait. Theme code that comes later is not used in that session: Volt draws its own interface and tells staff.
+4. For a theme with code, Volt waits for the code before it draws the interface. The wait runs next to the start of the game and ends after 10 seconds at most. The loading screen stays visible during the wait. Theme code that comes later is not used in that session: Volt draws its own interface and tells staff. A theme that fails or is late is undone as a whole: its values, its CSS files and the parts it replaced are taken back, so no half theme stays. Plugins start only after the start of the theme code is done.
 5. Volt downloads the plugin files next to the rest of the start.
 6. When the game is ready, Volt runs each plugin and calls `activate`. The order is the plugin id. Volt does not wait for a slow plugin. A plugin that is ready later adds its parts then, and they appear in the running client.
 7. After login the emulator sends the list of its active plugins (section 10). A client plugin that states `messages` starts only when its server part is in that list with the same `messages` number. Volt checks this each time the list arrives and each time a `plugin.json` is loaded, in any order.
@@ -303,7 +303,7 @@ Rules:
 - **Order.** Where order matters, it is a declared number first, then the plugin id. The result is the same on every load.
 - **The server decides.** A client plugin only shows things. Each action that gives or changes something goes to the server part as a message, and the server part checks it. A player can change client code in the browser, so the client is never the place for a check.
 - **Plain text.** A text that a plugin gives to a public interface part is shown as plain text, never as HTML. So a player name or a motto in a plugin window cannot carry code.
-- **Language.** One setting in the config names the language of the hotel. Volt loads the plugin texts for it, and the English texts when the plugin does not have that language.
+- **Language.** The config key `base.locale` names the language of the hotel. Volt loads the plugin texts for it, then for its base language (`de` for `de-AT`), and the English texts when the plugin has neither.
 - **Not in the stable API in this release:** catalog page layouts, parts that follow an avatar or a furni in the room, new furniture graphics and new avatar effects. Open access can reach them.
 
 ## 10. Messages between the two parts
@@ -412,12 +412,12 @@ A theme can:
 Rules:
 
 - **Jobs stay.** A replaced part does not have to do the jobs that other parts need. Volt runs them. The data of a part lives outside the part, in the shared hooks and stores of Volt, so a new part and the Volt part read the same data.
-- **Named places.** Some parts hold a place for another part: the toolbar holds the chat field and the friend bar. These places have names in the contract. A theme's toolbar says where the chat field goes. If it does not, Volt puts the chat field at a standard place.
+- **Named places.** Some parts hold a place for another part: the toolbar holds the chat field and the friend bar. These places have names in the contract. A theme's toolbar says where the chat field goes. If it does not, Volt puts the chat field at a standard place. Only a theme takes a named place: `Place` in a plugin window is a plain element.
 - **Windows of Volt draw themselves** into the window layer of the shell. A theme places them by showing or hiding them, not by layout.
 - **Only the theme replaces parts.** A plugin adds things. A plugin that wants its own navigator takes over the link with a hook (section 9).
 - **The first set of ids** is the 46 parts of the interface list and the root. Smaller pieces, such as the purse, the chat field and single room widgets, get an id when a theme needs it. Until then a theme copies the Volt component and changes it.
 - **Loading and error screens** are always those of Volt. A theme styles the loading screen with levels 1 to 3.
-- **Fall-back.** When a replaced part fails, Volt draws its own part in that place. When the root of a theme fails, Volt draws its own interface. Staff see a notice. This works because the jobs and the data are outside the parts.
+- **Fall-back.** When a replaced part fails, Volt draws its own part in that place. A theme part that is not drawn after 3 seconds counts as failed, and the Volt part stays for the session. When the root of a theme fails, Volt draws its own interface. Staff see a notice for each failed part, and the status window shows that the theme runs with a failed part. This works because the jobs and the data are outside the parts.
 
 ### 12.5 Work in Volt that themes need
 

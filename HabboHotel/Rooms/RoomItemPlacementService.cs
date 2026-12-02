@@ -20,6 +20,40 @@ public interface IRoomItemPlacementService
     void Move(Room room, GameClient session, uint itemId, int x, int y, int rotation);
     void MoveWall(Room room, GameClient session, uint itemId, string location);
     void PlaceSticky(Room room, GameClient session, uint itemId, string location);
+
+    /// <summary>
+    /// Places a floor furni with this definition from the inventory of the player, for a plugin, with the rules of a player.
+    /// Plugins are not asked or told, and the player gets no notice and no progress.
+    /// </summary>
+    /// <param name="state">A number state that the furni has, or empty to keep the state of the furni in the inventory.</param>
+    /// <param name="height">The height in the room, or null for normal stacking.</param>
+    FurniRefusal PlaceForPlugin(Room room, GameClient session, uint definitionId, int x, int y, int rotation, string state, double? height) => FurniRefusal.Ignored;
+
+    /// <summary>Moves a floor furni for a plugin, with the rules of the player. Plugins are not asked or told.</summary>
+    FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => FurniRefusal.Ignored;
+}
+
+/// <summary>Why the hotel did not place or move a furni. A player gets a notice for some of these, and a plugin gets a reason.</summary>
+public enum FurniRefusal
+{
+    None,
+
+    /// <summary>The request did not fit, or the item is busy. A player gets no notice.</summary>
+    Ignored,
+    NoRights,
+    RoomFull,
+    NotInInventory,
+    ExchangeElsewhere,
+    OneMoodlight,
+    OneToner,
+    TypeLimit,
+    OneHopper,
+
+    /// <summary>The tile, the rotation or the height does not allow the furni.</summary>
+    NotHere,
+    WallFurni,
+    State,
+    NotInRoom,
 }
 
 public sealed class RoomItemPlacementService(ISettingsManager settings, IAchievementManager achievements,
@@ -422,6 +456,11 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             quests.ProgressUserQuest(session, QuestType.FurniStack);
         }
     }
+
+    public FurniRefusal PlaceForPlugin(Room room, GameClient session, uint definitionId, int x, int y, int rotation, string state, double? height) =>
+        throw new NotImplementedException();
+
+    public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => throw new NotImplementedException();
 
     // The plugins see only a placement or a move that the hotel allows now. The placement checks the tile again.
     private static bool MayPlaceFloor(Room room, GameClient session, Item item, int x, int y, int rotation, double height) =>

@@ -23,7 +23,29 @@ public interface IRoomCreationService
 {
     Task SendCreationAvailability(GameClient session);
     Task Create(GameClient session, RoomCreationRequest request);
+
+    /// <summary>
+    /// Creates a room for an owner who may be offline, with the checks of a player's request: the name is filtered, the model and the room limit
+    /// follow the owner's access. The owner gets no packets and no progress.
+    /// </summary>
+    Task<RoomCreationResult> CreateFor(RoomOwner owner, RoomCreationRequest request, RoomDecor? decor = null) =>
+        Task.FromResult(new RoomCreationResult(RoomCreationRefusal.Failed, null, 0));
 }
+
+public enum RoomCreationRefusal
+{
+    None,
+    Name,
+    Model,
+    RoomLimit,
+    Failed,
+}
+
+/// <param name="Limit">The most rooms the owner may have, for <see cref="RoomCreationRefusal.RoomLimit"/>.</param>
+public readonly record struct RoomCreationResult(RoomCreationRefusal Refusal, RoomData? Room, int Limit);
+
+/// <summary>The walls and the floor of a new room. A copy takes them from its source.</summary>
+public sealed record RoomDecor(string Wallpaper, string Floor, string Landscape, int WallThickness, int FloorThickness);
 
 public sealed class RoomCreationService(
     IRoomDataLoader roomData,
@@ -43,6 +65,8 @@ public sealed class RoomCreationService(
             roomData.GetRoomsDataByOwnerSortByName(habbo.Id).Count >= limit,
             limit));
     }
+
+    public Task<RoomCreationResult> CreateFor(RoomOwner owner, RoomCreationRequest request, RoomDecor? decor = null) => throw new NotImplementedException();
 
     public async Task Create(GameClient session, RoomCreationRequest request)
     {

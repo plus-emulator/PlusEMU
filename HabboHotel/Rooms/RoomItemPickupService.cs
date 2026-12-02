@@ -15,6 +15,9 @@ public interface IRoomItemPickupService
     Task PickUp(GameClient session, uint itemId);
     bool TryPickUp(GameClient session, uint itemId);
     bool TryPickUpReserved(GameClient session, uint itemId, RoomItemTransfer transfer) => false;
+
+    /// <summary>Picks a furni up for a plugin, with the rules of the player. Plugins are not told, and the player gets no progress.</summary>
+    bool TryPickUpForPlugin(GameClient session, uint itemId) => false;
 }
 
 public sealed class RoomItemPickupService(
@@ -56,6 +59,8 @@ public sealed class RoomItemPickupService(
 
         return TryPickUpReserved(session, itemId, transfer!);
     }
+
+    public bool TryPickUpForPlugin(GameClient session, uint itemId) => throw new NotImplementedException();
 
     // The owner can pick up a Place Furni copy, which carries the box owner as its owner. The pick-up only removes the copy: nothing goes to the inventory and nothing is stored.
     // Rights holders and visitors are never offered it.

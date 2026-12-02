@@ -437,6 +437,9 @@ public class RoomManager : IRoomManager, IStartable
         return data;
     }
 
+    public RoomData? CreateRoom(RoomOwner owner, string name, string description, int category, int maxVisitors, int tradeSettings, RoomModel model, string wallpaper = "0.0", string floor = "0.0",
+        string landscape = "0.0", int wallthick = 0, int floorthick = 0) => throw new NotImplementedException();
+
     public ICollection<Room> GetRooms() => _rooms.Values;
 
     public void Dispose()

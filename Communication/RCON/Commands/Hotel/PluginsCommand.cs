@@ -1,16 +1,18 @@
 using Microsoft.Extensions.Logging;
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugins;
 
 namespace Plus.Communication.RCON.Commands.Hotel;
 
-internal class PluginsCommand(IPluginService plugins, ILogger<PluginsCommand> logger) : IRconCommand
+/// <summary>The answer to a JSON request holds the lines that the console would show.</summary>
+internal class PluginsCommand(IPluginService plugins, ILogger<PluginsCommand> logger) : IAcknowledgedRconCommand
 {
     public string Description => "This command is used to list, switch on, switch off, reload and restart plugins.";
 
     public string Key => "plugins";
     public string Parameters => "%action% %id%";
 
-    public async Task<bool> TryExecute(string[] parameters)
+    public async Task<GrantOutcome> Execute(string[] parameters)
     {
         var lines = await plugins.RunCommandAsync(parameters, staff: false);
 
@@ -18,6 +20,6 @@ internal class PluginsCommand(IPluginService plugins, ILogger<PluginsCommand> lo
             logger.LogInformation("{Line}", line);
         }
 
-        return lines is not [PluginConsole.Usage];
+        return lines is [PluginConsole.Usage] ? GrantOutcome.Fail(GrantOutcome.InvalidPayload, PluginConsole.Usage) : GrantOutcome.Success(lines);
     }
 }

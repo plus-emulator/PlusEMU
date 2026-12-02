@@ -57,15 +57,77 @@ public sealed class SendFirstData(Progress progress) : IEventHandler<ClientPartR
 
 public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players) : IRequestHandler<ClaimRequest, ClaimResult>
 {
-    public ValueTask<ClaimResult> HandleAsync(ClaimRequest request, MessageContext context) => throw new NotImplementedException();
+    public async ValueTask<ClaimResult> HandleAsync(ClaimRequest request, MessageContext context)
+    {
+        var result = await ClaimAsync(context.Player, request.Level, request.Track);
+
+        if (result.Ok) {
+            await progress.SendStateAsync(context.Player);
+        }
+
+        return result;
+    }
+
+    private async ValueTask<ClaimResult> ClaimAsync(IPlayer player, int level, PassTrack track)
+    {
+        if (catalog.Running is not { } season) {
+            return new ClaimResult(false, "season_over");
+        }
+
+        if (catalog.TierAt(level) is not { } tier) {
+            return new ClaimResult(false, "unknown_tier");
+        }
+
+        if (track == PassTrack.Gold && !await progress.HasGoldPassAsync(player.Id, season.Id)) {
+            return new ClaimResult(false, "no_gold_pass");
+        }
+
+        if (progress.Of(player).Xp < tier.XpNeeded) {
+            return new ClaimResult(false, "not_reached");
+        }
+
+        if (await IsClaimedAsync(player.Id, season.Id, level, track)) {
+            return new ClaimResult(false, "already_claimed");
+        }
+
+        // The keys make a retry after a crash safe: a reward that was given answers AlreadyDone.
+        foreach (var reward in catalog.RewardsOf(level, track)) {
+            await GiveAsync(player.Id, reward, OnceKey.Forever($"battlepass:{season.Id}:{level}:{reward.Slot}:{player.Id}"));
+        }
+
+        var now = DateTime.UtcNow;
+
+        if (track == PassTrack.Gold) {
+            await storage.Table<GoldClaim>().UpsertAsync(new GoldClaim { PlayerId = player.Id, SeasonId = season.Id, Level = level, ClaimedAt = now });
+        }
+        else {
+            await storage.Table<Claim>().UpsertAsync(new Claim { PlayerId = player.Id, SeasonId = season.Id, Level = level, ClaimedAt = now });
+        }
+
+        return ClaimResult.Done;
+    }
+
+    private async ValueTask<bool> IsClaimedAsync(PlayerId playerId, int seasonId, int level, PassTrack track) => track == PassTrack.Gold
+        ? await storage.Table<GoldClaim>().GetAsync(playerId, seasonId, level) != null
+        : await storage.Table<Claim>().GetAsync(playerId, seasonId, level) != null;
+
+    private ValueTask<GrantResult> GiveAsync(PlayerId playerId, Reward reward, OnceKey once) => reward.Kind switch
+    {
+        RewardKind.Credits => players.Actions.GiveCurrencyAsync(playerId, Currency.Credits, reward.Amount, once),
+        RewardKind.Duckets => players.Actions.GiveCurrencyAsync(playerId, Currency.Duckets, reward.Amount, once),
+        RewardKind.Diamonds => players.Actions.GiveCurrencyAsync(playerId, Currency.Diamonds, reward.Amount, once),
+        RewardKind.Furni => players.Actions.GiveFurniAsync(playerId, reward.FurniDefinitionId, reward.Amount, once),
+        RewardKind.Badge => players.Actions.GiveBadgeAsync(playerId, reward.Badge, once),
+        _ => throw new InvalidOperationException($"Unknown reward kind {reward.Kind}."),
+    };
 }
 
 public sealed class BuyGoldPassHandler(PassShop shop) : IRequestHandler<BuyGoldPassRequest, PurchaseResult>
 {
-    public ValueTask<PurchaseResult> HandleAsync(BuyGoldPassRequest request, MessageContext context) => throw new NotImplementedException();
+    public ValueTask<PurchaseResult> HandleAsync(BuyGoldPassRequest request, MessageContext context) => shop.BuyGoldPassAsync(context.Player, request.Price);
 }
 
 public sealed class BuyLevelHandler(PassShop shop) : IRequestHandler<BuyLevelRequest, PurchaseResult>
 {
-    public ValueTask<PurchaseResult> HandleAsync(BuyLevelRequest request, MessageContext context) => throw new NotImplementedException();
+    public ValueTask<PurchaseResult> HandleAsync(BuyLevelRequest request, MessageContext context) => shop.BuyLevelAsync(context.Player, request.Level, request.Price);
 }

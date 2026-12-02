@@ -74,16 +74,22 @@ public sealed class Reward
 public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni)
 {
     private const int MostTiers = 200;
+    private const int SeasonsAhead = 20;
 
     public Season? Current { get; private set; }
     public IReadOnlyList<Tier> Tiers { get; private set; } = [];
     public IReadOnlyList<Reward> Rewards { get; private set; } = [];
+
+    /// <summary>The season and its tiers, without the prices. The prices are settings, so they are added at each send.</summary>
     public SeasonMessage Message { get; private set; } = SeasonMessage.None;
+
+    /// <summary>The current season while it has not ended. The clock notices an end only once a minute.</summary>
+    public Season? Running => Current is { } season && season.EndsAt > DateTime.UtcNow ? season : null;
 
     public async ValueTask LoadAsync()
     {
         var now = DateTime.UtcNow;
-        var next = await storage.Table<Season>().RangeAsync(season => season.EndsAt, now, DateTime.MaxValue, 1);
+        var next = await storage.Table<Season>().RangeAsync(season => season.EndsAt, now, DateTime.MaxValue, SeasonsAhead);
         Current = next.FirstOrDefault(season => season.StartsAt <= now);
 
         if (Current == null) {
@@ -95,7 +101,7 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni)
         var tiers = await storage.Table<Tier>().WhereAsync(tier => tier.SeasonId, Current.Id, MostTiers);
         var rewards = await storage.Table<Reward>().WhereAsync(reward => reward.SeasonId, Current.Id, MostTiers * 4);
         Tiers = tiers.OrderBy(tier => tier.Level).ToList();
-        Rewards = rewards;
+        Rewards = rewards.OrderBy(reward => reward.Slot).ToList();
         Message = new SeasonMessage(Current.Id, Current.Name, Current.StartsAt, Current.EndsAt, await TierViewsAsync(), Price.Off, Price.Off);
     }
 
@@ -103,19 +109,26 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni)
 
     public int LevelFor(long xp) => Tiers.LastOrDefault(tier => tier.XpNeeded <= xp)?.Level ?? 0;
 
+    public IEnumerable<Reward> RewardsOf(int level, PassTrack track) => Rewards.Where(reward => reward.Level == level && reward.Track == track);
+
     private async ValueTask<IReadOnlyList<TierView>> TierViewsAsync()
     {
         var views = new List<TierView>();
 
         foreach (var tier in Tiers) {
-            var rewards = new List<RewardView>();
+            views.Add(new TierView(tier.Level, tier.XpNeeded, await RewardViewsAsync(tier.Level, PassTrack.Free), await RewardViewsAsync(tier.Level, PassTrack.Gold)));
+        }
 
-            foreach (var reward in Rewards.Where(reward => reward.Level == tier.Level)) {
-                var definition = reward.Kind == RewardKind.Furni ? await furni.FindAsync(reward.FurniDefinitionId) : null;
-                rewards.Add(new RewardView(reward.Kind.ToString(), reward.Amount, definition?.ClientId ?? 0, definition?.Kind == FurniKind.Wall, reward.Badge));
-            }
+        return views;
+    }
 
-            views.Add(new TierView(tier.Level, tier.XpNeeded, rewards, []));
+    private async ValueTask<IReadOnlyList<RewardView>> RewardViewsAsync(int level, PassTrack track)
+    {
+        var views = new List<RewardView>();
+
+        foreach (var reward in RewardsOf(level, track)) {
+            var definition = reward.Kind == RewardKind.Furni ? await furni.FindAsync(reward.FurniDefinitionId) : null;
+            views.Add(new RewardView(reward.Kind.ToString(), reward.Amount, definition?.ClientId ?? 0, definition?.Kind == FurniKind.Wall, reward.Badge));
         }
 
         return views;
@@ -151,5 +164,78 @@ public sealed class SeasonClock(SeasonCatalog catalog, Progress progress, IPlaye
 /// <summary>Fills a small season with rewards on both tracks when the hotel has no season, so the example shows something at once.</summary>
 public sealed class ExampleSeason(IStorage storage, IFurniDirectory furni, ISettings<BattlePassSettings> settings, IPluginLog log)
 {
-    public ValueTask FillWhenEmptyAsync() => ValueTask.CompletedTask;
+    private const int SeasonId = 1;
+    private static readonly TimeSpan Length = TimeSpan.FromDays(30);
+
+    private static readonly long[] XpNeeded = [20, 50, 90, 140, 200, 270, 350, 440, 540, 650];
+
+    // Rewards that every hotel has. A furni that the hotel does not have becomes credits.
+    private static readonly (int Level, PassTrack Track, RewardKind Kind, int Amount, string Name)[] Rewards =
+    [
+        (1, PassTrack.Free, RewardKind.Credits, 100, ""),
+        (1, PassTrack.Gold, RewardKind.Diamonds, 5, ""),
+        (2, PassTrack.Free, RewardKind.Duckets, 50, ""),
+        (2, PassTrack.Gold, RewardKind.Furni, 1, "throne"),
+        (3, PassTrack.Free, RewardKind.Furni, 1, "duck"),
+        (3, PassTrack.Gold, RewardKind.Credits, 300, ""),
+        (3, PassTrack.Gold, RewardKind.Duckets, 100, ""),
+        (4, PassTrack.Free, RewardKind.Credits, 200, ""),
+        (4, PassTrack.Gold, RewardKind.Diamonds, 10, ""),
+        (5, PassTrack.Free, RewardKind.Badge, 1, "FAN"),
+        (5, PassTrack.Gold, RewardKind.Furni, 1, "club_sofa"),
+        (6, PassTrack.Free, RewardKind.Duckets, 100, ""),
+        (6, PassTrack.Gold, RewardKind.Credits, 500, ""),
+        (7, PassTrack.Free, RewardKind.Furni, 1, "plant_pineapple"),
+        (7, PassTrack.Gold, RewardKind.Diamonds, 15, ""),
+        (8, PassTrack.Free, RewardKind.Credits, 300, ""),
+        (8, PassTrack.Gold, RewardKind.Furni, 1, "hc_chr"),
+        (9, PassTrack.Free, RewardKind.Diamonds, 5, ""),
+        (9, PassTrack.Gold, RewardKind.Credits, 500, ""),
+        (9, PassTrack.Gold, RewardKind.Duckets, 300, ""),
+        (10, PassTrack.Free, RewardKind.Credits, 500, ""),
+        (10, PassTrack.Gold, RewardKind.Badge, 1, "VIP"),
+        (10, PassTrack.Gold, RewardKind.Diamonds, 25, ""),
+    ];
+
+    public async ValueTask FillWhenEmptyAsync()
+    {
+        if (!settings.Value.ExampleSeason || await storage.Table<Season>().CountAsync() > 0) {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        await storage.TransactionAsync(async tables =>
+        {
+            await tables.Table<Season>().UpsertAsync(new Season { Id = SeasonId, Name = "Season 1", StartsAt = now.AddMinutes(-1), EndsAt = now.Add(Length) });
+
+            for (var level = 1; level <= XpNeeded.Length; level++) {
+                await tables.Table<Tier>().UpsertAsync(new Tier { SeasonId = SeasonId, Level = level, XpNeeded = XpNeeded[level - 1] });
+            }
+
+            for (var slot = 0; slot < Rewards.Length; slot++) {
+                await tables.Table<Reward>().UpsertAsync(await RewardAsync(slot, Rewards[slot]));
+            }
+        });
+        log.Info($"The hotel had no battle pass season, so the example season with {XpNeeded.Length} tiers was added.");
+    }
+
+    private async ValueTask<Reward> RewardAsync(int slot, (int Level, PassTrack Track, RewardKind Kind, int Amount, string Name) given)
+    {
+        var reward = new Reward { SeasonId = SeasonId, Level = given.Level, Slot = slot, Track = given.Track, Kind = given.Kind, Amount = given.Amount };
+
+        if (given.Kind == RewardKind.Badge) {
+            reward.Badge = given.Name;
+        }
+        else if (given.Kind == RewardKind.Furni) {
+            if (await furni.FindAsync(given.Name) is { } definition) {
+                reward.FurniDefinitionId = definition.Id;
+            }
+            else {
+                log.Warning($"The hotel has no furni {given.Name}, so the example season gives credits instead.");
+                (reward.Kind, reward.Amount) = (RewardKind.Credits, 250);
+            }
+        }
+
+        return reward;
+    }
 }

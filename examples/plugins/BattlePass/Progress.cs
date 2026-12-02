@@ -2,8 +2,10 @@ using Plus.Plugin;
 
 namespace Examples.BattlePass;
 
-public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMessages messages, ITexts<BattlePassTexts> texts)
+public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMessages messages, ITexts<BattlePassTexts> texts, ISettings<BattlePassSettings> settings)
 {
+    private const int MostClaims = 1000;
+
     public PassProgress Of(IPlayer player)
     {
         var progress = player.Data<PassProgress>();
@@ -17,15 +19,15 @@ public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMes
         return progress;
     }
 
-    public async ValueTask AddXpAsync(IPlayer player, long amount)
-    {
-        if (catalog.Current == null || amount <= 0) {
-            return;
-        }
+    public ValueTask AddXpAsync(IPlayer player, long amount) =>
+        catalog.Running == null || amount <= 0 ? ValueTask.CompletedTask : RaiseXpAsync(player, Of(player).Xp + amount);
 
+    /// <summary>Sets the XP of the player to at least this amount, and tells the player.</summary>
+    public async ValueTask RaiseXpAsync(IPlayer player, long xp)
+    {
         var progress = Of(player);
         var before = catalog.LevelFor(progress.Xp);
-        progress.Xp += amount;
+        progress.Xp = Math.Max(progress.Xp, xp);
         var after = catalog.LevelFor(progress.Xp);
 
         // The client part shows the progress and a new tier itself. A player without it gets the new tier as a bubble.
@@ -37,18 +39,33 @@ public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMes
         }
     }
 
+    public async ValueTask<bool> HasGoldPassAsync(PlayerId playerId, int seasonId) =>
+        seasonId > 0 && await storage.Table<GoldPass>().GetAsync(playerId, seasonId) != null;
+
+    public Price GoldPassPrice => new(settings.Value.GoldPassCurrency, Math.Max(0, settings.Value.GoldPassPrice));
+
+    public Price LevelPrice => new(settings.Value.LevelCurrency, Math.Max(0, settings.Value.LevelPrice));
+
     public async ValueTask SendAllAsync(IPlayer player)
     {
-        await messages.SendAsync(player, catalog.Message);
+        var season = catalog.Message;
+        await messages.SendAsync(player, season.Id == 0 ? season : season with { GoldPass = GoldPassPrice, Level = LevelPrice });
         await SendStateAsync(player);
     }
 
     public async ValueTask SendStateAsync(IPlayer player)
     {
         var progress = Of(player);
-        var claims = await storage.Table<Claim>().WhereAsync(claim => claim.PlayerId, player.Id, 1000);
-        var claimed = claims.Where(claim => claim.SeasonId == progress.SeasonId).Select(claim => claim.Level).ToList();
-        await messages.SendAsync(player, new StateMessage(progress.SeasonId, progress.Xp, catalog.LevelFor(progress.Xp), false, claimed, []));
+        var free = await storage.Table<Claim>().WhereAsync(claim => claim.PlayerId, player.Id, MostClaims);
+        var gold = await storage.Table<GoldClaim>().WhereAsync(claim => claim.PlayerId, player.Id, MostClaims);
+        var state = new StateMessage(
+            progress.SeasonId,
+            progress.Xp,
+            catalog.LevelFor(progress.Xp),
+            await HasGoldPassAsync(player.Id, progress.SeasonId),
+            free.Where(claim => claim.SeasonId == progress.SeasonId).Select(claim => claim.Level).Order().ToList(),
+            gold.Where(claim => claim.SeasonId == progress.SeasonId).Select(claim => claim.Level).Order().ToList());
+        await messages.SendAsync(player, state);
     }
 }
 

@@ -6,7 +6,7 @@ The emulator limits what a plugin may use, so one plugin cannot slow down the ho
 
 | What | Limit |
 |---|---|
-| One hook answer | 2 ms. The first answer of each hook after a start gets 100 ms. |
+| One answer of a hook or a Wired box | 2 ms. The first answer of each hook after a start gets 100 ms. |
 | All hook answers in one room | 4 ms per 50 ms |
 | All hook answers for one player outside a room | 10 ms per second |
 | All hook answers of one plugin process | 20 ms per 50 ms |
@@ -20,7 +20,11 @@ The emulator limits what a plugin may use, so one plugin cannot slow down the ho
 | `StartAsync` | 30 seconds |
 | Shortest time between two runs of a job | 250 ms |
 
-When a time budget is used up, the other hooks in that time are skipped. A skipped hook never stops the action of the player, unless it has `CancelOnError`.
+A question about what a player does in a room counts for the room and for the player. A purchase and a room entry count for the player alone. A Wired box counts for the room. All of them count for the plugin process too.
+
+When a time budget is used up, the other hooks in that time are skipped. A skipped hook never stops the action of the player, unless it has `CancelOnError`. A skipped Wired condition stops its stack. See [Wired boxes](wired.md).
+
+The plugin makes its hook classes when it starts, so the first answer is short. On a very busy machine the first answer can still come late. Then the action goes through, unless the hook has `CancelOnError`.
 
 ## Amounts and sizes
 
@@ -45,6 +49,9 @@ When a time budget is used up, the other hooks in that time are skipped. A skipp
 | Messages from one player to plugins | 10 per second |
 | A permission key | 64 characters |
 | A command name | 1 to 32 lower-case letters, digits and underscores |
+| A Wired box name | 1 to 64 lower-case letters, digits and underscores, starting with the plugin id and `_` |
+| Fields of a Wired box | 24. Number slots 0 to 15, a text of up to 1,000 characters, 1 to 20 picked furni |
+| Actions in one answer of a Wired box | 256 |
 
 ## What a hook may not do
 

@@ -37,6 +37,20 @@ The answer has the text of the plugin in `result`:
 - When the command throws, the answer has `status` 1 and `internal_error`. The error goes to the plugin log, not to the website.
 - When the plugin is not running, the answer is `busy`.
 
+## The `plugins` command over RCON
+
+The owner's `plugins` command works over RCON too. The answer has the lines that the console shows, in `result`:
+
+```json
+{"secret": "...", "command": "plugins", "parameters": ["info", "guide"]}
+```
+
+```json
+{"status": 0, "message": "ok", "result": ["Guide (guide), version 1.0.0", "State: Active", "..."]}
+```
+
+RCON can use every word of the console command: `list`, `info`, `enable`, `disable`, `reload`, `restart` and `forget`. A request with words that the command does not know answers `status` 1 and `invalid_payload`, with the usage in `detail`.
+
 ## Rules
 
 - The name starts with the plugin id and a dot, such as `guide.points`. After that come lower-case letters, digits, `_` and `.`. The whole name has at most 64 characters. A name that breaks the rule is not added, and the plugin log says why.

@@ -7,7 +7,33 @@ A plugin cannot stop the hotel. Its code runs in a separate process. When someth
 In the server console:
 
 - `plugins list` shows each plugin with its id, version and state.
-- `plugins info <id>` shows one plugin: its state and the reason, its process, its calls and failed handlers, its hooks, dropped events, client messages and commands.
+- `plugins info <id>` shows one plugin in lines like these:
+
+  ```
+  Guide (guide), version 1.0.0
+  State: Active
+  Process: plugins, process id 4242, restarts 0
+  Calls: 120, failed handlers: 1
+  Hooks: answered 3000, late 2, skipped 5. Events dropped: 0
+  Events: 0 wait to be sent, 3 are sent and not saved yet
+  Client messages: number 0, client parts ready 0, in 0, out 0, dropped 0, ready refused 0
+  Client errors: 0
+  Commands: givepoints, hello, toppoints
+  File: plugins/guide.dll
+  ```
+
+| Line | What it tells you |
+|---|---|
+| `Calls`, `failed handlers` | How many calls the plugin made, and how many times its code threw. |
+| `Hooks` | Answers that came in time, answers that came too late, and questions that were not asked because the plugin was down or silent or a time budget was used up. |
+| `Events dropped` | Step events that were not sent, because the plugin did not take events at that moment. |
+| `Events ... wait to be sent` | Events that wait for the plugin, for example while it restarts. |
+| `Events ... not saved yet` | Events that the plugin got, and that its next save of player data confirms. After a crash the emulator sends them again. |
+| `Client messages`, `Client errors` | See [Messages to the client part](client-messages.md). |
+
+`plugins forget <id>` removes the kept Wired boxes of a plugin that the owner has uninstalled. It refuses while the plugin runs, and the chat command `:plugins` does not have it. See [Wired boxes](wired.md).
+
+The same `plugins` commands work over RCON. See [RCON commands](rcon-commands.md).
 
 In the log of the emulator:
 
@@ -31,6 +57,8 @@ In the log of the emulator:
 
 - **A handler throws.** The emulator counts it as a failed handler and writes it to the log. The plugin goes on. For a command, the player gets "Something went wrong with this command."
 - **A hook throws or is late.** The hook is skipped, or the action stops when the hook has `CancelOnError`. After three late answers in a row, the emulator skips all hooks of that process until it answers again.
+- **A hook class cannot be made at the start.** The log says so, the plugin starts, and the hook fails at each question.
+- **A Wired box throws or is late.** An effect does nothing, and a condition is skipped: its stack does not run. See [Wired boxes](wired.md).
 - **A handler runs for 30 seconds.** It counts as stuck. The emulator restarts the plugin process and counts it against the plugin.
 - **A hook runs for 5 seconds.** The emulator replaces the plugin process.
 - **The plugin process ends**, for example on a crash or too much memory. The emulator starts it again, with a growing pause. It keeps the events and sends them after the start.
@@ -40,7 +68,8 @@ In the log of the emulator:
 
 ## While a plugin is down
 
-- Its hooks are not asked.
+- Its hooks are not asked, also hooks with `CancelOnError`.
+- Its Wired boxes are skipped. The furni stay Wired boxes and keep their settings.
 - Its commands answer "This command is not available right now."
 - Events wait and come after the restart.
 - After the restart the plugin gets the list of players who are online.

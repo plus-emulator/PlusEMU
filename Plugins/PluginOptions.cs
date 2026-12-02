@@ -114,6 +114,12 @@ public sealed record PluginStatus(
     /// <summary>Lossy events, such as steps, that were not sent because the plugin did not take events at that moment.</summary>
     public long EventsDropped { get; init; }
 
+    /// <summary>Events that wait to be sent to the plugin, for example while it restarts.</summary>
+    public int EventsWaiting { get; init; }
+
+    /// <summary>Events that the plugin got and has not confirmed with a save of its player data.</summary>
+    public int EventsUnsaved { get; init; }
+
     /// <summary>The <c>messages</c> number of the manifest. A client part with another number is not used.</summary>
     public int Messages { get; init; }
 

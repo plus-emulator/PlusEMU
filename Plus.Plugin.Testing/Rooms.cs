@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Plus.Plugin.Testing;
 
 /// <summary>A room of the fake hotel. It is a list of furni and avatars that a test fills, not a room engine.</summary>
@@ -121,6 +123,10 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
                     return "A wall furni has no tile, so a plugin cannot place it.";
                 }
 
+                if (!IsNumberState(item.State ?? "")) {
+                    return "The state must be a number state of the furni, and the furni in the inventory must have a number state.";
+                }
+
                 if (!Fits(room, item.Tile)) {
                     return "The furni does not fit there.";
                 }
@@ -141,14 +147,14 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
         return await BatchAsync(roomId, playerId, furni, values ? null : $"Each furni needs an id above zero, a tile from 0 to {HighestTileCoordinate} and a rotation from 0 to 7.",
             (room, player, item) =>
             {
+                if (!HasRights(room, player)) {
+                    return "The player has no rights for furni in this room.";
+                }
+
                 var at = room.Furni.FindIndex(placed => placed.Id == item.FurniId);
 
                 if (at < 0) {
                     return "The furni is not in this room.";
-                }
-
-                if (!HasRights(room, player)) {
-                    return "The player has no rights for furni in this room.";
                 }
 
                 if (!Fits(room, item.Tile)) {
@@ -173,13 +179,18 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
                 return "The furni is not in this room.";
             }
 
-            if (!HasRights(room, player)) {
+            var picked = room.Furni[at];
+
+            if (picked.OwnerId.Value <= 0 || picked.OwnerId != player.Id && !HasRights(room, player)) {
                 return "The player may not pick up this furni.";
             }
 
-            var picked = room.Furni[at];
             room.Furni.RemoveAt(at);
-            player.Furni[picked.DefinitionId] = player.Furni.GetValueOrDefault(picked.DefinitionId) + 1;
+
+            // The furni goes back to the inventory of its owner, also when another player picks it up.
+            if (_hotel.Known.FirstOrDefault(known => known.Id == picked.OwnerId) is { } owner) {
+                owner.Furni[picked.DefinitionId] = owner.Furni.GetValueOrDefault(picked.DefinitionId) + 1;
+            }
 
             return null;
         });
@@ -343,6 +354,9 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
     private static bool IsTile(Tile tile) => tile.X is >= 0 and <= HighestTileCoordinate && tile.Y is >= 0 and <= HighestTileCoordinate;
 
     private static bool IsRotation(int rotation) => rotation is >= 0 and <= 7;
+
+    /// <summary>An empty state keeps the state of the furni. Any other state is a plain number. The fake does not know how many states a furni has.</summary>
+    private static bool IsNumberState(string state) => state.Length == 0 || int.TryParse(state, NumberStyles.None, CultureInfo.InvariantCulture, out _);
 
     private static bool Turned(int rotation) => rotation % 4 == 2;
 

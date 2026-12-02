@@ -312,29 +312,38 @@ internal sealed class PlayerDataStore(IReadOnlyList<TableModel> tables)
         }
     }
 
-    /// <summary>The rows that differ from what is saved, and what to do when the emulator has stored them.</summary>
-    public (PlayerDataRow[] Rows, Action Stored) Changed()
+    /// <summary>
+    /// The rows that differ from what is saved, and what to do when the emulator has answered the save.
+    /// The answer names the rows that the emulator left out. Such a row is not sent again until it changes.
+    /// </summary>
+    public (PlayerDataRow[] Rows, Action<IReadOnlyCollection<(ushort Table, int Player)>> Stored) Changed()
     {
         lock (_lock) {
-            var changed = new List<(Held Held, Cell[] Cells)>();
+            var changed = new List<((ushort Table, int Player) Key, Held Held, Cell[] Cells)>();
             var rows = new List<PlayerDataRow>();
 
             foreach (var (key, held) in _rows) {
                 var cells = tables[key.Table].Cells(held.Row);
 
-                if (!cells.AsSpan().SequenceEqual(held.Saved)) {
-                    changed.Add((held, cells));
+                if (!cells.AsSpan().SequenceEqual(held.Saved) && (held.Refused == null || !cells.AsSpan().SequenceEqual(held.Refused))) {
+                    changed.Add((key, held, cells));
                     rows.Add(new(key.Table, key.Player, true, cells));
                 }
             }
 
             var leaving = _leaving.ToArray();
 
-            return (rows.ToArray(), () =>
+            return (rows.ToArray(), refused =>
             {
                 lock (_lock) {
-                    foreach (var (held, cells) in changed) {
-                        held.Saved = cells;
+                    foreach (var (key, held, cells) in changed) {
+                        if (refused.Contains(key)) {
+                            held.Refused = cells;
+                        }
+                        else {
+                            held.Saved = cells;
+                            held.Refused = null;
+                        }
                     }
 
                     // A player who logged in again, or out a second time, since this save started keeps the rows.
@@ -359,5 +368,8 @@ internal sealed class PlayerDataStore(IReadOnlyList<TableModel> tables)
 
         /// <summary>The cells as the database has them. A new row that nobody changed is not saved.</summary>
         public Cell[] Saved { get; set; } = saved;
+
+        /// <summary>The cells that the emulator refused last, or null.</summary>
+        public Cell[]? Refused { get; set; }
     }
 }

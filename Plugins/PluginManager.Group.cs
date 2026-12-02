@@ -389,6 +389,10 @@ internal sealed partial class PluginManager
 
         private static RegistrationOutcome AddKey(Entry member, string key, string description, bool hasNumber)
         {
+            lock (member.EventGate) {
+                member.NamedKeys = true;
+            }
+
             if (key.Length is 0 or > 64) {
                 return new(false, "A permission key has 1 to 64 characters.", "");
             }
@@ -431,6 +435,13 @@ internal sealed partial class PluginManager
 
         private RegistrationOutcome AddCommand(Entry member, Registration item)
         {
+            // The plugin process counts the key of a command as named, also when the command is refused here.
+            if (item.Permission.Length > 0) {
+                lock (member.EventGate) {
+                    member.NamedKeys = true;
+                }
+            }
+
             if (!PluginNames.IsCommandName(item.Name)) {
                 return new(false, PluginNames.CommandRuleText, "");
             }

@@ -302,6 +302,16 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.StartTimedOut = false;
                 member.AskedTypes.Clear();
                 member.EventsThisRun = [];
+
+                // What the process before this one declared does not count for the new one. It declares again when it loads.
+                lock (member.EventGate) {
+                    member.HasPlayerData = false;
+                    member.Tables = [];
+                    member.Keys = [];
+                    member.NumberKeys = [];
+                    member.NamedKeys = false;
+                }
+
                 member.KeysThisRun = new(StringComparer.Ordinal);
                 member.HooksThisRun = new();
                 member.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -643,6 +653,20 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         public ulong Sequence;
         public TableSchema[] Tables = [];
+
+        /// <summary>Saves and row reads of the plugin's player data run one after the other. So a read never sees less than a save that is on its way.</summary>
+        public readonly SemaphoreSlim DataGate = new(1, 1);
+
+        /// <summary>The save whose parts arrive now, and its rows so far.</summary>
+        public (Group? Group, uint Number) SaveOf;
+        public List<PlayerDataRow> SaveRows = [];
+        public int SaveBytes;
+
+        /// <summary>The last save that was stored. Changed while the data gate is held.</summary>
+        public (Group? Group, uint Number) LastSave;
+
+        /// <summary>True when the plugin named a permission key, also one that was refused. The plugin process then expects its own login events.</summary>
+        public bool NamedKeys;
 
         /// <summary>The permission keys that the plugin reads, and which of them carry a number. Rights of players go to the plugin for these.</summary>
         public string[] Keys = [];

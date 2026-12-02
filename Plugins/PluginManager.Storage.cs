@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Plus.Plugin.Protocol;
 using Plus.Plugins.Storage;
@@ -6,6 +7,9 @@ namespace Plus.Plugins;
 
 internal sealed partial class PluginManager
 {
+    private const int MostBytesOfOneSave = 64 * 1024 * 1024;
+    private const int SlowTableChangeSeconds = 10;
+
     /// <summary>Runs a storage call of a plugin and returns the bytes of the answer.</summary>
     private async Task<byte[]> StorageCallAsync(Group group, Entry member, Call call)
     {
@@ -33,45 +37,114 @@ internal sealed partial class PluginManager
 
                 return [];
             default:
-                var save = WireCodec.Decode<PlayerDataSave>(call.Body);
-                await storage.SavePlayerDataAsync(plugin, save.LastEvent, save.Rows);
-                Saved(member, save.LastEvent);
+                return await SaveAsync(storage, group, member, WireCodec.Decode<PlayerDataSave>(call.Body), call.Body.Length);
+        }
+    }
 
+    /// <summary>
+    /// Takes one part of a save of player data. The rows of all parts are stored when the last part arrives,
+    /// in one transaction with the number of the last event that they include.
+    /// </summary>
+    private async Task<byte[]> SaveAsync(IPluginStorage storage, Group group, Entry member, PlayerDataSave part, int bytes)
+    {
+        PlayerDataRow[] rows;
+
+        lock (member.EventGate) {
+            if (member.SaveOf != (group, part.Save)) {
+                member.SaveOf = (group, part.Save);
+                member.SaveRows = [];
+                member.SaveBytes = 0;
+            }
+
+            member.SaveBytes += bytes;
+
+            if (member.SaveBytes > MostBytesOfOneSave) {
+                member.SaveOf = default;
+                member.SaveRows = [];
+
+                throw new PluginStorageException($"One save of player data can hold {MostBytesOfOneSave / (1024 * 1024)} MB at most.");
+            }
+
+            member.SaveRows.AddRange(part.Rows);
+
+            if (!part.Last) {
                 return [];
+            }
+
+            rows = member.SaveRows.ToArray();
+            member.SaveOf = default;
+            member.SaveRows = [];
+        }
+
+        // Saves and row reads of one plugin run one after the other.
+        await member.DataGate.WaitAsync();
+
+        try {
+            // A save of a process that is gone, or one that the plugin made before a save that is stored, holds older rows.
+            if (member.Group != group || group.HasEnded || member.LastSave.Group == group && part.Save <= member.LastSave.Number) {
+                throw new PluginStorageException("This save is older than what the plugin has now. It was not stored.");
+            }
+
+            var refused = await storage.SavePlayerDataAsync(member.Manifest.Id, part.LastEvent, rows);
+            member.LastSave = (group, part.Save);
+            Saved(member, part.LastEvent);
+
+            return WireCodec.Encode(new SaveResult(refused));
+        }
+        finally {
+            member.DataGate.Release();
         }
     }
 
     private async Task DeclareAsync(IPluginStorage storage, Group group, Entry member, TableSchema[] tables)
     {
         var plugin = member.Manifest.Id;
-        await storage.DeclareAsync(plugin, tables);
-        var saved = await storage.LastEventAsync(plugin);
-        var hasPlayerData = tables.Any(table => table.PlayerData);
 
-        lock (member.EventGate) {
-            member.Tables = tables;
-            member.HasPlayerData = hasPlayerData;
+        // A save of the process before this one may still be on its way. It is stored before the rows are read here.
+        await member.DataGate.WaitAsync();
 
-            // Event numbers go on from the last save, also after a restart of the emulator.
-            if (member.Sequence < saved) {
-                member.Sequence = saved;
+        try {
+            var started = Stopwatch.GetTimestamp();
+            await storage.DeclareAsync(plugin, tables);
+
+            if (Stopwatch.GetElapsedTime(started).TotalSeconds >= SlowTableChangeSeconds) {
+                _logger.LogWarning("The tables of the plugin {Plugin} took {Seconds:0} seconds to change. If the plugin did not start in time, start it again: the change is done",
+                    plugin, Stopwatch.GetElapsedTime(started).TotalSeconds);
             }
+
+            var saved = await storage.LastEventAsync(plugin);
+            var hasPlayerData = tables.Any(table => table.PlayerData);
+
+            lock (member.EventGate) {
+                member.Tables = tables;
+                member.HasPlayerData = hasPlayerData;
+
+                // Event numbers go on from the last save, also after a restart of the emulator.
+                if (member.Sequence < saved) {
+                    member.Sequence = saved;
+                }
+            }
+
+            if (!hasPlayerData) {
+                return;
+            }
+
+            // The plugin hears of every login and logout, so the rows of a player are loaded and saved at the right time.
+            lock (_lock) {
+                member.EventsThisRun.Add(PluginEventType.PlayerLoggedIn);
+                member.EventsThisRun.Add(PluginEventType.PlayerLoggedOut);
+            }
+
+            PlayerSnapshot[] online = [];
+            _environment.WithOnlinePlayers(players => online = players.ToArray());
+            var rows = await ReadRowsAsync(member, online.Select(player => player.Id).ToList())
+                ?? throw new PluginStorageException("The storage could not load the player data.");
+
+            // The rows go before the answer to the call, so the plugin has them when it starts.
+            SendRows(group.Connection, member.Index, 0, rows);
         }
-
-        if (!hasPlayerData) {
-            return;
-        }
-
-        // The plugin hears of every login and logout, so the rows of a player are loaded and saved at the right time.
-        member.EventsThisRun.Add(PluginEventType.PlayerLoggedIn);
-        member.EventsThisRun.Add(PluginEventType.PlayerLoggedOut);
-        PlayerSnapshot[] online = [];
-        _environment.WithOnlinePlayers(players => online = players.ToArray());
-        var rows = await ReadRowsAsync(member, online.Select(player => player.Id).ToList());
-
-        // The rows go before the answer to the call, so the plugin has them when it starts.
-        if (rows.Length > 0) {
-            group.Connection.Send(new PlayerData(member.Index, 0, rows));
+        finally {
+            member.DataGate.Release();
         }
     }
 
@@ -79,6 +152,11 @@ internal sealed partial class PluginManager
     private void ProcessGone(Entry member)
     {
         PauseEvents(member);
+
+        lock (member.EventGate) {
+            member.SaveOf = default;
+            member.SaveRows = [];
+        }
 
         try {
             _environment.Storage?.Abandon(member.Manifest.Id);

@@ -15,6 +15,8 @@ internal sealed class Host : IFrameHandler
     private const int HookStuckSeconds = 5;
     private const int LongestErrorText = 4000;
 
+    private const int CallEnvelope = 64;
+
     private static readonly TimeSpan CallLimit = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan RegisterLimit = TimeSpan.FromSeconds(30);
 
@@ -32,6 +34,9 @@ internal sealed class Host : IFrameHandler
     public Host(Stream input, Stream output) => _connection = new(input, output, LargestFrame, "host");
 
     public HostLimits Limits { get; private set; }
+
+    /// <summary>The largest call that the emulator reads. A larger message would end this process.</summary>
+    public int LargestCallBytes => Limits.LargestCallBytes > 0 ? Limits.LargestCallBytes : 256 * 1024;
 
     public int Run()
     {
@@ -151,7 +156,12 @@ internal sealed class Host : IFrameHandler
             throw new InvalidOperationException("A hook cannot make calls, because the game waits for its answer. Hand the work to the plugin's queue.");
         }
 
-        var correlation = _replies.BeginAsync(CallLimit, out var pending);
+        if (body.Length > LargestCallBytes - CallEnvelope) {
+            throw new PluginCallException(CallError.Invalid, $"The call is larger than {LargestCallBytes / 1024} KB, the largest message that this hotel takes from a plugin.");
+        }
+
+        // The tables of a plugin are made or changed at its start. That may take longer than a call on a game path.
+        var correlation = _replies.BeginAsync(kind == CallKind.StorageDeclare ? RegisterLimit : CallLimit, out var pending);
 
         if (!_connection.Send(new Call(correlation, plugin, kind, 0, body))) {
             throw new PluginCallException(CallError.Unavailable, "The emulator is not reachable.");

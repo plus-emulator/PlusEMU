@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
 using Plus.Plugin.Protocol;
 using Plus.Plugins.Storage;
 
@@ -14,6 +16,8 @@ internal sealed partial class PluginManager
     private const int HighestEffect = 99_999;
     private const long LongestEffectOrMute = 365L * 24 * 60 * 60;
     private const long LongestBan = 100L * 365 * 24 * 60 * 60;
+
+    private readonly ConcurrentDictionary<(string Plugin, string Key), TaskCompletionSource> _onceCalls = new();
 
     private static readonly byte[] Done = [1];
     private static readonly byte[] AlreadyDone = [0];
@@ -157,6 +161,7 @@ internal sealed partial class PluginManager
         string[] keys;
         string[] numbers;
         (string Key, string Description)[] own;
+        bool named;
 
         lock (member.EventGate) {
             keys = member.KeysThisRun.Keys.Order(StringComparer.Ordinal).ToArray();
@@ -164,25 +169,36 @@ internal sealed partial class PluginManager
             own = member.KeysThisRun.Where(key => key.Key.StartsWith(member.Manifest.Id + ".", StringComparison.Ordinal)).Select(key => (key.Key, key.Value.Description)).ToArray();
             member.Keys = keys;
             member.NumberKeys = numbers;
+            named = member.NamedKeys;
+        }
+
+        // The plugin hears of every login, so the rights of a player go to it before anything else about that player.
+        // The plugin process expects this as soon as the plugin names a key, also when the key was refused.
+        if (named) {
+            lock (_lock) {
+                member.EventsThisRun.Add(PluginEventType.PlayerLoggedIn);
+            }
         }
 
         if (keys.Length == 0) {
             return;
         }
 
-        // The plugin hears of every login, so the rights of a player go to it before anything else about that player.
-        lock (_lock) {
-            member.EventsThisRun.Add(PluginEventType.PlayerLoggedIn);
+        try {
+            // A key of the hotel that the plugin only reads is known already.
+            _environment.RegisterKeys(member.Manifest.Id, own);
+        }
+        catch (Exception e) {
+            // The plugin still loads. Until the keys are stored, no role can hold them, so no player has them.
+            _logger.LogError(e, "The permission keys of the plugin {Plugin} could not be made known to the hotel", member.Manifest.Id);
         }
 
-        // A key of the hotel that the plugin only reads is known already.
-        _environment.RegisterKeys(member.Manifest.Id, own);
-        PlayerSnapshot[] online = [];
-        _environment.WithOnlinePlayers(players => online = players.ToArray());
-
-        if (online.Length > 0) {
-            group.Connection.Send(new PlayerRights(member.Index, online.Select(player => _environment.RightsOf(player.Id, keys, numbers)).ToArray()));
-        }
+        _environment.WithOnlinePlayers(players =>
+        {
+            lock (member.EventGate) {
+                SendRights(group.Connection, member, players);
+            }
+        });
     }
 
     /// <summary>The rights of a player who is online changed. Every plugin that reads keys gets the new rights.</summary>
@@ -210,30 +226,53 @@ internal sealed partial class PluginManager
         }
 
         var plugin = member.Manifest.Id;
+        var mine = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        if (!await storage.TryClaimAsync(plugin, key, keepForever)) {
-            return (CallStatus.AlreadyDone, AlreadyDone);
+        // A second call with the same key waits for the first. It must not answer "already done" for something that may still fail.
+        while (_onceCalls.GetOrAdd((plugin, key), mine) is { } running && running != mine) {
+            await running.Task;
         }
-
-        CallOutcome outcome;
 
         try {
-            outcome = await action();
+            if (!await storage.TryClaimAsync(plugin, key, keepForever)) {
+                return (CallStatus.AlreadyDone, AlreadyDone);
+            }
+
+            CallOutcome outcome;
+
+            try {
+                outcome = await action();
+            }
+            catch {
+                await ReleaseAsync(storage, plugin, key);
+
+                throw;
+            }
+
+            if (outcome.Status != CallStatus.Ok) {
+                await ReleaseAsync(storage, plugin, key);
+
+                return (outcome, []);
+            }
+
+            Audit(plugin, $"{whatForTheOwner} (key {key})");
+
+            return (outcome, Done);
         }
-        catch {
+        finally {
+            _onceCalls.TryRemove(new KeyValuePair<(string, string), TaskCompletionSource>((plugin, key), mine));
+            mine.SetResult();
+        }
+    }
+
+    /// <summary>Gives a once-only key back. When that fails the key stays taken, and the log says so, because nothing was given for it.</summary>
+    private async Task ReleaseAsync(IPluginStorage storage, string plugin, string key)
+    {
+        try {
             await storage.ReleaseAsync(plugin, key);
-
-            throw;
         }
-
-        if (outcome.Status != CallStatus.Ok) {
-            await storage.ReleaseAsync(plugin, key);
-
-            return (outcome, []);
+        catch (Exception e) {
+            _logger.LogError(e, "The once-only key {Key} of the plugin {Plugin} could not be given back. It stays taken, but nothing was given for it", key, plugin);
         }
-
-        Audit(plugin, $"{whatForTheOwner} (key {key})");
-
-        return (outcome, Done);
     }
 }

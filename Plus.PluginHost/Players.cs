@@ -220,8 +220,9 @@ internal sealed class PlayerDirectory
 /// </summary>
 internal sealed class PlayerRightsStore
 {
-    private readonly ConcurrentDictionary<int, (HashSet<string> Keys, Dictionary<string, int> Numbers)> _players = new();
+    private readonly ConcurrentDictionary<int, Held> _players = new();
     private HashSet<string> _declared = [];
+    private long _arrivals;
 
     /// <summary>True when the plugin reads at least one key. The emulator then sends it every login with its own number.</summary>
     public bool Any => _declared.Count > 0;
@@ -230,37 +231,54 @@ internal sealed class PlayerRightsStore
 
     public void Take(PlayerRightsRow[] rows)
     {
+        var arrival = Interlocked.Increment(ref _arrivals);
+
         foreach (var row in rows) {
-            _players[row.PlayerId] = (row.Keys.ToHashSet(StringComparer.Ordinal), row.Numbers.ToDictionary(number => number.Key, number => number.Value, StringComparer.Ordinal));
+            _players[row.PlayerId] = new(row.Keys.ToHashSet(StringComparer.Ordinal), row.Numbers.ToDictionary(number => number.Key, number => number.Value, StringComparer.Ordinal), arrival);
         }
     }
 
-    /// <summary>A number that goes up with every message of rights. A list or an event notes it when it arrives.</summary>
-    public long Now => 0;
+    /// <summary>
+    /// A number that goes up with every message of rights. Rights are taken in when their message arrives, but a list of players
+    /// or a logout is handled later, on the queue of the plugin. So each of those notes this number when it arrives.
+    /// </summary>
+    public long Now => Interlocked.Read(ref _arrivals);
 
     /// <summary>Forgets the rights of a player who logged out, unless they arrived after the logout did.</summary>
     public void Forget(int playerId, long asOf)
     {
+        if (_players.TryGetValue(playerId, out var held) && held.Arrival <= asOf) {
+            _players.TryRemove(new KeyValuePair<int, Held>(playerId, held));
+        }
     }
 
     /// <summary>Forgets the players who are not in a full list, unless their rights arrived after the list did.</summary>
-    public void Keep(IEnumerable<int> online, long asOf) => Keep(online);
-
-    private void Keep(IEnumerable<int> online)
+    public void Keep(IEnumerable<int> online, long asOf)
     {
         var listed = online.ToHashSet();
 
-        foreach (var id in _players.Keys) {
-            if (!listed.Contains(id)) {
-                _players.TryRemove(id, out _);
+        foreach (var (id, held) in _players) {
+            if (!listed.Contains(id) && held.Arrival <= asOf) {
+                _players.TryRemove(new KeyValuePair<int, Held>(id, held));
             }
         }
     }
 
-    public bool Has(int playerId, string key) => _players.TryGetValue(playerId, out var rights) && rights.Keys.Contains(Declared(key));
+    public bool Has(int playerId, string key)
+    {
+        var declared = Declared(key);
 
-    public int Number(int playerId, string key, int fallback) =>
-        _players.TryGetValue(playerId, out var rights) && rights.Numbers.TryGetValue(Declared(key), out var number) ? number : fallback;
+        return _players.TryGetValue(playerId, out var rights) && rights.Keys.Contains(declared);
+    }
+
+    public int Number(int playerId, string key, int fallback)
+    {
+        var declared = Declared(key);
+
+        return _players.TryGetValue(playerId, out var rights) && rights.Numbers.TryGetValue(declared, out var number) ? number : fallback;
+    }
+
+    private sealed record Held(HashSet<string> Keys, Dictionary<string, int> Numbers, long Arrival);
 
     private string Declared(string key) => _declared.Contains(key)
         ? key

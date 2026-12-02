@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using Plus.Plugin.Protocol;
 
@@ -6,6 +7,10 @@ namespace Plus.Plugins;
 internal sealed partial class PluginManager
 {
     private const int MostBytesInFlight = 1024 * 1024;
+    private const int MostRowBytesPerMessage = 1024 * 1024;
+    private const int MostRightsPerMessage = 500;
+    private const int FirstReadPauseMs = 250;
+    private const int LongestReadPauseMs = 5000;
 
     private long _playerVersion;
 
@@ -102,12 +107,13 @@ internal sealed partial class PluginManager
                 return false;
             }
 
-            // A ready signal also goes out with the next list of players, so a plugin that does not take events now gets it then.
-            if (type == EventItem.ClientReady && !entry.Delivering) {
+            // A plugin that takes no events at this moment starts or stops. A command would run before the events that wait for it.
+            // A ready signal also goes out with the next list of players.
+            if (!entry.Delivering) {
                 return false;
             }
 
-            if (entry is { Delivering: true, Pumping: false, Pending.Count: 0 } or { Delivering: false }) {
+            if (entry is { Pumping: false, Pending.Count: 0 }) {
                 return group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body));
             }
 
@@ -160,6 +166,8 @@ internal sealed partial class PluginManager
 
     private async Task PumpAsync(Entry entry, int run)
     {
+        var pause = FirstReadPauseMs;
+
         try {
             while (true) {
                 EventItem item;
@@ -183,45 +191,27 @@ internal sealed partial class PluginManager
                     await Task.Delay(2);
                 }
 
-                if (item.Type == EventItem.ListOfPlayers) {
-                    await SendPlayersAsync(entry, run);
-                }
-                else if (EventItem.IsInvoke(item.Type)) {
-                    lock (entry.EventGate) {
-                        if (entry.DeliveryRun != run) {
-                            return;
-                        }
+                var step = item.Type switch
+                {
+                    EventItem.ListOfPlayers => await SendPlayersAsync(entry, run),
+                    EventItem.RowsOfGone => await SendRowsAsync(entry, run, item, MemoryMarshal.Cast<byte, int>(item.Body).ToArray(), andEvent: false),
+                    _ when NeedsRows(entry, item) => await SendRowsAsync(entry, run, item, [WireCodec.Decode<PlayerSnapshot>(item.Body).Id], andEvent: true),
+                    _ => SendNext(entry, run, item),
+                };
 
-                        entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body));
-                    }
-                }
-                else {
-                    var rows = NeedsRows(entry, item) ? await ReadRowsAsync(entry, [WireCodec.Decode<PlayerSnapshot>(item.Body).Id]) : [];
-
-                    lock (entry.EventGate) {
-                        if (entry.DeliveryRun != run) {
-                            return;
-                        }
-
-                        if (rows.Length > 0 && entry.Group is { } group) {
-                            group.Connection.Send(new PlayerData(entry.Index, item.Sequence, rows));
-                        }
-
-                        if (!Send(entry, item)) {
-                            entry.Pumping = false;
-
-                            return;
-                        }
-                    }
+                if (step == Step.Stop) {
+                    return;
                 }
 
-                lock (entry.EventGate) {
-                    if (entry.DeliveryRun != run) {
-                        return;
-                    }
+                if (step == Step.Done) {
+                    pause = FirstReadPauseMs;
 
-                    entry.Pending.Dequeue();
+                    continue;
                 }
+
+                // The rows of a player could not be read. What needs them stays first in line, and the events behind it wait.
+                await Task.Delay(pause);
+                pause = Math.Min(pause * 2, LongestReadPauseMs);
             }
         }
         catch (Exception e) {
@@ -236,21 +226,89 @@ internal sealed partial class PluginManager
         }
     }
 
+    /// <summary>Sends the first waiting item and takes it out of the line in one step, so a restart in between cannot send it twice.</summary>
+    private Step SendNext(Entry entry, int run, EventItem item)
+    {
+        lock (entry.EventGate) {
+            if (entry.DeliveryRun != run) {
+                return Step.Stop;
+            }
+
+            if (EventItem.IsInvoke(item.Type)) {
+                entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body));
+            }
+            else if (!Send(entry, item)) {
+                entry.Pumping = false;
+
+                return Step.Stop;
+            }
+
+            entry.Pending.Dequeue();
+
+            return Step.Done;
+        }
+    }
+
+    /// <summary>
+    /// Reads the rows of players and sends them, and after them the login event that waits for them.
+    /// A save of the plugin cannot be stored between the read and the send, so the rows are never older than what the plugin holds.
+    /// </summary>
+    private async Task<Step> SendRowsAsync(Entry entry, int run, EventItem item, int[] players, bool andEvent)
+    {
+        await entry.DataGate.WaitAsync();
+
+        try {
+            lock (entry.EventGate) {
+                // The rows of a player who is online went to the plugin when it declared its tables.
+                if (!andEvent) {
+                    players = players.Where(id => !entry.RowsSent.Contains(id)).ToArray();
+                }
+            }
+
+            if (await ReadRowsAsync(entry, players) is not { } rows) {
+                return Step.Again;
+            }
+
+            lock (entry.EventGate) {
+                if (entry.DeliveryRun != run) {
+                    return Step.Stop;
+                }
+
+                if (entry.Group is { } group) {
+                    SendRows(group.Connection, entry.Index, item.Sequence, rows);
+                }
+
+                if (andEvent && !Send(entry, item)) {
+                    entry.Pumping = false;
+
+                    return Step.Stop;
+                }
+
+                entry.Pending.Dequeue();
+
+                return Step.Done;
+            }
+        }
+        finally {
+            entry.DataGate.Release();
+        }
+    }
+
     /// <summary>
     /// Sends the full list of players to a plugin that became active, because it may have missed changes while it started.
-    /// A plugin with player data gets the rows of the listed players first.
+    /// A plugin with player data gets the rows of the listed players first. The rights of the listed players go after the list.
     /// </summary>
-    private async Task SendPlayersAsync(Entry entry, int run)
+    private async Task<Step> SendPlayersAsync(Entry entry, int run)
     {
-        for (var attempt = 0; attempt < 4; attempt++) {
+        for (var attempt = 0; ; attempt++) {
             var missing = new List<int>();
-            var sent = false;
+            var step = Step.Again;
 
             _environment.WithOnlinePlayers((players, idle) =>
             {
                 lock (entry.EventGate) {
                     if (entry.DeliveryRun != run || entry.Group is not { } group) {
-                        sent = true;
+                        step = Step.Stop;
 
                         return;
                     }
@@ -259,31 +317,46 @@ internal sealed partial class PluginManager
                         missing.AddRange(players.Select(player => player.Id).Where(id => !entry.RowsSent.Contains(id)));
                     }
 
-                    // After three rounds the list goes out anyway. The plugin then lacks the rows of players who logged in during all of them.
-                    if (missing.Count == 0 || attempt == 3) {
+                    // After three rounds the list goes out anyway. A player who logged in during all of them brings the rows with the login event, which waits behind the list.
+                    if (missing.Count == 0 || attempt >= 3) {
                         group.Connection.Send(new PlayersOnline((ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), idle.ToArray()));
+                        SendRights(group.Connection, entry, players);
                         AnnounceReady(entry, group, players);
-                        sent = true;
+                        entry.Pending.Dequeue();
+                        step = Step.Done;
                     }
                 }
             });
 
-            if (sent) {
-                return;
+            if (step != Step.Again) {
+                return step;
             }
 
-            var rows = await ReadRowsAsync(entry, missing);
+            await entry.DataGate.WaitAsync();
 
-            lock (entry.EventGate) {
-                if (entry.DeliveryRun == run && rows.Length > 0) {
-                    entry.Group?.Connection.Send(new PlayerData(entry.Index, 0, rows));
+            try {
+                if (await ReadRowsAsync(entry, missing) is not { } rows) {
+                    return Step.Again;
                 }
+
+                lock (entry.EventGate) {
+                    if (entry.DeliveryRun != run) {
+                        return Step.Stop;
+                    }
+
+                    if (entry.Group is { } group) {
+                        SendRows(group.Connection, entry.Index, 0, rows);
+                    }
+                }
+            }
+            finally {
+                entry.DataGate.Release();
             }
         }
     }
 
-    /// <summary>Reads the player data rows of these players for a plugin. A failure leaves the plugin without them, and is logged.</summary>
-    private async Task<PlayerDataRow[]> ReadRowsAsync(Entry entry, IReadOnlyList<int> players)
+    /// <summary>Reads the player data rows of these players for a plugin. Null means that the read failed. The failure is logged.</summary>
+    private async Task<PlayerDataRow[]?> ReadRowsAsync(Entry entry, IReadOnlyList<int> players)
     {
         if (_environment.Storage is not { } storage || players.Count == 0) {
             return [];
@@ -301,7 +374,30 @@ internal sealed partial class PluginManager
         catch (Exception e) {
             _logger.LogError(e, "The player data of the plugin {Plugin} could not be read", entry.Manifest.Id);
 
-            return [];
+            return null;
+        }
+    }
+
+    /// <summary>Sends rows of players in messages that the plugin process can read, also when the rows are many or large.</summary>
+    private static void SendRows(FrameConnection connection, ushort plugin, ulong sequence, PlayerDataRow[] rows)
+    {
+        foreach (var part in RowParts.Split(rows, MostRowBytesPerMessage)) {
+            connection.Send(new PlayerData(plugin, sequence, part));
+        }
+    }
+
+    /// <summary>
+    /// Sends the rights of these players to a plugin that reads permission keys. Runs under the event gate of the entry.
+    /// Rights go after a list of players, because the plugin process forgets the rights of players that an earlier list does not name.
+    /// </summary>
+    private void SendRights(FrameConnection connection, Entry entry, IReadOnlyList<PlayerSnapshot> players)
+    {
+        if (entry.Keys.Length == 0) {
+            return;
+        }
+
+        foreach (var part in players.Chunk(MostRightsPerMessage)) {
+            connection.Send(new PlayerRights(entry.Index, part.Select(player => _environment.RightsOf(player.Id, entry.Keys, entry.NumberKeys)).ToArray()));
         }
     }
 
@@ -353,21 +449,24 @@ internal sealed partial class PluginManager
 
             // A command or client message that waited when the process ended is not run later: the player has moved on.
             // Ready signals go out again with the list of players.
-            if (member.Unsaved.Count > 0 || member.Pending.Any(item => EventItem.IsInvoke(item.Type))) {
-                var again = member.Unsaved.Concat(member.Pending).Where(item => !EventItem.IsInvoke(item.Type)).ToList();
-                member.Unsaved.Clear();
-                member.Pending.Clear();
-
-                foreach (var item in again) {
-                    member.Pending.Enqueue(item);
-                }
-            }
+            var again = member.Unsaved.Concat(member.Pending).Where(item => !EventItem.IsInvoke(item.Type) && !EventItem.IsStep(item.Type)).ToList();
+            member.Unsaved.Clear();
+            member.Pending.Clear();
 
             // A late event about a player who logged out meanwhile still shows who the player was.
-            var gone = member.Pending.Where(item => item.Type == PluginEventType.PlayerLoggedOut).Select(item => WireCodec.Decode<PlayerSnapshot>(item.Body)).ToArray();
+            var gone = again.Where(item => item.Type == PluginEventType.PlayerLoggedOut).Select(item => WireCodec.Decode<PlayerSnapshot>(item.Body)).ToArray();
 
             if (gone.Length > 0) {
                 member.Group?.Connection.Send(new PlayersGone(member.Index, gone));
+
+                // The plugin also needs the rows of these players, to handle the events about them and to save the result.
+                if (member.HasPlayerData && _environment.Storage != null) {
+                    member.Pending.Enqueue(new(EventItem.RowsOfGone, MemoryMarshal.AsBytes<int>(gone.Select(player => player.Id).Distinct().ToArray()).ToArray(), 0, 0));
+                }
+            }
+
+            foreach (var item in again) {
+                member.Pending.Enqueue(item);
             }
 
             member.Pending.Enqueue(new(EventItem.ListOfPlayers, [], 0, 0));
@@ -387,9 +486,9 @@ internal sealed partial class PluginManager
             entry.Pumping = false;
             entry.RowsSent.Clear();
 
-            // The list of players is sent again at the next start.
-            if (entry.Pending.Any(item => item.Type == EventItem.ListOfPlayers)) {
-                var kept = entry.Pending.Where(item => item.Type != EventItem.ListOfPlayers).ToList();
+            // The list of players, and the rows of players who left, are sent again at the next start.
+            if (entry.Pending.Any(item => EventItem.IsStep(item.Type))) {
+                var kept = entry.Pending.Where(item => !EventItem.IsStep(item.Type)).ToList();
                 entry.Pending.Clear();
 
                 foreach (var item in kept) {
@@ -416,14 +515,27 @@ internal sealed partial class PluginManager
     /// <summary>Something that waits to be sent to a plugin in order.</summary>
     /// <param name="Type">
     /// An event type, <see cref="ListOfPlayers"/> for the place where the full list of players goes,
+    /// <see cref="RowsOfGone"/> for the rows of players who logged out while the plugin was down (their ids are the body),
     /// or one of the invoke types: a command of a player, a client message or a ready signal of a client part.
     /// </param>
+    /// <summary>What happened to the first waiting item: it was sent, it must be tried again, or this run of the sending is over.</summary>
+    private enum Step
+    {
+        Done,
+        Again,
+        Stop,
+    }
+
     private readonly record struct EventItem(PluginEventType Type, byte[] Body, ulong Sequence, ulong Version)
     {
         public const PluginEventType ListOfPlayers = 0;
         public const PluginEventType Command = (PluginEventType)ushort.MaxValue;
         public const PluginEventType ClientMessage = (PluginEventType)(ushort.MaxValue - 1);
         public const PluginEventType ClientReady = (PluginEventType)(ushort.MaxValue - 2);
+        public const PluginEventType RowsOfGone = (PluginEventType)(ushort.MaxValue - 3);
+
+        /// <summary>True for a step of a start. It is made new at each start, so it is not kept across a process end.</summary>
+        public static bool IsStep(PluginEventType type) => type is ListOfPlayers or RowsOfGone;
 
         public static bool IsInvoke(PluginEventType type) => type is Command or ClientMessage or ClientReady;
 

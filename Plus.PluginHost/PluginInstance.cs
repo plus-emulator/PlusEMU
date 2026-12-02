@@ -36,6 +36,8 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private PlayerDataStore _data = new([]);
     private ulong _handled;
     private ulong _saved;
+    private uint _saves;
+    private int _stopRequested;
     private PluginBase? _plugin;
     private IServiceProvider? _provider;
     private volatile bool _started;
@@ -101,27 +103,37 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <summary>Rights of players from the emulator. They are taken in at once, so they are there before the next message is read.</summary>
     public void OnPlayerRights(PlayerRightsRow[] rows) => Rights.Take(rows);
 
-    public void OnPlayersOnline(PlayerSnapshot[] online, ulong version, int[] idle) => Queue.Post("players online", () =>
+    public void OnPlayersOnline(PlayerSnapshot[] online, ulong version, int[] idle)
     {
-        foreach (var gone in Players.Replace(online, version, idle)) {
-            _ready.TryRemove(gone, out _);
-        }
+        var rightsAt = Rights.Now;
 
-        Rights.Keep(online.Select(player => player.Id), long.MaxValue);
+        Queue.Post("players online", () =>
+        {
+            foreach (var gone in Players.Replace(online, version, idle)) {
+                _ready.TryRemove(gone, out _);
+            }
 
-        return ValueTask.CompletedTask;
-    });
+            Rights.Keep(online.Select(player => player.Id), rightsAt);
+
+            return ValueTask.CompletedTask;
+        });
+    }
 
     /// <summary>An event that this plugin did not ask for. It still changes what the plugin knows about players.</summary>
-    public void OnEventOfOthers(PluginEventType type, byte[] body, ulong version) => Queue.Post($"update for {type}", () =>
+    public void OnEventOfOthers(PluginEventType type, byte[] body, ulong version)
     {
-        // The handlers are read here, on the queue, because the queue is where they are filled while the plugin loads.
-        if (!GetsItsOwn(type)) {
-            Learn(type, body, version);
-        }
+        var rightsAt = Rights.Now;
 
-        return ValueTask.CompletedTask;
-    });
+        Queue.Post($"update for {type}", () =>
+        {
+            // The handlers are read here, on the queue, because the queue is where they are filled while the plugin loads.
+            if (!GetsItsOwn(type)) {
+                ForgetRights(type, Learn(type, body, version), rightsAt);
+            }
+
+            return ValueTask.CompletedTask;
+        });
+    }
 
     public void OnPlayersGone(PlayerSnapshot[] gone) => Queue.Post("players gone", () =>
     {
@@ -146,6 +158,14 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
 
         return about;
+    }
+
+    /// <summary>The rights of a player who logged out are no longer kept, unless they are for a new login of that player.</summary>
+    private void ForgetRights(PluginEventType type, PlayerState? about, long rightsAt)
+    {
+        if (type == PluginEventType.PlayerLoggedOut && about != null && Players.Find(about.Id) == null) {
+            Rights.Forget(about.Id, rightsAt);
+        }
     }
 
     public bool IsReady(int playerId) => _ready.ContainsKey(playerId);
@@ -228,11 +248,23 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
     }
 
-    public void OnEvent(PluginEventType type, byte[] body, ulong sequence, ulong version) => Queue.Post($"event {type}", async () =>
+    public void OnEvent(PluginEventType type, byte[] body, ulong sequence, ulong version)
+    {
+        var rightsAt = Rights.Now;
+
+        Queue.Post($"event {type}", () => HandleEventAsync(type, body, sequence, version, rightsAt));
+    }
+
+    private async ValueTask HandleEventAsync(PluginEventType type, byte[] body, ulong sequence, ulong version, long rightsAt)
     {
         var about = Learn(type, body, version);
 
-        if (_started && _eventHandlers.TryGetValue(type, out var handlers)) {
+        // An event that arrives after the stop is not handled, so it does not count. The emulator sends it to the next process.
+        if (!_started) {
+            return;
+        }
+
+        if (_eventHandlers.TryGetValue(type, out var handlers)) {
             var happened = EventCodec.Event(this, type, body, about);
 
             foreach (var handler in handlers) {
@@ -246,16 +278,18 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
 
         _handled = sequence;
+        ForgetRights(type, about, rightsAt);
 
         if (type == PluginEventType.PlayerLoggedOut && about != null && _data.Any && Players.Find(about.Id) == null) {
             _data.Leaving(about.Id, sequence);
             await SaveAsync();
         }
-    });
+    }
 
     /// <summary>
     /// Sends the player rows that changed, with the number of the last event that this plugin handled.
     /// It runs on the plugin's queue, so no handler runs while the rows are read. A save that fails is tried again later.
+    /// Many rows go in several calls. The emulator stores them together when the last one arrives.
     /// </summary>
     private async ValueTask SaveAsync()
     {
@@ -263,18 +297,41 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         var handled = _handled;
 
         if (rows.Length == 0 && handled == _saved) {
-            stored();
+            stored([]);
 
             return;
         }
 
+        var refused = new List<RefusedRow>();
+        var largest = _host.LargestCallBytes;
+
+        // A row that does not fit in one call can never be stored. It is left out, so the other rows are saved.
+        if (rows.Any(row => RowParts.SizeOf(row) > largest - 1024)) {
+            refused.AddRange(rows.Where(row => RowParts.SizeOf(row) > largest - 1024).Select(row => new RefusedRow(row.Table, row.PlayerId, "The row is larger than one message to the emulator.")));
+            rows = rows.Where(row => RowParts.SizeOf(row) <= largest - 1024).ToArray();
+        }
+
         try {
-            await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, handled, rows)));
+            var save = ++_saves;
+            var parts = RowParts.Split(rows, largest / 2).ToArray();
+            byte[] answer = [];
+
+            for (var part = 0; part == 0 || part < parts.Length; part++) {
+                answer = await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, part >= parts.Length - 1, handled, parts.Length == 0 ? [] : parts[part])));
+            }
+
+            refused.AddRange(WireCodec.Decode<SaveResult>(answer).Refused);
             _saved = handled;
-            stored();
+            stored(refused.Select(row => (row.Table, row.PlayerId)).ToHashSet());
         }
         catch (PluginCallException e) {
             Log(PluginLogLevel.Warning, $"The player data could not be saved, it is tried again: {e.Message}");
+
+            return;
+        }
+
+        foreach (var row in refused) {
+            Log(PluginLogLevel.Error, $"The data of player {row.PlayerId} in the table '{(row.Table < _tables.Count ? _tables[row.Table].Name : row.Table.ToString())}' was not saved: {row.Reason}");
         }
     }
 
@@ -398,14 +455,18 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
         _timers.Clear();
 
-        if (!_started) {
+        if (!_started || Interlocked.Exchange(ref _stopRequested, 1) != 0) {
             return;
         }
 
-        _started = false;
-
         try {
-            await Queue.Run("stop", () => _plugin!.StopAsync(CancellationToken.None));
+            // The stop waits in the queue like other work. So what arrived before it is handled first, and nothing after it.
+            await Queue.Run("stop", () =>
+            {
+                _started = false;
+
+                return _plugin!.StopAsync(CancellationToken.None);
+            });
         }
         catch (Exception e) {
             ReportFailure("stop", e);

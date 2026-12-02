@@ -58,7 +58,7 @@ public interface IPlayers
     /// <summary>Counts the furni with this definition in the inventory of a player.</summary>
     ValueTask<int> CountFurniAsync(PlayerId player, int definitionId);
 
-    /// <summary>Calls that give, take or change something. They also work for a player who is offline.</summary>
+    /// <summary>Calls that give, take or change something. Gifts and takes work for a player who is online or offline.</summary>
     IPlayerActions Actions { get; }
 }
 

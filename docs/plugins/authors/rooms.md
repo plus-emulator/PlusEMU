@@ -10,9 +10,9 @@ Each call does what the hotel does for a player, with the same checks. A call is
 |---|---|
 | `FindAsync(roomId)` | The id, name and owner of a room, or null when it does not exist. The room does not need to be loaded. |
 | `SnapshotAsync(roomId)` | The whole room at one moment: size, tiles, avatars, furni, game and teams. Null when the room is not loaded. |
-| `PlaceAsync(roomId, playerId, furni)` | Places furni from the inventory of the player. A `FurniToPlace` has a definition id, a tile, a rotation, and maybe a state and a height. |
+| `PlaceAsync(roomId, playerId, furni)` | Places furni from the inventory of the player. A `FurniToPlace` has a definition id, a tile, a rotation, and maybe a state and a height. A state is a number state that the furni has, such as `"1"`, and only for a furni whose state in the inventory is a number or empty. |
 | `MoveAsync(roomId, playerId, furni)` | Moves and turns furni in the room. |
-| `PickUpAsync(roomId, playerId, furniIds)` | Picks furni up into the inventory of the player. |
+| `PickUpAsync(roomId, playerId, furniIds)` | Picks furni up. Each furni goes back to the inventory of its owner. A player picks up their own furni without rights, and the furni of other players with rights in the room. |
 | `CreateAsync(ownerId, name, model)` | Creates a room for a player and returns its id. |
 | `CopyAsync(roomId, options)` | Copies a room for a new owner, with or without its furni. |
 | `SetOwnerAsync(roomId, newOwnerId)` | Gives a room to another player. |
@@ -195,4 +195,4 @@ public async Task AGoalRingsTheBellAndRewardsThePlayer()
 }
 ```
 
-The fake checks rights, the inventory, wall furni and the size of the room. It does not check the furni limit, stacking or the room models. The examples `examples/plugins/RoomCopy` and `examples/plugins/StackCopy` use the rooms API too.
+The fake checks rights, the owner of a furni, the inventory, wall furni, number states and the size of the room. It does not check how many states a furni has, the furni limit, stacking or the room models. The examples `examples/plugins/RoomCopy` and `examples/plugins/StackCopy` use the rooms API too.

@@ -132,14 +132,14 @@ An effect answers with actions on `RoomActions`. The emulator checks each action
 | `MoveFurni(furni, tile, rotation)` | Moves a floor furni, and turns it to a rotation from 0 to 7 when one is given. |
 | `Effect(avatar, effectId)` | Gives an avatar an effect, 0 to 99,999. |
 | `HandItem(avatar, itemId)` | Gives an avatar a hand item, 0 to 99,999. |
-| `Whisper(avatar, text)`, `Say(avatar, text)` | Shows a message, at most 400 characters. |
-| `Alert(avatar, text)` | Shows an alert to a player. |
-| `JoinTeam(avatar, team)`, `LeaveTeam(avatar)` | Puts an avatar into a game team, or takes it out. |
-| `AddScore(team, points)` | Adds -1,000 to 1,000 points to a team, not 0. |
+| `Whisper(avatar, text)`, `Say(avatar, text)` | Shows a message, 1 to 400 characters. |
+| `Alert(avatar, text)` | Shows an alert to a player, 1 to 400 characters. |
+| `JoinTeam(avatar, team)`, `LeaveTeam(avatar)` | Puts an avatar into a game team, or takes it out. The team is not `GameTeam.None`. |
+| `AddScore(team, points)` | Adds -1,000 to 1,000 points to a team that is not `GameTeam.None`, not 0. |
 | `FireTrigger<TTrigger>(avatar, furni, key)` | Fires a trigger of the plugin. |
 | `Collision(avatar, furni)` | Raises the collision trigger of the hotel. |
 
-An answer has at most 256 actions. An action may name only avatars and furni that are in the room.
+An answer has at most 256 actions. An action may name only avatars and furni that are in the room. The emulator drops an action with a value outside these rules, without an error.
 
 ## Skipped
 
@@ -156,7 +156,7 @@ A skip is never an error for the room or the player. The owner sees skipped and 
 A box needs a furni whose interaction type is the box name. There are two ways:
 
 - Put `[FurniDefinition("guide_give_points", PublicName = "Effect: give points")]` on the box class. When the plugin starts, the emulator adds that row to the table `furniture`, when no furni has that item name yet. See [Furniture from plugins](furniture.md).
-- Or the owner adds a row to the table `furniture` by hand, with the box name as `interaction_type`, and runs `plugins reload <id>`.
+- Or the owner adds a row to the table `furniture` by hand, with the box name as `interaction_type`. The hotel reads that table at the start and with the command `:update items`, not with `plugins reload`. So the owner then runs `:update items` in the hotel, or restarts the hotel.
 
 When the plugin starts, the emulator makes every furni with a box name a Wired box. The owner then gives the furni to players, for example in the catalogue. The client needs a furni with the sprite id of the row.
 
@@ -169,7 +169,9 @@ When the plugin starts, the emulator makes every furni with a box name a Wired b
 
 ## Test a box
 
-The fake hotel does not run Wired. It puts each box class in the plugin's container, so a test can take a box and call `Run` or `Check` with a `WiredHook` that it makes:
+The fake hotel does not run Wired. It puts each box class in the plugin's container, so a test can take a box and call `Run` or `Check` with a `WiredHook` that it makes.
+
+The fake checks each box as the emulator does when the plugin starts: the interface of the attribute, the editor and the fields. A box that the emulator refuses gets a warning in `hotel.Log`, and its furniture row is not in `hotel.FurnitureRows`. The fake does not know which boxes of the hotel can lend their editor to `WiredEditor.Existing`.
 
 <!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#wired -->
 ```csharp
@@ -189,6 +191,6 @@ private static WiredHook Hook(AvatarInfo actor, int minVisits) => new(Lobby.Id, 
     new("walks_on_furni", "", GameTeam.None, 0, "", 0), actor, null, [], [], [], [], false, []);
 ```
 
-For an effect, `hotel.NewActions()` gives a `RoomActions` that keeps each action as a `RoomAction`, with the checks of the plugin process: at most 256 actions, and only triggers of the plugin.
+For an effect, `hotel.NewActions()` gives a `RoomActions` that keeps each action as a `RoomAction`, with the checks of the plugin process: at most 256 actions, and only triggers of the plugin. An action that the emulator drops for its values is not in the list, and `hotel.Log` has a warning that says why. The fake does not check that avatars and furni are in the room.
 
 More boxes are in the examples `examples/plugins/CollisionWired` and `examples/plugins/TeamWired`.

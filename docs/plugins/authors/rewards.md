@@ -1,6 +1,6 @@
 # Giving and taking
 
-A plugin can give and take currencies, give furni, and give and take badges. These calls are in `IPlayers.Actions`. They also work for a player who is offline.
+A plugin can give and take currencies, give furni, and give and take badges. These calls are in `IPlayers.Actions`. They work for a player who is online and for a player who is offline.
 
 Each of these calls needs a once-only key. The emulator does the work for a key only once. A second call with the same key changes nothing and answers `GrantResult.AlreadyDone`.
 
@@ -62,16 +62,16 @@ The emulator takes the key first. When the hotel then refuses, it gives the key 
 | Call | Rule |
 |---|---|
 | `GiveCurrencyAsync`, `TakeCurrencyAsync` | An amount above 0. The currency is `Currency.Credits`, `Currency.Duckets`, `Currency.Diamonds`, or `new Currency(103)` for the points of the week. |
-| `GiveFurniAsync` | A furniture definition id and 1 to 100 furni. |
-| `GiveBadgeAsync`, `TakeBadgeAsync` | A badge code. |
+| `GiveFurniAsync` | A furniture definition id that the hotel gives, and 1 to 100 furni. |
+| `GiveBadgeAsync`, `TakeBadgeAsync` | A badge code of 1 to 35 characters. `GiveBadgeAsync` needs a badge that the hotel has. |
 
-`IPlayers.Actions` has more calls without a key: `SetLookAsync`, `SetMottoAsync`, `GiveEffectAsync`, `KickAsync`, `MuteAsync` and `BanAsync`. Look, motto, effect and kick need the player online. The emulator checks the values as it checks those of a player, for example a motto of at most 38 characters.
+`IPlayers.Actions` has more calls without a key: `SetLookAsync`, `SetMottoAsync`, `GiveEffectAsync`, `KickAsync`, `MuteAsync` and `BanAsync`. Look, motto, effect and kick need the player online. A kick also needs the player in a room: it takes the player out of the room and shows the reason as an alert. The emulator checks the values as it checks those of a player, for example a motto of at most 38 characters.
 
 The owner sees every gift, take, kick, mute and ban in the log category `Plugin.Audit`, with the plugin id and the key.
 
 ## Test a reward
 
-In the fake hotel, a player has a `Wallet`, `Badges` and `Furni`. A test can fill them before a step and read them after it:
+In the fake hotel, a player has a `Wallet`, `Badges` and `Furni`. A test can fill them before a step and read them after it. The fake hotel does not know which badges and furni the hotel has, so it gives any badge and any furni:
 
 <!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#grants -->
 ```csharp

@@ -40,7 +40,7 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | Console output of the plugin process | 300 lines per minute, 4,096 characters per line |
 | Rows of one query, keys of one `GetManyAsync` | 1,000 |
 | Open transactions of one plugin | 4 |
-| A text column | 255 characters, or up to 16,000 with `[MaxLength]` |
+| A text column | 255 characters, or up to 16,000 with `[MaxLength]`. A text key or a text column with `[Index]`: at most 191, so it needs `[MaxLength]`. |
 | Profiles in one `ProfilesAsync` | 500 |
 | Furni in one gift | 1 to 100 |
 | A once-only key is kept | 90 days, or for ever with `OnceKey.Forever` |

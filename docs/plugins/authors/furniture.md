@@ -129,7 +129,7 @@ The emulator keeps every interaction and ball in the table `plugin_registrations
 
 ## Test furniture
 
-The fake hotel runs a step of an interaction and returns its actions as a list of `RoomAction`. It returns null when the emulator would not ask the plugin. `hotel.Balls` has the numbers of the balls, and `hotel.FurnitureRows` the rows that the emulator would accept:
+The fake hotel runs a step of an interaction and returns its actions as a list of `RoomAction`. It returns null when the emulator would not ask the plugin. An action that the emulator drops, such as `AddScore` or an effect above 99,999, is not in the list, and `hotel.Log` has a warning that says why. `hotel.Balls` has the numbers of the balls, and `hotel.FurnitureRows` the rows that the emulator would accept:
 
 <!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#furni -->
 ```csharp

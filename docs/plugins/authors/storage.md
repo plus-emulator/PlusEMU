@@ -20,10 +20,12 @@ public sealed class PointsRow
 ```
 
 - The table in the database is `plg_<id>_<name>`, here `plg_guide_points`.
-- A table name has 1 to 24 lower-case letters, digits and underscores, and starts with a letter.
+- A table name has 1 to 24 lower-case letters, digits and underscores, and starts with a letter. Each table name is used once in a plugin.
+- A column name is the name of the property. It has 1 to 48 letters, digits and underscores, and starts with a letter. Two columns cannot have names that differ only in upper and lower case.
 - A column is a `bool`, `int`, `long`, `double`, `string`, `DateTime` (stored as UTC), an enum, or a typed id such as `PlayerId`, `RoomId` or `FurniId`.
 - A text column holds 255 characters. `[MaxLength(n)]` sets another length, up to 16,000.
-- Every column has a value. A new row has zero, `false` or an empty text.
+- A text column that is a key or has `[Index]` holds at most 191 characters. So it needs `[MaxLength(n)]` with n at most 191. Without it, the plugin does not start.
+- Every column has a value. A row that `AddAsync` makes has zero, `false`, an empty text or 1970-01-01 in its other columns.
 - A key of several columns uses `[Key(0)]`, `[Key(1)]` and so on. Give the key values in that order.
 - `[Index]` lets you search and sort on a column that is not the key.
 - Texts compare exactly: "Ann" and "ann" are two keys.
@@ -94,7 +96,7 @@ A transaction is open for at most 10 seconds, and a plugin has at most 4 open at
 
 ## Player data
 
-`[PlayerData]` makes a class one row per player. The SDK loads the row when the player logs in and saves it when it changes. You read and change it with `player.Data<T>()`, without a call:
+`[PlayerData]` makes a class one row per player. The SDK loads the row when the player logs in and saves it when it changes. A player without a row gets a new object of the class, with the default values of the class. It is saved only after it changes. You read and change it with `player.Data<T>()`, without a call:
 
 <!-- sample: docs/plugins/authors/samples/Guide/Storage.cs#playerdata -->
 ```csharp

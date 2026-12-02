@@ -15,6 +15,7 @@ public sealed record RoomSnapshot(
 public sealed record TileInfo(Tile Tile, double Height, bool Walkable);
 
 /// <summary>One furni to place for a player. The emulator takes an item with this definition from the player's inventory.</summary>
+/// <param name="State">A number state that the furni has, such as "1". Empty keeps the state of the item.</param>
 /// <param name="Height">The height in the room. Null puts the furni on top of what is on the tile.</param>
 public sealed record FurniToPlace(int DefinitionId, Tile Tile, int Rotation, string State = "", double? Height = null);
 
@@ -44,7 +45,7 @@ public interface IRooms
 
     ValueTask<BatchResult> MoveAsync(RoomId roomId, PlayerId playerId, IReadOnlyList<FurniToMove> furni);
 
-    /// <summary>Picks furni up into the inventory of the player.</summary>
+    /// <summary>Picks furni up. Each furni goes back to the inventory of its owner. The player needs rights in the room for the furni of other players.</summary>
     ValueTask<BatchResult> PickUpAsync(RoomId roomId, PlayerId playerId, IReadOnlyList<FurniId> furniIds);
 
     /// <summary>Creates a room for a player and returns its id.</summary>

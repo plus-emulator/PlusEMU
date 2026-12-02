@@ -1,9 +1,11 @@
 using Plus.HabboHotel.Users.Grants;
 using Plus.Plugins;
+using Plus.Utilities.DependencyInjection;
 
 namespace Plus.Communication.RCON.Commands;
 
 /// <summary>An RCON command that a plugin offers. The answer of the plugin is the result of the request.</summary>
+[NotInjected]
 internal sealed class PluginRconCommand(IPluginService plugins, string key) : IAcknowledgedRconCommand
 {
     public string Key => key;

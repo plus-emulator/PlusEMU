@@ -25,7 +25,10 @@ public sealed class FakeRoom
     /// <summary>Players who have rights in the room. The owner always has them.</summary>
     public HashSet<PlayerId> Rights { get; } = [];
 
-    /// <summary>Furni that a room copy leaves out, such as furni that can be exchanged for currency, limited furni or furni with linked data.</summary>
+    /// <summary>
+    /// Furni that a room copy leaves out, such as furni that can be exchanged for currency, limited furni or furni with linked data.
+    /// A copy always leaves Wired boxes out.
+    /// </summary>
     public HashSet<FurniId> LeftOutOnCopy { get; } = [];
 
     public bool GameRunning { get; set; }
@@ -226,7 +229,7 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
         copy.Loaded = false;
         var furni = options.WithFurni ? source.Furni : [];
 
-        foreach (var item in furni.Where(item => !source.LeftOutOnCopy.Contains(item.Id))) {
+        foreach (var item in furni.Where(item => !source.LeftOutOnCopy.Contains(item.Id) && !_hotel.IsWiredBox(item.InteractionName))) {
             copy.Furni.Add(item with { Id = new(NextFurniId()), OwnerId = owner.Id });
         }
 

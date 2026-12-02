@@ -30,6 +30,9 @@ internal sealed class PluginService : IPluginService, IStartable
 {
     private readonly PluginManager _manager;
     private readonly ILogger<PluginService> _logger;
+    private readonly PluginStorage? _storage;
+    private readonly TimeProvider _clock;
+    private ITimer? _oldKeys;
 
     public PluginService(IOptions<PluginOptions> options, ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts,
         ILoggerFactory loggers, TimeProvider clock, GamePlugins game, IPluginStorage storage, IUserMaintenanceService maintenance, IUserGrantService grants, IDatabase database, IAccessControl access)
@@ -44,6 +47,9 @@ internal sealed class PluginService : IPluginService, IStartable
         if (options.Value.Enabled) {
             game.Attach(new PluginEvents(_manager));
         }
+
+        _storage = storage as PluginStorage;
+        _clock = clock;
     }
 
     // Plugins start after the hotel's own services, so everything they can reach is ready.
@@ -61,6 +67,7 @@ internal sealed class PluginService : IPluginService, IStartable
             return;
         }
 
+        _oldKeys = _clock.CreateTimer(_ => ForgetOldKeys(), null, TimeSpan.FromMinutes(5), TimeSpan.FromHours(6));
         var plugins = _manager.List();
 
         if (plugins.Count > 0) {
@@ -76,5 +83,23 @@ internal sealed class PluginService : IPluginService, IStartable
 
     public Task<IReadOnlyList<string>> RunCommandAsync(string[] arguments, bool staff) => PluginConsole.RunAsync(_manager, arguments, staff);
 
-    public Task StopAsync() => _manager.StopAsync();
+    public Task StopAsync()
+    {
+        _oldKeys?.Dispose();
+
+        return _manager.StopAsync();
+    }
+
+    /// <summary>Once-only keys are kept for a set time. This removes the older ones, a few minutes after the start and then every six hours.</summary>
+    private async void ForgetOldKeys()
+    {
+        try {
+            if (_storage != null && await _storage.DeleteOldOnceKeysAsync() is > 0 and var removed) {
+                _logger.LogInformation("Removed {Keys} once-only keys of plugins that were older than the keep time.", removed);
+            }
+        }
+        catch (Exception e) {
+            _logger.LogWarning(e, "The old once-only keys of plugins could not be removed");
+        }
+    }
 }

@@ -105,6 +105,24 @@ SHAPES = [
     ("WiredAction", None, "WiredActionKind Kind, int Avatar, int Furni, int X, int Y, int Number, string Text"),
     ("WiredHookAnswer", None, "byte[] Passes, WiredAction[] Actions"),
     ("WiredTriggerFire", None, "int RoomId, string Name, int Avatar, int Furni, int Key"),
+    # Rooms API of plugins.
+    ("RoomQuery", None, "int RoomId"),
+    ("RoomRow", None, "int Id, string Name, int OwnerId, string OwnerName"),
+    ("TileRow", None, "int X, int Y, double Height, bool Walkable"),
+    ("RoomSnapshotRow", None, "RoomRow Room, int Width, int Length, TileRow[] Tiles, WiredAvatar[] Avatars, FurniSnapshot[] Furni, bool GameRunning, WiredTeam[] Teams"),
+    ("FurniPlaceRow", None, "int DefinitionId, int X, int Y, int Rotation, string State, bool HasHeight, double Height"),
+    ("FurniPlaceBatch", None, "int RoomId, int PlayerId, FurniPlaceRow[] Furni"),
+    ("FurniMoveRow", None, "int FurniId, int X, int Y, int Rotation"),
+    ("FurniMoveBatch", None, "int RoomId, int PlayerId, FurniMoveRow[] Furni"),
+    ("FurniPickUpBatch", None, "int RoomId, int PlayerId, int[] FurniIds"),
+    ("BatchFailure", None, "int Index, string Reason"),
+    ("BatchAnswer", None, "int Done, BatchFailure[] Failures"),
+    ("RoomCreation", None, "int OwnerId, string Name, string Model"),
+    ("RoomCopyRequest", None, "int RoomId, int NewOwnerId, string Name, bool WithFurni"),
+    ("RoomCopyAnswer", None, "int RoomId, int FurniCopied, int FurniLeftOut"),
+    ("RoomOwnerChange", None, "int RoomId, int NewOwnerId"),
+    ("PlayerSend", None, "int PlayerId, int RoomId"),
+    ("FurniDefinitionQuery", None, "int Id, string ItemName"),
 ]
 
 # type: (write call, read call, smallest size in bytes)

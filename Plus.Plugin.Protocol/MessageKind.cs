@@ -170,6 +170,26 @@ internal enum CallKind : ushort
 
     /// <summary>Fires a Wired trigger of the plugin in a room, from code on the plugin's queue.</summary>
     WiredFireTrigger = 101,
+
+    /// <summary>A room, loaded or not. Not found when the room does not exist.</summary>
+    RoomFind = 200,
+
+    /// <summary>A whole loaded room in one answer. Not found when the room is not loaded.</summary>
+    RoomSnapshot = 201,
+
+    /// <summary>Places furni from the inventory of a player who is in the room. The answer has one failure per furni that was not placed.</summary>
+    RoomPlace = 202,
+    RoomMove = 203,
+    RoomPickUp = 204,
+
+    /// <summary>Creates a room. The answer is the id of the new room.</summary>
+    RoomCreate = 205,
+    RoomCopy = 206,
+    RoomSetOwner = 207,
+    RoomSendPlayer = 208,
+
+    /// <summary>A furniture definition by id or by item name.</summary>
+    FurniDefinition = 209,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

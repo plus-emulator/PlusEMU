@@ -543,6 +543,9 @@ internal sealed partial class PluginManager
                     case CallKind.WiredFireTrigger:
                         status = _manager.FireWiredTrigger(member, WireCodec.Decode<WiredTriggerFire>(call.Body));
                         break;
+                    case >= CallKind.RoomFind and <= CallKind.FurniDefinition:
+                        ((status, text), answer) = await _manager.RoomCallAsync(member, call);
+                        break;
                     default:
                         status = CallStatus.Invalid;
                         break;

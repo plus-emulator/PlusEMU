@@ -21,6 +21,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
     private readonly object _sync = new();
     private FrozenDictionary<int, AccessRole> _roles = new Dictionary<int, AccessRole>().ToFrozenDictionary();
     private string[] _registry = Array.Empty<string>();
+    private readonly Dictionary<string, PermissionDefinition[]> _extraKeys = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, DateTimeOffset> _refreshAt = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, CachedAccess> _resolved = new();
     private ITimer? _expiryTimer;
@@ -89,8 +90,25 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         }
     }
 
-    private static PermissionDefinition[] Definitions(IEnumerable<RoleRow> rows) =>
-        PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).DistinctBy(permission => permission.Key).ToArray();
+    private PermissionDefinition[] Definitions(IEnumerable<RoleRow> rows) =>
+        PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).Concat(_extraKeys.Values.SelectMany(keys => keys))
+            .DistinctBy(permission => permission.Key).ToArray();
+
+    public void RegisterKeys(string owner, IReadOnlyCollection<PermissionDefinition> keys)
+    {
+        lock (_sync) {
+            var next = keys.DistinctBy(permission => permission.Key).ToArray();
+
+            if (_extraKeys.TryGetValue(owner, out var current) && current.SequenceEqual(next)) {
+                return;
+            }
+
+            _extraKeys[owner] = next;
+        }
+
+        // The new keys join the registry, and every online player gets them when a role already holds them.
+        Reload();
+    }
 
     private void Publish(IDbConnection connection, RoleRow[] rows, RolePermissionRow[] permissions,
         RoleLimitRow[] limits, PermissionDefinition[] definitions)

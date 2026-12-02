@@ -47,6 +47,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         _clock = clock;
         _staging = new(Path.Combine(options.Directory, ".staging"));
         _stateFile = new(Path.Combine(options.Directory, "state.json"));
+        environment.RightsChanged += RightsChanged;
     }
 
     private TimeSpan StartLimit => _options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_options.StartSeconds);
@@ -297,6 +298,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.StartTimedOut = false;
                 member.AskedTypes.Clear();
                 member.EventsThisRun = [];
+                member.KeysThisRun = new(StringComparer.Ordinal);
                 member.HooksThisRun = new();
                 member.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 member.CommandsThisRun.Clear();
@@ -615,6 +617,11 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         public ulong Sequence;
         public TableSchema[] Tables = [];
+
+        /// <summary>The permission keys that the plugin reads, and which of them carry a number. Rights of players go to the plugin for these.</summary>
+        public string[] Keys = [];
+        public string[] NumberKeys = [];
+        public Dictionary<string, (string Description, bool HasNumber)> KeysThisRun = new(StringComparer.Ordinal);
         public bool HasPlayerData;
         public readonly Lock EventGate = new();
         /// <summary>The hooks that were asked since the start, and whether the first answer has come. Until then a hook has the long time limit.</summary>

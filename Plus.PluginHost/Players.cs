@@ -140,6 +140,46 @@ internal sealed class PlayerDirectory
     }
 }
 
+/// <summary>
+/// Which of the plugin's declared permission keys each online player has. The emulator sends them before the login event
+/// and again when they change, so a read needs no call and a hook may use it.
+/// </summary>
+internal sealed class PlayerRightsStore
+{
+    private readonly ConcurrentDictionary<int, (HashSet<string> Keys, Dictionary<string, int> Numbers)> _players = new();
+    private HashSet<string> _declared = [];
+
+    public void Declare(IEnumerable<string> keys) => _declared = keys.ToHashSet(StringComparer.Ordinal);
+
+    public void Take(PlayerRightsRow[] rows)
+    {
+        foreach (var row in rows) {
+            _players[row.PlayerId] = (row.Keys.ToHashSet(StringComparer.Ordinal), row.Numbers.ToDictionary(number => number.Key, number => number.Value, StringComparer.Ordinal));
+        }
+    }
+
+    /// <summary>Forgets the players who are not in the full list any more.</summary>
+    public void Keep(IEnumerable<int> online)
+    {
+        var listed = online.ToHashSet();
+
+        foreach (var id in _players.Keys) {
+            if (!listed.Contains(id)) {
+                _players.TryRemove(id, out _);
+            }
+        }
+    }
+
+    public bool Has(int playerId, string key) => _players.TryGetValue(playerId, out var rights) && rights.Keys.Contains(Declared(key));
+
+    public int Number(int playerId, string key, int fallback) =>
+        _players.TryGetValue(playerId, out var rights) && rights.Numbers.TryGetValue(Declared(key), out var number) ? number : fallback;
+
+    private string Declared(string key) => _declared.Contains(key)
+        ? key
+        : throw new InvalidOperationException($"The plugin did not declare the permission key '{key}'. Add [PermissionKey(\"{key}\")] to a class of the plugin, so the plugin gets it for every player.");
+}
+
 /// <summary>A player as one plugin sees them. Calls made through it belong to that plugin.</summary>
 internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : IPlayer
 {
@@ -157,9 +197,9 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
 
     public TData Data<TData>() where TData : class, new() => plugin.PlayerData.Get<TData>(state.Id);
 
-    public bool Has(string permissionKey) => throw new NotSupportedException(NotYet);
+    public bool Has(string permissionKey) => plugin.Rights.Has(state.Id, permissionKey);
 
-    public int Number(string permissionKey, int fallback) => throw new NotSupportedException(NotYet);
+    public int Number(string permissionKey, int fallback) => plugin.Rights.Number(state.Id, permissionKey, fallback);
 
     public async ValueTask WhisperAsync(string text) => await plugin.CallAsync(CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(state.Id, text)));
 

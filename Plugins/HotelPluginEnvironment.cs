@@ -39,6 +39,10 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
         PluginProfileStore? profiles = null, IAccessControl? access = null)
     {
         _access = access;
+
+        if (access != null) {
+            access.AccessChanged += habbo => RightsChanged?.Invoke(habbo.Id);
+        }
         _game = game;
         _maintenance = maintenance;
         _grants = grants;
@@ -190,6 +194,20 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     }
 
     private static PlayerProfileRow Online(Habbo habbo) => new(new(habbo.Id, habbo.Username ?? "", habbo.Look ?? "", habbo.Gender ?? "", habbo.Motto ?? "", 0), true);
+
+    public void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) =>
+        _access?.RegisterKeys("plugin:" + pluginId, keys.Select(key => new PermissionDefinition(key.Key, pluginId,
+            key.Description.Length > 0 ? key.Description : $"Allows {key.Key.Replace('.', ' ').Replace('_', ' ')}.")).ToArray());
+
+    public PlayerRightsRow RightsOf(int playerId, IReadOnlyList<string> keys, IReadOnlyList<string> numberKeys)
+    {
+        if (_clients.GetClientByUserId(playerId)?.GetHabbo()?.Access is not { } access) {
+            return new(playerId, [], []);
+        }
+
+        return new(playerId, keys.Where(access.Can).ToArray(),
+            numberKeys.Select(key => new RightNumber(key, access.Limit(key, int.MinValue))).Where(number => number.Value != int.MinValue).ToArray());
+    }
 
     public void Audit(string pluginId, string text) => _logs.GetOrAdd("", _ => _loggers.CreateLogger("Plugin.Audit")).LogInformation("{Plugin} {What}", pluginId, text);
 

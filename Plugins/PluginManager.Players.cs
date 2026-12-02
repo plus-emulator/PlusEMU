@@ -46,6 +46,48 @@ internal sealed partial class PluginManager
     }
 
     /// <summary>
+    /// Runs when a plugin has said which permission keys it reads. The plugin's own keys become known to the hotel,
+    /// and the plugin gets the rights of the players who are online, before it starts.
+    /// </summary>
+    private void KeysDeclared(Group group, Entry member)
+    {
+        string[] keys;
+        string[] numbers;
+        (string Key, string Description)[] own;
+
+        lock (member.EventGate) {
+            keys = member.KeysThisRun.Keys.Order(StringComparer.Ordinal).ToArray();
+            numbers = member.KeysThisRun.Where(key => key.Value.HasNumber).Select(key => key.Key).ToArray();
+            own = member.KeysThisRun.Where(key => key.Key.StartsWith(member.Manifest.Id + ".", StringComparison.Ordinal)).Select(key => (key.Key, key.Value.Description)).ToArray();
+            member.Keys = keys;
+            member.NumberKeys = numbers;
+        }
+
+        if (keys.Length == 0) {
+            return;
+        }
+
+        // A key of the hotel that the plugin only reads is known already.
+        _environment.RegisterKeys(member.Manifest.Id, own);
+        PlayerSnapshot[] online = [];
+        _environment.WithOnlinePlayers(players => online = players.ToArray());
+
+        if (online.Length > 0) {
+            group.Connection.Send(new PlayerRights(member.Index, online.Select(player => _environment.RightsOf(player.Id, keys, numbers)).ToArray()));
+        }
+    }
+
+    /// <summary>The rights of a player who is online changed. Every plugin that reads keys gets the new rights.</summary>
+    public void RightsChanged(int playerId)
+    {
+        foreach (var group in Groups()) {
+            foreach (var member in group.Members.Where(member => member.Group == group && member.Keys.Length > 0)) {
+                group.Connection?.Send(new PlayerRights(member.Index, [_environment.RightsOf(playerId, member.Keys, member.NumberKeys)]));
+            }
+        }
+    }
+
+    /// <summary>
     /// Does something for a plugin at most once per key. The key is taken first. When the hotel then refuses or fails,
     /// the key is given back, so the plugin can try again. A crash between the two leaves the key taken: nothing is ever given twice.
     /// </summary>

@@ -77,6 +77,14 @@ internal sealed class Host : IFrameHandler
                 }
 
                 break;
+            case MessageKind.PlayerRights:
+                var rights = WireCodec.Decode<PlayerRights>(body);
+
+                if (rights.Plugin < _plugins.Length) {
+                    _plugins[rights.Plugin].OnPlayerRights(rights.Players);
+                }
+
+                break;
             case MessageKind.PlayersGone:
                 var gone = WireCodec.Decode<PlayersGone>(body);
 

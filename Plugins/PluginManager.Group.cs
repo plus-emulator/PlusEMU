@@ -337,7 +337,9 @@ internal sealed partial class PluginManager
         private void OnRegister(Entry member, Register register)
         {
             try {
-                Connection.Send(new RegisterResult(register.Correlation, Outcomes(member, register)));
+                var outcomes = Outcomes(member, register);
+                _manager.KeysDeclared(this, member);
+                Connection.Send(new RegisterResult(register.Correlation, outcomes));
             }
             catch (Exception e) {
                 // This runs on a thread of the pool, where an error that nobody catches ends the emulator.
@@ -364,6 +366,7 @@ internal sealed partial class PluginManager
                     outcomes[i] = item.Kind switch
                     {
                         RegistrationKind.Command => AddCommand(member, item),
+                        RegistrationKind.Permission => AddKey(member, item.Name, item.Text, item.Usage.Length > 0),
                         RegistrationKind.Setting when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureSetting(item.Name, item.Text) ?? item.Text),
                         RegistrationKind.Text when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureText(item.Name, item.Text) ?? item.Text),
                         RegistrationKind.Setting or RegistrationKind.Text => new(false, "The key must start with the plugin id and a dot.", item.Text),
@@ -379,6 +382,19 @@ internal sealed partial class PluginManager
             }
 
             return outcomes;
+        }
+
+        private static RegistrationOutcome AddKey(Entry member, string key, string description, bool hasNumber)
+        {
+            if (key.Length is 0 or > 64) {
+                return new(false, "A permission key has 1 to 64 characters.", "");
+            }
+
+            lock (member.EventGate) {
+                member.KeysThisRun[key] = member.KeysThisRun.TryGetValue(key, out var known) && description.Length == 0 ? known : (description, hasNumber);
+            }
+
+            return new(true, "", "");
         }
 
         private RegistrationOutcome AddEvent(Entry member, Registration item)
@@ -423,6 +439,11 @@ internal sealed partial class PluginManager
             lock (_manager._lock) {
                 member.Commands.Add(item.Name);
                 member.CommandsThisRun.Add(item.Name);
+            }
+
+            // The key of a command is declared by the command alone.
+            if (item.Permission.Length > 0) {
+                AddKey(member, item.Permission, "", false);
             }
 
             return new(true, "", "");

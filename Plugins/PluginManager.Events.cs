@@ -91,10 +91,15 @@ internal sealed partial class PluginManager
     private bool NeedsRows(Entry entry, EventItem item) => entry.HasPlayerData && item.Type == PluginEventType.PlayerLoggedIn && _environment.Storage != null;
 
     /// <summary>Runs under the event gate of the entry.</summary>
-    private static bool Send(Entry entry, EventItem item)
+    private bool Send(Entry entry, EventItem item)
     {
         if (entry is not { State: PluginState.Active, Group: { } group }) {
             return false;
+        }
+
+        // The rights of a player go before the login, so the plugin has them when it hears of the player.
+        if (item.Type == PluginEventType.PlayerLoggedIn && entry.Keys.Length > 0) {
+            group.Connection.Send(new PlayerRights(entry.Index, [_environment.RightsOf(WireCodec.Decode<PlayerSnapshot>(item.Body).Id, entry.Keys, entry.NumberKeys)]));
         }
 
         // A closed connection sends nothing. The event then waits for the next process.

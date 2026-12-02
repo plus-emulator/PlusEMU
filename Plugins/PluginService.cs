@@ -5,6 +5,7 @@ using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.Database;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Grants;
@@ -31,10 +32,10 @@ internal sealed class PluginService : IPluginService, IStartable
     private readonly ILogger<PluginService> _logger;
 
     public PluginService(IOptions<PluginOptions> options, ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts,
-        ILoggerFactory loggers, TimeProvider clock, GamePlugins game, IPluginStorage storage, IUserMaintenanceService maintenance, IUserGrantService grants, IDatabase database)
+        ILoggerFactory loggers, TimeProvider clock, GamePlugins game, IPluginStorage storage, IUserMaintenanceService maintenance, IUserGrantService grants, IDatabase database, IAccessControl access)
     {
         _logger = loggers.CreateLogger<PluginService>();
-        var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game, storage, maintenance, grants, new PluginProfileStore(database));
+        var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game, storage, maintenance, grants, new PluginProfileStore(database), access);
         _manager = new(options.Value, PluginProcessLauncher.ForThisProcess(), environment, _logger, clock);
         environment.Execute = (plugin, command, player, arguments) => _manager.ExecuteCommand(plugin, command, player, arguments);
         environment.SettingChanged += _manager.SettingChanged;

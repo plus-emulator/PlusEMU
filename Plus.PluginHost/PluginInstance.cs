@@ -62,6 +62,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     public ValueStore Settings { get; }
     public ValueStore Texts { get; }
     public PlayerDataStore PlayerData => _data;
+    public PlayerRightsStore Rights { get; } = new();
     public CancellationToken Stopping => _stopping.Token;
 
     IServiceCollection IPluginBuilder.Services => _services;
@@ -90,9 +91,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <summary>Rows of players from the emulator. They are taken in at once, so they are there before the next message is read.</summary>
     public void OnPlayerData(PlayerDataRow[] rows, ulong login) => _data.Take(rows, login);
 
+    /// <summary>Rights of players from the emulator. They are taken in at once, so they are there before the next message is read.</summary>
+    public void OnPlayerRights(PlayerRightsRow[] rows) => Rights.Take(rows);
+
     public void OnPlayersOnline(PlayerSnapshot[] online, ulong version) => Queue.Post("players online", () =>
     {
         Players.Replace(online, version);
+        Rights.Keep(online.Select(player => player.Id));
 
         return ValueTask.CompletedTask;
     });
@@ -351,10 +356,21 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
         var registrations = new List<Registration>();
         var commands = new List<CommandBinding>();
+        var keys = new List<string>();
 
         foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {
+            foreach (var key in type.GetCustomAttributes<PermissionKeyAttribute>()) {
+                keys.Add(key.Key);
+                registrations.Add(new(RegistrationKind.Permission, key.Key, key.Description, key.HasNumber ? "1" : "", ""));
+            }
+
             if (type.GetCustomAttribute<CommandAttribute>() is { } command) {
                 var binding = new CommandBinding(type, command);
+
+                if (command.Permission.Length > 0) {
+                    keys.Add(command.Permission);
+                }
+
                 _services.TryAddSingleton(type);
                 commands.Add(binding);
                 registrations.Add(new(RegistrationKind.Command, command.Name.ToLowerInvariant(), command.Description, binding.Usage, command.Permission));
@@ -397,6 +413,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 binding.Priority.ToString(CultureInfo.InvariantCulture), binding.CancelOnError ? "1" : "", handler.ToString(CultureInfo.InvariantCulture))));
         }
 
+        Rights.Declare(keys);
         _provider = _services.BuildServiceProvider();
         var outcomes = await _host.RegisterAsync(Index, registrations.ToArray());
         var nextCommand = 0;

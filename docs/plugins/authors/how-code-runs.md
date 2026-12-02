@@ -88,3 +88,5 @@ A call asks the emulator to do something, such as `WhisperAsync`, `GiveCurrencyA
 | `Failed` | Something else went wrong. |
 
 A call has 10 seconds. An exception that your handler does not catch is a failed handler: the emulator writes it to the log and goes on. See [When a plugin fails](failures.md).
+
+What a plugin tells a player keeps its order: whispers, replies of a command, alerts, bubbles and messages to the client part arrive in the order in which the plugin sent them. Other calls can run at the same time. When the order of two other calls matters, `await` the first one before you make the second.

@@ -261,6 +261,8 @@ Calls across the channel are cheap, but thousands of them per second are not. Th
 - **The plugin's queue (the default).** After-events, commands, scheduled jobs and message handlers run here, one at a time per plugin, from start to end. Handlers are `async` and can make calls. Plugin code here needs no locks.
 - **Hook threads.** Hooks, Wired boxes and furniture interactions run here, because the emulator is waiting for the answer. They are synchronous, cannot make calls, and should be short. Several hooks can run at the same time.
 
+**Order of calls.** The emulator runs the calls of a plugin at the same time, up to the limit for calls in flight. What a plugin tells a player is the exception: whispers, alerts, bubbles and client messages of one plugin process run one after the other, in the order in which the plugin sent them, so the lines of a reply never arrive mixed up.
+
 State shared between the two is the plugin's own business. It is normal .NET code and may use locks, threads, timers, files and HTTP. A mistake there can only hang the plugin, never the server.
 
 **In the emulator**, waiting on a plugin is always bounded:

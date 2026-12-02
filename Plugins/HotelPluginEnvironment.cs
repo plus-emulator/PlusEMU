@@ -209,6 +209,8 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
             numberKeys.Select(key => new RightNumber(key, access.Limit(key, int.MinValue))).Where(number => number.Value != int.MinValue).ToArray());
     }
 
+    public bool SendToClient(int playerId, string name, int request, ReadOnlyMemory<byte> body) => false;
+
     public void Audit(string pluginId, string text) => _logs.GetOrAdd("", _ => _loggers.CreateLogger("Plugin.Audit")).LogInformation("{Plugin} {What}", pluginId, text);
 
     public void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use)

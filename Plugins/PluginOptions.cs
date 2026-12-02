@@ -56,6 +56,9 @@ public sealed class PluginOptions
     /// <summary>How long a once-only key is kept, unless the plugin keeps it for ever.</summary>
     public int OnceKeyDays { get; set; } = 90;
 
+    /// <summary>Messages that one player may send to plugins per second. The ready signal of the client does not count.</summary>
+    public int ClientMessagesPerSecond { get; set; } = 10;
+
     /// <summary>Switches the time limits off, so an author can stop in a debugger.</summary>
     public bool Debug { get; set; }
 }
@@ -107,4 +110,27 @@ public sealed record PluginStatus(
 
     /// <summary>Lossy events, such as steps, that were not sent because the plugin did not take events at that moment.</summary>
     public long EventsDropped { get; init; }
+
+    /// <summary>The <c>messages</c> number of the manifest. A client part with another number is not used.</summary>
+    public int Messages { get; init; }
+
+    /// <summary>Players who are online and whose client part of this plugin is ready.</summary>
+    public int ClientPartsReady { get; init; }
+
+    /// <summary>Messages from client parts that reached the plugin.</summary>
+    public long MessagesIn { get; init; }
+
+    /// <summary>Messages of the plugin that reached a client.</summary>
+    public long MessagesOut { get; init; }
+
+    /// <summary>Messages in either direction that failed a check and were dropped.</summary>
+    public long MessagesDropped { get; init; }
+
+    /// <summary>Ready signals with another <c>messages</c> number than the manifest.</summary>
+    public long ReadyRefused { get; init; }
+
+    /// <summary>Error reports of client parts, and the last few of them, newest last.</summary>
+    public long ClientErrorCount { get; init; }
+
+    public IReadOnlyList<string> ClientErrors { get; init; } = [];
 }

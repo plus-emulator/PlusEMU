@@ -73,6 +73,12 @@ public interface IGamePlugins
     void GameScoreChanged(Room room, Team team, int score, RoomUser? scorer);
 
     void RoomLoaded(Room room);
+
+    /// <summary>
+    /// A named message from the client of a player, for a plugin or for the plugin layer itself (names that start with <c>volt.</c>).
+    /// A message that fails a check is dropped and counted. It never disconnects the player.
+    /// </summary>
+    void ClientMessage(Habbo habbo, string name, int request, ReadOnlySpan<byte> body);
 }
 
 /// <param name="Amount">How many times the offer was bought.</param>
@@ -349,6 +355,10 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         catch (Exception e) {
             Report(e);
         }
+    }
+
+    public void ClientMessage(Habbo habbo, string name, int request, ReadOnlySpan<byte> body)
+    {
     }
 
     /// <summary>The plugin layer when a plugin asked for this event, or null. Nothing of an event is built before.</summary>

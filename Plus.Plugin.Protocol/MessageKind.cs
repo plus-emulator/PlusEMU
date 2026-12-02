@@ -25,6 +25,9 @@ internal enum MessageKind : byte
     Fatal = 54,
     Stuck = 55,
     HandlerFailed = 56,
+
+    /// <summary>A message from a client part that the plugin could not take: no handler has its name, or its body does not fit the record.</summary>
+    ClientDropped = 57,
     Shutdown = 60,
 }
 
@@ -81,6 +84,12 @@ internal enum InvokeKind : byte
     Command = 3,
     SettingChanged = 4,
     TextChanged = 5,
+
+    /// <summary>A message from the client part of a player. It goes in order with the events of the plugin.</summary>
+    ClientMessage = 6,
+
+    /// <summary>The client part of the plugin became ready for a player.</summary>
+    ClientReady = 7,
 }
 
 internal enum CallKind : ushort
@@ -100,6 +109,9 @@ internal enum CallKind : ushort
 
     /// <summary>Public data of players by id or by name, online or not.</summary>
     PlayerProfiles = 22,
+
+    /// <summary>A message to the client part of a player.</summary>
+    ClientSend = 30,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

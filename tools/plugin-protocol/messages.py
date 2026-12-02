@@ -74,6 +74,10 @@ SHAPES = [
     ("RightNumber", None, "string Key, int Value"),
     ("PlayerRightsRow", None, "int PlayerId, string[] Keys, RightNumber[] Numbers"),
     ("PlayerRights", "PlayerRights", "ushort Plugin, PlayerRightsRow[] Players"),
+    ("ClientMessageIn", None, "int PlayerId, string Name, int Request, byte[] Body"),
+    ("ClientReadyLine", None, "int PlayerId, string Version"),
+    ("ClientMessageOut", None, "int PlayerId, string Name, int Request, bool TooLarge, byte[] Body"),
+    ("ClientDropped", "ClientDropped", "ushort Plugin"),
 ]
 
 # type: (write call, read call, smallest size in bytes)

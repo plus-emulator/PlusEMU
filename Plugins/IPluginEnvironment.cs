@@ -67,6 +67,9 @@ internal interface IPluginEnvironment
     {
     }
 
+    /// <summary>Sends a named message to the client of a player. False when the player is not online.</summary>
+    bool SendToClient(int playerId, string name, int request, ReadOnlyMemory<byte> body) => false;
+
     /// <summary>The tables of plugins, or null in a hotel that gives plugins no storage.</summary>
     IPluginStorage? Storage => null;
 }

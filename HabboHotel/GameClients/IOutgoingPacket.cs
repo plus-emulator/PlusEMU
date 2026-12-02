@@ -14,4 +14,7 @@ public interface IOutgoingPacket
     void WriteBoolean(bool value);
     void WriteString(string value);
     void WriteDouble(double value);
+
+    /// <summary>Writes the bytes as they are, without a length.</summary>
+    void WriteBytes(ReadOnlySpan<byte> value) => throw new NotImplementedException();
 }

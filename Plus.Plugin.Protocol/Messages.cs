@@ -1054,3 +1054,64 @@ internal readonly record struct PlayerRights(ushort Plugin, PlayerRightsRow[] Pl
         new(reader.ReadUInt16(),
             WireCodec.ReadList<PlayerRightsRow>(ref reader, 12));
 }
+
+internal readonly record struct ClientMessageIn(int PlayerId, string Name, int Request, byte[] Body) : IWireBody<ClientMessageIn>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Name);
+        writer.WriteInt32(Request);
+        writer.WriteBytes(Body);
+    }
+
+    public static ClientMessageIn Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadBytes().ToArray());
+}
+
+internal readonly record struct ClientReadyLine(int PlayerId, string Version) : IWireBody<ClientReadyLine>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Version);
+    }
+
+    public static ClientReadyLine Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct ClientMessageOut(int PlayerId, string Name, int Request, bool TooLarge, byte[] Body) : IWireBody<ClientMessageOut>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Name);
+        writer.WriteInt32(Request);
+        writer.WriteBool(TooLarge);
+        writer.WriteBytes(Body);
+    }
+
+    public static ClientMessageOut Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadBool(),
+            reader.ReadBytes().ToArray());
+}
+
+internal readonly record struct ClientDropped(ushort Plugin) : IWireMessage<ClientDropped>
+{
+    public static MessageKind Wire => MessageKind.ClientDropped;
+
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt16(Plugin);
+    }
+
+    public static ClientDropped Read(ref WireReader reader) => new(reader.ReadUInt16());
+}

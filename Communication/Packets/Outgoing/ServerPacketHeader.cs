@@ -99,6 +99,8 @@ public static class ServerPacketHeader
     // incoming tables.
     public const uint FurnitureMetadataComposer = 5120;
     public const uint WalkPreviewComposer = 5121;
+    // Carries every named message between a server plugin and its client part (client_extensions range).
+    public const uint PluginMessageComposer = 4090;
     public const uint ItemRemoveComposer = 1326;
 
     // Room Session

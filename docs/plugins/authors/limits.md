@@ -34,7 +34,7 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | Calls that wait at the same time in one process | 256 |
 | One message from the plugin to the emulator | 256 KB |
 | Events that the emulator keeps for one plugin | 20,000 |
-| Commands, client messages and ready signals that wait for one plugin, for example while it restarts | 1,000, or the event limit when that is smaller. One more is not taken. |
+| Commands and client messages that wait for one plugin, for example while its events wait for the database | 1,000, or the event limit when that is smaller. One more is not taken. Events that wait do not count, and a ready signal always waits. |
 | Memory of one plugin process | 128 MB |
 | Log lines per minute of one plugin | 600 |
 | Console output of the plugin process | 300 lines per minute, 4,096 characters per line |

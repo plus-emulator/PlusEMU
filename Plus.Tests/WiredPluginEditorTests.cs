@@ -68,6 +68,21 @@ public sealed class WiredPluginEditorTests : IDisposable
         Assert.False(WiredNativeEditorProjection.TryCompile(9, descriptor, native, out _));
     }
 
+    /// <summary>A stack with the click trigger or the bot trigger offers its avatar as a source, as for the boxes of the hotel. A plugin box with an avatar source takes it.</summary>
+    [Theory]
+    [InlineData(WiredSources.ClickedUser)]
+    [InlineData(WiredSources.ReachedUser)]
+    public void AFormSaveTakesTheAvatarSourceOfTheTriggerOfTheStack(int source)
+    {
+        var descriptor = Register(WiredBoxCategory.Action, FormFields);
+        var native = Native(descriptor, [7, 0, 2, 4], "hi", [11], users: [source], delay: 0);
+
+        Assert.True(WiredNativeEditorProjection.TryCompile(9, descriptor, native, out var runtime));
+        Assert.Equal(source, runtime.UserSources["users"]);
+        Assert.True(WiredNativeEditorProjection.TryProject(BoxItem(9, descriptor), descriptor, runtime, out var again));
+        Assert.Equal([source], again.UserSourceTypes.ToArray());
+    }
+
     [Fact]
     public void ABoxWithoutADelayOrATextFieldTakesNeither()
     {

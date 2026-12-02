@@ -270,6 +270,23 @@ public sealed class PluginLimitsTests
         Assert.Equal((1, 1), (harness.Hotel.Whispers.Count, harness.Hotel.Alerts.Count));
     }
 
+    /// <summary>What a plugin tells a player keeps its order. The lines of a reply must not arrive mixed up.</summary>
+    [Fact]
+    public async Task TextsForAPlayerArriveInTheOrderInWhichThePluginSentThem()
+    {
+        var launcher = new FakeLauncher();
+        await using var harness = await new PluginHarness(launcher: launcher).Add("echo").Started();
+        var lines = Enumerable.Range(0, 1000).Select(number => $"line {number}").ToArray();
+
+        // The plugin sends many lines without waiting for an answer, 200 at a time so the limit for waiting calls is not reached.
+        foreach (var batch in lines.Chunk(200)) {
+            var results = await Task.WhenAll(batch.Select(line => launcher.Current.CallAsync(0, CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(42, line)))));
+            Assert.All(results, result => Assert.Equal(CallStatus.Ok, result.Status));
+        }
+
+        Assert.Equal(lines, harness.Hotel.Whispers.Select(whisper => whisper.Text).ToArray());
+    }
+
     /// <summary>
     /// The emulator cannot see that a part of a save is missing. A part of an older save that arrives between two parts
     /// of a newer save throws the first part away, and the save is still stored and confirmed. The test shows the emulator side only.

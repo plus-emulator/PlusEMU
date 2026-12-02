@@ -43,7 +43,10 @@ public sealed class HelloHandler(IClientMessages messages) : IMessageHandler<Hel
     public async ValueTask HandleAsync(Hello message, MessageContext context)
     {
         var player = context.Player;
-        await player.WhisperAsync($"hello {player.Name} in {player.RoomId?.ToString() ?? "none"}: {message.Text} ready={messages.IsReady(player)}");
+
+        // A whisper has a length limit, so a long text is shown by its start.
+        var text = message.Text.Length > 40 ? message.Text[..40] : message.Text;
+        await player.WhisperAsync($"hello {player.Name} in {player.RoomId?.ToString() ?? "none"}: {text} ready={messages.IsReady(player)}");
     }
 }
 

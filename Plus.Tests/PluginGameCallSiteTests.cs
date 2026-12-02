@@ -90,6 +90,21 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task AReasonThatIsTooLongIsCutBeforeThePlayerGetsIt()
+    {
+        GridRoom();
+        ExecutorActor(2, 1);
+        var (plugins, events) = PluginsInTheRoom();
+        events.Walk = (_, _) => new(true, new string('r', 5000));
+        _client.GetHabbo().Client = _client;
+        _client.Packets.Clear();
+
+        await new MoveAvatarEvent(new RoomAvatarActionService(TimeProvider.System, null!, null!, plugins)).Parse(_client, ClientPacket(3, 3));
+
+        Assert.Equal(512, Assert.Single(ChatTexts(_client, ServerPacketHeader.WhisperComposer)).Length);
+    }
+
+    [Fact]
     public async Task AWalkThatStartsWithAClickOnAFurniAlsoAsksPlugins()
     {
         var (clock, manager) = GridRoom();

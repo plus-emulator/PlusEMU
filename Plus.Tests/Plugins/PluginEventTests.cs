@@ -220,6 +220,39 @@ public sealed class PluginEventTests
     }
 
     [Fact]
+    public async Task AfterARestartAPluginKnowsThePlayersAsTheyAreNow()
+    {
+        await using var harness = new PluginHarness(options => options.FirstRestartDelayMs = 1500).Add("watcher").Add("faulty");
+        await using var manager = new PluginManager(harness.Options, harness.Launcher, new OnlineHotel(harness.Hotel, Reader, PluginHarness.Frank), NullLogger.Instance, TimeProvider.System);
+        var events = new PluginEvents(manager);
+        await manager.StartAsync();
+
+        Assert.True(manager.ExecuteCommand("faulty", "fault", PluginHarness.Frank, ["failfast"]));
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+
+        while (manager.Find("watcher")?.State != PluginState.Restarting && DateTime.UtcNow < deadline) {
+            await Task.Delay(5);
+        }
+
+        // Frank logs out and in again while the plugin is down. When it runs again he is back in room 15.
+        events.PlayerLoggedOut(PluginHarness.Frank);
+        events.PlayerLoggedIn(PluginHarness.Frank with { RoomId = 0 });
+
+        Assert.Equal("logout Frank online=False known=False", Seen(harness));
+        Assert.Equal("login Frank look=hr-100-61 online=True", Seen(harness));
+
+        var who = "";
+        deadline = DateTime.UtcNow.AddSeconds(10);
+
+        while (who != "Reader@none,Frank@15" && DateTime.UtcNow < deadline) {
+            Assert.True(manager.ExecuteCommand("watcher", "who", Reader, []));
+            who = Seen(harness);
+        }
+
+        Assert.Equal("Reader@none,Frank@15", who);
+    }
+
+    [Fact]
     public async Task ManyEventsArriveInTheOrderTheyHappened()
     {
         await using var harness = await new PluginHarness(options => options.CallsPerSecond = 1_000_000).Add("watcher").Started();

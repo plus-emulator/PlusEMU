@@ -26,6 +26,8 @@ using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Users.Process;
 using Plus.HabboHotel.Items.MysteryBoxes;
+using Plus.Plugins;
+using Plus.Tests.Plugins;
 using Xunit;
 
 namespace Plus.Tests;
@@ -122,6 +124,43 @@ public class SsoLoginServiceTests
                 ProcessOf(habbo)?.Dispose();
             }
         }
+    }
+
+    [Fact]
+    public async Task PluginsHearOfALoginWhenTheClientHasAllItsWelcomePackets()
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        using var world = new LoginWorld(Task.CompletedTask, plugins: plugins);
+        var (packets, calls) = (-1, -1);
+        events.Told = _ => (packets, calls) = (world.Sent.Count, world.Calls.Count);
+
+        try {
+            await world.Service.Login(world.Client, "valid");
+
+            Assert.StartsWith("login 7 ", Assert.Single(events.Seen));
+            Assert.Equal((world.Sent.Count, world.Calls.Count), (packets, calls));
+            Assert.Equal("calendar", world.Calls[^1]);
+        }
+        finally {
+            ProcessOf(world.Habbo)?.Dispose();
+        }
+    }
+
+    [Fact]
+    public async Task AFailedLoginIsNotToldToPlugins()
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        var (client, _) = HabbiconTestSupport.Client(new Habbo());
+        var authenticate = Proxy<IAuthenticator>((_, _) => Task.FromResult<AuthenticationError?>(AuthenticationError.InvalidSSO));
+        var service = new SsoLoginService(authenticate, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, plugins: plugins);
+
+        await service.Login(client, "spent");
+
+        Assert.Empty(events.Seen);
     }
 
     [Theory]
@@ -240,7 +279,7 @@ public class SsoLoginServiceTests
         public SsoLoginService Service { get; }
 
         public LoginWorld(Task rewards, IPlannedShutdown? plannedShutdown = null, IHabbiconService? habbicons = null,
-            IHabbiconAchievementService? habbiconAchievements = null, IMysteryBoxService? mysteryBoxes = null)
+            IHabbiconAchievementService? habbiconAchievements = null, IMysteryBoxService? mysteryBoxes = null, IGamePlugins? plugins = null)
         {
             var calls = Calls;
             var habbo = Habbo = new Habbo
@@ -274,7 +313,7 @@ public class SsoLoginServiceTests
                 Proxy<IAvatarEffectService>((_, _) => ImmutableArray<AvatarEffectEntry>.Empty),
                 Proxy<IRewardTrackManager>((_, _) => { calls.Add("tracks"); return null; }),
                 Proxy<ICampaignCalendarService>((_, _) => { calls.Add("calendar"); return null; }),
-                plannedShutdown: plannedShutdown, habbicons: habbicons, habbiconAchievements: habbiconAchievements, mysteryBoxes: mysteryBoxes);
+                plannedShutdown: plannedShutdown, habbicons: habbicons, habbiconAchievements: habbiconAchievements, mysteryBoxes: mysteryBoxes, plugins: plugins);
         }
 
         public void Dispose() => _lifecycle.Dispose();

@@ -1,0 +1,310 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users;
+using Plus.Plugin.Protocol;
+using Plus.Plugins;
+using Xunit;
+
+namespace Plus.Tests.Plugins;
+
+/// <summary>The game tells plugins about a player in an order they can rely on.</summary>
+public sealed class GamePluginsTests
+{
+    private const string FrankLogin = "login 42 Frank hr-100-61 M hello room 0";
+
+    private readonly RecordingPluginEvents _events = new();
+    private readonly GamePlugins _plugins = new();
+    private readonly Room _lobby = RoomOf(15, "Lobby", 7, "owner");
+    private readonly Room _garden = RoomOf(16, "Garden", 8, "guest");
+
+    public GamePluginsTests() => _plugins.Attach(_events);
+
+    private static Habbo Player(int id = 42, string name = "Frank") => new() { Id = id, Username = name, Look = "hr-100-61", Gender = "M", Motto = "hello" };
+
+    private static Room RoomOf(uint id, string name, int ownerId, string ownerName)
+    {
+        var room = (Room)RuntimeHelpers.GetUninitializedObject(typeof(Room));
+        room.Id = id;
+        room.Name = name;
+        room.OwnerId = ownerId;
+        room.OwnerName = ownerName;
+
+        return room;
+    }
+
+    private static RoomUser Avatar(Habbo habbo, Room room, int number = 1) =>
+        new(habbo.Id, room.Id, number, room, null, TestChatEmotions.Unused, TestRewardProgress.Unused) { UserId = habbo.Id, InternalRoomId = number };
+
+    private static void End(Habbo habbo) => typeof(Habbo).GetField("_disconnected", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(habbo, true);
+
+    private RoomUser Enter(Habbo habbo, Room room, int number = 1)
+    {
+        var avatar = Avatar(habbo, room, number);
+        _plugins.PlayerEnteredRoom(habbo, room, avatar);
+
+        return avatar;
+    }
+
+    private void Leave(RoomUser avatar, Room room)
+    {
+        avatar.InternalRoomId = -1;
+        _plugins.PlayerLeftRoom(avatar, room);
+    }
+
+    [Fact]
+    public void ALoginAndALogoutAreToldWithThePlayer()
+    {
+        var frank = Player();
+
+        _plugins.PlayerLoggedIn(frank);
+        _plugins.PlayerLoggedOut(frank);
+
+        Assert.Equal([FrankLogin, "logout 42 Frank"], _events.Seen);
+    }
+
+    [Fact]
+    public void ALogoutIsToldOnlyOnceAndOnlyAfterALogin()
+    {
+        var frank = Player();
+
+        _plugins.PlayerLoggedOut(frank);
+        _plugins.PlayerLoggedIn(frank);
+        _plugins.PlayerLoggedOut(frank);
+        _plugins.PlayerLoggedOut(frank);
+
+        Assert.Equal([FrankLogin, "logout 42 Frank"], _events.Seen);
+    }
+
+    [Fact]
+    public void ASessionThatEndedBeforeItsLoginWasDoneIsNeverTold()
+    {
+        var frank = Player();
+        End(frank);
+
+        _plugins.PlayerLoggedOut(frank);
+        _plugins.PlayerLoggedIn(frank);
+
+        Assert.Empty(_events.Seen);
+        _plugins.WithOnlinePlayers(players => Assert.Empty(players));
+    }
+
+    [Fact]
+    public void ASecondLoginOfAnAccountEndsTheFirstSessionForPluginsFirst()
+    {
+        var first = Player();
+        var second = Player();
+        _plugins.PlayerLoggedIn(first);
+        var avatar = Enter(first, _lobby);
+
+        _plugins.PlayerLoggedIn(second);
+        Leave(avatar, _lobby);
+        _plugins.PlayerLoggedOut(first);
+
+        Assert.Equal([FrankLogin, "enter 42 room 15 Lobby owner 7 owner", "leave 42 room 15", "logout 42 Frank", FrankLogin], _events.Seen);
+        _plugins.WithOnlinePlayers(players => Assert.Equal(new PlayerSnapshot(42, "Frank", "hr-100-61", "M", "hello", 0), Assert.Single(players)));
+    }
+
+    [Fact]
+    public void ARoomIsEnteredAndLeft()
+    {
+        var frank = Player();
+        _plugins.PlayerLoggedIn(frank);
+
+        var avatar = Enter(frank, _lobby);
+        Leave(avatar, _lobby);
+        Leave(avatar, _lobby);
+
+        Assert.Equal([FrankLogin, "enter 42 room 15 Lobby owner 7 owner", "leave 42 room 15"], _events.Seen);
+    }
+
+    [Fact]
+    public void ALogoutInARoomLeavesTheRoomFirst()
+    {
+        var frank = Player();
+        _plugins.PlayerLoggedIn(frank);
+        var avatar = Enter(frank, _lobby);
+
+        _plugins.PlayerLoggedOut(frank);
+        Leave(avatar, _lobby);
+
+        Assert.Equal([FrankLogin, "enter 42 room 15 Lobby owner 7 owner", "leave 42 room 15", "logout 42 Frank"], _events.Seen);
+    }
+
+    [Fact]
+    public void EnteringASecondRoomLeavesTheFirstRoomFirst()
+    {
+        var frank = Player();
+        _plugins.PlayerLoggedIn(frank);
+        var inLobby = Enter(frank, _lobby);
+
+        Enter(frank, _garden, 5);
+        Leave(inLobby, _lobby);
+
+        Assert.Equal([FrankLogin, "enter 42 room 15 Lobby owner 7 owner", "leave 42 room 15", "enter 42 room 16 Garden owner 8 guest"], _events.Seen);
+        _plugins.WithOnlinePlayers(players => Assert.Equal(16, Assert.Single(players).RoomId));
+    }
+
+    [Fact]
+    public void ALeaveOfAnAvatarThatIsNotThePlayersOwnIsNotTold()
+    {
+        var frank = Player();
+        _plugins.PlayerLoggedIn(frank);
+        Enter(frank, _lobby);
+
+        Leave(Avatar(frank, _lobby, 9), _lobby);
+
+        Assert.Equal([FrankLogin, "enter 42 room 15 Lobby owner 7 owner"], _events.Seen);
+        _plugins.WithOnlinePlayers(players => Assert.Equal(15, Assert.Single(players).RoomId));
+    }
+
+    [Fact]
+    public void AnAvatarThatAlreadyLeftIsNotToldAsEntered()
+    {
+        var frank = Player();
+        _plugins.PlayerLoggedIn(frank);
+        var avatar = Avatar(frank, _lobby);
+        Leave(avatar, _lobby);
+
+        _plugins.PlayerEnteredRoom(frank, _lobby, avatar);
+
+        Assert.Equal([FrankLogin], _events.Seen);
+    }
+
+    [Fact]
+    public void APlayerWhoIsNotLoggedInGetsNoRoomEvents()
+    {
+        var frank = Player();
+
+        var avatar = Enter(frank, _lobby);
+        Leave(avatar, _lobby);
+
+        Assert.Empty(_events.Seen);
+    }
+
+    [Fact]
+    public void TheOnlinePlayersAreListedWithTheirRooms()
+    {
+        var frank = Player();
+        var grace = Player(43, "Grace");
+        var gone = Player(44, "Gone");
+        _plugins.PlayerLoggedIn(frank);
+        _plugins.PlayerLoggedIn(grace);
+        _plugins.PlayerLoggedIn(gone);
+        Enter(grace, _garden);
+        _plugins.PlayerLoggedOut(gone);
+        IReadOnlyList<PlayerSnapshot> listed = [];
+
+        _plugins.WithOnlinePlayers(players => listed = players);
+
+        Assert.Equal([new(42, "Frank", "hr-100-61", "M", "hello", 0), new(43, "Grace", "hr-100-61", "M", "hello", 16)], listed.OrderBy(player => player.Id));
+    }
+
+    [Fact]
+    public void PlayersWhoLoggedInBeforeThePluginsStartedAreInTheOnlineList()
+    {
+        var plugins = new GamePlugins();
+        var frank = Player();
+        plugins.PlayerLoggedIn(frank);
+        plugins.PlayerEnteredRoom(frank, _lobby, Avatar(frank, _lobby));
+        plugins.Attach(_events);
+
+        plugins.WithOnlinePlayers(players => Assert.Equal(new PlayerSnapshot(42, "Frank", "hr-100-61", "M", "hello", 15), Assert.Single(players)));
+        Assert.Empty(_events.Seen);
+    }
+
+    [Fact]
+    public void NoPlayerEventIsSentWhileTheOnlineListIsInUse()
+    {
+        _plugins.PlayerLoggedIn(Player());
+        Task? login = null;
+        var waited = true;
+        string[] duringUse = [];
+
+        _plugins.WithOnlinePlayers(_ =>
+        {
+            login = Task.Run(() => _plugins.PlayerLoggedIn(Player(43, "Late")));
+            waited = !login.Wait(TimeSpan.FromMilliseconds(300));
+            duringUse = _events.Seen;
+        });
+
+        Assert.True(login!.Wait(TimeSpan.FromSeconds(10)));
+        Assert.True(waited);
+        Assert.Equal([FrankLogin], duringUse);
+        Assert.Equal(2, _events.Seen.Length);
+    }
+
+    [Fact]
+    public void AChatLineIsTold()
+    {
+        _plugins.PlayerChatted(Player(), _lobby, "hi all", PluginChatKind.Shout);
+
+        Assert.Equal(["chat 42 room 15 Shout: hi all"], _events.Seen);
+    }
+
+    [Fact]
+    public void APluginCanChangeAChatLine()
+    {
+        _events.Chat = text => new(false, "", text + "!");
+        var text = "hello";
+
+        Assert.True(_plugins.PlayerChatting(Player(), _lobby, PluginChatKind.Whisper, ref text));
+
+        Assert.Equal("hello!", text);
+        Assert.Equal(["chatting 42 room 15 Whisper: hello"], _events.Seen);
+    }
+
+    [Fact]
+    public void APluginCanStopAChatLine()
+    {
+        _events.Chat = _ => new(true, "Not here.", "changed");
+        var text = "hello";
+
+        Assert.False(_plugins.PlayerChatting(Player(), _lobby, PluginChatKind.Talk, ref text));
+        Assert.Equal("hello", text);
+    }
+
+    [Fact]
+    public void APluginCanStopAWalk()
+    {
+        _events.Walk = (x, _) => new(x == 9, "");
+        var frank = Player();
+
+        Assert.True(_plugins.PlayerWalkRequested(frank, _lobby, 1, 2, 3, 4));
+        Assert.False(_plugins.PlayerWalkRequested(frank, _lobby, 1, 2, 9, 4));
+        Assert.Equal(["walk 42 room 15 1,2 to 3,4", "walk 42 room 15 1,2 to 9,4"], _events.Seen);
+    }
+
+    [Fact]
+    public void WithoutPluginsEveryQuestionLetsTheActionThrough()
+    {
+        var plugins = new GamePlugins();
+        var frank = Player();
+        var text = "hello";
+
+        plugins.PlayerLoggedIn(frank);
+        plugins.PlayerChatted(frank, _lobby, "hi", PluginChatKind.Talk);
+        plugins.PlayerLoggedOut(frank);
+
+        Assert.True(plugins.PlayerChatting(frank, _lobby, PluginChatKind.Talk, ref text));
+        Assert.Equal("hello", text);
+        Assert.True(plugins.PlayerWalkRequested(frank, _lobby, 1, 2, 3, 4));
+    }
+
+    [Fact]
+    public void AFailureInThePluginLayerDoesNotReachTheGame()
+    {
+        _events.Fail = true;
+        var frank = Player();
+        var text = "hello";
+
+        _plugins.PlayerLoggedIn(frank);
+        var avatar = Enter(frank, _lobby);
+        _plugins.PlayerChatted(frank, _lobby, "hi", PluginChatKind.Talk);
+        Assert.True(_plugins.PlayerChatting(frank, _lobby, PluginChatKind.Talk, ref text));
+        Assert.Equal("hello", text);
+        Assert.True(_plugins.PlayerWalkRequested(frank, _lobby, 1, 2, 3, 4));
+        Leave(avatar, _lobby);
+        _plugins.PlayerLoggedOut(frank);
+    }
+}

@@ -71,7 +71,7 @@ public sealed class Reward
 }
 
 /// <summary>The season that runs now, with its tiers and rewards. It runs on the plugin's queue only.</summary>
-public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni)
+public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni, IPluginLog log)
 {
     private const int MostTiers = 200;
     private const int SeasonsAhead = 20;

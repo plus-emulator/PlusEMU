@@ -55,7 +55,7 @@ public sealed class SendFirstData(Progress progress) : IEventHandler<ClientPartR
     public ValueTask HandleAsync(ClientPartReady e, EventContext context) => progress.SendAllAsync(e.Player);
 }
 
-public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players) : IRequestHandler<ClaimRequest, ClaimResult>
+public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players, IPluginLog log) : IRequestHandler<ClaimRequest, ClaimResult>
 {
     public async ValueTask<ClaimResult> HandleAsync(ClaimRequest request, MessageContext context)
     {

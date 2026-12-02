@@ -12,7 +12,8 @@ public enum GiveResult
 }
 
 /// <summary>Gives the gold pass of the running season. Staff and websites use it; a purchase uses it after the payment.</summary>
-public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players, IClientMessages messages, ITexts<BattlePassTexts> texts)
+public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players, IClientMessages messages, ITexts<BattlePassTexts> texts,
+    IPluginLog log)
 {
     public async ValueTask<GiveResult> GiveAsync(PlayerId playerId, PassSource source)
     {

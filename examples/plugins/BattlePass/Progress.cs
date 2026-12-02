@@ -81,7 +81,7 @@ public sealed class XpFromEvents(Progress progress, ISettings<BattlePassSettings
 }
 
 [Schedule("00:01:00")]
-public sealed class XpForTimeInRoom(Progress progress, IPlayers players, ISettings<BattlePassSettings> settings) : IScheduledJob
+public sealed class XpForTimeInRoom(Progress progress, IPlayers players, ISettings<BattlePassSettings> settings, IPluginLog log) : IScheduledJob
 {
     public async ValueTask RunAsync(CancellationToken cancellation)
     {

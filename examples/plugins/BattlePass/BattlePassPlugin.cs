@@ -65,6 +65,20 @@ public sealed class PassProgress
     public long Xp { get; set; }
 }
 
+/// <summary>The XP of a player in one season. A table row is stored at once, so a bought level is never lost in a crash.</summary>
+[Table("xp")]
+public sealed class SeasonXp
+{
+    [Key(0)]
+    [Index]
+    public PlayerId PlayerId { get; set; }
+
+    [Key(1)]
+    public int SeasonId { get; set; }
+
+    public long Xp { get; set; }
+}
+
 /// <summary>A claimed tier of the free track.</summary>
 [Table("claims")]
 public sealed class Claim

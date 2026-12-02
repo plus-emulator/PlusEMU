@@ -136,19 +136,34 @@ internal sealed class FakeHotel : IPluginEnvironment
     public ConcurrentDictionary<int, PlayerProfileRow> Profiles { get; } = new();
     public ConcurrentQueue<(string Plugin, string Text)> Audits { get; } = new();
 
-    public Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount)
+    /// <summary>While set, a change of currency waits for it, as a slow hotel would.</summary>
+    public volatile TaskCompletionSource? HoldCurrency;
+    public int CurrencyCalls;
+
+    public async Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount)
+    {
+        Interlocked.Increment(ref CurrencyCalls);
+
+        if (HoldCurrency is { } hold) {
+            await hold.Task;
+        }
+
+        return ChangeCurrency(playerId, type, amount);
+    }
+
+    private CallOutcome ChangeCurrency(int playerId, int type, int amount)
     {
         if (!Wallets.TryGetValue((playerId, type), out var balance)) {
-            return Task.FromResult<CallOutcome>(CallStatus.NotFound);
+            return CallStatus.NotFound;
         }
 
         if (balance + amount < 0) {
-            return Task.FromResult(new CallOutcome(CallStatus.Invalid, "The player does not have enough of this currency."));
+            return new CallOutcome(CallStatus.Invalid, "The player does not have enough of this currency.");
         }
 
         Wallets[(playerId, type)] = balance + amount;
 
-        return Task.FromResult<CallOutcome>(CallStatus.Ok);
+        return CallStatus.Ok;
     }
 
     public Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take)
@@ -233,7 +248,17 @@ internal sealed class FakeHotel : IPluginEnvironment
 
     public event Action<int>? RightsChanged;
 
-    public void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) => RegisteredKeys[pluginId] = keys.ToArray();
+    /// <summary>True for a hotel that cannot store the keys of a plugin, as with a database error.</summary>
+    public bool FailRegisterKeys { get; set; }
+
+    public void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys)
+    {
+        if (FailRegisterKeys) {
+            throw new InvalidOperationException("The keys could not be stored, on purpose.");
+        }
+
+        RegisteredKeys[pluginId] = keys.ToArray();
+    }
 
     public PlayerRightsRow RightsOf(int playerId, IReadOnlyList<string> keys, IReadOnlyList<string> numberKeys) =>
         Rights.TryGetValue(playerId, out var rights)
@@ -250,10 +275,18 @@ internal sealed class FakeHotel : IPluginEnvironment
     /// <summary>The players who are online when a plugin process starts.</summary>
     public List<PlayerSnapshot> Online { get; } = [];
 
+    /// <summary>Players who come online right after the first full list was read: a login while a plugin loads.</summary>
+    public List<PlayerSnapshot> JoinAfterFirstList { get; } = [];
+    private int _lists;
+
     public void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use)
     {
         lock (Online) {
             use(Online.ToArray());
+
+            if (++_lists == 1) {
+                Online.AddRange(JoinAfterFirstList);
+            }
         }
     }
 

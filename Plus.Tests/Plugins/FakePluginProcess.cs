@@ -15,6 +15,8 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     private readonly AnonymousPipeServerStream _fromChild = new(PipeDirection.Out);
     private readonly FrameConnection _childSide;
     private readonly ConcurrentQueue<uint> _heldPings = new();
+    private readonly ConcurrentDictionary<uint, TaskCompletionSource<CallResult>> _calls = new();
+    private int _lastCall;
     private volatile bool _ended;
 
     public FakePluginProcess()
@@ -49,6 +51,25 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public ConcurrentQueue<Event> EventsSeen { get; } = new();
 
+    /// <summary>The permission keys that every plugin of this process declares.</summary>
+    public string[] Keys { get; set; } = [];
+
+    /// <summary>The tables that every plugin of this process declares before it registers.</summary>
+    public TableSchema[]? Declare { get; set; }
+
+    /// <summary>The lists of players, the rights and the rows that arrived, in the order in which they arrived.</summary>
+    public ConcurrentQueue<(MessageKind Kind, byte[] Body)> PlayerFrames { get; } = new();
+
+    /// <summary>Makes a call to the emulator, as plugin code does, and returns the answer.</summary>
+    public Task<CallResult> CallAsync(ushort plugin, CallKind kind, byte[] body)
+    {
+        var correlation = (uint)Interlocked.Increment(ref _lastCall);
+        var pending = _calls[correlation] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _childSide.Send(new Call(correlation, plugin, kind, 0, body));
+
+        return pending.Task;
+    }
+
     public Stream FromChild { get; }
     public Stream ToChild => _toChild;
     public int ProcessId => 1;
@@ -80,18 +101,28 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
         switch (kind) {
             case MessageKind.Welcome:
                 foreach (var plugin in WireCodec.Decode<Welcome>(body).Plugins) {
-                    var asked = Events.Select(name => new Registration(RegistrationKind.Event, name, "", "", ""))
-                        .Concat(Hooks.Select(name => new Registration(RegistrationKind.Hook, name, "0", HooksMustAnswer ? "1" : "", ""))).ToArray();
+                    var index = plugin.Index;
 
-                    // Like a real plugin process, it says "loaded" only after the emulator answered what it registered.
-                    if (asked.Length > 0) {
-                        _childSide.Send(new Register(FirstRegistration + plugin.Index, plugin.Index, asked));
+                    // Like a real plugin process, it declares its tables first and registers after the answer.
+                    if (Declare is { } tables) {
+                        CallAsync(index, CallKind.StorageDeclare, WireCodec.Encode(new TableList(tables))).ContinueWith(_ => Register(index), TaskScheduler.Default);
                     }
                     else {
-                        _childSide.Send(new PluginLoaded(plugin.Index, true, ""));
+                        Register(index);
                     }
                 }
 
+                break;
+            case MessageKind.CallResult:
+                var answer = WireCodec.Decode<CallResult>(body);
+
+                if (_calls.TryRemove(answer.Correlation, out var call)) {
+                    call.TrySetResult(answer);
+                }
+
+                break;
+            case MessageKind.PlayersOnline or MessageKind.PlayerRights or MessageKind.PlayerData:
+                PlayerFrames.Enqueue((kind, body.ToArray()));
                 break;
             case MessageKind.RegisterResult:
                 var registered = WireCodec.Decode<RegisterResult>(body).Correlation;
@@ -145,6 +176,21 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     }
 
     public void OnClosed(Exception? error) => _ended = true;
+
+    private void Register(ushort plugin)
+    {
+        var asked = Events.Select(name => new Registration(RegistrationKind.Event, name, "", "", ""))
+            .Concat(Hooks.Select(name => new Registration(RegistrationKind.Hook, name, "0", HooksMustAnswer ? "1" : "", "")))
+            .Concat(Keys.Select(name => new Registration(RegistrationKind.Permission, name, "", "", ""))).ToArray();
+
+        // Like a real plugin process, it says "loaded" only after the emulator answered what it registered.
+        if (asked.Length > 0) {
+            _childSide.Send(new Register(FirstRegistration + plugin, plugin, asked));
+        }
+        else {
+            _childSide.Send(new PluginLoaded(plugin, true, ""));
+        }
+    }
 
     /// <summary>Answers with the bytes of the question in reverse order, after a wait that is exact also for a few milliseconds.</summary>
     private void Answer(Hook hook, TimeSpan delay)

@@ -99,4 +99,34 @@ public sealed class PluginRightsTests
 
         Assert.StartsWith("vip=True", Rights(harness));
     }
+
+    [Fact]
+    public async Task APlayerWhoLogsInWhileThePluginLoadsHasRights()
+    {
+        var harness = new PluginHarness().Add("keeper");
+        await using var _ = harness;
+
+        // Frank comes online after the first list of players and before the plugin has named its keys.
+        harness.Hotel.JoinAfterFirstList.Add(Frank);
+        harness.Hotel.Rights[42] = (["keeper.vip"], []);
+
+        await harness.Started();
+
+        Assert.StartsWith("vip=True", Rights(harness));
+    }
+
+    [Fact]
+    public async Task APluginStillLoadsWhenTheHotelCannotStoreItsKeys()
+    {
+        var harness = new PluginHarness(options => options.StartSeconds = 8).Add("keeper");
+        await using var _ = harness;
+        harness.Hotel.FailRegisterKeys = true;
+        harness.Hotel.Online.Add(Frank);
+        harness.Hotel.Rights[42] = (["keeper.vip"], []);
+
+        await harness.Started();
+
+        Assert.Equal(PluginState.Active, harness.Status("keeper").State);
+        Assert.StartsWith("vip=True", Rights(harness));
+    }
 }

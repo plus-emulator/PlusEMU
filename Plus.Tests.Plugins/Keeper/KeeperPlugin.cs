@@ -72,13 +72,16 @@ public sealed class ChatCounter(IPlayers players) : IEventHandler<PlayerChatted>
 {
     private static readonly PlayerId Reader = new(1);
 
-    public ValueTask HandleAsync(PlayerChatted e, EventContext context)
+    public async ValueTask HandleAsync(PlayerChatted e, EventContext context)
     {
+        // A slow handler, so a test can let events wait in the queue of the plugin.
+        if (e.Text == "slow") {
+            await Task.Delay(400, CancellationToken.None);
+        }
+
         var stats = e.Player.Data<Stats>();
         stats.Chats++;
         stats.LastText = e.Text;
-
-        return ValueTask.CompletedTask;
     }
 
     public ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) =>

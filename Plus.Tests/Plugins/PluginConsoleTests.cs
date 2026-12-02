@@ -69,4 +69,14 @@ public sealed class PluginConsoleTests
         Assert.Contains("console", answer);
         Assert.Equal(PluginState.Active, harness.Status("echo").State);
     }
+
+    [Fact]
+    public async Task TheInfoOfAPluginShowsItsHooksAndTheEventsThatWereDropped()
+    {
+        await using var harness = await new PluginHarness().Add("echo").Started();
+
+        var info = await PluginConsole.RunAsync(harness.Manager, ["info", "echo"], staff: false);
+
+        Assert.Contains(info, line => line == "Hooks: answered 0, late 0, skipped 0. Events dropped: 0");
+    }
 }

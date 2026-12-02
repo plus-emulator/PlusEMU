@@ -606,7 +606,7 @@ public sealed class PluginStorageTests : IDisposable
     }
 
     [FoundationSchemaDatabaseFact]
-    public async Task SavePlayerDataRefusesRowsThatDoNotFit()
+    public async Task SavePlayerDataRefusesRowsThatDoNotMatchTheTables()
     {
         var storage = Storage();
         await storage.DeclareAsync(Shop, [Scores, Progress]);
@@ -614,9 +614,83 @@ public sealed class PluginStorageTests : IDisposable
         await Refused(() => storage.SavePlayerDataAsync(Shop, 1, [new PlayerDataRow(0, 1, true, ScoreRow("ann", 1, 1).Cells)]));
         await Refused(() => storage.SavePlayerDataAsync(Shop, 1, [new PlayerDataRow(2, 1, true, [N(1), N(1), T("")])]));
         await Refused(() => storage.SavePlayerDataAsync(Shop, 1, [new PlayerDataRow(1, 1, true, [N(1), N(1)])]));
-        await Refused(() => storage.SavePlayerDataAsync(Shop, 1, [new PlayerDataRow(1, 1, true, [N(1), N(1), T(new string('x', 256))])]));
 
         Assert.Equal(0ul, await storage.LastEventAsync(Shop));
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task SavePlayerDataLeavesOutARowWithAValueThatDoesNotFitAndNamesIt()
+    {
+        var storage = Storage();
+        await storage.DeclareAsync(Shop, [Progress]);
+
+        var refused = await storage.SavePlayerDataAsync(Shop, 4,
+        [
+            new PlayerDataRow(0, 1, true, [N(1), N(10), T(new string('x', 256))]),
+            new PlayerDataRow(0, 2, true, [N(2), N(20), T("fine")]),
+            new PlayerDataRow(0, 3, true, [N(3), N(long.MaxValue), T("")]),
+        ]);
+
+        Assert.Equal([(0, 1), (0, 3)], refused.Select(row => ((int)row.Table, row.PlayerId)));
+        Assert.Contains("`Title`", refused[0].Reason);
+        Assert.Contains("`Xp`", refused[1].Reason);
+        Assert.Equal(4ul, await storage.LastEventAsync(Shop));
+        Assert.Equal([false, true, false], (await storage.LoadPlayerDataAsync(Shop, [1, 2, 3])).Select(row => row.Exists));
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task ASaveWithALowerEventNumberDoesNotTurnTheNumberBack()
+    {
+        var storage = Storage();
+        await storage.DeclareAsync(Shop, [Progress]);
+
+        await storage.SavePlayerDataAsync(Shop, 9, [new PlayerDataRow(0, 1, true, [N(1), N(10), T("a")])]);
+        await storage.SavePlayerDataAsync(Shop, 0, [new PlayerDataRow(0, 1, true, [N(1), N(11), T("b")])]);
+
+        Assert.Equal(9ul, await storage.LastEventAsync(Shop));
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task OpenTransactionsOfPluginsDoNotBlockTheRowsOfPlayers()
+    {
+        var pooled = new MySqlConnectionStringBuilder(Connection()) { Pooling = true }.ConnectionString;
+        var storage = new PluginStorage(pooled, new PluginOptions { StoragePoolSize = 2 }, NullLogger<PluginStorage>.Instance, _clock);
+        await storage.DeclareAsync(Shop, [Progress]);
+
+        // Two open transactions hold every connection that the queries of plugins may use.
+        var open = new[] { await storage.BeginAsync(Shop), await storage.BeginAsync(Shop) };
+        var started = System.Diagnostics.Stopwatch.StartNew();
+
+        await storage.SavePlayerDataAsync(Shop, 1, [new PlayerDataRow(0, 1, true, [N(1), N(10), T("a")])]);
+        var rows = await storage.LoadPlayerDataAsync(Shop, [1]);
+
+        Assert.True(Assert.Single(rows).Exists);
+        Assert.InRange(started.ElapsedMilliseconds, 0, 3000);
+
+        foreach (var transaction in open) {
+            await storage.RollbackAsync(Shop, transaction);
+        }
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task AChangeOfATableMayTakeLongerThanAQuery()
+    {
+        var storage = Storage(new PluginOptions { StorageStatementSeconds = 1, StorageSchemaSeconds = 30 });
+        await storage.DeclareAsync(Shop, [Scores]);
+
+        // Another session uses the table for two seconds. The new index has to wait for it, longer than a query may run.
+        await using var holder = Db();
+        await holder.OpenAsync();
+        await using var reading = await holder.BeginTransactionAsync();
+        await holder.ExecuteAsync("SELECT COUNT(*) FROM plg_shop_scores", transaction: reading);
+        var release = Task.Delay(2000).ContinueWith(_ => reading.Rollback());
+
+        var withIndex = Scores with { Columns = Scores.Columns.Select(column => column.Name == "Visits" ? column with { Index = true } : column).ToArray() };
+        await storage.DeclareAsync(Shop, [withIndex]);
+        await release;
+
+        Assert.Equal(1, Db().ExecuteScalar<int>(
+            "SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plg_shop_scores' AND COLUMN_NAME = 'Visits'"));
     }
 
     [FoundationSchemaDatabaseFact]

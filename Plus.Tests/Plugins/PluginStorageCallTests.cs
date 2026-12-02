@@ -119,4 +119,16 @@ public sealed class PluginStorageCallTests
         Assert.Contains("storage", keeper.Detail);
         Assert.Equal(PluginState.Active, harness.Status("echo").State);
     }
+
+    [Fact]
+    public async Task ACallThatIsLargerThanTheEmulatorReadsIsRefusedInThePluginProcess()
+    {
+        await using var harness = await Keeper();
+
+        // The emulator ends a plugin process that sends a message of this size. So the call must not leave the process.
+        var answer = Keep(harness, ["many", .. Enumerable.Range(1, 30_000).Select(id => id.ToString())]);
+
+        Assert.StartsWith("error Invalid: The call is larger than 256 KB", answer);
+        Assert.Equal((PluginState.Active, 0), (harness.Status("keeper").State, harness.Status("keeper").Restarts));
+    }
 }

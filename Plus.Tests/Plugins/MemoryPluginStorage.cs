@@ -23,6 +23,16 @@ internal sealed class MemoryPluginStorage : IPluginStorage
     public int Saves;
     public int Loads;
 
+    /// <summary>While true, every read of player rows fails.</summary>
+    public volatile bool FailLoads;
+
+    /// <summary>While set, a save waits for it before it is stored, as a slow database would.</summary>
+    public volatile TaskCompletionSource? HoldSave;
+    public int SavesHeld;
+
+    /// <summary>Runs after a read of player rows saw the tables and before the rows go back.</summary>
+    public volatile Action? AfterLoad;
+
     public TableSchema[] Declared(string pluginId)
     {
         lock (_lock) {
@@ -129,6 +139,18 @@ internal sealed class MemoryPluginStorage : IPluginStorage
     {
         await Task.Delay(LoadDelay);
 
+        if (FailLoads) {
+            throw new PluginStorageException("The read failed on purpose.");
+        }
+
+        var rows = Read(pluginId, playerIds);
+        AfterLoad?.Invoke();
+
+        return rows;
+    }
+
+    private PlayerDataRow[] Read(string pluginId, IReadOnlyList<int> playerIds)
+    {
         lock (_lock) {
             Loads++;
             var declared = _declared.GetValueOrDefault(pluginId) ?? [];
@@ -149,24 +171,43 @@ internal sealed class MemoryPluginStorage : IPluginStorage
         }
     }
 
-    public Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
+    public async Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
     {
+        if (HoldSave is { } hold) {
+            Interlocked.Increment(ref SavesHeld);
+            await hold.Task;
+        }
+
         lock (_lock) {
             if (FailSaves) {
                 throw new PluginStorageException("The save failed on purpose.");
             }
 
             var declared = _declared[pluginId];
+            var checkedTables = PluginTable.Parse(pluginId, declared);
+            var refused = new List<RefusedRow>();
 
             foreach (var row in rows.Where(row => row.Exists)) {
+                // Like the real storage, a row with a value that does not fit is left out and named in the answer.
+                try {
+                    for (var i = 0; i < row.Cells.Length; i++) {
+                        checkedTables[row.Table].Columns[i].Value(row.Cells[i], checkedTables[row.Table]);
+                    }
+                }
+                catch (PluginStorageException e) {
+                    refused.Add(new(row.Table, row.PlayerId, e.Message));
+
+                    continue;
+                }
+
                 _tables[pluginId][declared[row.Table].Name].Rows[row.PlayerId + ":"] = row.Cells;
             }
 
-            _lastEvent[pluginId] = lastEvent;
+            _lastEvent[pluginId] = Math.Max(lastEvent, _lastEvent.GetValueOrDefault(pluginId));
             Saves++;
-        }
 
-        return Task.FromResult<RefusedRow[]>([]);
+            return refused.ToArray();
+        }
     }
 
     public Task<ulong> LastEventAsync(string pluginId) => Task.FromResult(LastEvent(pluginId));

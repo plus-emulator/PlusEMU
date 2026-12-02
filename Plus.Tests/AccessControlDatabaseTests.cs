@@ -128,6 +128,16 @@ public sealed partial class AccessControlDatabaseTests : IDisposable
     }
 
     [AccessControlDatabaseFact]
+    public void APluginWithoutKeysOfItsOwnStartsNoReload()
+    {
+        var before = _accessDatabase.Connections;
+
+        _access.RegisterKeys("plugin:reader", []);
+
+        Assert.Equal(before, _accessDatabase.Connections);
+    }
+
+    [AccessControlDatabaseFact]
     public void RoleAndOverrideChangesAreAuditedAndPushTheirResolvedWireLive()
     {
         Assert.True(_access.AssignRole(_actor, Target, LimitedRole));

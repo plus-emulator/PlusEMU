@@ -4,11 +4,11 @@ Nine small plugins written against the plugin SDK in `Plus.Plugin.Sdk`. Each one
 
 | Plugin | Id | What it shows | Still missing in the emulator |
 |---|---|---|---|
-| `Levels` | `levels` | Player data, event handlers, commands, settings, texts, a scheduled job, a top list from storage and a reward with a once-only key. | Nothing. `IsIdle` is always false for now. |
+| `Levels` | `levels` | Player data, event handlers, commands, settings, texts, a scheduled job, a top list from storage and a reward with a once-only key. | Nothing. |
 | `WalkLimit` | `walklimit` | A hook that stops walk requests that come too fast, with a permission key that skips the limit. | Nothing. |
-| `Wardrobe` | `wardrobe` | A plugin table with a key of two columns, commands, and a permission key that carries a number per rank. | Changing a look (`SetLookAsync`). |
+| `Wardrobe` | `wardrobe` | A plugin table with a key of two columns, commands, and a permission key that carries a number per rank. | Nothing. |
 | `RoomCopy` | `roomcopy` | A staff command with typed arguments that copies a room with `IRooms`. | Rooms (`IRooms`). |
-| `StackCopy` | `stackcopy` | Hooks that share state with a command and hand work to the plugin's queue, a room snapshot, an inventory count and a batch call that places furni. | Room snapshots, furni calls and the inventory count. |
+| `StackCopy` | `stackcopy` | Hooks that share state with a command and hand work to the plugin's queue, a room snapshot, an inventory count and a batch call that places furni. | Room snapshots and furni calls. |
 | `CustomBall` | `customball` | A ball furni with its own numbers through `[FurniBall]`, read from settings, and its furniture row through `[FurniDefinition]`. | Furniture from plugins. |
 | `CollisionWired` | `collision` | A Wired trigger that the plugin fires, a condition and an effect, each with a described editor form and a furniture row. | Wired boxes from plugins. |
 | `TeamWired` | `teamwired` | Wired effects and a condition that work with game teams, with a team field in the editor form. | Wired boxes from plugins. |

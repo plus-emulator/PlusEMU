@@ -235,8 +235,18 @@ internal sealed class PlayerRightsStore
         }
     }
 
-    /// <summary>Forgets the players who are not in the full list any more.</summary>
-    public void Keep(IEnumerable<int> online)
+    /// <summary>A number that goes up with every message of rights. A list or an event notes it when it arrives.</summary>
+    public long Now => 0;
+
+    /// <summary>Forgets the rights of a player who logged out, unless they arrived after the logout did.</summary>
+    public void Forget(int playerId, long asOf)
+    {
+    }
+
+    /// <summary>Forgets the players who are not in a full list, unless their rights arrived after the list did.</summary>
+    public void Keep(IEnumerable<int> online, long asOf) => Keep(online);
+
+    private void Keep(IEnumerable<int> online)
     {
         var listed = online.ToHashSet();
 

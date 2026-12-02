@@ -95,7 +95,7 @@ public sealed class WireFormatTests
 
         AssertRoundTrip(new Hello(ProtocolVersion.Current, "11.0.0", 4242), m => Assert.Equal(4242, m.ProcessId));
         AssertRoundTrip(
-            new Welcome(1, new(30, 600, 30, true, 5000), [new(0, "levels", "1.2.0", "/stage/levels.dll", "/data/levels"), new(1, "wardrobe", "0.1.0", "/stage/w/wardrobe.dll", "/data/wardrobe")]),
+            new Welcome(1, new(30, 600, 30, true, 5000, 262_144), [new(0, "levels", "1.2.0", "/stage/levels.dll", "/data/levels"), new(1, "wardrobe", "0.1.0", "/stage/w/wardrobe.dll", "/data/wardrobe")]),
             m =>
             {
                 Assert.Equal(2, m.Plugins.Length);
@@ -103,6 +103,7 @@ public sealed class WireFormatTests
                 Assert.Equal("/data/levels", m.Plugins[0].DataDirectory);
                 Assert.True(m.Limits.Debug);
                 Assert.Equal(600, m.Limits.LogLinesPerMinute);
+                Assert.Equal(262_144, m.Limits.LargestCallBytes);
             });
         AssertRoundTrip(new PluginLoaded(3, false, "no plugin class"), m => Assert.Equal("no plugin class", m.Error));
         AssertRoundTrip(
@@ -174,7 +175,8 @@ public sealed class WireFormatTests
             Assert.Equal(12UL, m.Sequence);
             Assert.Equal((true, false), (m.Rows[0].Exists, m.Rows[1].Exists));
         });
-        AssertRoundTrip(new PlayerDataSave(99, [new(0, 42, true, cells)]), m => Assert.Equal((99UL, 42), (m.LastEvent, m.Rows[0].PlayerId)));
+        AssertRoundTrip(new PlayerDataSave(7, true, 99, [new(0, 42, true, cells)]), m => Assert.Equal((7u, true, 99UL, 42), (m.Save, m.Last, m.LastEvent, m.Rows[0].PlayerId)));
+        AssertRoundTrip(new SaveResult([new(1, 42, "too long")]), m => Assert.Equal(new RefusedRow(1, 42, "too long"), m.Refused[0]));
     }
 
     [Fact]

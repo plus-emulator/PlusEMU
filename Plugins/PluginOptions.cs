@@ -53,6 +53,9 @@ public sealed class PluginOptions
     /// <summary>A storage query that runs longer than this is stopped.</summary>
     public int StorageStatementSeconds { get; set; } = 5;
 
+    /// <summary>How long one change of a plugin table may take when a plugin starts, for example a new index on a large table.</summary>
+    public int StorageSchemaSeconds { get; set; } = 900;
+
     /// <summary>How long a once-only key is kept, unless the plugin keeps it for ever.</summary>
     public int OnceKeyDays { get; set; } = 90;
 

@@ -107,7 +107,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             _ready.TryRemove(gone, out _);
         }
 
-        Rights.Keep(online.Select(player => player.Id));
+        Rights.Keep(online.Select(player => player.Id), long.MaxValue);
 
         return ValueTask.CompletedTask;
     });
@@ -269,7 +269,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
 
         try {
-            await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(handled, rows)));
+            await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, handled, rows)));
             _saved = handled;
             stored();
         }

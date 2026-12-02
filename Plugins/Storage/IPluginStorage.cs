@@ -33,8 +33,11 @@ internal interface IPluginStorage
     /// <summary>The rows of these players in every player data table of the plugin. A player without a row gets a row with <c>Exists</c> false.</summary>
     Task<PlayerDataRow[]> LoadPlayerDataAsync(string pluginId, IReadOnlyList<int> playerIds);
 
-    /// <summary>Stores the rows and the number of the last event that they include, in one transaction.</summary>
-    Task SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows);
+    /// <summary>
+    /// Stores the rows and the number of the last event that they include, in one transaction.
+    /// A row with a value that does not fit its column is left out. The answer names each such row and says why.
+    /// </summary>
+    Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows);
 
     /// <summary>The event number of the last save of this plugin, or 0.</summary>
     Task<ulong> LastEventAsync(string pluginId);

@@ -18,7 +18,7 @@ internal readonly record struct Hello(int Protocol, string Runtime, int ProcessI
             reader.ReadInt32());
 }
 
-internal readonly record struct HostLimits(int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug, int SaveMs) : IWireBody<HostLimits>
+internal readonly record struct HostLimits(int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug, int SaveMs, int LargestCallBytes) : IWireBody<HostLimits>
 {
     public void Write(WireWriter writer)
     {
@@ -27,6 +27,7 @@ internal readonly record struct HostLimits(int QueueStuckSeconds, int LogLinesPe
         writer.WriteInt32(StartSeconds);
         writer.WriteBool(Debug);
         writer.WriteInt32(SaveMs);
+        writer.WriteInt32(LargestCallBytes);
     }
 
     public static HostLimits Read(ref WireReader reader) =>
@@ -34,6 +35,7 @@ internal readonly record struct HostLimits(int QueueStuckSeconds, int LogLinesPe
             reader.ReadInt32(),
             reader.ReadInt32(),
             reader.ReadBool(),
+            reader.ReadInt32(),
             reader.ReadInt32());
 }
 
@@ -959,17 +961,46 @@ internal readonly record struct PlayerData(ushort Plugin, ulong Sequence, Player
             WireCodec.ReadList<PlayerDataRow>(ref reader, 11));
 }
 
-internal readonly record struct PlayerDataSave(ulong LastEvent, PlayerDataRow[] Rows) : IWireBody<PlayerDataSave>
+internal readonly record struct PlayerDataSave(uint Save, bool Last, ulong LastEvent, PlayerDataRow[] Rows) : IWireBody<PlayerDataSave>
 {
     public void Write(WireWriter writer)
     {
+        writer.WriteUInt32(Save);
+        writer.WriteBool(Last);
         writer.WriteUInt64(LastEvent);
         WireCodec.WriteList(writer, Rows);
     }
 
     public static PlayerDataSave Read(ref WireReader reader) =>
-        new(reader.ReadUInt64(),
+        new(reader.ReadUInt32(),
+            reader.ReadBool(),
+            reader.ReadUInt64(),
             WireCodec.ReadList<PlayerDataRow>(ref reader, 11));
+}
+
+internal readonly record struct RefusedRow(ushort Table, int PlayerId, string Reason) : IWireBody<RefusedRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt16(Table);
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Reason);
+    }
+
+    public static RefusedRow Read(ref WireReader reader) =>
+        new(reader.ReadUInt16(),
+            reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct SaveResult(RefusedRow[] Refused) : IWireBody<SaveResult>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Refused);
+    }
+
+    public static SaveResult Read(ref WireReader reader) => new(WireCodec.ReadList<RefusedRow>(ref reader, 10));
 }
 
 internal readonly record struct CurrencyChange(int PlayerId, int Type, int Amount, string OnceKey, bool KeepForever) : IWireBody<CurrencyChange>

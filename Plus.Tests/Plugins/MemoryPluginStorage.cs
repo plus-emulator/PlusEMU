@@ -149,7 +149,7 @@ internal sealed class MemoryPluginStorage : IPluginStorage
         }
     }
 
-    public Task SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
+    public Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
     {
         lock (_lock) {
             if (FailSaves) {
@@ -166,7 +166,7 @@ internal sealed class MemoryPluginStorage : IPluginStorage
             Saves++;
         }
 
-        return Task.CompletedTask;
+        return Task.FromResult<RefusedRow[]>([]);
     }
 
     public Task<ulong> LastEventAsync(string pluginId) => Task.FromResult(LastEvent(pluginId));

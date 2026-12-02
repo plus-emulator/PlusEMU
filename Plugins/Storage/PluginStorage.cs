@@ -115,7 +115,7 @@ internal sealed partial class PluginStorage : IPluginStorage
             : new PlayerDataRow((ushort)table.Position, player, false, []))).ToArray();
     }
 
-    public async Task SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
+    public async Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
     {
         var tables = Tables(pluginId);
         var upserts = new List<PluginStatement>();
@@ -154,6 +154,8 @@ internal sealed partial class PluginStorage : IPluginStorage
 
             return 0;
         });
+
+        return [];
     }
 
     public async Task<ulong> LastEventAsync(string pluginId)

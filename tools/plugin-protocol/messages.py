@@ -11,7 +11,7 @@ from pathlib import Path
 
 SHAPES = [
     ("Hello", "Hello", "int Protocol, string Runtime, int ProcessId"),
-    ("HostLimits", None, "int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug, int SaveMs"),
+    ("HostLimits", None, "int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug, int SaveMs, int LargestCallBytes"),
     ("PluginLoad", None, "ushort Index, string Id, string Version, string AssemblyPath, string DataDirectory"),
     ("Welcome", "Welcome", "int Protocol, HostLimits Limits, PluginLoad[] Plugins"),
     ("PluginLoaded", "PluginLoaded", "ushort Index, bool Ok, string Error"),
@@ -67,7 +67,9 @@ SHAPES = [
     ("TransactionRef", None, "uint Transaction"),
     ("PlayerDataRow", None, "ushort Table, int PlayerId, bool Exists, Cell[] Cells"),
     ("PlayerData", "PlayerData", "ushort Plugin, ulong Sequence, PlayerDataRow[] Rows"),
-    ("PlayerDataSave", None, "ulong LastEvent, PlayerDataRow[] Rows"),
+    ("PlayerDataSave", None, "uint Save, bool Last, ulong LastEvent, PlayerDataRow[] Rows"),
+    ("RefusedRow", None, "ushort Table, int PlayerId, string Reason"),
+    ("SaveResult", None, "RefusedRow[] Refused"),
     ("CurrencyChange", None, "int PlayerId, int Type, int Amount, string OnceKey, bool KeepForever"),
     ("BadgeChange", None, "int PlayerId, string Badge, bool Take, string OnceKey, bool KeepForever"),
     ("FurniGift", None, "int PlayerId, int DefinitionId, int Amount, string OnceKey, bool KeepForever"),

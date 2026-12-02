@@ -337,7 +337,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             return;
         }
 
-        var limits = new HostLimits(_options.QueueStuckSeconds, _options.LogLinesPerMinute, _options.StartSeconds, _options.Debug, _options.PlayerDataSaveMs);
+        var limits = new HostLimits(_options.QueueStuckSeconds, _options.LogLinesPerMinute, _options.StartSeconds, _options.Debug, _options.PlayerDataSaveMs, _options.LargestMessageKb * 1024);
         group.Connection.Send(new Welcome(ProtocolVersion.Current, limits, loads.ToArray()));
         SendOnlinePlayers(group);
 

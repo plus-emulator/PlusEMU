@@ -5,6 +5,7 @@ using Plus.Communication.Packets.Outgoing.Inventory.Badges;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Moderation;
 using Plus.Communication.Packets.Outgoing.Navigator;
+using Plus.Communication.Packets.Outgoing.Users;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -12,6 +13,7 @@ using Plus.HabboHotel.Navigator;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Badges;
+using Plus.HabboHotel.Users.Inventory.Badges;
 using Plus.HabboHotel.Users.Messenger.FriendBar;
 using Bundle = Plus.HabboHotel.Users.Grants.GrantBundle;
 
@@ -19,7 +21,7 @@ namespace Plus.HabboHotel.Users.Grants;
 
 /// <summary>
 /// CMS grants. Every grant holds the account session gate, so a login either loads the account before the grant or waits
-/// and loads it afterwards. Bundles and badge removals only touch offline accounts: a live session would overwrite them.
+/// and loads it afterwards. Bundles and <see cref="IUserGrantService.TakeBadge"/> only touch offline accounts: a live session would overwrite them.
 /// </summary>
 public interface IUserGrantService
 {
@@ -189,7 +191,50 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code) });
     }
 
-    public Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code) => throw new NotImplementedException();
+    public async Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code)
+    {
+        if (string.IsNullOrEmpty(code) || code.Length > Bundle.MaxBadgeCodeLength) {
+            return GrantOutcome.Fail(GrantOutcome.InvalidPayload);
+        }
+
+        using var held = await sessionGate.EnterAsync(userId);
+        var habbo = Online(userId);
+
+        if (habbo == null && !store.UserExists(userId)) {
+            return GrantOutcome.Fail(GrantOutcome.UserNotFound);
+        }
+
+        // An online player whose inventory is not loaded yet reads the badges from storage later.
+        if (habbo?.Inventory is not { } inventory) {
+            return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code), online = habbo != null });
+        }
+
+        bool removed;
+        Badge? owned;
+        await inventory.Badges.EquipmentGate.WaitAsync();
+
+        try {
+            removed = store.DeleteBadge(userId, code);
+            owned = inventory.Badges.Badges.Values.FirstOrDefault(badge => string.Equals(badge.Code, code, StringComparison.OrdinalIgnoreCase));
+
+            if (owned != null) {
+                inventory.Badges.RemoveBadge(owned.Code);
+            }
+        }
+        finally {
+            inventory.Badges.EquipmentGate.Release();
+        }
+
+        if (owned != null) {
+            habbo.Client.SendBadgeInventory(habbo.Id, inventory.Badges.Badges.Values);
+
+            if (owned.Slot > 0 && habbo.CurrentRoom is { } room) {
+                room.SendPacket(new HabboUserBadgesComposer(habbo.Id, BadgeInventorySnapshot.Capture(inventory.Badges.EquippedBadges).Equipped));
+            }
+        }
+
+        return GrantOutcome.Success(new { userId, badge = code, removed, online = true });
+    }
 
     public async Task<GrantOutcome> UpdateSettings(int userId, string? payloadBase64)
     {

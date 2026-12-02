@@ -170,8 +170,21 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
         return Outcome(amount > 0 ? await _maintenance.GiveCurrency(playerId, currency, amount) : await _maintenance.TakeCurrency(playerId, currency, -amount));
     }
 
-    public async Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take) =>
-        _grants == null ? CallStatus.Unavailable : Outcome(take ? await _grants.TakeBadge(playerId, badge) : await _grants.GiveBadge(playerId, badge));
+    public async Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take)
+    {
+        if (_grants == null) {
+            return CallStatus.Unavailable;
+        }
+
+        if (!take) {
+            return Outcome(await _grants.GiveBadge(playerId, badge));
+        }
+
+        // The take of RCON refuses a player who is online. A plugin takes the badge from the session too.
+        var taken = await _grants.TakeBadge(playerId, badge);
+
+        return Outcome(taken.Code == GrantOutcome.UserOnline ? await _grants.TakeBadgeFromSession(playerId, badge) : taken);
+    }
 
     private static CallOutcome Outcome(GrantOutcome outcome) => outcome.Code switch
     {

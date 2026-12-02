@@ -113,39 +113,11 @@ internal sealed class CommandBinding
     }
 }
 
-internal sealed class HostCommandContext(PluginInstance plugin, HostPlayer player, IReadOnlyList<string> arguments) : CommandContext
+internal sealed class HostCommandContext(PluginInstance plugin, PluginPlayer player, IReadOnlyList<string> arguments) : CommandContext
 {
     public override IPlayer Player => player;
     public override IReadOnlyList<string> Arguments => arguments;
     public override CancellationToken Cancellation => plugin.Stopping;
 
     public override void Reply(string text) => plugin.Forget(player.WhisperAsync(text), "reply to a command");
-}
-
-/// <summary>A player as the emulator described them when it handed work to the plugin.</summary>
-internal sealed class HostPlayer(PluginInstance plugin, PlayerSnapshot snapshot) : IPlayer
-{
-    private const string NotYet = "This part of the plugin SDK is not available in this emulator version.";
-
-    public PlayerId Id => new(snapshot.Id);
-    public string Name => snapshot.Name;
-    public string Look => snapshot.Look;
-    public string Gender => snapshot.Gender;
-    public string Motto => snapshot.Motto;
-    public RoomId? RoomId => snapshot.RoomId == 0 ? null : new(snapshot.RoomId);
-    public AvatarId? Avatar => throw new NotSupportedException(NotYet);
-    public bool IsIdle => false;
-    public bool IsOnline => true;
-
-    public TData Data<TData>() where TData : class, new() => throw new NotSupportedException(NotYet);
-
-    public bool Has(string permissionKey) => throw new NotSupportedException(NotYet);
-
-    public int Number(string permissionKey, int fallback) => throw new NotSupportedException(NotYet);
-
-    public async ValueTask WhisperAsync(string text) => await plugin.CallAsync(CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(Id.Value, text)));
-
-    public async ValueTask AlertAsync(string text) => await plugin.CallAsync(CallKind.PlayerAlert, WireCodec.Encode(new PlayerText(Id.Value, text)));
-
-    public ValueTask BubbleAsync(string text, string image = "") => throw new NotSupportedException(NotYet);
 }

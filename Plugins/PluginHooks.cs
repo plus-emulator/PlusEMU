@@ -96,24 +96,105 @@ internal readonly record struct ChatDecision(bool Cancelled, string Reason, stri
 
 internal readonly record struct WalkDecision(bool Cancelled, string Reason);
 
+internal enum HookOutcome
+{
+    Answered,
+
+    /// <summary>The plugin runs, but there is no answer to use: it was too late, it failed, or a time budget was used up.</summary>
+    NoAnswer,
+    NotRunning,
+}
+
 /// <summary>Turns things that happen in the game into events and questions for plugins.</summary>
 internal sealed class PluginEvents
 {
-    public PluginEvents(PluginManager manager) => throw new NotImplementedException();
+    private static readonly long LongAgo = (long)TimeSpan.FromDays(1).TotalMicroseconds;
 
-    public void PlayerLoggedIn(in PlayerSnapshot player) => throw new NotImplementedException();
+    private readonly PluginManager _manager;
+    private readonly ConcurrentDictionary<int, long> _lastWalk = new();
 
-    public void PlayerLoggedOut(int playerId) => throw new NotImplementedException();
+    public PluginEvents(PluginManager manager) => _manager = manager;
 
-    public void PlayerEnteredRoom(int playerId, int roomId, string roomName, int ownerId, string ownerName) => throw new NotImplementedException();
+    public void PlayerLoggedIn(in PlayerSnapshot player) => _manager.Publish(PluginEventType.PlayerLoggedIn, WireCodec.Encode(player));
 
-    public void PlayerLeftRoom(int playerId, int roomId) => throw new NotImplementedException();
+    public void PlayerLoggedOut(in PlayerSnapshot player)
+    {
+        _lastWalk.TryRemove(player.Id, out _);
+        _manager.Publish(PluginEventType.PlayerLoggedOut, WireCodec.Encode(player));
+    }
 
-    public void PlayerChatted(int playerId, int roomId, string text, byte kind) => throw new NotImplementedException();
+    public void PlayerEnteredRoom(int playerId, int roomId, string roomName, int ownerId, string ownerName) =>
+        _manager.Publish(PluginEventType.PlayerEnteredRoom, WireCodec.Encode(new PlayerRoomEntry(playerId, roomId, roomName, ownerId, ownerName)));
+
+    public void PlayerLeftRoom(int playerId, int roomId) => _manager.Publish(PluginEventType.PlayerLeftRoom, WireCodec.Encode(new PlayerRoomExit(playerId, roomId)));
+
+    public void PlayerChatted(int playerId, int roomId, string text, byte kind)
+    {
+        if (_manager.HasSubscribers(PluginEventType.PlayerChatted)) {
+            _manager.Publish(PluginEventType.PlayerChatted, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)));
+        }
+    }
 
     /// <summary>Asks the plugins before a chat line is shown. Each plugin sees the text as the plugin before it left it.</summary>
-    public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind) => throw new NotImplementedException();
+    public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind)
+    {
+        foreach (var target in _manager.HookTargets(PluginHookType.PlayerChatting)) {
+            var answer = Ask<ChatAnswer>(target, PluginHookType.PlayerChatting, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)), HookScope.Room(roomId), out var stop);
+
+            if (stop || answer is { Cancelled: true }) {
+                return new(true, answer?.Reason ?? "", text);
+            }
+
+            text = answer?.Text ?? text;
+        }
+
+        return new(false, "", text);
+    }
 
     /// <summary>Asks the plugins before a player starts to walk.</summary>
-    public WalkDecision PlayerWalkRequested(int playerId, int roomId, int fromX, int fromY, int toX, int toY) => throw new NotImplementedException();
+    public WalkDecision PlayerWalkRequested(int playerId, int roomId, int fromX, int fromY, int toX, int toY)
+    {
+        var targets = _manager.HookTargets(PluginHookType.PlayerWalkRequested);
+
+        if (targets.Count == 0) {
+            return new(false, "");
+        }
+
+        var now = Stopwatch.GetTimestamp();
+        var sinceLast = _lastWalk.TryGetValue(playerId, out var last) ? (long)Stopwatch.GetElapsedTime(last, now).TotalMicroseconds : LongAgo;
+        var request = WireCodec.Encode(new WalkRequest(playerId, roomId, fromX, fromY, toX, toY, sinceLast));
+
+        foreach (var target in targets) {
+            var answer = Ask<CancelAnswer>(target, PluginHookType.PlayerWalkRequested, request, HookScope.Room(roomId), out var stop);
+
+            if (stop || answer is { Cancelled: true }) {
+                return new(true, answer?.Reason ?? "");
+            }
+        }
+
+        // The time counts from the last request that was let through, so a player who clicks fast still gets to walk.
+        _lastWalk[playerId] = now;
+
+        return new(false, "");
+    }
+
+    /// <summary>Asks one plugin. <paramref name="stop"/> is true when the plugin must answer and did not.</summary>
+    private TAnswer? Ask<TAnswer>(HookTarget target, PluginHookType type, byte[] question, HookScope scope, out bool stop) where TAnswer : struct, IWireBody<TAnswer>
+    {
+        var outcome = _manager.Ask(target.PluginId, (ushort)type, question, scope, out var answer);
+        stop = outcome == HookOutcome.NoAnswer && target.CancelOnError;
+
+        if (outcome != HookOutcome.Answered) {
+            return null;
+        }
+
+        try {
+            return WireCodec.Decode<TAnswer>(answer);
+        }
+        catch (WireFormatException) {
+            stop = target.CancelOnError;
+
+            return null;
+        }
+    }
 }

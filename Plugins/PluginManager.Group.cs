@@ -10,6 +10,7 @@ internal sealed partial class PluginManager
     private sealed class Group : IFrameHandler
     {
         private const int OutputLinesPerMinute = 300;
+        private const int FirstQuestionMicroseconds = 100_000;
 
         private readonly PluginManager _manager;
         private readonly ReplyTable _invokes = new();
@@ -90,7 +91,11 @@ internal sealed partial class PluginManager
             answer = [];
             var options = _manager._options;
 
-            if (Volatile.Read(ref _silent) != 0 || (!options.Debug && !_manager._budgets.Allows(scope, _hookWindow, options))) {
+            // The plugin process compiles its code on first use, so the first question of each kind after a start is slow.
+            // It gets a longer limit and is not charged to a budget.
+            var first = member.AskedTypes.TryAdd(type, 0);
+
+            if (Volatile.Read(ref _silent) != 0 || (!options.Debug && !first && !_manager._budgets.Allows(scope, _hookWindow, options))) {
                 Interlocked.Increment(ref member.HooksSkipped);
 
                 return false;
@@ -106,8 +111,12 @@ internal sealed partial class PluginManager
                 return false;
             }
 
-            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(options.HookMicroseconds), out var reply);
-            _manager._budgets.Spend(scope, _hookWindow, Stopwatch.GetTimestamp() - started);
+            var limit = TimeSpan.FromMicroseconds(first ? Math.Max(options.HookMicroseconds, FirstQuestionMicroseconds) : options.HookMicroseconds);
+            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : limit, out var reply);
+
+            if (!first) {
+                _manager._budgets.Spend(scope, _hookWindow, Stopwatch.GetTimestamp() - started);
+            }
 
             switch (outcome) {
                 case WaitOutcome.Answered when reply.Status == (byte)HookStatus.Answered:
@@ -336,6 +345,8 @@ internal sealed partial class PluginManager
                         RegistrationKind.Setting when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureSetting(item.Name, item.Text) ?? item.Text),
                         RegistrationKind.Text when OwnsKey(id, item.Name) => new(true, "", _manager._environment.EnsureText(item.Name, item.Text) ?? item.Text),
                         RegistrationKind.Setting or RegistrationKind.Text => new(false, "The key must start with the plugin id and a dot.", item.Text),
+                        RegistrationKind.Event => AddEvent(member, item),
+                        RegistrationKind.Hook => AddHook(member, item),
                         _ => new(false, "This kind of registration is not known.", ""),
                     };
                 }
@@ -346,6 +357,32 @@ internal sealed partial class PluginManager
             }
 
             return outcomes;
+        }
+
+        private RegistrationOutcome AddEvent(Entry member, Registration item)
+        {
+            if (!Enum.TryParse<PluginEventType>(item.Name, out var type) || !Enum.IsDefined(type)) {
+                return new(false, "This emulator does not send that event.", "");
+            }
+
+            lock (_manager._lock) {
+                member.EventsThisRun.Add(type);
+            }
+
+            return new(true, "", "");
+        }
+
+        private RegistrationOutcome AddHook(Entry member, Registration item)
+        {
+            if (!Enum.TryParse<PluginHookType>(item.Name, out var type) || !Enum.IsDefined(type)) {
+                return new(false, "This emulator does not ask that question.", "");
+            }
+
+            lock (_manager._lock) {
+                member.HooksThisRun[type] = (int.TryParse(item.Text, out var priority) ? priority : 0, item.Usage.Length > 0);
+            }
+
+            return new(true, "", "");
         }
 
         private RegistrationOutcome AddCommand(Entry member, Registration item)

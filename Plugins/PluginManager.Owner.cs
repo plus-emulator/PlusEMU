@@ -60,11 +60,13 @@ internal sealed partial class PluginManager
 
             lock (_lock) {
                 RemoveCommands(entry);
+                StopEvents(entry);
                 entry.State = PluginState.Stopped;
                 entry.Detail = "Switched off by the owner.";
                 entry.Group = null;
                 entry.Busy = false;
                 lastOfGroup = group != null && group.Members.All(member => member.Group != group);
+                Rebuild();
             }
 
             if (lastOfGroup) {

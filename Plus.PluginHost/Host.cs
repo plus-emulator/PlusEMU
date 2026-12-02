@@ -21,6 +21,7 @@ internal sealed class Host : IFrameHandler
     private readonly ReplyTable _replies = new();
     private readonly ManualResetEventSlim _ended = new();
     private readonly ConcurrentQueue<LogLine> _log = new();
+    private readonly HookWorkers _hookWorkers = new(Math.Clamp(Environment.ProcessorCount, 2, 4));
     private PluginInstance[] _plugins = [];
     private Timer? _pump;
     private int _exitCode;
@@ -66,6 +67,33 @@ internal sealed class Host : IFrameHandler
                 }
 
                 break;
+            case MessageKind.PlayersOnline:
+                var online = WireCodec.Decode<PlayersOnline>(body).Players;
+
+                foreach (var plugin in _plugins) {
+                    plugin.OnPlayersOnline(online);
+                }
+
+                break;
+            case MessageKind.Event:
+                var happened = WireCodec.Decode<Event>(body);
+                var type = (PluginEventType)happened.Type;
+
+                if (happened.Plugin < _plugins.Length) {
+                    _plugins[happened.Plugin].OnEvent(type, happened.Body);
+                }
+                else if (happened.Plugin == PluginChannel.NoPlugin) {
+                    // The plugins that asked for this event get it with their own number. The others only learn what it changes.
+                    foreach (var plugin in _plugins) {
+                        plugin.OnEventOfOthers(type, happened.Body);
+                    }
+                }
+
+                break;
+            case MessageKind.Hook:
+                var hook = WireCodec.Decode<Hook>(body);
+                _hookWorkers.Post(() => Answer(hook));
+                break;
             case MessageKind.Ping:
                 _connection.Send(new Pong(WireCodec.Decode<Ping>(body).Correlation));
                 break;
@@ -87,6 +115,10 @@ internal sealed class Host : IFrameHandler
 
     internal async ValueTask<byte[]> CallAsync(ushort plugin, CallKind kind, byte[] body)
     {
+        if (HookWorkers.Answering) {
+            throw new InvalidOperationException("A hook cannot make calls, because the game waits for its answer. Hand the work to the plugin's queue.");
+        }
+
         var correlation = _replies.BeginAsync(CallLimit, out var pending);
 
         if (!_connection.Send(new Call(correlation, plugin, kind, 0, body))) {
@@ -121,6 +153,18 @@ internal sealed class Host : IFrameHandler
     }
 
     internal void Log(ushort plugin, PluginLogLevel level, string message) => _log.Enqueue(new(plugin, level, message));
+
+    private void Answer(Hook hook)
+    {
+        if (hook.Plugin >= _plugins.Length) {
+            _connection.Send(new HookResult(hook.Correlation, HookStatus.Unknown, []));
+
+            return;
+        }
+
+        var (status, body) = _plugins[hook.Plugin].Answer((PluginHookType)hook.Type, hook.Body);
+        _connection.Send(new HookResult(hook.Correlation, status, body));
+    }
 
     private void Begin(Welcome welcome)
     {

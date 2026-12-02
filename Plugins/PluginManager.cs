@@ -12,6 +12,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private const int SendQueueBytes = 8 * 1024 * 1024;
     private const int EndsInARowBeforeSwitchOff = 5;
     private const int FaultsBeforeSwitchOff = 2;
+    private const int MostPendingEvents = 20_000;
 
     private static readonly TimeSpan FaultWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan StableAfter = TimeSpan.FromSeconds(60);
@@ -29,6 +30,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private readonly ConcurrentDictionary<string, Entry> _entries = new();
     private readonly Dictionary<string, GroupHealth> _health = new();
     private readonly HookBudgets _budgets = new();
+    private volatile Subscriptions _subscriptions = new(new(), new());
     private readonly List<Group> _groups = [];
     private List<PluginStatus> _rejected = [];
     private ITimer? _memoryCheck;
@@ -93,31 +95,95 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// Asks a plugin and waits a short time for the answer. Returns false when there is no answer to use:
     /// the plugin is not running, it did not answer in time, or a time budget is used up. The caller then goes on without the plugin.
     /// </summary>
-    public bool TryHook(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
+    public bool TryHook(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer) =>
+        Ask(pluginId, type, payload, scope, out answer) == HookOutcome.Answered;
+
+    /// <summary>Like <see cref="TryHook"/>, and also says whether the plugin was running at all.</summary>
+    public HookOutcome Ask(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
     {
         answer = [];
 
         if (!_entries.TryGetValue(pluginId, out var entry)) {
-            return false;
+            return HookOutcome.NotRunning;
         }
 
         if (entry is { State: PluginState.Active, Group: { } group }) {
-            return group.TryHook(entry, type, payload, scope, out answer);
+            return group.TryHook(entry, type, payload, scope, out answer) ? HookOutcome.Answered : HookOutcome.NoAnswer;
         }
 
         Interlocked.Increment(ref entry.HooksSkipped);
 
-        return false;
+        return HookOutcome.NotRunning;
     }
 
     /// <summary>True when a running plugin asked for this event. Game code checks it before it builds an event.</summary>
-    public bool HasSubscribers(PluginEventType type) => throw new NotImplementedException();
+    public bool HasSubscribers(PluginEventType type) => _subscriptions.Events.ContainsKey(type);
 
     /// <summary>Sends an event to every plugin that asked for it. Returns at once.</summary>
-    public void Publish(PluginEventType type, ReadOnlySpan<byte> body) => throw new NotImplementedException();
+    public void Publish(PluginEventType type, ReadOnlySpan<byte> body)
+    {
+        var subscribers = _subscriptions.Events.GetValueOrDefault(type);
+        var aboutPlayers = type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut or PluginEventType.PlayerEnteredRoom or PluginEventType.PlayerLeftRoom;
+
+        if (subscribers == null && !aboutPlayers) {
+            return;
+        }
+
+        var copy = body.ToArray();
+
+        foreach (var entry in subscribers ?? []) {
+            Deliver(entry, type, copy);
+        }
+
+        if (!aboutPlayers) {
+            return;
+        }
+
+        // Every plugin keeps its own list of players. A plugin that did not ask for this event still learns what it changes.
+        foreach (var group in Groups()) {
+            group.Connection?.Send(new Event((ushort)type, PluginChannel.NoPlugin, 0, copy));
+        }
+    }
+
+    /// <summary>Sends an event to one plugin, or keeps it while the plugin restarts.</summary>
+    private void Deliver(Entry entry, PluginEventType type, byte[] body)
+    {
+        lock (entry.EventGate) {
+            if (entry is { Delivering: true, State: PluginState.Active, Group: { } group }) {
+                group.Connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, body));
+
+                return;
+            }
+
+            if (entry.Pending.Count < MostPendingEvents) {
+                entry.Pending.Enqueue((type, body));
+            }
+            else {
+                Interlocked.Increment(ref entry.EventsDropped);
+            }
+        }
+    }
 
     /// <summary>The plugins that answer this question, in the order in which they are asked.</summary>
-    public IReadOnlyList<HookTarget> HookTargets(PluginHookType type) => throw new NotImplementedException();
+    public IReadOnlyList<HookTarget> HookTargets(PluginHookType type) => _subscriptions.Hooks.GetValueOrDefault(type) ?? [];
+
+    /// <summary>Works out again who gets which event and who is asked what. Game threads read the result without a lock.</summary>
+    private void Rebuild()
+    {
+        lock (_lock) {
+            var running = _entries.Values.Where(entry => entry.State is PluginState.Active or PluginState.Starting or PluginState.Restarting).ToList();
+            var events = running
+                .SelectMany(entry => entry.Events.Select(type => (type, entry)))
+                .GroupBy(pair => pair.type, pair => pair.entry)
+                .ToDictionary(group => group.Key, group => group.OrderBy(entry => entry.Manifest.Id, StringComparer.Ordinal).ToArray());
+            var hooks = running
+                .Where(entry => entry.State == PluginState.Active)
+                .SelectMany(entry => entry.Hooks.Select(hook => (hook.Key, Target: new HookTarget(entry.Manifest.Id, hook.Value.Priority, hook.Value.CancelOnError))))
+                .GroupBy(pair => pair.Key, pair => pair.Target)
+                .ToDictionary(group => group.Key, group => group.OrderBy(target => target.Priority).ThenBy(target => target.PluginId, StringComparer.Ordinal).ToArray());
+            _subscriptions = new(events, hooks);
+        }
+    }
 
     public void SettingChanged(string key, string value) => SendValue(InvokeKind.SettingChanged, key, value);
 
@@ -140,9 +206,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
             lock (_lock) {
                 foreach (var entry in _entries.Values.Where(entry => entry.State is not (PluginState.Disabled or PluginState.Failed))) {
                     RemoveCommands(entry);
+                    StopEvents(entry);
                     entry.State = PluginState.Stopped;
                     entry.Detail = "The emulator stopped.";
                 }
+
+                Rebuild();
             }
         }
         finally {
@@ -158,6 +227,18 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         if (separator > 0 && _entries.TryGetValue(key[..separator], out var entry) && entry is { State: PluginState.Active, Group: { } group }) {
             group.Connection.Send(new Invoke(0, entry.Index, kind, WireCodec.Encode(new ValueChanged(key, value))));
+        }
+    }
+
+    private PlayerSnapshot[] OnlinePlayers()
+    {
+        try {
+            return _environment.OnlinePlayers().ToArray();
+        }
+        catch (Exception e) {
+            _logger.LogError(e, "The list of online players could not be read for a plugin process");
+
+            return [];
         }
     }
 
@@ -184,6 +265,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
             foreach (var gone in _entries.Values.Where(entry => !found.ContainsKey(entry.Manifest.Id)).ToList()) {
                 RemoveCommands(gone);
+                StopEvents(gone);
                 _entries.TryRemove(gone.Manifest.Id, out _);
             }
 
@@ -194,6 +276,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
                 if (choices.Disabled.Contains(id)) {
                     RemoveCommands(entry);
+                    StopEvents(entry);
                     entry.State = PluginState.Stopped;
                     entry.Detail = "Switched off by the owner.";
                 }
@@ -202,6 +285,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     entry.Detail = "";
                 }
             }
+
+            Rebuild();
         }
     }
 
@@ -256,6 +341,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.Detail = "";
                 member.Busy = false;
                 member.StartTimedOut = false;
+                member.AskedTypes.Clear();
+                member.EventsThisRun = [];
+                member.HooksThisRun = new();
                 member.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 member.CommandsThisRun.Clear();
             }
@@ -291,6 +379,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         var limits = new HostLimits(_options.QueueStuckSeconds, _options.LogLinesPerMinute, _options.StartSeconds, _options.Debug);
         group.Connection.Send(new Welcome(ProtocolVersion.Current, limits, loads.ToArray()));
+        group.Connection.Send(new PlayersOnline(OnlinePlayers()));
 
         try {
             await Task.WhenAll(started.Select(member => member.Started.Task)).WaitAsync(_options.Debug ? Timeout.InfiniteTimeSpan : StartLimit + TimeSpan.FromSeconds(2));
@@ -368,6 +457,18 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
             member.State = PluginState.Active;
             member.Detail = "";
+            member.Events = member.EventsThisRun;
+            member.Hooks = member.HooksThisRun;
+            Rebuild();
+        }
+
+        // What happened while the plugin was down goes first, then new events follow in order.
+        lock (member.EventGate) {
+            while (member.Pending.TryDequeue(out var pending) && member.Group is { } group) {
+                group.Connection.Send(new Event((ushort)pending.Type, member.Index, ++member.Sequence, pending.Body));
+            }
+
+            member.Delivering = true;
         }
 
         member.Started.TrySetResult();
@@ -379,6 +480,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
             RemoveCommands(member);
             member.State = PluginState.Failed;
             member.Detail = detail;
+            StopEvents(member);
+            Rebuild();
         }
 
         _logger.LogError("Plugin {Plugin} failed: {Detail}", member.Manifest.Id, detail);
@@ -391,7 +494,18 @@ internal sealed partial class PluginManager : IAsyncDisposable
         member.State = PluginState.Disabled;
         member.Detail = detail;
         member.Group = null;
+        StopEvents(member);
+        Rebuild();
         _logger.LogError("Plugin {Plugin} was switched off: {Detail}", member.Manifest.Id, detail);
+    }
+
+    /// <summary>A plugin that is off gets no events later for the time it was off.</summary>
+    private static void StopEvents(Entry entry)
+    {
+        lock (entry.EventGate) {
+            entry.Delivering = false;
+            entry.Pending.Clear();
+        }
     }
 
     private void RemoveCommands(Entry entry)
@@ -448,6 +562,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     _health.Remove(group.Name);
 
                     return;
+                }
+
+                foreach (var member in members) {
+                    lock (member.EventGate) {
+                        member.Delivering = false;
+                    }
                 }
 
                 foreach (var member in survivors) {
@@ -518,6 +638,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
+    private sealed record Subscriptions(Dictionary<PluginEventType, Entry[]> Events, Dictionary<PluginHookType, HookTarget[]> Hooks);
+
     private sealed class GroupHealth(int firstDelayMs)
     {
         public int EndsInARow;
@@ -541,6 +663,16 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public long HookTimeouts;
         public long HooksSkipped;
         public bool StartTimedOut;
+        public bool Delivering;
+        public ulong Sequence;
+        public long EventsDropped;
+        public readonly Lock EventGate = new();
+        public readonly ConcurrentDictionary<ushort, byte> AskedTypes = new();
+        public readonly Queue<(PluginEventType Type, byte[] Body)> Pending = new();
+        public HashSet<PluginEventType> Events = [];
+        public HashSet<PluginEventType> EventsThisRun = [];
+        public Dictionary<PluginHookType, (int Priority, bool CancelOnError)> Hooks = new();
+        public Dictionary<PluginHookType, (int Priority, bool CancelOnError)> HooksThisRun = new();
         public string Staged = "";
         public TaskCompletionSource Started = new();
         public readonly HashSet<string> Commands = [];

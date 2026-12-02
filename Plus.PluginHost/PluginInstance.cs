@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private readonly List<(Type Type, TimeSpan Every)> _jobs = [];
     private readonly List<Timer> _timers = [];
     private readonly List<IChangeListener> _listeners = [];
+    private readonly Dictionary<PluginEventType, List<HandlerBinding>> _eventHandlers = new();
+    private readonly Dictionary<PluginHookType, List<HandlerBinding>> _hooks = new();
+    private readonly ConcurrentDictionary<int, PluginPlayer> _players = new();
     private readonly CancellationTokenSource _stopping = new();
     private readonly ServiceCollection _services = new();
     private PluginBase? _plugin;
@@ -47,6 +51,8 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         };
     }
 
+    public Host Host => _host;
+    public PlayerDirectory Players { get; } = new();
     public ushort Index { get; }
     public PluginInfo Plugin { get; }
     public PluginQueue Queue { get; }
@@ -64,6 +70,93 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _host.FlushLog();
         _host.Send(new PluginLoaded(Index, error == null, Describe(error)));
     });
+
+    /// <summary>The player of an event or a command, as this plugin sees them.</summary>
+    public PluginPlayer Player(int id) => Player(Players.Of(id));
+
+    public PluginPlayer Player(PlayerState state) => state.IsOnline ? _players.GetOrAdd(state.Id, _ => new(this, state)) : new(this, state);
+
+    /// <summary>The player who used a command. The command brings the player's values when the plugin process does not know them.</summary>
+    public PluginPlayer Player(in PlayerSnapshot snapshot) => Players.Find(snapshot.Id) is { } known ? Player(known) : new(this, PlayerState.From(snapshot, online: true));
+
+    public void OnPlayersOnline(PlayerSnapshot[] online) => Queue.Post("players online", () =>
+    {
+        _players.Clear();
+        Players.Replace(online);
+
+        return ValueTask.CompletedTask;
+    });
+
+    /// <summary>An event that this plugin did not ask for. It still changes what the plugin knows about players.</summary>
+    public void OnEventOfOthers(PluginEventType type, byte[] body)
+    {
+        if (!_eventHandlers.ContainsKey(type)) {
+            Queue.Post($"update for {type}", () =>
+            {
+                Learn(type, body);
+
+                return ValueTask.CompletedTask;
+            });
+        }
+    }
+
+    private PlayerState? Learn(PluginEventType type, byte[] body)
+    {
+        var about = Players.Apply(type, body);
+
+        if (type == PluginEventType.PlayerLoggedOut && about != null) {
+            _players.TryRemove(about.Id, out _);
+        }
+
+        return about;
+    }
+
+    public void OnEvent(PluginEventType type, byte[] body) => Queue.Post($"event {type}", async () =>
+    {
+        var about = Learn(type, body);
+
+        if (!_started || !_eventHandlers.TryGetValue(type, out var handlers)) {
+            return;
+        }
+
+        var happened = EventCodec.Event(this, type, body, about);
+
+        foreach (var handler in handlers) {
+            try {
+                await handler.Handle(_provider!.GetRequiredService(handler.Class), happened, new HostEventContext(_stopping.Token));
+            }
+            catch (Exception e) {
+                ReportFailure($"event {type} in {handler.Class.Name}", e);
+            }
+        }
+    });
+
+    /// <summary>Answers a question of the emulator on the calling thread. The plugin's hooks run in the order of their priority.</summary>
+    public (HookStatus Status, byte[] Body) Answer(PluginHookType type, byte[] body)
+    {
+        if (!_started || !_hooks.TryGetValue(type, out var hooks)) {
+            return (HookStatus.Unknown, []);
+        }
+
+        try {
+            var question = EventCodec.Question(this, type, body);
+
+            foreach (var hook in hooks) {
+                hook.Answer(_provider!.GetRequiredService(hook.Class), question);
+
+                if (question is CancellableHook { IsCancelled: true }) {
+                    break;
+                }
+            }
+
+            return (HookStatus.Answered, EventCodec.Answer(question));
+        }
+        catch (Exception e) {
+            ReportFailure($"hook {type}", e);
+
+            return (HookStatus.Failed, []);
+        }
+    }
 
     /// <summary>True the first time it is called for the item that runs now.</summary>
     public bool MarkStuck() => Interlocked.Exchange(ref _stuckReported, 1) == 0;
@@ -192,6 +285,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton<IPluginLog>(new HostLog(this));
         _services.AddSingleton(typeof(ISettings<>), typeof(SettingsHolder<>));
         _services.AddSingleton(typeof(ITexts<>), typeof(TextsHolder<>));
+        _services.AddSingleton<IPlayers>(new HostPlayers(this));
         _plugin.Configure(this);
 
         var registrations = new List<Registration>();
@@ -211,6 +305,20 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 _jobs.Add((type, every < ShortestJobInterval ? ShortestJobInterval : every));
             }
 
+            foreach (var (subject, binding) in EventCodec.Bindings(type)) {
+                _services.TryAddSingleton(type);
+
+                if (EventCodec.Events.TryGetValue(subject, out var eventType)) {
+                    Add(_eventHandlers, eventType, binding);
+                }
+                else if (EventCodec.Hooks.TryGetValue(subject, out var hookType)) {
+                    Add(_hooks, hookType, binding);
+                }
+                else {
+                    Log(PluginLogLevel.Warning, $"{type.Name} handles {subject.Name}, which this emulator version does not send yet.");
+                }
+            }
+
             if (type.GetCustomAttribute<SettingsAttribute>() != null) {
                 registrations.AddRange(Settings.Defaults(type).Select(value => new Registration(RegistrationKind.Setting, value.Key, value.Default, "", "")));
             }
@@ -218,6 +326,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             if (type.GetCustomAttribute<TextsAttribute>() != null) {
                 registrations.AddRange(Texts.Defaults(type).Select(value => new Registration(RegistrationKind.Text, value.Key, value.Default, "", "")));
             }
+        }
+
+        registrations.AddRange(_eventHandlers.Keys.Select(type => new Registration(RegistrationKind.Event, type.ToString(), "", "", "")));
+        registrations.AddRange(_hooks.Select(hook => new Registration(RegistrationKind.Hook, hook.Key.ToString(), hook.Value.Min(binding => binding.Priority).ToString(CultureInfo.InvariantCulture), hook.Value.Any(binding => binding.CancelOnError) ? "1" : "", "")));
+
+        foreach (var hooks in _hooks.Values) {
+            hooks.Sort((left, right) => left.Priority.CompareTo(right.Priority));
         }
 
         _provider = _services.BuildServiceProvider();
@@ -251,7 +366,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             return ValueTask.CompletedTask;
         }
 
-        return command.ExecuteAsync(_provider!, new HostCommandContext(this, new(this, invocation.Player), invocation.Arguments));
+        return command.ExecuteAsync(_provider!, new HostCommandContext(this, Player(invocation.Player), invocation.Arguments));
     }
 
     private void OnCommandDone(CommandInvocation invocation, Exception? error)
@@ -261,7 +376,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
 
         ReportFailure($"command {invocation.Command}", error);
-        Forget(new HostPlayer(this, invocation.Player).WhisperAsync("Something went wrong with this command."), "tell the player about the failed command");
+        Forget(Player(invocation.Player).WhisperAsync("Something went wrong with this command."), "tell the player about the failed command");
     }
 
     private ValueTask NotifyListeners()
@@ -307,6 +422,15 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
         var text = error.ToString();
         _host.Send(new HandlerFailed(Index, what, text.Length > LongestErrorText ? text[..LongestErrorText] : text));
+    }
+
+    private static void Add<TKey>(Dictionary<TKey, List<HandlerBinding>> bindings, TKey key, HandlerBinding binding) where TKey : notnull
+    {
+        if (!bindings.TryGetValue(key, out var list)) {
+            bindings[key] = list = [];
+        }
+
+        list.Add(binding);
     }
 
     private static string Describe(Exception? error) => error == null ? "" : $"{error.GetType().Name}: {error.Message}";

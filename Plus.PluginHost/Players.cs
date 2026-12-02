@@ -1,0 +1,133 @@
+using System.Collections.Concurrent;
+using Plus.Plugin;
+using Plus.Plugin.Protocol;
+
+namespace Plus.PluginHost;
+
+/// <summary>What the plugin process knows about one player. The emulator keeps it up to date with events.</summary>
+internal sealed class PlayerState(int id)
+{
+    public int Id { get; } = id;
+    public volatile string Name = "";
+    public volatile string Look = "";
+    public volatile string Gender = "";
+    public volatile string Motto = "";
+    public volatile int RoomId;
+    public volatile bool IsOnline;
+
+    public static PlayerState From(in PlayerSnapshot snapshot, bool online) =>
+        new(snapshot.Id) { Name = snapshot.Name, Look = snapshot.Look, Gender = snapshot.Gender, Motto = snapshot.Motto, RoomId = snapshot.RoomId, IsOnline = online };
+}
+
+/// <summary>
+/// The players who are online, as one plugin knows them. Each plugin has its own list and changes it on its queue,
+/// in the order of the events. So in a handler a player is as they were when that event happened, also when more has happened since.
+/// </summary>
+internal sealed class PlayerDirectory
+{
+    private readonly ConcurrentDictionary<int, PlayerState> _online = new();
+
+    public IEnumerable<PlayerState> Online => _online.Values;
+
+    public PlayerState? Find(int id) => _online.GetValueOrDefault(id);
+
+    /// <summary>The player of an event or a question. A player this plugin does not know has only an id.</summary>
+    public PlayerState Of(int id) => _online.GetValueOrDefault(id) ?? new PlayerState(id);
+
+    public void Replace(PlayerSnapshot[] players)
+    {
+        _online.Clear();
+
+        foreach (var player in players) {
+            _online[player.Id] = PlayerState.From(player, online: true);
+        }
+    }
+
+    /// <summary>Takes in what an event says about a player and returns that player.</summary>
+    public PlayerState? Apply(PluginEventType type, ReadOnlySpan<byte> body)
+    {
+        switch (type) {
+            case PluginEventType.PlayerLoggedIn:
+                var login = WireCodec.Decode<PlayerSnapshot>(body);
+
+                return _online.GetOrAdd(login.Id, _ => PlayerState.From(login, online: true));
+            case PluginEventType.PlayerLoggedOut:
+                var logout = WireCodec.Decode<PlayerSnapshot>(body);
+
+                if (!_online.TryRemove(logout.Id, out var gone)) {
+                    gone = PlayerState.From(logout, online: false);
+                }
+
+                gone.IsOnline = false;
+                gone.RoomId = 0;
+
+                return gone;
+            case PluginEventType.PlayerEnteredRoom:
+                var entry = WireCodec.Decode<PlayerRoomEntry>(body);
+
+                if (Find(entry.PlayerId) is { } entering) {
+                    entering.RoomId = entry.RoomId;
+                }
+
+                return Find(entry.PlayerId);
+            case PluginEventType.PlayerLeftRoom:
+                var exit = WireCodec.Decode<PlayerRoomExit>(body);
+
+                if (Find(exit.PlayerId) is { } leaving && leaving.RoomId == exit.RoomId) {
+                    leaving.RoomId = 0;
+                }
+
+                return Find(exit.PlayerId);
+            default:
+                return null;
+        }
+    }
+}
+
+/// <summary>A player as one plugin sees them. Calls made through it belong to that plugin.</summary>
+internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : IPlayer
+{
+    internal const string NotYet = "This part of the plugin SDK is not available in this emulator version.";
+
+    public PlayerId Id => new(state.Id);
+    public string Name => state.Name;
+    public string Look => state.Look;
+    public string Gender => state.Gender;
+    public string Motto => state.Motto;
+    public RoomId? RoomId => state.RoomId == 0 ? null : new(state.RoomId);
+    public AvatarId? Avatar => throw new NotSupportedException(NotYet);
+    public bool IsIdle => false;
+    public bool IsOnline => state.IsOnline;
+
+    public TData Data<TData>() where TData : class, new() => throw new NotSupportedException(NotYet);
+
+    public bool Has(string permissionKey) => throw new NotSupportedException(NotYet);
+
+    public int Number(string permissionKey, int fallback) => throw new NotSupportedException(NotYet);
+
+    public async ValueTask WhisperAsync(string text) => await plugin.CallAsync(CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(state.Id, text)));
+
+    public async ValueTask AlertAsync(string text) => await plugin.CallAsync(CallKind.PlayerAlert, WireCodec.Encode(new PlayerText(state.Id, text)));
+
+    public ValueTask BubbleAsync(string text, string image = "") => throw new NotSupportedException(NotYet);
+}
+
+internal sealed class HostPlayers(PluginInstance plugin) : IPlayers
+{
+    public IReadOnlyCollection<IPlayer> Online => plugin.Players.Online.Select(plugin.Player).ToList();
+
+    public IPlayerActions Actions => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public IPlayer? Find(PlayerId playerId) => plugin.Players.Find(playerId.Value) is { } state ? plugin.Player(state) : null;
+
+    public IPlayer? Find(string name) =>
+        plugin.Players.Online.FirstOrDefault(player => string.Equals(player.Name, name, StringComparison.OrdinalIgnoreCase)) is { } state ? plugin.Player(state) : null;
+
+    public ValueTask<PlayerProfile?> ProfileAsync(PlayerId playerId) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask<PlayerProfile?> ProfileAsync(string name) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask<IReadOnlyDictionary<PlayerId, PlayerProfile>> ProfilesAsync(IReadOnlyCollection<PlayerId> players) => throw new NotSupportedException(PluginPlayer.NotYet);
+
+    public ValueTask<int> CountFurniAsync(PlayerId player, int definitionId) => throw new NotSupportedException(PluginPlayer.NotYet);
+}

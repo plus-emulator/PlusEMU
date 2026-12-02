@@ -278,16 +278,16 @@ How open access works:
 | Dialogs | A question with confirm and cancel, and a notice with one button, in the look of Volt |
 | Toolbar | `toolbar.add` with icon, label, order and a number badge |
 | Room tools | An entry in the room tools panel |
-| Menus | Entries in the menu of another player, the own avatar, a pet, a bot and a furni, and in the "me" menu |
-| Chat commands | `chat.registerCommand(':pass', ...)` for commands that only need the client |
-| Settings | A tab in the settings window, and saved values per plugin |
+| Menus | Entries in the menu of another player, the own avatar, a pet and a bot, and in the "me" menu. A furni has no pop-up menu: its entries are buttons in the furni panel |
+| Chat commands | `chat.registerCommand(':battlepass-open', ...)` for commands that only need the client. A command is `:<id>-<word>`. Commands of Volt and of the emulator have no hyphen, so a plugin cannot take one over |
+| Settings | An entry in the settings menu under the purse, which opens a window of the plugin, and saved values per plugin. The values share the storage limit of the plugin |
 | Screen parts | Fixed places for small parts: next to the purse, in the room view, on the hotel view |
 | Notifications | Bubbles and alerts in the look of Volt |
 | Wired | An editor for a plugin box (section 13) |
 | Links | A handler for links such as `battlepass/open`, so texts, buttons and other plugins can open a window |
 | Events | After something happened: room entered and left, avatar clicked, furni clicked, chat received, purse changed |
-| Hooks | Before something happens, with cancel or change: chat is sent, a link opens, a menu opens, a notification shows. A plugin can take over a window of Volt this way: it cancels the link and opens its own window |
-| State | Read only: the player, permissions, the room, currencies, inventory, config values. As React hooks and as plain reads |
+| Hooks | Before something happens, with cancel or change: chat is sent, a link opens, a menu opens, a notification shows. A plugin can take over a window of Volt this way: it cancels the link and opens its own window. A hook that answers with a promise has 500 ms; after that the action goes on and the hook counts as an error. Links that start with `volt/` and the staff notices of the plugin system skip hooks. Achievement bubbles, the message of the day and web addresses that open in a new tab skip them too |
+| State | Read only: the player, permissions, the room, currencies, inventory, config values. As React hooks and as plain reads. Config values never change while the page runs, so they have a plain read only |
 | Game data | The name and the picture of a furni, a badge or a currency, by its id |
 | Messages | `messages.on`, `messages.send` and `messages.request` to the server part (section 10) |
 | Texts | `text(key, values)`. The plugin brings its texts per language. The hotel can replace any of them in its own text file |

@@ -35,7 +35,7 @@ public sealed partial class FakeHotel
     public IReadOnlyList<FurnitureRow> FurnitureRows => _rows;
 
     /// <summary>A new list for the actions of a Wired effect that a test runs itself.</summary>
-    public ActionRecorder NewActions() => new(_triggers);
+    public ActionRecorder NewActions() => new(_triggers, wired: true, Dropped);
 
     /// <summary>
     /// Runs the use step of the plugin furni with the interaction name of <see cref="FurniUse.Furni"/>, as on a hook thread.
@@ -57,6 +57,8 @@ public sealed partial class FakeHotel
 
     internal string? TriggerName(Type trigger) => _triggers.GetValueOrDefault(trigger);
 
+    private void Dropped(string message) => AddLog(PluginLogLevel.Warning, message);
+
     /// <summary>A step that fails changes nothing, as in the emulator. Its error is a failure of the plugin.</summary>
     private async Task<IReadOnlyList<RoomAction>?> InteractAsync(FurniInfo furni, string step, Action<IFurniInteraction, RoomActions> run)
     {
@@ -66,7 +68,7 @@ public sealed partial class FakeHotel
             return null;
         }
 
-        var actions = NewActions();
+        var actions = new ActionRecorder(_triggers, wired: false, Dropped);
         IReadOnlyList<RoomAction> answer = [];
         _answering = true;
 

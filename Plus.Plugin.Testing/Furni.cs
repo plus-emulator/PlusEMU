@@ -8,15 +8,29 @@ namespace Plus.Plugin.Testing;
 /// <param name="Text">The state, the message, or the name of a fired trigger.</param>
 public sealed record RoomAction(string Kind, AvatarId? Avatar = null, FurniId? Furni = null, Tile? Tile = null, int? Number = null, string Text = "", GameTeam? Team = null);
 
-/// <summary>Keeps the actions of a Wired effect or a furni interaction, with the checks of the plugin process.</summary>
+/// <summary>
+/// Keeps the actions of a Wired effect or a furni interaction, with the checks of the plugin process.
+/// An action whose values the emulator drops is left out, and the log of the hotel says why.
+/// </summary>
 public sealed class ActionRecorder : RoomActions
 {
     private const int MostActions = 256;
+    private const int LargestEffectOrHandItem = 99_999;
+    private const int LongestText = 400;
+    private const int LongestState = 64;
+    private const int MostPoints = 1000;
 
     private readonly IReadOnlyDictionary<Type, string> _triggers;
+    private readonly bool _wired;
+    private readonly Action<string> _dropped;
     private readonly List<RoomAction> _actions = [];
 
-    internal ActionRecorder(IReadOnlyDictionary<Type, string> triggers) => _triggers = triggers;
+    internal ActionRecorder(IReadOnlyDictionary<Type, string> triggers, bool wired, Action<string> dropped)
+    {
+        _triggers = triggers;
+        _wired = wired;
+        _dropped = dropped;
+    }
 
     public IReadOnlyList<RoomAction> Actions => _actions;
 
@@ -61,8 +75,28 @@ public sealed class ActionRecorder : RoomActions
             throw new InvalidOperationException($"An answer has at most {MostActions} actions.");
         }
 
+        if (Dropped(action) is { } reason) {
+            _dropped($"The emulator drops the action {action.Kind}: {reason}");
+
+            return;
+        }
+
         _actions.Add(action);
     }
+
+    /// <summary>Why the emulator drops an action for its values, or null. A furni interaction cannot change teams or scores.</summary>
+    private string? Dropped(RoomAction action) => action.Kind switch
+    {
+        "JoinTeam" or "LeaveTeam" or "AddScore" when !_wired => "A furni interaction cannot change teams or scores.",
+        "SetState" when action.Text.Length > LongestState => $"A state has at most {LongestState} characters.",
+        "MoveFurni" when action.Number is < -1 or > 7 => "A rotation is from 0 to 7.",
+        "Effect" or "HandItem" when action.Number is < 0 or > LargestEffectOrHandItem => $"An effect or a hand item is from 0 to {LargestEffectOrHandItem}.",
+        "Whisper" or "Say" or "Alert" when action.Text.Length is 0 or > LongestText => $"A text has 1 to {LongestText} characters.",
+        "JoinTeam" when action.Team is not (GameTeam.Red or GameTeam.Green or GameTeam.Blue or GameTeam.Yellow) => "A player joins a team.",
+        "AddScore" when action.Team is not (GameTeam.Red or GameTeam.Green or GameTeam.Blue or GameTeam.Yellow) || action.Number is 0 or < -MostPoints or > MostPoints =>
+            $"A score goes to a team, with 1 to {MostPoints} points or -1 to -{MostPoints} points.",
+        _ => null,
+    };
 }
 
 /// <summary>A furniture row that the plugin declares with <see cref="FurniDefinitionAttribute"/> and that the emulator accepts.</summary>

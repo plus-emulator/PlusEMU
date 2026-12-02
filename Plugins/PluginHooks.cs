@@ -125,6 +125,26 @@ internal interface IPluginEvents
     ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind);
 
     WalkDecision PlayerWalkRequested(int playerId, int roomId, int fromX, int fromY, int toX, int toY);
+
+    /// <summary>True when a running plugin asked for this event. Nothing of the event is built before.</summary>
+    bool Wants(PluginEventType type);
+
+    /// <summary>A lossy event: only a plugin that takes events at this moment gets it.</summary>
+    void PlayerStepped(in StepLine step);
+
+    /// <param name="type">One of the furni events: placed, moved, rotated, picked up or used.</param>
+    void FurniChanged(PluginEventType type, in FurniChange change);
+
+    void PurchaseCompleted(in PurchaseLine purchase);
+
+    void TradeCompleted(int firstId, int secondId, int roomId);
+
+    void AchievementUnlocked(int playerId, string achievement, int level);
+
+    /// <param name="playerId">The player who changed the score, or 0.</param>
+    void GameScoreChanged(int roomId, byte team, int score, int playerId);
+
+    void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName);
 }
 
 /// <summary>Turns things that happen in the game into events and questions for plugins.</summary>
@@ -173,6 +193,22 @@ internal sealed class PluginEvents : IPluginEvents
             _manager.Publish(PluginEventType.PlayerChatted, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)));
         }
     }
+
+    public bool Wants(PluginEventType type) => throw new NotImplementedException();
+
+    public void PlayerStepped(in StepLine step) => throw new NotImplementedException();
+
+    public void FurniChanged(PluginEventType type, in FurniChange change) => throw new NotImplementedException();
+
+    public void PurchaseCompleted(in PurchaseLine purchase) => throw new NotImplementedException();
+
+    public void TradeCompleted(int firstId, int secondId, int roomId) => throw new NotImplementedException();
+
+    public void AchievementUnlocked(int playerId, string achievement, int level) => throw new NotImplementedException();
+
+    public void GameScoreChanged(int roomId, byte team, int score, int playerId) => throw new NotImplementedException();
+
+    public void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName) => throw new NotImplementedException();
 
     /// <summary>Asks the plugins before a chat line is shown. Each plugin sees the text as the plugin before it left it.</summary>
     public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind)

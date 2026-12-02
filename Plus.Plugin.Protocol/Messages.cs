@@ -610,6 +610,172 @@ internal readonly record struct CancelAnswer(bool Cancelled, string Reason) : IW
             reader.ReadString());
 }
 
+internal readonly record struct StepLine(int PlayerId, int RoomId, int Avatar, int FromX, int FromY, int ToX, int ToY) : IWireBody<StepLine>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(RoomId);
+        writer.WriteInt32(Avatar);
+        writer.WriteInt32(FromX);
+        writer.WriteInt32(FromY);
+        writer.WriteInt32(ToX);
+        writer.WriteInt32(ToY);
+    }
+
+    public static StepLine Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct FurniSnapshot(int Id, int DefinitionId, string ItemName, string InteractionName, int X, int Y, int Width, int Length, double Height, int Rotation, string State, int OwnerId) : IWireBody<FurniSnapshot>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteInt32(DefinitionId);
+        writer.WriteString(ItemName);
+        writer.WriteString(InteractionName);
+        writer.WriteInt32(X);
+        writer.WriteInt32(Y);
+        writer.WriteInt32(Width);
+        writer.WriteInt32(Length);
+        writer.WriteDouble(Height);
+        writer.WriteInt32(Rotation);
+        writer.WriteString(State);
+        writer.WriteInt32(OwnerId);
+    }
+
+    public static FurniSnapshot Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadDouble(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct FurniChange(int PlayerId, int RoomId, FurniSnapshot Furni, int FromX, int FromY, int OldRotation) : IWireBody<FurniChange>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(RoomId);
+        Furni.Write(writer);
+        writer.WriteInt32(FromX);
+        writer.WriteInt32(FromY);
+        writer.WriteInt32(OldRotation);
+    }
+
+    public static FurniChange Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            FurniSnapshot.Read(ref reader),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct PurchaseLine(int PlayerId, int PageId, int OfferId, string OfferName, int Amount, int Credits, int Points, int PointsType) : IWireBody<PurchaseLine>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(PageId);
+        writer.WriteInt32(OfferId);
+        writer.WriteString(OfferName);
+        writer.WriteInt32(Amount);
+        writer.WriteInt32(Credits);
+        writer.WriteInt32(Points);
+        writer.WriteInt32(PointsType);
+    }
+
+    public static PurchaseLine Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct TradeLine(int FirstId, int SecondId, int RoomId) : IWireBody<TradeLine>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(FirstId);
+        writer.WriteInt32(SecondId);
+        writer.WriteInt32(RoomId);
+    }
+
+    public static TradeLine Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct AchievementLine(int PlayerId, string Achievement, int Level) : IWireBody<AchievementLine>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteString(Achievement);
+        writer.WriteInt32(Level);
+    }
+
+    public static AchievementLine Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct ScoreLine(int RoomId, byte Team, int Score, int PlayerId) : IWireBody<ScoreLine>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteByte(Team);
+        writer.WriteInt32(Score);
+        writer.WriteInt32(PlayerId);
+    }
+
+    public static ScoreLine Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadByte(),
+            reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct RoomLoad(int RoomId, string RoomName, int OwnerId, string OwnerName) : IWireBody<RoomLoad>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteString(RoomName);
+        writer.WriteInt32(OwnerId);
+        writer.WriteString(OwnerName);
+    }
+
+    public static RoomLoad Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadInt32(),
+            reader.ReadString());
+}
+
 internal readonly record struct Column(string Name, ColumnType Type, int Length, byte KeyOrder, bool Index) : IWireBody<Column>
 {
     public void Write(WireWriter writer)

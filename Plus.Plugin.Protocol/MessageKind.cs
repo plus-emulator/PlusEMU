@@ -48,6 +48,17 @@ internal enum PluginEventType : ushort
     PlayerEnteredRoom = 3,
     PlayerLeftRoom = 4,
     PlayerChatted = 5,
+    PlayerStepped = 6,
+    FurniPlaced = 7,
+    FurniMoved = 8,
+    FurniRotated = 9,
+    FurniPickedUp = 10,
+    FurniUsed = 11,
+    PurchaseCompleted = 12,
+    TradeCompleted = 13,
+    AchievementUnlocked = 14,
+    GameScoreChanged = 15,
+    RoomLoaded = 16,
 }
 
 /// <summary>The questions that the emulator asks. The names are the names of the SDK hook classes.</summary>

@@ -44,7 +44,8 @@ public class GameManager
         return (Team)winning;
     }
 
-    public void AddPointToTeam(Team team, int points)
+    /// <param name="scorer">The avatar whose action changed the score, when one did.</param>
+    public void AddPointToTeam(Team team, int points, RoomUser? scorer = null)
     {
         var newPoints = Points[Convert.ToInt32(team)] += points;
 

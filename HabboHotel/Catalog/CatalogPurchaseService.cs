@@ -26,6 +26,7 @@ using Plus.HabboHotel.Habbicons;
 using Plus.Communication.Packets.Outgoing.Habbicons;
 using Plus.Communication.Packets.Outgoing.Users;
 using Plus.HabboHotel.Subscriptions;
+using Plus.Plugins;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Catalog;
@@ -60,6 +61,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
     private readonly TimeProvider _clock;
     private readonly ILogger<CatalogPurchaseService> _logger;
     private readonly IBuildersClubService? _buildersClub;
+    private readonly IGamePlugins? _plugins;
     // Window id the client's club purchase page requests offers for.
     private const int ClubWindow = 1;
 
@@ -74,8 +76,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         IClubMembershipService clubMemberships, IClubRewards clubRewards, IRewardTrackManager rewardTracks, IAvatarEffectStore avatarEffects,
         IGroupManager groups, IGroupForumStore forums, ICatalogFurniExtraData furniExtraData,
         TimeProvider clock, ILogger<CatalogPurchaseService> logger, IBuildersClubService? buildersClub = null,
-        IPlannedShutdown? plannedShutdown = null, IHabbiconAchievementService? habbiconAchievements = null)
+        IPlannedShutdown? plannedShutdown = null, IHabbiconAchievementService? habbiconAchievements = null, IGamePlugins? plugins = null)
     {
+        _plugins = plugins;
         _plannedShutdown = plannedShutdown;
         _buildersClub = buildersClub;
         _catalogManager = catalogManager;

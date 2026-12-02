@@ -13,6 +13,7 @@ using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.Plugins;
 using Plus.Utilities;
 using Plus.Utilities.DependencyInjection;
 
@@ -53,6 +54,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
     private readonly ICatalogFurniExtraData _furniExtraData;
     private readonly TimeProvider _clock;
     private readonly ILogger<CatalogGiftPurchaseService> _logger;
+    private readonly IGamePlugins? _plugins;
 
     public CatalogGiftPurchaseService(ICatalogManager catalogManager,
         ISettingsManager settingsManager,
@@ -66,8 +68,9 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
         ICatalogFurniExtraData furniExtraData,
         TimeProvider clock,
         ILogger<CatalogGiftPurchaseService> logger,
-        IPlannedShutdown? plannedShutdown = null)
+        IPlannedShutdown? plannedShutdown = null, IGamePlugins? plugins = null)
     {
+        _plugins = plugins;
         _plannedShutdown = plannedShutdown;
         _catalogManager = catalogManager;
         _settingsManager = settingsManager;

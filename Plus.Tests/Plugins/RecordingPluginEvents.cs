@@ -57,6 +57,43 @@ internal sealed class RecordingPluginEvents : IPluginEvents
         return Walk?.Invoke(toX, toY) ?? new(false, "");
     }
 
+    /// <summary>Which events a plugin asked for. All of them unless the test says otherwise.</summary>
+    public Func<PluginEventType, bool> Wanted { get; set; } = _ => true;
+
+    /// <summary>The furni events in full, in the order they were told.</summary>
+    public List<FurniChange> FurniChanges { get; } = [];
+
+    public bool Wants(PluginEventType type) => Wanted(type);
+
+    public void PlayerStepped(in StepLine step) => Add($"step {step.PlayerId} room {step.RoomId} avatar {step.Avatar} {step.FromX},{step.FromY} to {step.ToX},{step.ToY}");
+
+    public void FurniChanged(PluginEventType type, in FurniChange change)
+    {
+        lock (_seen) {
+            FurniChanges.Add(change);
+        }
+
+        var furni = change.Furni;
+        var from = type switch
+        {
+            PluginEventType.FurniMoved => $" from {change.FromX},{change.FromY}",
+            PluginEventType.FurniRotated => $" from rot {change.OldRotation}",
+            _ => "",
+        };
+        Add($"{type} {change.PlayerId} room {change.RoomId} furni {furni.Id} at {furni.X},{furni.Y} rot {furni.Rotation}{from}");
+    }
+
+    public void PurchaseCompleted(in PurchaseLine purchase) =>
+        Add($"purchase {purchase.PlayerId} page {purchase.PageId} offer {purchase.OfferId} {purchase.OfferName} x{purchase.Amount} credits {purchase.Credits} points {purchase.Points} type {purchase.PointsType}");
+
+    public void TradeCompleted(int firstId, int secondId, int roomId) => Add($"trade {firstId} {secondId} room {roomId}");
+
+    public void AchievementUnlocked(int playerId, string achievement, int level) => Add($"achievement {playerId} {achievement} level {level}");
+
+    public void GameScoreChanged(int roomId, byte team, int score, int playerId) => Add($"score room {roomId} {(Plus.HabboHotel.Rooms.Games.Teams.Team)team} {score} by {playerId}");
+
+    public void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName) => Add($"loaded room {roomId} {roomName} owner {ownerId} {ownerName}");
+
     private void Add(string line)
     {
         if (Fail) {

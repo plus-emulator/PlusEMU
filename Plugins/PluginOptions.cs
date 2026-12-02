@@ -104,4 +104,7 @@ public sealed record PluginStatus(
 
     /// <summary>Questions that were not asked: the plugin was down, silent, or a time budget was used up.</summary>
     public long HooksSkipped { get; init; }
+
+    /// <summary>Lossy events, such as steps, that were not sent because the plugin did not take events at that moment.</summary>
+    public long EventsDropped { get; init; }
 }

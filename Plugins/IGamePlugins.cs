@@ -1,6 +1,8 @@
 using Microsoft.Extensions.Logging;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.Plugin.Protocol;
@@ -40,7 +42,43 @@ public interface IGamePlugins
 
     /// <summary>Asks the plugins before a player starts to walk. Returns false when a plugin stopped the walk.</summary>
     bool PlayerWalkRequested(Habbo habbo, Room room, int fromX, int fromY, int toX, int toY);
+
+    /// <summary>
+    /// The avatar of a player landed on a new tile. A lossy event: only a plugin that takes events at this moment gets it.
+    /// It runs in the room pass, so it costs nothing when no plugin asked for it.
+    /// </summary>
+    void PlayerStepped(RoomUser avatar, Room room, int fromX, int fromY);
+
+    void FurniPlaced(Habbo habbo, Room room, Item item);
+
+    void FurniMoved(Habbo habbo, Room room, Item item, int fromX, int fromY);
+
+    void FurniRotated(Habbo habbo, Room room, Item item, int oldRotation);
+
+    void FurniPickedUp(Habbo habbo, Room room, Item item);
+
+    /// <summary>A player used a furni. A click that only makes the player walk to the furni is not a use.</summary>
+    void FurniUsed(Habbo habbo, Room room, Item item);
+
+    void PurchaseCompleted(Habbo habbo, PluginPurchase purchase);
+
+    void TradeCompleted(Habbo first, Habbo second, Room room);
+
+    void AchievementUnlocked(Habbo habbo, string achievement, int level);
+
+    /// <summary>True when a plugin asked for score changes. A room keeps no scores to tell before.</summary>
+    bool WantsGameScores { get; }
+
+    /// <param name="scorer">The avatar that changed the score, when one did.</param>
+    void GameScoreChanged(Room room, Team team, int score, RoomUser? scorer);
+
+    void RoomLoaded(Room room);
 }
+
+/// <param name="Amount">How many times the offer was bought.</param>
+/// <param name="Credits">The credits paid for all of them.</param>
+/// <param name="Points">The points of <paramref name="PointsType"/> paid for all of them.</param>
+public readonly record struct PluginPurchase(int PageId, int OfferId, string OfferName, int Amount, int Credits, int Points, int PointsType);
 
 /// <summary>
 /// Keeps the events about one player in an order that plugins can rely on:
@@ -198,6 +236,30 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
 
         return reason == null || !Tell(habbo, reason);
     }
+
+    public void PlayerStepped(RoomUser avatar, Room room, int fromX, int fromY) { }
+
+    public void FurniPlaced(Habbo habbo, Room room, Item item) { }
+
+    public void FurniMoved(Habbo habbo, Room room, Item item, int fromX, int fromY) { }
+
+    public void FurniRotated(Habbo habbo, Room room, Item item, int oldRotation) { }
+
+    public void FurniPickedUp(Habbo habbo, Room room, Item item) { }
+
+    public void FurniUsed(Habbo habbo, Room room, Item item) { }
+
+    public void PurchaseCompleted(Habbo habbo, PluginPurchase purchase) { }
+
+    public void TradeCompleted(Habbo first, Habbo second, Room room) { }
+
+    public void AchievementUnlocked(Habbo habbo, string achievement, int level) { }
+
+    public bool WantsGameScores => false;
+
+    public void GameScoreChanged(Room room, Team team, int score, RoomUser? scorer) { }
+
+    public void RoomLoaded(Room room) { }
 
     private void End(Presence presence)
     {

@@ -423,22 +423,32 @@ public class RoomManager : IRoomManager, IStartable
             return null;
         }
 
+        var habbo = session.GetHabbo();
+
+        return CreateRoom(new RoomOwner(habbo.Id, habbo.Username, habbo.AccountLevel, habbo.Access), name, description, category, maxVisitors, tradeSettings, model, wallpaper, floor,
+            landscape, wallthick, floorthick);
+    }
+
+    public RoomData? CreateRoom(RoomOwner owner, string name, string description, int category, int maxVisitors, int tradeSettings, RoomModel model, string wallpaper = "0.0", string floor = "0.0",
+        string landscape = "0.0", int wallthick = 0, int floorthick = 0)
+    {
+        if (name.Length < 3) {
+            return null;
+        }
+
         using var connection = _database.Connection();
         var roomId = connection.QuerySingle<uint>(
-            "INSERT INTO `rooms` (`roomtype`,`caption`,`description`,`owner`,`model_name`,`category`,`users_max`,`trade_settings`) " +
-            "VALUES ('private',@name,@description,@ownerId,@modelId,@category,@maxVisitors,@tradeSettings); SELECT LAST_INSERT_ID()",
-            new { name, description, ownerId = session.GetHabbo().Id, modelId = model.Id, category, maxVisitors, tradeSettings });
-        var data = new RoomData(roomId, name, model.Id, session.GetHabbo().Username, session.GetHabbo().Id, "", 0, "public", "open", 0, maxVisitors, category, description, string.Empty,
+            "INSERT INTO `rooms` (`roomtype`,`caption`,`description`,`owner`,`model_name`,`category`,`users_max`,`trade_settings`,`wallpaper`,`floor`,`landscape`,`wallthick`,`floorthick`) " +
+            "VALUES ('private',@name,@description,@ownerId,@modelId,@category,@maxVisitors,@tradeSettings,@wallpaper,@floor,@landscape,@wallthick,@floorthick); SELECT LAST_INSERT_ID()",
+            new { name, description, ownerId = owner.Id, modelId = model.Id, category, maxVisitors, tradeSettings, wallpaper, floor, landscape, wallthick, floorthick });
+        var data = new RoomData(roomId, name, model.Id, owner.Name, owner.Id, "", 0, "public", "open", 0, maxVisitors, category, description, string.Empty,
             floor, landscape, true, true, false, false, wallthick, floorthick, wallpaper, 1, 1, 1, 1, 1, 1, 1, 8, tradeSettings, true, true, true, true, true, true, true, 0, 0, true, model)
         {
-            OwnerAccountLevel = session.GetHabbo().AccountLevel
+            OwnerAccountLevel = owner.AccountLevel
         };
 
         return data;
     }
-
-    public RoomData? CreateRoom(RoomOwner owner, string name, string description, int category, int maxVisitors, int tradeSettings, RoomModel model, string wallpaper = "0.0", string floor = "0.0",
-        string landscape = "0.0", int wallthick = 0, int floorthick = 0) => throw new NotImplementedException();
 
     public ICollection<Room> GetRooms() => _rooms.Values;
 

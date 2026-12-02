@@ -425,7 +425,15 @@ public class Habbo
     }
 
     /// <summary>Sends the player to a room, as a staff summon does. A player in a room goes at once, and the client of any other player is told to go.</summary>
-    public void GoToRoom(uint roomId) => throw new NotImplementedException();
+    public void GoToRoom(uint roomId)
+    {
+        if (!InRoom) {
+            Client?.Send(new RoomForwardComposer(roomId));
+        }
+        else {
+            PrepareRoom(roomId, "");
+        }
+    }
 
     public void PrepareRoom(uint id, string password, bool openConnection = true)
     {

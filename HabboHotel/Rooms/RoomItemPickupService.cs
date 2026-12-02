@@ -33,7 +33,12 @@ public sealed class RoomItemPickupService(
         return Task.CompletedTask;
     }
 
-    public bool TryPickUp(GameClient session, uint itemId)
+    public bool TryPickUp(GameClient session, uint itemId) => TryPickUp(session, itemId, byPlugin: false);
+
+    public bool TryPickUpForPlugin(GameClient session, uint itemId) => TryPickUp(session, itemId, byPlugin: true);
+
+    /// <param name="byPlugin">True for a pick-up of a plugin: plugins are not told, and the player gets no progress.</param>
+    private bool TryPickUp(GameClient session, uint itemId, bool byPlugin)
     {
         var room = session.GetHabbo()?.CurrentRoom;
         var item = room?.GetRoomItemHandler().GetItem(itemId);
@@ -46,7 +51,7 @@ public sealed class RoomItemPickupService(
             // A Builders Club furni is deleted rather than stored.
             var picked = item.IsTemporary ? TryPickUpTemporary(session, room, item) : buildersClub?.TryPickUp(session, room, item) ?? false;
 
-            if (picked) {
+            if (picked && !byPlugin) {
                 room.Plugins?.FurniPickedUp(session.GetHabbo(), room, item);
             }
 
@@ -57,10 +62,8 @@ public sealed class RoomItemPickupService(
             return false;
         }
 
-        return TryPickUpReserved(session, itemId, transfer!);
+        return TryPickUpReserved(session, itemId, transfer!, byPlugin);
     }
-
-    public bool TryPickUpForPlugin(GameClient session, uint itemId) => throw new NotImplementedException();
 
     // The owner can pick up a Place Furni copy, which carries the box owner as its owner. The pick-up only removes the copy: nothing goes to the inventory and nothing is stored.
     // Rights holders and visitors are never offered it.
@@ -83,7 +86,9 @@ public sealed class RoomItemPickupService(
         }
     }
 
-    public bool TryPickUpReserved(GameClient session, uint itemId, RoomItemTransfer transfer)
+    public bool TryPickUpReserved(GameClient session, uint itemId, RoomItemTransfer transfer) => TryPickUpReserved(session, itemId, transfer, byPlugin: false);
+
+    private bool TryPickUpReserved(GameClient session, uint itemId, RoomItemTransfer transfer, bool byPlugin)
     {
         var habbo = session.GetHabbo();
         var room = habbo?.CurrentRoom;
@@ -161,10 +166,15 @@ public sealed class RoomItemPickupService(
             }
 
             handler.CompleteTransfer(transfer, item);
-            quests.ProgressUserQuest(session, QuestType.FurniPick);
+
+            if (!byPlugin) {
+                quests.ProgressUserQuest(session, QuestType.FurniPick);
+            }
         }
 
-        room.Plugins?.FurniPickedUp(habbo, room, item);
+        if (!byPlugin) {
+            room.Plugins?.FurniPickedUp(habbo, room, item);
+        }
 
         return true;
     }

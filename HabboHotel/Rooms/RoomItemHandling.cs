@@ -699,7 +699,7 @@ public partial class RoomItemHandling
             !item.Definition.ItemName.Contains("landscape_single")));
 
     // announcing runs once the item is placed, just before the clients hear about it.
-    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null)
+    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null, bool tellPlugins = true)
     {
         var (fromX, fromY, fromRotation) = (item.GetX, item.GetY, item.Rotation);
         var duplicate = newItem && _floorItems.ContainsKey(item.Id);
@@ -709,7 +709,7 @@ public partial class RoomItemHandling
             _movedByUser[item.Id] = 0;
         }
 
-        if (placed && !duplicate && session?.GetHabbo() is { } habbo && _room.Plugins is { } plugins) {
+        if (placed && !duplicate && tellPlugins && session?.GetHabbo() is { } habbo && _room.Plugins is { } plugins) {
             TellPlugins(plugins, habbo, item, newItem, fromX, fromY, fromRotation);
         }
 

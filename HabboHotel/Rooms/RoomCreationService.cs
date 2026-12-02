@@ -2,6 +2,7 @@ using Plus.Communication.Packets.Outgoing.Navigator;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Navigator;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Subscriptions;
@@ -66,45 +67,72 @@ public sealed class RoomCreationService(
             limit));
     }
 
-    public Task<RoomCreationResult> CreateFor(RoomOwner owner, RoomCreationRequest request, RoomDecor? decor = null) => throw new NotImplementedException();
+    private static readonly RoomDecor NoDecor = new("0.0", "0.0", "0.0", 0, 0);
+
+    public async Task<RoomCreationResult> CreateFor(RoomOwner owner, RoomCreationRequest request, RoomDecor? decor = null)
+    {
+        using var account = await accounts.EnterAsync(owner.Id);
+        var walls = decor ?? NoDecor;
+
+        return TryCreate(owner.Id, owner.Access, request, (name, description, category, maxVisitors, tradeSettings, model) => rooms.CreateRoom(
+            owner, name, description, category, maxVisitors, tradeSettings, model, walls.Wallpaper, walls.Floor, walls.Landscape, walls.WallThickness, walls.FloorThickness), out _);
+    }
 
     public async Task Create(GameClient session, RoomCreationRequest request)
     {
         var habbo = session.GetHabbo();
         using var account = await accounts.EnterAsync(habbo.Id);
-        var name = wordFilter.CheckMessage(request.Name);
-        var description = wordFilter.CheckMessage(request.Description);
+        var result = TryCreate(habbo.Id, habbo.Access, request, (filtered, description, category, maxVisitors, tradeSettings, model) => rooms.CreateRoom(
+            session, filtered, description, category, maxVisitors, tradeSettings, model), out var name);
 
-        if (name.Length is < 3 or > 25 ||
-            !rooms.TryGetModel(request.ModelName, out var model) ||
-            !model.CanCreate(habbo.Access)) {
-            return;
+        switch (result.Refusal) {
+            case RoomCreationRefusal.Name or RoomCreationRefusal.Model:
+                return;
+            case RoomCreationRefusal.RoomLimit:
+                session.Send(new CanCreateRoomComposer(true, result.Limit));
+
+                return;
         }
 
-        var roomLimit = ClubLimits.For(habbo.Access, "rooms", settings);
-
-        if (roomData.GetRoomsDataByOwnerSortByName(habbo.Id).Count >= roomLimit) {
-            session.Send(new CanCreateRoomComposer(true, roomLimit));
-
-            return;
-        }
-
-        navigator.TryGetSearchResultList(request.Category, out var category);
-        var categoryId = RoomCategoryChoice.Resolve(
-            request.Category, category, habbo.Access, habbo.Id, habbo.Id, false);
-        var visitorLimit = ClubLimits.For(habbo.Access, "visitors", settings);
-        var maxVisitors = request.MaxVisitors is < 10 || request.MaxVisitors > visitorLimit
-            ? 10
-            : request.MaxVisitors;
-        var tradeSettings = request.TradeSettings is < 0 or > 2 ? 0 : request.TradeSettings;
-        var created = rooms.CreateRoom(
-            session, name, description, categoryId, maxVisitors, tradeSettings, model);
-
-        if (created != null) {
+        if (result.Room is { } created) {
             session.Send(new FlatCreatedComposer(created.Id, name));
             rewards.Progress(session, RewardTrackActions.CreateRoom);
         }
 
         habbo.Messenger?.NotifyChangesToFriends();
+    }
+
+    /// <summary>The checks of a room request, then the creation. The access of the owner decides the models, the room limit, the category and the visitors.</summary>
+    /// <param name="name">The name after the word filter.</param>
+    private RoomCreationResult TryCreate(int ownerId, UserAccess access, RoomCreationRequest request, Func<string, string, int, int, int, RoomModel, RoomData?> create, out string name)
+    {
+        name = wordFilter.CheckMessage(request.Name);
+        var description = wordFilter.CheckMessage(request.Description);
+
+        if (name.Length is < 3 or > 25) {
+            return new(RoomCreationRefusal.Name, null, 0);
+        }
+
+        if (!rooms.TryGetModel(request.ModelName, out var model) || !model.CanCreate(access)) {
+            return new(RoomCreationRefusal.Model, null, 0);
+        }
+
+        var roomLimit = ClubLimits.For(access, "rooms", settings);
+
+        if (roomData.GetRoomsDataByOwnerSortByName(ownerId).Count >= roomLimit) {
+            return new(RoomCreationRefusal.RoomLimit, null, roomLimit);
+        }
+
+        navigator.TryGetSearchResultList(request.Category, out var category);
+        var categoryId = RoomCategoryChoice.Resolve(
+            request.Category, category, access, ownerId, ownerId, false);
+        var visitorLimit = ClubLimits.For(access, "visitors", settings);
+        var maxVisitors = request.MaxVisitors is < 10 || request.MaxVisitors > visitorLimit
+            ? 10
+            : request.MaxVisitors;
+        var tradeSettings = request.TradeSettings is < 0 or > 2 ? 0 : request.TradeSettings;
+        var created = create(name, description, categoryId, maxVisitors, tradeSettings, model);
+
+        return new(created == null ? RoomCreationRefusal.Failed : RoomCreationRefusal.None, created, roomLimit);
     }
 }

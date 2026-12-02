@@ -52,6 +52,10 @@ internal static class WiredPluginEditor
             [.. Enumerable.Range(0, box.Slots).Select(slot => SlotField(box, slot)?.Default ?? 0)], false);
     }
 
+    /// <summary>What a save may hold. The avatar of a click trigger or a bot trigger of the stack is a source too, as for the boxes of the hotel.</summary>
+    private static WiredNativeEditorMetadata SaveMetadata(WiredPluginDefinition box) =>
+        WiredNativeEditorProjection.WithTriggerContext(Metadata(box), WiredNativeEditorProjection.AnyTriggerContext);
+
     public static WiredNativeEditorConfiguration DefaultNative(WiredBoxDescriptor descriptor)
     {
         var box = descriptor.Plugin!;
@@ -163,7 +167,7 @@ internal static class WiredPluginEditor
 
     private static bool Fits(WiredPluginDefinition box, WiredBoxCategory category, WiredNativeEditorConfiguration native)
     {
-        var metadata = Metadata(box);
+        var metadata = SaveMetadata(box);
         var text = box.Field(WiredFieldKind.Text);
         var picker = box.Field(WiredFieldKind.FurniPicker);
         var ints = native.OwnedIntParams;
@@ -178,7 +182,7 @@ internal static class WiredPluginEditor
 
     private static WiredNativeEditorConfiguration Fit(WiredPluginDefinition box, WiredBoxCategory category, WiredNativeEditorConfiguration native)
     {
-        var metadata = Metadata(box);
+        var metadata = SaveMetadata(box);
         var text = box.Field(WiredFieldKind.Text);
         var picker = box.Field(WiredFieldKind.FurniPicker);
         var ints = native.OwnedIntParams.IsDefault ? [] : native.OwnedIntParams;

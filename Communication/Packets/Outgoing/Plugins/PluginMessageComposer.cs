@@ -7,5 +7,11 @@ internal sealed class PluginMessageComposer(string name, int request, ReadOnlyMe
 {
     public uint MessageId => ServerPacketHeader.PluginMessageComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteString(name);
+        packet.WriteInteger(request);
+        packet.WriteInteger(body.Length);
+        packet.WriteBytes(body.Span);
+    }
 }

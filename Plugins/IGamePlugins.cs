@@ -359,6 +359,21 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
 
     public void ClientMessage(Habbo habbo, string name, int request, ReadOnlySpan<byte> body)
     {
+        try {
+            if (_events is not { } events) {
+                return;
+            }
+
+            // A message goes in one order with the events about the player, so a plugin never gets one before the login.
+            lock (_order) {
+                if (IsOnline(habbo)) {
+                    events.ClientMessage(habbo.Id, name, request, body);
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
     }
 
     /// <summary>The plugin layer when a plugin asked for this event, or null. Nothing of an event is built before.</summary>

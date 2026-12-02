@@ -194,21 +194,33 @@ internal sealed class PluginEvents : IPluginEvents
         }
     }
 
-    public bool Wants(PluginEventType type) => throw new NotImplementedException();
+    public bool Wants(PluginEventType type) => _manager.HasSubscribers(type);
 
-    public void PlayerStepped(in StepLine step) => throw new NotImplementedException();
+    public void PlayerStepped(in StepLine step)
+    {
+        if (_manager.HasSubscribers(PluginEventType.PlayerStepped)) {
+            _manager.PublishLossy(PluginEventType.PlayerStepped, WireCodec.Encode(step));
+        }
+    }
 
-    public void FurniChanged(PluginEventType type, in FurniChange change) => throw new NotImplementedException();
+    public void FurniChanged(PluginEventType type, in FurniChange change) => Tell(type, change);
 
-    public void PurchaseCompleted(in PurchaseLine purchase) => throw new NotImplementedException();
+    public void PurchaseCompleted(in PurchaseLine purchase) => Tell(PluginEventType.PurchaseCompleted, purchase);
 
-    public void TradeCompleted(int firstId, int secondId, int roomId) => throw new NotImplementedException();
+    public void TradeCompleted(int firstId, int secondId, int roomId) => Tell(PluginEventType.TradeCompleted, new TradeLine(firstId, secondId, roomId));
 
-    public void AchievementUnlocked(int playerId, string achievement, int level) => throw new NotImplementedException();
+    public void AchievementUnlocked(int playerId, string achievement, int level) => Tell(PluginEventType.AchievementUnlocked, new AchievementLine(playerId, achievement, level));
 
-    public void GameScoreChanged(int roomId, byte team, int score, int playerId) => throw new NotImplementedException();
+    public void GameScoreChanged(int roomId, byte team, int score, int playerId) => Tell(PluginEventType.GameScoreChanged, new ScoreLine(roomId, team, score, playerId));
 
-    public void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName) => throw new NotImplementedException();
+    public void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName) => Tell(PluginEventType.RoomLoaded, new RoomLoad(roomId, roomName, ownerId, ownerName));
+
+    private void Tell<TBody>(PluginEventType type, in TBody body) where TBody : struct, IWireBody<TBody>
+    {
+        if (_manager.HasSubscribers(type)) {
+            _manager.Publish(type, WireCodec.Encode(body));
+        }
+    }
 
     /// <summary>Asks the plugins before a chat line is shown. Each plugin sees the text as the plugin before it left it.</summary>
     public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind)

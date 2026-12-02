@@ -41,6 +41,30 @@ internal sealed partial class PluginManager
         }
     }
 
+    /// <summary>
+    /// Sends a lossy event, such as a step, only to the plugins that take events at this moment. It is never kept:
+    /// not for a plugin that restarts, falls behind or waits for the rows of a player. Each event that is not sent is counted.
+    /// </summary>
+    public void PublishLossy(PluginEventType type, ReadOnlySpan<byte> body)
+    {
+        if (_subscriptions.Events.GetValueOrDefault(type) is not { } subscribers) {
+            return;
+        }
+
+        byte[]? copy = null;
+
+        foreach (var entry in subscribers) {
+            lock (entry.EventGate) {
+                if (entry is { State: PluginState.Active, Delivering: true, Pumping: false, Pending.Count: 0, Group.Connection: { WaitingBytes: <= MostBytesInFlight } connection }
+                    && connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, 0, copy ??= body.ToArray()))) {
+                    continue;
+                }
+            }
+
+            Interlocked.Increment(ref entry.EventsDropped);
+        }
+    }
+
     /// <summary>Sends an event to one plugin, or keeps it while the plugin restarts or while rows of a player are read for it.</summary>
     private void Deliver(Entry entry, PluginEventType type, byte[] body, ulong version)
     {

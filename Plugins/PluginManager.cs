@@ -607,6 +607,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public long HooksAnswered;
         public long HookTimeouts;
         public long HooksSkipped;
+        public long EventsDropped;
         public bool StartTimedOut;
         public bool Delivering;
         public bool Pumping;
@@ -652,6 +653,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 HooksAnswered = Interlocked.Read(ref HooksAnswered),
                 HookTimeouts = Interlocked.Read(ref HookTimeouts),
                 HooksSkipped = Interlocked.Read(ref HooksSkipped),
+                EventsDropped = Interlocked.Read(ref EventsDropped),
             };
     }
 

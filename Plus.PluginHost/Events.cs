@@ -19,6 +19,17 @@ internal static class EventCodec
         [typeof(PlayerEnteredRoom)] = PluginEventType.PlayerEnteredRoom,
         [typeof(PlayerLeftRoom)] = PluginEventType.PlayerLeftRoom,
         [typeof(PlayerChatted)] = PluginEventType.PlayerChatted,
+        [typeof(PlayerStepped)] = PluginEventType.PlayerStepped,
+        [typeof(FurniPlaced)] = PluginEventType.FurniPlaced,
+        [typeof(FurniMoved)] = PluginEventType.FurniMoved,
+        [typeof(FurniRotated)] = PluginEventType.FurniRotated,
+        [typeof(FurniPickedUp)] = PluginEventType.FurniPickedUp,
+        [typeof(FurniUsed)] = PluginEventType.FurniUsed,
+        [typeof(PurchaseCompleted)] = PluginEventType.PurchaseCompleted,
+        [typeof(TradeCompleted)] = PluginEventType.TradeCompleted,
+        [typeof(AchievementUnlocked)] = PluginEventType.AchievementUnlocked,
+        [typeof(GameScoreChanged)] = PluginEventType.GameScoreChanged,
+        [typeof(RoomLoaded)] = PluginEventType.RoomLoaded,
     };
 
     public static readonly IReadOnlyDictionary<Type, PluginHookType> Hooks = new Dictionary<Type, PluginHookType>
@@ -47,9 +58,55 @@ internal static class EventCodec
                 var line = WireCodec.Decode<ChatLine>(body);
 
                 return new PlayerChatted(plugin.Player(line.PlayerId), new(line.RoomId), line.Text, (ChatKind)line.Kind);
+            case PluginEventType.PlayerStepped:
+                var step = WireCodec.Decode<StepLine>(body);
+
+                return new PlayerStepped(plugin.Player(step.PlayerId), new(step.RoomId), new(step.Avatar), new(step.FromX, step.FromY), new(step.ToX, step.ToY));
+            case PluginEventType.FurniPlaced or PluginEventType.FurniMoved or PluginEventType.FurniRotated or PluginEventType.FurniPickedUp or PluginEventType.FurniUsed:
+                return Furni(plugin, type, WireCodec.Decode<FurniChange>(body));
+            case PluginEventType.PurchaseCompleted:
+                var purchase = WireCodec.Decode<PurchaseLine>(body);
+
+                return new PurchaseCompleted(plugin.Player(purchase.PlayerId), purchase.PageId, purchase.OfferId, purchase.OfferName, purchase.Amount, purchase.Credits,
+                    purchase.Points, new(purchase.PointsType));
+            case PluginEventType.TradeCompleted:
+                var trade = WireCodec.Decode<TradeLine>(body);
+
+                return new TradeCompleted(plugin.Player(trade.FirstId), plugin.Player(trade.SecondId), new(trade.RoomId));
+            case PluginEventType.AchievementUnlocked:
+                var achievement = WireCodec.Decode<AchievementLine>(body);
+
+                return new AchievementUnlocked(plugin.Player(achievement.PlayerId), achievement.Achievement, achievement.Level);
+            case PluginEventType.GameScoreChanged:
+                var score = WireCodec.Decode<ScoreLine>(body);
+
+                return new GameScoreChanged(new(score.RoomId), Enum.IsDefined((GameTeam)score.Team) ? (GameTeam)score.Team : GameTeam.None, score.Score,
+                    score.PlayerId == 0 ? null : plugin.Player(score.PlayerId));
+            case PluginEventType.RoomLoaded:
+                var room = WireCodec.Decode<RoomLoad>(body);
+
+                return new RoomLoaded(new(new(room.RoomId), room.RoomName, new(room.OwnerId), room.OwnerName));
             default:
                 throw new WireFormatException($"The event {(ushort)type} is not known to this plugin process.");
         }
+    }
+
+    private static IPluginEvent Furni(PluginInstance plugin, PluginEventType type, FurniChange change)
+    {
+        var player = plugin.Player(change.PlayerId);
+        var room = new RoomId(change.RoomId);
+        var data = change.Furni;
+        var furni = new FurniInfo(new(data.Id), data.DefinitionId, data.ItemName, data.InteractionName, new(data.X, data.Y), data.Width, data.Length, data.Height, data.Rotation,
+            data.State, new(data.OwnerId));
+
+        return type switch
+        {
+            PluginEventType.FurniPlaced => new FurniPlaced(player, room, furni),
+            PluginEventType.FurniMoved => new FurniMoved(player, room, furni, new(change.FromX, change.FromY)),
+            PluginEventType.FurniRotated => new FurniRotated(player, room, furni, change.OldRotation),
+            PluginEventType.FurniPickedUp => new FurniPickedUp(player, room, furni),
+            _ => new FurniUsed(player, room, furni),
+        };
     }
 
     public static IPluginHook Question(PluginInstance plugin, PluginHookType type, byte[] body)

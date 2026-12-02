@@ -116,6 +116,8 @@ public class InteractorTeleport(TimeProvider clock) : IFurniInteractor, IApproac
         return AtEntry(user, item) && TryEnter(item, user, habbo, now);
     }
 
+    public bool Approaches(Item item, RoomUser user) => !AtEntry(user, item) && user.CanWalk;
+
     private static bool AtEntry(RoomUser user, Item item)
         => user.Coordinate == item.Coordinate || user.Coordinate == item.SquareInFront;
 

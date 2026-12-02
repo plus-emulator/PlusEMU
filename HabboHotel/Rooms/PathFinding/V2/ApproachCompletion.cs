@@ -45,7 +45,16 @@ internal sealed class ApproachCompletion(Room room, RoomNavigation navigation, A
         var item = room.GetRoomItemHandler().GetItem(descriptor.ItemId);
         var interactor = item == null ? null : _resolve(item);
 
-        if (interactor == null || interactor.ActionKind != descriptor.ActionKind || !interactor.StartFromApproach(item!, actor)) {
+        if (interactor == null || interactor.ActionKind != descriptor.ActionKind) {
+            return false;
+        }
+
+        // The use happens here, in the room pass, so the plugins are asked here with the room lock held.
+        if (actor.GetClient()?.GetHabbo() is { } user && room.Plugins?.FurniUsing(user, room, item!) == false) {
+            return false;
+        }
+
+        if (!interactor.StartFromApproach(item!, actor)) {
             return false;
         }
 

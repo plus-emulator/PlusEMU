@@ -40,6 +40,9 @@ internal class InteractorSwitch(IQuestManager quests, IRewardTrackManager reward
         }
     }
 
+    public bool Approaches(Item item, RoomUser user) =>
+        !Gamemap.TilesTouching(item.GetX, item.GetY, user.X, user.Y) && item.GetRoom() is { } room && NearestTouchingTile(room, item, user) != null;
+
     // A click from a distance walks to the nearest tile that touches the switch and uses it on arrival; a later click replaces the walk.
     public bool StartFromApproach(Item item, RoomUser user)
     {

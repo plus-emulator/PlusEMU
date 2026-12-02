@@ -58,6 +58,8 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
         StartDispensing(itemRoom, item, user, session.GetHabbo().Id);
     }
 
+    public bool Approaches(Item item, RoomUser user) => CanDispense(item) && !Gamemap.TilesTouching(user.X, user.Y, item.GetX, item.GetY);
+
     public bool StartFromApproach(Item item, RoomUser user)
     {
         if (!CanDispense(item) || user.GetClient()?.GetHabbo() is not { } habbo || item.GetRoom() is not { } room) {

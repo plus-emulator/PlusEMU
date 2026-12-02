@@ -228,7 +228,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
 }
 
 /// <summary>Tells the plugins when a player's session ends.</summary>
-internal sealed class PluginLogoutTask(IGamePlugins plugins) : IAuthenticationTask
+internal sealed class PluginLogoutTask(IGamePlugins? plugins = null) : IAuthenticationTask
 {
-    public void UserLoggedOut(Habbo habbo) => plugins.PlayerLoggedOut(habbo);
+    public void UserLoggedOut(Habbo habbo) => plugins?.PlayerLoggedOut(habbo);
 }

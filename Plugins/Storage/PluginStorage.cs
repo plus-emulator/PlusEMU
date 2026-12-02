@@ -19,7 +19,10 @@ internal sealed partial class PluginStorage : IPluginStorage
     private const int PlayerChunk = 500;
     private const int KeyTextLength = 191;
 
+    private const int OldKeysPerDelete = 5000;
+
     private readonly string _connectionString;
+    private readonly string _ownConnectionString;
     private readonly PluginOptions _options;
     private readonly ILogger<PluginStorage> _logger;
     private readonly TimeProvider _clock;
@@ -46,6 +49,13 @@ internal sealed partial class PluginStorage : IPluginStorage
             MaximumPoolSize = (uint)Math.Max(1, options.StoragePoolSize),
             DefaultCommandTimeout = (uint)Math.Max(1, options.StorageStatementSeconds),
         }.ConnectionString;
+
+        // The rows of players are read and saved over connections that the queries of plugins cannot use up.
+        _ownConnectionString = new MySqlConnectionStringBuilder(_connectionString)
+        {
+            MaximumPoolSize = (uint)Math.Clamp(options.StoragePoolSize / 2, 2, 8),
+            ApplicationName = "plus-plugin-player-data",
+        }.ConnectionString;
         _options = options;
         _logger = logger;
         _clock = clock;
@@ -57,15 +67,16 @@ internal sealed partial class PluginStorage : IPluginStorage
 
         await Guard(pluginId, "create the tables", async () =>
         {
-            await using var connection = await OpenAsync();
+            await using var connection = await OpenAsync(own: true);
             var changes = new List<string>();
 
             foreach (var table in declared) {
                 changes.AddRange(await PluginSchema.ChangesAsync(connection, table));
             }
 
+            // A change runs once, when a plugin starts. A new index on a large table takes longer than a query on a game path may.
             foreach (var change in changes) {
-                await connection.ExecuteAsync(change);
+                await connection.ExecuteAsync(change, commandTimeout: Math.Max(1, _options.StorageSchemaSeconds));
             }
 
             return 0;
@@ -93,7 +104,7 @@ internal sealed partial class PluginStorage : IPluginStorage
 
         var found = await Guard(pluginId, "load the player data", async () =>
         {
-            await using var connection = await OpenAsync();
+            await using var connection = await OpenAsync(own: true);
             var rows = new Dictionary<(int Table, int Player), Cell[]>();
 
             foreach (var table in tables) {
@@ -119,43 +130,54 @@ internal sealed partial class PluginStorage : IPluginStorage
     {
         var tables = Tables(pluginId);
         var upserts = new List<PluginStatement>();
+        var refused = new List<RefusedRow>();
 
         foreach (var group in rows.Where(r => r.Exists).GroupBy(r => r.Table)) {
             var table = group.Key < tables.Length && tables[group.Key].PlayerData
                 ? tables[group.Key]
                 : throw new PluginStorageException($"The player data names table {group.Key}, which is not a player data table of the plugin.");
-            foreach (var chunk in group.Chunk(PlayerChunk)) {
-                upserts.Add(PluginQuery.Upsert(table, chunk.Select(row =>
-                {
-                    var cells = (Cell[])(row.Cells ?? []).Clone();
+            var fitting = new List<Cell[]>();
 
-                    // The player id of the row wins over its PlayerId cell.
-                    if (cells.Length == table.Columns.Length) {
-                        cells[table.FirstKeyPosition] = new Cell(row.PlayerId, string.Empty);
-                    }
+            foreach (var row in group) {
+                var cells = (Cell[])(row.Cells ?? []).Clone();
 
-                    return cells;
-                })));
+                if (cells.Length != table.Columns.Length) {
+                    throw new PluginStorageException($"A row of the table `{table.Name}` has {table.Columns.Length} values, not {cells.Length}.");
+                }
+
+                // The player id of the row wins over its PlayerId cell.
+                cells[table.FirstKeyPosition] = new Cell(row.PlayerId, string.Empty);
+
+                // One value that does not fit must not stop the rows of all other players.
+                if (table.WhyNot(cells) is { } reason) {
+                    refused.Add(new(row.Table, row.PlayerId, reason));
+                }
+                else {
+                    fitting.Add(cells);
+                }
             }
+
+            upserts.AddRange(fitting.Chunk(PlayerChunk).Select(chunk => PluginQuery.Upsert(table, chunk)));
         }
 
         await Guard(pluginId, "save the player data", async () =>
         {
-            await using var connection = await OpenAsync();
+            await using var connection = await OpenAsync(own: true);
             await using var transaction = await connection.BeginTransactionAsync();
 
             foreach (var upsert in upserts) {
                 await upsert.ExecuteAsync(connection, transaction);
             }
 
+            // The number never goes back, also when a new process saves before it got its first event.
             await connection.ExecuteAsync("INSERT INTO plugin_storage_state (plugin_id, last_event) VALUES (@pluginId, @lastEvent) " +
-                                          "ON DUPLICATE KEY UPDATE last_event = VALUES(last_event)", new { pluginId, lastEvent }, transaction);
+                                          "ON DUPLICATE KEY UPDATE last_event = GREATEST(last_event, VALUES(last_event))", new { pluginId, lastEvent }, transaction);
             await transaction.CommitAsync();
 
             return 0;
         });
 
-        return [];
+        return [.. refused];
     }
 
     public async Task<ulong> LastEventAsync(string pluginId)
@@ -164,7 +186,7 @@ internal sealed partial class PluginStorage : IPluginStorage
 
         return await Guard(pluginId, "read the last saved event", async () =>
         {
-            await using var connection = await OpenAsync();
+            await using var connection = await OpenAsync(own: true);
 
             return await connection.ExecuteScalarAsync<ulong?>("SELECT last_event FROM plugin_storage_state WHERE plugin_id = @pluginId", new { pluginId }) ?? 0;
         });
@@ -209,10 +231,19 @@ internal sealed partial class PluginStorage : IPluginStorage
     /// <summary>Deletes the once-only keys that are older than <see cref="PluginOptions.OnceKeyDays"/> and not kept for ever. Returns how many.</summary>
     public async Task<int> DeleteOldOnceKeysAsync()
     {
-        await using var connection = await OpenAsync();
+        await using var connection = await OpenAsync(own: true);
+        var before = _clock.GetUtcNow().UtcDateTime.AddDays(-_options.OnceKeyDays);
+        var deleted = 0;
 
-        return await connection.ExecuteAsync("DELETE FROM plugin_once_keys WHERE keep_forever = 0 AND created_at < @before",
-            new { before = _clock.GetUtcNow().UtcDateTime.AddDays(-_options.OnceKeyDays) });
+        // Many old keys are deleted in parts, so no part runs into the time limit of a query.
+        while (true) {
+            var part = await connection.ExecuteAsync($"DELETE FROM plugin_once_keys WHERE keep_forever = 0 AND created_at < @before LIMIT {OldKeysPerDelete}", new { before });
+            deleted += part;
+
+            if (part < OldKeysPerDelete) {
+                return deleted;
+            }
+        }
     }
 
     private static byte[] KeyHash(string key) =>
@@ -224,9 +255,10 @@ internal sealed partial class PluginStorage : IPluginStorage
     private PluginTable Table(string pluginId, string name) =>
         Tables(pluginId).FirstOrDefault(t => t.Name == name) ?? throw new PluginStorageException($"The table `{name}` is not declared.");
 
-    private async Task<MySqlConnection> OpenAsync()
+    /// <param name="own">True for work of the emulator itself: tables at a start, and the rows of players.</param>
+    private async Task<MySqlConnection> OpenAsync(bool own = false)
     {
-        var connection = new MySqlConnection(_connectionString);
+        var connection = new MySqlConnection(own ? _ownConnectionString : _connectionString);
 
         try {
             await connection.OpenAsync();

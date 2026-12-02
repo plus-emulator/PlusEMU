@@ -90,6 +90,21 @@ internal sealed partial record PluginTable(string Name, string SqlName, bool Pla
 
     public bool IsKey(PluginColumn column) => Key.Contains(column);
 
+    /// <summary>Null when every value of the row fits its column. Otherwise the reason why the row cannot be stored.</summary>
+    public string? WhyNot(Cell[] cells)
+    {
+        try {
+            for (var i = 0; i < Columns.Length && i < cells.Length; i++) {
+                Columns[i].Value(cells[i], this);
+            }
+
+            return null;
+        }
+        catch (PluginStorageException e) {
+            return e.Message;
+        }
+    }
+
     public static void CheckPluginId(string pluginId)
     {
         if (!NameRule().IsMatch(pluginId)) {

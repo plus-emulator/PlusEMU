@@ -245,6 +245,8 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return;
         }
 
+        var (from, fromX, fromY) = (item.WallCoordinates, item.GetX, item.GetY);
+
         try {
             item.WallCoordinates = room.GetRoomItemHandler().WallPositionCheck($":{location.Split(':')[1]}");
         }
@@ -258,6 +260,10 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         var furnitureSnapshot = RoomItemSnapshot.Capture(item);
         room.SendPacket(new ItemUpdateComposer(furnitureSnapshot));
         room.SendPacket(new FurnitureMetadataComposer([furnitureSnapshot]));
+
+        if (item.WallCoordinates != from) {
+            room.Plugins?.FurniMoved(session.GetHabbo(), room, item, fromX, fromY);
+        }
     }
 
     public void PlaceSticky(Room room, GameClient session, uint itemId, string location)

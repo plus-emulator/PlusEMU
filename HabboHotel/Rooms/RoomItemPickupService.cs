@@ -39,13 +39,15 @@ public sealed class RoomItemPickupService(
             return false;
         }
 
-        if (item.IsTemporary) {
-            return TryPickUpTemporary(session, room, item);
-        }
+        if (item.IsTemporary || item.IsBuildersClub) {
+            // A Builders Club furni is deleted rather than stored.
+            var picked = item.IsTemporary ? TryPickUpTemporary(session, room, item) : buildersClub?.TryPickUp(session, room, item) ?? false;
 
-        // A Builders Club furni is deleted rather than stored.
-        if (item.IsBuildersClub) {
-            return buildersClub?.TryPickUp(session, room, item) ?? false;
+            if (picked) {
+                room.Plugins?.FurniPickedUp(session.GetHabbo(), room, item);
+            }
+
+            return picked;
         }
 
         if (!room.GetRoomItemHandler().TryReserveTransfers([item], out var transfer)) {
@@ -155,8 +157,10 @@ public sealed class RoomItemPickupService(
 
             handler.CompleteTransfer(transfer, item);
             quests.ProgressUserQuest(session, QuestType.FurniPick);
-
-            return true;
         }
+
+        room.Plugins?.FurniPickedUp(habbo, room, item);
+
+        return true;
     }
 }

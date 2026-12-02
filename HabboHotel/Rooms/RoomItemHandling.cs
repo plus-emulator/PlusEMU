@@ -13,6 +13,8 @@ using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Items.Wired;
 
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.HabboHotel.Users;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -699,11 +701,16 @@ public partial class RoomItemHandling
     // announcing runs once the item is placed, just before the clients hear about it.
     public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null)
     {
-        var (fromX, fromY) = (item.GetX, item.GetY);
+        var (fromX, fromY, fromRotation) = (item.GetX, item.GetY, item.Rotation);
+        var duplicate = newItem && _floorItems.ContainsKey(item.Id);
         var placed = PlaceFloor(session, item, newX, newY, newRot, newItem, onRoller, sendMessage, updateRoomUserStatuses, height, wiredCollision, null, deferPositionSave, announcing);
 
         if (placed && session != null && (newItem || fromX != item.GetX || fromY != item.GetY)) {
             _movedByUser[item.Id] = 0;
+        }
+
+        if (placed && !duplicate && session?.GetHabbo() is { } habbo && _room.Plugins is { } plugins) {
+            TellPlugins(plugins, habbo, item, newItem, fromX, fromY, fromRotation);
         }
 
         // Only a user's placement or move counts: a room load and wired movement do not republish a leaderboard.
@@ -712,6 +719,23 @@ public partial class RoomItemHandling
         }
 
         return placed;
+    }
+
+    private void TellPlugins(IGamePlugins plugins, Habbo habbo, Item item, bool newItem, int fromX, int fromY, int fromRotation)
+    {
+        if (newItem) {
+            plugins.FurniPlaced(habbo, _room, item);
+
+            return;
+        }
+
+        if (fromX != item.GetX || fromY != item.GetY) {
+            plugins.FurniMoved(habbo, _room, item, fromX, fromY);
+        }
+
+        if (fromRotation != item.Rotation) {
+            plugins.FurniRotated(habbo, _room, item, fromRotation);
+        }
     }
 
     public bool PersistFurnitureData(Item item, Plus.HabboHotel.Items.DataFormat.IFurniObjectData data, bool dataUpdateOnly = false) =>
@@ -1178,6 +1202,10 @@ public partial class RoomItemHandling
         _restorePoint[item.Id] = RestorePoint(item);
         _wallItems.TryAdd(item.Id, item);
         _room.SendObject(item);
+
+        if (session?.GetHabbo() is { } habbo) {
+            _room.Plugins?.FurniPlaced(habbo, _room, item);
+        }
 
         return true;
     }

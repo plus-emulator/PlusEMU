@@ -179,6 +179,9 @@ public sealed class ThroneGuard : IHook<FurniUsing>, IHook<FurniPlacing>, IHook<
 /// <summary>Stops the purchase of a throne and the entry into the throne room.</summary>
 public sealed class ThroneRoomGuard : IHook<Purchasing>, IHook<RoomEntering>
 {
+    /// <summary>The log line shows a test when the plugin made this hook class.</summary>
+    public ThroneRoomGuard(IPluginLog log) => log.Info("the throne room guard is ready");
+
     public void Handle(Purchasing e)
     {
         if (e.OfferName == "throne") {

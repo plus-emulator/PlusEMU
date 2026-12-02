@@ -253,4 +253,13 @@ public sealed class PluginHookTests
 
         Assert.All(answers, count => Assert.Equal(20, count));
     }
+
+    [Fact]
+    public async Task APluginMakesItsHookClassesWhenItStartsAndNotAtTheFirstQuestion()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+
+        // The game waits for the first answer of a hook. So the work that only the first use needs is done before.
+        Assert.Contains(harness.Hotel.Logs, line => line is { Plugin: "watcher" } && line.Message == "the throne room guard is ready");
+    }
 }

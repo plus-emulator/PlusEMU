@@ -42,6 +42,8 @@ Two seasons may overlap. Each season keeps its own XP, gold passes and claims. W
 
 The plugin keeps the progress of the players in its own tables: `plg_battlepass_xp` (the XP of a player in a season), `plg_battlepass_claims` and `plg_battlepass_gold_claims` (the claimed tiers), and `plg_battlepass_gold_passes`. An older version kept the XP of one season in `plg_battlepass_progress`. The plugin still reads that XP for its season, and stores it in `plg_battlepass_xp` at the next gain.
 
+The plugin keeps the progress of each player who is online in memory, so points for chat and the other actions read no table. It reads the tables again at the next login, after a claim or a gold pass, and when the season or its tiers change. So a row that you change by hand in these tables reaches a player who is online at the next login.
+
 ## Settings
 
 The settings are in `server_settings` with the key `plugin.battlepass.<name>`. After a change, type `:update settings`. A new price reaches the players who are online at once.

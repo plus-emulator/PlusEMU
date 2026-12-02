@@ -1,4 +1,5 @@
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Modern;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Rooms;
@@ -78,7 +79,7 @@ internal abstract class WiredPluginBox : WiredModernBox
         var map = room.GetGameMap();
         var tiles = new HashSet<(int X, int Y)>();
 
-        foreach (var tile in picked.Where(item => item.IsFloorItem).SelectMany(item => item.GetAffectedTiles.Values)) {
+        foreach (var tile in picked.Where(item => item.IsFloorItem).SelectMany(item => WiredRoomOperations.Footprint(item, item.GetX, item.GetY, item.Rotation))) {
             for (var dx = near ? -1 : 0; dx <= (near ? 1 : 0); dx++) {
                 for (var dy = near ? -1 : 0; dy <= (near ? 1 : 0); dy++) {
                     tiles.Add((tile.X + dx, tile.Y + dy));

@@ -99,6 +99,8 @@ A message from a client is dropped when one of these is true. A dropped message 
 - The body is not one JSON object.
 - The player sent more than 10 messages in the last second.
 - The plugin has no handler for the name, or the body does not fit the record.
+- Too many commands and messages of players already wait for the plugin (1,000, or the size of its event buffer when that is smaller).
+- A text in a `volt.ready` or `volt.error` message is not valid UTF-8.
 
 A message from a server part to a client is dropped when one of these is true:
 
@@ -142,7 +144,7 @@ The client parts that became ready. Several parts that become ready at the same 
 | `version` | The version of the client part, 1 to 32 characters. Volt does not load a client part with `messages` whose version is empty or longer |
 | `messages` | The `messages` number of the client part |
 
-- Send it when `activate` of the client part is done, once for each start of the client part.
+- Send it when `activate` of the client part is done, once for each start of the client part. The emulator takes each plugin once per message, and ignores a signal for a client part that is ready already with the same version. So the server part gets `ClientPartReady` once for each start.
 - The server part gets the event `ClientPartReady` with the player and the version. Messages from the server part to this player go through from then on.
 - A part with another `messages` number than the server plugin is ignored and counted.
 - A part for a plugin that is not in the list is ignored.

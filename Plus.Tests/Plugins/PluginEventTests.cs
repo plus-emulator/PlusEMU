@@ -13,6 +13,15 @@ public sealed class PluginEventTests
 
     private static readonly PlayerSnapshot Reader = new(1, "Reader", "look-r", "M", "", 0);
 
+    /// <summary>For a test that is not about time: a busy machine must not make an answer late or use up a time budget.</summary>
+    private static void LongHooks(PluginOptions options)
+    {
+        options.HookMicroseconds = 200_000;
+        options.RoomHookBudgetMicroseconds = 60_000_000;
+        options.PlayerHookBudgetMicroseconds = 60_000_000;
+        options.ProcessHookBudgetMicroseconds = 60_000_000;
+    }
+
     /// <summary>The watcher plugin whispers what it sees to player 1. This reads the next such line.</summary>
     private static string Seen(PluginHarness harness)
     {
@@ -192,7 +201,7 @@ public sealed class PluginEventTests
     public async Task AWalkIsStoppedByAPluginAndAlsoWhenAPluginThatMustAnswerFails()
     {
         // This test is about the answers of the plugin. A long limit keeps a busy machine from turning an answer into "too late".
-        await using var harness = await new PluginHarness(options => options.HookMicroseconds = 200_000).Add("watcher").Started();
+        await using var harness = await new PluginHarness(LongHooks).Add("watcher").Started();
         var events = new PluginEvents(harness.Manager);
         events.PlayerLoggedIn(PluginHarness.Frank);
 
@@ -491,7 +500,7 @@ public sealed class PluginEventTests
     public async Task FurniQuestionsReachThePluginWithTheirDataAndItsAnswerIsUsed()
     {
         // A long limit keeps a busy machine from turning an answer into "too late".
-        var (harness, events) = await WatcherWithPlayers(options => options.HookMicroseconds = 200_000);
+        var (harness, events) = await WatcherWithPlayers(LongHooks);
         await using var _ = harness;
         var throne = new FurniSnapshot(31, 6, "throne", "default", 2, 3, 1, 1, 1.0, 4, "0", 42);
         var definition = new FurniDefinitionSnapshot(6, "throne", "Throne", 0, 3006, "default", 1, 2, 1.5, false, true, true);
@@ -510,7 +519,7 @@ public sealed class PluginEventTests
     [Fact]
     public async Task PurchaseAndRoomEntryQuestionsReachThePluginAndItsAnswerIsUsed()
     {
-        var (harness, events) = await WatcherWithPlayers(options => options.HookMicroseconds = 200_000);
+        var (harness, events) = await WatcherWithPlayers(LongHooks);
         await using var _ = harness;
 
         Assert.Equal(new HookDecision(false, ""), events.Purchasing(new(42, 1, 2, "chair", 3)));

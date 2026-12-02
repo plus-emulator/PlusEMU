@@ -93,6 +93,9 @@ public class Habbo
     internal bool CurrencyPersistenceUncertain { get; set; }
     internal bool WalletClosed => _habboSaved || _disconnected || CurrencyPersistenceUncertain;
 
+    /// <summary>True from the moment this session started to end.</summary>
+    internal bool HasDisconnected => Volatile.Read(ref _disconnected);
+
     public int Credits { get; set; }
 
     // Every account starts at level 8, which gives its rooms the 3125 Wired execution cost cap.

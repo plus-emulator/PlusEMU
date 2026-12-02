@@ -11,6 +11,7 @@ using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Rooms.Chat.Logs;
 using Plus.HabboHotel.Rooms.Chat.Styles;
+using Plus.Plugins;
 using Plus.Utilities;
 
 namespace Plus.HabboHotel.Rooms.Chat;
@@ -32,7 +33,8 @@ public sealed class RoomChatService(
     IQuestManager questManager,
     IRewardTrackManager rewardTrackManager,
     IGameClientManager clientManager,
-    TimeProvider clock) : IRoomChatService
+    TimeProvider clock,
+    IGamePlugins? plugins = null) : IRoomChatService
 {
     /// <summary>Characters of a room chat message the hotel keeps.</summary>
     public const int MaxMessageLength = 200;

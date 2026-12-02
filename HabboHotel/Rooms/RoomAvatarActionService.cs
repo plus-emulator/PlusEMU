@@ -6,6 +6,7 @@ using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Quests.DailyTasks;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Subscriptions;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -21,7 +22,7 @@ public interface IRoomAvatarActionService
     void ApplySign(Room room, GameClient session, int signId);
 }
 
-public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager questManager, IRewardTrackManager rewards) : IRoomAvatarActionService
+public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager questManager, IRewardTrackManager rewards, IGamePlugins? plugins = null) : IRoomAvatarActionService
 {
     private static readonly TimeSpan SignDuration = TimeSpan.FromSeconds(5);
 

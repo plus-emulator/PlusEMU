@@ -230,15 +230,13 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
-    private PlayerSnapshot[] OnlinePlayers()
+    private void SendOnlinePlayers(Group group)
     {
         try {
-            return _environment.OnlinePlayers().ToArray();
+            _environment.WithOnlinePlayers(players => group.Connection?.Send(new PlayersOnline(players.ToArray())));
         }
         catch (Exception e) {
             _logger.LogError(e, "The list of online players could not be read for a plugin process");
-
-            return [];
         }
     }
 
@@ -379,7 +377,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         var limits = new HostLimits(_options.QueueStuckSeconds, _options.LogLinesPerMinute, _options.StartSeconds, _options.Debug);
         group.Connection.Send(new Welcome(ProtocolVersion.Current, limits, loads.ToArray()));
-        group.Connection.Send(new PlayersOnline(OnlinePlayers()));
+        SendOnlinePlayers(group);
 
         try {
             await Task.WhenAll(started.Select(member => member.Started.Task)).WaitAsync(_options.Debug ? Timeout.InfiniteTimeSpan : StartLimit + TimeSpan.FromSeconds(2));

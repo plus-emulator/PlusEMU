@@ -25,8 +25,11 @@ internal interface IPluginEnvironment
 
     void Log(string pluginId, PluginLogLevel level, string message);
 
-    /// <summary>The players who are online right now, for a plugin process that starts.</summary>
-    IReadOnlyList<PlayerSnapshot> OnlinePlayers() => [];
+    /// <summary>
+    /// Gives the players who are online right now to <paramref name="use"/>. No event about a player is sent while it runs,
+    /// so the list and the events after it fit together.
+    /// </summary>
+    void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use) => use([]);
 }
 
 internal interface IPluginChild : IDisposable

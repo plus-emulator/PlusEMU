@@ -105,8 +105,26 @@ internal enum HookOutcome
     NotRunning,
 }
 
+/// <summary>The events and questions for plugins, without types of the game.</summary>
+internal interface IPluginEvents
+{
+    void PlayerLoggedIn(in PlayerSnapshot player);
+
+    void PlayerLoggedOut(in PlayerSnapshot player);
+
+    void PlayerEnteredRoom(int playerId, int roomId, string roomName, int ownerId, string ownerName);
+
+    void PlayerLeftRoom(int playerId, int roomId);
+
+    void PlayerChatted(int playerId, int roomId, string text, byte kind);
+
+    ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind);
+
+    WalkDecision PlayerWalkRequested(int playerId, int roomId, int fromX, int fromY, int toX, int toY);
+}
+
 /// <summary>Turns things that happen in the game into events and questions for plugins.</summary>
-internal sealed class PluginEvents
+internal sealed class PluginEvents : IPluginEvents
 {
     private static readonly long LongAgo = (long)TimeSpan.FromDays(1).TotalMicroseconds;
 

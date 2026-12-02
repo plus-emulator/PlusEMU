@@ -255,6 +255,6 @@ public sealed class PluginEventTests
 
         public void Log(string pluginId, PluginLogLevel level, string message) => hotel.Log(pluginId, level, message);
 
-        public IReadOnlyList<PlayerSnapshot> OnlinePlayers() => online;
+        public void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use) => use(online);
     }
 }

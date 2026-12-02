@@ -27,6 +27,7 @@ using Plus.HabboHotel.Quests.DailyTasks;
 using Plus.HabboHotel.Rewards;
 using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Users.Process;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Users.Authentication;
 
@@ -58,6 +59,7 @@ public sealed class SsoLoginService : ISsoLoginService
     private readonly IBuildersClubService? _buildersClub;
     private readonly IDailyTaskManager? _dailyTasks;
     private readonly IMysteryBoxService? _mysteryBoxes;
+    private readonly IGamePlugins? _plugins;
 
     public SsoLoginService(IAuthenticator authenticate,
         IBadgeManager badgeManager,
@@ -70,8 +72,9 @@ public sealed class SsoLoginService : ISsoLoginService
         IUserProcessFactory processFactory, IModeratorTicketService tickets, IAvatarEffectService avatarEffects, IRewardTrackManager rewardTracks, ICampaignCalendarService calendars,
         IBuildersClubService? buildersClub = null, IDailyTaskManager? dailyTasks = null,
         IPlannedShutdown? plannedShutdown = null, IHabbiconService? habbicons = null,
-        IHabbiconAchievementService? habbiconAchievements = null, IMysteryBoxService? mysteryBoxes = null)
+        IHabbiconAchievementService? habbiconAchievements = null, IMysteryBoxService? mysteryBoxes = null, IGamePlugins? plugins = null)
     {
+        _plugins = plugins;
         _mysteryBoxes = mysteryBoxes;
         _plannedShutdown = plannedShutdown;
         _habbicons = habbicons;

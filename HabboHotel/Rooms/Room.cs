@@ -18,6 +18,7 @@ using Plus.HabboHotel.Rooms.Games.Freeze;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.Instance;
 using Plus.HabboHotel.Rooms.PathFinding;
+using Plus.Plugins;
 using Plus.Utilities;
 
 namespace Plus.HabboHotel.Rooms;
@@ -83,10 +84,12 @@ public class Room
     private readonly IAchievementManager _achievements;
     private readonly IRoomManager _rooms;
     private readonly IGroupManager? _groups;
+    private readonly IGamePlugins? _plugins;
 
     public Room(RoomData data, IEnumerable<IRoomComponent> components, ILogger<RoomNavigation> navigationLogger, ILogger wiredLogger, IAchievementManager achievements, IRoomManager rooms,
-        IGroupManager? groups = null)
+        IGroupManager? groups = null, IGamePlugins? plugins = null)
     {
+        _plugins = plugins;
         _data = data;
         _components = components.OrderBy(component => component.Order).ToArray();
         _navigationLogger = navigationLogger;
@@ -99,6 +102,9 @@ public class Room
 
     // Guild furniture shows its group's badge and colours.
     internal GuildFurnitureAppearance? FindGuildAppearance(int groupId) => GuildFurnitureAppearance.Find(_groups, groupId);
+
+    /// <summary>The plugins, for what happens in this room. Null in a hotel without the plugin system.</summary>
+    internal IGamePlugins? Plugins => _plugins;
 
     /// <summary>The hotel's achievements, for wired boxes that progress them.</summary>
     internal IAchievementManager Achievements => _achievements;

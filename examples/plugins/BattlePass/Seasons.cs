@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Plus.Plugin;
 
 namespace Examples.BattlePass;
@@ -74,7 +75,11 @@ public sealed class Reward
 public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni, IPluginLog log)
 {
     private const int MostTiers = 200;
+    private const int MostRewards = MostTiers * 4;
+    private const int MostFurniPerReward = 100;
     private const int SeasonsAhead = 20;
+
+    private readonly HashSet<string> _warned = [];
 
     public Season? Current { get; private set; }
     public IReadOnlyList<Tier> Tiers { get; private set; } = [];
@@ -86,85 +91,124 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni, IPlug
     /// <summary>The current season while it has not ended. The clock notices an end only once a minute.</summary>
     public Season? Running => Current is { } season && season.EndsAt > DateTime.UtcNow ? season : null;
 
-    public async ValueTask LoadAsync()
+    /// <summary>Reads the season again. True when the season or anything that the client shows of it changed.</summary>
+    public async ValueTask<bool> LoadAsync()
     {
         var now = DateTime.UtcNow;
         var next = await storage.Table<Season>().RangeAsync(season => season.EndsAt, now, DateTime.MaxValue, SeasonsAhead);
-        Current = next.FirstOrDefault(season => season.StartsAt <= now);
 
-        if (Current == null) {
-            (Tiers, Rewards, Message) = ([], [], SeasonMessage.None);
-
-            return;
+        foreach (var season in next.Where(season => season.Id < 1)) {
+            WarnOnce($"The season with the id {season.Id} does not run. A season id is 1 or more.");
         }
 
-        var tiers = await storage.Table<Tier>().WhereAsync(tier => tier.SeasonId, Current.Id, MostTiers);
-        var rewards = await storage.Table<Reward>().WhereAsync(reward => reward.SeasonId, Current.Id, MostTiers * 4);
-        Tiers = tiers.OrderBy(tier => tier.Level).ToList();
-        Rewards = rewards.OrderBy(reward => reward.Slot).ToList();
-        Message = new SeasonMessage(Current.Id, Current.Name, Current.StartsAt, Current.EndsAt, await TierViewsAsync(), Price.Off, Price.Off);
+        var current = next.FirstOrDefault(season => season.Id > 0 && season.StartsAt <= now);
+        var (tiers, rewards, message) = current == null ? ([], [], SeasonMessage.None) : await ReadAsync(current);
+        // A record compares its lists by reference, so the JSON texts are compared.
+        var changed = JsonSerializer.Serialize(message) != JsonSerializer.Serialize(Message);
+        (Current, Tiers, Rewards, Message) = (current, tiers, rewards, message);
+
+        return changed;
     }
 
     public Tier? TierAt(int level) => Tiers.FirstOrDefault(tier => tier.Level == level);
+
+    public Tier? TierAfter(int level) => Tiers.FirstOrDefault(tier => tier.Level > level);
 
     public int LevelFor(long xp) => Tiers.LastOrDefault(tier => tier.XpNeeded <= xp)?.Level ?? 0;
 
     public IEnumerable<Reward> RewardsOf(int level, PassTrack track) => Rewards.Where(reward => reward.Level == level && reward.Track == track);
 
-    private async ValueTask<IReadOnlyList<TierView>> TierViewsAsync()
+    private async ValueTask<(IReadOnlyList<Tier>, IReadOnlyList<Reward>, SeasonMessage)> ReadAsync(Season season)
     {
-        var views = new List<TierView>();
+        var tiers = await storage.Table<Tier>().WhereAsync(tier => tier.SeasonId, season.Id, MostTiers);
+        var rows = await storage.Table<Reward>().WhereAsync(reward => reward.SeasonId, season.Id, MostRewards);
 
-        foreach (var tier in Tiers) {
-            views.Add(new TierView(tier.Level, tier.XpNeeded, await RewardViewsAsync(tier.Level, PassTrack.Free), await RewardViewsAsync(tier.Level, PassTrack.Gold)));
+        if (tiers.Count == MostTiers || rows.Count == MostRewards) {
+            WarnOnce($"The plugin reads at most {MostTiers} tiers and {MostRewards} rewards of a season. The season {season.Id} may have more.");
         }
 
-        return views;
+        var rewards = new List<(Reward Reward, RewardView View)>();
+
+        foreach (var reward in rows.OrderBy(reward => reward.Slot)) {
+            if (await ViewAsync(reward) is { } view) {
+                rewards.Add((reward, view));
+            }
+        }
+
+        IReadOnlyList<RewardView> Views(int level, PassTrack track) =>
+            rewards.Where(pair => pair.Reward.Level == level && pair.Reward.Track == track).Select(pair => pair.View).ToList();
+
+        var ordered = tiers.OrderBy(tier => tier.Level).ToList();
+        var views = ordered.Select(tier => new TierView(tier.Level, tier.XpNeeded, Views(tier.Level, PassTrack.Free), Views(tier.Level, PassTrack.Gold))).ToList();
+
+        return (ordered, rewards.Select(pair => pair.Reward).ToList(), new SeasonMessage(season.Id, season.Name, season.StartsAt, season.EndsAt, views, Price.Off, Price.Off));
     }
 
-    private async ValueTask<IReadOnlyList<RewardView>> RewardViewsAsync(int level, PassTrack track)
+    /// <summary>The reward as the client shows it, or null for a row that the hotel would refuse. Such a row is left out of the season.</summary>
+    private async ValueTask<RewardView?> ViewAsync(Reward reward)
     {
-        var views = new List<RewardView>();
+        var definition = reward.Kind == RewardKind.Furni ? await furni.FindAsync(reward.FurniDefinitionId) : null;
 
-        foreach (var reward in RewardsOf(level, track)) {
-            var definition = reward.Kind == RewardKind.Furni ? await furni.FindAsync(reward.FurniDefinitionId) : null;
-            views.Add(new RewardView(reward.Kind.ToString(), reward.Amount, definition?.ClientId ?? 0, definition?.Kind == FurniKind.Wall, reward.Badge));
+        if (Problem(reward, definition) is { } problem) {
+            WarnOnce($"The reward in slot {reward.Slot} of tier {reward.Level} of season {reward.SeasonId} is left out: {problem}.");
+
+            return null;
         }
 
-        return views;
+        return new RewardView(reward.Kind.ToString(), reward.Amount, definition?.ClientId ?? 0, definition?.Kind == FurniKind.Wall, reward.Badge);
+    }
+
+    private static string? Problem(Reward reward, FurniDefinition? definition) => reward.Kind switch
+    {
+        _ when !Enum.IsDefined(reward.Track) => "the track is not 0 or 1",
+        RewardKind.Credits or RewardKind.Duckets or RewardKind.Diamonds => reward.Amount < 1 ? "the amount is below 1" : null,
+        RewardKind.Furni when definition == null => "the hotel has no furni with this definition id",
+        RewardKind.Furni => reward.Amount is < 1 or > MostFurniPerReward ? $"a furni amount is from 1 to {MostFurniPerReward}" : null,
+        RewardKind.Badge => string.IsNullOrWhiteSpace(reward.Badge) ? "the badge code is empty" : null,
+        _ => "the kind is not 0 to 4",
+    };
+
+    /// <summary>The season is read once a minute, so the same problem is written to the log only once.</summary>
+    private void WarnOnce(string warning)
+    {
+        if (_warned.Add(warning)) {
+            log.Warning(warning);
+        }
     }
 }
 
-/// <summary>Notices when a season ends or a new one starts, and tells the players.</summary>
+/// <summary>Notices when a season ends, a new one starts or the running one changes, and tells the players.</summary>
 [Schedule("00:01:00")]
 public sealed class SeasonClock(SeasonCatalog catalog, Progress progress, IPlayers players, IPluginLog log, ITexts<BattlePassTexts> texts)
     : IScheduledJob
 {
     public async ValueTask RunAsync(CancellationToken cancellation)
     {
-        var ended = catalog.Current;
-        await catalog.LoadAsync();
+        var before = catalog.Current;
 
-        if (catalog.Current?.Id == ended?.Id) {
+        if (!await catalog.LoadAsync()) {
             return;
         }
 
-        log.Info($"The season is now {catalog.Current?.Name ?? "none"}.");
+        var newSeason = before?.Id != catalog.Current?.Id;
+        var ended = newSeason && before != null ? string.Format(texts.Value.SeasonEnded, before.Name) : "";
 
-        foreach (var player in players.Online) {
-            if (ended != null) {
-                await player.BubbleAsync(string.Format(texts.Value.SeasonEnded, ended.Name));
-            }
-
-            await progress.SendAllAsync(player);
+        if (newSeason) {
+            log.Info($"The season is now {catalog.Current?.Name ?? "none"}.");
         }
+
+        await Tell.EachAsync(players.Online, log, async player =>
+        {
+            await Tell.BubbleAsync(player, ended);
+            await progress.SendAllAsync(player);
+        });
     }
 }
 
 /// <summary>Fills a small season with rewards on both tracks when the hotel has no season, so the example shows something at once.</summary>
 public sealed class ExampleSeason(IStorage storage, IFurniDirectory furni, ISettings<BattlePassSettings> settings, IPluginLog log)
 {
-    private const int SeasonId = 1;
+    private static readonly DateTime FirstId = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly TimeSpan Length = TimeSpan.FromDays(30);
 
     private static readonly long[] XpNeeded = [20, 50, 90, 140, 200, 270, 350, 440, 540, 650];
@@ -197,31 +241,36 @@ public sealed class ExampleSeason(IStorage storage, IFurniDirectory furni, ISett
         (10, PassTrack.Gold, RewardKind.Diamonds, 25, ""),
     ];
 
+    private int _lastId;
+
     public async ValueTask FillWhenEmptyAsync()
     {
         if (!settings.Value.ExampleSeason || await storage.Table<Season>().CountAsync() > 0) {
             return;
         }
 
+        // The id counts the seconds since 2020, and it is above the id of the last example season.
+        // So it is new every time, also after the owner deleted the rows of an old season.
         var now = DateTime.UtcNow;
+        var id = _lastId = Math.Max((int)(now - FirstId).TotalSeconds, _lastId + 1);
         await storage.TransactionAsync(async tables =>
         {
-            await tables.Table<Season>().UpsertAsync(new Season { Id = SeasonId, Name = "Season 1", StartsAt = now.AddMinutes(-1), EndsAt = now.Add(Length) });
+            await tables.Table<Season>().UpsertAsync(new Season { Id = id, Name = "Season 1", StartsAt = now.AddMinutes(-1), EndsAt = now.Add(Length) });
 
             for (var level = 1; level <= XpNeeded.Length; level++) {
-                await tables.Table<Tier>().UpsertAsync(new Tier { SeasonId = SeasonId, Level = level, XpNeeded = XpNeeded[level - 1] });
+                await tables.Table<Tier>().UpsertAsync(new Tier { SeasonId = id, Level = level, XpNeeded = XpNeeded[level - 1] });
             }
 
             for (var slot = 0; slot < Rewards.Length; slot++) {
-                await tables.Table<Reward>().UpsertAsync(await RewardAsync(slot, Rewards[slot]));
+                await tables.Table<Reward>().UpsertAsync(await RewardAsync(id, slot, Rewards[slot]));
             }
         });
-        log.Info($"The hotel had no battle pass season, so the example season with {XpNeeded.Length} tiers was added.");
+        log.Info($"The hotel had no battle pass season, so the example season {id} with {XpNeeded.Length} tiers was added.");
     }
 
-    private async ValueTask<Reward> RewardAsync(int slot, (int Level, PassTrack Track, RewardKind Kind, int Amount, string Name) given)
+    private async ValueTask<Reward> RewardAsync(int seasonId, int slot, (int Level, PassTrack Track, RewardKind Kind, int Amount, string Name) given)
     {
-        var reward = new Reward { SeasonId = SeasonId, Level = given.Level, Slot = slot, Track = given.Track, Kind = given.Kind, Amount = given.Amount };
+        var reward = new Reward { SeasonId = seasonId, Level = given.Level, Slot = slot, Track = given.Track, Kind = given.Kind, Amount = given.Amount };
 
         if (given.Kind == RewardKind.Badge) {
             reward.Badge = given.Name;

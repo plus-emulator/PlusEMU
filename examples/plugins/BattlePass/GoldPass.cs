@@ -11,16 +11,16 @@ public enum GiveResult
     UnknownPlayer,
 }
 
-/// <summary>Gives the gold pass of the running season. Staff and websites use it; a purchase uses it after the payment.</summary>
+/// <summary>Gives the gold pass of a season. Staff and websites use it; a purchase uses it after the payment.</summary>
 public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players, IClientMessages messages, ITexts<BattlePassTexts> texts,
     IPluginLog log)
 {
-    public async ValueTask<GiveResult> GiveAsync(PlayerId playerId, PassSource source)
-    {
-        if (catalog.Running is not { } season) {
-            return GiveResult.NoSeason;
-        }
+    /// <summary>Gives the gold pass of the running season.</summary>
+    public async ValueTask<GiveResult> GiveAsync(PlayerId playerId, PassSource source) =>
+        catalog.Running is { } season ? await GiveAsync(playerId, season, source) : GiveResult.NoSeason;
 
+    public async ValueTask<GiveResult> GiveAsync(PlayerId playerId, Season season, PassSource source)
+    {
         var online = players.Find(playerId);
 
         if (online == null && await players.ProfileAsync(playerId) == null) {
@@ -37,11 +37,17 @@ public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorag
             return GiveResult.Given;
         }
 
-        if (messages.IsReady(online)) {
-            await progress.SendStateAsync(online);
+        // The pass is stored. A player who has just left cannot be told, and that does not undo the gift.
+        try {
+            if (messages.IsReady(online)) {
+                await progress.SendStateAsync(online);
+            }
+            else {
+                await Tell.BubbleAsync(online, texts.Value.GoldPassReceived);
+            }
         }
-        else {
-            await online.BubbleAsync(texts.Value.GoldPassReceived);
+        catch (PluginCallException e) {
+            log.Debug($"Could not tell {online.Name} about the gold pass: {e.Message}");
         }
 
         return GiveResult.Given;
@@ -51,13 +57,18 @@ public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorag
 /// <summary>Sells the gold pass and the next tier. Every payment has a once-only key, so a repeated call never takes twice.</summary>
 public sealed class PassShop(SeasonCatalog catalog, Progress progress, GoldPasses passes, IPlayers players, IPluginLog log)
 {
+    /// <summary>A payment call can take some seconds. Sales close this long before the end, so a payment never crosses the end of its season.</summary>
+    private static readonly TimeSpan LastSale = TimeSpan.FromSeconds(60);
+
     public async ValueTask<PurchaseResult> BuyGoldPassAsync(IPlayer player, Price confirmed)
     {
-        if (catalog.Running is not { } season) {
+        if (SeasonOnSale() is not { } season) {
             return Failed("season_over");
         }
 
-        if (await RefusedPriceAsync(player, progress.GoldPassPrice, confirmed) is { } refused) {
+        var price = progress.GoldPassPrice;
+
+        if (await RefusedPriceAsync(player, price, confirmed) is { } refused) {
             return refused;
         }
 
@@ -65,49 +76,55 @@ public sealed class PassShop(SeasonCatalog catalog, Progress progress, GoldPasse
             return Failed("already_active");
         }
 
-        if (!await PayAsync(player, progress.GoldPassPrice, $"battlepass:{season.Id}:gold_pass:{player.Id}")) {
+        if (!await PayAsync(player, price, $"battlepass:{season.Id}:gold_pass:{player.Id}")) {
             return Failed("not_enough");
         }
 
-        await passes.GiveAsync(player.Id, PassSource.Bought);
+        if (await GivePaidPassAsync(player, season, price) is not (GiveResult.Given or GiveResult.AlreadyActive)) {
+            return Failed("reward_failed");
+        }
 
         return PurchaseResult.Done;
     }
 
     public async ValueTask<PurchaseResult> BuyLevelAsync(IPlayer player, int level, Price confirmed)
     {
-        if (catalog.Running is not { } season) {
+        if (SeasonOnSale() is not { } season) {
             return Failed("season_over");
         }
 
-        if (await RefusedPriceAsync(player, progress.LevelPrice, confirmed) is { } refused) {
+        var price = progress.LevelPrice;
+
+        if (await RefusedPriceAsync(player, price, confirmed) is { } refused) {
             return refused;
         }
 
-        var current = catalog.LevelFor(progress.Of(player).Xp);
+        var current = catalog.LevelFor(await progress.XpAsync(player, season.Id));
 
         if (level <= current) {
             return Failed("already_reached");
         }
 
-        if (level != current + 1) {
-            return Failed("unknown_tier");
-        }
-
-        if (catalog.TierAt(level) is not { } tier) {
+        if (catalog.TierAfter(current) is not { } tier) {
             return Failed("last_tier");
         }
 
-        if (!await PayAsync(player, progress.LevelPrice, $"battlepass:{season.Id}:level:{level}:{player.Id}")) {
+        if (level != tier.Level) {
+            return Failed("unknown_tier");
+        }
+
+        if (!await PayAsync(player, price, $"battlepass:{season.Id}:level:{level}:{player.Id}")) {
             return Failed("not_enough");
         }
 
-        await progress.RaiseXpAsync(player, tier.XpNeeded);
+        await progress.RaiseXpAsync(player, season.Id, tier.XpNeeded);
 
         return PurchaseResult.Done;
     }
 
     private static PurchaseResult Failed(string error) => new(false, error);
+
+    private Season? SeasonOnSale() => catalog.Current is { } season && season.EndsAt - DateTime.UtcNow > LastSale ? season : null;
 
     /// <summary>The player pays only the price that the client showed. After a change of price the client gets the new one.</summary>
     private async ValueTask<PurchaseResult?> RefusedPriceAsync(IPlayer player, Price price, Price confirmed)
@@ -138,6 +155,66 @@ public sealed class PassShop(SeasonCatalog catalog, Progress progress, GoldPasse
 
             return false;
         }
+    }
+
+    /// <summary>The player has paid, so a pass that is not given is an error. A new try gives it, and the payment key takes nothing twice.</summary>
+    private async ValueTask<GiveResult?> GivePaidPassAsync(IPlayer player, Season season, Price price)
+    {
+        GiveResult? result = null;
+        var reason = "";
+
+        try {
+            result = await passes.GiveAsync(player.Id, season, PassSource.Bought);
+        }
+        catch (PluginCallException e) {
+            reason = e.Message;
+        }
+
+        if (result is not (GiveResult.Given or GiveResult.AlreadyActive)) {
+            log.Error($"{player.Name} ({player.Id}) paid {price.Amount} of currency {price.Currency} for the gold pass of season {season.Id}, but did not get it: {result?.ToString() ?? reason}.");
+        }
+
+        return result;
+    }
+}
+
+/// <summary>Checks the currencies of the prices, and sends a new price to the players who are online.</summary>
+public sealed class PriceWatch(Progress progress, IPlayers players, IPluginQueue queue, ISettings<BattlePassSettings> settings, IPluginLog log)
+{
+    private int? _goldPassCurrency;
+    private int? _levelCurrency;
+    private (Price GoldPass, Price Level) _prices;
+
+    public void Start()
+    {
+        Check();
+        settings.Changed += () => queue.Post(async _ =>
+        {
+            if (Check()) {
+                await Tell.EachAsync(players.Online, log, progress.SendSeasonAsync);
+            }
+        });
+    }
+
+    /// <summary>Warns about a currency that the hotel does not have, once per change. True when a price changed.</summary>
+    private bool Check()
+    {
+        var value = settings.Value;
+        CheckCurrency("gold_pass_currency", value.GoldPassCurrency, ref _goldPassCurrency);
+        CheckCurrency("level_currency", value.LevelCurrency, ref _levelCurrency);
+        var before = _prices;
+        _prices = (progress.GoldPassPrice, progress.LevelPrice);
+
+        return _prices != before;
+    }
+
+    private void CheckCurrency(string setting, int currency, ref int? checkedBefore)
+    {
+        if (currency != checkedBefore && !Progress.HotelCurrencies.Contains(currency)) {
+            log.Warning($"The setting {setting} is {currency}, but the hotel takes only -1 (credits), 0 (duckets), 5 (diamonds) and 103 (points of the week). This price is not for sale.");
+        }
+
+        checkedBefore = currency;
     }
 }
 

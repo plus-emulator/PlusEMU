@@ -10,7 +10,7 @@ public sealed record SeasonMessage(int Id, string Name, DateTime StartsAt, DateT
     public static readonly SeasonMessage None = new(0, "", DateTime.MinValue, DateTime.MinValue, [], Price.Off, Price.Off);
 }
 
-/// <param name="Currency">The currency type: -1 credits, 0 duckets, 5 diamonds, or another activity point type.</param>
+/// <param name="Currency">The currency type: -1 credits, 0 duckets, 5 diamonds or 103 points of the week.</param>
 public sealed record Price(int Currency, int Amount)
 {
     public static readonly Price Off = new(-1, 0);
@@ -82,7 +82,7 @@ public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStor
             return new ClaimResult(false, "no_gold_pass");
         }
 
-        if (progress.Of(player).Xp < tier.XpNeeded) {
+        if (await progress.XpAsync(player, season.Id) < tier.XpNeeded) {
             return new ClaimResult(false, "not_reached");
         }
 
@@ -90,9 +90,21 @@ public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStor
             return new ClaimResult(false, "already_claimed");
         }
 
-        // The keys make a retry after a crash safe: a reward that was given answers AlreadyDone.
+        // The keys make a retry safe: a reward that was given answers AlreadyDone, so a new try pays only what is missing.
+        var refused = 0;
+
         foreach (var reward in catalog.RewardsOf(level, track)) {
-            await GiveAsync(player.Id, reward, OnceKey.Forever($"battlepass:{season.Id}:{level}:{reward.Slot}:{player.Id}"));
+            try {
+                await GiveAsync(player.Id, reward, OnceKey.Forever($"battlepass:{season.Id}:{level}:{reward.Slot}:{player.Id}"));
+            }
+            catch (PluginCallException e) {
+                refused++;
+                log.Warning($"{player.Name} did not get the reward in slot {reward.Slot} of tier {level} of season {season.Id}: {e.Message}");
+            }
+        }
+
+        if (refused > 0) {
+            return new ClaimResult(false, "reward_failed");
         }
 
         var now = DateTime.UtcNow;

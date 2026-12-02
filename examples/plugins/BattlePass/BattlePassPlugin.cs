@@ -12,16 +12,18 @@ public sealed class BattlePassPlugin : PluginBase
         builder.Services.AddSingleton<GoldPasses>();
         builder.Services.AddSingleton<PassShop>();
         builder.Services.AddSingleton<ExampleSeason>();
+        builder.Services.AddSingleton<PriceWatch>();
     }
 
     public override async ValueTask StartAsync(IPluginContext context, CancellationToken cancellation)
     {
         await context.Services.GetRequiredService<ExampleSeason>().FillWhenEmptyAsync();
         await context.Services.GetRequiredService<SeasonCatalog>().LoadAsync();
+        context.Services.GetRequiredService<PriceWatch>().Start();
     }
 }
 
-/// <summary>A currency is a type number: -1 credits, 0 duckets, 5 diamonds, or another activity point type of the hotel.</summary>
+/// <summary>A currency is a type number: -1 credits, 0 duckets, 5 diamonds or 103 points of the week. The hotel takes no other type, so a price in another type is not for sale.</summary>
 [Settings]
 public sealed class BattlePassSettings
 {
@@ -48,6 +50,7 @@ public sealed class BattlePassTexts
     public string TierReached { get; set; } = "You reached tier {0} of the battle pass.";
     public string SeasonEnded { get; set; } = "The battle pass season {0} has ended.";
     public string XpGiven { get; set; } = "{0} got {1} battle pass XP.";
+    public string XpUsage { get; set; } = "Use :givepassxp <name> <amount> with an amount of 1 or more.";
     public string NotOnline { get; set; } = "{0} is not online.";
     public string GoldPassReceived { get; set; } = "You have the gold pass of the battle pass now.";
     public string GoldPassGiven { get; set; } = "{0} has the gold pass now.";
@@ -56,6 +59,7 @@ public sealed class BattlePassTexts
     public string UnknownPlayer { get; set; } = "There is no player with the name {0}.";
 }
 
+/// <summary>The XP of one season, as an older version of the plugin kept it. The XP of a season is in <see cref="SeasonXp"/> now.</summary>
 [PlayerData("progress")]
 public sealed class PassProgress
 {

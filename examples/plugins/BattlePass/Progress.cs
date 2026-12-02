@@ -4,80 +4,157 @@ namespace Examples.BattlePass;
 
 public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMessages messages, ITexts<BattlePassTexts> texts, ISettings<BattlePassSettings> settings)
 {
-    private const int MostClaims = 1000;
+    /// <summary>The currency types that the hotel can take: -1 credits, 0 duckets, 5 diamonds and 103 points of the week.</summary>
+    public static readonly IReadOnlySet<int> HotelCurrencies = new HashSet<int> { -1, 0, 5, 103 };
 
-    public PassProgress Of(IPlayer player)
+    /// <summary>The price of the gold pass now. A currency that the hotel does not have means that it is not for sale.</summary>
+    public Price GoldPassPrice
     {
-        var progress = player.Data<PassProgress>();
-        var seasonId = catalog.Current?.Id ?? 0;
+        get
+        {
+            var value = settings.Value;
 
-        if (progress.SeasonId != seasonId) {
-            progress.SeasonId = seasonId;
-            progress.Xp = 0;
+            return PriceOf(value.GoldPassCurrency, value.GoldPassPrice);
         }
-
-        return progress;
     }
 
-    public ValueTask AddXpAsync(IPlayer player, long amount) =>
-        catalog.Running == null || amount <= 0 ? ValueTask.CompletedTask : RaiseXpAsync(player, Of(player).Xp + amount);
-
-    /// <summary>Sets the XP of the player to at least this amount, and tells the player.</summary>
-    public async ValueTask RaiseXpAsync(IPlayer player, long xp)
+    public Price LevelPrice
     {
-        var progress = Of(player);
-        var before = catalog.LevelFor(progress.Xp);
-        progress.Xp = Math.Max(progress.Xp, xp);
-        var after = catalog.LevelFor(progress.Xp);
+        get
+        {
+            var value = settings.Value;
 
-        // The client part shows the progress and a new tier itself. A player without it gets the new tier as a bubble.
-        if (messages.IsReady(player)) {
-            await SendStateAsync(player);
+            return PriceOf(value.LevelCurrency, value.LevelPrice);
         }
-        else if (after > before) {
-            await player.BubbleAsync(string.Format(texts.Value.TierReached, after));
+    }
+
+    /// <summary>The XP of the player in a season. Each season keeps its own XP, so a season that runs again goes on where it stopped.</summary>
+    public async ValueTask<long> XpAsync(IPlayer player, int seasonId)
+    {
+        if (seasonId < 1) {
+            return 0;
         }
+
+        if (await storage.Table<SeasonXp>().GetAsync(player.Id, seasonId) is { } row) {
+            return row.Xp;
+        }
+
+        // An older version of the plugin kept the XP of one season in player data.
+        var old = player.Data<PassProgress>();
+
+        return old.SeasonId == seasonId ? old.Xp : 0;
+    }
+
+    /// <summary>Adds XP in the running season. False when nothing was added: no season runs, or the amount is not above 0.</summary>
+    public async ValueTask<bool> AddXpAsync(IPlayer player, long amount)
+    {
+        if (catalog.Running is not { } season || amount <= 0) {
+            return false;
+        }
+
+        var before = await XpAsync(player, season.Id);
+        await StoreXpAsync(player, season.Id, before, before + amount);
+
+        return true;
+    }
+
+    /// <summary>Sets the XP of the player in a season to at least this amount, and tells the player.</summary>
+    public async ValueTask RaiseXpAsync(IPlayer player, int seasonId, long xp)
+    {
+        var before = await XpAsync(player, seasonId);
+        await StoreXpAsync(player, seasonId, before, Math.Max(before, xp));
     }
 
     public async ValueTask<bool> HasGoldPassAsync(PlayerId playerId, int seasonId) =>
         seasonId > 0 && await storage.Table<GoldPass>().GetAsync(playerId, seasonId) != null;
 
-    public Price GoldPassPrice => new(settings.Value.GoldPassCurrency, Math.Max(0, settings.Value.GoldPassPrice));
-
-    public Price LevelPrice => new(settings.Value.LevelCurrency, Math.Max(0, settings.Value.LevelPrice));
-
     public async ValueTask SendAllAsync(IPlayer player)
     {
-        var season = catalog.Message;
-        await messages.SendAsync(player, season.Id == 0 ? season : season with { GoldPass = GoldPassPrice, Level = LevelPrice });
+        await SendSeasonAsync(player);
         await SendStateAsync(player);
+    }
+
+    public ValueTask SendSeasonAsync(IPlayer player)
+    {
+        var season = catalog.Message;
+
+        return messages.SendAsync(player, season.Id == 0 ? season : season with { GoldPass = GoldPassPrice, Level = LevelPrice });
     }
 
     public async ValueTask SendStateAsync(IPlayer player)
     {
-        var progress = Of(player);
-        var free = await storage.Table<Claim>().WhereAsync(claim => claim.PlayerId, player.Id, MostClaims);
-        var gold = await storage.Table<GoldClaim>().WhereAsync(claim => claim.PlayerId, player.Id, MostClaims);
-        var state = new StateMessage(
-            progress.SeasonId,
-            progress.Xp,
-            catalog.LevelFor(progress.Xp),
-            await HasGoldPassAsync(player.Id, progress.SeasonId),
-            free.Where(claim => claim.SeasonId == progress.SeasonId).Select(claim => claim.Level).Order().ToList(),
-            gold.Where(claim => claim.SeasonId == progress.SeasonId).Select(claim => claim.Level).Order().ToList());
+        var seasonId = catalog.Current?.Id ?? 0;
+        var xp = await XpAsync(player, seasonId);
+        var state = new StateMessage(seasonId, xp, catalog.LevelFor(xp), await HasGoldPassAsync(player.Id, seasonId), await ClaimedAsync<Claim>(player.Id, seasonId, claim => claim.Level),
+            await ClaimedAsync<GoldClaim>(player.Id, seasonId, claim => claim.Level));
         await messages.SendAsync(player, state);
+    }
+
+    private static Price PriceOf(int currency, int amount) => HotelCurrencies.Contains(currency) ? new Price(currency, Math.Max(0, amount)) : Price.Off;
+
+    private async ValueTask StoreXpAsync(IPlayer player, int seasonId, long before, long after)
+    {
+        await storage.Table<SeasonXp>().UpsertAsync(new SeasonXp { PlayerId = player.Id, SeasonId = seasonId, Xp = after });
+
+        // The client part shows the progress and a new tier itself. A player without it gets the new tier as a bubble.
+        if (messages.IsReady(player)) {
+            await SendStateAsync(player);
+        }
+        else if (catalog.LevelFor(after) > catalog.LevelFor(before)) {
+            await Tell.BubbleAsync(player, string.Format(texts.Value.TierReached, catalog.LevelFor(after)));
+        }
+    }
+
+    /// <summary>The claimed tiers of a season. It asks for the tiers of that season only, so the claims of old seasons never push them out.</summary>
+    private async ValueTask<IReadOnlyList<int>> ClaimedAsync<TClaim>(PlayerId playerId, int seasonId, Func<TClaim, int> level) where TClaim : class, new()
+    {
+        if (seasonId < 1 || catalog.Tiers.Count == 0) {
+            return [];
+        }
+
+        var keys = catalog.Tiers.Select(tier => (object)new object[] { playerId, seasonId, tier.Level }).ToList();
+        var claims = await storage.Table<TClaim>().GetManyAsync(keys);
+
+        return claims.Select(level).Order().ToList();
+    }
+}
+
+/// <summary>Telling a player is never a reason to stop the work for other players.</summary>
+public static class Tell
+{
+    /// <summary>An empty text switches the bubble off.</summary>
+    public static ValueTask BubbleAsync(IPlayer player, string text) => text.Length == 0 ? ValueTask.CompletedTask : player.BubbleAsync(text);
+
+    /// <summary>
+    /// Runs the work for each player. The list of a job does not change while the job runs, so a player in it may have left.
+    /// A call for that player throws, and the other players still get their turn.
+    /// </summary>
+    public static async ValueTask EachAsync(IEnumerable<IPlayer> players, IPluginLog log, Func<IPlayer, ValueTask> work)
+    {
+        foreach (var player in players.Where(player => player.IsOnline)) {
+            try {
+                await work(player);
+            }
+            catch (PluginCallException e) {
+                log.Debug($"Skipped {player.Name}: {e.Message}");
+            }
+        }
     }
 }
 
 public sealed class XpFromEvents(Progress progress, ISettings<BattlePassSettings> settings)
     : IEventHandler<PlayerChatted>, IEventHandler<AchievementUnlocked>, IEventHandler<GameScoreChanged>
 {
-    public ValueTask HandleAsync(PlayerChatted e, EventContext context) => progress.AddXpAsync(e.Player, settings.Value.XpPerChat);
+    public async ValueTask HandleAsync(PlayerChatted e, EventContext context) => await progress.AddXpAsync(e.Player, settings.Value.XpPerChat);
 
-    public ValueTask HandleAsync(AchievementUnlocked e, EventContext context) => progress.AddXpAsync(e.Player, settings.Value.XpPerAchievement);
+    public async ValueTask HandleAsync(AchievementUnlocked e, EventContext context) => await progress.AddXpAsync(e.Player, settings.Value.XpPerAchievement);
 
-    public ValueTask HandleAsync(GameScoreChanged e, EventContext context) =>
-        e.Player == null ? ValueTask.CompletedTask : progress.AddXpAsync(e.Player, settings.Value.XpPerGameScore);
+    public async ValueTask HandleAsync(GameScoreChanged e, EventContext context)
+    {
+        if (e.Player != null) {
+            await progress.AddXpAsync(e.Player, settings.Value.XpPerGameScore);
+        }
+    }
 }
 
 [Schedule("00:01:00")]
@@ -85,9 +162,8 @@ public sealed class XpForTimeInRoom(Progress progress, IPlayers players, ISettin
 {
     public async ValueTask RunAsync(CancellationToken cancellation)
     {
-        foreach (var player in players.Online.Where(player => player.RoomId != null && !player.IsIdle)) {
-            await progress.AddXpAsync(player, settings.Value.XpPerMinuteInRoom);
-        }
+        var xp = settings.Value.XpPerMinuteInRoom;
+        await Tell.EachAsync(players.Online.Where(player => player.RoomId != null && !player.IsIdle), log, async player => await progress.AddXpAsync(player, xp));
     }
 }
 
@@ -98,13 +174,18 @@ public sealed class GivePassXpCommand(Progress progress, IPlayers players, IText
 
     public async ValueTask ExecuteAsync(CommandContext context, Arguments arguments)
     {
+        if (arguments.Amount <= 0) {
+            context.Reply(texts.Value.XpUsage);
+
+            return;
+        }
+
         if (players.Find(arguments.Name) is not { } player) {
             context.Reply(string.Format(texts.Value.NotOnline, arguments.Name));
 
             return;
         }
 
-        await progress.AddXpAsync(player, arguments.Amount);
-        context.Reply(string.Format(texts.Value.XpGiven, player.Name, arguments.Amount));
+        context.Reply(await progress.AddXpAsync(player, arguments.Amount) ? string.Format(texts.Value.XpGiven, player.Name, arguments.Amount) : texts.Value.NoSeason);
     }
 }

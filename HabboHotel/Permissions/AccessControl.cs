@@ -96,18 +96,37 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
 
     public void RegisterKeys(string owner, IReadOnlyCollection<PermissionDefinition> keys)
     {
+        PermissionDefinition[]? before;
+
         lock (_sync) {
             var next = keys.DistinctBy(permission => permission.Key).ToArray();
+            _extraKeys.TryGetValue(owner, out before);
 
-            if (_extraKeys.TryGetValue(owner, out var current) && current.SequenceEqual(next)) {
+            // An owner without keys of its own changes nothing in the registry.
+            if (before == null ? next.Length == 0 : before.SequenceEqual(next)) {
                 return;
             }
 
             _extraKeys[owner] = next;
         }
 
-        // The new keys join the registry, and every online player gets them when a role already holds them.
-        Reload();
+        try {
+            // The new keys join the registry, and every online player gets them when a role already holds them.
+            Reload();
+        }
+        catch {
+            // The keys are not in the registry. The next call with the same keys must try again.
+            lock (_sync) {
+                if (before == null) {
+                    _extraKeys.Remove(owner);
+                }
+                else {
+                    _extraKeys[owner] = before;
+                }
+            }
+
+            throw;
+        }
     }
 
     private void Publish(IDbConnection connection, RoleRow[] rows, RolePermissionRow[] permissions,

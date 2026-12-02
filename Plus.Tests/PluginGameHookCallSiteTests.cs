@@ -1,4 +1,5 @@
 using Plus.Communication.Packets.Outgoing;
+using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Rooms;
@@ -269,5 +270,91 @@ public partial class PlacedFurniRoomTests
 
         AssertRefusedAtTheDoor(habbo);
         Assert.Empty(events.Seen);
+    }
+
+    [Fact]
+    public void APluginIsAskedBeforeBuildersClubFurniIsPlacedAndAStoppedFurniIsNotStored()
+    {
+        Viewer();
+        var (service, store, _) = BuildersClub();
+        var events = AskedAbout(PluginHookType.FurniPlacing);
+        events.Answer = _ => new(true, "No building here.");
+        ClearPackets();
+
+        service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 1, 1, 2, confirmed: true);
+
+        Assert.Empty(_room.GetRoomItemHandler().GetWallAndFloor);
+        Assert.Empty(store.Created);
+        Assert.Contains(ServerPacketHeader.RoomNotificationComposer, _client.Sent);
+        Assert.DoesNotContain(ServerPacketHeader.BuildersClubFurniCountComposer, _client.Sent);
+        Assert.Equal(["No building here."], ChatTexts(_client, ServerPacketHeader.WhisperComposer));
+        Assert.Equal(["placing 7 room 42 def 19348 at 1,1 rot 2"], events.Seen);
+
+        events.Answer = null;
+        events.Forget();
+        service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 1, 1, 2, confirmed: true);
+
+        var placed = Assert.Single(_room.GetRoomItemHandler().GetWallAndFloor);
+        Assert.Equal(["placing 7 room 42 def 19348 at 1,1 rot 2", $"FurniPlaced 7 room 42 furni {placed.Id} at 1,1 rot 2"], events.Seen);
+    }
+
+    [Fact]
+    public void AStoppedBuildersClubWallFurniIsNotStored()
+    {
+        Viewer();
+        var (service, store, page) = BuildersClub();
+        var poster = Furni(0, InteractionType.None, WiredBoxType.None, ItemType.Wall).Definition;
+        poster.Id = 4001;
+        page.Offers[18498] = new CatalogOffer { Id = 18498, Products = [new CatalogProduct { Type = CatalogProductType.Furni, Definition = poster, Amount = 1 }] };
+        var events = AskedAbout(PluginHookType.FurniPlacing);
+        events.Answer = _ => new(true, "");
+        ClearPackets();
+
+        service.PlaceWallItem(_room, _client, new(BuildersClubPageId, 18498, ""), ":w=1,1 l=0,0 l", confirmed: true);
+
+        Assert.Empty(_room.GetRoomItemHandler().GetWallAndFloor);
+        Assert.Empty(store.Created);
+        Assert.Contains(ServerPacketHeader.RoomNotificationComposer, _client.Sent);
+        Assert.Equal(["placing 7 room 42 def 4001 at 0,0 rot 0"], events.Seen);
+    }
+
+    [Fact]
+    public void ABuildersClubPlacementThatTheHotelRefusesIsNotAskedAbout()
+    {
+        Viewer();
+        var (service, _, _) = BuildersClub();
+        var events = AskedAbout(PluginHookType.FurniPlacing);
+        events.Answer = _ => new(true, "");
+
+        service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 40, 40, 0, confirmed: true);
+
+        Assert.Empty(_room.GetRoomItemHandler().GetWallAndFloor);
+        Assert.Empty(events.Seen);
+    }
+
+    [Fact]
+    public async Task AStoppedTentIsNotNotedInTheRoom()
+    {
+        Viewer();
+        var events = AskedAbout(PluginHookType.FurniPlacing);
+        events.Answer = _ => new(true, "");
+        var definition = Furni(30, InteractionType.Tent, WiredBoxType.None).Definition;
+        definition.Width = definition.Length = 1;
+        definition.Height = 0;
+        Inventory(new InventoryItem { Id = 30, OwnerId = 7, Definition = definition });
+        var tents = new Dictionary<uint, List<RoomUser>>();
+        Set("_tents", tents);
+
+        await PlaceObject().Parse(_room, _client, ClientPacket("30 1 1 0"));
+
+        Assert.Null(_room.GetRoomItemHandler().GetItem(30));
+        Assert.Equal(["placing 7 room 42 def 0 at 1,1 rot 0"], events.Seen);
+        Assert.False(tents.ContainsKey(30));
+
+        events.Answer = null;
+        await PlaceObject().Parse(_room, _client, ClientPacket("30 1 1 0"));
+
+        Assert.NotNull(_room.GetRoomItemHandler().GetItem(30));
+        Assert.True(tents.ContainsKey(30));
     }
 }

@@ -356,6 +356,24 @@ public sealed class CatalogGiftPurchaseServiceTests
         Assert.Null(context.Sender.LastGiftPurchasedAt);
     }
 
+    [Fact]
+    public async Task AClubGiftThatTheBuyerCannotPayIsNotAskedAbout()
+    {
+        var events = new RecordingPluginEvents { Asked = type => type == PluginHookType.Purchasing, Answer = _ => new(true, "No gifts today.") };
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        var context = CreateContext(club: true, plugins: plugins);
+        context.Memberships.Refuses = true;
+        context.Sender.Credits = 5;
+        plugins.PlayerLoggedIn(context.Sender);
+        events.Forget();
+
+        await context.Service.Purchase(context.SenderClient, Request());
+
+        Assert.Empty(events.Seen);
+        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+    }
+
     private static CatalogGiftPurchaseRequest Request(string recipient = "recipient", string extraData = "", string message = "hello") =>
         new(1, 2, extraData, recipient, message, 3, 4, 5, true);
 
@@ -564,9 +582,16 @@ public sealed class CatalogGiftPurchaseServiceTests
     private sealed class Memberships : IClubMembershipService
     {
         public int Purchases { get; private set; }
+
+        /// <summary>True for a hotel that refuses the purchase, as the real service does when the buyer cannot pay.</summary>
+        public bool Refuses { get; set; }
         public DateTimeOffset? GetExpiry(int userId) => null;
         public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null)
         {
+            if (Refuses) {
+                return null;
+            }
+
             Purchases++;
             habbo.Credits -= offer.Credits;
 

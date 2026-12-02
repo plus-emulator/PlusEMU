@@ -129,7 +129,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
 
             if (receiver == null || receiver.Id == session.GetHabbo().Id || !receiver.AllowGifts ||
                 !_catalogManager.TryGetClubOffer(itemId, out var offer) || !offer.Giftable ||
-                ClubMembershipService.WouldSell(session.GetHabbo(), offer, gift: true) && _plugins?.Purchasing(session.GetHabbo(), pageId, offer.Id, offer.Name, 1) == false ||
+                !ClubMembershipService.WouldSell(session.GetHabbo(), offer, gift: true) || _plugins?.Purchasing(session.GetHabbo(), pageId, offer.Id, offer.Name, 1) == false ||
                 _clubMemberships.Purchase(session.GetHabbo(), offer, receiver.Id) == null) {
                 session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
 

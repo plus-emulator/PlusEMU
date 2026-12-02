@@ -480,8 +480,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         var habbo = session.GetHabbo();
         DateTimeOffset? expiry = null;
 
-        if (_catalogManager.TryGetClubOffer(offerId, out var offer)) {
-            if (ClubMembershipService.WouldSell(habbo, offer, gift: false) && !MayBuy(session, pageId, offer.Id, offer.Name, 1)) {
+        // A purchase runs only for an offer that the hotel would sell when the plugins are asked, so every purchase was asked about.
+        if (_catalogManager.TryGetClubOffer(offerId, out var offer) && ClubMembershipService.WouldSell(habbo, offer, gift: false)) {
+            if (!MayBuy(session, pageId, offer.Id, offer.Name, 1)) {
                 return;
             }
 

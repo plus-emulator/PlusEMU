@@ -16,7 +16,7 @@ public sealed class StackCopyPlugin : PluginBase
 [Settings]
 public sealed class StackCopySettings
 {
-    public int MaxFurniPerStack { get; set; } = 150;
+    public int MaxFurniPerStack { get; set; } = 100;
 }
 
 [Texts]

@@ -11,6 +11,7 @@ using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Rooms.Chat.Logs;
 using Plus.HabboHotel.Rooms.Chat.Styles;
+using Plus.HabboHotel.Users;
 using Plus.Plugins;
 using Plus.Utilities;
 
@@ -122,6 +123,11 @@ public sealed class RoomChatService(
             return;
         }
 
+        // Plugins see what the player typed. The word filter still checks what they make of it.
+        if (!AskPlugins(habbo, room, shout ? PluginChatKind.Shout : PluginChatKind.Talk, ref message)) {
+            return;
+        }
+
         if (wordFilterManager.CheckBannedWords(message)) {
             habbo.BannedPhraseCount++;
 
@@ -207,6 +213,10 @@ public sealed class RoomChatService(
         if (habbo.TimeMuted > 0) {
             session.Send(new MutedComposer(habbo.TimeMuted));
 
+            return;
+        }
+
+        if (!AskPlugins(habbo, room, PluginChatKind.Whisper, ref message)) {
             return;
         }
 
@@ -296,6 +306,8 @@ public sealed class RoomChatService(
             recipientClient.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
         }
 
+        plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper);
+
         foreach (var notifiable in room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts)) {
             if (notifiable == null || notifiable.HabboId == recipient.HabboId || notifiable.HabboId == user.HabboId) {
                 continue;
@@ -314,6 +326,28 @@ public sealed class RoomChatService(
         if (room.GetRoomUserManager().GetRoomUsers().Count > 1) {
             rewardTrackManager.Progress(session, RewardTrackActions.ChatWithSomeone);
         }
+    }
+
+    /// <summary>Returns false when a plugin stopped the line. A text that a plugin changed is cleaned like the text of a player.</summary>
+    private bool AskPlugins(Habbo habbo, Room room, PluginChatKind kind, ref string message)
+    {
+        if (plugins == null) {
+            return true;
+        }
+
+        var typed = message;
+
+        if (!plugins.PlayerChatting(habbo, room, kind, ref message)) {
+            return false;
+        }
+
+        if (message == typed) {
+            return true;
+        }
+
+        message = Clean(message);
+
+        return message.Length > 0;
     }
 
     // Longer talk is echoed with its first 200 characters.

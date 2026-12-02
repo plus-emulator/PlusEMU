@@ -154,6 +154,10 @@ public sealed class SsoLoginService : ISsoLoginService
             // The client never asks for its daily tasks at login, yet the toolbar counts the claimable ones (DailyTasksController.updateUnseenTasks).
             _dailyTasks?.SendActive(session);
             _calendars.Present(session);
+
+            if (session.GetHabbo() is { } loggedIn) {
+                _plugins?.PlayerLoggedIn(loggedIn);
+            }
         }
         else {
             // An unanswered login leaves the client waiting forever, and a bare close makes it reconnect

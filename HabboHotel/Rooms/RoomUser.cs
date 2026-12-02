@@ -15,6 +15,7 @@ using Plus.HabboHotel.Rooms.Games.Freeze;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.PathFinding;
 using Plus.Utilities;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -639,6 +640,7 @@ public class RoomUser
             }
         }
 
+        room.Plugins?.PlayerChatted(habbo, room, message, shout ? PluginChatKind.Shout : PluginChatKind.Talk);
         room.GetWired().FinishSpeech();
     }
 

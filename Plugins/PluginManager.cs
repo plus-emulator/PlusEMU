@@ -460,13 +460,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
             Rebuild();
         }
 
-        // What happened while the plugin was down goes first, then new events follow in order.
-        lock (member.EventGate) {
-            while (member.Pending.TryDequeue(out var pending) && member.Group is { } group) {
-                group.Connection.Send(new Event((ushort)pending.Type, member.Index, ++member.Sequence, pending.Body));
-            }
-
-            member.Delivering = true;
+        try {
+            _environment.WithOnlinePlayers(players => StartEvents(member, players));
+        }
+        catch (Exception e) {
+            _logger.LogError(e, "The list of online players could not be read for the plugin {Plugin}", member.Manifest.Id);
+            StartEvents(member, null);
         }
 
         member.Started.TrySetResult();
@@ -495,6 +494,29 @@ internal sealed partial class PluginManager : IAsyncDisposable
         StopEvents(member);
         Rebuild();
         _logger.LogError("Plugin {Plugin} was switched off: {Detail}", member.Manifest.Id, detail);
+    }
+
+    /// <summary>
+    /// What happened while the plugin was down goes first. Then the list of players goes again, because the plugin
+    /// may have missed changes while it started. New events follow in order.
+    /// </summary>
+    private static void StartEvents(Entry member, IReadOnlyList<PlayerSnapshot>? players)
+    {
+        lock (member.EventGate) {
+            if (member.Delivering) {
+                return;
+            }
+
+            while (member.Pending.TryDequeue(out var pending) && member.Group is { } group) {
+                group.Connection.Send(new Event((ushort)pending.Type, member.Index, ++member.Sequence, pending.Body));
+            }
+
+            if (players != null) {
+                member.Group?.Connection?.Send(new PlayersOnline(players.ToArray()));
+            }
+
+            member.Delivering = true;
+        }
     }
 
     /// <summary>A plugin that is off gets no events later for the time it was off.</summary>

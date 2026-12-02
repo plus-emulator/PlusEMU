@@ -27,14 +27,15 @@ public sealed class PluginService : IPluginService, IStartable
     private readonly ILogger<PluginService> _logger;
 
     public PluginService(IOptions<PluginOptions> options, ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts,
-        ILoggerFactory loggers, TimeProvider clock)
+        ILoggerFactory loggers, TimeProvider clock, GamePlugins game)
     {
         _logger = loggers.CreateLogger<PluginService>();
-        var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers);
+        var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game);
         _manager = new(options.Value, PluginProcessLauncher.ForThisProcess(), environment, _logger, clock);
         environment.Execute = (plugin, command, player, arguments) => _manager.ExecuteCommand(plugin, command, player, arguments);
         environment.SettingChanged += _manager.SettingChanged;
         environment.TextChanged += _manager.TextChanged;
+        game.Attach(new PluginEvents(_manager));
     }
 
     // Plugins start after the hotel's own services, so everything they can reach is ready.

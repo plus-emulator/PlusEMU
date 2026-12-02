@@ -20,13 +20,16 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     private readonly ISettingsManager _settings;
     private readonly ILanguageManager _texts;
     private readonly ILoggerFactory _loggers;
+    private readonly GamePlugins? _game;
     private readonly ConcurrentDictionary<string, ChatCommand> _added = new();
     private readonly ConcurrentDictionary<string, string> _settingValues = new();
     private readonly ConcurrentDictionary<string, string> _textValues = new();
     private readonly ConcurrentDictionary<string, ILogger> _logs = new();
 
-    public HotelPluginEnvironment(ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts, ILoggerFactory loggers)
+    public HotelPluginEnvironment(ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts, ILoggerFactory loggers,
+        GamePlugins? game = null)
     {
+        _game = game;
         _commands = commands;
         _clients = clients;
         _settings = settings;
@@ -99,6 +102,16 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
             PluginLogLevel.Error => LogLevel.Error,
             _ => LogLevel.Information,
         }, "{Message}", message);
+
+    public void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use)
+    {
+        if (_game == null) {
+            use([]);
+        }
+        else {
+            _game.WithOnlinePlayers(use);
+        }
+    }
 
     private CallStatus Send(int playerId, Action<GameClient> send)
     {

@@ -56,6 +56,10 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
             return;
         }
 
+        if (plugins?.PlayerWalkRequested(habbo, room, user.X, user.Y, x, y) == false) {
+            return;
+        }
+
         user.UnIdle();
         user.MoveTo(x, y);
 

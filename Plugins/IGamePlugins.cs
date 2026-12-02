@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
@@ -44,33 +46,189 @@ public interface IGamePlugins
 /// Keeps the events about one player in an order that plugins can rely on:
 /// logged in, then rooms entered and left one at a time, then logged out.
 /// </summary>
-public sealed class GamePlugins : IGamePlugins
+public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlugins
 {
-    internal void Attach(IPluginEvents events) => throw new NotImplementedException();
+    private readonly Lock _order = new();
+    private readonly Dictionary<int, Presence> _online = [];
+    private volatile IPluginEvents? _events;
+
+    internal void Attach(IPluginEvents events) => _events = events;
 
     /// <summary>
     /// Gives the players who are online to <paramref name="use"/>. No event about a player is sent while it runs,
     /// so the list and the events after it fit together.
     /// </summary>
-    internal void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use) => throw new NotImplementedException();
+    internal void WithOnlinePlayers(Action<IReadOnlyList<PlayerSnapshot>> use)
+    {
+        lock (_order) {
+            use(_online.Values.Select(presence => Snapshot(presence.Habbo, presence.RoomId)).ToArray());
+        }
+    }
 
-    public void PlayerLoggedIn(Habbo habbo) => throw new NotImplementedException();
+    public void PlayerLoggedIn(Habbo habbo)
+    {
+        try {
+            lock (_order) {
+                // A session that ended while it logged in is never told. Its logout came first and found nothing to end.
+                if (habbo.HasDisconnected) {
+                    return;
+                }
 
-    public void PlayerLoggedOut(Habbo habbo) => throw new NotImplementedException();
+                if (_online.TryGetValue(habbo.Id, out var known)) {
+                    if (ReferenceEquals(known.Habbo, habbo)) {
+                        return;
+                    }
 
-    public void PlayerEnteredRoom(Habbo habbo, Room room, RoomUser avatar) => throw new NotImplementedException();
+                    // The account logged in again before its old session was done. For plugins the old session ends first.
+                    End(known);
+                }
 
-    public void PlayerLeftRoom(RoomUser avatar, Room room) => throw new NotImplementedException();
+                _online[habbo.Id] = new(habbo);
+                _events?.PlayerLoggedIn(Snapshot(habbo, 0));
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
 
-    public void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind) => throw new NotImplementedException();
+    public void PlayerLoggedOut(Habbo habbo)
+    {
+        try {
+            lock (_order) {
+                if (_online.TryGetValue(habbo.Id, out var known) && ReferenceEquals(known.Habbo, habbo)) {
+                    End(known);
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
 
-    public bool PlayerChatting(Habbo habbo, Room room, PluginChatKind kind, ref string text) => throw new NotImplementedException();
+    public void PlayerEnteredRoom(Habbo habbo, Room room, RoomUser avatar)
+    {
+        try {
+            lock (_order) {
+                // An avatar that is already removed has number -1. Its removal came first and found nothing to leave.
+                if (!_online.TryGetValue(habbo.Id, out var known) || !ReferenceEquals(known.Habbo, habbo) || ReferenceEquals(known.Avatar, avatar)
+                    || Volatile.Read(ref avatar.InternalRoomId) < 0) {
+                    return;
+                }
 
-    public bool PlayerWalkRequested(Habbo habbo, Room room, int fromX, int fromY, int toX, int toY) => throw new NotImplementedException();
+                Leave(known);
+                known.Avatar = avatar;
+                known.RoomId = (int)room.Id;
+                _events?.PlayerEnteredRoom(habbo.Id, known.RoomId, room.Name ?? "", room.OwnerId, room.OwnerName ?? "");
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
+    public void PlayerLeftRoom(RoomUser avatar, Room room)
+    {
+        try {
+            lock (_order) {
+                if (_online.TryGetValue(avatar.UserId, out var known) && ReferenceEquals(known.Avatar, avatar)) {
+                    Leave(known);
+                }
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
+    public void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind)
+    {
+        try {
+            _events?.PlayerChatted(habbo.Id, (int)room.Id, text, (byte)kind);
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+    }
+
+    public bool PlayerChatting(Habbo habbo, Room room, PluginChatKind kind, ref string text)
+    {
+        try {
+            if (_events?.PlayerChatting(habbo.Id, (int)room.Id, text, (byte)kind) is not { } decision) {
+                return true;
+            }
+
+            if (decision.Cancelled) {
+                Tell(habbo, decision.Reason);
+
+                return false;
+            }
+
+            text = decision.Text;
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+
+        return true;
+    }
+
+    public bool PlayerWalkRequested(Habbo habbo, Room room, int fromX, int fromY, int toX, int toY)
+    {
+        try {
+            if (_events?.PlayerWalkRequested(habbo.Id, (int)room.Id, fromX, fromY, toX, toY) is { Cancelled: true } decision) {
+                Tell(habbo, decision.Reason);
+
+                return false;
+            }
+        }
+        catch (Exception e) {
+            Report(e);
+        }
+
+        return true;
+    }
+
+    private void End(Presence presence)
+    {
+        _online.Remove(presence.Habbo.Id);
+        Leave(presence);
+        _events?.PlayerLoggedOut(Snapshot(presence.Habbo, 0));
+    }
+
+    private void Leave(Presence presence)
+    {
+        if (presence.Avatar == null) {
+            return;
+        }
+
+        var room = presence.RoomId;
+        presence.Avatar = null;
+        presence.RoomId = 0;
+        _events?.PlayerLeftRoom(presence.Habbo.Id, room);
+    }
+
+    private static void Tell(Habbo habbo, string reason)
+    {
+        if (reason.Length > 0) {
+            habbo.Client?.SendWhisper(reason);
+        }
+    }
+
+    private static PlayerSnapshot Snapshot(Habbo habbo, int roomId) => new(habbo.Id, habbo.Username ?? "", habbo.Look ?? "", habbo.Gender ?? "", habbo.Motto ?? "", roomId);
+
+    private void Report(Exception e) => logger?.LogError(e, "The plugins could not be told or asked about something in the game");
+
+    private sealed class Presence(Habbo habbo)
+    {
+        public Habbo Habbo { get; } = habbo;
+        public RoomUser? Avatar { get; set; }
+        public int RoomId { get; set; }
+    }
 }
 
 /// <summary>Tells the plugins when a player's session ends.</summary>
 internal sealed class PluginLogoutTask(IGamePlugins plugins) : IAuthenticationTask
 {
-    public void UserLoggedOut(Habbo habbo) => throw new NotImplementedException();
+    public void UserLoggedOut(Habbo habbo) => plugins.PlayerLoggedOut(habbo);
 }

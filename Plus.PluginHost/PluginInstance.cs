@@ -81,8 +81,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     public void OnPlayersOnline(PlayerSnapshot[] online) => Queue.Post("players online", () =>
     {
-        _players.Clear();
-        Players.Replace(online);
+        foreach (var gone in Players.Replace(online)) {
+            _players.TryRemove(gone, out _);
+        }
 
         return ValueTask.CompletedTask;
     });

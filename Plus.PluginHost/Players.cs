@@ -15,8 +15,22 @@ internal sealed class PlayerState(int id)
     public volatile int RoomId;
     public volatile bool IsOnline;
 
-    public static PlayerState From(in PlayerSnapshot snapshot, bool online) =>
-        new(snapshot.Id) { Name = snapshot.Name, Look = snapshot.Look, Gender = snapshot.Gender, Motto = snapshot.Motto, RoomId = snapshot.RoomId, IsOnline = online };
+    public static PlayerState From(in PlayerSnapshot snapshot, bool online)
+    {
+        var state = new PlayerState(snapshot.Id) { IsOnline = online };
+        state.Take(snapshot);
+
+        return state;
+    }
+
+    public void Take(in PlayerSnapshot snapshot)
+    {
+        Name = snapshot.Name;
+        Look = snapshot.Look;
+        Gender = snapshot.Gender;
+        Motto = snapshot.Motto;
+        RoomId = snapshot.RoomId;
+    }
 }
 
 /// <summary>
@@ -34,13 +48,36 @@ internal sealed class PlayerDirectory
     /// <summary>The player of an event or a question. A player this plugin does not know has only an id.</summary>
     public PlayerState Of(int id) => _online.GetValueOrDefault(id) ?? new PlayerState(id);
 
-    public void Replace(PlayerSnapshot[] players)
+    /// <summary>
+    /// Takes a new full list and returns the ids of the players who are gone.
+    /// A player who is still online stays the same object, so what plugin code holds stays right.
+    /// </summary>
+    public IReadOnlyList<int> Replace(PlayerSnapshot[] players)
     {
-        _online.Clear();
+        var listed = new HashSet<int>();
 
         foreach (var player in players) {
-            _online[player.Id] = PlayerState.From(player, online: true);
+            listed.Add(player.Id);
+
+            if (_online.TryGetValue(player.Id, out var known)) {
+                known.Take(player);
+            }
+            else {
+                _online[player.Id] = PlayerState.From(player, online: true);
+            }
         }
+
+        var gone = new List<int>();
+
+        foreach (var id in _online.Keys) {
+            if (!listed.Contains(id) && _online.TryRemove(id, out var left)) {
+                left.IsOnline = false;
+                left.RoomId = 0;
+                gone.Add(id);
+            }
+        }
+
+        return gone;
     }
 
     /// <summary>Takes in what an event says about a player and returns that player.</summary>

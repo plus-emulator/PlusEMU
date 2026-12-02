@@ -25,6 +25,14 @@ internal sealed class RecordingPluginEvents : IPluginEvents
         }
     }
 
+    /// <summary>Forgets what was written down so far, for example the logins of a test's setup.</summary>
+    public void Forget()
+    {
+        lock (_seen) {
+            _seen.Clear();
+        }
+    }
+
     public void PlayerLoggedIn(in PlayerSnapshot player) => Add($"login {player.Id} {player.Name} {player.Look} {player.Gender} {player.Motto} room {player.RoomId}");
 
     public void PlayerLoggedOut(in PlayerSnapshot player) => Add($"logout {player.Id} {player.Name}");

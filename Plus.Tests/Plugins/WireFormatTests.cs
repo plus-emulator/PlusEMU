@@ -137,6 +137,55 @@ public sealed class WireFormatTests
         AssertRoundTrip(new ValueChanged("levels.xp", "9"), m => Assert.Equal("9", m.Value));
     }
 
+    [Fact]
+    public void TheMessagesForEventsQuestionsAndStorageReadBackWhatWasWritten()
+    {
+        var player = new PlayerSnapshot(42, "Frank", "hr-100-61", "M", "hello", 15);
+        var cells = new Cell[] { new(42, ""), new(BitConverter.DoubleToInt64Bits(1.5), ""), new(0, "text") };
+
+        AssertRoundTrip(new Event(5, 2, 77, 9, WireCodec.Encode(new ChatLine(42, 15, "hi", 1))), m =>
+        {
+            Assert.Equal((77UL, 9UL), (m.Sequence, m.Version));
+            Assert.Equal(new ChatLine(42, 15, "hi", 1), WireCodec.Decode<ChatLine>(m.Body));
+        });
+        AssertRoundTrip(new PlayersOnline(8, [player]), m => Assert.Equal((8UL, player), (m.Version, m.Players[0])));
+        AssertRoundTrip(new PlayersGone(3, [player]), m => Assert.Equal(player, m.Players[0]));
+        AssertRoundTrip(new PlayerRoomEntry(42, 15, "Lobby", 7, "owner"), m => Assert.Equal("Lobby", m.RoomName));
+        AssertRoundTrip(new PlayerRoomExit(42, 15), m => Assert.Equal(15, m.RoomId));
+        AssertRoundTrip(new ChatAnswer(true, "no", "text"), m => Assert.Equal((true, "no", "text"), (m.Cancelled, m.Reason, m.Text)));
+        AssertRoundTrip(new WalkRequest(42, 15, 1, 2, 3, 4, 5_000_000), m => Assert.Equal(5_000_000, m.SinceLastMicroseconds));
+        AssertRoundTrip(new CancelAnswer(true, "slow down"), m => Assert.Equal("slow down", m.Reason));
+        AssertRoundTrip(new Hook(12, 1, 2, 3, [4]), m => Assert.Equal((2, 3), (m.Type, m.Handler)));
+        AssertRoundTrip(new TableList([new("notes", false, [new("Id", ColumnType.Int, 0, 1, false), new("Text", ColumnType.Text, 40, 0, true)])]), m =>
+        {
+            Assert.Equal("notes", m.Tables[0].Name);
+            Assert.Equal(new Column("Text", ColumnType.Text, 40, 0, true), m.Tables[0].Columns[1]);
+        });
+        AssertRoundTrip(new TableQuery(6, "notes", TableOp.Range, "Score", cells, 10, true, [new(cells)]), m =>
+        {
+            Assert.Equal((6u, TableOp.Range, "Score", 10, true), (m.Transaction, m.Op, m.Column, m.Limit, m.Descending));
+            Assert.Equal(cells, m.Arguments);
+            Assert.Equal(cells, m.Rows[0].Cells);
+        });
+        AssertRoundTrip(new TableResult(5, [new(cells)]), m => Assert.Equal((5L, "text"), (m.Number, m.Rows[0].Cells[2].Text)));
+        AssertRoundTrip(new TransactionRef(9), m => Assert.Equal(9u, m.Transaction));
+        AssertRoundTrip(new PlayerData(1, 12, [new(2, 42, true, cells), new(2, 43, false, [])]), m =>
+        {
+            Assert.Equal(12UL, m.Sequence);
+            Assert.Equal((true, false), (m.Rows[0].Exists, m.Rows[1].Exists));
+        });
+        AssertRoundTrip(new PlayerDataSave(99, [new(0, 42, true, cells)]), m => Assert.Equal((99UL, 42), (m.LastEvent, m.Rows[0].PlayerId)));
+    }
+
+    [Fact]
+    public void ANumberThatIsNoMemberOfAnEnumIsRefused()
+    {
+        var bytes = WireCodec.Encode(new HookResult(12, HookStatus.Answered, [4]));
+        bytes[4] = 99;
+
+        Assert.Throws<WireFormatException>(() => WireCodec.Decode<HookResult>(bytes));
+    }
+
     private static void AssertRoundTrip<T>(T message, Action<T> check) where T : IWireBody<T>
     {
         var bytes = WireCodec.Encode(message);

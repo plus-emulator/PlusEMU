@@ -53,14 +53,18 @@ public sealed class PluginHookTests
     [Fact]
     public async Task AnAnswerThatComesTooLateIsNotUsedAndTheGameGoesOn()
     {
-        var (harness, launcher) = await Started(options => options.HookMicroseconds = 5_000, process => process.HookDelay = TimeSpan.FromMilliseconds(300));
+        var (harness, launcher) = await Started(options => options.HookMicroseconds = 5_000);
         await using var _ = harness;
+
+        // The first question to a hook has a longer limit. This one uses it up, so the next one has the normal limit.
+        Assert.True(Ask(harness, NoBudget).Answered);
+        launcher.Current.HookDelay = TimeSpan.FromMilliseconds(300);
 
         var (answered, took, answer) = Ask(harness, NoBudget);
 
         Assert.False(answered);
         Assert.Empty(answer);
-        Assert.InRange(took.TotalMilliseconds, 4, 150);
+        Assert.InRange(took.TotalMilliseconds, 4, 60);
         Assert.Equal(1, harness.Status("echo").HookTimeouts);
 
         launcher.Current.HookDelay = TimeSpan.Zero;
@@ -68,6 +72,27 @@ public sealed class PluginHookTests
 
         Assert.True(Ask(harness, NoBudget).Answered);
         Assert.Equal(PluginState.Active, harness.Status("echo").State);
+    }
+
+    [Fact]
+    public async Task ATimeLimitBelowOneMillisecondStillWaitsForTheAnswer()
+    {
+        var (harness, _) = await Started(options =>
+        {
+            options.HookMicroseconds = 900;
+            options.HookTimeoutsBeforeSkip = 1000;
+        });
+        await using var _1 = harness;
+        Assert.True(Ask(harness, NoBudget).Answered);
+        var answered = 0;
+
+        for (var i = 0; i < 20; i++) {
+            answered += Ask(harness, NoBudget).Answered ? 1 : 0;
+            Thread.Sleep(20);
+        }
+
+        // A busy machine may make an answer late now and then. Without the wait, none is answered.
+        Assert.InRange(answered, 15, 20);
     }
 
     [Fact]

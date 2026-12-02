@@ -235,11 +235,21 @@ public sealed class GamePluginsTests
     }
 
     [Fact]
-    public void AChatLineIsTold()
+    public void AChatLineIsToldWhileThePlayerIsInThatRoom()
     {
-        _plugins.PlayerChatted(Player(), _lobby, "hi all", PluginChatKind.Shout);
+        var frank = Player();
+        _plugins.PlayerChatted(frank, _lobby, "not logged in", PluginChatKind.Talk);
+        _plugins.PlayerLoggedIn(frank);
+        _plugins.PlayerChatted(frank, _lobby, "not in a room", PluginChatKind.Talk);
+        var avatar = Enter(frank, _lobby);
 
-        Assert.Equal(["chat 42 room 15 Shout: hi all"], _events.Seen);
+        _plugins.PlayerChatted(frank, _lobby, "hi all", PluginChatKind.Shout);
+        _plugins.PlayerChatted(frank, _garden, "other room", PluginChatKind.Talk);
+        Leave(avatar, _lobby);
+        _plugins.PlayerChatted(frank, _lobby, "too late", PluginChatKind.Talk);
+
+        // A line never comes before the player entered that room or after the player left it.
+        Assert.Equal([FrankLogin, "enter 42 room 15 Lobby owner 7 owner", "chat 42 room 15 Shout: hi all", "leave 42 room 15"], _events.Seen);
     }
 
     [Fact]
@@ -283,6 +293,7 @@ public sealed class GamePluginsTests
         var text = "hello";
 
         plugins.PlayerLoggedIn(frank);
+        plugins.PlayerEnteredRoom(frank, _lobby, Avatar(frank, _lobby));
         plugins.PlayerChatted(frank, _lobby, "hi", PluginChatKind.Talk);
         plugins.PlayerLoggedOut(frank);
 

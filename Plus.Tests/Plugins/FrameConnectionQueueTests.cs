@@ -43,6 +43,21 @@ public sealed class FrameConnectionQueueTests
     }
 
     [Fact]
+    public void TheSenderThatFillsTheQueueDoesNotRunTheCloseHandlerItself()
+    {
+        using var pipes = new Pipes();
+        var closedOn = new BlockingCollection<int>();
+        using var sender = pipes.Sender(sendQueueBytes: 256 * 1024, onClosed: () => closedOn.Add(Environment.CurrentManagedThreadId));
+        var text = new string('x', 4000);
+
+        while (sender.Send(new Stuck(1, 0, text))) {
+        }
+
+        // The sender may hold locks of its own. The handler takes other locks, so it must run somewhere else.
+        Assert.NotEqual(Environment.CurrentManagedThreadId, closedOn.Take(TestTimeouts.Token()));
+    }
+
+    [Fact]
     public void QueuedMessagesArriveInTheOrderTheyWereSent()
     {
         using var pipes = new Pipes();
@@ -64,10 +79,10 @@ public sealed class FrameConnectionQueueTests
         private readonly AnonymousPipeServerStream _forward = new(PipeDirection.Out);
         private readonly AnonymousPipeServerStream _backward = new(PipeDirection.Out);
 
-        public FrameConnection Sender(int sendQueueBytes, BlockingCollection<Exception?>? closed = null)
+        public FrameConnection Sender(int sendQueueBytes, BlockingCollection<Exception?>? closed = null, Action? onClosed = null)
         {
             var connection = new FrameConnection(new AnonymousPipeClientStream(PipeDirection.In, _backward.ClientSafePipeHandle), _forward, 1024 * 1024, "sender", sendQueueBytes);
-            connection.Start(new Handler(null, closed));
+            connection.Start(new Handler(null, closed, onClosed));
 
             return connection;
         }
@@ -75,7 +90,7 @@ public sealed class FrameConnectionQueueTests
         public FrameConnection Receiver(BlockingCollection<int> received)
         {
             var connection = new FrameConnection(new AnonymousPipeClientStream(PipeDirection.In, _forward.ClientSafePipeHandle), _backward, 1024 * 1024, "receiver");
-            connection.Start(new Handler(received, null));
+            connection.Start(new Handler(received, null, null));
 
             return connection;
         }
@@ -87,10 +102,14 @@ public sealed class FrameConnectionQueueTests
         }
     }
 
-    private sealed class Handler(BlockingCollection<int>? received, BlockingCollection<Exception?>? closed) : IFrameHandler
+    private sealed class Handler(BlockingCollection<int>? received, BlockingCollection<Exception?>? closed, Action? onClosed) : IFrameHandler
     {
         public void OnFrame(MessageKind kind, ReadOnlySpan<byte> body) => received?.Add((int)WireCodec.Decode<Ping>(body).Correlation);
 
-        public void OnClosed(Exception? error) => closed?.Add(error);
+        public void OnClosed(Exception? error)
+        {
+            onClosed?.Invoke();
+            closed?.Add(error);
+        }
     }
 }

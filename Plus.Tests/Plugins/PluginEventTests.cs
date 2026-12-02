@@ -112,6 +112,8 @@ public sealed class PluginEventTests
         var events = new PluginEvents(harness.Manager);
         events.PlayerLoggedIn(PluginHarness.Frank);
 
+        // The command runs after the login on the plugin's queue, so the plugin knows Frank when the questions come.
+        Assert.Equal((42, "Frank@15"), RunWho(harness));
         Assert.Equal(new ChatDecision(false, "", "hello [echo]"), events.PlayerChatting(42, 15, "hello", Talk));
         Assert.Equal(new ChatDecision(false, "", "!HI [echo]"), events.PlayerChatting(42, 15, "!hi", Talk));
         Assert.Equal(new ChatDecision(false, "", "Frank in 15 (Shout) [echo]"), events.PlayerChatting(42, 15, "who", 1));
@@ -178,7 +180,8 @@ public sealed class PluginEventTests
     [Fact]
     public async Task AWalkIsStoppedByAPluginAndAlsoWhenAPluginThatMustAnswerFails()
     {
-        await using var harness = await new PluginHarness().Add("watcher").Started();
+        // This test is about the answers of the plugin. A long limit keeps a busy machine from turning an answer into "too late".
+        await using var harness = await new PluginHarness(options => options.HookMicroseconds = 200_000).Add("watcher").Started();
         var events = new PluginEvents(harness.Manager);
         events.PlayerLoggedIn(PluginHarness.Frank);
 
@@ -251,6 +254,45 @@ public sealed class PluginEventTests
         }
 
         Assert.Equal("Reader@none,Frank@15", who);
+    }
+
+    [Fact]
+    public async Task EventsDuringARestartByTheOwnerArriveAfterItInOrder()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        harness.Hotel.Online.AddRange([Reader, PluginHarness.Frank]);
+        await harness.Manager.RestartAsync();
+
+        // The old process is asked to stop when this call returns. An event from now on is for the new process.
+        var restart = harness.Manager.RestartAsync();
+        events.PlayerChatted(42, 15, "during the restart", Talk);
+        await restart;
+        events.PlayerChatted(42, 15, "after the restart", Talk);
+
+        Assert.Equal("chat Frank in 15: during the restart (Talk)", Seen(harness));
+        Assert.Equal("chat Frank in 15: after the restart (Talk)", Seen(harness));
+    }
+
+    [Fact]
+    public async Task ALateEventAboutAPlayerWhoLoggedOutMeanwhileStillHasTheName()
+    {
+        await using var harness = new PluginHarness(options => options.FirstRestartDelayMs = 1500).Add("watcher").Add("faulty");
+        harness.Hotel.Online.AddRange([Reader, PluginHarness.Frank]);
+        await harness.Started();
+        var events = new PluginEvents(harness.Manager);
+        harness.Run("faulty", "fault", "failfast");
+        await harness.WaitFor("watcher", PluginState.Restarting);
+
+        // Frank says a last line and logs out while the plugin is down. He is not online when it runs again.
+        events.PlayerChatted(42, 15, "last words", Talk);
+        events.PlayerLeftRoom(42, 15);
+        events.PlayerLoggedOut(PluginHarness.Frank);
+        harness.Hotel.Online.RemoveAll(player => player.Id == 42);
+
+        Assert.Equal("chat Frank in 15: last words (Talk)", Seen(harness));
+        Assert.StartsWith("leave Frank room=15", Seen(harness));
+        Assert.StartsWith("logout Frank online=False", Seen(harness));
     }
 
     [Fact]

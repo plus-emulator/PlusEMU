@@ -82,6 +82,37 @@ public sealed class ChatCounter(IPlayers players) : IEventHandler<PlayerChatted>
         players.Find(Reader)?.WhisperAsync($"login {e.Player.Name} chats={e.Player.Data<Stats>().Chats} id={e.Player.Data<Stats>().PlayerId}") ?? ValueTask.CompletedTask;
 }
 
+/// <summary>Two hooks for the same question in one plugin. Each has its own place in the order and its own rule for errors.</summary>
+[HookOptions(Priority = 5)]
+public sealed class EarlyMark : IHook<PlayerChatting>
+{
+    public void Handle(PlayerChatting e)
+    {
+        if (e.Text.StartsWith("early-fail", StringComparison.Ordinal)) {
+            throw new InvalidOperationException("the early hook failed on purpose");
+        }
+
+        if (e.Text.Contains("order", StringComparison.Ordinal) || e.Text.Contains("fail", StringComparison.Ordinal)) {
+            e.Text += " [k5]";
+        }
+    }
+}
+
+[HookOptions(Priority = 30, CancelOnError = true)]
+public sealed class LateMark : IHook<PlayerChatting>
+{
+    public void Handle(PlayerChatting e)
+    {
+        if (e.Text.StartsWith("late-fail", StringComparison.Ordinal)) {
+            throw new InvalidOperationException("the late hook failed on purpose");
+        }
+
+        if (e.Text.Contains("order", StringComparison.Ordinal) || e.Text.Contains("fail", StringComparison.Ordinal)) {
+            e.Text += " [k30]";
+        }
+    }
+}
+
 [Command("keep")]
 public sealed class KeepCommand(IStorage storage) : ICommand
 {

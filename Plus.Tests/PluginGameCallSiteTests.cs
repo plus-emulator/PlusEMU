@@ -1,5 +1,6 @@
 using Plus.Communication.Packets.Incoming.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing;
+using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
@@ -86,6 +87,23 @@ public partial class PlacedFurniRoomTests
         await new MoveAvatarEvent(new RoomAvatarActionService(TimeProvider.System, null!, null!, plugins)).Parse(_client, ClientPacket(3, 3));
 
         Assert.Equal(["Wait for the game to start."], ChatTexts(_client, ServerPacketHeader.WhisperComposer));
+    }
+
+    [Fact]
+    public async Task AWalkThatStartsWithAClickOnAFurniAlsoAsksPlugins()
+    {
+        var (clock, manager) = GridRoom();
+        var actor = ExecutorActor(2, 3);
+        var vending = VendingMachine();
+        var (_, events) = PluginsInTheRoom();
+        events.Walk = (_, _) => new(true, "");
+        var use = new UseFurnitureEvent(new FurnitureUseService(new FurnitureUseStore(_database), Proxy<IQuestManager>((_, _) => null)));
+
+        await use.Parse(_room, _client, ClientPacket((int)vending.Id, 0));
+        RunRoom(manager, clock, clock.Ms + 2000, period: 25);
+
+        Assert.Equal((2, 3), (actor.X, actor.Y));
+        Assert.Equal([$"walk 7 room 42 2,3 to {vending.SquareInFront.X},{vending.SquareInFront.Y}"], events.Seen);
     }
 
     [Fact]

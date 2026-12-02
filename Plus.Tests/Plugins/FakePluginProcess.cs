@@ -9,6 +9,8 @@ namespace Plus.Tests.Plugins;
 /// <summary>A plugin process played by the test. It starts every plugin at once and answers questions as the test says.</summary>
 internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 {
+    private const uint FirstRegistration = 1000;
+
     private readonly AnonymousPipeServerStream _toChild = new(PipeDirection.Out);
     private readonly AnonymousPipeServerStream _fromChild = new(PipeDirection.Out);
     private readonly FrameConnection _childSide;
@@ -28,6 +30,24 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public bool AnswerPings { get; set; } = true;
     public int HooksSeen;
+
+    /// <summary>The name of the process group that the manager started this process for.</summary>
+    public string Group { get; set; } = "";
+
+    /// <summary>A process that goes on after it was asked to stop.</summary>
+    public bool IgnoreShutdown { get; set; }
+
+    /// <summary>The names of the events and questions that every plugin of this process asks for.</summary>
+    public string[] Events { get; set; } = [];
+    public string[] Hooks { get; set; } = [];
+
+    /// <summary>True when the hooks of this process stop the action if they give no answer.</summary>
+    public bool HooksMustAnswer { get; set; }
+
+    /// <summary>Makes the answer to a question. Without it the answer is the bytes of the question in reverse order.</summary>
+    public Func<Hook, byte[]>? HookAnswer { get; set; }
+
+    public ConcurrentQueue<Event> EventsSeen { get; } = new();
 
     public Stream FromChild { get; }
     public Stream ToChild => _toChild;
@@ -57,7 +77,24 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
         switch (kind) {
             case MessageKind.Welcome:
                 foreach (var plugin in WireCodec.Decode<Welcome>(body).Plugins) {
-                    _childSide.Send(new PluginLoaded(plugin.Index, true, ""));
+                    var asked = Events.Select(name => new Registration(RegistrationKind.Event, name, "", "", ""))
+                        .Concat(Hooks.Select(name => new Registration(RegistrationKind.Hook, name, "0", HooksMustAnswer ? "1" : "", ""))).ToArray();
+
+                    // Like a real plugin process, it says "loaded" only after the emulator answered what it registered.
+                    if (asked.Length > 0) {
+                        _childSide.Send(new Register(FirstRegistration + plugin.Index, plugin.Index, asked));
+                    }
+                    else {
+                        _childSide.Send(new PluginLoaded(plugin.Index, true, ""));
+                    }
+                }
+
+                break;
+            case MessageKind.RegisterResult:
+                var registered = WireCodec.Decode<RegisterResult>(body).Correlation;
+
+                if (registered >= FirstRegistration) {
+                    _childSide.Send(new PluginLoaded((ushort)(registered - FirstRegistration), true, ""));
                 }
 
                 break;
@@ -90,8 +127,14 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 }
 
                 break;
+            case MessageKind.Event:
+                EventsSeen.Enqueue(WireCodec.Decode<Event>(body));
+                break;
             case MessageKind.Shutdown:
-                Kill();
+                if (!IgnoreShutdown) {
+                    Kill();
+                }
+
                 break;
         }
     }
@@ -112,7 +155,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
             }
         }
 
-        _childSide.Send(new HookResult(hook.Correlation, HookStatus.Answered, hook.Body.Reverse().ToArray()));
+        _childSide.Send(new HookResult(hook.Correlation, HookStatus.Answered, HookAnswer?.Invoke(hook) ?? hook.Body.Reverse().ToArray()));
     }
 }
 
@@ -132,7 +175,7 @@ internal sealed class FakeLauncher(Action<FakePluginProcess>? configure = null) 
 
     public IPluginChild Start(string group, PluginOptions options)
     {
-        var child = new FakePluginProcess();
+        var child = new FakePluginProcess { Group = group };
         configure?.Invoke(child);
 
         lock (Children) {

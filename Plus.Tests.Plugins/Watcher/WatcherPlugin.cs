@@ -39,6 +39,20 @@ public sealed class WhoCommand(IPlayers players) : ICommand
     }
 }
 
+/// <summary>Hands work to the plugin's queue, as a hook does for work that makes calls.</summary>
+[Command("later")]
+public sealed class LaterCommand(IPluginQueue queue) : ICommand
+{
+    public ValueTask ExecuteAsync(CommandContext context)
+    {
+        var player = context.Player;
+        queue.Post(async _ => await player.WhisperAsync("from the queue"));
+        context.Reply("posted");
+
+        return ValueTask.CompletedTask;
+    }
+}
+
 [HookOptions(Priority = 10)]
 public sealed class ChatFilter : IHook<PlayerChatting>
 {
@@ -57,6 +71,9 @@ public sealed class ChatFilter : IHook<PlayerChatting>
                 break;
             case "boom":
                 throw new InvalidOperationException("the chat filter failed on purpose");
+            case "hang":
+                Thread.Sleep(Timeout.Infinite);
+                break;
             case "call":
                 try {
                     e.Player.WhisperAsync("a call from a hook").AsTask().Wait();

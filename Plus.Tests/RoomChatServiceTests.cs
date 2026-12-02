@@ -762,6 +762,7 @@ public sealed class RoomChatServiceTests
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         events.Chat = text => new(false, "", text + " from a plugin");
 
         await world.Service.Chat(world.Sender, "hello", 1);
@@ -776,6 +777,7 @@ public sealed class RoomChatServiceTests
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         events.Chat = _ => new(false, "", "a bad word");
         world.Filter.Replacement = "a *** word";
 
@@ -789,6 +791,7 @@ public sealed class RoomChatServiceTests
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         events.Chat = _ => new(false, "", "line one\nline two " + new string('x', 300));
 
         await world.Service.Chat(world.Sender, "hello", 1);
@@ -803,6 +806,7 @@ public sealed class RoomChatServiceTests
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         events.Chat = _ => new(true, "Not in this room.", "");
 
         await world.Service.Chat(world.Sender, "hello", 1);
@@ -815,10 +819,58 @@ public sealed class RoomChatServiceTests
     }
 
     [Fact]
+    public async Task TheChatLogKeepsWhatThePlayerTypedAlsoForAWhisper()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = text => new(false, "", text + " from a plugin");
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+        await world.Service.Whisper(world.Sender, "Bob secret words", 2);
+
+        Assert.Equal(["hello", "<Whisper to Bob>: secret words"], world.Logs.Entries.Select(entry => entry.Message));
+        Assert.Contains("secret words from a plugin", Text(Assert.Single(world.RecipientPackets, packet => Text(packet.Payload).Contains("secret")).Payload));
+    }
+
+    [Fact]
+    public async Task ABannedPhraseInTheTextOfAPluginStopsTheLineAndIsNotCountedAgainstThePlayer()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        world.Filter.BannedWord = "badword";
+        events.Chat = text => new(false, "", text + " badword");
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+        await world.Service.Whisper(world.Sender, "Bob hello", 1);
+
+        Assert.Equal(0, world.Sender.GetHabbo().BannedPhraseCount);
+        Assert.Empty(world.RecipientPackets);
+        Assert.Empty(world.SenderPackets);
+        Assert.DoesNotContain(events.Seen, line => line.StartsWith("chat ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ABannedPhraseOfThePlayerIsCountedAndDoesNotReachPlugins()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        world.Filter.BannedWord = "badword";
+
+        await world.Service.Chat(world.Sender, "a badword", 1);
+
+        Assert.Equal(1, world.Sender.GetHabbo().BannedPhraseCount);
+        Assert.Empty(events.Seen);
+    }
+
+    [Fact]
     public async Task AnEmptyTextFromAPluginStopsTheLine()
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         events.Chat = _ => new(false, "", " \n ");
 
         await world.Service.Chat(world.Sender, "hello", 1);
@@ -834,6 +886,7 @@ public sealed class RoomChatServiceTests
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         world.Commands.Handled = true;
         await world.Service.Chat(world.Sender, ":wave", 1);
         world.Commands.Handled = false;
@@ -853,6 +906,7 @@ public sealed class RoomChatServiceTests
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         world.AddHiddenSpeechTrigger("magic");
 
         await world.Service.Chat(world.Sender, "magic", 1);
@@ -865,6 +919,7 @@ public sealed class RoomChatServiceTests
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         events.Chat = text => new(false, "", text.ToUpperInvariant());
 
         await world.Service.Whisper(world.Sender, "Bob secret words", 2);
@@ -878,6 +933,7 @@ public sealed class RoomChatServiceTests
     {
         var (plugins, events) = Plugins();
         var world = new World(plugins: plugins);
+        events.Forget();
         events.Chat = text => new(text == "stop me", "", text);
 
         await world.Service.Whisper(world.Sender, "Bob stop me", 2);
@@ -956,6 +1012,12 @@ public sealed class RoomChatServiceTests
             Add(users, SenderUser);
             RecipientUser = new RoomUser(8, 2, 12, _room, Recipient, TestChatEmotions.Unused, TestRewardProgress.Unused);
             Add(users, RecipientUser);
+
+            // Plugins hear a line only of a player who is logged in and in the room.
+            if (plugins != null) {
+                plugins.PlayerLoggedIn(Sender.GetHabbo());
+                plugins.PlayerEnteredRoom(Sender.GetHabbo(), _room, SenderUser);
+            }
             var clientManager = ClientDirectory.Create(out var clients);
             Clients = clients;
             Clients.ByUserId[7] = Sender;
@@ -1067,6 +1129,9 @@ public sealed class RoomChatServiceTests
     private sealed class RecordingFilter : IWordFilterManager
     {
         public bool Banned { get; set; }
+
+        /// <summary>A text with this word is banned, also when <see cref="Banned"/> is false.</summary>
+        public string BannedWord { get; set; } = "";
         public string Replacement { get; set; } = "";
         public List<string> Checked { get; } = [];
         public void Init() { }
@@ -1076,7 +1141,7 @@ public sealed class RoomChatServiceTests
 
             return Replacement.Length == 0 ? message : Replacement;
         }
-        public bool CheckBannedWords(string message) => Banned;
+        public bool CheckBannedWords(string message) => Banned || BannedWord.Length > 0 && message.Contains(BannedWord, StringComparison.Ordinal);
         public bool IsFiltered(string message) => Banned;
     }
 

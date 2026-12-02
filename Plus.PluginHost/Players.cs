@@ -47,6 +47,12 @@ internal sealed class PlayerDirectory
     private ulong _listVersion;
     private Dictionary<int, PlayerState> _gone = [];
 
+    /// <summary>
+    /// The newest state updates for players whose login this plugin has not had yet. A plugin that waits for the rows of a player
+    /// gets the login later than the updates that every plugin process gets at once.
+    /// </summary>
+    private readonly Dictionary<int, Early> _early = [];
+
     public IEnumerable<PlayerState> Online => _online.Values;
 
     public PlayerState? Find(int id) => _online.GetValueOrDefault(id);
@@ -66,6 +72,7 @@ internal sealed class PlayerDirectory
     {
         _listVersion = version;
         _gone = [];
+        _early.Clear();
         var listed = new HashSet<int>();
 
         foreach (var player in players) {
@@ -104,9 +111,20 @@ internal sealed class PlayerDirectory
             case PluginEventType.PlayerLoggedIn:
                 var login = WireCodec.Decode<PlayerSnapshot>(body);
 
-                return included ? Find(login.Id) ?? PlayerState.From(login, online: true) : _online.GetOrAdd(login.Id, _ => PlayerState.From(login, online: true));
+                if (included) {
+                    return Find(login.Id) ?? PlayerState.From(login, online: true);
+                }
+
+                var known = _online.GetOrAdd(login.Id, _ => PlayerState.From(login, online: true));
+
+                if (_early.Remove(login.Id, out var early)) {
+                    early.ApplyTo(known, version);
+                }
+
+                return known;
             case PluginEventType.PlayerLoggedOut:
                 var logout = WireCodec.Decode<PlayerSnapshot>(body);
+                _early.Remove(logout.Id);
 
                 if (included) {
                     return PlayerState.From(logout with { RoomId = 0 }, online: false);
@@ -145,21 +163,53 @@ internal sealed class PlayerDirectory
                 if (!included && Find(idle.PlayerId) is { } resting) {
                     resting.IsIdle = idle.Idle;
                 }
+                else if (!included && version != 0) {
+                    EarlyOf(idle.PlayerId).Idle = (idle.Idle, version);
+                }
 
                 return Find(idle.PlayerId);
             case PluginEventType.PlayerChanged:
                 var change = WireCodec.Decode<PlayerChange>(body);
 
                 if (!included && Find(change.PlayerId) is { } changed) {
-                    changed.Name = change.Name;
-                    changed.Look = change.Look;
-                    changed.Gender = change.Gender;
-                    changed.Motto = change.Motto;
+                    Early.Take(changed, change);
+                }
+                else if (!included && version != 0) {
+                    EarlyOf(change.PlayerId).Change = (change, version);
                 }
 
                 return Find(change.PlayerId);
             default:
                 return null;
+        }
+    }
+
+    private Early EarlyOf(int playerId) => _early.TryGetValue(playerId, out var early) ? early : _early[playerId] = new();
+
+    /// <summary>State updates with their numbers. Updates come in order, so the last one is the newest.</summary>
+    private sealed class Early
+    {
+        public (PlayerChange Value, ulong Version)? Change;
+        public (bool Value, ulong Version)? Idle;
+
+        /// <summary>Applies what is newer than the login.</summary>
+        public void ApplyTo(PlayerState player, ulong login)
+        {
+            if (Change is { } change && change.Version > login) {
+                Take(player, change.Value);
+            }
+
+            if (Idle is { } idle && idle.Version > login) {
+                player.IsIdle = idle.Value;
+            }
+        }
+
+        public static void Take(PlayerState player, in PlayerChange change)
+        {
+            player.Name = change.Name;
+            player.Look = change.Look;
+            player.Gender = change.Gender;
+            player.Motto = change.Motto;
         }
     }
 }

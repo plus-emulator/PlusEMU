@@ -32,7 +32,9 @@ The build writes the plugin to `bin/Debug/net11.0/<id>.dll` in the plugin's fold
 
 ## Start a plugin of your own
 
-Copy one example folder and change three things:
+The quickest start is the `plus-plugin` template. [Your first plugin](../../docs/plugins/authors/first-plugin.md) shows the steps.
+
+You can also copy one example folder and change three things:
 
 1. `plugin.json`: a new `id`, `name` and `version`.
 2. The project file: `AssemblyName` is the new id.

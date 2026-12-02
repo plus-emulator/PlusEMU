@@ -1,10 +1,10 @@
+#region first
 using Plus.Plugin;
 using Plus.Plugin.Testing;
 using Xunit;
 
 namespace Guide.Tests;
 
-#region first
 public sealed class WelcomeTests
 {
     [Fact]
@@ -14,7 +14,7 @@ public sealed class WelcomeTests
 
         var frank = await hotel.LoginAsync("Frank");
 
-        Assert.Equal("Welcome, Frank. 1 players are online.", frank.Whispers[0]);
+        Assert.Equal("Welcome, Frank. Players online: 1.", frank.Whispers[0]);
     }
 }
 #endregion

@@ -59,6 +59,13 @@ public sealed partial class FakeHotel
     public Task<IReadOnlyList<RoomAction>?> MoveInteractionAsync(FurniMove move) =>
         InteractAsync(move.Furni, nameof(IFurniInteraction.OnMove), (furni, actions) => furni.OnMove(move, actions));
 
+    /// <summary>
+    /// Runs a Wired effect of the plugin as the plugin process does, as on a hook thread. With avatars, as from an avatar source, the effect runs once
+    /// for each avatar, with that avatar as <see cref="WiredHook.Actor"/>. Returns all actions of the answer, or null when the emulator took no such box.
+    /// </summary>
+    public Task<IReadOnlyList<RoomAction>?> RunEffectAsync<TEffect>(WiredHook hook, params AvatarInfo[] avatars) where TEffect : IWiredEffect =>
+        throw new NotImplementedException();
+
     internal string? TriggerName(Type trigger) => _triggers.GetValueOrDefault(trigger);
 
     private void Dropped(string message) => AddLog(PluginLogLevel.Warning, message);

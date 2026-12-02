@@ -66,9 +66,9 @@ public sealed class PluginPlayerServiceTests
     }
 
     [Fact]
-    public void ALookThatThePlayerOwnsIsTakenWithoutRewardsForThePlayer()
+    public async Task ALookThatThePlayerOwnsIsTakenWithoutRewardsForThePlayer()
     {
-        Assert.True(Profiles().SetLook(_client, "hr-2.hd-3", "f"));
+        Assert.True(await Profiles().SetLook(_client, "hr-2.hd-3", "f"));
 
         Assert.Equal("hr-2.hd-3", _habbo.Look);
         Assert.Single(_writes, sql => sql.Contains("look"));
@@ -78,20 +78,20 @@ public sealed class PluginPlayerServiceTests
     }
 
     [Fact]
-    public void ALookIsTheSameWhenOnlyTheOrderOfItsPartsDiffers()
+    public async Task ALookIsTheSameWhenOnlyTheOrderOfItsPartsDiffers()
     {
-        Assert.True(Profiles(_ => "hd-3.hr-2").SetLook(_client, "hr-2.hd-3", "M"));
+        Assert.True(await Profiles(_ => "hd-3.hr-2").SetLook(_client, "hr-2.hd-3", "M"));
 
         Assert.Equal("hd-3.hr-2", _habbo.Look);
     }
 
     [Fact]
-    public void ALookWithClothesThePlayerDoesNotOwnIsRefused()
+    public async Task ALookWithClothesThePlayerDoesNotOwnIsRefused()
     {
-        Assert.False(Profiles(_ => "hr-9.hd-3").SetLook(_client, "hr-2.hd-3", "M"));
-        Assert.False(Profiles().SetLook(_client, "hr-2.hd-3", "X"));
+        Assert.False(await Profiles(_ => "hr-9.hd-3").SetLook(_client, "hr-2.hd-3", "M"));
+        Assert.False(await Profiles().SetLook(_client, "hr-2.hd-3", "X"));
         _habbo.Clothing = null;
-        Assert.False(Profiles().SetLook(_client, "hr-2.hd-3", "M"));
+        Assert.False(await Profiles().SetLook(_client, "hr-2.hd-3", "M"));
 
         Assert.Equal("hr-1", _habbo.Look);
         Assert.Empty(_writes);
@@ -100,13 +100,13 @@ public sealed class PluginPlayerServiceTests
     }
 
     [Fact]
-    public void AMottoFromThePluginIsCleanedAndFilteredLikeTheMottoOfAPlayer()
+    public async Task AMottoFromThePluginIsCleanedAndFilteredLikeTheMottoOfAPlayer()
     {
         _habbo.TimeMuted = 60;
         var profiles = Profiles();
 
-        profiles.SetMotto(_client, "  a bad day ");
-        profiles.SetMotto(_client, "again");
+        await profiles.SetMotto(_client, "  a bad day ");
+        await profiles.SetMotto(_client, "again");
 
         Assert.Equal("again", _habbo.Motto);
         Assert.Equal(2, _writes.Count(sql => sql.Contains("motto")));

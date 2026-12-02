@@ -191,20 +191,20 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
         _grants == null ? CallStatus.Unavailable : Outcome(await _grants.GiveFurni(playerId, (uint)definitionId, amount));
 
     public Task<CallOutcome> SetLookAsync(int playerId, string look, string gender) => OnlineAsync(_looks, playerId,
-        (looks, client) => looks.SetLook(client, look, gender) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The hotel refused the look."));
+        async (looks, client) => await looks.SetLook(client, look, gender) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The hotel refused the look."));
 
-    public Task<CallOutcome> SetMottoAsync(int playerId, string motto) => OnlineAsync(_looks, playerId, (looks, client) =>
+    public Task<CallOutcome> SetMottoAsync(int playerId, string motto) => OnlineAsync(_looks, playerId, async (looks, client) =>
     {
-        looks.SetMotto(client, motto);
+        await looks.SetMotto(client, motto);
 
         return CallStatus.Ok;
     });
 
     public Task<CallOutcome> GiveEffectAsync(int playerId, int effectId, int seconds) => OnlineAsync(_effects, playerId,
-        (effects, client) => effects.Give(client, effectId, seconds) ? CallStatus.Ok : new CallOutcome(CallStatus.Unavailable, "The effects of the player are not loaded yet."));
+        (effects, client) => Task.FromResult(effects.Give(client, effectId, seconds) ? CallStatus.Ok : new CallOutcome(CallStatus.Unavailable, "The effects of the player are not loaded yet.")));
 
     public Task<CallOutcome> KickAsync(int playerId, string reason) => OnlineAsync(_moderation, playerId,
-        (moderation, _) => moderation.Kick(playerId, reason) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The player is not in a room."));
+        (moderation, _) => Task.FromResult(moderation.Kick(playerId, reason) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The player is not in a room.")));
 
     public Task<CallOutcome> MuteAsync(int playerId, int seconds)
     {
@@ -263,7 +263,7 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
     }
 
     /// <summary>Runs a change on the session of a player who is online, through a service that may be missing in this hotel.</summary>
-    private Task<CallOutcome> OnlineAsync<TService>(TService? service, int playerId, Func<TService, GameClient, CallOutcome> change) where TService : class
+    private Task<CallOutcome> OnlineAsync<TService>(TService? service, int playerId, Func<TService, GameClient, Task<CallOutcome>> change) where TService : class
     {
         if (service == null) {
             return Task.FromResult<CallOutcome>(CallStatus.Unavailable);
@@ -273,7 +273,7 @@ internal sealed class HotelPluginEnvironment : IPluginEnvironment
             return Task.FromResult(NotOnline);
         }
 
-        return Task.FromResult(change(service, client));
+        return change(service, client);
     }
 
     public async Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name)

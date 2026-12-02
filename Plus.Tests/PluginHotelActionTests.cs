@@ -66,7 +66,7 @@ public partial class PlacedFurniRoomTests
             Assert.Same(_client, args[0]);
             calls.Add($"{method} {string.Join(" ", args.Skip(1))}");
 
-            return method == "SetLook" ? !((string)args[1]!).Contains("nope") : null;
+            return method == "SetLook" ? Task.FromResult(!((string)args[1]!).Contains("nope")) : Task.CompletedTask;
         });
         var bridge = ActionBridge(looks: looks);
 

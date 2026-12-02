@@ -38,10 +38,10 @@ public interface IUserProfileService
     void ChangeMotto(GameClient session, string motto);
 
     /// <summary>Changes the look for the hotel, for example for a plugin. Returns false when the player does not own all of the clothes or the look is not valid.</summary>
-    bool SetLook(GameClient session, string figure, string gender);
+    Task<bool> SetLook(GameClient session, string figure, string gender);
 
     /// <summary>Changes the motto for the hotel, with the length and word filter rules of a change by the player.</summary>
-    void SetMotto(GameClient session, string motto);
+    Task SetMotto(GameClient session, string motto);
     void SetFocusPreference(GameClient session, bool enabled);
     Task SetChatStylePreference(GameClient session, int bubbleId);
     Task SetChatDisplayPreferences(GameClient session, int chatMode, int bubbleWidth, int scrollSpeed);
@@ -202,7 +202,7 @@ public sealed class UserProfileService(
         ShowLook(session, habbo);
     }
 
-    public bool SetLook(GameClient session, string figure, string gender)
+    public async Task<bool> SetLook(GameClient session, string figure, string gender)
     {
         var habbo = session.GetHabbo();
         gender = gender.ToUpperInvariant();
@@ -211,7 +211,7 @@ public sealed class UserProfileService(
             return false;
         }
 
-        using var account = accountSessionGate.Enter(habbo.Id);
+        using var account = await accountSessionGate.EnterAsync(habbo.Id);
         var look = figureManager.ProcessFigure(figure, gender, wardrobe.GetClothingParts, ClubAccess.LevelFor(habbo.Access));
 
         // The figure check replaces clothes the player may not wear. Then the look is not the one that was asked for, so it is refused.
@@ -293,10 +293,10 @@ public sealed class UserProfileService(
         ShowMotto(habbo);
     }
 
-    public void SetMotto(GameClient session, string motto)
+    public async Task SetMotto(GameClient session, string motto)
     {
         var habbo = session.GetHabbo();
-        using var account = accountSessionGate.Enter(habbo.Id);
+        using var account = await accountSessionGate.EnterAsync(habbo.Id);
         var newMotto = FilterMotto(habbo, CleanMotto(motto));
 
         if (newMotto == habbo.Motto) {

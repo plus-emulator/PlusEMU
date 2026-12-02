@@ -68,65 +68,65 @@ internal static class PluginQuery
 
         switch (query.Op) {
             case TableOp.Get: {
-                var select = Select(table);
-                select.Sql += $" WHERE {KeyMatch(table, select, arguments)}";
+                    var select = Select(table);
+                    select.Sql += $" WHERE {KeyMatch(table, select, arguments)}";
 
-                return async (connection, transaction) => new TableResult(0, await select.ReadAsync(connection, transaction, table));
-            }
+                    return async (connection, transaction) => new TableResult(0, await select.ReadAsync(connection, transaction, table));
+                }
             case TableOp.GetMany:
                 return GetMany(table, query.Rows ?? []);
             case TableOp.Range: {
-                var column = Searchable(table, query.Column);
-                Arguments(table, query, 2);
-                var select = Select(table);
-                var order = query.Descending ? "DESC" : "ASC";
-                select.Sql += $" WHERE `{column.Name}` BETWEEN {select.Add(column.Value(arguments[0], table))} AND {select.Add(column.Value(arguments[1], table))}" +
-                              $" ORDER BY `{column.Name}` {order}, {table.KeyList} LIMIT {Limit(query.Limit)}";
+                    var column = Searchable(table, query.Column);
+                    Arguments(table, query, 2);
+                    var select = Select(table);
+                    var order = query.Descending ? "DESC" : "ASC";
+                    select.Sql += $" WHERE `{column.Name}` BETWEEN {select.Add(column.Value(arguments[0], table))} AND {select.Add(column.Value(arguments[1], table))}" +
+                                  $" ORDER BY `{column.Name}` {order}, {table.KeyList} LIMIT {Limit(query.Limit)}";
 
-                return Rows(table, select);
-            }
-            case TableOp.Where: {
-                var column = Searchable(table, query.Column);
-                Arguments(table, query, 1);
-                var select = Select(table);
-                select.Sql += $" WHERE `{column.Name}` = {select.Add(column.Value(arguments[0], table))} ORDER BY {table.KeyList} LIMIT {Limit(query.Limit)}";
-
-                return Rows(table, select);
-            }
-            case TableOp.Top: {
-                var column = Searchable(table, query.Column);
-                var select = Select(table);
-                select.Sql += $" ORDER BY `{column.Name}` DESC, {table.KeyList} LIMIT {Limit(query.Limit)}";
-
-                return Rows(table, select);
-            }
-            case TableOp.Count: {
-                var count = new PluginStatement { Sql = $"SELECT COUNT(*) FROM `{table.SqlName}`" };
-
-                return async (connection, transaction) => new TableResult(await count.NumberAsync(connection, transaction), []);
-            }
-            case TableOp.Upsert: {
-                if (query.Rows is not [var row]) {
-                    throw new PluginStorageException($"An upsert on the table `{table.Name}` takes exactly one row.");
+                    return Rows(table, select);
                 }
+            case TableOp.Where: {
+                    var column = Searchable(table, query.Column);
+                    Arguments(table, query, 1);
+                    var select = Select(table);
+                    select.Sql += $" WHERE `{column.Name}` = {select.Add(column.Value(arguments[0], table))} ORDER BY {table.KeyList} LIMIT {Limit(query.Limit)}";
 
-                var upsert = Upsert(table, [row.Cells ?? []]);
+                    return Rows(table, select);
+                }
+            case TableOp.Top: {
+                    var column = Searchable(table, query.Column);
+                    var select = Select(table);
+                    select.Sql += $" ORDER BY `{column.Name}` DESC, {table.KeyList} LIMIT {Limit(query.Limit)}";
 
-                return async (connection, transaction) =>
-                {
-                    await upsert.ExecuteAsync(connection, transaction);
+                    return Rows(table, select);
+                }
+            case TableOp.Count: {
+                    var count = new PluginStatement { Sql = $"SELECT COUNT(*) FROM `{table.SqlName}`" };
 
-                    return new TableResult(0, []);
-                };
-            }
+                    return async (connection, transaction) => new TableResult(await count.NumberAsync(connection, transaction), []);
+                }
+            case TableOp.Upsert: {
+                    if (query.Rows is not [var row]) {
+                        throw new PluginStorageException($"An upsert on the table `{table.Name}` takes exactly one row.");
+                    }
+
+                    var upsert = Upsert(table, [row.Cells ?? []]);
+
+                    return async (connection, transaction) =>
+                    {
+                        await upsert.ExecuteAsync(connection, transaction);
+
+                        return new TableResult(0, []);
+                    };
+                }
             case TableOp.Add:
                 return Add(table, query);
             case TableOp.Delete: {
-                var delete = new PluginStatement();
-                delete.Sql = $"DELETE FROM `{table.SqlName}` WHERE {KeyMatch(table, delete, arguments)}";
+                    var delete = new PluginStatement();
+                    delete.Sql = $"DELETE FROM `{table.SqlName}` WHERE {KeyMatch(table, delete, arguments)}";
 
-                return async (connection, transaction) => new TableResult(await delete.ExecuteAsync(connection, transaction), []);
-            }
+                    return async (connection, transaction) => new TableResult(await delete.ExecuteAsync(connection, transaction), []);
+                }
             default:
                 throw new PluginStorageException($"The table operation {(byte)query.Op} is unknown.");
         }

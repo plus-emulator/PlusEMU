@@ -358,7 +358,8 @@ internal sealed class PlayerDataStore(IReadOnlyList<TableModel> tables)
                         }
                     }
                 }
-            });
+            }
+            );
         }
     }
 

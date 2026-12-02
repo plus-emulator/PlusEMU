@@ -64,6 +64,7 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
         if (access != null) {
             access.AccessChanged += habbo => RightsChanged?.Invoke(habbo.Id);
         }
+
         _game = game;
         _maintenance = maintenance;
         _grants = grants;

@@ -1018,6 +1018,7 @@ public sealed class RoomChatServiceTests
                 plugins.PlayerLoggedIn(Sender.GetHabbo());
                 plugins.PlayerEnteredRoom(Sender.GetHabbo(), _room, SenderUser);
             }
+
             var clientManager = ClientDirectory.Create(out var clients);
             Clients = clients;
             Clients.ByUserId[7] = Sender;

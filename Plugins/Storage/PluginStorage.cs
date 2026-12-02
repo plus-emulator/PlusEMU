@@ -40,7 +40,8 @@ internal sealed partial class PluginStorage : IPluginStorage
             Pooling = true,
             MinimumPoolSize = 0,
             ConnectionTimeout = 10,
-        }.ConnectionString, options.Value, logger, clock) { }
+        }.ConnectionString, options.Value, logger, clock)
+    { }
 
     internal PluginStorage(string connectionString, PluginOptions options, ILogger<PluginStorage> logger, TimeProvider clock)
     {

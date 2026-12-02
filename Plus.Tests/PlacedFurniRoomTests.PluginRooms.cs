@@ -217,7 +217,12 @@ public partial class PlacedFurniRoomTests
     {
         var chair = RoomsDefinition(120);
         RoomsInventory(Owned(60, chair), Owned(61, chair), Owned(62, chair));
-        var placement = new WatchedPlacement(RoomsPlacement(), placed => { if (placed == 1) _client.GetHabbo().CurrentRoom = null; });
+        var placement = new WatchedPlacement(RoomsPlacement(), placed =>
+        {
+            if (placed == 1) {
+                _client.GetHabbo().CurrentRoom = null;
+            }
+        });
 
         var (outcome, answer) = await RoomsBridge(placement).PlaceFurniAsync(new(42, 7, [.. Enumerable.Repeat(new FurniPlaceRow(120, 1, 1, 0, "", false, 0), 3)]));
 
@@ -555,8 +560,18 @@ public partial class PlacedFurniRoomTests
     {
         var chair = new ItemDefinition
         {
-            Id = 120, ItemName = "chair_basic", PublicName = "Chair", Type = ItemType.Floor, SpriteId = 1234, InteractionName = "default",
-            Width = 1, Length = 2, Height = 1.5, Stackable = true, Walkable = false, IsSeat = true,
+            Id = 120,
+            ItemName = "chair_basic",
+            PublicName = "Chair",
+            Type = ItemType.Floor,
+            SpriteId = 1234,
+            InteractionName = "default",
+            Width = 1,
+            Length = 2,
+            Height = 1.5,
+            Stackable = true,
+            Walkable = false,
+            IsSeat = true,
         };
         var poster = new ItemDefinition { Id = 121, ItemName = "poster", PublicName = "Poster", Type = ItemType.Wall, SpriteId = 7, InteractionName = "" };
         var bridge = RoomsBridge(items: Proxy<IItemDataManager>((method, args) => method switch

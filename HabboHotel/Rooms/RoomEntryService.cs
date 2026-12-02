@@ -50,6 +50,7 @@ public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, I
         room.GetWired()?.SendEnvironment(session);
         // WIRED Label bubbles: the full list this user may see, once the room is entered.
         room.GetWired()?.SendLabels(session);
+
         // Plugins hear of the entry when the client has the room, so the client can show what they send.
         if (room.Plugins is { } plugins && room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } avatar) {
             plugins.PlayerEnteredRoom(habbo, room, avatar);

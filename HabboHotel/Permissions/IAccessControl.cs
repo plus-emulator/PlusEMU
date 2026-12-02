@@ -15,9 +15,7 @@ public interface IAccessControl
     /// Adds permission keys that are not part of the emulator itself, for example the keys of a plugin, under the name of their owner.
     /// A second call for the same owner replaces its keys. Roles can then hold these keys like any other key.
     /// </summary>
-    void RegisterKeys(string owner, IReadOnlyCollection<PermissionDefinition> keys)
-    {
-    }
+    void RegisterKeys(string owner, IReadOnlyCollection<PermissionDefinition> keys) { }
     void Refresh(int userId);
     bool Outranks(int actorId, int targetId);
     bool TryGetRole(int roleId, out AccessRole role);

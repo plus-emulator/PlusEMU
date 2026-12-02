@@ -162,27 +162,19 @@ internal interface IPluginEvents
     void RoomLoaded(int roomId, string roomName, int ownerId, string ownerName);
 
     /// <summary>A ball went into a goal.</summary>
-    void BallScored(in BallGoal goal)
-    {
-    }
+    void BallScored(in BallGoal goal) { }
 
     /// <summary>A named message from the client of a player whom plugins know as online.</summary>
-    void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body)
-    {
-    }
+    void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body) { }
 
     /// <summary>False while no plugin process runs. State updates are not built then.</summary>
     bool HasProcesses => true;
 
     /// <summary>A state update for every plugin process: the avatar of the player went idle or woke up.</summary>
-    void PlayerIdleChanged(int playerId, bool idle)
-    {
-    }
+    void PlayerIdleChanged(int playerId, bool idle) { }
 
     /// <summary>A state update for every plugin process: the name, look, gender or motto of the player changed.</summary>
-    void PlayerChanged(in PlayerChange change)
-    {
-    }
+    void PlayerChanged(in PlayerChange change) { }
 }
 
 /// <summary>Turns things that happen in the game into events and questions for plugins.</summary>

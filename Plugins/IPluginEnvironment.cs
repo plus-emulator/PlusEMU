@@ -79,9 +79,7 @@ internal interface IPluginEnvironment
     Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name) => Task.FromResult<IReadOnlyList<PlayerProfileRow>>([]);
 
     /// <summary>Makes the plugin's own permission keys known to the hotel, so the owner can give them to ranks.</summary>
-    void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys)
-    {
-    }
+    void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) { }
 
     /// <summary>Which of these keys a player has, and the number of each number key that the player's ranks set. A player who is not online has none.</summary>
     PlayerRightsRow RightsOf(int playerId, IReadOnlyList<string> keys, IReadOnlyList<string> numberKeys) => new(playerId, [], []);
@@ -94,9 +92,7 @@ internal interface IPluginEnvironment
     }
 
     /// <summary>Writes down what a plugin gave, took or did to a player, so the owner can see which plugin did what.</summary>
-    void Audit(string pluginId, string text)
-    {
-    }
+    void Audit(string pluginId, string text) { }
 
     /// <summary>Sends a named message to the client of a player. False when the player is not online.</summary>
     bool SendToClient(int playerId, string name, int request, ReadOnlyMemory<byte> body) => false;
@@ -108,17 +104,13 @@ internal interface IPluginEnvironment
     PluginRegistrations? Registrations => null;
 
     /// <summary>Plugin boxes with these names are new. Furni with these interaction names become Wired boxes, also in loaded rooms.</summary>
-    void WiredBoxesAdded(IReadOnlyCollection<string> names)
-    {
-    }
+    void WiredBoxesAdded(IReadOnlyCollection<string> names) { }
 
     /// <summary>Fires a plugin trigger in a loaded room. The avatar and the furni are 0 or must be in the room.</summary>
     CallStatus FireWiredTrigger(int roomId, string name, int avatar, int furni, int key) => CallStatus.Unavailable;
 
     /// <summary>Plugin furni interactions or balls with these names are new. Furni of a new ball become balls, also in loaded rooms.</summary>
-    void FurniAdded(IReadOnlyCollection<string> names)
-    {
-    }
+    void FurniAdded(IReadOnlyCollection<string> names) { }
 
     /// <summary>
     /// Adds the furniture row of a plugin when the hotel has no furni with its item name. A row of the hotel is never changed.

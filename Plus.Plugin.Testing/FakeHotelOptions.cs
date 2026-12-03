@@ -19,4 +19,7 @@ public sealed class FakeHotelOptions
     /// When false, it only adds the error to <see cref="FakeHotel.Failures"/> and goes on, as the emulator does.
     /// </summary>
     public bool ThrowFailures { get; set; } = true;
+
+    /// <summary>The time that <see cref="TimeProvider"/> gives the plugin at the start. <see cref="FakeHotel.AdvanceAsync"/> moves it.</summary>
+    public DateTimeOffset StartsAt { get; set; } = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
 }

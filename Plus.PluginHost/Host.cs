@@ -153,7 +153,7 @@ internal sealed class Host : IFrameHandler
     internal async ValueTask<byte[]> CallAsync(ushort plugin, CallKind kind, byte[] body)
     {
         if (HookWorkers.Answering) {
-            throw new InvalidOperationException("A hook cannot make calls, because the game waits for its answer. Hand the work to the plugin's queue.");
+            throw HookWorkers.CallInHook();
         }
 
         if (body.Length > LargestCallBytes - CallEnvelope) {

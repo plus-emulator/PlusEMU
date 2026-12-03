@@ -218,6 +218,9 @@ internal sealed class HookWorkers
     [ThreadStatic]
     private static int _thread;
 
+    [ThreadStatic]
+    private static Exception? _callInHook;
+
     public HookWorkers(int threads)
     {
         _since = new long[threads];
@@ -231,6 +234,26 @@ internal sealed class HookWorkers
 
     /// <summary>True on a thread that answers a question right now. Calls to the emulator are refused there.</summary>
     public static bool Answering => _answering;
+
+    /// <summary>
+    /// The error for a call from a hook. It is kept, because the hook may throw the task of the call away.
+    /// <see cref="ThrowIfCalled"/> then fails the hook after it returns.
+    /// </summary>
+    public static Exception CallInHook() =>
+        _callInHook = new InvalidOperationException("A hook cannot make calls, because the game waits for its answer. Use IPluginQueue.Post for work that makes calls.");
+
+    /// <summary>Forgets an earlier call, before a hook runs.</summary>
+    public static void BeginAnswer() => _callInHook = null;
+
+    /// <summary>Throws the error of a call that the hook made, also when the hook did not wait for it.</summary>
+    public static void ThrowIfCalled()
+    {
+        if (_callInHook is { } call) {
+            _callInHook = null;
+
+            throw call;
+        }
+    }
 
     /// <summary>Returns false when too much work waits already. That happens when the threads hang in plugin code.</summary>
     public bool Post(Action work)

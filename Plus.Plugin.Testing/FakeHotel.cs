@@ -16,6 +16,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
 {
     private const string HostSdk = "1.0";
     private const int LongestRconAnswer = 32_000;
+    private const string HookCallError = "A hook cannot make calls, because the game waits for its answer. Use IPluginQueue.Post for work that makes calls.";
     private const int LargestFromClient = 8 * 1024;
     private const int LargestToClient = 64 * 1024;
 
@@ -63,6 +64,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
     private bool _stopped;
     private bool _draining;
     private bool _answering;
+    private Exception? _callInHook;
     private int _failuresSeen;
     private int _lastFurniId;
 
@@ -550,7 +552,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
     internal ValueTask CallAsync(FakePlayer? player, bool online)
     {
         if (_answering) {
-            throw new InvalidOperationException("A hook cannot make calls, because the game waits for its answer. Hand the work to the plugin's queue.");
+            // The hook may throw the task of the call away, so the error is kept and fails the hook after it returns.
+            throw _callInHook = new InvalidOperationException(HookCallError);
         }
 
         if (online && player is { IsOnline: false }) {
@@ -902,9 +905,14 @@ public sealed partial class FakeHotel : IAsyncDisposable
     private bool Ask(HandlerBinding hook, IPluginHook question)
     {
         _answering = true;
+        _callInHook = null;
 
         try {
             hook.Invoke(Services.GetRequiredService(hook.Class), question);
+
+            if (_callInHook is { } call) {
+                throw call;
+            }
 
             return true;
         }

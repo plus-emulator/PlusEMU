@@ -360,7 +360,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
         try {
             var question = EventCodec.Question(this, type, body);
+            HookWorkers.BeginAnswer();
             hooks[handler].Answer(_provider!.GetRequiredService(hooks[handler].Class), question);
+            HookWorkers.ThrowIfCalled();
 
             return (HookStatus.Answered, EventCodec.Answer(question));
         }

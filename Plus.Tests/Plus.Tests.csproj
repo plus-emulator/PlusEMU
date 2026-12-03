@@ -17,6 +17,7 @@
     <ProjectReference Include="..\tools\Plus.CodeStyle\Plus.CodeStyle.csproj" />
     <ProjectReference Include="..\Plus.Plugin.Testing\Plus.Plugin.Testing.csproj" />
     <ProjectReference Include="..\Plus.Plugin.Contract\Plus.Plugin.Contract.csproj" />
+    <ProjectReference Include="..\Plus.Plugin.Analyzers\Plus.Plugin.Analyzers.csproj" />
     <!-- An example that the tests run in the fake hotel, as an author would. -->
     <ProjectReference Include="..\examples\plugins\BattlePass\BattlePass.csproj" />
   </ItemGroup>

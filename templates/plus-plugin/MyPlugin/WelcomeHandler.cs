@@ -7,7 +7,7 @@ public sealed class WelcomeHandler(ISettings<MyPluginSettings> settings, ITexts<
     public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context)
     {
         if (settings.Value.WelcomeOnLogin) {
-            await e.Player.WhisperAsync(string.Format(texts.Value.Welcome, e.Player.Name));
+            await e.Player.WhisperAsync(texts.Value.Welcome.Format(new { player = e.Player.Name }));
         }
     }
 }

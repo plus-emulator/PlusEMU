@@ -13,6 +13,6 @@ public sealed class MyPluginSettings
 [Texts]
 public sealed class MyPluginTexts
 {
-    public string Welcome { get; set; } = "Welcome to the hotel, {0}!";
-    public string Hello { get; set; } = "Hello, {0}!";
+    public string Welcome { get; set; } = "Welcome to the hotel, {player}!";
+    public string Hello { get; set; } = "Hello, {player}!";
 }

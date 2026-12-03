@@ -13,6 +13,7 @@ public sealed class EchoPlugin : PluginBase
     {
         _dataDirectory = context.Plugin.DataDirectory;
         File.WriteAllText(Path.Combine(_dataDirectory, "started.txt"), context.Plugin.Version);
+        File.WriteAllText(Path.Combine(_dataDirectory, "clock.txt"), context.Services.GetService<TimeProvider>()?.GetUtcNow().ToString("O") ?? "none");
         context.Services.GetRequiredService<IPluginLog>().Info("echo started");
 
         return ValueTask.CompletedTask;

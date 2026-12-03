@@ -32,6 +32,17 @@ public sealed class PluginProcessTests
     }
 
     [Fact]
+    public async Task APluginReadsTheRealTimeFromTimeProvider()
+    {
+        await using var harness = await new PluginHarness().Add("echo").Started();
+
+        var written = File.ReadAllText(Path.Combine(harness.DataDirectory("echo"), "clock.txt"));
+
+        Assert.True(DateTimeOffset.TryParse(written, out var time), $"clock.txt holds '{written}'");
+        Assert.InRange(time, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
     public async Task APluginsFolderGivenAsARelativePathWorks()
     {
         var harness = new PluginHarness();

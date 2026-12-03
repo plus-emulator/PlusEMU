@@ -58,6 +58,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StackCopy", "examples\plugi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BattlePass", "examples\plugins\BattlePass\BattlePass.csproj", "{B435DC13-AFD1-45D6-8F4E-CF29F8FC7529}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Plus.Plugin.Contract", "Plus.Plugin.Contract\Plus.Plugin.Contract.csproj", "{10B554B1-50F1-49FF-82AC-5F043C9CEA37}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -438,6 +440,22 @@ Global
 		{B435DC13-AFD1-45D6-8F4E-CF29F8FC7529}.Release|x86.Build.0 = Release|Any CPU
 		{B435DC13-AFD1-45D6-8F4E-CF29F8FC7529}.Release|x64.ActiveCfg = Release|Any CPU
 		{B435DC13-AFD1-45D6-8F4E-CF29F8FC7529}.Release|x64.Build.0 = Release|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Debug|Mixed Platforms.ActiveCfg = Debug|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Debug|Mixed Platforms.Build.0 = Debug|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Debug|x86.Build.0 = Debug|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Debug|x64.Build.0 = Debug|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Release|Any CPU.Build.0 = Release|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Release|Mixed Platforms.ActiveCfg = Release|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Release|Mixed Platforms.Build.0 = Release|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Release|x86.ActiveCfg = Release|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Release|x86.Build.0 = Release|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Release|x64.ActiveCfg = Release|Any CPU
+		{10B554B1-50F1-49FF-82AC-5F043C9CEA37}.Release|x64.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

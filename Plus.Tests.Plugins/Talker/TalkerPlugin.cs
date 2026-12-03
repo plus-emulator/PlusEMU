@@ -18,7 +18,7 @@ public sealed record Hello(string Text);
 public sealed record Greeting(PlayerId Player, string Name, string Text, Mood Mood, RoomId? Room, IReadOnlyList<int> Numbers);
 
 [Message("talker.ask")]
-public sealed record Ask(int A, int B);
+public sealed record Ask(int A, int B) : IRequest<Sum>;
 
 [Message("talker.sum")]
 public sealed record Sum(int Total);
@@ -27,7 +27,7 @@ public sealed record Sum(int Total);
 public sealed record Fail(string Why);
 
 [Message("talker.failask")]
-public sealed record FailAsk(int A);
+public sealed record FailAsk(int A) : IRequest<Sum>;
 
 [Message("talker.big")]
 public sealed record Big(string Text);

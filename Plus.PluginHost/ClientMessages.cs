@@ -38,7 +38,7 @@ internal sealed record MessageBinding(Type Class, Type Message, Func<object, obj
             return null;
         };
 
-    private static Func<object, object, MessageContext, ValueTask<object?>> BindRequest<TRequest, TAnswer>() where TRequest : class where TAnswer : class =>
+    private static Func<object, object, MessageContext, ValueTask<object?>> BindRequest<TRequest, TAnswer>() where TRequest : class, IRequest<TAnswer> where TAnswer : class =>
         async (handler, request, context) => await ((IRequestHandler<TRequest, TAnswer>)handler).HandleAsync((TRequest)request, context);
 }
 

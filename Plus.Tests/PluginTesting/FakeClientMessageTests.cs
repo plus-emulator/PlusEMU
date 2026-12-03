@@ -17,7 +17,7 @@ public sealed record DemoState(PlayerId Player, int Points, Mood Mood);
 public sealed record Bump(int By);
 
 [Message("demo.ask")]
-public sealed record Ask(string Question);
+public sealed record Ask(string Question) : IRequest<Answer>;
 
 [Message("demo.answer")]
 public sealed record Answer(string Text);
@@ -84,7 +84,7 @@ public sealed class FakeClientMessageTests
         await hotel.ClientReadyAsync(frank);
 
         Assert.True(await hotel.SendFromClientAsync(frank, new Bump(3)));
-        Assert.Equal(new Answer("Frank asked why"), await hotel.RequestFromClientAsync<Answer>(frank, new Ask("why")));
+        Assert.Equal(new Answer("Frank asked why"), await hotel.RequestFromClientAsync(frank, new Ask("why")));
 
         Assert.Equal(new DemoState(frank.Id, 3, Mood.Happy), frank.Messages[^1]);
         Assert.False(await hotel.SendFromClientAsync(frank, new Unnamed(1)));

@@ -10,7 +10,7 @@ public sealed record PointsState(PlayerId Player, long Points);
 public sealed record Claim(string Reward);
 
 [Message("guide.top")]
-public sealed record TopRequest(int Count);
+public sealed record TopRequest(int Count) : IRequest<TopAnswer>;
 
 [Message("guide.top_answer")]
 public sealed record TopAnswer(IReadOnlyList<long> Points);

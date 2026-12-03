@@ -401,8 +401,11 @@ public sealed partial class FakeHotel : IAsyncDisposable
     /// <summary>The client part of a player sends a message. Returns false when the plugin dropped it, as for a message that has no handler.</summary>
     public async Task<bool> SendFromClientAsync(FakePlayer player, object message) => (await FromClientAsync(player, message)).Handled;
 
-    /// <summary>The client part of a player sends a request. Returns the answer, or null when the plugin dropped the request.</summary>
-    public async Task<TAnswer?> RequestFromClientAsync<TAnswer>(FakePlayer player, object request) where TAnswer : class => (TAnswer?)(await FromClientAsync(player, request)).Answer;
+    /// <summary>
+    /// The client part of a player sends a request. Returns the answer, after the trip through JSON.
+    /// Throws when the plugin has no handler for the request, or when the handler failed.
+    /// </summary>
+    public Task<TAnswer> RequestFromClientAsync<TAnswer>(FakePlayer player, IRequest<TAnswer> request) where TAnswer : class => throw new NotImplementedException();
 
     /// <summary>A website runs an RCON command of the plugin.</summary>
     public async Task<RconResult> RconAsync(string command, params string[] arguments)

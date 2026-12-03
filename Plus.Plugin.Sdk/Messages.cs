@@ -22,10 +22,16 @@ public interface IMessageHandler<in TMessage> where TMessage : class
 }
 
 /// <summary>
-/// Answers a request from the client part of a player. Runs on the plugin's queue.
-/// The request and the answer are both <see cref="MessageAttribute"/> records.
+/// Marks a <see cref="MessageAttribute"/> record as a request from the client part, and names the type of its answer.
+/// The answer record needs no <see cref="MessageAttribute"/>: it goes back with the request.
 /// </summary>
-public interface IRequestHandler<in TRequest, TAnswer> where TRequest : class where TAnswer : class
+public interface IRequest<TAnswer> where TAnswer : class;
+
+/// <summary>
+/// Answers a request from the client part of a player. Runs on the plugin's queue.
+/// The request implements <see cref="IRequest{TAnswer}"/> with the same answer type, so the two cannot disagree.
+/// </summary>
+public interface IRequestHandler<in TRequest, TAnswer> where TRequest : class, IRequest<TAnswer> where TAnswer : class
 {
     ValueTask<TAnswer> HandleAsync(TRequest request, MessageContext context);
 }

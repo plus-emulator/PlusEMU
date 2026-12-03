@@ -27,7 +27,7 @@ public sealed record RewardView(string Kind, int Amount, int FurniClientId, bool
 public sealed record StateMessage(int SeasonId, long Xp, int Level, bool GoldPass, IReadOnlyList<int> FreeClaimed, IReadOnlyList<int> GoldClaimed);
 
 [Message("battlepass.claim")]
-public sealed record ClaimRequest(int Level, PassTrack Track = PassTrack.Free);
+public sealed record ClaimRequest(int Level, PassTrack Track = PassTrack.Free) : IRequest<ClaimResult>;
 
 /// <param name="Error">A short code such as <c>no_gold_pass</c>. The client part turns it into a text.</param>
 [Message("battlepass.claim_result")]
@@ -38,11 +38,11 @@ public sealed record ClaimResult(bool Ok, string Error = "")
 
 /// <param name="Price">The price that the player confirmed. A purchase at another price is refused.</param>
 [Message("battlepass.buy_gold_pass")]
-public sealed record BuyGoldPassRequest(Price Price);
+public sealed record BuyGoldPassRequest(Price Price) : IRequest<PurchaseResult>;
 
 /// <param name="Level">The tier to buy. It must be the next tier of the player, so a repeated request buys nothing more.</param>
 [Message("battlepass.buy_level")]
-public sealed record BuyLevelRequest(int Level, Price Price);
+public sealed record BuyLevelRequest(int Level, Price Price) : IRequest<PurchaseResult>;
 
 [Message("battlepass.buy_result")]
 public sealed record PurchaseResult(bool Ok, string Error = "")

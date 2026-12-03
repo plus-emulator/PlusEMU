@@ -31,11 +31,12 @@ Ask for `ISettings<T>` or `ITexts<T>` in the constructor. Read `Value` each time
 
 <!-- sample: docs/plugins/authors/samples/Guide/Settings.cs#read -->
 ```csharp
-public sealed class DailyGift(Points points, ISettings<GuideSettings> settings, ITexts<GuideTexts> texts, IPluginLog log) : IEventHandler<PlayerLoggedIn>
+public sealed class DailyGift(Points points, ISettings<GuideSettings> settings, ITexts<GuideTexts> texts, TimeProvider clock, IPluginLog log)
+    : IEventHandler<PlayerLoggedIn>
 {
     public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context)
     {
-        var day = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var day = clock.GetUtcNow().ToString("yyyy-MM-dd");
 
         if (!settings.Value.DailyGift || e.Player.Data<Visits>().LastDay == day) {
             return;

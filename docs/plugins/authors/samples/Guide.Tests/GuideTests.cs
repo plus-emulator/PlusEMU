@@ -66,6 +66,23 @@ public sealed class GuideTests
     }
     #endregion
 
+    #region clock
+    [Fact]
+    public async Task TheDailyGiftComesAgainTheNextDay()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+        await hotel.LogoutAsync(frank);
+        await hotel.LoginAsync(frank);
+        await hotel.LogoutAsync(frank);
+
+        await hotel.AdvanceAsync(TimeSpan.FromDays(1));
+        await hotel.LoginAsync(frank);
+
+        Assert.Equal(20, (await hotel.Storage.Table<PointsRow>().GetAsync(frank.Id))!.Points);
+    }
+    #endregion
+
     #region settings
     [Fact]
     public async Task TheDailyGiftFollowsTheSettings()

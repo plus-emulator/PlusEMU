@@ -47,7 +47,7 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `SendFromClientAsync(player, message)`, `RequestFromClientAsync<TAnswer>(player, request)` | The client part sends a message or a request. |
 | `RconAsync(name, parameters)` | A website runs an RCON command. |
 | `ChangeSettingAsync(name, value)`, `ChangeText(name, value)` | The owner changes a setting or a text. |
-| `AdvanceAsync(time)` | Fake time passes. Jobs run, and player data is saved every 5 seconds. |
+| `AdvanceAsync(time)` | Fake time passes. Jobs run, player data is saved every 5 seconds, and `TimeProvider` moves. |
 | `UseInteractionAsync(use)`, `WalkOnInteractionAsync(step)`, `WalkOffInteractionAsync(step)`, `PlaceInteractionAsync(placement)`, `MoveInteractionAsync(move)` | A step of a furni interaction runs. The result is the list of its actions, or null when the emulator would not ask the plugin. |
 | `StopAsync()` | The plugin stops and saves its player data. |
 
@@ -77,6 +77,7 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 - `options.ThrowFailures`: by default, the step throws the error of plugin code that failed, so your test shows it. Set it to `false` to test what the emulator does instead: it writes the failure down and goes on.
 - `options.Classes`: only these classes of the plugin take part. Use it to test one class alone.
 - `options.PluginId`: an id when the classes are not in a plugin DLL with a `plugin.json`.
+- `options.StartsAt`: the time that `TimeProvider` gives the plugin at the start. The default is 7 December 2026, 12:00 UTC.
 
 A player gets keys with `player.Grant(key)` and numbers with `player.SetNumber(key, number)`.
 

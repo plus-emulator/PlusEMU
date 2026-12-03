@@ -103,7 +103,7 @@ public sealed class CopyRoomCommand(IRooms rooms) : ICommand<CopyArguments>
 
 <!-- sample: docs/plugins/authors/samples/Guide/Furni.cs#goal -->
 ```csharp
-public sealed class GoalBell(IRooms rooms, IPlayers players) : IEventHandler<BallScored>
+public sealed class GoalBell(IRooms rooms, IPlayers players, TimeProvider clock) : IEventHandler<BallScored>
 {
     public async ValueTask HandleAsync(BallScored e, EventContext context)
     {
@@ -115,7 +115,7 @@ public sealed class GoalBell(IRooms rooms, IPlayers players) : IEventHandler<Bal
         await rooms.FireTriggerAsync<Bell>(e.RoomId, key: (int)e.Team);
 
         if (e.Player != null) {
-            await players.Actions.GiveCurrencyAsync(e.Player.Id, Currency.Duckets, 5, $"goal:{e.RoomId}:{e.Ball.Id}:{e.Player.Id}:{DateTime.UtcNow:yyyyMMddHHmm}");
+            await players.Actions.GiveCurrencyAsync(e.Player.Id, Currency.Duckets, 5, $"goal:{e.RoomId}:{e.Ball.Id}:{e.Player.Id}:{clock.GetUtcNow():yyyyMMddHHmm}");
         }
     }
 }

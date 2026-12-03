@@ -75,6 +75,53 @@ A hook answers a question while the game waits, for example "may this player say
 
 Several hooks can run at the same time, also next to the queue. State that a hook shares with other code needs a lock. See [Hooks](hooks.md).
 
+## The time
+
+Read the time from `TimeProvider`. Take it in the constructor, like any other service. Do not read `DateTime.Now` or `DateTime.UtcNow`: a test cannot move them.
+
+<!-- sample: docs/plugins/authors/samples/Guide/Settings.cs#read -->
+```csharp
+public sealed class DailyGift(Points points, ISettings<GuideSettings> settings, ITexts<GuideTexts> texts, TimeProvider clock, IPluginLog log)
+    : IEventHandler<PlayerLoggedIn>
+{
+    public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context)
+    {
+        var day = clock.GetUtcNow().ToString("yyyy-MM-dd");
+
+        if (!settings.Value.DailyGift || e.Player.Data<Visits>().LastDay == day) {
+            return;
+        }
+
+        e.Player.Data<Visits>().LastDay = day;
+        await points.AddAsync(e.Player.Id, settings.Value.PointsPerDay);
+        await e.Player.WhisperAsync(string.Format(texts.Value.DailyGift, settings.Value.PointsPerDay, e.Player.Name));
+        log.Info($"{e.Player.Name} got the daily gift.");
+    }
+}
+```
+
+In the emulator, `TimeProvider` gives the real time. In the fake hotel it starts at `options.StartsAt` and moves only with `AdvanceAsync`. So a test can check what happens on the next day:
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#clock -->
+```csharp
+[Fact]
+public async Task TheDailyGiftComesAgainTheNextDay()
+{
+    await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+    var frank = await hotel.LoginAsync("Frank");
+    await hotel.LogoutAsync(frank);
+    await hotel.LoginAsync(frank);
+    await hotel.LogoutAsync(frank);
+
+    await hotel.AdvanceAsync(TimeSpan.FromDays(1));
+    await hotel.LoginAsync(frank);
+
+    Assert.Equal(20, (await hotel.Storage.Table<PointsRow>().GetAsync(frank.Id))!.Points);
+}
+```
+
+For work that runs again and again, use a [scheduled job](scheduled-jobs.md), not a timer.
+
 ## Calls
 
 A call asks the emulator to do something, such as `WhisperAsync`, `GiveCurrencyAsync` or a table write. A call that fails throws `PluginCallException`. Its `Error` says why:

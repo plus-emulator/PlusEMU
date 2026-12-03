@@ -21,11 +21,12 @@ public sealed class GuideTexts
 #endregion
 
 #region read
-public sealed class DailyGift(Points points, ISettings<GuideSettings> settings, ITexts<GuideTexts> texts, IPluginLog log) : IEventHandler<PlayerLoggedIn>
+public sealed class DailyGift(Points points, ISettings<GuideSettings> settings, ITexts<GuideTexts> texts, TimeProvider clock, IPluginLog log)
+    : IEventHandler<PlayerLoggedIn>
 {
     public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context)
     {
-        var day = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var day = clock.GetUtcNow().ToString("yyyy-MM-dd");
 
         if (!settings.Value.DailyGift || e.Player.Data<Visits>().LastDay == day) {
             return;

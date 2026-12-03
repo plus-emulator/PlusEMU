@@ -3,10 +3,17 @@ using Plus.Plugin;
 
 namespace Examples.Wardrobe;
 
-[PermissionKey("wardrobe.max_looks", Description = "How many looks a player may save", HasNumber = true)]
 public sealed class WardrobePlugin : PluginBase
 {
     public override void Configure(IPluginBuilder builder) => builder.Services.AddSingleton<Looks>();
+}
+
+public static class Permissions
+{
+    [PermissionKey(Description = "How many looks a player may save", HasNumber = true)]
+    public const string MaxLooks = "wardrobe.max_looks";
+
+    public const string Use = "wardrobe.use";
 }
 
 [Table("looks")]
@@ -50,7 +57,7 @@ public sealed class Looks(IStorage storage, ISettings<WardrobeSettings> settings
 {
     public ITable<SavedLook> Table => storage.Table<SavedLook>();
 
-    public int MaxFor(IPlayer player) => player.Number("wardrobe.max_looks", settings.Value.MaxLooksWithoutRankNumber);
+    public int MaxFor(IPlayer player) => player.Number(Permissions.MaxLooks, settings.Value.MaxLooksWithoutRankNumber);
 
     public ValueTask<IReadOnlyList<SavedLook>> OfAsync(IPlayer player) =>
         Table.WhereAsync(look => look.PlayerId, player.Id, MaxFor(player) + 1);
@@ -58,7 +65,7 @@ public sealed class Looks(IStorage storage, ISettings<WardrobeSettings> settings
     public static string Key(LookName name) => name.Name.Trim().ToLowerInvariant();
 }
 
-[Command("savelook", Description = "Saves your look under a name", Permission = "wardrobe.use")]
+[Command("savelook", Description = "Saves your look under a name", Permission = Permissions.Use)]
 public sealed class SaveLookCommand(Looks looks, ITexts<WardrobeTexts> texts) : ICommand<LookName>
 {
     public async ValueTask ExecuteAsync(CommandContext context, LookName arguments)
@@ -77,7 +84,7 @@ public sealed class SaveLookCommand(Looks looks, ITexts<WardrobeTexts> texts) : 
     }
 }
 
-[Command("wearlook", Description = "Puts on a look you saved", Permission = "wardrobe.use")]
+[Command("wearlook", Description = "Puts on a look you saved", Permission = Permissions.Use)]
 public sealed class WearLookCommand(Looks looks, IPlayers players, ITexts<WardrobeTexts> texts) : ICommand<LookName>
 {
     public async ValueTask ExecuteAsync(CommandContext context, LookName arguments)
@@ -96,7 +103,7 @@ public sealed class WearLookCommand(Looks looks, IPlayers players, ITexts<Wardro
     }
 }
 
-[Command("deletelook", Description = "Deletes a look you saved", Permission = "wardrobe.use")]
+[Command("deletelook", Description = "Deletes a look you saved", Permission = Permissions.Use)]
 public sealed class DeleteLookCommand(Looks looks, ITexts<WardrobeTexts> texts) : ICommand<LookName>
 {
     public async ValueTask ExecuteAsync(CommandContext context, LookName arguments)
@@ -107,7 +114,7 @@ public sealed class DeleteLookCommand(Looks looks, ITexts<WardrobeTexts> texts) 
     }
 }
 
-[Command("looks", Description = "Lists the looks you saved", Permission = "wardrobe.use")]
+[Command("looks", Description = "Lists the looks you saved", Permission = Permissions.Use)]
 public sealed class ListLooksCommand(Looks looks, ITexts<WardrobeTexts> texts) : ICommand
 {
     public async ValueTask ExecuteAsync(CommandContext context)

@@ -2,8 +2,13 @@ using Plus.Plugin;
 
 namespace Examples.WalkLimit;
 
-[PermissionKey("walklimit.ignore", Description = "May walk without the limit")]
 public sealed class WalkLimitPlugin : PluginBase;
+
+public static class Permissions
+{
+    [PermissionKey(Description = "May walk without the limit")]
+    public const string Ignore = "walklimit.ignore";
+}
 
 [Settings]
 public sealed class WalkLimitSettings
@@ -15,7 +20,7 @@ public sealed class WalkRateLimit(ISettings<WalkLimitSettings> settings) : IHook
 {
     public void Handle(PlayerWalkRequested e)
     {
-        if (e.SinceLastRequest < settings.Value.ShortestGap && !e.Player.Has("walklimit.ignore")) {
+        if (e.SinceLastRequest < settings.Value.ShortestGap && !e.Player.Has(Permissions.Ignore)) {
             e.Cancel();
         }
     }

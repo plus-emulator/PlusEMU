@@ -578,10 +578,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         var rconCommands = new Dictionary<string, Type>(StringComparer.Ordinal);
         var keys = new List<string>();
 
-        foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {
-            foreach (var key in type.GetCustomAttributes<PermissionKeyAttribute>()) {
-                keys.Add(key.Key);
-                registrations.Add(new(RegistrationKind.Permission, key.Key, key.Description, key.HasNumber ? "1" : "", ""));
+        foreach (var type in types.Where(type => type.IsClass && (!type.IsAbstract || type.IsSealed))) {
+            foreach (var (key, description, hasNumber) in DeclaredKeys.Of(type)) {
+                keys.Add(key);
+                registrations.Add(new(RegistrationKind.Permission, key, description, hasNumber ? "1" : "", ""));
             }
 
             if (type.GetCustomAttribute<CommandAttribute>() is { } command) {

@@ -282,7 +282,7 @@ internal sealed class PlayerRightsStore
 
     private string Declared(string key) => _declared.Contains(key)
         ? key
-        : throw new InvalidOperationException($"The plugin did not declare the permission key '{key}'. Add [PermissionKey(\"{key}\")] to a class of the plugin, so the plugin gets it for every player.");
+        : throw new InvalidOperationException($"The plugin did not declare the permission key '{key}'. Add [PermissionKey] to a const string field with the value \"{key}\", so the plugin gets it for every player.");
 }
 
 /// <summary>A player as one plugin sees them. Calls made through it belong to that plugin.</summary>

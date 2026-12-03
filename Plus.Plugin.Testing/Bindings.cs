@@ -275,3 +275,24 @@ internal sealed class FakeClock(FakeHotel hotel, DateTimeOffset startsAt) : Time
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
         throw new NotSupportedException("A plugin runs timed work as a [Schedule] job, not with a timer of TimeProvider.");
 }
+
+/// <summary>The permission keys that a class declares: on the class itself, or on its <c>const string</c> fields.</summary>
+internal static class DeclaredKeys
+{
+    public static IEnumerable<(string Key, string Description, bool HasNumber)> Of(Type type)
+    {
+        foreach (var key in type.GetCustomAttributes<PermissionKeyAttribute>()) {
+            yield return key.Key.Length > 0
+                ? (key.Key, key.Description, key.HasNumber)
+                : throw new InvalidOperationException($"[PermissionKey] on {type.Name} has no key. Put it on a const string field, whose value is the key, or give the key.");
+        }
+
+        foreach (var field in type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)) {
+            foreach (var key in field.GetCustomAttributes<PermissionKeyAttribute>()) {
+                yield return field is { IsLiteral: true } && field.FieldType == typeof(string) && field.GetRawConstantValue() is string value
+                    ? (key.Key.Length > 0 ? key.Key : value, key.Description, key.HasNumber)
+                    : throw new InvalidOperationException($"[PermissionKey] on {type.Name}.{field.Name} needs a const string field.");
+            }
+        }
+    }
+}

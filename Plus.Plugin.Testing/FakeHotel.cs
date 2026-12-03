@@ -93,7 +93,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
 
         var data = Directory.CreateTempSubdirectory($"plus-plugin-{id}-").FullName;
         var hotel = new FakeHotel(options, new(id, id, version, data), new TPlugin());
-        hotel.Load(types.Where(type => type is { IsAbstract: false, IsClass: true }).ToArray());
+        hotel.Load(types.Where(type => type.IsClass && (!type.IsAbstract || type.IsSealed)).ToArray());
         await hotel.StartPluginAsync();
 
         return hotel;
@@ -544,7 +544,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
     internal string Declared(string permissionKey) => _keys.Contains(permissionKey)
         ? permissionKey
         : throw new InvalidOperationException(
-            $"The plugin did not declare the permission key '{permissionKey}'. Add [PermissionKey(\"{permissionKey}\")] to a class of the plugin, so the plugin gets it for every player.");
+            $"The plugin did not declare the permission key '{permissionKey}'. Add [PermissionKey] to a const string field with the value \"{permissionKey}\", so the plugin gets it for every player.");
 
     /// <summary>The checks before a call to the emulator. A hook runs while the game waits, so it cannot make calls.</summary>
     internal ValueTask CallAsync(FakePlayer? player, bool online)
@@ -720,8 +720,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
 
     private void Register(Type type)
     {
-        foreach (var key in type.GetCustomAttributes<PermissionKeyAttribute>()) {
-            _keys.Add(key.Key);
+        foreach (var (key, _, _) in DeclaredKeys.Of(type)) {
+            _keys.Add(key);
         }
 
         if (type.GetCustomAttribute<CommandAttribute>() is { } attribute) {

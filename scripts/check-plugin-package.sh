@@ -77,6 +77,12 @@ if [ -e "$OUT/Plus.Plugin.Sdk.dll" ]; then
   exit 1
 fi
 
+# The analyzers of the package reach the compiler of the plugin.
+printf 'public static class Clock { public static System.DateTime Now => System.DateTime.UtcNow; }\n' > "$PLUGIN/Clock.cs"
+DOTNET_CLI_HOME="$WORK/home" NUGET_PACKAGES="$WORK/packages" dotnet build "$PLUGIN" -c Release -v q --no-incremental > "$WORK/analyzer-build.log" 2>&1
+rm "$PLUGIN/Clock.cs"
+grep -q PLUS0006 "$WORK/analyzer-build.log" || { echo "FAIL: the analyzers of the package did not run"; cat "$WORK/analyzer-build.log"; exit 1; }
+
 grep -q '"name": "packaged.state"' "$PLUGIN/messages.json" || { echo "FAIL: the build wrote no messages.json with the message record"; exit 1; }
 echo '{}' > "$PLUGIN/messages.json"
 if DOTNET_CLI_HOME="$WORK/home" NUGET_PACKAGES="$WORK/packages" dotnet build "$PLUGIN" -c Release -v q -p:ContinuousIntegrationBuild=true > "$WORK/ci-build.log" 2>&1; then
@@ -87,4 +93,4 @@ grep -q PLUS0101 "$WORK/ci-build.log" || { echo "FAIL: the CI build did not say 
 DOTNET_CLI_HOME="$WORK/home" NUGET_PACKAGES="$WORK/packages" dotnet build "$PLUGIN" -c Release -v q
 
 PLUS_PACKAGED_PLUGIN="$OUT/packaged.dll" dotnet test "$ROOT/Plus.Tests" --filter "FullyQualifiedName~PluginPackageTests" -v q
-echo "OK: a plugin built from the Plus.Plugin.Sdk $VERSION package writes messages.json, loads and answers its command."
+echo "OK: a plugin built from the Plus.Plugin.Sdk $VERSION package runs its analyzers, writes messages.json, loads and answers its command."

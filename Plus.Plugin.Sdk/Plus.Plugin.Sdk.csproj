@@ -19,6 +19,16 @@
     <None Include="build\Plus.Plugin.Sdk.targets" Pack="true" PackagePath="build\" />
   </ItemGroup>
 
+  <!-- The analyzers go where NuGet hands them to the compiler of every plugin project. -->
+  <Target Name="PlusPackAnalyzers" BeforeTargets="_GetPackageFiles">
+    <MSBuild Projects="..\Plus.Plugin.Analyzers\Plus.Plugin.Analyzers.csproj" Targets="Build" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_PlusAnalyzer" />
+    </MSBuild>
+    <ItemGroup>
+      <None Include="@(_PlusAnalyzer)" Pack="true" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
+
   <!-- The tool that writes messages.json goes into tools/, where build/Plus.Plugin.Sdk.targets looks for it. -->
   <Target Name="PlusPackContractTool" BeforeTargets="_GetPackageFiles">
     <MSBuild Projects="..\Plus.Plugin.Contract\Plus.Plugin.Contract.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(MSBuildProjectDirectory)\$(IntermediateOutputPath)contract-tool\" />

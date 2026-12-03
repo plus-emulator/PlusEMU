@@ -7,6 +7,13 @@
 
   <ItemGroup>
     <EmbeddedResource Include="$(MSBuildProjectDirectory)\plugin.json" LogicalName="plugin.json" Condition="Exists('$(MSBuildProjectDirectory)\plugin.json')" />
+    <!-- The analyzers of the SDK read the plugin id from it. -->
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)\plugin.json" Condition="Exists('$(MSBuildProjectDirectory)\plugin.json')" />
+  </ItemGroup>
+
+  <!-- The package brings the analyzers in analyzers/. In the PlusEMU repository they are built from their project. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../Plus.Plugin.Analyzers/Plus.Plugin.Analyzers.csproj') and !Exists('$(MSBuildThisFileDirectory)../analyzers')">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../Plus.Plugin.Analyzers/Plus.Plugin.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Private="false" />
   </ItemGroup>
 
   <!-- The emulator brings the SDK, so the plugin's output folder holds no copy of it. -->

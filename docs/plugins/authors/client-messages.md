@@ -59,7 +59,19 @@ public sealed class PointsPanel(IClientMessages client, IStorage storage) : IEve
 
 ## The messages number
 
-Set `messages` in `plugin.json` when the plugin has a client part, for example `"messages": 1`. The client part states the same number. Volt starts the client part only when the two numbers are equal. Raise the number when you change a message so that an older client part cannot read it.
+Set `messages` in `plugin.json` when the plugin has a client part, for example `"messages": 1`. Volt starts the client part only when its number is the same. Raise the number when you change a message so that an older client part cannot read it.
+
+## `messages.json`
+
+Each build writes `messages.json` next to `plugin.json`. It lists every message record, its direction, its fields and the `messages` number. The build of the client part reads it and makes the TypeScript types, so you write each record once, in C#. Commit the file.
+
+- A message name that does not start with the plugin id and a dot stops the build.
+- A field type that a message cannot carry stops the build. The error names the record and the field.
+- With `ContinuousIntegrationBuild=true`, as in a CI build, the build does not write the file. It stops when the file in the folder is not current.
+- A plugin without messages and without a `messages` number gets no file.
+- Set `<PlusPluginMessages>false</PlusPluginMessages>` in the project file to skip the file.
+
+The format is in [the message contract](../client-messages.md#messagesjson).
 
 ## Rules
 

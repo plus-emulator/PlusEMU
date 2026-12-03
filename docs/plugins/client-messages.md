@@ -78,6 +78,44 @@ A message from a client must fit the record of its handler:
 - A value of a wrong type is not accepted.
 - Unknown properties are ignored.
 
+## `messages.json`
+
+The build of a server plugin writes `messages.json` next to its `plugin.json`. The build of the client part makes its TypeScript types from it. Example:
+
+```json
+{
+  "$comment": "Written by the build from the [Message] records. Do not edit.",
+  "format": 1,
+  "plugin": "guide",
+  "messages": 1,
+  "toClient": [{ "name": "guide.state", "type": "PointsState" }],
+  "fromClient": [{ "name": "guide.claim", "type": "Claim" }],
+  "requests": [{ "name": "guide.top", "type": "TopRequest", "answer": "TopAnswer" }],
+  "types": {
+    "Claim": { "kind": "record", "fields": [{ "name": "reward", "type": "string" }] },
+    "PointsState": { "kind": "record", "fields": [{ "name": "player", "type": "PlayerId" }, { "name": "points", "type": "long" }] },
+    "TopAnswer": { "kind": "record", "fields": [{ "name": "points", "type": "long[]" }] },
+    "TopRequest": { "kind": "record", "fields": [{ "name": "count", "type": "int" }] }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `format` | The version of this format, now `1`. A reader refuses a higher number. |
+| `plugin` | The plugin id. |
+| `messages` | The `messages` number of `plugin.json`, or `0`. |
+| `toClient` | Records that the server part sends: every `[Message]` record that is no request and has no handler. |
+| `fromClient` | Records that the client part sends. The server part has an `IMessageHandler<T>` for each. |
+| `requests` | Records that implement `IRequest<TAnswer>`. `answer` is the type of the answer. |
+| `types` | Every record and enum that the lists use, also nested ones, under their C# names. |
+
+A record has `"kind": "record"` and `fields` in the order of the constructor. A field has `name` (camel case), `type`, and `"optional": true` when the record gives it a default value. An enum has `"kind": "enum"` and its `members`.
+
+A type is `bool`, `int`, `long`, `double`, `string`, `DateTime` (ISO 8601 text), `PlayerId`, `RoomId`, `FurniId`, `AvatarId` (numbers), or a name in `types`. `X?` allows `null`. `X[]` is a list. The two combine from left to right: `int?[]` is a list of nullable ints, `int[]?` is a list or `null`.
+
+The lists are sorted by name and the types by key, with 2 spaces and LF line ends, so the same code always gives the same file.
+
 ## Limits
 
 | Limit | Value |

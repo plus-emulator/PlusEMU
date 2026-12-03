@@ -117,7 +117,7 @@ public sealed class GuideTests
     public async Task AnAchievementIsPaidOnce()
     {
         await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
-        var frank = (await hotel.LoginAsync("Frank")).Grant("guide.vip").SetNumber("guide.reward_bonus", 5);
+        var frank = (await hotel.LoginAsync("Frank")).Grant(Permissions.Vip).SetNumber(Permissions.RewardBonus, 5);
 
         await hotel.PublishAsync(new AchievementUnlocked(frank, "ACH_Login", 2));
         await hotel.PublishAsync(new AchievementUnlocked(frank, "ACH_Login", 2));

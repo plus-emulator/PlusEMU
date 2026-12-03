@@ -79,7 +79,7 @@ A snapshot holds at most 1 MB, which is about 10,000 furni. A larger room answer
 ```csharp
 public sealed record CopyArguments([Rest] string Name);
 
-[Command("copyroom", Description = "Copies this room for you", Permission = "guide.copy_room")]
+[Command("copyroom", Description = "Copies this room for you", Permission = Permissions.CopyRoom)]
 public sealed class CopyRoomCommand(IRooms rooms) : ICommand<CopyArguments>
 {
     public async ValueTask ExecuteAsync(CommandContext context, CopyArguments arguments)

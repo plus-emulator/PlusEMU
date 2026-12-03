@@ -26,7 +26,7 @@ Implement `ICommand<TArguments>` with a record. The SDK reads the words after th
 ```csharp
 public sealed record GiveArguments(string Name, int Amount, [Rest] string Note = "");
 
-[Command("givepoints", Description = "Gives points to a player", Permission = "guide.give")]
+[Command("givepoints", Description = "Gives points to a player", Permission = Permissions.Give)]
 public sealed class GivePointsCommand(IPlayers players, Points points) : ICommand<GiveArguments>
 {
     public async ValueTask ExecuteAsync(CommandContext context, GiveArguments arguments)
@@ -51,7 +51,7 @@ public sealed class GivePointsCommand(IPlayers players, Points points) : IComman
 
 ## Who may use a command
 
-`Permission = "guide.give"` gives the command a permission key. Only players whose rank has that key can use it. For other players the line is normal chat. The key is declared by the command alone; it needs no `[PermissionKey]`. See [Permission keys](permission-keys.md).
+`Permission = Permissions.Give` gives the command a permission key. Only players whose rank has that key can use it. For other players the line is normal chat. The key is declared by the command alone; it needs no `[PermissionKey]`. See [Permission keys](permission-keys.md).
 
 A command without `Permission` is open to every player.
 

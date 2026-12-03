@@ -3,13 +3,11 @@ using Plus.Plugin;
 namespace Guide;
 
 #region grants
-[PermissionKey("guide.vip", Description = "Gets a larger reward")]
-[PermissionKey("guide.reward_bonus", Description = "Extra credits per reward", HasNumber = true)]
 public sealed class AchievementReward(IPlayers players, IPluginLog log) : IEventHandler<AchievementUnlocked>
 {
     public async ValueTask HandleAsync(AchievementUnlocked e, EventContext context)
     {
-        var credits = (e.Player.Has("guide.vip") ? 20 : 10) + e.Player.Number("guide.reward_bonus", 0);
+        var credits = (e.Player.Has(Permissions.Vip) ? 20 : 10) + e.Player.Number(Permissions.RewardBonus, 0);
 
         // The key names the player and the reward, so the hotel pays it only once, also after a restart.
         var key = $"achievement:{e.Player.Id}:{e.Achievement}:{e.Level}";

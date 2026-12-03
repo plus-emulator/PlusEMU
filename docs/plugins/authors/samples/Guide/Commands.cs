@@ -18,7 +18,7 @@ public sealed class HelloCommand : ICommand
 #region typed
 public sealed record GiveArguments(string Name, int Amount, [Rest] string Note = "");
 
-[Command("givepoints", Description = "Gives points to a player", Permission = "guide.give")]
+[Command("givepoints", Description = "Gives points to a player", Permission = Permissions.Give)]
 public sealed class GivePointsCommand(IPlayers players, Points points) : ICommand<GiveArguments>
 {
     public async ValueTask ExecuteAsync(CommandContext context, GiveArguments arguments)

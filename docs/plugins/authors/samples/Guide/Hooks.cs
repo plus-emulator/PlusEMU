@@ -20,12 +20,11 @@ public sealed class NoShouting : IHook<PlayerChatting>
 #endregion
 
 #region walk
-[PermissionKey("guide.fast_walk", Description = "Walks without the click limit")]
 public sealed class ClickLimit : IHook<PlayerWalkRequested>
 {
     public void Handle(PlayerWalkRequested e)
     {
-        if (!e.Player.Has("guide.fast_walk") && e.SinceLastRequest < TimeSpan.FromMilliseconds(200)) {
+        if (!e.Player.Has(Permissions.FastWalk) && e.SinceLastRequest < TimeSpan.FromMilliseconds(200)) {
             e.Cancel();
         }
     }
@@ -46,14 +45,13 @@ public sealed class ThankYou(IPluginQueue queue) : IHook<PlayerChatting>
 #endregion
 
 #region entry
-[PermissionKey("guide.vip_rooms", Description = "Enters the rooms for VIPs")]
 public sealed class VipRooms : IHook<RoomEntering>
 {
     public void Handle(RoomEntering e)
     {
         var forVips = e.Room.Name.StartsWith("VIP", StringComparison.OrdinalIgnoreCase);
 
-        if (forVips && e.Room.OwnerId != e.Player.Id && !e.Player.Has("guide.vip_rooms")) {
+        if (forVips && e.Room.OwnerId != e.Player.Id && !e.Player.Has(Permissions.VipRooms)) {
             e.Cancel("This room is for VIPs.");
         }
     }

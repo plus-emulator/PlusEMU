@@ -36,7 +36,7 @@ public sealed class PickUpMineCommand(IRooms rooms) : ICommand
 #region copy
 public sealed record CopyArguments([Rest] string Name);
 
-[Command("copyroom", Description = "Copies this room for you", Permission = "guide.copy_room")]
+[Command("copyroom", Description = "Copies this room for you", Permission = Permissions.CopyRoom)]
 public sealed class CopyRoomCommand(IRooms rooms) : ICommand<CopyArguments>
 {
     public async ValueTask ExecuteAsync(CommandContext context, CopyArguments arguments)

@@ -20,7 +20,6 @@ public sealed record Greeting(PlayerId Player, string Name, string Text, Mood Mo
 [Message("talker.ask")]
 public sealed record Ask(int A, int B) : IRequest<Sum>;
 
-[Message("talker.sum")]
 public sealed record Sum(int Total);
 
 [Message("talker.fail")]

@@ -107,7 +107,7 @@ public sealed class ClientMessageTests
 
         events.ClientMessage(42, "talker.ask", 7, Json("{\"a\":2,\"b\":3}"));
 
-        await Sent(harness, (42, "talker.sum", 7, "{\"total\":5}"));
+        await Sent(harness, (42, "talker.ask", 7, "{\"total\":5}"));
         Assert.Equal(1, harness.Status("talker").MessagesOut);
     }
 
@@ -122,7 +122,7 @@ public sealed class ClientMessageTests
         events.ClientMessage(42, "talker.failask", 9, Json("{\"a\":1}"));
         events.ClientMessage(42, "talker.ask", 10, Json("{\"a\":1,\"b\":1}"));
 
-        await Sent(harness, (42, "talker.sum", 10, "{\"total\":2}"));
+        await Sent(harness, (42, "talker.ask", 10, "{\"total\":2}"));
         await PluginHarness.Until(() => harness.Status("talker").Failures == 2, "two failed handlers");
         Assert.DoesNotContain(harness.Hotel.ClientSends, send => send.Request == 9);
         Assert.Contains(harness.Hotel.Logs, line => line.Plugin == "talker" && line.Message.Contains("the handler failed on purpose: test"));

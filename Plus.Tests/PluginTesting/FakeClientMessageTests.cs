@@ -27,6 +27,32 @@ public sealed record Unnamed(int Value);
 [Message("demo.big")]
 public sealed record Big(string Text);
 
+[Message("demo.roll")]
+public sealed record Roll(int Sides) : IRequest<Rolled>;
+
+public sealed record Rolled(int Value);
+
+[Message("demo.lonely")]
+public sealed record Lonely(int Value) : IRequest<Rolled>;
+
+[Message("demo.broken")]
+public sealed record BrokenRoll(int Value) : IRequest<Rolled>;
+
+[Message("other.wave")]
+public sealed record ForeignWave(int Times);
+
+public sealed class RollHandler : IRequestHandler<Roll, Rolled>, IRequestHandler<BrokenRoll, Rolled>
+{
+    public ValueTask<Rolled> HandleAsync(Roll request, MessageContext context) => ValueTask.FromResult(new Rolled(request.Sides));
+
+    public ValueTask<Rolled> HandleAsync(BrokenRoll request, MessageContext context) => throw new InvalidOperationException("broken on purpose");
+}
+
+public sealed class ForeignWaveHandler : IMessageHandler<ForeignWave>
+{
+    public ValueTask HandleAsync(ForeignWave message, MessageContext context) => ValueTask.CompletedTask;
+}
+
 public sealed class StateSender(IClientMessages client) : IEventHandler<ClientPartReady>, IMessageHandler<Bump>, IRequestHandler<Ask, Answer>
 {
     private int _points;
@@ -88,6 +114,49 @@ public sealed class FakeClientMessageTests
 
         Assert.Equal(new DemoState(frank.Id, 3, Mood.Happy), frank.Messages[^1]);
         Assert.False(await hotel.SendFromClientAsync(frank, new Unnamed(1)));
+    }
+
+    [Fact]
+    public async Task AnAnswerNeedsNoNameAndItsTypeComesFromTheRequest()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(RollHandler));
+        var frank = await hotel.LoginAsync("Frank");
+
+        Rolled answer = await hotel.RequestFromClientAsync(frank, new Roll(6));
+
+        Assert.Equal(new Rolled(6), answer);
+    }
+
+    [Fact]
+    public async Task ARequestWithoutAHandlerThrowsInsteadOfGivingNull()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(RollHandler));
+        var frank = await hotel.LoginAsync("Frank");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => hotel.RequestFromClientAsync(frank, new Lonely(1)));
+
+        Assert.Contains("no handler for 'demo.lonely'", error.Message);
+    }
+
+    [Fact]
+    public async Task ARequestWhoseHandlerFailedThrows()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(options => options.ThrowFailures = false, typeof(RollHandler));
+        var frank = await hotel.LoginAsync("Frank");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => hotel.RequestFromClientAsync(frank, new BrokenRoll(1)));
+
+        Assert.Contains("'demo.broken' got no answer", error.Message);
+        Assert.Single(hotel.Failures);
+    }
+
+    [Fact]
+    public async Task AHandlerForANameOfAnotherPluginStopsTheStart()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Fake.Start<DemoPlugin>(typeof(ForeignWaveHandler)));
+
+        Assert.Contains("'other.wave'", error.Message);
+        Assert.Contains("must start with 'demo.'", error.Message);
     }
 
     [Fact]

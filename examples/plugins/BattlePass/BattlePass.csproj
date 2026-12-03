@@ -13,6 +13,11 @@
     <ProjectReference Include="..\..\..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" Private="false" ExcludeAssets="runtime" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- The battle pass and its tests still read the real time. Move them to TimeProvider together. -->
+    <NoWarn>$(NoWarn);PLUS0006</NoWarn>
+  </PropertyGroup>
+
   <Import Project="..\..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />
 
 </Project>

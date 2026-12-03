@@ -13,6 +13,11 @@
     <ProjectReference Include="..\..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" Private="false" ExcludeAssets="runtime" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- Echo breaks the hook rule on purpose, to test the checks of the plugin process. -->
+    <NoWarn>$(NoWarn);PLUS0001</NoWarn>
+  </PropertyGroup>
+
   <Import Project="..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />
 
 </Project>

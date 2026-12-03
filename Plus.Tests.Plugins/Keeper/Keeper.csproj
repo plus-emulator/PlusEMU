@@ -13,6 +13,11 @@
     <ProjectReference Include="..\..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" Private="false" ExcludeAssets="runtime" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- Keeper reads keys by text on purpose, to test undeclared keys. -->
+    <NoWarn>$(NoWarn);PLUS0003</NoWarn>
+  </PropertyGroup>
+
   <Import Project="..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />
 
 </Project>

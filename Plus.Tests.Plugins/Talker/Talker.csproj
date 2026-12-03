@@ -16,6 +16,7 @@
   <PropertyGroup>
     <!-- Talker has wrong message names on purpose, to test the checks of the emulator. -->
     <PlusPluginMessages>false</PlusPluginMessages>
+    <NoWarn>$(NoWarn);PLUS0002</NoWarn>
   </PropertyGroup>
 
   <Import Project="..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />

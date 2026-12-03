@@ -156,6 +156,20 @@ public sealed class GuideTests
     }
     #endregion
 
+    #region infostand
+    [Fact]
+    public async Task TheInfoStandShowsThePointsOfAnotherPlayer()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+        var ann = await hotel.LoginAsync("Ann");
+
+        var points = await hotel.RequestFromClientAsync(ann, new PointsOfRequest(frank.Id));
+
+        Assert.Equal(new PointsOf(10), points);
+    }
+    #endregion
+
     #region entry
     [Fact]
     public async Task OnlyVipsEnterAVipRoom()

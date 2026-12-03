@@ -40,3 +40,17 @@ public sealed class PointsPanel(IClientMessages client, IStorage storage) : IEve
     }
 }
 #endregion
+
+#region infostand
+/// <summary>The client part asks for the points of the player whose info stand is open.</summary>
+[Message("guide.points_of")]
+public sealed record PointsOfRequest(PlayerId Player) : IRequest<PointsOf>;
+
+public sealed record PointsOf(long Points);
+
+public sealed class InfoStandPoints(IStorage storage) : IRequestHandler<PointsOfRequest, PointsOf>
+{
+    public async ValueTask<PointsOf> HandleAsync(PointsOfRequest request, MessageContext context) =>
+        new((await storage.Table<PointsRow>().GetAsync(request.Player))?.Points ?? 0);
+}
+#endregion

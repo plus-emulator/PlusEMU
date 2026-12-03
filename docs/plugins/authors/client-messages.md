@@ -57,6 +57,44 @@ public sealed class PointsPanel(IClientMessages client, IStorage storage) : IEve
 - `IRequestHandler<TRequest, TAnswer>` answers a request. The client part gets the answer. `TRequest` must implement `IRequest<TAnswer>` with the same answer type, or the plugin does not build.
 - All of them run on the plugin's queue.
 
+## Data for an info stand or a menu
+
+The client part can add a line to the info stand of a player, or an entry to the menu of an avatar (see [the extension points of Volt](https://github.com/plus-emulator/Volt/blob/main/docs/plugins/extension-points.md)). The data for it often lives on the server, for example the level or the clan of the player that the info stand shows. The client part asks for it with a request that names the player:
+
+<!-- sample: docs/plugins/authors/samples/Guide/Messages.cs#infostand -->
+```csharp
+/// <summary>The client part asks for the points of the player whose info stand is open.</summary>
+[Message("guide.points_of")]
+public sealed record PointsOfRequest(PlayerId Player) : IRequest<PointsOf>;
+
+public sealed record PointsOf(long Points);
+
+public sealed class InfoStandPoints(IStorage storage) : IRequestHandler<PointsOfRequest, PointsOf>
+{
+    public async ValueTask<PointsOf> HandleAsync(PointsOfRequest request, MessageContext context) =>
+        new((await storage.Table<PointsRow>().GetAsync(request.Player))?.Points ?? 0);
+}
+```
+
+A test plays the client part of one player who looks at another:
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#infostand -->
+```csharp
+[Fact]
+public async Task TheInfoStandShowsThePointsOfAnotherPlayer()
+{
+    await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+    var frank = await hotel.LoginAsync("Frank");
+    var ann = await hotel.LoginAsync("Ann");
+
+    var points = await hotel.RequestFromClientAsync(ann, new PointsOfRequest(frank.Id));
+
+    Assert.Equal(new PointsOf(10), points);
+}
+```
+
+The handler reads storage, so it also works for a player who is offline. Keep the answer small: the client part may ask each time the info stand opens.
+
 ## The messages number
 
 Set `messages` in `plugin.json` when the plugin has a client part, for example `"messages": 1`. Volt starts the client part only when its number is the same. Raise the number when you change a message so that an older client part cannot read it.

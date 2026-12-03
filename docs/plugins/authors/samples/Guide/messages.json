@@ -17,6 +17,11 @@
   ],
   "requests": [
     {
+      "name": "guide.points_of",
+      "type": "PointsOfRequest",
+      "answer": "PointsOf"
+    },
+    {
       "name": "guide.top",
       "type": "TopRequest",
       "answer": "TopAnswer"
@@ -29,6 +34,24 @@
         {
           "name": "reward",
           "type": "string"
+        }
+      ]
+    },
+    "PointsOf": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "points",
+          "type": "long"
+        }
+      ]
+    },
+    "PointsOfRequest": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "player",
+          "type": "PlayerId"
         }
       ]
     },

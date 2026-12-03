@@ -5,8 +5,6 @@ using Plus.Plugin;
 namespace Plus.Tests.Plugins.Keeper;
 
 /// <summary>Keeps notes in tables and counts chat lines per player, so the tests can check plugin storage and player data.</summary>
-[PermissionKey("keeper.vip", Description = "Gets the VIP mark of the keeper")]
-[PermissionKey("keeper.max_notes", Description = "How many notes a player may keep", HasNumber = true)]
 [PermissionKey("chat.filter_bypass")]
 public sealed class KeeperPlugin : PluginBase
 {
@@ -20,6 +18,15 @@ public sealed class KeeperPlugin : PluginBase
 
         return ValueTask.CompletedTask;
     }
+}
+
+public static class KeeperKeys
+{
+    [PermissionKey(Description = "Gets the VIP mark of the keeper")]
+    public const string Vip = "keeper.vip";
+
+    [PermissionKey(Description = "How many notes a player may keep", HasNumber = true)]
+    public const string MaxNotes = "keeper.max_notes";
 }
 
 public enum Mood
@@ -100,7 +107,7 @@ public sealed class EarlyMark : IHook<PlayerChatting>
 
         // A hook may read rights, because they are kept in the plugin process.
         if (e.Text == "vip?") {
-            e.Text = e.Player.Has("keeper.vip") ? "a vip" : "no vip";
+            e.Text = e.Player.Has(KeeperKeys.Vip) ? "a vip" : "no vip";
         }
 
         if (e.Text.Contains("order", StringComparison.Ordinal) || e.Text.Contains("fail", StringComparison.Ordinal)) {
@@ -140,7 +147,7 @@ public sealed class RightsCommand : ICommand
             undeclared = "refused";
         }
 
-        context.Reply($"vip={player.Has("keeper.vip")} use={player.Has("keeper.use")} bypass={player.Has("chat.filter_bypass")} notes={player.Number("keeper.max_notes", 3)} other={undeclared}");
+        context.Reply($"vip={player.Has(KeeperKeys.Vip)} use={player.Has("keeper.use")} bypass={player.Has("chat.filter_bypass")} notes={player.Number(KeeperKeys.MaxNotes, 3)} other={undeclared}");
 
         return ValueTask.CompletedTask;
     }

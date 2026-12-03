@@ -405,7 +405,21 @@ public sealed partial class FakeHotel : IAsyncDisposable
     /// The client part of a player sends a request. Returns the answer, after the trip through JSON.
     /// Throws when the plugin has no handler for the request, or when the handler failed.
     /// </summary>
-    public Task<TAnswer> RequestFromClientAsync<TAnswer>(FakePlayer player, IRequest<TAnswer> request) where TAnswer : class => throw new NotImplementedException();
+    public async Task<TAnswer> RequestFromClientAsync<TAnswer>(FakePlayer player, IRequest<TAnswer> request) where TAnswer : class
+    {
+        var type = request.GetType();
+        var name = Names.MessageName(type) ?? $"{type.Name} (no [Message] name)";
+
+        if (!_messages.ContainsKey(name)) {
+            throw new InvalidOperationException($"The plugin has no handler for '{name}'. Add a class that implements IRequestHandler<{type.Name}, {typeof(TAnswer).Name}>.");
+        }
+
+        var (handled, answer) = await FromClientAsync(player, request);
+
+        return answer as TAnswer ?? throw new InvalidOperationException(handled
+            ? $"The request '{name}' got no answer: its handler failed. See hotel.Failures."
+            : $"The request '{name}' was dropped: its JSON is larger than {LargestFromClient / 1024} KB or does not fit the record.");
+    }
 
     /// <summary>A website runs an RCON command of the plugin.</summary>
     public async Task<RconResult> RconAsync(string command, params string[] arguments)
@@ -603,15 +617,22 @@ public sealed partial class FakeHotel : IAsyncDisposable
         return GrantResult.Done;
     }
 
-    /// <summary>Sends a message record to the client part of a player, through JSON as in the emulator. Returns what arrived, or null.</summary>
+    /// <summary>
+    /// Sends a message record to the client part of a player, through JSON as in the emulator. Returns what arrived, or null.
+    /// An answer goes back with its request, so it needs no name of its own.
+    /// </summary>
     internal async ValueTask<object?> SendToClientAsync(IPlayer player, object message, bool answer)
     {
         await CallAsync(null, false);
         ArgumentNullException.ThrowIfNull(message);
         var type = message.GetType();
-        var name = Names.MessageName(type) ?? throw new InvalidOperationException($"{type.Name} needs [Message(\"{Plugin.Id}.<name>\")] to go to a client part.");
+        var name = Names.MessageName(type);
 
-        if (!Names.IsMessageOf(Plugin.Id, name)) {
+        if (!answer && name == null) {
+            throw new InvalidOperationException($"{type.Name} needs [Message(\"{Plugin.Id}.<name>\")] to go to a client part.");
+        }
+
+        if (!answer && !Names.IsMessageOf(Plugin.Id, name!)) {
             throw new InvalidOperationException($"The message name '{name}' of {type.Name} does not belong to this plugin. It must start with '{Plugin.Id}.'.");
         }
 
@@ -768,17 +789,15 @@ public sealed partial class FakeHotel : IAsyncDisposable
         }
     }
 
+    /// <summary>A handler whose record has no name of this plugin stops the start, so the test shows the mistake at once.</summary>
     private void BindMessage(MessageBinding binding)
     {
-        foreach (var record in binding.Answer == null ? [binding.Message] : new[] { binding.Message, binding.Answer }) {
-            if (Names.MessageName(record) is not { } name || !Names.IsMessageOf(Plugin.Id, name)) {
-                AddLog(PluginLogLevel.Warning, $"{binding.Class.Name} is not used: {record.Name} needs [Message(\"{Plugin.Id}.<name>\")], not '{Names.MessageName(record) ?? "no name"}'.");
+        var bound = Names.MessageName(binding.Message)
+            ?? throw new InvalidOperationException($"{binding.Class.Name} handles {binding.Message.Name}, which needs [Message(\"{Plugin.Id}.<name>\")].");
 
-                return;
-            }
+        if (!Names.IsMessageOf(Plugin.Id, bound)) {
+            throw new InvalidOperationException($"{binding.Class.Name} handles '{bound}'. A message name of this plugin must start with '{Plugin.Id}.'.");
         }
-
-        var bound = Names.MessageName(binding.Message)!;
 
         if (!_messages.TryAdd(bound, binding)) {
             AddLog(PluginLogLevel.Warning, $"{binding.Class.Name} is not used: {_messages[bound].Class.Name} handles the message '{bound}' already.");

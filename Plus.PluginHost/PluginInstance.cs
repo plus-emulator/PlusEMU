@@ -174,12 +174,15 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     public bool IsReady(int playerId) => _ready.ContainsKey(playerId);
 
-    /// <summary>Sends a message record to the client of a player. The emulator drops it when the client part is not ready and the message is no answer.</summary>
-    public async ValueTask SendToClientAsync(int playerId, object message, int request)
+    /// <summary>
+    /// Sends a message record to the client of a player. The emulator drops it when the client part is not ready and the message is no answer.
+    /// An answer goes back under the name of its request, so the answer record needs no name of its own.
+    /// </summary>
+    public async ValueTask SendToClientAsync(int playerId, object message, int request, string? requestName = null)
     {
         ArgumentNullException.ThrowIfNull(message);
         var type = message.GetType();
-        var name = ClientJson.NameOf(type) ?? throw new InvalidOperationException($"{type.Name} needs [Message(\"{Plugin.Id}.<name>\")] to go to a client part.");
+        var name = requestName ?? ClientJson.NameOf(type) ?? throw new InvalidOperationException($"{type.Name} needs [Message(\"{Plugin.Id}.<name>\")] to go to a client part.");
 
         if (!PluginChannel.IsMessageOf(Plugin.Id, name)) {
             throw new InvalidOperationException($"The message name '{name}' of {type.Name} does not belong to this plugin. It must start with '{Plugin.Id}.'.");
@@ -212,7 +215,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
 
         if (answer != null) {
-            await SendToClientAsync(incoming.PlayerId, answer, incoming.Request);
+            await SendToClientAsync(incoming.PlayerId, answer, incoming.Request, incoming.Name);
         }
     }
 
@@ -621,9 +624,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 }
             }
 
-            foreach (var (message, answer, run) in MessageBinding.Of(type)) {
+            foreach (var (message, _, run) in MessageBinding.Of(type)) {
                 _services.TryAddSingleton(type);
-                BindMessage(type, message, answer, run);
+                BindMessage(type, message, run);
             }
 
             if (type.GetCustomAttribute<SettingsAttribute>() != null) {
@@ -771,18 +774,14 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
     }
 
-    /// <summary>A handler is bound only when its message, and the answer of a request, carry a name of this plugin. One name has one handler.</summary>
-    private void BindMessage(Type handler, Type message, Type? answer, Func<object, object, MessageContext, ValueTask<object?>> run)
+    /// <summary>A handler is bound only when its message carries a name of this plugin. One name has one handler.</summary>
+    private void BindMessage(Type handler, Type message, Func<object, object, MessageContext, ValueTask<object?>> run)
     {
-        foreach (var record in answer == null ? [message] : new[] { message, answer }) {
-            if (ClientJson.NameOf(record) is not { } name || !PluginChannel.IsMessageOf(Plugin.Id, name)) {
-                Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {record.Name} needs [Message(\"{Plugin.Id}.<name>\")], not '{ClientJson.NameOf(record) ?? "no name"}'.");
+        if (ClientJson.NameOf(message) is not { } bound || !PluginChannel.IsMessageOf(Plugin.Id, bound)) {
+            Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {message.Name} needs [Message(\"{Plugin.Id}.<name>\")], not '{ClientJson.NameOf(message) ?? "no name"}'.");
 
-                return;
-            }
+            return;
         }
-
-        var bound = ClientJson.NameOf(message)!;
 
         if (!_messageHandlers.TryAdd(bound, new(handler, message, run))) {
             Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {_messageHandlers[bound].Class.Name} handles the message '{bound}' already.");

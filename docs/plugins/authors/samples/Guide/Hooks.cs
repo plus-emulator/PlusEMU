@@ -3,7 +3,7 @@ using Plus.Plugin;
 namespace Guide;
 
 #region chat
-[HookOptions(Priority = 10)]
+[HookOptions(Order = 10)]
 public sealed class NoShouting : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e)

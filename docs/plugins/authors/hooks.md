@@ -22,7 +22,7 @@ A furni whose id or definition id does not fit the SDK is not asked about.
 
 <!-- sample: docs/plugins/authors/samples/Guide/Hooks.cs#chat -->
 ```csharp
-[HookOptions(Priority = 10)]
+[HookOptions(Order = 10)]
 public sealed class NoShouting : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e)
@@ -105,7 +105,7 @@ public sealed class ThankYou(IPluginQueue queue) : IHook<PlayerChatting>
 
 `[HookOptions]` sets two things:
 
-- `Priority`: hooks with a lower number run first. Hooks with the same number run in the order of the plugin ids. Each hook sees the text as the hook before it left it. The first hook that cancels ends the question.
+- `Order`: hooks with a lower number run first, like `order` of a hook in a client part. `Priority` is the old name of the same number, and is deprecated. Hooks with the same number run in the order of the plugin ids. Each hook sees the text as the hook before it left it. The first hook that cancels ends the question.
 - `CancelOnError`: a hook that throws or does not answer in time is skipped. With `CancelOnError = true` the action stops instead.
 
 While the plugin is not running, its hooks are not asked, also hooks with `CancelOnError`. A hotel where nobody can chat is worse than a missing check.

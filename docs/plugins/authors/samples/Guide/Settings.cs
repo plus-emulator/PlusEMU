@@ -15,7 +15,7 @@ public sealed class GuideSettings
 [Texts]
 public sealed class GuideTexts
 {
-    public string DailyGift { get; set; } = "Here are your {0} points for today, {1}.";
+    public string DailyGift { get; set; } = "Here are your {points} points for today, {player}.";
     public string TopTitle { get; set; } = "The players with the most points";
 }
 #endregion
@@ -34,7 +34,7 @@ public sealed class DailyGift(Points points, ISettings<GuideSettings> settings, 
 
         e.Player.Data<Visits>().LastDay = day;
         await points.AddAsync(e.Player.Id, settings.Value.PointsPerDay);
-        await e.Player.WhisperAsync(string.Format(texts.Value.DailyGift, settings.Value.PointsPerDay, e.Player.Name));
+        await e.Player.WhisperAsync(texts.Value.DailyGift.Format(new { points = settings.Value.PointsPerDay, player = e.Player.Name }));
         log.Info($"{e.Player.Name} got the daily gift.");
     }
 }

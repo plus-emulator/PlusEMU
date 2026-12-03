@@ -111,8 +111,8 @@ public sealed class MyPluginSettings
 [Texts]
 public sealed class MyPluginTexts
 {
-    public string Welcome { get; set; } = "Welcome to the hotel, {0}!";
-    public string Hello { get; set; } = "Hello, {0}!";
+    public string Welcome { get; set; } = "Welcome to the hotel, {player}!";
+    public string Hello { get; set; } = "Hello, {player}!";
 }
 ```
 
@@ -129,7 +129,7 @@ public sealed class HelloCommand(ITexts<MyPluginTexts> texts) : ICommand
 {
     public ValueTask ExecuteAsync(CommandContext context)
     {
-        context.Reply(string.Format(texts.Value.Hello, context.Player.Name));
+        context.Reply(texts.Value.Hello.Format(new { player = context.Player.Name }));
 
         return ValueTask.CompletedTask;
     }
@@ -149,7 +149,7 @@ public sealed class WelcomeHandler(ISettings<MyPluginSettings> settings, ITexts<
     public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context)
     {
         if (settings.Value.WelcomeOnLogin) {
-            await e.Player.WhisperAsync(string.Format(texts.Value.Welcome, e.Player.Name));
+            await e.Player.WhisperAsync(texts.Value.Welcome.Format(new { player = e.Player.Name }));
         }
     }
 }

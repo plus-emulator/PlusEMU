@@ -16,7 +16,7 @@ public sealed class GuideSettings
 [Texts]
 public sealed class GuideTexts
 {
-    public string DailyGift { get; set; } = "Here are your {0} points for today, {1}.";
+    public string DailyGift { get; set; } = "Here are your {points} points for today, {player}.";
     public string TopTitle { get; set; } = "The players with the most points";
 }
 ```
@@ -44,11 +44,19 @@ public sealed class DailyGift(Points points, ISettings<GuideSettings> settings, 
 
         e.Player.Data<Visits>().LastDay = day;
         await points.AddAsync(e.Player.Id, settings.Value.PointsPerDay);
-        await e.Player.WhisperAsync(string.Format(texts.Value.DailyGift, settings.Value.PointsPerDay, e.Player.Name));
+        await e.Player.WhisperAsync(texts.Value.DailyGift.Format(new { points = settings.Value.PointsPerDay, player = e.Player.Name }));
         log.Info($"{e.Player.Name} got the daily gift.");
     }
 }
 ```
+
+## Placeholders in texts
+
+A text names its placeholders, such as `{player}`. `Format` fills them from an object with the same property names: `texts.Value.DailyGift.Format(new { points, player = e.Player.Name })`. Names ignore case. A placeholder without a value stays in the text, so a translator sees the mistake. Numbers use the invariant culture, and a date is written as `2026-12-07 12:00:00`.
+
+Named placeholders tell a translator what each value means, and the client part of a plugin uses the same idea (`%name%`). Do not use `string.Format` with `{0}` in new texts.
+
+The emulator stores a text the first time the plugin starts. When you rename a placeholder in a later version, a text that the owner already has keeps the old name. Say so in the notes of the new version.
 
 ## Where the owner changes them
 

@@ -87,13 +87,15 @@ public sealed class WhoAmICommand(ITexts<EchoTexts> texts) : ICommand
 }
 
 /// <summary>Reads a permission key in a plugin that handles no event at all.</summary>
-[PermissionKey("echo.loud")]
 [Command("loud")]
 public sealed class LoudCommand : ICommand
 {
+    [PermissionKey]
+    private const string LoudKey = "echo.loud";
+
     public ValueTask ExecuteAsync(CommandContext context)
     {
-        context.Reply(context.Player.Has("echo.loud") ? "loud" : "quiet");
+        context.Reply(context.Player.Has(LoudKey) ? "loud" : "quiet");
 
         return ValueTask.CompletedTask;
     }

@@ -62,7 +62,7 @@ public sealed class PermissionKeyAttribute : Attribute
     /// <summary>On a <c>const string</c> field. The value of the field is the key.</summary>
     public PermissionKeyAttribute() => Key = "";
 
-    /// <summary>On a class. Prefer a <c>const string</c> field, so code can name the key.</summary>
+    [Obsolete("Put [PermissionKey] on a const string field instead, such as `[PermissionKey] public const string Vip = \"guide.vip\";`, and read the key through the field.")]
     public PermissionKeyAttribute(string key) => Key = key;
 
     /// <summary>The key given on a class, or empty on a field.</summary>

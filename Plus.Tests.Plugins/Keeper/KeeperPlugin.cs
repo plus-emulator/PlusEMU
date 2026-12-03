@@ -5,7 +5,6 @@ using Plus.Plugin;
 namespace Plus.Tests.Plugins.Keeper;
 
 /// <summary>Keeps notes in tables and counts chat lines per player, so the tests can check plugin storage and player data.</summary>
-[PermissionKey("chat.filter_bypass")]
 public sealed class KeeperPlugin : PluginBase
 {
     /// <summary>The players and their chat counts as the plugin saw them when it started.</summary>
@@ -27,6 +26,10 @@ public static class KeeperKeys
 
     [PermissionKey(Description = "How many notes a player may keep", HasNumber = true)]
     public const string MaxNotes = "keeper.max_notes";
+
+    /// <summary>A key of the hotel. The plugin declares it only to read it.</summary>
+    [PermissionKey]
+    public const string FilterBypass = "chat.filter_bypass";
 }
 
 public enum Mood
@@ -147,7 +150,7 @@ public sealed class RightsCommand : ICommand
             undeclared = "refused";
         }
 
-        context.Reply($"vip={player.Has(KeeperKeys.Vip)} use={player.Has("keeper.use")} bypass={player.Has("chat.filter_bypass")} notes={player.Number(KeeperKeys.MaxNotes, 3)} other={undeclared}");
+        context.Reply($"vip={player.Has(KeeperKeys.Vip)} use={player.Has("keeper.use")} bypass={player.Has(KeeperKeys.FilterBypass)} notes={player.Number(KeeperKeys.MaxNotes, 3)} other={undeclared}");
 
         return ValueTask.CompletedTask;
     }

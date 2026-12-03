@@ -149,10 +149,10 @@ public sealed class GuideTests
         var frank = await hotel.LoginAsync("Frank");
 
         await hotel.ClientReadyAsync(frank);
-        var top = await hotel.RequestFromClientAsync<TopAnswer>(frank, new TopRequest(3));
+        var top = await hotel.RequestFromClientAsync(frank, new TopRequest(3));
 
         Assert.Equal(new PointsState(frank.Id, 10), frank.Messages[^1]);
-        Assert.Equal([10L], top!.Points);
+        Assert.Equal([10L], top.Points);
     }
     #endregion
 

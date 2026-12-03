@@ -49,7 +49,7 @@ A packet whose body length is below 0 or longer than the rest of the packet is d
 
 - 0 means the message is no question and no answer.
 - Volt gives each question (`volt.messages.request`) its own number above 0.
-- The answer of the server part has the same request number. Its name is the name of the answer record, for example `battlepass.claim_result` for the question `battlepass.claim`.
+- The answer of the server part has the same request number and the name of the question, for example `battlepass.claim`. Volt finds the question by the request number.
 - A question whose handler fails gets no answer. Volt stops waiting after 5 seconds.
 - A request number below 0 is dropped.
 

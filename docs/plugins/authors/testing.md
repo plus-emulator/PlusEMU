@@ -44,7 +44,7 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `PurchaseAsync(player, page, offer, name, amount, credits)` | The player buys an offer. The purchase hooks are asked first, then the plugin gets `PurchaseCompleted`. |
 | `PublishAsync(event)` | Any other event, such as `AchievementUnlocked` or `FurniPlaced`. |
 | `ClientReadyAsync(player)` | The client part is ready. The plugin gets `ClientPartReady`. |
-| `SendFromClientAsync(player, message)`, `RequestFromClientAsync<TAnswer>(player, request)` | The client part sends a message or a request. |
+| `SendFromClientAsync(player, message)`, `RequestFromClientAsync(player, request)` | The client part sends a message or a request. `RequestFromClientAsync` returns the typed answer, and throws when no handler answered. |
 | `RconAsync(name, parameters)` | A website runs an RCON command. |
 | `ChangeSettingAsync(name, value)`, `ChangeText(name, value)` | The owner changes a setting or a text. |
 | `AdvanceAsync(time)` | Fake time passes. Jobs run, player data is saved every 5 seconds, and `TimeProvider` moves. |

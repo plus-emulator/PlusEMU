@@ -2,7 +2,7 @@
 
 A plugin adds features to the Plus emulator without a change to the emulator itself. You write it in C#, build it into one DLL file, and the hotel owner copies that file into the `plugins` folder.
 
-These pages show you how to write, test and load a plugin. Start with [Your first plugin](first-plugin.md).
+These pages show you how to write, test and load a plugin. Start with [Your first plugin](first-plugin.md). The [quick reference](quick-reference.md) has the most used names on one page.
 
 ## What a plugin can do today
 

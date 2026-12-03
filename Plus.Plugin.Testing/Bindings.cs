@@ -260,3 +260,18 @@ internal sealed class FakeCommandContext(FakeHotel hotel, FakePlayer player, IRe
 
     public override void Reply(string text) => hotel.Forget(player.WhisperAsync(text), "reply to a command");
 }
+
+/// <summary>The time of the fake hotel: the start time plus the fake time that passed. Only <see cref="FakeHotel.AdvanceAsync"/> moves it.</summary>
+internal sealed class FakeClock(FakeHotel hotel, DateTimeOffset startsAt) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => startsAt + hotel.Now;
+
+    public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
+
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+    public override long GetTimestamp() => hotel.Now.Ticks;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+        throw new NotSupportedException("A plugin runs timed work as a [Schedule] job, not with a timer of TimeProvider.");
+}

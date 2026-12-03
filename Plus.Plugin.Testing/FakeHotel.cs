@@ -450,7 +450,10 @@ public sealed partial class FakeHotel : IAsyncDisposable
     /// <summary>The owner changes a text, by its name such as <c>level_up</c>.</summary>
     public void ChangeText(string name, string value) => Texts.Set(KnownKey(Texts, name, "text"), value);
 
-    /// <summary>Lets fake time pass. Scheduled jobs run and player data is saved at the times they are due.</summary>
+    /// <summary>
+    /// Lets fake time pass. Scheduled jobs run and player data is saved at the times they are due.
+    /// <see cref="TimeProvider"/> in the plugin moves with it.
+    /// </summary>
     public async Task AdvanceAsync(TimeSpan time)
     {
         RequireRunning();
@@ -658,6 +661,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
         _services.AddSingleton<IPluginContext>(new Context(this));
         _services.AddSingleton(Plugin);
         _services.AddSingleton<IPluginLog>(new FakeLog(this));
+        _services.AddSingleton<TimeProvider>(new FakeClock(this, _options.StartsAt));
         _services.AddSingleton(typeof(ISettings<>), typeof(SettingsHolder<>));
         _services.AddSingleton(typeof(ITexts<>), typeof(TextsHolder<>));
         _services.AddSingleton(this);

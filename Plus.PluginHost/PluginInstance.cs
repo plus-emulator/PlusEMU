@@ -546,6 +546,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton<IPluginContext>(this);
         _services.AddSingleton(Plugin);
         _services.AddSingleton<IPluginLog>(new HostLog(this));
+        _services.AddSingleton(TimeProvider.System);
         _services.AddSingleton(typeof(ISettings<>), typeof(SettingsHolder<>));
         _services.AddSingleton(typeof(ITexts<>), typeof(TextsHolder<>));
         _services.AddSingleton<IPlayers>(new HostPlayers(this));

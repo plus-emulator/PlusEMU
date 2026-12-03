@@ -53,12 +53,20 @@ public interface IClientMessages
 
 /// <summary>
 /// Declares a permission key that the owner gives to ranks, such as <c>walklimit.ignore</c>.
-/// Use it only for a key that no <see cref="CommandAttribute.Permission"/> names. A command declares its own key.
+/// Put it on a <c>const string</c> field: the value of the field is the key, and code uses the field, so a typo does not compile.
+/// A command declares the key in its <see cref="CommandAttribute.Permission"/> by itself.
 /// </summary>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = true, Inherited = false)]
-public sealed class PermissionKeyAttribute(string key) : Attribute
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Field, AllowMultiple = true, Inherited = false)]
+public sealed class PermissionKeyAttribute : Attribute
 {
-    public string Key { get; } = key;
+    /// <summary>On a <c>const string</c> field. The value of the field is the key.</summary>
+    public PermissionKeyAttribute() => Key = "";
+
+    /// <summary>On a class. Prefer a <c>const string</c> field, so code can name the key.</summary>
+    public PermissionKeyAttribute(string key) => Key = key;
+
+    /// <summary>The key given on a class, or empty on a field.</summary>
+    public string Key { get; }
     public string Description { get; init; } = "";
 
     /// <summary>True for a key that carries a number per rank, such as <c>wardrobe.max_looks</c>.</summary>

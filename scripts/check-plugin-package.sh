@@ -60,6 +60,9 @@ public sealed class PackagedCommand : ICommand
         return ValueTask.CompletedTask;
     }
 }
+
+[Message("packaged.state")]
+public sealed record PackagedState(int Count);
 EOF
 
 # A package of the same version from an earlier run must not be used again.
@@ -74,5 +77,14 @@ if [ -e "$OUT/Plus.Plugin.Sdk.dll" ]; then
   exit 1
 fi
 
+grep -q '"name": "packaged.state"' "$PLUGIN/messages.json" || { echo "FAIL: the build wrote no messages.json with the message record"; exit 1; }
+echo '{}' > "$PLUGIN/messages.json"
+if DOTNET_CLI_HOME="$WORK/home" NUGET_PACKAGES="$WORK/packages" dotnet build "$PLUGIN" -c Release -v q -p:ContinuousIntegrationBuild=true > "$WORK/ci-build.log" 2>&1; then
+  echo "FAIL: a CI build passed with a stale messages.json"
+  exit 1
+fi
+grep -q PLUS0101 "$WORK/ci-build.log" || { echo "FAIL: the CI build did not say that messages.json is stale"; cat "$WORK/ci-build.log"; exit 1; }
+DOTNET_CLI_HOME="$WORK/home" NUGET_PACKAGES="$WORK/packages" dotnet build "$PLUGIN" -c Release -v q
+
 PLUS_PACKAGED_PLUGIN="$OUT/packaged.dll" dotnet test "$ROOT/Plus.Tests" --filter "FullyQualifiedName~PluginPackageTests" -v q
-echo "OK: a plugin built from the Plus.Plugin.Sdk $VERSION package loads and answers its command."
+echo "OK: a plugin built from the Plus.Plugin.Sdk $VERSION package writes messages.json, loads and answers its command."

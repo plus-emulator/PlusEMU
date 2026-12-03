@@ -13,6 +13,11 @@
     <ProjectReference Include="..\..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" Private="false" ExcludeAssets="runtime" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <!-- Talker has wrong message names on purpose, to test the checks of the emulator. -->
+    <PlusPluginMessages>false</PlusPluginMessages>
+  </PropertyGroup>
+
   <Import Project="..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />
 
 </Project>

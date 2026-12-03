@@ -82,9 +82,9 @@ A player has the gold pass for one season. It ends with the season. A player who
 |---|---|---|
 | `battlepass.season` | to the client | The season, its end, the tiers with the rewards of both tracks, the price of the gold pass and of a level. |
 | `battlepass.state` | to the client | The points, the tier, the gold pass, and the claimed tiers of each track. |
-| `battlepass.claim` | request | A tier and a track. The answer is `battlepass.claim_result`. |
-| `battlepass.buy_gold_pass` | request | The confirmed price. The answer is `battlepass.buy_result`. |
-| `battlepass.buy_level` | request | The next tier and the confirmed price. The answer is `battlepass.buy_result`. |
+| `battlepass.claim` | request | A tier and a track. The answer is a `ClaimResult`. |
+| `battlepass.buy_gold_pass` | request | The confirmed price. The answer is a `PurchaseResult`. |
+| `battlepass.buy_level` | request | The next tier and the confirmed price. The answer is a `PurchaseResult`. |
 
 A refused request answers with a code: `season_over`, `unknown_tier`, `not_reached`, `already_claimed`, `no_gold_pass`, `not_for_sale`, `price_changed`, `not_enough`, `already_active`, `already_reached`, `last_tier` or `reward_failed`.
 

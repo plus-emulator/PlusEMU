@@ -10,43 +10,41 @@ At the end of this page you have a plugin that says hello, its tests pass, and i
 
 ## 1. Make the packages
 
-A plugin uses two NuGet packages: `Plus.Plugin.Sdk` to build, and `Plus.Plugin.Testing` to test. They are not on NuGet.org yet, so you make them from the repository into a folder of your own.
+A plugin uses three packages: `Plus.Plugin.Sdk` to build, `Plus.Plugin.Testing` to test, and `Plus.Plugin.Templates` for `dotnet new`. Until they are on NuGet.org, you make them from the repository into a folder of your own.
 
-1. Get the repository and go into it:
+1. Get the repository and make the three packages into the folder `~/plus-packages`:
 
    ```sh
    git clone https://github.com/plus-emulator/PlusEMU.git
    cd PlusEMU
+   scripts/pack-plugin-packages.sh ~/plus-packages
    ```
 
-2. Make both packages into the folder `~/plus-packages`:
+2. Install the template from its package:
 
    ```sh
-   dotnet pack Plus.Plugin.Sdk -c Release -o ~/plus-packages
-   dotnet pack Plus.Plugin.Testing -c Release -o ~/plus-packages
+   dotnet new install ~/plus-packages/Plus.Plugin.Templates.1.0.0.nupkg
    ```
-
-3. Tell NuGet to look in that folder:
-
-   ```sh
-   dotnet nuget add source ~/plus-packages --name plus-local
-   ```
-
-NuGet keeps a copy of each package version that it used once. When you make the packages again with the same version, delete the old copies first: `rm -rf ~/.nuget/packages/plus.plugin.sdk ~/.nuget/packages/plus.plugin.testing`.
 
 ## 2. Make the plugin
 
-1. Install the template from the repository folder:
-
-   ```sh
-   dotnet new install templates/plus-plugin
-   ```
-
-2. Go to the folder where you keep your projects, and make a plugin named `Greeter`:
+1. Go to the folder where you keep your projects, and make a plugin named `Greeter`:
 
    ```sh
    dotnet new plus-plugin -n Greeter
    ```
+
+2. Tell NuGet about the package folder for this plugin only. This changes nothing else on your machine:
+
+   ```sh
+   cd Greeter
+   dotnet new nugetconfig
+   dotnet nuget add source ~/plus-packages --name plus-local --configfile nuget.config
+   ```
+
+When the packages are on NuGet.org, `dotnet new install Plus.Plugin.Templates` replaces step 1, and step 2.2 is not needed.
+
+NuGet keeps a copy of each package version that it used once. When you make the packages again with the same version, delete the old copies first: `rm -rf ~/.nuget/packages/plus.plugin.sdk ~/.nuget/packages/plus.plugin.testing`.
 
 Use only letters and digits in the name. The plugin id is the name in lower case, here `greeter`.
 
@@ -69,7 +67,6 @@ Greeter/
 ## 3. Build and test
 
 ```sh
-cd Greeter
 dotnet build
 dotnet test
 ```

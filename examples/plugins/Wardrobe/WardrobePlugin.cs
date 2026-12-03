@@ -43,12 +43,12 @@ public sealed class WardrobeSettings
 [Texts]
 public sealed class WardrobeTexts
 {
-    public string Saved { get; set; } = "Your look is saved as {0}.";
-    public string Full { get; set; } = "You can save {0} looks. Delete one first.";
-    public string Unknown { get; set; } = "You have no look with the name {0}.";
-    public string NotOwned { get; set; } = "You do not own all clothes of the look {0}.";
-    public string Deleted { get; set; } = "The look {0} is deleted.";
-    public string List { get; set; } = "Your looks ({0} of {1}): {2}";
+    public string Saved { get; set; } = "Your look is saved as {name}.";
+    public string Full { get; set; } = "You can save {max} looks. Delete one first.";
+    public string Unknown { get; set; } = "You have no look with the name {name}.";
+    public string NotOwned { get; set; } = "You do not own all clothes of the look {name}.";
+    public string Deleted { get; set; } = "The look {name} is deleted.";
+    public string List { get; set; } = "Your looks ({count} of {max}): {names}";
 }
 
 public sealed record LookName([Rest] string Name);
@@ -74,13 +74,13 @@ public sealed class SaveLookCommand(Looks looks, ITexts<WardrobeTexts> texts) : 
         var name = Looks.Key(arguments);
 
         if (await looks.Table.GetAsync(player.Id, name) == null && (await looks.OfAsync(player)).Count >= looks.MaxFor(player)) {
-            context.Reply(string.Format(texts.Value.Full, looks.MaxFor(player)));
+            context.Reply(texts.Value.Full.Format(new { max = looks.MaxFor(player) }));
 
             return;
         }
 
         await looks.Table.UpsertAsync(new SavedLook { PlayerId = player.Id, Name = name, Look = player.Look, Gender = player.Gender });
-        context.Reply(string.Format(texts.Value.Saved, name));
+        context.Reply(texts.Value.Saved.Format(new { name }));
     }
 }
 
@@ -92,13 +92,13 @@ public sealed class WearLookCommand(Looks looks, IPlayers players, ITexts<Wardro
         var name = Looks.Key(arguments);
 
         if (await looks.Table.GetAsync(context.Player.Id, name) is not { } saved) {
-            context.Reply(string.Format(texts.Value.Unknown, name));
+            context.Reply(texts.Value.Unknown.Format(new { name }));
 
             return;
         }
 
         if (!await players.Actions.SetLookAsync(context.Player.Id, saved.Look, saved.Gender)) {
-            context.Reply(string.Format(texts.Value.NotOwned, name));
+            context.Reply(texts.Value.NotOwned.Format(new { name }));
         }
     }
 }
@@ -110,7 +110,7 @@ public sealed class DeleteLookCommand(Looks looks, ITexts<WardrobeTexts> texts) 
     {
         var name = Looks.Key(arguments);
         var deleted = await looks.Table.DeleteAsync(context.Player.Id, name);
-        context.Reply(string.Format(deleted ? texts.Value.Deleted : texts.Value.Unknown, name));
+        context.Reply((deleted ? texts.Value.Deleted : texts.Value.Unknown).Format(new { name }));
     }
 }
 
@@ -121,6 +121,6 @@ public sealed class ListLooksCommand(Looks looks, ITexts<WardrobeTexts> texts) :
     {
         var saved = await looks.OfAsync(context.Player);
         var names = string.Join(", ", saved.Select(look => look.Name));
-        context.Reply(string.Format(texts.Value.List, saved.Count, looks.MaxFor(context.Player), names));
+        context.Reply(texts.Value.List.Format(new { count = saved.Count, max = looks.MaxFor(context.Player), names }));
     }
 }

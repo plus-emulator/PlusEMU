@@ -9,7 +9,7 @@ public sealed class LevelCommand(Experience experience, ITexts<LevelTexts> texts
     public ValueTask ExecuteAsync(CommandContext context)
     {
         var xp = context.Player.Data<LevelData>().Xp;
-        context.Reply(string.Format(texts.Value.YourLevel, experience.LevelOf(xp), experience.XpToNextLevel(xp)));
+        context.Reply(texts.Value.YourLevel.Format(new { level = experience.LevelOf(xp), xp = experience.XpToNextLevel(xp) }));
 
         return ValueTask.CompletedTask;
     }
@@ -27,7 +27,7 @@ public sealed class TopLevelsCommand(Experience experience, IStorage storage, IP
 
         for (var i = 0; i < rows.Count; i++) {
             var name = profiles.GetValueOrDefault(rows[i].PlayerId)?.Name ?? "?";
-            list.Append('\n').AppendFormat(texts.Value.TopLine, i + 1, name, experience.LevelOf(rows[i].Xp));
+            list.Append('\n').Append(texts.Value.TopLine.Format(new { place = i + 1, player = name, level = experience.LevelOf(rows[i].Xp) }));
         }
 
         await context.Player.AlertAsync(list.ToString());

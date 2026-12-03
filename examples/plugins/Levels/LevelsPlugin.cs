@@ -30,10 +30,10 @@ public sealed class LevelSettings
 [Texts]
 public sealed class LevelTexts
 {
-    public string YourLevel { get; set; } = "You are level {0}. You need {1} more XP for the next level.";
-    public string LevelUp { get; set; } = "Well done! You reached level {0}.";
+    public string YourLevel { get; set; } = "You are level {level}. You need {xp} more XP for the next level.";
+    public string LevelUp { get; set; } = "Well done! You reached level {level}.";
     public string TopTitle { get; set; } = "The players with the highest level";
-    public string TopLine { get; set; } = "{0}. {1} - level {2}";
+    public string TopLine { get; set; } = "{place}. {player} - level {level}";
 }
 
 public sealed class Experience(IPlayers players, ISettings<LevelSettings> settings, ITexts<LevelTexts> texts)
@@ -50,7 +50,7 @@ public sealed class Experience(IPlayers players, ISettings<LevelSettings> settin
         var after = LevelOf(data.Xp);
 
         for (var level = before + 1; level <= after; level++) {
-            await player.WhisperAsync(string.Format(texts.Value.LevelUp, level));
+            await player.WhisperAsync(texts.Value.LevelUp.Format(new { level }));
 
             if (settings.Value.CreditsPerLevel > 0) {
                 await players.Actions.GiveCurrencyAsync(player.Id, Currency.Credits, settings.Value.CreditsPerLevel, OnceKey.Forever($"level:{player.Id}:{level}"));

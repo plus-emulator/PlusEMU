@@ -17,7 +17,14 @@ public interface IHook<in THook> where THook : IPluginHook
 public sealed class HookOptionsAttribute : Attribute
 {
     /// <summary>Hooks with a lower number run first. Hooks with the same number run in the order of the plugin ids.</summary>
-    public int Priority { get; init; }
+    public int Order { get; init; }
+
+    [Obsolete("Use Order. It is the same number, with the name that client hooks use too.")]
+    public int Priority
+    {
+        get => Order;
+        init => Order = value;
+    }
 
     /// <summary>Stops the action when this hook fails or does not answer in time. Without it the hook is skipped.</summary>
     public bool CancelOnError { get; init; }

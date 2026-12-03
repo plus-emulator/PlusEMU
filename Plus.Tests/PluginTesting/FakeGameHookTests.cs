@@ -73,13 +73,13 @@ public sealed class StrictShop : IHook<Purchasing>
     public void Handle(Purchasing e) => throw new InvalidOperationException("shop broke");
 }
 
-[HookOptions(Priority = 1)]
+[HookOptions(Order = 1)]
 public sealed class SecondShop : IHook<Purchasing>
 {
     public void Handle(Purchasing e) => e.Cancel("second");
 }
 
-[HookOptions(Priority = 0)]
+[HookOptions(Order = 0)]
 public sealed class FirstShop : IHook<Purchasing>
 {
     public void Handle(Purchasing e) => e.Cancel("first");

@@ -99,7 +99,7 @@ public sealed class ChatCounter(IPlayers players) : IEventHandler<PlayerChatted>
 }
 
 /// <summary>Two hooks for the same question in one plugin. Each has its own place in the order and its own rule for errors.</summary>
-[HookOptions(Priority = 5)]
+[HookOptions(Order = 5)]
 public sealed class EarlyMark : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e)
@@ -119,7 +119,7 @@ public sealed class EarlyMark : IHook<PlayerChatting>
     }
 }
 
-[HookOptions(Priority = 30, CancelOnError = true)]
+[HookOptions(Order = 30, CancelOnError = true)]
 public sealed class LateMark : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e)

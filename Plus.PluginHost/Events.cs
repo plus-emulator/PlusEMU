@@ -186,7 +186,7 @@ internal static class EventCodec
             else if (contract.GetGenericTypeDefinition() == typeof(IHook<>)) {
                 var bind = typeof(EventCodec).GetMethod(nameof(BindHook), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(subject);
 
-                yield return (subject, new(type, options?.Priority ?? 0, options?.CancelOnError ?? false, (_, _, _) => ValueTask.CompletedTask, (Action<object, object>)bind.Invoke(null, null)!));
+                yield return (subject, new(type, options?.Order ?? 0, options?.CancelOnError ?? false, (_, _, _) => ValueTask.CompletedTask, (Action<object, object>)bind.Invoke(null, null)!));
             }
         }
     }

@@ -19,7 +19,7 @@ internal sealed record HandlerBinding(Type Class, Type Subject, int Priority, bo
             if (definition == typeof(IEventHandler<>) || definition == typeof(IHook<>)) {
                 var method = definition == typeof(IEventHandler<>) ? nameof(IEventHandler<IPluginEvent>.HandleAsync) : nameof(IHook<IPluginHook>.Handle);
 
-                yield return new(type, contract.GetGenericArguments()[0], options?.Priority ?? 0, options?.CancelOnError ?? false, contract.GetMethod(method)!);
+                yield return new(type, contract.GetGenericArguments()[0], options?.Order ?? 0, options?.CancelOnError ?? false, contract.GetMethod(method)!);
             }
         }
     }

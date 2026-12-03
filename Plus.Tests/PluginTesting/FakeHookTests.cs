@@ -4,13 +4,13 @@ using Xunit;
 
 namespace Plus.Tests.PluginTesting;
 
-[HookOptions(Priority = 1)]
+[HookOptions(Order = 1)]
 public sealed class NoShouting : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e) => e.Text = e.Text.ToLowerInvariant();
 }
 
-[HookOptions(Priority = 2)]
+[HookOptions(Order = 2)]
 public sealed class NoSwearing : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e)

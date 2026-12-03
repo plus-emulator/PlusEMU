@@ -123,7 +123,7 @@ public sealed class TickJob(TickCounter counter) : IScheduledJob
     }
 }
 
-[HookOptions(Priority = 20)]
+[HookOptions(Order = 20)]
 public sealed class ChatTag : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e) => e.Text += " [echo]";

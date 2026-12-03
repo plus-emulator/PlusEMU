@@ -35,7 +35,7 @@ public sealed class Leaver : IEventHandler<PlayerLeftRoom>, IEventHandler<Player
     }
 }
 
-[HookOptions(Priority = -5)]
+[HookOptions(Order = -5)]
 public sealed class LateGreeter : IEventHandler<PlayerLoggedIn>
 {
     public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) => await e.Player.WhisperAsync("second");

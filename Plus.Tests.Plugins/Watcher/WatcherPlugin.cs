@@ -95,7 +95,7 @@ public sealed class LaterCommand(IPluginQueue queue) : ICommand
     }
 }
 
-[HookOptions(Priority = 10)]
+[HookOptions(Order = 10)]
 public sealed class ChatFilter : IHook<PlayerChatting>
 {
     public void Handle(PlayerChatting e)

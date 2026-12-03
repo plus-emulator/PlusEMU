@@ -63,7 +63,7 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 
 ## What a hook may not do
 
-- Make a call. Every call throws `InvalidOperationException` in a hook.
+- Make a call. A call fails the hook, also when the hook does not wait for it or catches its error. The hook's answer is then dropped, and the failure is in the log. The build warns with `PLUS0001`.
 - Wait for something, such as a lock that the queue holds for a long time, a file or the network.
 - Run long. Hand slow work to `IPluginQueue`.
 

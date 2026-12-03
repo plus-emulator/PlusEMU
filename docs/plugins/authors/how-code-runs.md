@@ -69,7 +69,7 @@ The queue runs events, commands, scheduled jobs, RCON commands and messages from
 A hook answers a question while the game waits, for example "may this player say this line?". So a hook:
 
 - is synchronous and short. It has 2 ms.
-- makes no calls. A call from a hook throws `InvalidOperationException`.
+- makes no calls. A call fails the hook, also a call whose task the hook throws away. The build warns with `PLUS0001`.
 - may read player data, settings, texts and permission keys. These are local reads.
 - hands slower work to `IPluginQueue`.
 

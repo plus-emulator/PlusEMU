@@ -81,7 +81,7 @@ A hook runs while the game waits for its answer. So:
 
 - It has 2 ms. A hook that does not answer in time is skipped.
 - The plugin makes its hook classes when it starts, so the first answer is short. When the constructor of a hook class throws, the log says so at the start, and the hook fails at each question.
-- It cannot make calls. `WhisperAsync`, table reads and every other call throw `InvalidOperationException` in a hook.
+- It cannot make calls. `WhisperAsync`, table reads and every other call throw `InvalidOperationException` in a hook. The hook then fails, also when it does not `await` the call or catches the error: its answer is dropped and the failure goes to the log. The build warns with `PLUS0001`, and the fake hotel throws in your test.
 - It may read player data, settings, texts, `Has` and `Number`. These are local reads.
 - Several hooks can run at the same time. Protect state that hooks share with a lock.
 

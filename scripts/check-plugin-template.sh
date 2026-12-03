@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Packs Plus.Plugin.Sdk and Plus.Plugin.Testing into a local folder, installs the
-# plus-plugin template from templates/plus-plugin, makes a new plugin with it,
+# Packs Plus.Plugin.Sdk, Plus.Plugin.Testing and Plus.Plugin.Templates into a local
+# folder, installs the template from its package, makes a new plugin with it,
 # builds the plugin and runs its tests.
 # The package cache, the .NET home and the template install of the check stay in
 # the work folder, so the check changes nothing for other users of the machine.
@@ -14,10 +14,10 @@ FEED="$WORK/feed"
 PLUGIN="$WORK/Greeter"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_CLI_HOME="$WORK/home"
 
-dotnet pack "$ROOT/Plus.Plugin.Sdk" -c Release -o "$FEED" -v q
-dotnet pack "$ROOT/Plus.Plugin.Testing" -c Release -o "$FEED" -v q
+"$ROOT/scripts/pack-plugin-packages.sh" "$FEED"
 
-dotnet new install "$ROOT/templates/plus-plugin" --force
+dotnet new uninstall Plus.Plugin.Templates > /dev/null 2>&1 || true
+dotnet new install "$FEED"/Plus.Plugin.Templates.*.nupkg --force
 rm -rf "$PLUGIN"
 dotnet new plus-plugin -n Greeter -o "$PLUGIN"
 
@@ -35,7 +35,7 @@ export NUGET_PACKAGES="$WORK/packages"
 # Packages of the same version from an earlier run must not be used again.
 rm -rf "$NUGET_PACKAGES/plus.plugin.sdk" "$NUGET_PACKAGES/plus.plugin.testing"
 
-dotnet build "$PLUGIN" -v q
+dotnet build "$PLUGIN" -v q -warnaserror
 OUT="$PLUGIN/Greeter/bin/Debug/net11.0"
 test -f "$OUT/greeter.dll" || { echo "FAIL: the build gave no greeter.dll"; exit 1; }
 if [ -e "$OUT/Plus.Plugin.Sdk.dll" ]; then

@@ -10,6 +10,12 @@
     <PackageId>Plus.Plugin.Sdk</PackageId>
     <Description>The contract that Plus plugins are built against.</Description>
     <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <Authors>Plus</Authors>
+    <RepositoryUrl>https://github.com/plus-emulator/PlusEMU</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/plus-emulator/PlusEMU/tree/master/docs/plugins/authors</PackageProjectUrl>
+    <PackageTags>plus;habbo;emulator;plugin</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
@@ -40,6 +46,10 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Plus.PluginHost" />
     <InternalsVisibleTo Include="Plus.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 
 </Project>

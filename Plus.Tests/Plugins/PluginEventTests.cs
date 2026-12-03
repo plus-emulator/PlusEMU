@@ -193,8 +193,10 @@ public sealed class PluginEventTests
         var events = new PluginEvents(harness.Manager);
         events.PlayerLoggedIn(PluginHarness.Frank);
 
-        Assert.Equal("InvalidOperationException", events.PlayerChatting(42, 15, "call", Talk).Text);
+        // The hook catches the error of its call, but the call still fails the hook, so its change is dropped.
+        Assert.Equal("call", events.PlayerChatting(42, 15, "call", Talk).Text);
         Assert.False(harness.Hotel.Whispers.TryTake(out _, TimeSpan.FromMilliseconds(300)));
+        await PluginHarness.Until(() => harness.Status("watcher").Failures == 1, "the call from the hook counts as a failure");
     }
 
     [Fact]

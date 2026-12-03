@@ -126,7 +126,15 @@ public sealed class TickJob(TickCounter counter) : IScheduledJob
 [HookOptions(Order = 20)]
 public sealed class ChatTag : IHook<PlayerChatting>
 {
-    public void Handle(PlayerChatting e) => e.Text += " [echo]";
+    public void Handle(PlayerChatting e)
+    {
+        // A call from a hook is a mistake, also when its task is thrown away.
+        if (e.Text == "call") {
+            _ = e.Player.WhisperAsync("from a hook");
+        }
+
+        e.Text += " [echo]";
+    }
 }
 
 /// <summary>Adds numbers for an RCON client, so the tests can check commands that a website runs.</summary>

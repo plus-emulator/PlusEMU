@@ -4,6 +4,15 @@ using Xunit;
 
 namespace Plus.Tests.PluginTesting;
 
+public sealed class DiscardsACall : IHook<PlayerChatting>
+{
+    public void Handle(PlayerChatting e)
+    {
+        _ = e.Player.WhisperAsync("from a hook");
+        e.Text += "!";
+    }
+}
+
 [HookOptions(Order = 1)]
 public sealed class NoShouting : IHook<PlayerChatting>
 {
@@ -173,4 +182,28 @@ public sealed class FakeHookTests
     }
 
     private static ChatLog Services(FakeHotel hotel) => (ChatLog)hotel.Services.GetService(typeof(ChatLog))!;
+
+    [Fact]
+    public async Task AHookThatMakesACallFailsAlsoWhenItThrowsTheTaskAway()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(DiscardsACall));
+        var frank = await hotel.InLobby("Frank");
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => hotel.SayAsync(frank, "hello"));
+
+        Assert.Contains("A hook cannot make calls", error.Message);
+        Assert.Empty(frank.Whispers);
+    }
+
+    [Fact]
+    public async Task AHookThatMakesACallIsAFailureAndItsChangeIsDropped()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(options => options.ThrowFailures = false, typeof(DiscardsACall));
+        var frank = await hotel.InLobby("Frank");
+
+        var line = await hotel.SayAsync(frank, "hello");
+
+        Assert.Equal("hello", line.Text);
+        Assert.Contains("A hook cannot make calls", Assert.Single(hotel.Failures).Exception.Message);
+    }
 }

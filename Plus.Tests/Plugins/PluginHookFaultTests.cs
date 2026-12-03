@@ -51,6 +51,18 @@ public sealed class PluginHookFaultTests
     }
 
     [Fact]
+    public async Task AHookThatMakesACallFailsAlsoWhenItThrowsTheTaskAway()
+    {
+        await using var harness = await new PluginHarness(WideBudgets).Add("echo").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerChatting(42, 15, "warm up", Talk);
+
+        Assert.Equal(new ChatDecision(false, "", "call"), events.PlayerChatting(42, 15, "call", Talk));
+        await PluginHarness.Until(() => harness.Status("echo").Failures == 1, "the call from the hook counts as a failure");
+        Assert.Contains(harness.Hotel.Logs, line => line.Plugin == "echo" && line.Message.Contains("A hook cannot make calls"));
+    }
+
+    [Fact]
     public async Task EachHookClassHasItsOwnRuleForErrors()
     {
         await using var harness = await new PluginHarness(WideBudgets).Add("keeper").Add("echo").Started();

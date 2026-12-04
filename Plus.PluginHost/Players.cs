@@ -61,7 +61,17 @@ internal sealed class PlayerDirectory
     public PlayerState Of(int id) => _online.GetValueOrDefault(id) ?? _gone.GetValueOrDefault(id) ?? new PlayerState(id);
 
     /// <summary>Players who logged out while the plugin was down. Late events about them still show who they were, until the next full list.</summary>
-    public void Remember(PlayerSnapshot[] gone) => _gone = gone.ToDictionary(player => player.Id, player => PlayerState.From(player with { RoomId = 0 }, online: false));
+    public void Remember(PlayerSnapshot[] gone)
+    {
+        var remembered = new Dictionary<int, PlayerState>();
+
+        // A player can log out more than once in that time. The last logout shows the player as they were last.
+        foreach (var player in gone) {
+            remembered[player.Id] = PlayerState.From(player with { RoomId = 0 }, online: false);
+        }
+
+        _gone = remembered;
+    }
 
     /// <summary>
     /// Takes a new full list and returns the ids of the players who are gone.

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using System.Text;
 using Plus.Plugin;
 using Plus.Plugin.Protocol;
 
@@ -14,6 +15,7 @@ internal sealed class Host : IFrameHandler
     private const int LogLinesPerMessage = 200;
     private const int HookStuckSeconds = 5;
     private const int LongestErrorText = 4000;
+    private const int LongestLogLine = 8000;
 
     private const int CallEnvelope = 64;
 
@@ -194,7 +196,8 @@ internal sealed class Host : IFrameHandler
         return WireCodec.Decode<RegisterResult>(reply.Body).Outcomes;
     }
 
-    internal void Log(ushort plugin, PluginLogLevel level, string message) => _log.Enqueue(new(plugin, level, message));
+    internal void Log(ushort plugin, PluginLogLevel level, string message) =>
+        _log.Enqueue(new(plugin, level, message.Length > LongestLogLine ? message[..LongestLogLine] + " (cut)" : message));
 
     private void Answer(Hook hook)
     {
@@ -262,11 +265,23 @@ internal sealed class Host : IFrameHandler
 
     private void SendLog()
     {
+        // One message must stay below the largest message that the emulator reads, or the emulator ends this process.
+        var room = LargestCallBytes - CallEnvelope;
+
         while (!_log.IsEmpty) {
             var lines = new List<LogLine>();
+            var bytes = 0;
 
-            while (lines.Count < LogLinesPerMessage && _log.TryDequeue(out var line)) {
+            while (lines.Count < LogLinesPerMessage && _log.TryPeek(out var next)) {
+                var size = Encoding.UTF8.GetByteCount(next.Message) + 16;
+
+                if (lines.Count > 0 && bytes + size > room) {
+                    break;
+                }
+
+                _log.TryDequeue(out var line);
                 lines.Add(line);
+                bytes += size;
             }
 
             if (!_connection.Send(new LogBatch(lines.ToArray()))) {

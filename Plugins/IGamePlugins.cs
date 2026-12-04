@@ -243,7 +243,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
     public void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind)
     {
         try {
-            if (_events is not { } events) {
+            if (Wanted(PluginEventType.PlayerChatted) is not { } events) {
                 return;
             }
 
@@ -434,7 +434,8 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
     public void ClientMessage(Habbo habbo, string name, int request, ReadOnlySpan<byte> body)
     {
         try {
-            if (_events is not { } events) {
+            // Without a plugin process no plugin is in the list, so no message has a receiver.
+            if (Running() is not { } events) {
                 return;
             }
 

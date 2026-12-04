@@ -72,7 +72,7 @@ public sealed class Reward
 }
 
 /// <summary>The season that runs now, with its tiers and rewards. It runs on the plugin's queue only.</summary>
-public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni, IPluginLog log)
+public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni, TimeProvider clock, IPluginLog log)
 {
     private const int MostTiers = 200;
     private const int MostRewards = MostTiers * 4;
@@ -92,12 +92,12 @@ public sealed class SeasonCatalog(IStorage storage, IFurniDirectory furni, IPlug
     public SeasonMessage Message { get; private set; } = SeasonMessage.None;
 
     /// <summary>The current season while it has not ended. The clock notices an end only once a minute.</summary>
-    public Season? Running => Current is { } season && season.EndsAt > DateTime.UtcNow ? season : null;
+    public Season? Running => Current is { } season && season.EndsAt > clock.GetUtcNow().UtcDateTime ? season : null;
 
     /// <summary>Reads the season again. True when the season or anything that the client shows of it changed.</summary>
     public async ValueTask<bool> LoadAsync()
     {
-        var now = DateTime.UtcNow;
+        var now = clock.GetUtcNow().UtcDateTime;
         var next = await storage.Table<Season>().RangeAsync(season => season.EndsAt, now, DateTime.MaxValue, SeasonsAhead);
 
         foreach (var season in next.Where(season => season.Id < 1)) {
@@ -213,7 +213,7 @@ public sealed class SeasonClock(SeasonCatalog catalog, Progress progress, IPlaye
 }
 
 /// <summary>Fills a small season with rewards on both tracks when the hotel has no season, so the example shows something at once.</summary>
-public sealed class ExampleSeason(IStorage storage, IFurniDirectory furni, ISettings<BattlePassSettings> settings, IPluginLog log)
+public sealed class ExampleSeason(IStorage storage, IFurniDirectory furni, ISettings<BattlePassSettings> settings, TimeProvider clock, IPluginLog log)
 {
     private static readonly DateTime FirstId = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
     private static readonly TimeSpan Length = TimeSpan.FromDays(30);
@@ -258,7 +258,7 @@ public sealed class ExampleSeason(IStorage storage, IFurniDirectory furni, ISett
 
         // The id counts the seconds since 2020, and it is above the id of the last example season.
         // So it is new every time, also after the owner deleted the rows of an old season.
-        var now = DateTime.UtcNow;
+        var now = clock.GetUtcNow().UtcDateTime;
         var id = _lastId = Math.Max((int)(now - FirstId).TotalSeconds, _lastId + 1);
         await storage.TransactionAsync(async tables =>
         {

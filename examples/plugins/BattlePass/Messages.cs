@@ -63,7 +63,7 @@ public sealed class ForgetAtLogout(Progress progress) : IEventHandler<PlayerLogg
     }
 }
 
-public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players, IPluginLog log) : IRequestHandler<ClaimRequest, ClaimResult>
+public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players, TimeProvider clock, IPluginLog log) : IRequestHandler<ClaimRequest, ClaimResult>
 {
     public async ValueTask<ClaimResult> HandleAsync(ClaimRequest request, MessageContext context)
     {
@@ -115,7 +115,7 @@ public sealed class ClaimHandler(SeasonCatalog catalog, Progress progress, IStor
             return new ClaimResult(false, "reward_failed");
         }
 
-        var now = DateTime.UtcNow;
+        var now = clock.GetUtcNow().UtcDateTime;
 
         if (track == PassTrack.Gold) {
             await storage.Table<GoldClaim>().UpsertAsync(new GoldClaim { PlayerId = player.Id, SeasonId = season.Id, Level = level, ClaimedAt = now });

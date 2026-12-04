@@ -69,7 +69,7 @@ public sealed class BattlePassFailureTests
         var services = hotel.Services;
 
         return new PassShop(services.GetRequiredService<SeasonCatalog>(), services.GetRequiredService<BattlePassProgress>(), passes ?? services.GetRequiredService<GoldPasses>(),
-            payments ?? services.GetRequiredService<IPlayers>(), services.GetRequiredService<IPluginLog>());
+            payments ?? services.GetRequiredService<IPlayers>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IPluginLog>());
     }
 
     private static GoldPasses GoldPassesWith(FakeHotel hotel, IPlayers players)
@@ -77,7 +77,7 @@ public sealed class BattlePassFailureTests
         var services = hotel.Services;
 
         return new GoldPasses(services.GetRequiredService<SeasonCatalog>(), services.GetRequiredService<BattlePassProgress>(), services.GetRequiredService<IStorage>(), players,
-            services.GetRequiredService<IClientMessages>(), services.GetRequiredService<ITexts<BattlePassTexts>>(), services.GetRequiredService<IPluginLog>());
+            services.GetRequiredService<IClientMessages>(), services.GetRequiredService<ITexts<BattlePassTexts>>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IPluginLog>());
     }
 
     /// <summary>The hotel refuses the second of three rewards. Nothing is half done for ever, and a refused request gets an answer.</summary>
@@ -142,7 +142,7 @@ public sealed class BattlePassFailureTests
         var services = hotel.Services;
         var players = new ChangedPlayers(services.GetRequiredService<IPlayers>()) { RefusedBadge = "NOPE" };
         var handler = new ClaimHandler(services.GetRequiredService<SeasonCatalog>(), services.GetRequiredService<BattlePassProgress>(), services.GetRequiredService<IStorage>(), players,
-            services.GetRequiredService<IPluginLog>());
+            services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IPluginLog>());
 
         var refused = await handler.HandleAsync(new ClaimRequest(1, PassTrack.Free), new Request(frank));
         var creditsAfterRefusal = frank.Wallet[Currency.Credits];
@@ -224,7 +224,7 @@ public sealed class BattlePassFailureTests
         var progress = new BattlePassProgress(services.GetRequiredService<SeasonCatalog>(), storage, services.GetRequiredService<IClientMessages>(), services.GetRequiredService<ITexts<BattlePassTexts>>(),
             services.GetRequiredService<ISettings<BattlePassSettings>>());
         var shop = new PassShop(services.GetRequiredService<SeasonCatalog>(), progress, services.GetRequiredService<GoldPasses>(), services.GetRequiredService<IPlayers>(),
-            services.GetRequiredService<IPluginLog>());
+            services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IPluginLog>());
 
         var result = await shop.BuyGoldPassAsync(frank, GoldPassPrice);
         var taken = 100 - frank.Wallet[Diamonds];
@@ -331,7 +331,7 @@ public sealed class BattlePassFailureTests
         var services = hotel.Services;
         var storage = new StorageWithAStep(services.GetRequiredService<IStorage>(), typeof(Reward), () => throw new PluginCallException(CallError.Unavailable, "The hotel is busy."),
             readsOfMany: true);
-        var catalog = new SeasonCatalog(storage, services.GetRequiredService<IFurniDirectory>(), services.GetRequiredService<IPluginLog>());
+        var catalog = new SeasonCatalog(storage, services.GetRequiredService<IFurniDirectory>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IPluginLog>());
         await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 2, Name = "Spring", StartsAt = hotel.UtcNow().AddMinutes(-1), EndsAt = hotel.UtcNow().AddDays(1) });
         await hotel.Storage.Table<Tier>().UpsertAsync(new Tier { SeasonId = 2, Level = 1, XpNeeded = 100 });
 
@@ -640,6 +640,7 @@ public sealed class BattlePassFailureTests
         public async ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once)
         {
             var result = await inner.Actions.TakeCurrencyAsync(playerId, currency, amount, once);
+
             if (DuringPayment != null) {
                 await DuringPayment();
             }

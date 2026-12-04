@@ -13,7 +13,7 @@ public enum GiveResult
 
 /// <summary>Gives the gold pass of a season. Staff and websites use it; a purchase uses it after the payment.</summary>
 public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorage storage, IPlayers players, IClientMessages messages, ITexts<BattlePassTexts> texts,
-    IPluginLog log)
+    TimeProvider clock, IPluginLog log)
 {
     /// <summary>Gives the gold pass of the running season.</summary>
     public async ValueTask<GiveResult> GiveAsync(PlayerId playerId, PassSource source) =>
@@ -31,7 +31,7 @@ public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorag
             return GiveResult.AlreadyActive;
         }
 
-        await storage.Table<GoldPass>().UpsertAsync(new GoldPass { PlayerId = playerId, SeasonId = season.Id, Source = source, GivenAt = DateTime.UtcNow });
+        await storage.Table<GoldPass>().UpsertAsync(new GoldPass { PlayerId = playerId, SeasonId = season.Id, Source = source, GivenAt = clock.GetUtcNow().UtcDateTime });
         progress.Forget(playerId);
 
         if (online == null) {
@@ -56,7 +56,7 @@ public sealed class GoldPasses(SeasonCatalog catalog, Progress progress, IStorag
 }
 
 /// <summary>Sells the gold pass and the next tier. Every payment has a once-only key, so a repeated call never takes twice.</summary>
-public sealed class PassShop(SeasonCatalog catalog, Progress progress, GoldPasses passes, IPlayers players, IPluginLog log)
+public sealed class PassShop(SeasonCatalog catalog, Progress progress, GoldPasses passes, IPlayers players, TimeProvider clock, IPluginLog log)
 {
     /// <summary>A payment call can take some seconds. Sales close this long before the end, so a payment never crosses the end of its season.</summary>
     private static readonly TimeSpan LastSale = TimeSpan.FromSeconds(60);
@@ -125,7 +125,7 @@ public sealed class PassShop(SeasonCatalog catalog, Progress progress, GoldPasse
 
     private static PurchaseResult Failed(string error) => new(false, error);
 
-    private Season? SeasonOnSale() => catalog.Current is { } season && season.EndsAt - DateTime.UtcNow > LastSale ? season : null;
+    private Season? SeasonOnSale() => catalog.Current is { } season && season.EndsAt - clock.GetUtcNow().UtcDateTime > LastSale ? season : null;
 
     /// <summary>The player pays only the price that the client showed. After a change of price the client gets the new one.</summary>
     private async ValueTask<PurchaseResult?> RefusedPriceAsync(IPlayer player, Price price, Price confirmed)

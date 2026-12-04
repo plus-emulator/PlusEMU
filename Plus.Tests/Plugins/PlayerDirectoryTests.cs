@@ -28,6 +28,17 @@ public sealed class PlayerDirectoryTests
     }
 
     [Fact]
+    public void APlayerWhoLoggedOutTwiceWhileThePluginWasDownIsRememberedAsLastSeen()
+    {
+        var directory = new PlayerDirectory();
+
+        directory.Remember([Frank, Grace, Frank with { Motto = "later" }]);
+
+        Assert.Equal(("Frank", "later", false), (directory.Of(42).Name, directory.Of(42).Motto, directory.Of(42).IsOnline));
+        Assert.Equal("Grace", directory.Of(43).Name);
+    }
+
+    [Fact]
     public void AChangeThatArrivesBeforeALateLoginIsKept()
     {
         var directory = new PlayerDirectory();

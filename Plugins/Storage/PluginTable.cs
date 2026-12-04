@@ -15,6 +15,15 @@ internal sealed record PluginColumn(string Name, ColumnType Type, int Length, bo
 
     public string Describe => Type == ColumnType.Text ? $"Text({Length})" : Type.ToString();
 
+    /// <summary>The bytes that MariaDB counts for this column in one row. utf8mb4 takes up to 4 bytes per character, plus 1 or 2 bytes for the length.</summary>
+    public int Bytes => Type switch
+    {
+        ColumnType.Bool => 1,
+        ColumnType.Int => 4,
+        ColumnType.Text => Length * 4 + (Length * 4 <= 255 ? 1 : 2),
+        _ => 8,
+    };
+
     private string SqlType => Type switch
     {
         ColumnType.Bool => "TINYINT(1)",
@@ -77,6 +86,10 @@ internal sealed record PluginColumn(string Name, ColumnType Type, int Length, bo
 internal sealed partial record PluginTable(string Name, string SqlName, bool PlayerData, PluginColumn[] Columns, PluginColumn[] Key, int Position)
 {
     public const string PlayerIdColumn = "PlayerId";
+
+    /// <summary>MariaDB allows this many bytes for all columns of one row together.</summary>
+    private const int WidestRow = 65_535;
+
     private const int LongestTableName = 64;
 
     public string ColumnList => string.Join(", ", Columns.Select(c => $"`{c.Name}`"));
@@ -167,6 +180,12 @@ internal sealed partial record PluginTable(string Name, string SqlName, bool Pla
 
         if (key.Count == 0) {
             throw new PluginStorageException($"The table `{name}` needs a key column.");
+        }
+
+        if (columns.Sum(column => column.Bytes) is var width and > WidestRow) {
+            throw new PluginStorageException(
+                $"A row of the table `{name}` needs {width} bytes. The database allows {WidestRow} bytes in one row, and a text column takes 4 bytes for each character. " +
+                "Make the text columns shorter.");
         }
 
         if (schema.PlayerData && key is not [{ Column: { Name: PlayerIdColumn, Type: ColumnType.Int } }]) {

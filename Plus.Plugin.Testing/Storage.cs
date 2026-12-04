@@ -55,6 +55,15 @@ internal sealed class ColumnModel
         _ => Whole(value),
     };
 
+    /// <summary>The bytes that the database counts for this column in one row.</summary>
+    public int Bytes => Kind switch
+    {
+        ColumnKind.Bool => 1,
+        ColumnKind.Int => 4,
+        ColumnKind.Text => Length * 4 + (Length * 4 <= 255 ? 1 : 2),
+        _ => 8,
+    };
+
     /// <summary>Why the emulator would refuse this cell, or null.</summary>
     public string? Refusal(object cell, string table) => Kind switch
     {
@@ -105,6 +114,9 @@ internal sealed partial class TableModel
 {
     /// <summary>The longest text that utf8mb4 fits into an index.</summary>
     private const int LongestIndexedText = 191;
+
+    /// <summary>The database allows this many bytes for all columns of one row together.</summary>
+    private const int WidestRow = 65_535;
 
     private TableModel(Type type, string name, bool playerData, string pluginId)
     {
@@ -228,6 +240,12 @@ internal sealed partial class TableModel
             if (!names.Add(column.Name)) {
                 throw new InvalidOperationException($"The column `{column.Name}` of the table `{Name}` is declared twice.");
             }
+        }
+
+        if (Columns.Sum(column => column.Bytes) is var width and > WidestRow) {
+            throw new InvalidOperationException(
+                $"A row of the table `{Name}` needs {width} bytes. The database allows {WidestRow} bytes in one row, and a text column takes 4 bytes for each character. " +
+                "Make the text columns shorter.");
         }
     }
 

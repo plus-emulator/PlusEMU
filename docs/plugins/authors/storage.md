@@ -24,6 +24,7 @@ public sealed class PointsRow
 - A column name is the name of the property. It has 1 to 48 letters, digits and underscores, and starts with a letter. Two columns cannot have names that differ only in upper and lower case.
 - A column is a `bool`, `int`, `long`, `double`, `string`, `DateTime` (stored as UTC), an enum, or a typed id such as `PlayerId`, `RoomId` or `FurniId`.
 - A text column holds 255 characters. `[MaxLength(n)]` sets another length, up to 16,000.
+- All columns of one row together take at most 65,535 bytes in the database. A text column takes 4 bytes for each character, a `bool` 1, an `int` 4 and other columns 8. A wider table does not start. For example, four texts of `[MaxLength(4096)]` are too wide.
 - A text column that is a key or has `[Index]` holds at most 191 characters. So it needs `[MaxLength(n)]` with n at most 191. Without it, the plugin does not start.
 - Every column has a value. A row that `AddAsync` makes has zero, `false`, an empty text or 1970-01-01 in its other columns.
 - A key of several columns uses `[Key(0)]`, `[Key(1)]` and so on. Give the key values in that order.

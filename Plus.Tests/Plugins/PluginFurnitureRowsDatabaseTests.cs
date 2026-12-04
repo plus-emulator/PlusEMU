@@ -58,4 +58,42 @@ public sealed class PluginFurnitureRowsDatabaseTests
             await admin.ExecuteAsync($"DROP DATABASE `{schema}`");
         }
     }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task RowsThatPluginsAddAtTheSameTimeAllGetTheirOwnSpriteId()
+    {
+        var server = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;
+        var schema = "plugin_rows_tests_" + Guid.NewGuid().ToString("N");
+        await using var admin = new MySqlConnection(server);
+        await admin.ExecuteAsync($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+        try {
+            var connection = new MySqlConnectionStringBuilder(server) { Database = schema }.ConnectionString;
+            var create = SqlScript.Split(File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql")))
+                .Single(statement => statement.TrimStart().StartsWith("CREATE TABLE `furniture`", StringComparison.Ordinal));
+            await using var database = new MySqlConnection(connection);
+            await database.ExecuteAsync(create);
+            var rows = new PluginFurnitureRows(new HabbiconDatabaseTests.TestDatabase(connection));
+
+            for (var round = 0; round < 5; round++) {
+                var start = new ManualResetEventSlim();
+                var adds = Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+                {
+                    start.Wait();
+
+                    return rows.Add(new FurniRowSpec($"tfrow_{round}_{i}", "default", "Row", 0, 1, 1, false, false, false));
+                })).ToArray();
+                start.Set();
+                await Task.WhenAll(adds);
+            }
+
+            var sprites = (await database.QueryAsync<int>("SELECT sprite_id FROM furniture")).ToList();
+            Assert.Equal(40, sprites.Count);
+            Assert.Equal(40, sprites.Distinct().Count());
+        }
+        finally {
+            MySqlConnection.ClearAllPools();
+            await admin.ExecuteAsync($"DROP DATABASE `{schema}`");
+        }
+    }
 }

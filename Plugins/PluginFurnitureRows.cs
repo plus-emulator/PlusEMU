@@ -11,11 +11,21 @@ internal sealed class PluginFurnitureRows(IDatabase database)
     /// <summary>Sprite ids of plugin rows start here, far above the ids of the furni that an owner imports, so the two never meet.</summary>
     public const int FirstSpriteId = 900_000_000;
 
+    // Plugins that start together add rows at the same time. One at a time, they cannot meet on the same sprite id or lock each other.
+    private readonly Lock _gate = new();
+
     /// <summary>
     /// Adds the row when the hotel has no furni with its item name, and returns the new row. Null when the name is taken.
     /// The new row gets the next free sprite id of its kind from <see cref="FirstSpriteId"/> up, so the owner can give the client a furni with that id.
     /// </summary>
     public DataTable? Add(FurniRowSpec row)
+    {
+        lock (_gate) {
+            return AddAlone(row);
+        }
+    }
+
+    private DataTable? AddAlone(FurniRowSpec row)
     {
         using var connection = database.Connection();
         connection.Open();

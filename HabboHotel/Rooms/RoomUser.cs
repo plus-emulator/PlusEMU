@@ -705,6 +705,8 @@ public class RoomUser
     /// <summary>Starts a walk that the player asked for with a click on a furni. A plugin may stop it, like a walk to a clicked tile.</summary>
     public void WalkOnRequest(Point target)
     {
+        ApproachRequests++;
+
         if (MayWalkTo(target.X, target.Y)) {
             MoveTo(target);
         }

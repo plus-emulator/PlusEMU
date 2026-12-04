@@ -387,6 +387,11 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         item.WallCoordinates = position;
 
         room.GetRoomItemHandler().UpdateItem(item);
+
+        if (item.WallCoordinates != from) {
+            item.Interactor.OnMove(session, item, fromX, fromY, item.Rotation);
+        }
+
         var furnitureSnapshot = RoomItemSnapshot.Capture(item);
         room.SendPacket(new ItemUpdateComposer(furnitureSnapshot));
         room.SendPacket(new FurnitureMetadataComposer([furnitureSnapshot]));

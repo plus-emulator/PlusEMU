@@ -1203,23 +1203,31 @@ public partial class RoomItemHandling
         item.RoomId = _room.RoomId;
         item.Attach(_room, _interactors, _travelStore, _rewards);
 
+        // The item is in the room before OnPlace, so the placement can change the item itself.
+        if (!_wallItems.TryAdd(item.Id, item)) {
+            item.Detach(_room);
+
+            return false;
+        }
+
         try {
             using (FurnitureStateEvents.Placing(_room, item)) {
                 item.Interactor.OnPlace(session, item);
             }
+
+            if (item.Definition.InteractionType == InteractionType.Moodlight) {
+                LoadMoodlightState(item);
+            }
+
+            _store.PlaceWall(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates);
         }
         catch {
+            _wallItems.TryRemove(new KeyValuePair<uint, Item>(item.Id, item));
             item.Detach(_room);
             throw;
         }
 
-        if (item.Definition.InteractionType == InteractionType.Moodlight) {
-            LoadMoodlightState(item);
-        }
-
-        _store.PlaceWall(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates);
         _restorePoint[item.Id] = RestorePoint(item);
-        _wallItems.TryAdd(item.Id, item);
         _room.SendObject(item);
 
         if (session?.GetHabbo() is { } habbo) {

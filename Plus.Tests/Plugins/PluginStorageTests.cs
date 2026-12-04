@@ -97,6 +97,34 @@ public sealed class PluginStorageTests : IDisposable
             PluginTable.Parse("proof", [new("sizes", false, [key, new Column("Gr\u00f6\u00dfe", ColumnType.Int, 0, 0, false)])])).Message);
     }
 
+    /// <summary>MariaDB allows 65,535 bytes for all columns of one row. A text takes 4 bytes per character and 1 or 2 bytes for its length.</summary>
+    [Fact]
+    public void ATableWhoseRowIsWiderThanTheDatabaseAllowsIsRefused()
+    {
+        // 4 + (63 * 4 + 1) + (16,000 * 4 + 2) + (318 * 4 + 2) = 65,535 bytes.
+        PluginTable.Parse("proof", [Widest(318)]);
+
+        var error = Assert.Throws<PluginStorageException>(() => PluginTable.Parse("proof", [Widest(319)]));
+
+        Assert.Equal("A row of the table `wide` needs 65537 bytes. The database allows 65535 bytes in one row, and a text column takes 4 bytes for each character. " +
+                     "Make the text columns shorter.", error.Message);
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task DeclareCreatesTheWidestTableThatTheDatabaseAllows()
+    {
+        var storage = Storage();
+        await storage.DeclareAsync(Shop, [Widest(318)]);
+
+        await storage.QueryAsync(Shop, Upsert("wide", N(1), T(new string('a', 63)), T(new string('b', 16_000)), T(new string('c', 318))));
+
+        Assert.Equal(1, (await storage.QueryAsync(Shop, Query("wide", TableOp.Count))).Number);
+        Assert.Contains("65535 bytes in one row", await Refused(() => Storage().DeclareAsync(Game, [Widest(319)])));
+    }
+
+    private static TableSchema Widest(int note) =>
+        new("wide", false, [Col("Id", ColumnType.Int, key: 1), Col("Title", ColumnType.Text, 63), Col("Body", ColumnType.Text, 16_000), Col("Note", ColumnType.Text, note)]);
+
     [Fact]
     public void ATimeColumnOfANewRowStartsIn1970() =>
         Assert.Equal("`First` DATETIME(6) NOT NULL DEFAULT '1970-01-01 00:00:00'", new PluginColumn("First", ColumnType.Time, 0, false).Sql);

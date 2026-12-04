@@ -102,6 +102,38 @@ public sealed class NoteRow
     public string Text { get; set; } = "";
 }
 
+[Table("wide")]
+public sealed class WidestRow
+{
+    [Key]
+    public int Id { get; set; }
+
+    [MaxLength(63)]
+    public string Title { get; set; } = "";
+
+    [MaxLength(16_000)]
+    public string Body { get; set; } = "";
+
+    [MaxLength(318)]
+    public string Note { get; set; } = "";
+}
+
+[Table("wide")]
+public sealed class TooWideRow
+{
+    [Key]
+    public int Id { get; set; }
+
+    [MaxLength(63)]
+    public string Title { get; set; } = "";
+
+    [MaxLength(16_000)]
+    public string Body { get; set; } = "";
+
+    [MaxLength(319)]
+    public string Note { get; set; } = "";
+}
+
 [Table("scores")]
 public sealed class SecondScoreRow
 {
@@ -284,6 +316,18 @@ public sealed class FakeStorageTests
         await using var hotel = await Fake.Start<DemoPlugin>(typeof(ShortNameRow));
         await hotel.Storage.Table<ShortNameRow>().UpsertAsync(new() { Name = new string('n', 191), Tag = "a" });
         Assert.Equal(1, await hotel.Storage.Table<ShortNameRow>().CountAsync());
+    }
+
+    [Fact]
+    public async Task ATableWhoseRowIsWiderThanTheDatabaseAllowsStopsTheStart()
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => Fake.Start<DemoPlugin>(typeof(TooWideRow)));
+
+        Assert.Equal("A row of the table `wide` needs 65537 bytes. The database allows 65535 bytes in one row, and a text column takes 4 bytes for each character. " +
+                     "Make the text columns shorter.", error.Message);
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(WidestRow));
+        await hotel.Storage.Table<WidestRow>().UpsertAsync(new() { Id = 1, Title = new string('a', 63), Body = new string('b', 16_000), Note = new string('c', 318) });
+        Assert.Equal(1, await hotel.Storage.Table<WidestRow>().CountAsync());
     }
 
     [Fact]

@@ -510,6 +510,13 @@ internal sealed partial class PluginManager
         {
             var member = Member(call.Plugin);
 
+            // A plugin that was switched off can still run in a process that other plugins keep. It must not act any more.
+            if (member.Group != this) {
+                Connection.Send(new CallResult(call.Correlation, CallStatus.Unavailable, "The plugin is not running.", []));
+
+                return;
+            }
+
             if (!member.Budget.TryTake(_manager._options.CallsPerSecond)) {
                 Connection.Send(new CallResult(call.Correlation, CallStatus.RateLimited, "The plugin makes too many calls per second.", []));
 

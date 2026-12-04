@@ -16,9 +16,19 @@ internal static class Program
             return 2;
         }
 
-        var (assemblyPath, manifestPath, contractPath) = (Path.GetFullPath(args[0]), args[1], args[2]);
-        var check = args.Contains("--check");
+        try {
+            return Run(Path.GetFullPath(args[0]), args[1], args[2], args.Contains("--check"));
+        }
+        catch (Exception e) {
+            var file = e is JsonException ? args[1] : args[0];
+            Console.WriteLine($"{Path.GetFullPath(file)} : error PLUS0100 : The messages tool failed: {e.Message}");
 
+            return 1;
+        }
+    }
+
+    private static int Run(string assemblyPath, string manifestPath, string contractPath, bool check)
+    {
         using var manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
         var pluginId = manifest.RootElement.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "";
         var number = manifest.RootElement.TryGetProperty("messages", out var messages) && messages.TryGetInt32(out var value) ? value : 0;

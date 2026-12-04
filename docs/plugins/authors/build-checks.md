@@ -24,7 +24,7 @@ dotnet build -warnaserror
 
 | Id | What it finds | What to do |
 |---|---|---|
-| `PLUS0100` | A message record breaks a rule of `messages.json`: a name of another plugin, two records with one name, or a field type that a message cannot carry. | Fix the record. The error names the record and the field. See [Messages to the client part](client-messages.md). |
+| `PLUS0100` | A message record breaks a rule of `messages.json`: a name of another plugin, two records with one name, or a field type that a message cannot carry. The messages tool also stops with this error when it cannot read `plugin.json` or the plugin. | Fix the record, or the file that the error names. The error names the record and the field. See [Messages to the client part](client-messages.md). |
 | `PLUS0101` | In a CI build (`ContinuousIntegrationBuild=true`), `messages.json` is not current. | Build once on your machine and commit `messages.json`. |
 
 ## Switch a check off

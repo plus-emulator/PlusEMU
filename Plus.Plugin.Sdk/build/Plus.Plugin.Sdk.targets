@@ -52,8 +52,12 @@
       <_PlusPluginCheck Condition="'$(ContinuousIntegrationBuild)' == 'true'"> --check</_PlusPluginCheck>
     </PropertyGroup>
     <Error Condition="'$(_PlusPluginContractTool)' == ''" Text="The Plus.Plugin.Sdk package has no messages tool. Restore the package again." />
-    <Exec Command="&quot;$(_PlusPluginDotnet)&quot; exec &quot;$(_PlusPluginContractTool)&quot; &quot;@(IntermediateAssembly->'%(FullPath)')&quot; &quot;$(MSBuildProjectDirectory)/plugin.json&quot; &quot;$(MSBuildProjectDirectory)/messages.json&quot;$(_PlusPluginCheck)"
-          StandardOutputImportance="low" IgnoreExitCode="true" />
+    <Exec Command="&quot;$(_PlusPluginDotnet)&quot; exec &quot;$(_PlusPluginContractTool)&quot; &quot;$(TargetPath)&quot; &quot;$(MSBuildProjectDirectory)/plugin.json&quot; &quot;$(MSBuildProjectDirectory)/messages.json&quot;$(_PlusPluginCheck)"
+          StandardOutputImportance="low" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_PlusPluginExitCode" />
+    </Exec>
+    <!-- Exit code 1 comes with its own error lines. Any other code means the tool did not run to its end. -->
+    <Error Condition="'$(_PlusPluginExitCode)' != '0' and '$(_PlusPluginExitCode)' != '1'" Text="The messages tool stopped with exit code $(_PlusPluginExitCode)." />
   </Target>
 
 </Project>

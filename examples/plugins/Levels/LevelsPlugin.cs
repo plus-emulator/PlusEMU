@@ -50,11 +50,21 @@ public sealed class Experience(IPlayers players, ISettings<LevelSettings> settin
         var after = LevelOf(data.Xp);
 
         for (var level = before + 1; level <= after; level++) {
-            await player.WhisperAsync(texts.Value.LevelUp.Format(new { level }));
-
             if (settings.Value.CreditsPerLevel > 0) {
                 await players.Actions.GiveCurrencyAsync(player.Id, Currency.Credits, settings.Value.CreditsPerLevel, OnceKey.Forever($"level:{player.Id}:{level}"));
             }
+
+            await TellAsync(player, texts.Value.LevelUp.Format(new { level }));
+        }
+    }
+
+    /// <summary>A player who just left cannot get the whisper. The level and its credits stay.</summary>
+    private static async ValueTask TellAsync(IPlayer player, string text)
+    {
+        try {
+            await player.WhisperAsync(text);
+        }
+        catch (PluginCallException) {
         }
     }
 }

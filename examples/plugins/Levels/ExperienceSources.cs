@@ -32,12 +32,18 @@ public sealed class ChatExperience(Experience experience, IPlayers players, ISet
 }
 
 [Schedule("00:01:00")]
-public sealed class TimeInRoomExperience(Experience experience, IPlayers players, ISettings<LevelSettings> settings) : IScheduledJob
+public sealed class TimeInRoomExperience(Experience experience, IPlayers players, ISettings<LevelSettings> settings, IPluginLog log) : IScheduledJob
 {
     public async ValueTask RunAsync(CancellationToken cancellation)
     {
         foreach (var player in players.Online.Where(player => player.RoomId != null && !player.IsIdle)) {
-            await experience.AddAsync(player, settings.Value.XpPerMinuteInRoom);
+            // A player may log out while the job runs. A call for that player throws, and the others still get their XP.
+            try {
+                await experience.AddAsync(player, settings.Value.XpPerMinuteInRoom);
+            }
+            catch (PluginCallException e) {
+                log.Debug($"Skipped {player.Name}: {e.Message}");
+            }
         }
     }
 }

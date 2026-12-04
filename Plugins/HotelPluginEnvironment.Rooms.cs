@@ -154,7 +154,7 @@ internal sealed partial class HotelPluginEnvironment
         FurniRefusal.ExchangeElsewhere => "A furni that can be exchanged for currency goes only in a room of its owner.",
         FurniRefusal.OneMoodlight or FurniRefusal.OneToner or FurniRefusal.TypeLimit or FurniRefusal.OneHopper => "The room may have only one furni of this kind.",
         FurniRefusal.NotHere => "The furni does not fit there.",
-        FurniRefusal.WallFurni => "A wall furni has no tile, so a plugin cannot place it.",
+        FurniRefusal.WallFurni => "A wall furni has no tile, so a plugin cannot place or move it.",
         FurniRefusal.State => "The state must be a number state of the furni, and the furni in the inventory must have a number state.",
         FurniRefusal.NotInRoom => "The furni is not in this room.",
         _ => "The hotel did not take this furni right now.",

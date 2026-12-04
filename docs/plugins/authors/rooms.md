@@ -28,7 +28,7 @@ Each call does what the hotel does for a player, with the same checks. A call is
 - The emulator checks all values first: a definition id or furni id above zero, a tile from 0 to 1023, a rotation from 0 to 7, a state of at most 64 characters, and a height from 0 to 40. One bad value refuses the whole batch with `CallError.Invalid`.
 - Then each furni runs on its own, in the order of the list, with the rules for the player: rights, the inventory, the furni limit of the room, and what fits on the tile. Other work of the room runs between two furni.
 - The answer is a `BatchResult`: `Done` is how many furni worked, and `Failures` has one text for each furni that did not, as `index: reason`. The index is the place in the list, from 0.
-- A wall furni cannot be placed by a plugin, because a plugin gives a tile.
+- A wall furni cannot be placed or moved by a plugin, because a plugin gives a tile.
 - The hooks `FurniPlacing` and `FurniMoving` are not asked, and no furni events are sent, for a batch of the plugin itself.
 
 <!-- sample: docs/plugins/authors/samples/Guide/Rooms.cs#pickup -->

@@ -123,7 +123,7 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
                 }
 
                 if (definition.Kind == FurniKind.Wall) {
-                    return "A wall furni has no tile, so a plugin cannot place it.";
+                    return "A wall furni has no tile, so a plugin cannot place or move it.";
                 }
 
                 if (!IsNumberState(item.State ?? "")) {
@@ -158,6 +158,10 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
 
                 if (at < 0) {
                     return "The furni is not in this room.";
+                }
+
+                if (Definition(room.Furni[at].DefinitionId) is { Kind: FurniKind.Wall }) {
+                    return "A wall furni has no tile, so a plugin cannot place or move it.";
                 }
 
                 if (!Fits(room, item.Tile)) {

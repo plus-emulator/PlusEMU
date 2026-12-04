@@ -481,6 +481,10 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.NotInRoom;
         }
 
+        if (item.IsWallItem) {
+            return FurniRefusal.WallFurni;
+        }
+
         var height = byPlugin ? -1 : BuildHeight(room, session, item, x, y, rotation);
 
         if (item.IsTemporary) {

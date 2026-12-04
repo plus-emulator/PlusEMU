@@ -155,3 +155,21 @@ public sealed class BareRcon : IRconCommand
 {
     public ValueTask<string> ExecuteAsync(IReadOnlyList<string> arguments, CancellationToken cancellation) => new("never");
 }
+
+/// <summary>Logs a number of lines of a length: <c>log 3 1000</c>.</summary>
+[Command("log")]
+public sealed class LogCommand(IPluginLog log) : ICommand
+{
+    public ValueTask ExecuteAsync(CommandContext context)
+    {
+        var (count, length) = (int.Parse(context.Arguments[0]), int.Parse(context.Arguments[1]));
+
+        for (var i = 0; i < count; i++) {
+            log.Info($"line {i} " + new string('x', length));
+        }
+
+        context.Reply("logged");
+
+        return ValueTask.CompletedTask;
+    }
+}

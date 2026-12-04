@@ -7,7 +7,7 @@ namespace Plus.Tests.PluginTesting;
 
 public sealed class Greeter(IPlayers players) : IEventHandler<PlayerLoggedIn>, IEventHandler<PlayerEnteredRoom>, IEventHandler<PlayerChatted>, IEventHandler<AchievementUnlocked>
 {
-    public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) => await e.Player.WhisperAsync($"Welcome, {e.Player.Name}. {players.Online.Count} online.");
+    public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) => await e.Player.BubbleAsync($"Welcome, {e.Player.Name}. {players.Online.Count} online.");
 
     public async ValueTask HandleAsync(PlayerEnteredRoom e, EventContext context) => await e.Player.WhisperAsync($"You are in {e.Room.Name}, room {e.Player.RoomId}.");
 
@@ -38,7 +38,7 @@ public sealed class Leaver : IEventHandler<PlayerLeftRoom>, IEventHandler<Player
 [HookOptions(Order = -5)]
 public sealed class LateGreeter : IEventHandler<PlayerLoggedIn>
 {
-    public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) => await e.Player.WhisperAsync("second");
+    public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) => await e.Player.BubbleAsync("second");
 }
 
 public sealed class Broken : IEventHandler<PlayerLoggedIn>
@@ -57,7 +57,8 @@ public sealed class FakeEventTests
         await hotel.EnterRoomAsync(frank, Fake.Lobby);
 
         Assert.True(frank.IsOnline);
-        Assert.Equal(["Welcome, Frank. 1 online.", "You are in Lobby, room 7."], frank.Whispers);
+        Assert.Equal(["Welcome, Frank. 1 online."], frank.Bubbles.Select(bubble => bubble.Text));
+        Assert.Equal(["You are in Lobby, room 7."], frank.Whispers);
     }
 
     [Fact]
@@ -124,7 +125,7 @@ public sealed class FakeEventTests
 
         var failure = Assert.Single(hotel.Failures);
         Assert.Equal("event PlayerLoggedIn in Broken", failure.What);
-        Assert.Equal("Welcome, Frank. 1 online.", Assert.Single(frank.Whispers));
+        Assert.Equal("Welcome, Frank. 1 online.", Assert.Single(frank.Bubbles).Text);
     }
 
     [Fact]
@@ -134,6 +135,6 @@ public sealed class FakeEventTests
 
         var frank = await hotel.LoginAsync("Frank");
 
-        Assert.Equal(["Welcome, Frank. 1 online.", "second"], frank.Whispers);
+        Assert.Equal(["Welcome, Frank. 1 online.", "second"], frank.Bubbles.Select(bubble => bubble.Text));
     }
 }

@@ -313,6 +313,19 @@ public sealed class FakeTextLimitTests
     }
 
     [Fact]
+    public async Task AWhisperToAPlayerInNoRoomIsDropped()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+
+        await frank.WhisperAsync("Hello");
+        await frank.BubbleAsync("Hello");
+
+        Assert.Empty(frank.Whispers);
+        Assert.Single(frank.Bubbles);
+    }
+
+    [Fact]
     public async Task TheReasonOfAHookIsCutAt512Characters()
     {
         await using var hotel = await Fake.Start<DemoPlugin>(typeof(LongReason));

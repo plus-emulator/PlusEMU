@@ -127,7 +127,7 @@ public sealed class FakeSettingsTests
     public async Task AJobRunsWhenItsTimeHasPassed()
     {
         await using var hotel = await Fake.Start<DemoPlugin>(typeof(MinuteJob));
-        var frank = await hotel.LoginAsync("Frank");
+        var frank = await hotel.InLobby("Frank");
 
         await hotel.AdvanceAsync(TimeSpan.FromSeconds(59));
         Assert.Empty(frank.Whispers);

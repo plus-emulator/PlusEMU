@@ -69,7 +69,7 @@ internal sealed class ColumnModel
     {
         ColumnKind.Int when (long)cell is < int.MinValue or > int.MaxValue => $"The value {cell} is too large for the Int column `{Name}` of the table `{table}`.",
         ColumnKind.Double when !double.IsFinite((double)cell) => $"The column `{Name}` of the table `{table}` only holds finite numbers.",
-        ColumnKind.Text when ((string)cell).Length > Length => $"The text for the column `{Name}` of the table `{table}` is longer than {Length} characters.",
+        ColumnKind.Text when ((string)cell).Length > Length && ((string)cell).EnumerateRunes().Count() > Length => $"The text for the column `{Name}` of the table `{table}` is longer than {Length} characters.",
         _ => null,
     };
 
@@ -337,6 +337,7 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
     {
         var cells = model.KeyCells(key);
         await hotel.CallAsync(null, false);
+        CheckKey(cells);
 
         return Rows.TryGetValue(cells, out var row) ? (TRow)model.Row(row) : null;
     }
@@ -350,6 +351,8 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
             throw Invalid($"A query can ask for at most {LargestLimit} keys.");
         }
 
+        wanted.ForEach(CheckKey);
+
         return Answer(wanted.Distinct(new KeyEquality()).Where(Rows.ContainsKey).Order(CellComparer.Instance).Select(key => Rows[key]));
     }
 
@@ -359,6 +362,8 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
         var (low, high) = (found.ToCell(from), found.ToCell(to));
         await hotel.CallAsync(null, false);
         var at = Searchable(found);
+        Check(found, low);
+        Check(found, high);
         var rows = Rows.Values.Where(row => CellComparer.Instance.Compare(row[at], low) >= 0 && CellComparer.Instance.Compare(row[at], high) <= 0);
         var ordered = descending ? rows.OrderByDescending(row => row[at], CellComparer.Instance) : rows.OrderBy(row => row[at], CellComparer.Instance);
 
@@ -371,6 +376,7 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
         var cell = found.ToCell(value);
         await hotel.CallAsync(null, false);
         var at = Searchable(found);
+        Check(found, cell);
 
         return Take(Rows.Values.Where(row => CellComparer.Instance.Compare(row[at], cell) == 0).OrderBy(model.KeyOf, CellComparer.Instance), limit);
     }
@@ -403,6 +409,7 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
         var found = model.Column(column);
         var keyCells = model.KeyCells(key);
         await hotel.CallAsync(null, false);
+        CheckKey(keyCells);
 
         if (model.Key.Contains(found) || found.Kind is not (ColumnKind.Int or ColumnKind.Long)) {
             throw Invalid($"Add needs an Int or Long column that is not a key. The column `{found.Name}` of the table `{model.Name}` is not one.");
@@ -425,6 +432,7 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
     {
         var cells = model.KeyCells(key);
         await hotel.CallAsync(null, false);
+        CheckKey(cells);
         transaction?.Written(model, cells);
 
         return Rows.Remove(cells);
@@ -439,6 +447,20 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
         var key = model.KeyOf(cells);
         transaction?.Written(model, key);
         Rows[key] = cells;
+    }
+
+    private void CheckKey(object[] cells)
+    {
+        for (var i = 0; i < cells.Length; i++) {
+            Check(model.Key[i], cells[i]);
+        }
+    }
+
+    private void Check(ColumnModel column, object cell)
+    {
+        if (column.Refusal(cell, model.Name) is { } reason) {
+            throw Invalid(reason);
+        }
     }
 
     private int Searchable(ColumnModel column) =>

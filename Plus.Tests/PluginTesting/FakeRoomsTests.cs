@@ -65,7 +65,7 @@ public sealed class FakeRoomsTests
         Assert.Equal(
         [
             "1: The player has no furni with this definition in the inventory.",
-            "2: A wall furni has no tile, so a plugin cannot place it.",
+            "2: A wall furni has no tile, so a plugin cannot place or move it.",
             "3: The player has no furni with this definition in the inventory.",
         ], result.Failures);
         var placed = Assert.Single(room.Furni);
@@ -122,6 +122,19 @@ public sealed class FakeRoomsTests
         Assert.Equal(1, (await hotel.Rooms.PickUpAsync(Fake.Lobby.Id, owner.Id, [new(5)])).Done);
         Assert.Empty(room.Furni);
         Assert.Equal(1, owner.Furni[Chair.Id]);
+    }
+
+    [Fact]
+    public async Task AWallFurniIsNotMoved()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        room.Furni.Add(new(new(5), Poster.Id, "poster", "default", new(1, 1), 1, 1, 0, 0, "", owner.Id));
+
+        var result = await hotel.Rooms.MoveAsync(Fake.Lobby.Id, owner.Id, [new(new(5), new(3, 2), 0)]);
+
+        Assert.Equal(["0: A wall furni has no tile, so a plugin cannot place or move it."], result.Failures);
+        Assert.Equal(new Tile(1, 1), room.Furni[0].Tile);
     }
 
     [Fact]

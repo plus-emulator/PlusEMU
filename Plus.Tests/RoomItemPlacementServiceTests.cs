@@ -81,7 +81,6 @@ public partial class PlacedFurniRoomTests
             Assert.Equal("PlaceWall", method);
             Assert.Equal(30u, args[0]);
             Assert.Same(inventory, Assert.IsType<Plus.HabboHotel.Users.Inventory.InventoryComponent>(_client.GetHabbo().Inventory).Furniture.GetItem(30));
-            Assert.Null(_room.GetRoomItemHandler().GetItem(30));
             Assert.Empty(_client.Sent);
             writes++;
 

@@ -344,6 +344,45 @@ public sealed class GamePluginsTests
         return avatar;
     }
 
+    /// <summary>True when the action ends while the online list is in use, so it did not wait for the player events.</summary>
+    private bool EndsWhileTheOnlineListIsInUse(Action action)
+    {
+        Task? run = null;
+        var ended = false;
+
+        _plugins.WithOnlinePlayers(_ =>
+        {
+            run = Task.Run(action);
+            ended = run.Wait(TimeSpan.FromSeconds(2));
+        });
+
+        Assert.True(run!.Wait(TimeSpan.FromSeconds(10)));
+
+        return ended;
+    }
+
+    [Fact]
+    public void AChatLineThatNoPluginAskedForDoesNotWaitForThePlayerEvents()
+    {
+        var frank = Player();
+        LoggedInAndInLobby(frank);
+        _events.Wanted = type => type != PluginEventType.PlayerChatted;
+
+        Assert.True(EndsWhileTheOnlineListIsInUse(() => _plugins.PlayerChatted(frank, _lobby, "hi", PluginChatKind.Talk)));
+        Assert.Empty(_events.Seen);
+    }
+
+    [Fact]
+    public void AClientMessageWhileNoPluginProcessRunsDoesNotWaitForThePlayerEvents()
+    {
+        var frank = Player();
+        LoggedInAndInLobby(frank);
+        _events.HasProcesses = false;
+
+        Assert.True(EndsWhileTheOnlineListIsInUse(() => _plugins.ClientMessage(frank, "volt.ready", 0, "{}"u8)));
+        Assert.Empty(_events.Seen);
+    }
+
     [Fact]
     public void FurniEventsCarryTheFurniWithItsRotationApplied()
     {

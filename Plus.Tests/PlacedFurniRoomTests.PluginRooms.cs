@@ -165,7 +165,7 @@ public partial class PlacedFurniRoomTests
 
         Assert.Equal(CallStatus.Ok, outcome.Status);
         Assert.Equal(2, answer.Done);
-        Assert.Equal([new BatchFailure(1, NoSuchFurni), new BatchFailure(3, "A wall furni has no tile, so a plugin cannot place it.")], answer.Failures);
+        Assert.Equal([new BatchFailure(1, NoSuchFurni), new BatchFailure(3, "A wall furni has no tile, so a plugin cannot place or move it.")], answer.Failures);
         var placed = _room.GetRoomItemHandler().GetFloor.OrderBy(item => item.GetX).ToList();
         Assert.Equal([60u, 61u], placed.Select(item => item.Id).Order());
         Assert.Equal((1, 1, 0, 0.0), (placed[0].GetX, placed[0].GetY, placed[0].Rotation, placed[0].GetZ));
@@ -325,6 +325,22 @@ public partial class PlacedFurniRoomTests
         Assert.Empty(events.Seen);
         Assert.Empty(progress);
         Assert.DoesNotContain(ServerPacketHeader.RoomNotificationComposer, _client.Sent);
+    }
+
+    [Fact]
+    public async Task APluginCannotMoveAWallFurniOntoTheFloor()
+    {
+        Viewer();
+        var poster = Furni(31, InteractionType.None, WiredBoxType.None, ItemType.Wall);
+        poster.WallCoordinates = ":w=1,1 l=0,0 l";
+        Assert.True(_room.GetRoomItemHandler().SetWallItem(_client, poster));
+
+        var (outcome, answer) = await RoomsBridge(RoomsPlacement()).MoveFurniAsync(new(42, 7, [new(31, 2, 2, 0)]));
+
+        Assert.Equal(CallStatus.Ok, outcome.Status);
+        Assert.Equal([new BatchFailure(0, "A wall furni has no tile, so a plugin cannot place or move it.")], answer.Failures);
+        Assert.Equal(":w=1,1 l=0,0 l", poster.WallCoordinates);
+        Assert.Empty(_room.GetGameMap().GetCoordinatedItems(new(2, 2)));
     }
 
     [Fact]

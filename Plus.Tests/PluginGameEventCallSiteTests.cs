@@ -152,6 +152,34 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task AFarClickOnADiceThatOnlyStartsAWalkIsNotToldAsAUse()
+    {
+        var dice = InteractionItem(10, 0, 0, InteractionType.Dice);
+        ApproachActor(3, 3);
+        var events = OwnerOnlineForPlugins();
+
+        await ClickItem(dice);
+
+        Assert.Empty(FurniEvents(events));
+    }
+
+    [Fact]
+    public async Task APlayerCannotMoveAWallFurniOntoTheFloor()
+    {
+        Viewer();
+        var poster = Furni(31, InteractionType.None, WiredBoxType.None, ItemType.Wall);
+        poster.WallCoordinates = ":w=1,1 l=0,0 l";
+        Assert.True(_room.GetRoomItemHandler().SetWallItem(_client, poster));
+        var events = OwnerOnlineForPlugins();
+
+        await MoveObject().Parse(_room, _client, ClientPacket(31, 2, 2, 0));
+
+        Assert.Equal(":w=1,1 l=0,0 l", poster.WallCoordinates);
+        Assert.Empty(_room.GetGameMap().GetCoordinatedItems(new(2, 2)));
+        Assert.Empty(events.Seen);
+    }
+
+    [Fact]
     public void EachTileThatAPlayerLandsOnIsToldAsAStep()
     {
         var actor = ApproachActor(3, 3);

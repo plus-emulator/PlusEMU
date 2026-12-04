@@ -230,6 +230,26 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void AWallFurniOfAPluginCanChangeItselfWhenPlacedAndItsPluginIsAskedWhenItMoves()
+    {
+        Viewer();
+        using var interactions = new PluginInteractions();
+        var gate = FurniGate();
+        var poster = Furni(31, InteractionType.None, WiredBoxType.None, ItemType.Wall);
+        poster.Definition.InteractionName = interactions.Add(FurniHookStep.All);
+        poster.Definition.Modes = 2;
+        poster.ExtraData = new LegacyDataFormat { Data = "0" };
+        poster.WallCoordinates = ":w=1,1 l=0,0 l";
+        gate.Answer = request => request.Step == FurniHookStep.Place ? FurniAnswer(new WiredAction(WiredActionKind.SetState, 0, 31, 0, 0, 0, "1")) : FurniAnswer();
+
+        Assert.True(_room.GetRoomItemHandler().SetWallItem(_client, poster));
+        PlacementService(() => { }).MoveWall(_room, _client, 31, ":w=2,2 l=1,1 r");
+
+        Assert.Equal("1", poster.LegacyDataString);
+        Assert.Equal([FurniHookStep.Place, FurniHookStep.Move], gate.Asked.Select(question => question.Request.Step));
+    }
+
+    [Fact]
     public void AMoveWithoutAPlayerDoesNotAskThePlugin()
     {
         using var interactions = new PluginInteractions();

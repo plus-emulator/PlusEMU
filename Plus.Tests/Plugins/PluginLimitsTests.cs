@@ -310,6 +310,41 @@ public sealed class PluginLimitsTests
             $"Save 2 was confirmed ({last.Status}, last event {store.LastEvent("echo")}), but the row of its first part is not stored.");
     }
 
+    /// <summary>
+    /// A query inside the limits of rows and text length can still have an answer larger than the plugin process can read.
+    /// It must be refused with a clear text, and the process must keep running.
+    /// </summary>
+    [Fact]
+    public async Task AQueryAnswerLargerThanOneMegabyteIsRefusedAndTheProcessKeepsRunning()
+    {
+        var notes = new TableSchema("notes", false,
+            [new("Id", ColumnType.Int, 0, 1, false), new("Room", ColumnType.Int, 0, 0, true), new("Text", ColumnType.Text, 16_000, 0, false)]);
+        var launcher = new FakeLauncher(process => process.Declare = [notes]);
+        await using var harness = await new PluginHarness(options => options.CallsPerSecond = 100_000_000, launcher).Add("echo").Started();
+        var process = launcher.Current;
+        var text = new string('x', 5_000);
+
+        for (var id = 1; id <= 1_000; id++) {
+            var put = await process.CallAsync(0, CallKind.StorageQuery,
+                WireCodec.Encode(new TableQuery(0, "notes", TableOp.Upsert, "", [], 0, false, [new Row([new Cell(id, ""), new Cell(1, ""), new Cell(0, text)])])));
+            Assert.Equal(CallStatus.Ok, put.Status);
+        }
+
+        Task<CallResult> Where(int limit) =>
+            process.CallAsync(0, CallKind.StorageQuery, WireCodec.Encode(new TableQuery(0, "notes", TableOp.Where, "Room", [new Cell(1, "")], limit, false, [])));
+
+        var large = Where(1_000);
+        Assert.True(await Task.WhenAny(large, Task.Delay(TimeSpan.FromSeconds(10))) == large,
+            $"The query got no answer. Plugin processes started: {launcher.Children.Count}. State: {harness.Status("echo").State}.");
+
+        Assert.Equal(CallStatus.Invalid, large.Result.Status);
+        Assert.Equal("The rows of this query are larger than 1 MB. Ask for fewer rows.", large.Result.Error);
+        var small = await Where(200);
+        Assert.Equal(CallStatus.Ok, small.Status);
+        Assert.Equal(200, WireCodec.Decode<TableResult>(small.Body).Rows.Length);
+        Assert.Single(launcher.Children);
+    }
+
     /// <summary>Sends one RCON request, as a website does, and returns the "message" of the answer.</summary>
     private static async Task<string?> RconAnswer(PluginManager manager, string command)
     {

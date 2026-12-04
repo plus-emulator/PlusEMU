@@ -89,6 +89,19 @@ public sealed class ShortNameRow
     public string Tag { get; set; } = "";
 }
 
+[Table("notes")]
+public sealed class NoteRow
+{
+    [Key]
+    public int Id { get; set; }
+
+    [Index]
+    public int Room { get; set; }
+
+    [MaxLength(5000)]
+    public string Text { get; set; } = "";
+}
+
 [Table("scores")]
 public sealed class SecondScoreRow
 {
@@ -164,6 +177,24 @@ public sealed class FakeStorageTests
         Assert.Contains("need a key column or a column with an index", unindexed.Message);
         await Assert.ThrowsAsync<PluginCallException>(() => scores.TopAsync(row => row.Points, 1001).AsTask());
         await Assert.ThrowsAsync<PluginCallException>(() => scores.UpsertAsync(new() { PlayerId = new(5), Title = "much too long" }).AsTask());
+    }
+
+    [Fact]
+    public async Task AQueryAnswerLargerThanOneMegabyteIsRefused()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(NoteRow));
+        var notes = hotel.Storage.Table<NoteRow>();
+
+        for (var id = 1; id <= 300; id++) {
+            await notes.UpsertAsync(new() { Id = id, Room = 1, Text = new string('x', 5_000) });
+        }
+
+        var refused = await Assert.ThrowsAsync<PluginCallException>(() => notes.WhereAsync(row => row.Room, 1, 1_000).AsTask());
+
+        Assert.Equal(CallError.Invalid, refused.Error);
+        Assert.Equal("The rows of this query are larger than 1 MB. Ask for fewer rows.", refused.Message);
+        Assert.Equal(200, (await notes.WhereAsync(row => row.Room, 1, 200)).Count);
+        await Assert.ThrowsAsync<PluginCallException>(() => notes.GetManyAsync(Enumerable.Range(1, 300).Cast<object>()).AsTask());
     }
 
     [Fact]

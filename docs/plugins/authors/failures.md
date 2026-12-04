@@ -16,6 +16,7 @@ In the server console:
   Calls: 120, failed handlers: 1
   Hooks: answered 3000, late 2, skipped 5. Events dropped: 0
   Events: 0 wait to be sent, 3 are sent and not saved yet
+  Events in the plugin process that wait to be handled: 0
   Client messages: number 0, client parts ready 0, in 0, out 0, dropped 0, ready refused 0
   Client errors: 0
   Commands: givepoints, hello, toppoints
@@ -26,9 +27,10 @@ In the server console:
 |---|---|
 | `Calls`, `failed handlers` | How many calls the plugin made, and how many times its code threw. |
 | `Hooks` | Answers that came in time, answers that came too late, and questions that were not asked because the plugin was down or silent or a time budget was used up. |
-| `Events dropped` | Step events that were not sent, because the plugin did not take events at that moment. |
+| `Events dropped` | Step events that were not sent, because the plugin did not take events at that moment or had more than 200 events to handle. |
 | `Events ... wait to be sent` | Events that wait for the plugin, for example while it restarts. |
 | `Events ... not saved yet` | Events that the plugin got, and that its next save of player data confirms. After a crash the emulator sends them again. |
+| `Events in the plugin process` | Events that the plugin process has and has not handled yet. A plugin that falls behind by more than the buffer is stopped. |
 | `Client messages`, `Client errors` | See [Messages to the client part](client-messages.md). |
 
 `plugins forget <id>` removes the kept Wired boxes, furni interactions and balls of a plugin that the owner has uninstalled. It refuses while the plugin runs, and the chat command `:plugins` does not have it. See [Wired boxes](wired.md).

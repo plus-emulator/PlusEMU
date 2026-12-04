@@ -8,6 +8,7 @@ public class SettingsManager : ISettingsManager
 {
     private readonly IDatabase _database;
     private readonly ILogger<SettingsManager> _logger;
+    private readonly Lock _ensureLock = new();
     private Dictionary<string, string> _settings = new(0);
 
     public SettingsManager(IDatabase database, ILogger<SettingsManager> logger)
@@ -19,8 +20,34 @@ public class SettingsManager : ISettingsManager
     public async Task Reload()
     {
         using var connection = _database.Connection();
-        _settings = (await connection.QueryAsync<(string, string)>("SELECT `key`, `value` FROM `server_settings`")).ToDictionary(x => x.Item1, x => x.Item2);
+        var settings = (await connection.QueryAsync<(string, string)>("SELECT `key`, `value` FROM `server_settings`")).ToDictionary(x => x.Item1, x => x.Item2);
+
+        lock (_ensureLock) {
+            _settings = settings;
+        }
+
         _logger.LogInformation("Loaded " + _settings.Count + " server settings.");
+        Reloaded?.Invoke();
+    }
+
+    public event Action? Reloaded;
+
+    public string Ensure(string key, string defaultValue)
+    {
+        if (_settings.TryGetValue(key, out var stored)) {
+            return stored;
+        }
+
+        using (var connection = _database.Connection()) {
+            connection.Execute("INSERT IGNORE INTO `server_settings` (`key`, `value`) VALUES (@key, @value)", new { key, value = defaultValue });
+            stored = connection.QuerySingle<string>("SELECT `value` FROM `server_settings` WHERE `key` = @key", new { key });
+        }
+
+        lock (_ensureLock) {
+            _settings = new(_settings) { [key] = stored };
+        }
+
+        return stored;
     }
 
     public string TryGetValue(string value) => TryGetValue(value, "0");

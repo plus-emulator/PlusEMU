@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Packs templates/plus-plugin as the template package, so `dotnet new install Plus.Plugin.Templates` works. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <PackageType>Template</PackageType>
+    <PackageId>Plus.Plugin.Templates</PackageId>
+    <Version>1.0.0</Version>
+    <Title>Plus plugin templates</Title>
+    <Description>The `dotnet new plus-plugin` template: a plugin for the Plus emulator with tests on the fake hotel.</Description>
+    <PackageTags>plus;habbo;emulator;plugin;template</PackageTags>
+    <Authors>Plus</Authors>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/plus-emulator/PlusEMU</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <IncludeContentInPack>true</IncludeContentInPack>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <ContentTargetFolders>content</ContentTargetFolders>
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="plus-plugin\**\*" Exclude="plus-plugin\**\bin\**;plus-plugin\**\obj\**" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

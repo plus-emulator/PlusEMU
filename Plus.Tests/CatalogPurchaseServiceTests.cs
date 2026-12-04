@@ -24,6 +24,9 @@ using Plus.HabboHotel.Users.Inventory.Badges;
 using Plus.HabboHotel.Users.Inventory.Bots;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.HabboHotel.Users.Inventory.Pets;
+using Plus.Plugin.Protocol;
+using Plus.Plugins;
+using Plus.Tests.Plugins;
 using Xunit;
 
 namespace Plus.Tests;
@@ -641,7 +644,7 @@ public sealed class CatalogPurchaseServiceTests
         string itemName = "chair", CatalogProduct? product = null, Plus.HabboHotel.Catalog.BuildersClub.IBuildersClubService? buildersClub = null,
         IReadOnlyList<CatalogProduct>? products = null, RecordingMembership? memberships = null, IPlannedShutdown? plannedShutdown = null,
         IBadgeManager? badges = null, IAvatarEffectStore? effects = null, IHabbiconService? habbicons = null,
-        IHabbiconAchievementService? habbiconAchievements = null, IAchievementManager? achievements = null)
+        IHabbiconAchievementService? habbiconAchievements = null, IAchievementManager? achievements = null, IGamePlugins? plugins = null, int clubCredits = 0)
     {
         var definition = new ItemDefinition
         {
@@ -671,7 +674,7 @@ public sealed class CatalogPurchaseServiceTests
         var catalog = Proxy<ICatalogManager, CatalogProxy>();
         var catalogProxy = (CatalogProxy)(object)catalog;
         catalogProxy.Page = page;
-        catalogProxy.ClubOffer = new ClubOffer { Id = 9, Name = "HC_31", Days = 31 };
+        catalogProxy.ClubOffer = new ClubOffer { Id = 9, Name = "HC_31", Days = 31, Credits = clubCredits };
         catalogProxy.Bot = botPreset ? new CatalogBot
         {
             Id = definition.Id,
@@ -717,7 +720,7 @@ public sealed class CatalogPurchaseServiceTests
             new FixedClock(new DateTimeOffset(2040, 2, 3, 4, 5, 6, TimeSpan.Zero)),
             NullLogger<CatalogPurchaseService>.Instance,
             buildersClub,
-            plannedShutdown, habbiconAchievements);
+            plannedShutdown, habbiconAchievements, plugins);
 
         return new(service, client, habbo, sent, rewards, factory, botStore, tracks);
     }
@@ -1065,12 +1068,241 @@ public sealed class CatalogPurchaseServiceTests
         }
     }
 
+    private static (GamePlugins Plugins, RecordingPluginEvents Events) Plugins()
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+
+        return (plugins, events);
+    }
+
+    private static TestContext OnlineForPlugins(TestContext context, GamePlugins plugins, RecordingPluginEvents events)
+    {
+        plugins.PlayerLoggedIn(context.Habbo);
+        events.Forget();
+
+        return context;
+    }
+
+    [Fact]
+    public async Task ACatalogPurchaseIsToldToThePluginsWithTheAmountAndTheTotalPrice()
+    {
+        var (plugins, events) = Plugins();
+        var one = OnlineForPlugins(Context(plugins: plugins), plugins, events);
+        await one.Service.Purchase(one.Client, new(1, 2, "", 1));
+
+        Assert.Equal(["purchase 42 page 1 offer 2 chair x1 credits 10 points 0 type 0"], events.Seen);
+
+        var six = OnlineForPlugins(Context(plugins: plugins, points: 2, pointsType: 5), plugins, events);
+        six.Habbo.Currencies[5] = 100;
+
+        await six.Service.Purchase(six.Client, new(1, 2, "", 6));
+
+        // Every sixth item of a bulk purchase is free.
+        Assert.Equal(["purchase 42 page 1 offer 2 chair x6 credits 50 points 10 type 5"], events.Seen);
+    }
+
+    [Fact]
+    public async Task ARefusedPurchaseIsNotToldToThePlugins()
+    {
+        var (plugins, events) = Plugins();
+        var context = OnlineForPlugins(Context(chargeSucceeds: false, plugins: plugins), plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        Assert.Empty(events.Seen);
+    }
+
+    [Fact]
+    public async Task AHabbiconPurchaseIsToldToThePlugins()
+    {
+        var snapshot = HabbiconTestSupport.Snapshot();
+        var store = CatalogSnapshotTestSupport.Proxy<IHabbiconService>((_, _) => new HabbiconChange(snapshot, [snapshot.RequireItem(61)], null));
+        var (plugins, events) = Plugins();
+        var context = OnlineForPlugins(Context(product: new CatalogProduct { Type = CatalogProductType.Habbicon, HabbiconId = 61 }, habbicons: store, plugins: plugins),
+            plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        Assert.Equal(["purchase 42 page 1 offer 2 chair x1 credits 10 points 0 type 0"], events.Seen);
+    }
+
+    [Fact]
+    public async Task AClubPurchaseIsToldToThePluginsWithTheClubOffer()
+    {
+        var (plugins, events) = Plugins();
+        var context = OnlineForPlugins(Context(club: true, plugins: plugins), plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+
+        Assert.Equal(["purchase 42 page 1 offer 9 HC_31 x1 credits 0 points 0 type 0"], events.Seen);
+    }
+
+    private static (GamePlugins Plugins, RecordingPluginEvents Events) PluginsThatStopPurchases(string reason = "Not today.")
+    {
+        var (plugins, events) = Plugins();
+        events.Asked = type => type == PluginHookType.Purchasing;
+        events.Answer = _ => new(true, reason);
+
+        return (plugins, events);
+    }
+
+    private static void AssertStoppedLikeARefusedPurchase(TestContext context)
+    {
+        Assert.Equal(100, context.Habbo.Credits);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+        Assert.DoesNotContain(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+    }
+
+    [Fact]
+    public async Task APluginIsAskedBeforeAPurchaseAndAStoppedPurchaseTakesNothing()
+    {
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(plugins: plugins, points: 2, pointsType: 5), plugins, events);
+        context.Habbo.Currencies[5] = 100;
+        context.Habbo.Client = context.Client;
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 6));
+
+        Assert.Equal(["purchasing 42 page 1 offer 2 chair x6"], events.Seen);
+        Assert.Equal(0, context.Rewards.Charges);
+        Assert.Equal(100, context.Habbo.Currencies[5]);
+        Assert.Empty(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.AllItems);
+        AssertStoppedLikeARefusedPurchase(context);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.BroadcastMessageAlertComposer);
+
+        events.Answer = null;
+        events.Forget();
+        await context.Service.Purchase(context.Client, new(1, 2, "", 6));
+
+        Assert.Equal(["purchasing 42 page 1 offer 2 chair x6", "purchase 42 page 1 offer 2 chair x6 credits 50 points 10 type 5"], events.Seen);
+    }
+
+    [Fact]
+    public async Task AStoppedPurchaseWithoutAReasonShowsNoAlert()
+    {
+        var (plugins, events) = PluginsThatStopPurchases("");
+        var context = OnlineForPlugins(Context(plugins: plugins), plugins, events);
+        context.Habbo.Client = context.Client;
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        AssertStoppedLikeARefusedPurchase(context);
+        Assert.DoesNotContain(context.Sent, packet => packet.Header == ServerPacketHeader.BroadcastMessageAlertComposer);
+    }
+
+    [Fact]
+    public async Task APurchaseThatTheHotelRefusesIsNotAskedAbout()
+    {
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(plugins: plugins), plugins, events);
+        context.Habbo.Credits = 5;
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        Assert.Empty(events.Seen);
+    }
+
+    [Fact]
+    public async Task AStoppedHabbiconPurchaseIsNotBought()
+    {
+        var bought = 0;
+        var store = CatalogSnapshotTestSupport.Proxy<IHabbiconService>((method, _) =>
+        {
+            if (method == nameof(IHabbiconService.Load)) {
+                return HabbiconTestSupport.Snapshot();
+            }
+
+            bought++;
+
+            return new HabbiconChange(HabbiconTestSupport.Snapshot(), [], null);
+        });
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(product: new CatalogProduct { Type = CatalogProductType.Habbicon, HabbiconId = 62 }, habbicons: store, plugins: plugins),
+            plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        Assert.Equal(["purchasing 42 page 1 offer 2 chair x1"], events.Seen);
+        Assert.Equal(0, bought);
+        AssertStoppedLikeARefusedPurchase(context);
+    }
+
+    [Theory]
+    [InlineData(61, 100)]
+    [InlineData(62, 5)]
+    public async Task AHabbiconThatThePlayerOwnsOrCannotPayIsNotAskedAbout(int habbicon, int credits)
+    {
+        var store = CatalogSnapshotTestSupport.Proxy<IHabbiconService>((method, _) => method == nameof(IHabbiconService.Load)
+            ? HabbiconTestSupport.Snapshot()
+            : throw new HabbiconRejected(habbicon == 61 ? HabbiconActionError.AlreadyOwned : HabbiconActionError.InsufficientCredits));
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(product: new CatalogProduct { Type = CatalogProductType.Habbicon, HabbiconId = habbicon }, habbicons: store, plugins: plugins),
+            plugins, events);
+        context.Habbo.Credits = credits;
+
+        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        Assert.Empty(events.Seen);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+    }
+
+    [Fact]
+    public async Task AClubPurchaseThatThePlayerCannotPayIsNotAskedAbout()
+    {
+        var memberships = new RecordingMembership { Refuses = true };
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(club: true, memberships: memberships, plugins: plugins, clubCredits: 500), plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+
+        Assert.Equal(0, memberships.Purchases);
+        Assert.Empty(events.Seen);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+    }
+
+    [Fact]
+    public async Task AClubPurchaseThatThePlayerCannotPayIsNotBoughtWithoutTheQuestion()
+    {
+        var memberships = new RecordingMembership();
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(club: true, memberships: memberships, plugins: plugins, clubCredits: 500), plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+
+        Assert.Equal(0, memberships.Purchases);
+        Assert.Empty(events.Seen);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+    }
+
+    [Fact]
+    public async Task AStoppedClubPurchaseIsNotBought()
+    {
+        var memberships = new RecordingMembership();
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(club: true, memberships: memberships, plugins: plugins), plugins, events);
+
+        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+
+        Assert.Equal(["purchasing 42 page 1 offer 9 HC_31 x1"], events.Seen);
+        Assert.Equal(0, memberships.Purchases);
+        AssertStoppedLikeARefusedPurchase(context);
+    }
+
     private sealed class RecordingMembership : IClubMembershipService
     {
         public int Purchases { get; private set; }
+
+        /// <summary>True for a hotel that refuses the purchase, as the real service does when the player cannot pay.</summary>
+        public bool Refuses { get; set; }
         public DateTimeOffset? GetExpiry(int userId) => null;
         public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null)
         {
+            if (Refuses) {
+                return null;
+            }
+
             Purchases++;
 
             return new DateTimeOffset(2040, 3, 5, 4, 5, 6, TimeSpan.Zero);

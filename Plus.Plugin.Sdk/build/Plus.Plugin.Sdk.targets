@@ -1,0 +1,63 @@
+<Project>
+
+  <!-- Settings that every Plus plugin project needs. The NuGet package applies them on its own. -->
+  <PropertyGroup>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)\plugin.json" LogicalName="plugin.json" Condition="Exists('$(MSBuildProjectDirectory)\plugin.json')" />
+    <!-- The analyzers of the SDK read the plugin id from it. -->
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)\plugin.json" Condition="Exists('$(MSBuildProjectDirectory)\plugin.json')" />
+  </ItemGroup>
+
+  <!-- The package brings the analyzers in analyzers/. In the PlusEMU repository they are built from their project. -->
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)../../Plus.Plugin.Analyzers/Plus.Plugin.Analyzers.csproj') and !Exists('$(MSBuildThisFileDirectory)../analyzers')">
+    <ProjectReference Include="$(MSBuildThisFileDirectory)../../Plus.Plugin.Analyzers/Plus.Plugin.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <!-- The emulator brings the SDK, so the plugin's output folder holds no copy of it. -->
+  <Target Name="PlusPluginLeavesOutTheSdk" AfterTargets="ResolveLockFileCopyLocalFiles">
+    <ItemGroup>
+      <ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" Condition="'%(ReferenceCopyLocalPaths.NuGetPackageId)' == 'Plus.Plugin.Sdk'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="PlusPluginNeedsManifest" BeforeTargets="CoreCompile" Condition="!Exists('$(MSBuildProjectDirectory)\plugin.json')">
+    <Error Text="A Plus plugin needs a plugin.json file next to its project file." />
+  </Target>
+
+  <!--
+    messages.json lists the message records, so the build of the client part can make types from them.
+    The package brings the tool in tools/. In the PlusEMU repository the tool is built from its project.
+    Set PlusPluginMessages to false to skip the file. With ContinuousIntegrationBuild the build only checks that the file is current.
+  -->
+  <PropertyGroup>
+    <PlusPluginContractTool Condition="'$(PlusPluginContractTool)' == '' and Exists('$(MSBuildThisFileDirectory)../tools/Plus.Plugin.Contract.dll')">$(MSBuildThisFileDirectory)../tools/Plus.Plugin.Contract.dll</PlusPluginContractTool>
+    <PlusPluginContractProject Condition="'$(PlusPluginContractTool)' == '' and Exists('$(MSBuildThisFileDirectory)../../Plus.Plugin.Contract/Plus.Plugin.Contract.csproj')">$(MSBuildThisFileDirectory)../../Plus.Plugin.Contract/Plus.Plugin.Contract.csproj</PlusPluginContractProject>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PlusPluginContractProject)' != '' and '$(PlusPluginMessages)' != 'false'">
+    <ProjectReference Include="$(PlusPluginContractProject)" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <Target Name="PlusPluginWritesMessages" AfterTargets="Build" Condition="'$(PlusPluginMessages)' != 'false' and Exists('$(MSBuildProjectDirectory)\plugin.json')">
+    <MSBuild Projects="$(PlusPluginContractProject)" Targets="GetTargetPath" Condition="'$(PlusPluginContractProject)' != ''">
+      <Output TaskParameter="TargetOutputs" PropertyName="_PlusPluginContractTool" />
+    </MSBuild>
+    <PropertyGroup>
+      <_PlusPluginContractTool Condition="'$(_PlusPluginContractTool)' == ''">$(PlusPluginContractTool)</_PlusPluginContractTool>
+      <_PlusPluginDotnet>$(DOTNET_HOST_PATH)</_PlusPluginDotnet>
+      <_PlusPluginDotnet Condition="'$(_PlusPluginDotnet)' == ''">dotnet</_PlusPluginDotnet>
+      <_PlusPluginCheck Condition="'$(ContinuousIntegrationBuild)' == 'true'"> --check</_PlusPluginCheck>
+    </PropertyGroup>
+    <Error Condition="'$(_PlusPluginContractTool)' == ''" Text="The Plus.Plugin.Sdk package has no messages tool. Restore the package again." />
+    <Exec Command="&quot;$(_PlusPluginDotnet)&quot; exec &quot;$(_PlusPluginContractTool)&quot; &quot;$(TargetPath)&quot; &quot;$(MSBuildProjectDirectory)/plugin.json&quot; &quot;$(MSBuildProjectDirectory)/messages.json&quot;$(_PlusPluginCheck)"
+          StandardOutputImportance="low" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_PlusPluginExitCode" />
+    </Exec>
+    <!-- Exit code 1 comes with its own error lines. Any other code means the tool did not run to its end. -->
+    <Error Condition="'$(_PlusPluginExitCode)' != '0' and '$(_PlusPluginExitCode)' != '1'" Text="The messages tool stopped with exit code $(_PlusPluginExitCode)." />
+  </Target>
+
+</Project>

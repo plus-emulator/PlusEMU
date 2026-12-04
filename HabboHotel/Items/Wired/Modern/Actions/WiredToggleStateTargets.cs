@@ -44,6 +44,8 @@ internal static class WiredToggleStateTargets
         return [.. rest];
     }
 
+    internal static bool LeavesAlone(Item item) => Untouched.Contains(item.Definition.ItemName);
+
     /// <summary>The game up counter is started by Toggle State instead of changing its state.</summary>
     internal static bool IsStartedByToggle(Item item) => item.Definition.ItemName.Equals("wf_game_upcounter1", StringComparison.OrdinalIgnoreCase);
 

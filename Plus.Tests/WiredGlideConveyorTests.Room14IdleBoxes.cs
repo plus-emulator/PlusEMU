@@ -36,18 +36,33 @@ public sealed partial class WiredGlideConveyorTests
         Assert.Equal(name, box.Descriptor.CanonicalName);
     }
 
-    // Every box type the server can create is covered by the replay above.
+    // Every box type the server can create is covered by the replay above. Boxes of plugins are created from the names that plugins register.
     [Fact]
     public void Room14IdleBoxReplayCoversEveryServerBoxType()
     {
-        var server = typeof(WiredStackEngine).Assembly.GetTypes()
-            .Where(type => typeof(IWiredItem).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false })
-            .ToHashSet();
-        var replayed = RegisteredNames()
-            .Select(name => new Fixture([.. Room14FastQueueRows(), IdleBox(name)], live: true, colourTileHeight: 0.2).Box(IdleBoxId).GetType())
-            .ToHashSet();
+        var plugin = new[] { WiredBoxCategory.Trigger, WiredBoxCategory.Condition, WiredBoxCategory.Action }
+            .Select(category => new Plus.HabboHotel.Items.Wired.Plugins.WiredPluginDefinition($"tidle_{category.ToString().ToLowerInvariant()}", "tidle", category, 20000))
+            .ToArray();
 
-        Assert.Empty(server.Except(replayed).Select(type => type.FullName));
+        foreach (var box in plugin) {
+            WiredBoxRegistry.AddPlugin(box.Descriptor());
+        }
+
+        try {
+            var server = typeof(WiredStackEngine).Assembly.GetTypes()
+                .Where(type => typeof(IWiredItem).IsAssignableFrom(type) && type is { IsClass: true, IsAbstract: false })
+                .ToHashSet();
+            var replayed = RegisteredNames().Concat(plugin.Select(box => box.Name))
+                .Select(name => new Fixture([.. Room14FastQueueRows(), IdleBox(name)], live: true, colourTileHeight: 0.2).Box(IdleBoxId).GetType())
+                .ToHashSet();
+
+            Assert.Empty(server.Except(replayed).Select(type => type.FullName));
+        }
+        finally {
+            foreach (var box in plugin) {
+                WiredBoxRegistry.RemovePlugin(box.Name);
+            }
+        }
     }
 
     // A collision trigger that shares its tile with an action can observe the tile landing on the rider, so that pulse still

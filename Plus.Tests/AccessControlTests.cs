@@ -182,6 +182,8 @@ public sealed class AccessControlTests
         // UserAccess drops role grants outside the registry, so an unregistered command key can never be used.
         var keys = typeof(Plus.HabboHotel.Rooms.Chat.Commands.IChatCommand).Assembly.GetTypes()
             .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(Plus.HabboHotel.Rooms.Chat.Commands.IChatCommand).IsAssignableFrom(type))
+            // A command that a plugin adds while the hotel runs brings its own key.
+            .Where(type => !type.IsDefined(typeof(Plus.Utilities.DependencyInjection.NotInjectedAttribute), false))
             .Select(type => "command." + ((Plus.HabboHotel.Rooms.Chat.Commands.IChatCommand)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type)).Key)
             .ToArray();
 

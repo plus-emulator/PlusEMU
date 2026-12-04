@@ -1,9 +1,11 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using System.Text.Json.Serialization;
 using Plus.Communication.Packets.Outgoing.Inventory.Badges;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Moderation;
 using Plus.Communication.Packets.Outgoing.Navigator;
+using Plus.Communication.Packets.Outgoing.Users;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -11,6 +13,7 @@ using Plus.HabboHotel.Navigator;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Badges;
+using Plus.HabboHotel.Users.Inventory.Badges;
 using Plus.HabboHotel.Users.Messenger.FriendBar;
 using Bundle = Plus.HabboHotel.Users.Grants.GrantBundle;
 
@@ -18,7 +21,7 @@ namespace Plus.HabboHotel.Users.Grants;
 
 /// <summary>
 /// CMS grants. Every grant holds the account session gate, so a login either loads the account before the grant or waits
-/// and loads it afterwards. Bundles and badge removals only touch offline accounts: a live session would overwrite them.
+/// and loads it afterwards. Bundles and <see cref="IUserGrantService.TakeBadge"/> only touch offline accounts: a live session would overwrite them.
 /// </summary>
 public interface IUserGrantService
 {
@@ -26,12 +29,18 @@ public interface IUserGrantService
     Task<GrantOutcome> GiveBadge(int userId, string? code);
     Task<GrantOutcome> TakeBadge(int userId, string? code);
 
+    /// <summary>Takes a badge also from a player who is online: the session loses it and the client is told. For a player who is offline it works as <see cref="TakeBadge"/>.</summary>
+    Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code);
+
+    /// <summary>Gives furni of one definition to the inventory, online or offline. The rules of a bundle decide which furni may be given.</summary>
+    Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount);
+
     /// <summary>Sets the settings the logout save writes from memory (home room, friend bar state), online or offline.</summary>
     Task<GrantOutcome> UpdateSettings(int userId, string? payloadBase64);
 }
 
 public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate sessionGate, IGameClientManager clients, IItemDataManager itemData,
-    IAccessControl access, ISettingsManager settingsManager) : IUserGrantService
+    IAccessControl access, ISettingsManager settingsManager, IItemFactory? items = null, ILogger<UserGrantService>? logger = null) : IUserGrantService
 {
     public async Task<GrantOutcome> GrantBundle(int userId, string? key, string? payloadBase64)
     {
@@ -61,12 +70,8 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
 
         // Definitions can change between retries, so they are checked only after a receipt had its chance to replay.
         foreach (var (baseId, _) in bundle.Furniture) {
-            if (!itemData.Items.TryGetValue(baseId, out var definition)) {
-                return GrantOutcome.Fail(GrantOutcome.UnknownFurniture, baseId.ToString());
-            }
-
-            if (!definition.AllowGift || definition.ProductType is not ("s" or "i") || ItemGrants.NeedsLinkedData(definition)) {
-                return GrantOutcome.Fail(GrantOutcome.FurnitureNotGrantable, baseId.ToString());
+            if (Grantable(baseId, out _) is { } refused) {
+                return refused;
             }
         }
 
@@ -110,6 +115,63 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         return GrantOutcome.Success(new { userId, badge = definition.Code, granted, online = habbo != null });
     }
 
+    public async Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount)
+    {
+        if (userId <= 0 || amount is < 1 or > Bundle.MaxFurnitureAmount) {
+            return GrantOutcome.Fail(GrantOutcome.InvalidPayload, $"userId must be positive and the amount 1..{Bundle.MaxFurnitureAmount}.");
+        }
+
+        if (Grantable(definitionId, out var definition) is { } refused) {
+            return refused;
+        }
+
+        if (items == null) {
+            return GrantOutcome.Fail(GrantOutcome.InternalError);
+        }
+
+        using var held = await sessionGate.EnterAsync(userId);
+        var habbo = Online(userId);
+
+        if (habbo == null && !store.UserExists(userId)) {
+            return GrantOutcome.Fail(GrantOutcome.UserNotFound);
+        }
+
+        var created = items.CreateMultipleItems(definition!, userId, "", amount);
+
+        // The items are stored; an online user whose inventory is not loaded picks them up from storage later.
+        // So a failure to show them does not undo the gift.
+        try {
+            if (habbo?.Inventory is { } inventory) {
+                lock (habbo.InventoryMutationSync) {
+                    foreach (var item in created) {
+                        if (inventory.Furniture.AddItem(item.ToInventoryItem())) {
+                            habbo.Client?.Send(new FurniListNotificationComposer(item.Id, item.IsFloorItem ? 1 : 2));
+                        }
+                    }
+                }
+
+                habbo.Client?.Send(new FurniListUpdateComposer());
+            }
+        }
+        catch (Exception e) {
+            logger?.LogError(e, "The furni given to user {UserId} could not be shown", userId);
+        }
+
+        return GrantOutcome.Success(new { userId, definitionId, amount = created.Count, online = habbo != null });
+    }
+
+    /// <summary>Null when this furni may be given. Furni that needs linked rows, such as a teleporter or a trophy, cannot be given this way.</summary>
+    private GrantOutcome? Grantable(uint definitionId, out ItemDefinition? definition)
+    {
+        if (!itemData.Items.TryGetValue(definitionId, out definition)) {
+            return GrantOutcome.Fail(GrantOutcome.UnknownFurniture, definitionId.ToString());
+        }
+
+        return !definition.AllowGift || definition.ProductType is not ("s" or "i") || ItemGrants.NeedsLinkedData(definition)
+            ? GrantOutcome.Fail(GrantOutcome.FurnitureNotGrantable, definitionId.ToString())
+            : null;
+    }
+
     public async Task<GrantOutcome> TakeBadge(int userId, string? code)
     {
         if (string.IsNullOrEmpty(code) || code.Length > Bundle.MaxBadgeCodeLength) {
@@ -127,6 +189,51 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         }
 
         return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code) });
+    }
+
+    public async Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code)
+    {
+        if (string.IsNullOrEmpty(code) || code.Length > Bundle.MaxBadgeCodeLength) {
+            return GrantOutcome.Fail(GrantOutcome.InvalidPayload);
+        }
+
+        using var held = await sessionGate.EnterAsync(userId);
+        var habbo = Online(userId);
+
+        if (habbo == null && !store.UserExists(userId)) {
+            return GrantOutcome.Fail(GrantOutcome.UserNotFound);
+        }
+
+        // An online player whose inventory is not loaded yet reads the badges from storage later.
+        if (habbo?.Inventory is not { } inventory) {
+            return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code), online = habbo != null });
+        }
+
+        bool removed;
+        Badge? owned;
+        await inventory.Badges.EquipmentGate.WaitAsync();
+
+        try {
+            removed = store.DeleteBadge(userId, code);
+            owned = inventory.Badges.Badges.Values.FirstOrDefault(badge => string.Equals(badge.Code, code, StringComparison.OrdinalIgnoreCase));
+
+            if (owned != null) {
+                inventory.Badges.RemoveBadge(owned.Code);
+            }
+        }
+        finally {
+            inventory.Badges.EquipmentGate.Release();
+        }
+
+        if (owned != null) {
+            habbo.Client.SendBadgeInventory(habbo.Id, inventory.Badges.Badges.Values);
+
+            if (owned.Slot > 0 && habbo.CurrentRoom is { } room) {
+                room.SendPacket(new HabboUserBadgesComposer(habbo.Id, BadgeInventorySnapshot.Capture(inventory.Badges.EquippedBadges).Equipped));
+            }
+        }
+
+        return GrantOutcome.Success(new { userId, badge = code, removed, online = true });
     }
 
     public async Task<GrantOutcome> UpdateSettings(int userId, string? payloadBase64)

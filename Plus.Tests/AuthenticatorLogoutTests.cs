@@ -3,6 +3,8 @@ using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.UserData;
+using Plus.Plugins;
+using Plus.Tests.Plugins;
 using Xunit;
 
 namespace Plus.Tests;
@@ -34,6 +36,34 @@ public sealed class AuthenticatorLogoutTests
         Assert.Equal(1, after.LoggedOut);
         Assert.Equal(1, saves);
         Assert.Null(clients.GetClientByUserId(UserId));
+    }
+
+    [Fact]
+    public async Task PluginsHearOfALogoutBeforeThePlayerIsSavedAndNeverOfALoginAfterIt()
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        var order = new List<string>();
+        events.Told = line => order.Add(line.Split(' ')[0]);
+        var persistence = CatalogSnapshotTestSupport.Proxy<IUserPersistenceService>((name, _) =>
+        {
+            if (name == nameof(IUserPersistenceService.Save)) {
+                order.Add("save");
+            }
+
+            return null;
+        });
+        Habbo? loaded = null;
+        var (session, _) = HabbiconTestSupport.Client(null!);
+
+        Assert.Null(await Login([new PluginLogoutTask(plugins)], new SharedTestClients(), persistence, habbo => loaded = habbo).AuthenticateUsingSSO(session, "ticket-for-user-seven"));
+        plugins.PlayerLoggedIn(loaded!);
+        loaded!.OnDisconnect();
+        plugins.PlayerLoggedIn(loaded);
+
+        Assert.Equal(["login", "logout", "save"], order);
+        Assert.Equal("logout 7 seven", events.Seen[^1]);
     }
 
     private static Authenticator Login(IAuthenticationTask[] tasks, SharedTestClients clients, IUserPersistenceService persistence, Action<Habbo> loaded)

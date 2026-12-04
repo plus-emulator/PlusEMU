@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>keeper</AssemblyName>
+    <RootNamespace>Plus.Tests.Plugins.Keeper</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- Keeper reads keys by text on purpose, to test undeclared keys. -->
+    <NoWarn>$(NoWarn);PLUS0003</NoWarn>
+  </PropertyGroup>
+
+  <Import Project="..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />
+
+</Project>

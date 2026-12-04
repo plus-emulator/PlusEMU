@@ -459,6 +459,13 @@ public partial class PlacedFurniRoomTests : IDisposable
 
     public void Dispose()
     {
+        // A Builders Club furni takes a client id from one list for the whole process. A test that leaves its furni in the room
+        // gives the id back here, or the id stays taken for every test that runs after it.
+        // A test may have ended its room already. Then the room has no furni to give back.
+        foreach (var item in _room.GetRoomItemHandler()?.GetWallAndFloor.ToArray() ?? []) {
+            Plus.HabboHotel.Items.BuildersClubItemIds.Release(item.Id);
+        }
+
         _gameField.SetValue(null, _previousGame);
         _databaseField.SetValue(null, _previousDatabase);
     }

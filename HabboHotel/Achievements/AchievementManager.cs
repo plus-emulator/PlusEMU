@@ -11,6 +11,7 @@ using Plus.HabboHotel.Users.Messenger;
 using Plus.HabboHotel.Users;
 using Plus.Core;
 using Plus.HabboHotel.Talents;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Achievements;
 
@@ -22,10 +23,12 @@ public class AchievementManager : IAchievementManager, IStartable
     private readonly IBadgeManager _badgeManager;
     private readonly ITalentTrackProgressionService _talents;
     private readonly IMessengerDataLoader _messenger;
+    private readonly IGamePlugins? _plugins;
 
     public AchievementManager(IAchievementLevelFactory achievementLevelFactory, IDatabase database, IBadgeManager badgeManager, ITalentTrackProgressionService talents,
-        IMessengerDataLoader messenger)
+        IMessengerDataLoader messenger, IGamePlugins? plugins = null)
     {
+        _plugins = plugins;
         _achievementLevelFactory = achievementLevelFactory;
         _database = database;
         _badgeManager = badgeManager;
@@ -163,6 +166,7 @@ public class AchievementManager : IAchievementManager, IStartable
 
         // Only a committed level reaches friends; the friend bar shows the badge code as "earned an achievement".
         _messenger.BroadcastStatusUpdate(habbo, MessengerEventTypes.AchievementUnlocked, unlock.Badge);
+        _plugins?.AchievementUnlocked(habbo, userData.AchievementGroup, level.Level);
 
         return true;
     }

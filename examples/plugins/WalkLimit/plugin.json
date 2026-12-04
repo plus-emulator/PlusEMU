@@ -1,0 +1,7 @@
+{
+  "id": "walklimit",
+  "name": "Walk Limit",
+  "version": "1.0.0",
+  "authors": ["Plus examples"],
+  "sdk": "1.0"
+}

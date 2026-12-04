@@ -18,6 +18,7 @@ using Plus.Database.Migrator;
 using Plus.HabboHotel.Camera;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users.Authentication;
+using Plus.PluginHost;
 using Plus.Plugins;
 using Plus.Utilities.DependencyInjection;
 using Scrutor;
@@ -31,6 +32,12 @@ public static class Program
     public static async Task Main(string[] args)
     {
         if (args is ["--check-runtime"]) {
+            return;
+        }
+
+        if (args is [PluginHostProgram.Switch, .. var hostArguments]) {
+            Environment.Exit(PluginHostProgram.Run(hostArguments));
+
             return;
         }
 
@@ -52,12 +59,6 @@ public static class Program
         _defaultTypes[ServiceLifetime.Singleton] = typeof(Program).Assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<SingletonAttribute>().Any());
         _defaultTypes[ServiceLifetime.Scoped] = typeof(Program).Assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<ScopedAttribute>().Any());
 
-        // Plugins
-        Directory.CreateDirectory("plugins");
-        var pluginAssemblies = new DirectoryInfo("plugins").GetDirectories().Select(d => PluginLoadContext.LoadPlugin(Path.Join("plugins", d.Name), d.Name)).ToList();
-        pluginAssemblies.AddRange(new DirectoryInfo("plugins").GetFiles().Where(f => Path.GetExtension(f.Name).Equals(".dll")).Select(f => PluginLoadContext.LoadPlugin(Path.Join("plugins"), Path.GetFileNameWithoutExtension(f.Name))));
-        var pluginDefinitions = pluginAssemblies.SelectMany(pluginAssembly => AddPlugin(services, pluginAssembly)).ToList();
-
         // Configuration
         var configuration = new ConfigurationBuilder()
             .SetBasePath(Path.Join(Directory.GetCurrentDirectory(), "Config"))
@@ -74,16 +75,12 @@ public static class Program
         services.AddConfiguration<AirClientConfiguration>(configuration.GetSection("AirClient"));
         services.AddConfiguration<LoginThrottleConfiguration>(configuration.GetSection("LoginThrottle"));
         services.AddConfiguration<ConnectionCheckConfiguration>(configuration.GetSection("ConnectionCheck"));
+        services.AddConfiguration<PluginOptions>(configuration.GetSection("Plugins"));
 
         // Dependency Injection
         services.AddDefaultRules(typeof(Program).Assembly);
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(migrationOptions);
-
-        foreach (var plugin in pluginDefinitions) {
-            plugin.OnServicesConfigured();
-        }
-
 
         // Configuration
         LogManager.LoadConfiguration(Path.Join(Directory.GetCurrentDirectory(), "Config", "nlog.config"));
@@ -98,11 +95,7 @@ public static class Program
         var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
         ExceptionLogger.Configure(loggerFactory);
         ConsoleCommands.Configure(loggerFactory, serviceProvider.GetRequiredService<IGameClientManager>(),
-            serviceProvider.GetRequiredService<IPlannedShutdown>());
-
-        foreach (var plugin in pluginDefinitions) {
-            plugin.OnServiceProviderBuild(serviceProvider);
-        }
+            serviceProvider.GetRequiredService<IPlannedShutdown>(), serviceProvider.GetRequiredService<IPluginService>());
 
         Console.ForegroundColor = ConsoleColor.White;
         ConsoleWindow.HideCursor();
@@ -161,18 +154,18 @@ public static class Program
 
     public static IServiceCollection AddAssignableTo(this IServiceCollection services, IEnumerable<Assembly> assemblies, Type type, ServiceLifetime lifetime = ServiceLifetime.Singleton) =>
         services.Scan(scan => scan.FromAssemblies(assemblies)
-            .AddClasses(classes => classes.Where(t => t.IsAssignableTo(type) && !t.IsAbstract && !t.IsInterface))
+            .AddClasses(classes => classes.Where(t => t.IsAssignableTo(type) && !t.IsAbstract && !t.IsInterface && !t.IsDefined(typeof(NotInjectedAttribute), false)))
             .UsingRegistrationStrategy(RegistrationStrategy.Append)
             .AsSelfWithInterfaces()
             .WithLifetime(lifetime));
 
     private static IServiceCollection AddDefaultRules(this IServiceCollection services, Assembly assembly)
     {
-        foreach (var type in assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<SingletonAttribute>().Any()).Concat(_defaultTypes[ServiceLifetime.Singleton]).Distinct()) {
+        foreach (var type in assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<SingletonAttribute>().Any()).Concat(_defaultTypes.GetValueOrDefault(ServiceLifetime.Singleton) ?? []).Distinct()) {
             services.AddAssignableTo(assembly, type, ServiceLifetime.Singleton);
         }
 
-        foreach (var type in assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<ScopedAttribute>().Any()).Concat(_defaultTypes[ServiceLifetime.Scoped]).Distinct()) {
+        foreach (var type in assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<ScopedAttribute>().Any()).Concat(_defaultTypes.GetValueOrDefault(ServiceLifetime.Scoped) ?? []).Distinct()) {
             services.AddAssignableTo(assembly, type, ServiceLifetime.Scoped);
         }
 
@@ -185,30 +178,6 @@ public static class Program
         return services;
     }
 
-    private static IEnumerable<IPluginDefinition> AddPlugin(IServiceCollection services, Assembly pluginAssembly)
-    {
-        var pluginDefinitions = new List<IPluginDefinition>();
-
-        try {
-            services.AddDefaultRules(pluginAssembly);
-
-            foreach (var pluginDefinition in pluginAssembly.DefinedTypes.Where(t =>
-                         t.ImplementedInterfaces.Contains(typeof(IPluginDefinition)))) {
-                var plugin = (IPluginDefinition?)Activator.CreateInstance(pluginDefinition);
-
-                if (plugin != null) {
-                    plugin.ConfigureServices(services);
-                    services.AddSingleton(plugin);
-                    pluginDefinitions.Add(plugin);
-                }
-            }
-        }
-        catch (Exception e) {
-            Console.WriteLine($"Failed to load plugin assembly {pluginAssembly.FullName}. Possibly outdated. {e.Message}");
-        }
-
-        return pluginDefinitions;
-    }
     // --migrate applies pending database migrations and exits, --migrate-status lists them; --migrate-allow-gaps and
     // --migrate-mark-applied <name> settle legacy migrations the startup check could not place (Database/Migrator).
     private static bool TryParseMigrationArguments(string[] args, out MigrationMode mode, out MigrationRunOptions options)

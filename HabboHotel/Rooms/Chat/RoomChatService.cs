@@ -11,6 +11,8 @@ using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Rooms.Chat.Logs;
 using Plus.HabboHotel.Rooms.Chat.Styles;
+using Plus.HabboHotel.Users;
+using Plus.Plugins;
 using Plus.Utilities;
 
 namespace Plus.HabboHotel.Rooms.Chat;
@@ -32,7 +34,8 @@ public sealed class RoomChatService(
     IQuestManager questManager,
     IRewardTrackManager rewardTrackManager,
     IGameClientManager clientManager,
-    TimeProvider clock) : IRoomChatService
+    TimeProvider clock,
+    IGamePlugins? plugins = null) : IRoomChatService
 {
     /// <summary>Characters of a room chat message the hotel keeps.</summary>
     public const int MaxMessageLength = 200;
@@ -138,6 +141,11 @@ public sealed class RoomChatService(
             return;
         }
 
+        // Plugins see what the player typed. The word filter still checks what they make of it.
+        if (!AskPlugins(habbo, room, shout ? PluginChatKind.Shout : PluginChatKind.Talk, ref message)) {
+            return;
+        }
+
         if (!habbo.Access.Can(PermissionKeys.ChatFilterBypass)) {
             // The filter trims the end of the line, but the Says trigger still reads the trailing spaces.
             var end = message.TrimEnd(' ').Length;
@@ -208,6 +216,8 @@ public sealed class RoomChatService(
             return;
         }
 
+        var typed = message;
+
         if (!habbo.Access.Can(PermissionKeys.ChatFilterBypass)) {
             message = wordFilterManager.CheckMessage(message);
         }
@@ -252,6 +262,17 @@ public sealed class RoomChatService(
             return;
         }
 
+        // The chat log and the banned phrase count above are about the player's own text. Plugins come after them.
+        var asked = typed;
+
+        if (!AskPlugins(habbo, room, PluginChatKind.Whisper, ref asked)) {
+            return;
+        }
+
+        if (asked != typed) {
+            message = habbo.Access.Can(PermissionKeys.ChatFilterBypass) ? asked : wordFilterManager.CheckMessage(asked);
+        }
+
         if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, user.LastBubble, false)) {
             room.GetWired().FinishSpeech();
 
@@ -294,6 +315,8 @@ public sealed class RoomChatService(
             recipientClient.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
         }
 
+        plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper);
+
         foreach (var notifiable in room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts)) {
             if (notifiable == null || notifiable.HabboId == recipient.HabboId || notifiable.HabboId == user.HabboId) {
                 continue;
@@ -312,6 +335,31 @@ public sealed class RoomChatService(
         if (room.GetRoomUserManager().GetRoomUsers().Count > 1) {
             rewardTrackManager.Progress(session, RewardTrackActions.ChatWithSomeone);
         }
+    }
+
+    /// <summary>
+    /// Returns false when a plugin stopped the line. A text that a plugin changed is cleaned like the text of a player.
+    /// A banned phrase in it stops the line and is not counted against the player.
+    /// </summary>
+    private bool AskPlugins(Habbo habbo, Room room, PluginChatKind kind, ref string message)
+    {
+        if (plugins == null) {
+            return true;
+        }
+
+        var typed = message;
+
+        if (!plugins.PlayerChatting(habbo, room, kind, ref message)) {
+            return false;
+        }
+
+        if (message == typed) {
+            return true;
+        }
+
+        message = Clean(message);
+
+        return message.Length > 0 && !wordFilterManager.CheckBannedWords(message);
     }
 
     // Longer talk is echoed with its first 200 characters.

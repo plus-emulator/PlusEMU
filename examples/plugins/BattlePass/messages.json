@@ -1,0 +1,228 @@
+{
+  "$comment": "Written by the build from the [Message] records. Do not edit.",
+  "format": 1,
+  "plugin": "battlepass",
+  "messages": 2,
+  "toClient": [
+    {
+      "name": "battlepass.season",
+      "type": "SeasonMessage"
+    },
+    {
+      "name": "battlepass.state",
+      "type": "StateMessage"
+    }
+  ],
+  "fromClient": [],
+  "requests": [
+    {
+      "name": "battlepass.buy_gold_pass",
+      "type": "BuyGoldPassRequest",
+      "answer": "PurchaseResult"
+    },
+    {
+      "name": "battlepass.buy_level",
+      "type": "BuyLevelRequest",
+      "answer": "PurchaseResult"
+    },
+    {
+      "name": "battlepass.claim",
+      "type": "ClaimRequest",
+      "answer": "ClaimResult"
+    }
+  ],
+  "types": {
+    "BuyGoldPassRequest": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "price",
+          "type": "Price"
+        }
+      ]
+    },
+    "BuyLevelRequest": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "level",
+          "type": "int"
+        },
+        {
+          "name": "price",
+          "type": "Price"
+        }
+      ]
+    },
+    "ClaimRequest": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "level",
+          "type": "int"
+        },
+        {
+          "name": "track",
+          "type": "PassTrack",
+          "optional": true
+        }
+      ]
+    },
+    "ClaimResult": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "ok",
+          "type": "bool"
+        },
+        {
+          "name": "error",
+          "type": "string",
+          "optional": true
+        }
+      ]
+    },
+    "PassTrack": {
+      "kind": "enum",
+      "members": [
+        "Free",
+        "Gold"
+      ]
+    },
+    "Price": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "currency",
+          "type": "int"
+        },
+        {
+          "name": "amount",
+          "type": "int"
+        }
+      ]
+    },
+    "PurchaseResult": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "ok",
+          "type": "bool"
+        },
+        {
+          "name": "error",
+          "type": "string",
+          "optional": true
+        }
+      ]
+    },
+    "RewardView": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "kind",
+          "type": "string"
+        },
+        {
+          "name": "amount",
+          "type": "int"
+        },
+        {
+          "name": "furniClientId",
+          "type": "int"
+        },
+        {
+          "name": "wallFurni",
+          "type": "bool"
+        },
+        {
+          "name": "badge",
+          "type": "string"
+        }
+      ]
+    },
+    "SeasonMessage": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "id",
+          "type": "int"
+        },
+        {
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "name": "startsAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "endsAt",
+          "type": "DateTime"
+        },
+        {
+          "name": "tiers",
+          "type": "TierView[]"
+        },
+        {
+          "name": "goldPass",
+          "type": "Price"
+        },
+        {
+          "name": "level",
+          "type": "Price"
+        }
+      ]
+    },
+    "StateMessage": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "seasonId",
+          "type": "int"
+        },
+        {
+          "name": "xp",
+          "type": "long"
+        },
+        {
+          "name": "level",
+          "type": "int"
+        },
+        {
+          "name": "goldPass",
+          "type": "bool"
+        },
+        {
+          "name": "freeClaimed",
+          "type": "int[]"
+        },
+        {
+          "name": "goldClaimed",
+          "type": "int[]"
+        }
+      ]
+    },
+    "TierView": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "level",
+          "type": "int"
+        },
+        {
+          "name": "xpNeeded",
+          "type": "long"
+        },
+        {
+          "name": "free",
+          "type": "RewardView[]"
+        },
+        {
+          "name": "gold",
+          "type": "RewardView[]"
+        }
+      ]
+    }
+  }
+}

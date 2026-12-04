@@ -15,6 +15,9 @@ public interface IRoomItemPickupService
     Task PickUp(GameClient session, uint itemId);
     bool TryPickUp(GameClient session, uint itemId);
     bool TryPickUpReserved(GameClient session, uint itemId, RoomItemTransfer transfer) => false;
+
+    /// <summary>Picks a furni up for a plugin, with the rules of the player. Plugins are not told, and the player gets no progress.</summary>
+    bool TryPickUpForPlugin(GameClient session, uint itemId) => false;
 }
 
 public sealed class RoomItemPickupService(
@@ -30,7 +33,12 @@ public sealed class RoomItemPickupService(
         return Task.CompletedTask;
     }
 
-    public bool TryPickUp(GameClient session, uint itemId)
+    public bool TryPickUp(GameClient session, uint itemId) => TryPickUp(session, itemId, byPlugin: false);
+
+    public bool TryPickUpForPlugin(GameClient session, uint itemId) => TryPickUp(session, itemId, byPlugin: true);
+
+    /// <param name="byPlugin">True for a pick-up of a plugin: plugins are not told, and the player gets no progress.</param>
+    private bool TryPickUp(GameClient session, uint itemId, bool byPlugin)
     {
         var room = session.GetHabbo()?.CurrentRoom;
         var item = room?.GetRoomItemHandler().GetItem(itemId);
@@ -39,20 +47,22 @@ public sealed class RoomItemPickupService(
             return false;
         }
 
-        if (item.IsTemporary) {
-            return TryPickUpTemporary(session, room, item);
-        }
+        if (item.IsTemporary || item.IsBuildersClub) {
+            // A Builders Club furni is deleted rather than stored.
+            var picked = item.IsTemporary ? TryPickUpTemporary(session, room, item) : buildersClub?.TryPickUp(session, room, item) ?? false;
 
-        // A Builders Club furni is deleted rather than stored.
-        if (item.IsBuildersClub) {
-            return buildersClub?.TryPickUp(session, room, item) ?? false;
+            if (picked && !byPlugin) {
+                room.Plugins?.FurniPickedUp(session.GetHabbo(), room, item);
+            }
+
+            return picked;
         }
 
         if (!room.GetRoomItemHandler().TryReserveTransfers([item], out var transfer)) {
             return false;
         }
 
-        return TryPickUpReserved(session, itemId, transfer!);
+        return TryPickUpReserved(session, itemId, transfer!, byPlugin);
     }
 
     // The owner can pick up a Place Furni copy, which carries the box owner as its owner. The pick-up only removes the copy: nothing goes to the inventory and nothing is stored.
@@ -76,7 +86,9 @@ public sealed class RoomItemPickupService(
         }
     }
 
-    public bool TryPickUpReserved(GameClient session, uint itemId, RoomItemTransfer transfer)
+    public bool TryPickUpReserved(GameClient session, uint itemId, RoomItemTransfer transfer) => TryPickUpReserved(session, itemId, transfer, byPlugin: false);
+
+    private bool TryPickUpReserved(GameClient session, uint itemId, RoomItemTransfer transfer, bool byPlugin)
     {
         var habbo = session.GetHabbo();
         var room = habbo?.CurrentRoom;
@@ -154,9 +166,16 @@ public sealed class RoomItemPickupService(
             }
 
             handler.CompleteTransfer(transfer, item);
-            quests.ProgressUserQuest(session, QuestType.FurniPick);
 
-            return true;
+            if (!byPlugin) {
+                quests.ProgressUserQuest(session, QuestType.FurniPick);
+            }
         }
+
+        if (!byPlugin) {
+            room.Plugins?.FurniPickedUp(habbo, room, item);
+        }
+
+        return true;
     }
 }

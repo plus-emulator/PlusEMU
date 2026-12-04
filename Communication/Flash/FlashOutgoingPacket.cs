@@ -81,6 +81,8 @@ public class FlashOutgoingPacket : IOutgoingPacket
         }
     }
 
+    public void WriteBytes(ReadOnlySpan<byte> value) => _stream.Write(value);
+
     public void WriteDouble(double value)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(sizeof(double));

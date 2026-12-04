@@ -59,7 +59,7 @@ public class CommandManager : ICommandManager
             list.Append("This is the list of commands you have available:\n");
 
             foreach (var cmdList in _commands.ToList()) {
-                if (!session.GetHabbo().Access.Can("command." + cmdList.Value.Key)) {
+                if (!MayUse(session, cmdList.Value)) {
                     continue;
                 }
 
@@ -86,7 +86,7 @@ public class CommandManager : ICommandManager
                 LogCommand(session.GetHabbo().Id, message, session.GetHabbo().MachineId);
             }
 
-            if (!session.GetHabbo().Access.Can("command." + command.Key)) {
+            if (!MayUse(session, command)) {
                 return false;
             }
 
@@ -143,6 +143,13 @@ public class CommandManager : ICommandManager
     {
         _commands.TryAdd(commandText, command);
     }
+
+    public bool TryRegister(ICommandBase command) => _commands.TryAdd(command.Key, command);
+
+    public bool Unregister(ICommandBase command) => _commands.TryRemove(new KeyValuePair<string, ICommandBase>(command.Key, command));
+
+    private static bool MayUse(GameClient session, ICommandBase command) =>
+        command.Permission.Length == 0 || session.GetHabbo().Access.Can(command.Permission);
 
     private static string Usage(ICommandBase command) =>
         string.IsNullOrEmpty(command.Parameters) ? $":{command.Key}" : $":{command.Key} {command.Parameters}";

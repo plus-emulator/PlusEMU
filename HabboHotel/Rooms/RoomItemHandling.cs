@@ -13,6 +13,8 @@ using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Items.Wired;
 
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.HabboHotel.Users;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -697,13 +699,18 @@ public partial class RoomItemHandling
             !item.Definition.ItemName.Contains("landscape_single")));
 
     // announcing runs once the item is placed, just before the clients hear about it.
-    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null)
+    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null, bool tellPlugins = true)
     {
-        var (fromX, fromY) = (item.GetX, item.GetY);
+        var (fromX, fromY, fromRotation) = (item.GetX, item.GetY, item.Rotation);
+        var duplicate = newItem && _floorItems.ContainsKey(item.Id);
         var placed = PlaceFloor(session, item, newX, newY, newRot, newItem, onRoller, sendMessage, updateRoomUserStatuses, height, wiredCollision, null, deferPositionSave, announcing);
 
         if (placed && session != null && (newItem || fromX != item.GetX || fromY != item.GetY)) {
             _movedByUser[item.Id] = 0;
+        }
+
+        if (placed && !duplicate && tellPlugins && session?.GetHabbo() is { } habbo && _room.Plugins is { } plugins) {
+            TellPlugins(plugins, habbo, item, newItem, fromX, fromY, fromRotation);
         }
 
         // Only a user's placement or move counts: a room load and wired movement do not republish a leaderboard.
@@ -712,6 +719,27 @@ public partial class RoomItemHandling
         }
 
         return placed;
+    }
+
+    /// <summary>True when a player may place or move the floor furni there now. Nothing changes, and the placement checks again.</summary>
+    internal bool AllowsFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, double height) =>
+        PlaceFloor(session, item, newX, newY, newRot, newItem, false, false, false, height, null, null, checkOnly: true);
+
+    private void TellPlugins(IGamePlugins plugins, Habbo habbo, Item item, bool newItem, int fromX, int fromY, int fromRotation)
+    {
+        if (newItem) {
+            plugins.FurniPlaced(habbo, _room, item);
+
+            return;
+        }
+
+        if (fromX != item.GetX || fromY != item.GetY) {
+            plugins.FurniMoved(habbo, _room, item, fromX, fromY);
+        }
+
+        if (fromRotation != item.Rotation) {
+            plugins.FurniRotated(habbo, _room, item, fromRotation);
+        }
     }
 
     public bool PersistFurnitureData(Item item, Plus.HabboHotel.Items.DataFormat.IFurniObjectData data, bool dataUpdateOnly = false) =>
@@ -773,11 +801,12 @@ public partial class RoomItemHandling
         return false;
     }
 
-    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null)
+    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false)
     {
         // A user's move or placement stores only a direction the furni has (FurnitureDirections.Place). A republish in place, such as a
         // data save, is not a move: it keeps the stored rotation (a background saved at 2 keeps 2 though its asset lacks it).
         var inPlace = !newItem && newX == item.GetX && newY == item.GetY && newRot == item.Rotation;
+        var (fromX, fromY, fromRotation) = (item.GetX, item.GetY, item.Rotation);
 
         if (session != null && !inPlace) {
             newRot = FurnitureDirections.Place(item.Definition, newRot);
@@ -811,7 +840,7 @@ public partial class RoomItemHandling
 
         var map = _room.GetGameMap();
 
-        if (newItem && item.IsFloorItem) {
+        if (newItem && item.IsFloorItem && !checkOnly) {
             item.EnableNavigationSynchronization();
         }
 
@@ -878,6 +907,10 @@ public partial class RoomItemHandling
                     newRot = 0;
                 }
 
+                if (checkOnly) {
+                    return true;
+                }
+
                 if (!onRoller && session != null && item.Definition.InteractionType == InteractionType.Hopper) {
                     _travelStore.RegisterHopper(item.Id, _room.RoomId);
                 }
@@ -937,6 +970,10 @@ public partial class RoomItemHandling
             }
         }
 
+        if (checkOnly) {
+            return false;
+        }
+
         if (duplicate) {
             if (session != null) {
                 session.SendNotification(_language.TryGetValue("room.item.already_placed"));
@@ -954,15 +991,21 @@ public partial class RoomItemHandling
 
         // A newly admitted item's placement normalization is its initial state; a moved item's is a change.
         if (!onRoller && session != null) {
+            var interactor = item.Interactor;
+
             using (newItem ? FurnitureStateEvents.Placing(_room, item) : null) {
                 item.Moving = !newItem;
 
                 try {
-                    item.Interactor.OnPlace(session, item);
+                    interactor.OnPlace(session, item);
                 }
                 finally {
                     item.Moving = false;
                 }
+            }
+
+            if (!newItem && !inPlace) {
+                interactor.OnMove(session, item, fromX, fromY, fromRotation);
             }
         }
 
@@ -1160,24 +1203,36 @@ public partial class RoomItemHandling
         item.RoomId = _room.RoomId;
         item.Attach(_room, _interactors, _travelStore, _rewards);
 
+        // The item is in the room before OnPlace, so the placement can change the item itself.
+        if (!_wallItems.TryAdd(item.Id, item)) {
+            item.Detach(_room);
+
+            return false;
+        }
+
         try {
             using (FurnitureStateEvents.Placing(_room, item)) {
                 item.Interactor.OnPlace(session, item);
             }
+
+            if (item.Definition.InteractionType == InteractionType.Moodlight) {
+                LoadMoodlightState(item);
+            }
+
+            _store.PlaceWall(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates);
         }
         catch {
+            _wallItems.TryRemove(new KeyValuePair<uint, Item>(item.Id, item));
             item.Detach(_room);
             throw;
         }
 
-        if (item.Definition.InteractionType == InteractionType.Moodlight) {
-            LoadMoodlightState(item);
-        }
-
-        _store.PlaceWall(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates);
         _restorePoint[item.Id] = RestorePoint(item);
-        _wallItems.TryAdd(item.Id, item);
         _room.SendObject(item);
+
+        if (session?.GetHabbo() is { } habbo) {
+            _room.Plugins?.FurniPlaced(habbo, _room, item);
+        }
 
         return true;
     }

@@ -36,6 +36,12 @@ public interface IUserProfileService
     void UpdateFigure(GameClient session, FigureUpdateRequest request);
     void ApplyMannequin(GameClient session, FigureUpdateRequest request);
     void ChangeMotto(GameClient session, string motto);
+
+    /// <summary>Changes the look for the hotel, for example for a plugin. Returns false when the player does not own all of the clothes or the look is not valid.</summary>
+    Task<bool> SetLook(GameClient session, string figure, string gender);
+
+    /// <summary>Changes the motto for the hotel, with the length and word filter rules of a change by the player.</summary>
+    Task SetMotto(GameClient session, string motto);
     void SetFocusPreference(GameClient session, bool enabled);
     Task SetChatStylePreference(GameClient session, int bubbleId);
     Task SetChatDisplayPreferences(GameClient session, int chatMode, int bubbleWidth, int scrollSpeed);
@@ -67,17 +73,10 @@ public sealed class UserProfileService(
         var look = figureManager.ProcessFigure(request.Figure, gender, wardrobe.GetClothingParts,
             ClubAccess.LevelFor(habbo.Access));
 
-        using (var connection = database.Connection()) {
-            var updated = connection.Execute("UPDATE users SET look=@look,gender=@gender WHERE id=@id LIMIT 1",
-                new { look, gender, id = habbo.Id });
-
-            if (updated != 1) {
-                throw new DBConcurrencyException($"User {habbo.Id} no longer exists.");
-            }
-        }
-
+        SaveLook(habbo, look, gender);
         habbo.Look = look;
         habbo.Gender = gender;
+        habbo.ProfileChanged();
         var room = habbo.CurrentRoom;
         var user = room?.GetRoomUserManager().GetRoomUserByHabbo(habbo.Username);
 
@@ -186,20 +185,12 @@ public sealed class UserProfileService(
         }
 
         var liveLook = figureManager.FilterFigure(look);
-
-        using (var connection = database.Connection()) {
-            var updated = connection.Execute("UPDATE users SET look=@look, gender=@gender WHERE id=@userId LIMIT 1",
-                new { look, gender, userId = habbo.Id });
-
-            if (updated != 1) {
-                throw new DBConcurrencyException($"User {habbo.Id} no longer exists.");
-            }
-        }
-
+        SaveLook(habbo, look, gender);
         habbo.LastClothingUpdatedAt = now;
         questManager.ProgressUserQuest(session, QuestType.ProfileChangeLook);
         habbo.Look = liveLook;
         habbo.Gender = gender.ToLower();
+        habbo.ProfileChanged();
         rewardTrackManager.Progress(session, RewardTrackActions.ChangeFigure);
         achievementManager.ProgressAchievement(session, "ACH_AvatarLooks", 1);
         session.Send(new AvatarAspectUpdateComposer(look, gender));
@@ -208,13 +199,54 @@ public sealed class UserProfileService(
             questManager.ProgressUserQuest(session, QuestType.WearHat);
         }
 
-        if (!habbo.InRoom) {
-            return;
+        ShowLook(session, habbo);
+    }
+
+    public async Task<bool> SetLook(GameClient session, string figure, string gender)
+    {
+        var habbo = session.GetHabbo();
+        gender = gender.ToUpperInvariant();
+
+        if (habbo.Clothing is not { } wardrobe || gender is not ("M" or "F")) {
+            return false;
         }
 
-        var roomUser = habbo.CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id);
+        using var account = await accountSessionGate.EnterAsync(habbo.Id);
+        var look = figureManager.ProcessFigure(figure, gender, wardrobe.GetClothingParts, ClubAccess.LevelFor(habbo.Access));
 
-        if (roomUser == null) {
+        // The figure check replaces or drops clothes the player may not wear, and fixes colours and missing parts.
+        // A look is refused only when one of its clothing sets did not survive the check.
+        if (!ClothingSets(figure).IsSubsetOf(ClothingSets(look))) {
+            return false;
+        }
+
+        SaveLook(habbo, look, gender);
+        habbo.Look = figureManager.FilterFigure(look);
+        habbo.Gender = gender.ToLower();
+        habbo.ProfileChanged();
+        session.Send(new AvatarAspectUpdateComposer(look, gender));
+        ShowLook(session, habbo);
+
+        return true;
+    }
+
+    /// <summary>The set type and id of each part, such as "hr-100", without colours.</summary>
+    private static HashSet<string> ClothingSets(string figure) =>
+        figure.ToLowerInvariant().Split('.', StringSplitOptions.RemoveEmptyEntries).Select(part => string.Join('-', part.Split('-').Take(2))).ToHashSet(StringComparer.Ordinal);
+
+    private void SaveLook(Habbo habbo, string look, string gender)
+    {
+        using var connection = database.Connection();
+        var updated = connection.Execute("UPDATE users SET look=@look, gender=@gender WHERE id=@userId LIMIT 1", new { look, gender, userId = habbo.Id });
+
+        if (updated != 1) {
+            throw new DBConcurrencyException($"User {habbo.Id} no longer exists.");
+        }
+    }
+
+    private static void ShowLook(GameClient session, Habbo habbo)
+    {
+        if (!habbo.InRoom || habbo.CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is not { } roomUser) {
             return;
         }
 
@@ -249,48 +281,61 @@ public sealed class UserProfileService(
             return;
         }
 
-        var newMotto = StringCharFilter.Escape(motto.Trim());
-
-        if (newMotto.Length > 38) {
-            newMotto = newMotto[..38];
-        }
+        var newMotto = CleanMotto(motto);
 
         if (newMotto == habbo.Motto) {
             return;
         }
 
-        if (!habbo.Access.Can(PermissionKeys.ChatFilterBypass)) {
-            newMotto = wordFilterManager.CheckMessage(newMotto);
-        }
-
-        using (var connection = database.Connection()) {
-            var updated = connection.Execute("UPDATE users SET motto=@motto WHERE id=@userId LIMIT 1",
-                new { userId = habbo.Id, motto = newMotto });
-
-            if (updated != 1) {
-                throw new DBConcurrencyException($"User {habbo.Id} no longer exists.");
-            }
-        }
-
+        newMotto = FilterMotto(habbo, newMotto);
+        SaveMotto(habbo, newMotto);
         habbo.LastMottoUpdatedAt = now;
         habbo.Motto = newMotto;
+        habbo.ProfileChanged();
         rewardTrackManager.Progress(session, RewardTrackActions.ChangeMotto);
         questManager.ProgressUserQuest(session, QuestType.ProfileChangeMotto);
         achievementManager.ProgressAchievement(session, "ACH_Motto", 1);
+        ShowMotto(habbo);
+    }
 
-        if (!habbo.InRoom) {
+    public async Task SetMotto(GameClient session, string motto)
+    {
+        var habbo = session.GetHabbo();
+        using var account = await accountSessionGate.EnterAsync(habbo.Id);
+        var newMotto = FilterMotto(habbo, CleanMotto(motto));
+
+        if (newMotto == habbo.Motto) {
             return;
         }
 
-        var room = habbo.CurrentRoom;
+        SaveMotto(habbo, newMotto);
+        habbo.Motto = newMotto;
+        habbo.ProfileChanged();
+        ShowMotto(habbo);
+    }
 
-        if (room == null) {
-            return;
+    private static string CleanMotto(string motto)
+    {
+        var cleaned = StringCharFilter.Escape(motto.Trim());
+
+        return cleaned.Length > 38 ? cleaned[..38] : cleaned;
+    }
+
+    private string FilterMotto(Habbo habbo, string motto) => habbo.Access.Can(PermissionKeys.ChatFilterBypass) ? motto : wordFilterManager.CheckMessage(motto);
+
+    private void SaveMotto(Habbo habbo, string motto)
+    {
+        using var connection = database.Connection();
+        var updated = connection.Execute("UPDATE users SET motto=@motto WHERE id=@userId LIMIT 1", new { userId = habbo.Id, motto });
+
+        if (updated != 1) {
+            throw new DBConcurrencyException($"User {habbo.Id} no longer exists.");
         }
+    }
 
-        var user = room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id);
-
-        if (user?.GetClient() == null) {
+    private static void ShowMotto(Habbo habbo)
+    {
+        if (!habbo.InRoom || habbo.CurrentRoom is not { } room || room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is not { } user || user.GetClient() == null) {
             return;
         }
 

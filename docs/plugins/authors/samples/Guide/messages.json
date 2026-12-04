@@ -1,0 +1,90 @@
+{
+  "$comment": "Written by the build from the [Message] records. Do not edit.",
+  "format": 1,
+  "plugin": "guide",
+  "messages": 1,
+  "toClient": [
+    {
+      "name": "guide.state",
+      "type": "PointsState"
+    }
+  ],
+  "fromClient": [
+    {
+      "name": "guide.claim",
+      "type": "Claim"
+    }
+  ],
+  "requests": [
+    {
+      "name": "guide.points_of",
+      "type": "PointsOfRequest",
+      "answer": "PointsOf"
+    },
+    {
+      "name": "guide.top",
+      "type": "TopRequest",
+      "answer": "TopAnswer"
+    }
+  ],
+  "types": {
+    "Claim": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "reward",
+          "type": "string"
+        }
+      ]
+    },
+    "PointsOf": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "points",
+          "type": "long"
+        }
+      ]
+    },
+    "PointsOfRequest": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "player",
+          "type": "PlayerId"
+        }
+      ]
+    },
+    "PointsState": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "player",
+          "type": "PlayerId"
+        },
+        {
+          "name": "points",
+          "type": "long"
+        }
+      ]
+    },
+    "TopAnswer": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "points",
+          "type": "long[]"
+        }
+      ]
+    },
+    "TopRequest": {
+      "kind": "record",
+      "fields": [
+        {
+          "name": "count",
+          "type": "int"
+        }
+      ]
+    }
+  }
+}

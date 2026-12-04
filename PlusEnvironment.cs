@@ -27,6 +27,8 @@ using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.UserData;
 
+using Plus.Plugins;
+
 namespace Plus;
 
 public class PlusEnvironment : IPlusEnvironment
@@ -51,6 +53,7 @@ public class PlusEnvironment : IPlusEnvironment
     private static IDatabase? _database;
     private static IDatabase Database => Constructed(_database);
     private static IRconSocket? _rcon;
+    private static IPluginService? _plugins;
     private static IFlashServer? _flashServer;
     private static IFlashServer FlashServer => Constructed(_flashServer);
     private readonly INitroServer _nitroServer;
@@ -86,8 +89,10 @@ public class PlusEnvironment : IPlusEnvironment
         ILogger<PlusEnvironment> logger, IServerUptime uptime,
         IHandshakeRsaKeyProvider handshakeKey,
         ISchemaMigrator migrator,
-        MigrationRunOptions migrationOptions)
+        MigrationRunOptions migrationOptions,
+        IPluginService? plugins = null)
     {
+        _plugins = plugins;
         _migrator = migrator;
         _migrationOptions = migrationOptions;
         _handshakeKey = handshakeKey;
@@ -300,6 +305,9 @@ public class PlusEnvironment : IPlusEnvironment
         FlashServer.Stop();
         Clients.CloseAll(); //Close all connections
         Rooms.Dispose(); //Stop the game loop.
+
+        // Plugins save and stop while the database is still there.
+        _plugins?.StopAsync().Wait(TimeSpan.FromSeconds(20));
 
         if (!Debugger.IsAttached) {
             using var connection = Database.Connection();

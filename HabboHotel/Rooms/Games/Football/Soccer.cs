@@ -10,7 +10,6 @@ namespace Plus.HabboHotel.Rooms.Games.Football;
 
 public class Soccer
 {
-    private const double GoalFlashMilliseconds = 2000;
     private ConcurrentDictionary<uint, Item> _balls;
     private readonly Dictionary<uint, Flight> _flights = [];
     private readonly Dictionary<uint, DribbleStreak> _dribbles = [];
@@ -80,7 +79,7 @@ public class Soccer
             }
             else if (ball.GetX == actor.X && ball.GetY == actor.Y && (x, y) != (actor.X, actor.Y)) {
                 _dribbles.Remove(ball.Id);
-                Launch(ball, new((direction + 4) % 8, 1, actor));
+                Launch(ball, new((direction + 4) % 8, BallParameters.For(ball).DribblePower, actor));
             }
         }
     }
@@ -94,7 +93,7 @@ public class Soccer
         _dribbles.Remove(ball.Id);
 
         if (lastStep && count == 0) {
-            Launch(ball, new(direction, KickPower(ball), actor));
+            Launch(ball, new(direction, BallParameters.For(ball).KickPower, actor));
 
             return;
         }
@@ -106,15 +105,12 @@ public class Soccer
         }
 
         var (fromX, fromY) = (ball.GetX, ball.GetY);
-        Launch(ball, new(direction, 1, actor));
+        Launch(ball, new(direction, BallParameters.For(ball).DribblePower, actor));
 
         if ((ball.GetX, ball.GetY) != (fromX, fromY)) {
             _dribbles[ball.Id] = new(actor, count + 1, ball.GetX, ball.GetY, fromX, fromY);
         }
     }
-
-    // A hockey puck slides nine tiles, a ball rolls six.
-    private static int KickPower(Item ball) => ball.Definition.ItemName.StartsWith("es_puck", StringComparison.Ordinal) ? 9 : 6;
 
     private void Launch(Item ball, Flight flight)
     {
@@ -135,19 +131,16 @@ public class Soccer
     // A blocked tile turns the ball around and costs one extra step. An avatar in the way lets it pass, stops it or bounces it at random.
     private void Advance(Item ball, Flight flight)
     {
-        for (var turn = 0; turn < 2; turn++) {
+        var numbers = BallParameters.For(ball);
+
+        for (var turn = 0; turn < numbers.MaxTurns; turn++) {
             var step = Rotation.Offset(flight.Direction);
             var (x, y) = (ball.GetX + step.X, ball.GetY + step.Y);
             var goal = GoalAt(x, y);
             var tile = goal != null ? goal.Rotation == (flight.Direction + 4) % 8 ? Tile.Open : Tile.Blocked : Classify(x, y);
 
             if (tile == Tile.Avatar) {
-                tile = _random(3) switch
-                {
-                    0 => Tile.Open,
-                    1 => Tile.Stop,
-                    _ => Tile.Blocked
-                };
+                tile = AtAvatar(numbers);
             }
 
             if (tile == Tile.Stop) {
@@ -164,19 +157,19 @@ public class Soccer
                 continue;
             }
 
-            if (!MoveTo(ball, x, y, flight)) {
+            if (!MoveTo(ball, x, y, flight, numbers)) {
                 break;
             }
 
             if (goal != null) {
-                Score(goal, flight.Kicker);
+                Score(goal, ball, flight.Kicker, numbers);
             }
 
             if (flight.Power <= 1) {
                 break;
             }
 
-            var delay = 500.0 / Digit(flight.Power);
+            var delay = numbers.StepMilliseconds / (double)Digit(flight.Power);
             flight.Power--;
             _schedule(delay, () => Tick(ball, flight));
 
@@ -188,12 +181,19 @@ public class Soccer
         }
     }
 
-    // A move shows the speed as a repeated digit, 55 down to 11, and waits 500 ms divided by that digit before the next move.
+    // A move shows the speed digit in its state, 55 down to 11 for the hotel's own balls, and waits the step time divided by that digit before the next move.
     private static int Digit(int power) => Math.Max(power - 1, 1);
 
-    private bool MoveTo(Item ball, int x, int y, Flight flight)
+    private Tile AtAvatar(BallParameters numbers)
     {
-        var data = (Digit(flight.Power) * 11).ToString();
+        var roll = _random(numbers.AvatarPass + numbers.AvatarStop + numbers.AvatarBounce);
+
+        return roll < numbers.AvatarPass ? Tile.Open : roll < numbers.AvatarPass + numbers.AvatarStop ? Tile.Stop : Tile.Blocked;
+    }
+
+    private bool MoveTo(Item ball, int x, int y, Flight flight, BallParameters numbers)
+    {
+        var data = numbers.State(Digit(flight.Power));
         var previous = ball.LegacyDataString;
         ball.LegacyDataString = data;
 
@@ -240,11 +240,11 @@ public class Soccer
         _ => null
     };
 
-    private void Score(Item goal, RoomUser? kicker)
+    private void Score(Item goal, Item ball, RoomUser? kicker, BallParameters numbers)
     {
         goal.LegacyDataString = "1";
         goal.UpdateState();
-        _schedule(GoalFlashMilliseconds, () =>
+        _schedule(numbers.GoalFlashMilliseconds, () =>
         {
             if (_room != null && ReferenceEquals(_room.GetRoomItemHandler().GetItem(goal.Id), goal)) {
                 goal.LegacyDataString = "0";
@@ -259,10 +259,23 @@ public class Soccer
             board.UpdateState();
         }
 
-        if (kicker != null && kicker.IsAttachedTo(_room)) {
-            _room.OnGoalScored(kicker);
+        var scorer = kicker != null && kicker.IsAttachedTo(_room) ? kicker : null;
+
+        if (scorer != null) {
+            _room.OnGoalScored(scorer);
         }
+
+        _room.Plugins?.BallScored(_room, ball, TeamOf(goal.Definition.InteractionType), scorer);
     }
+
+    private static Team TeamOf(InteractionType goal) => goal switch
+    {
+        InteractionType.FootballGoalRed => Team.Red,
+        InteractionType.FootballGoalBlue => Team.Blue,
+        InteractionType.FootballGoalGreen => Team.Green,
+        InteractionType.FootballGoalYellow => Team.Yellow,
+        _ => Team.None
+    };
 
     public void RegisterGate(Item item)
     {

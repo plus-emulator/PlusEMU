@@ -21,9 +21,12 @@ public interface IAvatarEffectService
 
     // The full effects list at one captured instant, with remaining time measured against that instant.
     ImmutableArray<AvatarEffectEntry> Capture(Habbo habbo);
+
+    // Adds one of the effect to the effects list, as a purchase does. False when the effects of the player are not loaded.
+    bool Give(GameClient session, int effectId, int seconds);
 }
 
-public sealed class AvatarEffectService(TimeProvider time) : IAvatarEffectService
+public sealed class AvatarEffectService(TimeProvider time, IAvatarEffectStore? store = null, Plus.Database.IDatabase? database = null) : IAvatarEffectService
 {
     public void Activate(GameClient session, int effectId)
     {
@@ -36,6 +39,50 @@ public sealed class AvatarEffectService(TimeProvider time) : IAvatarEffectServic
 
         effect.Activate(now);
         session.Send(new AvatarEffectActivatedComposer(new AvatarEffectActivation(effect.SpriteId, WireDuration(effect), effect.IsPermanent)));
+    }
+
+    public bool Give(GameClient session, int effectId, int seconds)
+    {
+        var habbo = session.GetHabbo();
+
+        if (habbo.Effects is not { } effects || store == null || database == null) {
+            return false;
+        }
+
+        lock (habbo.WalletSync) {
+            // After the logout save nothing may change the session any more.
+            if (habbo.WalletClosed) {
+                return false;
+            }
+
+            var owned = effects.GetEffectNullable(effectId);
+            AvatarEffect? created = null;
+
+            using (var connection = database.Connection()) {
+                connection.Open();
+                using var transaction = connection.BeginTransaction();
+
+                if (owned != null) {
+                    store.AddQuantity(connection, transaction, owned.Id);
+                }
+                else {
+                    created = store.Create(connection, transaction, habbo.Id, effectId, seconds);
+                }
+
+                transaction.Commit();
+            }
+
+            if (created != null) {
+                effects.TryAdd(created);
+            }
+            else {
+                owned!.Quantity++;
+            }
+
+            session.Send(new AvatarEffectAddedComposer(effectId, WireDuration(created ?? owned!)));
+        }
+
+        return true;
     }
 
     public void Select(GameClient session, int effectId)

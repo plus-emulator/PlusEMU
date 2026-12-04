@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>guide</AssemblyName>
+    <RootNamespace>Guide</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- The samples build against the SDK in this repository. A plugin of your own uses the package instead. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <Import Project="..\..\..\..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />
+
+</Project>

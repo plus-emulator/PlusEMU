@@ -269,6 +269,22 @@ public class RoomManager : IRoomManager, IStartable
 
     public bool TryLoadRoom(uint roomId, [NotNullWhen(true)] out Room? room)
     {
+        if (!TryLoadRoomCore(roomId, out room, out var loaded)) {
+            return false;
+        }
+
+        if (loaded) {
+            room.Plugins?.RoomLoaded(room);
+        }
+
+        return true;
+    }
+
+    // A new room is told to plugins by the caller, after the global loading lock is released.
+    private bool TryLoadRoomCore(uint roomId, [NotNullWhen(true)] out Room? room, out bool loaded)
+    {
+        loaded = false;
+
         Room? inst = null;
 
         if (_rooms.TryGetValue(roomId, out inst)) {
@@ -321,6 +337,7 @@ public class RoomManager : IRoomManager, IStartable
                     }
                 });
                 room = myInstance;
+                loaded = true;
 
                 return true;
             }
@@ -406,15 +423,28 @@ public class RoomManager : IRoomManager, IStartable
             return null;
         }
 
+        var habbo = session.GetHabbo();
+
+        return CreateRoom(new RoomOwner(habbo.Id, habbo.Username, habbo.AccountLevel, habbo.Access), name, description, category, maxVisitors, tradeSettings, model, wallpaper, floor,
+            landscape, wallthick, floorthick);
+    }
+
+    public RoomData? CreateRoom(RoomOwner owner, string name, string description, int category, int maxVisitors, int tradeSettings, RoomModel model, string wallpaper = "0.0", string floor = "0.0",
+        string landscape = "0.0", int wallthick = 0, int floorthick = 0)
+    {
+        if (name.Length < 3) {
+            return null;
+        }
+
         using var connection = _database.Connection();
         var roomId = connection.QuerySingle<uint>(
-            "INSERT INTO `rooms` (`roomtype`,`caption`,`description`,`owner`,`model_name`,`category`,`users_max`,`trade_settings`) " +
-            "VALUES ('private',@name,@description,@ownerId,@modelId,@category,@maxVisitors,@tradeSettings); SELECT LAST_INSERT_ID()",
-            new { name, description, ownerId = session.GetHabbo().Id, modelId = model.Id, category, maxVisitors, tradeSettings });
-        var data = new RoomData(roomId, name, model.Id, session.GetHabbo().Username, session.GetHabbo().Id, "", 0, "public", "open", 0, maxVisitors, category, description, string.Empty,
+            "INSERT INTO `rooms` (`roomtype`,`caption`,`description`,`owner`,`model_name`,`category`,`users_max`,`trade_settings`,`wallpaper`,`floor`,`landscape`,`wallthick`,`floorthick`) " +
+            "VALUES ('private',@name,@description,@ownerId,@modelId,@category,@maxVisitors,@tradeSettings,@wallpaper,@floor,@landscape,@wallthick,@floorthick); SELECT LAST_INSERT_ID()",
+            new { name, description, ownerId = owner.Id, modelId = model.Id, category, maxVisitors, tradeSettings, wallpaper, floor, landscape, wallthick, floorthick });
+        var data = new RoomData(roomId, name, model.Id, owner.Name, owner.Id, "", 0, "public", "open", 0, maxVisitors, category, description, string.Empty,
             floor, landscape, true, true, false, false, wallthick, floorthick, wallpaper, 1, 1, 1, 1, 1, 1, 1, 8, tradeSettings, true, true, true, true, true, true, true, 0, 0, true, model)
         {
-            OwnerAccountLevel = session.GetHabbo().AccountLevel
+            OwnerAccountLevel = owner.AccountLevel
         };
 
         return data;

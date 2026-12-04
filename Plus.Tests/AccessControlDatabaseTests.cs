@@ -103,6 +103,41 @@ public sealed partial class AccessControlDatabaseTests : IDisposable
     }
 
     [AccessControlDatabaseFact]
+    public void KeysOfAPluginJoinTheRegistryAndRolesCanHoldThem()
+    {
+        using (var connection = _database.Connection()) {
+            connection.Execute("INSERT INTO role_permissions (role_id, permission_key) VALUES (@LimitedRole, 'keeper.vip')", new { LimitedRole });
+        }
+
+        _access.Reload();
+        Assert.True(_access.AssignRole(_actor, Target, LimitedRole));
+        Assert.False(_target.Access.Can("keeper.vip"));
+        Assert.False(_access.Resolve(Actor).Can("keeper.use"));
+
+        _access.RegisterKeys("plugin:keeper", [new("keeper.vip", "keeper", "Gets the VIP mark"), new("keeper.use", "keeper", "Allows keeper use.")]);
+
+        // The role that holds the key by name has it now, and the role with every key has the new keys too.
+        Assert.True(_target.Access.Can("keeper.vip"));
+        Assert.False(_target.Access.Can("keeper.use"));
+        Assert.True(_access.Resolve(Actor).Can("keeper.use"));
+
+        using (var connection = _database.Connection()) {
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT is_orphan FROM acl_permissions WHERE `key` = 'keeper.vip'"));
+            connection.Execute("DELETE FROM role_permissions WHERE permission_key = 'keeper.vip'; DELETE FROM acl_permissions WHERE `key` LIKE 'keeper.%'");
+        }
+    }
+
+    [AccessControlDatabaseFact]
+    public void APluginWithoutKeysOfItsOwnStartsNoReload()
+    {
+        var before = _accessDatabase.Connections;
+
+        _access.RegisterKeys("plugin:reader", []);
+
+        Assert.Equal(before, _accessDatabase.Connections);
+    }
+
+    [AccessControlDatabaseFact]
     public void RoleAndOverrideChangesAreAuditedAndPushTheirResolvedWireLive()
     {
         Assert.True(_access.AssignRole(_actor, Target, LimitedRole));

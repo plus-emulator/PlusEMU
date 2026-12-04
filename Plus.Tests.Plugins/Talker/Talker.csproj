@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>talker</AssemblyName>
+    <RootNamespace>Plus.Tests.Plugins.Talker</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <!-- Talker has wrong message names on purpose, to test the checks of the emulator. -->
+    <PlusPluginMessages>false</PlusPluginMessages>
+    <NoWarn>$(NoWarn);PLUS0002</NoWarn>
+  </PropertyGroup>
+
+  <Import Project="..\..\Plus.Plugin.Sdk\build\Plus.Plugin.Sdk.targets" />
+
+</Project>

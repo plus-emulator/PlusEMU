@@ -81,6 +81,7 @@ public sealed class NftWardrobeService(IDatabase database) : INftWardrobeService
 
         habbo.Look = collectible.Figure;
         habbo.Gender = collectible.Gender.ToLower();
+        habbo.ProfileChanged();
         session.Send(new AvatarAspectUpdateComposer(collectible.Figure, collectible.Gender));
 
         if (habbo.InRoom && habbo.CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } roomUser) {

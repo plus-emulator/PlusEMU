@@ -7,4 +7,7 @@ public interface IApproachInteractor
 {
     int ActionKind { get; }
     bool StartFromApproach(Item item, RoomUser user);
+
+    /// <summary>True when a use by this user now only walks the user to the furni.</summary>
+    bool Approaches(Item item, RoomUser user) => false;
 }

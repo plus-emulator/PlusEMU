@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Plus.Plugin.Protocol</RootNamespace>
+    <AssemblyName>Plus.Plugin.Protocol</AssemblyName>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Plus Emulator" />
+    <InternalsVisibleTo Include="Plus.PluginHost" />
+    <InternalsVisibleTo Include="Plus.Tests" />
+  </ItemGroup>
+
+</Project>

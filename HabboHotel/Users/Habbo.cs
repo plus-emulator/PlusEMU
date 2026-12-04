@@ -47,6 +47,15 @@ public class Habbo
     private readonly DateTimeOffset? _cachedAt;
 
     public GameClient? Client { get; set; }
+
+    /// <summary>Hears of changes to the name, look, gender and motto. Set when the session is logged in.</summary>
+    internal Plus.Plugins.IGamePlugins? Plugins { get => Volatile.Read(ref _plugins); set => Volatile.Write(ref _plugins, value); }
+
+    private Plus.Plugins.IGamePlugins? _plugins;
+
+    /// <summary>Tells plugins that the name, look, gender or motto changed. Call it after each change.</summary>
+    internal void ProfileChanged() => Plugins?.PlayerProfileChanged(this);
+
     public ClothingComponent? Clothing { get; set; }
 
     private bool _disconnected;
@@ -92,6 +101,9 @@ public class Habbo
     internal object InventoryMutationSync { get; } = new();
     internal bool CurrencyPersistenceUncertain { get; set; }
     internal bool WalletClosed => _habboSaved || _disconnected || CurrencyPersistenceUncertain;
+
+    /// <summary>True from the moment this session started to end.</summary>
+    internal bool HasDisconnected => Volatile.Read(ref _disconnected);
 
     public int Credits { get; set; }
 
@@ -412,6 +424,17 @@ public class Habbo
         Persistence.SetProfileValue(Id, key, value);
     }
 
+    /// <summary>Sends the player to a room, as a staff summon does. A player in a room goes at once, and the client of any other player is told to go.</summary>
+    public void GoToRoom(uint roomId)
+    {
+        if (!InRoom) {
+            Client?.Send(new RoomForwardComposer(roomId));
+        }
+        else {
+            PrepareRoom(roomId, "");
+        }
+    }
+
     public void PrepareRoom(uint id, string password, bool openConnection = true)
     {
         // A teleporter or hopper skips the door checks only for the room it leads to, and only for this entry.
@@ -524,6 +547,13 @@ public class Habbo
                     return false;
                 }
             }
+        }
+
+        // Asked after every check of the room, so a stopped entry ends like an entry that the room refuses.
+        if (room.Plugins?.RoomEntering(this, room) == false) {
+            Client.Send(new CloseConnectionComposer());
+
+            return false;
         }
 
         WiredRoomNetworkDestination = networkDestination == id ? id : 0;

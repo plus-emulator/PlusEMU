@@ -37,6 +37,8 @@ public sealed class RoleChatCommandTests
         var registered = PermissionKeys.All.Select(definition => definition.Key).ToHashSet();
         var missing = typeof(ICommandBase).Assembly.GetTypes()
             .Where(type => type is { IsClass: true, IsAbstract: false } && typeof(ICommandBase).IsAssignableFrom(type))
+            // A command that a plugin adds while the hotel runs brings its own key.
+            .Where(type => !type.IsDefined(typeof(Plus.Utilities.DependencyInjection.NotInjectedAttribute), false))
             .Select(type => "command." + ((ICommandBase)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type)).Key)
             .Where(key => !registered.Contains(key))
             .Order()

@@ -3,10 +3,12 @@ using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Items;
 
@@ -102,7 +104,10 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
         }
 
         // The writes are reported before the use runs its stacks, which may write the state again.
-        Trigger(room, session, item, request.Parameter, room.CheckRights(session, false, true));
+        if (!Trigger(room, session, item, request.Parameter, room.CheckRights(session, false, true))) {
+            return;
+        }
+
         room.GetWired().TriggerEvent(WiredBoxType.TriggerStateChanges, session.GetHabbo(), item);
         quests.ProgressUserQuest(session, QuestType.ExploreFindItem, (int)item.Definition.Id);
     }
@@ -118,18 +123,38 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
     }
 
     // A use that waited for the user to walk up to the furni: the same writes and state-change trigger as a use from next to it.
+    // The plugins were asked where the walk ended.
     internal static void UseApproached(Room room, GameClient session, Item item)
     {
-        Trigger(room, session, item, 0, room.CheckRights(session, false, true));
+        Run(room, session, item, 0, room.CheckRights(session, false, true), tellPlugins: false);
         room.GetWired().TriggerEvent(WiredBoxType.TriggerStateChanges, session.GetHabbo(), item);
     }
 
+    /// <summary>Uses the furni unless a plugin stops the use. False when a plugin stopped it.</summary>
+    private static bool Trigger(Room room, GameClient session, Item item, int request, bool hasRights)
+    {
+        if (!MayUse(room, session, item)) {
+            return false;
+        }
+
+        Run(room, session, item, request, hasRights, tellPlugins: true);
+
+        return true;
+    }
+
+    // A click that only sends the player to the furni is not a use, so the plugins are asked when the player arrives.
+    private static bool MayUse(Room room, GameClient session, Item item) =>
+        room.Plugins is not { } plugins || session.GetHabbo() is not { } habbo || !plugins.Asks(PluginQuestion.FurniUsing)
+        || item.Interactor is IApproachInteractor approach && room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } user && approach.Approaches(item, user)
+        || plugins.FurniUsing(habbo, room, item);
+
     // The state writes the interactor makes for this request are the user's, reported once each, in order,
     // also when the interactor then fails: its exception still propagates.
-    private static void Trigger(Room room, GameClient session, Item item, int request, bool hasRights)
+    private static void Run(Room room, GameClient session, Item item, int request, bool hasRights, bool tellPlugins)
     {
         var actor = FurnitureStateEvents.Actor(room, session);
         var capture = FurnitureStateEvents.Capture(room);
+        var approaches = actor?.ApproachRequests;
 
         try {
             item.Interactor.OnTrigger(session, item, request, hasRights);
@@ -137,6 +162,11 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
         finally {
             capture.Dispose();
             FurnitureStateEvents.Publish(room, actor, capture.Transitions);
+        }
+
+        // A click that only sends the player to the furni is not a use yet. A use at the end of that walk is told where the walk ends.
+        if (tellPlugins && actor != null && actor.ApproachRequests == approaches && session.GetHabbo() is { } habbo) {
+            room.Plugins?.FurniUsed(habbo, room, item);
         }
     }
 
@@ -190,8 +220,8 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
         // without rights it does nothing. Only a plain state switch is used, since a copy never reaches storage.
         if (item.IsTemporary) {
             if (room.GetRoomItemHandler().OwnsTemporary(item) && room.CheckRights(session, false, true)
-                && item.Interactor is Plus.HabboHotel.Items.Interactor.InteractorGenericSwitch or Plus.HabboHotel.Items.Interactor.InteractorWiredAntenna) {
-                Trigger(room, session, item, request.Parameter, true);
+                && item.Interactor is Plus.HabboHotel.Items.Interactor.InteractorGenericSwitch or Plus.HabboHotel.Items.Interactor.InteractorWiredAntenna
+                && Trigger(room, session, item, request.Parameter, true)) {
                 room.GetWired().TriggerEvent(WiredBoxType.TriggerStateChanges, habbo, item);
             }
 
@@ -203,6 +233,10 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
         }
 
         if (item.Definition.InteractionType == InteractionType.Toner) {
+            if (!room.CheckRights(session, false, true) || !MayUse(room, session, item)) {
+                return;
+            }
+
             lock (room.NavigationSync) {
                 if (habbo.CurrentRoom != room || !room.CheckRights(session, false, true) ||
                     room.GetRoomItemHandler().GetItem(item.Id) != item || room.TonerData?.ItemId != item.Id) {
@@ -217,17 +251,12 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
                 room.SendObjectData(item, FurnitureDataSnapshot.Capture(item.ExtraData), false);
             }
 
+            room.Plugins?.FurniUsed(habbo, room, item);
+
             return;
         }
 
         var hasRights = room.CheckRights(session, false, true);
-
-        if (item.Definition.InteractionType == InteractionType.GnomeBox && item.OwnerId == habbo.Id) {
-            session.Send(new GnomeBoxComposer(item.Id));
-        }
-        else if (item.Definition is { InteractionType: InteractionType.None, PetPackage: { } package } && item.OwnerId == habbo.Id) {
-            session.Send(new GnomeBoxComposer(item.Id, package.FigureToShow(item.LegacyDataString)));
-        }
 
         // Using a Wired chest only asks the client to open it (WiredChestOpen); it is no state change.
         var toggle = !Plus.HabboHotel.Items.Wired.Chests.WiredChestFurniture.IsChest(item.Definition);
@@ -242,7 +271,18 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
             toggle = Gamemap.TilesTouching(item.GetX, item.GetY, user.X, user.Y);
         }
 
-        Trigger(room, session, item, request.Parameter, hasRights);
+        if (!MayUse(room, session, item)) {
+            return;
+        }
+
+        if (item.Definition.InteractionType == InteractionType.GnomeBox && item.OwnerId == habbo.Id) {
+            session.Send(new GnomeBoxComposer(item.Id));
+        }
+        else if (item.Definition is { InteractionType: InteractionType.None, PetPackage: { } package } && item.OwnerId == habbo.Id) {
+            session.Send(new GnomeBoxComposer(item.Id, package.FigureToShow(item.LegacyDataString)));
+        }
+
+        Run(room, session, item, request.Parameter, hasRights, tellPlugins: true);
 
         if (toggle) {
             room.GetWired().TriggerEvent(WiredBoxType.TriggerStateChanges, habbo, item);

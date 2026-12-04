@@ -13,6 +13,7 @@ using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.Plugins;
 using Plus.Utilities;
 using Plus.Utilities.DependencyInjection;
 
@@ -53,6 +54,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
     private readonly ICatalogFurniExtraData _furniExtraData;
     private readonly TimeProvider _clock;
     private readonly ILogger<CatalogGiftPurchaseService> _logger;
+    private readonly IGamePlugins? _plugins;
 
     public CatalogGiftPurchaseService(ICatalogManager catalogManager,
         ISettingsManager settingsManager,
@@ -66,8 +68,9 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
         ICatalogFurniExtraData furniExtraData,
         TimeProvider clock,
         ILogger<CatalogGiftPurchaseService> logger,
-        IPlannedShutdown? plannedShutdown = null)
+        IPlannedShutdown? plannedShutdown = null, IGamePlugins? plugins = null)
     {
+        _plugins = plugins;
         _plannedShutdown = plannedShutdown;
         _catalogManager = catalogManager;
         _settingsManager = settingsManager;
@@ -126,6 +129,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
 
             if (receiver == null || receiver.Id == session.GetHabbo().Id || !receiver.AllowGifts ||
                 !_catalogManager.TryGetClubOffer(itemId, out var offer) || !offer.Giftable ||
+                !ClubMembershipService.WouldSell(session.GetHabbo(), offer, gift: true) || _plugins?.Purchasing(session.GetHabbo(), pageId, offer.Id, offer.Name, 1) == false ||
                 _clubMemberships.Purchase(session.GetHabbo(), offer, receiver.Id) == null) {
                 session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
 
@@ -139,6 +143,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             }
 
             session.Send(new PurchaseOKComposer());
+            _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offer.Id, offer.Name, 1, offer.Credits, offer.Points, offer.PointsType));
 
             return Task.CompletedTask;
         }
@@ -222,6 +227,11 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
                 return Reject(session, "extra data {ExtraData} is not valid for offer {OfferId}", data, itemId);
             }
 
+            // Only this buyer's gift purchases wait on the lock while the plugins answer.
+            if (_plugins?.Purchasing(sender, pageId, item.Id, item.LocalizationKey, 1) == false) {
+                return Reject(session, "a plugin stopped the purchase");
+            }
+
             Plus.HabboHotel.Users.Inventory.Furniture.InventoryItem? giveItem = null;
 
             if (!_clubRewards.Charge(session.GetHabbo(), item.CostCredits, item.CostPoints, item.PointsType, (connection, transaction) =>
@@ -274,6 +284,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             }
 
             sender.LastGiftPurchasedAt = utcNow;
+            _plugins?.PurchaseCompleted(sender, new(pageId, item.Id, item.LocalizationKey, 1, item.CostCredits, item.CostPoints, item.PointsType));
 
             return Task.CompletedTask;
         }

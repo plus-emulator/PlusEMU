@@ -1,0 +1,12 @@
+<Solution>
+  <Project Path="../../Plus.Plugin.Sdk/Plus.Plugin.Sdk.csproj" />
+  <Project Path="BattlePass/BattlePass.csproj" />
+  <Project Path="CollisionWired/CollisionWired.csproj" />
+  <Project Path="CustomBall/CustomBall.csproj" />
+  <Project Path="Levels/Levels.csproj" />
+  <Project Path="RoomCopy/RoomCopy.csproj" />
+  <Project Path="StackCopy/StackCopy.csproj" />
+  <Project Path="TeamWired/TeamWired.csproj" />
+  <Project Path="WalkLimit/WalkLimit.csproj" />
+  <Project Path="Wardrobe/Wardrobe.csproj" />
+</Solution>

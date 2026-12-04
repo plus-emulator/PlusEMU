@@ -21,11 +21,13 @@ using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Groups.Forums;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Habbicons;
 using Plus.Communication.Packets.Outgoing.Habbicons;
 using Plus.Communication.Packets.Outgoing.Users;
 using Plus.HabboHotel.Subscriptions;
+using Plus.Plugins;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Catalog;
@@ -60,6 +62,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
     private readonly TimeProvider _clock;
     private readonly ILogger<CatalogPurchaseService> _logger;
     private readonly IBuildersClubService? _buildersClub;
+    private readonly IGamePlugins? _plugins;
     // Window id the client's club purchase page requests offers for.
     private const int ClubWindow = 1;
 
@@ -74,8 +77,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         IClubMembershipService clubMemberships, IClubRewards clubRewards, IRewardTrackManager rewardTracks, IAvatarEffectStore avatarEffects,
         IGroupManager groups, IGroupForumStore forums, ICatalogFurniExtraData furniExtraData,
         TimeProvider clock, ILogger<CatalogPurchaseService> logger, IBuildersClubService? buildersClub = null,
-        IPlannedShutdown? plannedShutdown = null, IHabbiconAchievementService? habbiconAchievements = null)
+        IPlannedShutdown? plannedShutdown = null, IHabbiconAchievementService? habbiconAchievements = null, IGamePlugins? plugins = null)
     {
+        _plugins = plugins;
         _plannedShutdown = plannedShutdown;
         _buildersClub = buildersClub;
         _catalogManager = catalogManager;
@@ -127,7 +131,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 return;
             }
 
-            PurchaseClubOffer(session, offerId, utcNow);
+            PurchaseClubOffer(session, pageId, offerId, utcNow);
 
             return;
         }
@@ -151,9 +155,14 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     throw new HabbiconRejected(HabbiconActionError.InvalidRequest);
                 }
 
+                if (WouldSellHabbicon(session.GetHabbo(), offer, product.HabbiconId) && !MayBuy(session, pageId, offerId, offer.LocalizationKey, 1)) {
+                    return;
+                }
+
                 var change = _habbicons.BuyCatalog(session.GetHabbo(), product.HabbiconId, offer.CostCredits, offer.CostPoints, offer.PointsType);
                 HabbiconMessages.Publish(session, change);
                 session.Send(new PurchaseOKComposer());
+                _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, 1, offer.CostCredits, offer.CostPoints, offer.PointsType));
                 _habbiconAchievements?.Reconcile(session, change.Snapshot);
             }
             catch (HabbiconRejected rejected) {
@@ -215,11 +224,23 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 break;
         }
 
+        var stopped = false;
+
         bool ChargePurchase(Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool>? deliver = null)
         {
             var soldOut = false;
 
-            if (!offer.CanPurchase(session.GetHabbo()) || !_clubRewards.Charge(session.GetHabbo(), totalCreditsCost, totalPointsCost, offer.PointsType, (connection, transaction) =>
+            if (!offer.CanPurchase(session.GetHabbo())) {
+                return false;
+            }
+
+            if (!MayBuy(session, pageId, offerId, offer.LocalizationKey, amount)) {
+                stopped = true;
+
+                return false;
+            }
+
+            if (!_clubRewards.Charge(session.GetHabbo(), totalCreditsCost, totalPointsCost, offer.PointsType, (connection, transaction) =>
             {
                 if (!offer.CanPurchase(session.GetHabbo())) {
                     return false;
@@ -387,7 +408,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                     if (!ChargePurchase((connection, transaction) => (pet = PetUtility.CreatePet(connection, transaction,
                             utcNow, session.GetHabbo().Username, session.GetHabbo().Id, petName, product.PetType, race, color)) != null)) {
-                        session.SendNotification("Oops! There was an error whilst purchasing this pet.");
+                        if (!stopped) {
+                            session.SendNotification("Oops! There was an error whilst purchasing this pet.");
+                        }
 
                         return;
                     }
@@ -421,7 +444,27 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
         session.Send(new PurchaseOKComposer(CatalogPurchaseConfirmation.Capture(offer)));
         session.Send(new FurniListUpdateComposer());
+        _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, amount, totalCreditsCost, totalPointsCost, offer.PointsType));
     }
+
+    // The plugins are asked after the hotel's own checks and before any currency is taken. A stopped purchase ends the buy dialog like a refused one.
+    private bool MayBuy(GameClient session, int pageId, int offerId, string offerName, int amount)
+    {
+        if (_plugins?.Purchasing(session.GetHabbo(), pageId, offerId, offerName, amount) != false) {
+            return true;
+        }
+
+        session.Send(new PurchaseErrorComposer(PurchaseError.Rejected));
+
+        return false;
+    }
+
+    // Only read when a plugin answers the question. BuyCatalog checks again under the wallet lock.
+    private bool WouldSellHabbicon(Habbo habbo, CatalogOffer offer, int habbiconId) =>
+        _plugins?.Asks(PluginQuestion.Purchasing) == true && !habbo.WalletClosed
+        && offer.CostCredits >= 0 && offer.CostPoints >= 0 && ActivityPointType.IsValid(offer.PointsType)
+        && habbo.Credits >= offer.CostCredits && habbo.Currencies[offer.PointsType] >= offer.CostPoints
+        && _habbicons.Load(habbo.Id).RequireItem(habbiconId).State == HabbiconState.NotOwned;
 
     // Buying a group's first forum terminal is what gives the group its forum.
     private void EnableBoughtForum(string extraData)
@@ -432,12 +475,17 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         }
     }
 
-    private void PurchaseClubOffer(GameClient session, int offerId, DateTimeOffset utcNow)
+    private void PurchaseClubOffer(GameClient session, int pageId, int offerId, DateTimeOffset utcNow)
     {
         var habbo = session.GetHabbo();
         DateTimeOffset? expiry = null;
 
-        if (_catalogManager.TryGetClubOffer(offerId, out var offer)) {
+        // A purchase runs only for an offer that the hotel would sell when the plugins are asked, so every purchase was asked about.
+        if (_catalogManager.TryGetClubOffer(offerId, out var offer) && ClubMembershipService.WouldSell(habbo, offer, gift: false)) {
+            if (!MayBuy(session, pageId, offer.Id, offer.Name, 1)) {
+                return;
+            }
+
             expiry = _clubMemberships.Purchase(habbo, offer);
         }
 
@@ -457,6 +505,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         }
 
         session.Send(new PurchaseOKComposer());
+        _plugins?.PurchaseCompleted(habbo, new(pageId, offer.Id, offer.Name, 1, offer.Credits, offer.Points, offer.PointsType));
         var membershipEnd = expiry.Value;
         // The client caches offers; resend them so the next confirmation shows the new end date.
         session.Send(new HabboClubOffersComposer(ClubOfferSnapshotFactory.Capture(_catalogManager.ClubOffers, ClubWindow, membershipEnd, utcNow)));

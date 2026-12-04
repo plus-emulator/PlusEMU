@@ -83,7 +83,10 @@ public partial class WiredComponent
         IWiredConfiguredItem? box = null;
         WiredConfiguration? defaults = null;
 
-        if (WiredChestBox.Names.Contains(descriptor.CanonicalName)) {
+        if (descriptor.Plugin != null) {
+            box = CreatePluginBox(item, descriptor);
+        }
+        else if (WiredChestBox.Names.Contains(descriptor.CanonicalName)) {
             box = WiredChestBox.Create(_room, item, descriptor, Chests);
         }
         else if (descriptor.Category == WiredBoxCategory.Selector && WiredSelectorModule.Names.Contains(descriptor.CanonicalName)) {

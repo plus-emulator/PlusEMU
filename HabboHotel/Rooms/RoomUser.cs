@@ -15,6 +15,7 @@ using Plus.HabboHotel.Rooms.Games.Freeze;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.PathFinding;
 using Plus.Utilities;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -449,6 +450,14 @@ public class RoomUser
         }
     }
 
+    /// <summary>Puts the avatar to sleep and shows it to the room.</summary>
+    internal void FallAsleep(Room room)
+    {
+        IsAsleep = true;
+        room.SendPacket(new SleepComposer(VirtualId, true));
+        room.Plugins?.PlayerIdleChanged(this, room, true);
+    }
+
     private void WakeUp(Room room)
     {
         WakePending = false;
@@ -459,6 +468,7 @@ public class RoomUser
 
         IsAsleep = false;
         room.SendPacket(new SleepComposer(VirtualId, false));
+        room.Plugins?.PlayerIdleChanged(this, room, false);
         room.GetWired().Dispatch(new(WiredEventKind.AvatarAction) { Actor = this, Action = (int)WiredAvatarAction.Awake });
     }
 
@@ -639,6 +649,7 @@ public class RoomUser
             }
         }
 
+        room.Plugins?.PlayerChatted(habbo, room, message, shout ? PluginChatKind.Shout : PluginChatKind.Talk);
         room.GetWired().FinishSpeech();
     }
 
@@ -666,6 +677,7 @@ public class RoomUser
     // Walks to the item's approach tile; under v2 with approach_auto_interact the arrival starts the interaction.
     public void ApproachItem(Item item, int actionKind, Point? approachTile = null)
     {
+        ApproachRequests++;
         var room = GetRoom();
 
         if (room == null) {
@@ -673,6 +685,10 @@ public class RoomUser
         }
 
         var front = approachTile ?? item.SquareInFront;
+
+        if (!MayWalkTo(front.X, front.Y)) {
+            return;
+        }
 
         if (!IsBot && !TeleportEnabled && room.GetGameMap()?.Navigation is { Settings.ApproachAutoInteract: true } navigation
             && navigation.DescribeApproach(item, actionKind) is { } approach) {
@@ -682,6 +698,22 @@ public class RoomUser
             MoveTo(front);
         }
     }
+
+    /// <summary>Counts the clicks that sent the avatar to a furni, so a use can tell such a click from a use.</summary>
+    internal int ApproachRequests { get; private set; }
+
+    /// <summary>Starts a walk that the player asked for with a click on a furni. A plugin may stop it, like a walk to a clicked tile.</summary>
+    public void WalkOnRequest(Point target)
+    {
+        ApproachRequests++;
+
+        if (MayWalkTo(target.X, target.Y)) {
+            MoveTo(target);
+        }
+    }
+
+    private bool MayWalkTo(int x, int y) =>
+        IsBot || GetRoom() is not { Plugins: { } plugins } room || GetClient()?.GetHabbo() is not { } habbo || plugins.PlayerWalkRequested(habbo, room, X, Y, x, y);
 
     public void MoveTo(int x, int y, MoveOrigin origin, MoveFlags flags = MoveFlags.None)
     {

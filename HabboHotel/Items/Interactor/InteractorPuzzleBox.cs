@@ -33,7 +33,7 @@ public class InteractorPuzzleBox : IFurniInteractor
             user.SetRot(Rotation.Calculate(user.X, user.Y, item.GetX, item.GetY), false);
 
             if (user.RotBody % 2 != 0) {
-                user.MoveTo(item.GetX + 1, item.GetY);
+                user.WalkOnRequest(new(item.GetX + 1, item.GetY));
 
                 return;
             }
@@ -78,7 +78,7 @@ public class InteractorPuzzleBox : IFurniInteractor
             }
         }
         else {
-            user.MoveTo(item.GetX + 1, item.GetY);
+            user.WalkOnRequest(new(item.GetX + 1, item.GetY));
         }
     }
 

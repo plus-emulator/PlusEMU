@@ -9,7 +9,7 @@ public static class InteractionTypes
 
     public static InteractionType GetTypeFromString(string type)
     {
-        if (WiredBoxRegistry.TryGet(type, out var descriptor)) {
+        if (WiredBoxRegistry.TryGet(type, out var descriptor) || WiredBoxRegistry.TryGetPlugin(type, out descriptor)) {
             return descriptor.Category switch
             {
                 WiredBoxCategory.Trigger => InteractionType.WiredTrigger,

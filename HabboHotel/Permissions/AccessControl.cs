@@ -21,6 +21,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
     private readonly object _sync = new();
     private FrozenDictionary<int, AccessRole> _roles = new Dictionary<int, AccessRole>().ToFrozenDictionary();
     private string[] _registry = Array.Empty<string>();
+    private readonly Dictionary<string, PermissionDefinition[]> _extraKeys = new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, DateTimeOffset> _refreshAt = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, CachedAccess> _resolved = new();
     private ITimer? _expiryTimer;
@@ -89,8 +90,44 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         }
     }
 
-    private static PermissionDefinition[] Definitions(IEnumerable<RoleRow> rows) =>
-        PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).DistinctBy(permission => permission.Key).ToArray();
+    private PermissionDefinition[] Definitions(IEnumerable<RoleRow> rows) =>
+        PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).Concat(_extraKeys.Values.SelectMany(keys => keys))
+            .DistinctBy(permission => permission.Key).ToArray();
+
+    public void RegisterKeys(string owner, IReadOnlyCollection<PermissionDefinition> keys)
+    {
+        PermissionDefinition[]? before;
+
+        lock (_sync) {
+            var next = keys.DistinctBy(permission => permission.Key).ToArray();
+            _extraKeys.TryGetValue(owner, out before);
+
+            // An owner without keys of its own changes nothing in the registry.
+            if (before == null ? next.Length == 0 : before.SequenceEqual(next)) {
+                return;
+            }
+
+            _extraKeys[owner] = next;
+        }
+
+        try {
+            // The new keys join the registry, and every online player gets them when a role already holds them.
+            Reload();
+        }
+        catch {
+            // The keys are not in the registry. The next call with the same keys must try again.
+            lock (_sync) {
+                if (before == null) {
+                    _extraKeys.Remove(owner);
+                }
+                else {
+                    _extraKeys[owner] = before;
+                }
+            }
+
+            throw;
+        }
+    }
 
     private void Publish(IDbConnection connection, RoleRow[] rows, RolePermissionRow[] permissions,
         RoleLimitRow[] limits, PermissionDefinition[] definitions)

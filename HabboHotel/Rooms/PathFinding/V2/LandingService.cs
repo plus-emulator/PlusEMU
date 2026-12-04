@@ -1,3 +1,5 @@
+using Plus.HabboHotel.Items.Plugins;
+
 namespace Plus.HabboHotel.Rooms.PathFinding;
 
 internal sealed class LandingService(Room room, RoomNavigation navigation, MovementContext context, MovementCancellation cancellation)
@@ -6,6 +8,7 @@ internal sealed class LandingService(Room room, RoomNavigation navigation, Movem
     {
         var state = actor.Movement;
         var revision = state.LocationRevision;
+        var (fromX, fromY) = (actor.X, actor.Y);
         var wasLaying = actor.HasStatus("lay");
         var wasSitting = actor.HasStatus("sit");
         var initial = context.Graph.Position(surface, view);
@@ -19,6 +22,11 @@ internal sealed class LandingService(Room room, RoomNavigation navigation, Movem
         var landing = context.Graph.ResolveLanding(surface, view, initial.Z);
         SetLandingPosition(actor, landing);
 
+        // A step comes before the door tile sends the player out, so plugins see it before "left the room".
+        if (!actor.IsBot && actor.Stress == null && (actor.X != fromX || actor.Y != fromY)) {
+            room.Plugins?.PlayerStepped(actor, room, fromX, fromY);
+        }
+
         if (surface.Tile == navigation.Grid.DoorTile && !actor.IsBot && room.Behavior.LeaveOnDoorTile) {
             room.GetRoomUserManager().RemoveUserFromRoom(actor.GetClient(), true, closeReason: RoomUserManager.HotelViewCloseReason);
 
@@ -30,6 +38,15 @@ internal sealed class LandingService(Room room, RoomNavigation navigation, Movem
     private bool LeaveOrigin(RoomUser actor, long revision)
     {
         foreach (var item in SurfaceContacts.Of(room, actor, room.GetGameMap().GetCoordinatedItems(new(actor.X, actor.Y)))) {
+            // Only a plugin interaction hears of a walk off. The hotel's own interactions have no walk off step.
+            if (PluginFurni.Serves(item)) {
+                item.Interactor.OnWalkOff(actor);
+
+                if (actor.Movement.LocationRevision != revision || actor.Movement.State != NavState.Active) {
+                    return false;
+                }
+            }
+
             // The Wired walk events went out when the step was announced (AnnounceService).
             item.UserWalksOffFurni(actor, false);
 

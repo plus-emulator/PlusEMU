@@ -388,6 +388,36 @@ public sealed class UserGrantDatabaseTests : IDisposable
     }
 
     [RconGrantDatabaseFact]
+    public async Task ABadgeIsTakenAlsoFromTheSessionOfAPlayerWhoIsOnline()
+    {
+        var service = Service();
+        Sql("INSERT INTO user_badges (user_id, badge_id, badge_slot) VALUES (962001, 'RCONT1', 0)");
+        Assert.Contains("\"removed\":true", JsonSerializer.Serialize((await service.TakeBadgeFromSession(User, "RCONT1")).Result));
+        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM user_badges WHERE user_id = 962001 AND badge_id = 'RCONT1'"));
+
+        var (habbo, first) = Online(User, 100);
+        _clients.UnregisterClient(first, User, habbo.Username);
+        habbo.Inventory = new Plus.HabboHotel.Users.Inventory.InventoryComponent
+        {
+            Badges = new(new() { ["RCONOWN"] = new Plus.HabboHotel.Users.Badges.Badge("RCONOWN", 1) }),
+        };
+        var (client, sent) = HabbiconTestSupport.Client(habbo);
+        habbo.Client = client;
+        _clients.RegisterClient(client, User, habbo.Username);
+
+        var taken = await service.TakeBadgeFromSession(User, "rconown");
+
+        Assert.Equal(GrantOutcome.Ok, taken.Code);
+        Assert.Contains("\"removed\":true", JsonSerializer.Serialize(taken.Result));
+        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM user_badges WHERE user_id = 962001 AND badge_id = 'RCONOWN'"));
+        Assert.Empty(habbo.Inventory.Badges.Badges);
+        Assert.Contains(sent, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.BadgesComposer);
+        Assert.Contains("\"removed\":false", JsonSerializer.Serialize((await service.TakeBadgeFromSession(User, "RCONOWN")).Result));
+        Assert.Equal(GrantOutcome.UserNotFound, (await service.TakeBadgeFromSession(962999, "RCONOWN")).Code);
+        Assert.Equal(GrantOutcome.UserOnline, (await service.TakeBadge(User, "RCONOWN")).Code);
+    }
+
+    [RconGrantDatabaseFact]
     public async Task SettingsAreWrittenOfflineAndToTheLiveSessionItsLogoutSaves()
     {
         var service = Service();

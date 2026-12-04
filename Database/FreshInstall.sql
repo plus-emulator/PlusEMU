@@ -1177,7 +1177,7 @@ CREATE TABLE `furniture` (
   `allow_marketplace_sell` tinyint(1) NOT NULL DEFAULT 1,
   `allow_gift` tinyint(1) NOT NULL DEFAULT 1,
   `allow_inventory_stack` tinyint(1) NOT NULL DEFAULT 1,
-  `interaction_type` varchar(25) NOT NULL DEFAULT 'default',
+  `interaction_type` varchar(64) NOT NULL DEFAULT 'default',
   `behaviour_data` int(11) NOT NULL DEFAULT 0,
   `interaction_modes_count` int(11) NOT NULL DEFAULT 1,
   `vending_ids` varchar(255) NOT NULL DEFAULT '0',
@@ -1904,6 +1904,59 @@ CREATE TABLE `navigator_publics` (
   PRIMARY KEY (`room_id`),
   KEY `ordernum` (`order_num`),
   CONSTRAINT `fk_navigator_publics_room_id` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `plugin_once_keys`
+--
+
+DROP TABLE IF EXISTS `plugin_once_keys`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `plugin_once_keys` (
+  `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `key_hash` binary(32) NOT NULL,
+  `key_text` varchar(191) NOT NULL DEFAULT '',
+  `keep_forever` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`plugin_id`,`key_hash`),
+  KEY `created_at` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `plugin_registrations`
+--
+
+DROP TABLE IF EXISTS `plugin_registrations`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `plugin_registrations` (
+  `name` varchar(64) CHARACTER SET ascii COLLATE ascii_general_ci NOT NULL,
+  `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `kind` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `editor_way` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `editor_code` int(11) NOT NULL DEFAULT 0,
+  `definition` mediumtext NOT NULL,
+  `first_seen` datetime NOT NULL,
+  `last_seen` datetime NOT NULL,
+  PRIMARY KEY (`name`),
+  KEY `plugin_id` (`plugin_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `plugin_storage_state`
+--
+
+DROP TABLE IF EXISTS `plugin_storage_state`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `plugin_storage_state` (
+  `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `last_event` bigint(20) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`plugin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -6201,6 +6254,7 @@ INSERT INTO `acl_permissions` VALUES
 ('command.pet','command','Migrated chat command.',1),
 ('command.pickall','command','Migrated chat command.',1),
 ('command.pickallbc','command','Pick up all Builders Club furniture in an owned room.',0),
+('command.plugins','command','Shows the plugins and stops or restarts one.',1),
 ('command.pull','command','Migrated chat command.',1),
 ('command.push','command','Migrated chat command.',1),
 ('command.regenmaps','command','Migrated chat command.',1),
@@ -106159,6 +106213,7 @@ INSERT INTO `role_permissions` VALUES
 (9,'command.pet'),
 (9,'command.pickall'),
 (9,'command.pickallbc'),
+(9,'command.plugins'),
 (9,'command.pull'),
 (9,'command.push'),
 (9,'command.regenmaps'),

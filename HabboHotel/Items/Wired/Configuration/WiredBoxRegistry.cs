@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Collections.Immutable;
 
 namespace Plus.HabboHotel.Items.Wired.Configuration;
 
@@ -7,7 +8,7 @@ namespace Plus.HabboHotel.Items.Wired.Configuration;
 /// code spaces are independent); behavioral registration
 /// remains the concrete factory's responsibility. Volt uses three legacy envelopes for six kinds.
 /// </summary>
-public static class WiredBoxRegistry
+public static partial class WiredBoxRegistry
 {
     private static readonly FrozenDictionary<string, WiredBoxDescriptor> Descriptors = new WiredBoxDescriptor[]
     {
@@ -226,6 +227,53 @@ public static class WiredBoxRegistry
     }.ToFrozenDictionary(descriptor => descriptor.CanonicalName, StringComparer.OrdinalIgnoreCase);
 
     public static IReadOnlyCollection<WiredBoxDescriptor> All => Descriptors.Values;
+
+    private static ImmutableDictionary<string, WiredBoxDescriptor> _plugins = ImmutableDictionary.Create<string, WiredBoxDescriptor>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The boxes of plugins, by interaction name. A write swaps the whole table, so readers never lock.</summary>
+    internal static ImmutableDictionary<string, WiredBoxDescriptor> Plugins => Volatile.Read(ref _plugins);
+
+    /// <summary>Finds the box of a plugin by the interaction name of its furni. The item name is never used for plugin boxes.</summary>
+    internal static bool TryGetPlugin(string? interactionName, out WiredBoxDescriptor descriptor)
+    {
+        descriptor = null!;
+
+        return interactionName != null && Plugins.TryGetValue(interactionName, out descriptor!);
+    }
+
+    /// <summary>Adds or replaces the box of a plugin. The descriptor must stand for a plugin box.</summary>
+    internal static void AddPlugin(WiredBoxDescriptor descriptor)
+    {
+        if (descriptor.Plugin == null) {
+            throw new ArgumentException("Only the box of a plugin goes into the plugin table.", nameof(descriptor));
+        }
+
+        ImmutableInterlocked.AddOrUpdate(ref _plugins, descriptor.CanonicalName, descriptor, (_, _) => descriptor);
+    }
+
+    internal static bool RemovePlugin(string name) => ImmutableInterlocked.TryRemove(ref _plugins, name, out _);
+
+    /// <summary>
+    /// Why a plugin may not use this name for a box, or null when it may. A name starts with the plugin id and an underscore,
+    /// and is no built-in box name and no built-in interaction name.
+    /// </summary>
+    internal static string? PluginNameRefusal(string pluginId, string name)
+    {
+        if (!PluginBoxName().IsMatch(name)) {
+            return "A box name has 1 to 64 lower-case letters, digits and underscores.";
+        }
+
+        if (name.Length <= pluginId.Length + 1 || !name.StartsWith(pluginId + "_", StringComparison.Ordinal)) {
+            return $"A box name starts with the plugin id and an underscore: '{pluginId}_'.";
+        }
+
+        return TryGet(name, out _) || !TryGetPlugin(name, out _) && InteractionTypes.GetTypeFromString(name) != InteractionType.None
+            ? "The hotel uses this name itself."
+            : null;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("^[a-z0-9_]{1,64}\\z")]
+    private static partial System.Text.RegularExpressions.Regex PluginBoxName();
 
     public static bool TryGet(string? name, out WiredBoxDescriptor descriptor)
     {

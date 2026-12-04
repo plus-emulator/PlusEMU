@@ -1,0 +1,123 @@
+namespace Plus.Plugin;
+
+/// <summary>A player who is online. The values are kept up to date by the SDK.</summary>
+public interface IPlayer
+{
+    PlayerId Id { get; }
+    string Name { get; }
+    string Look { get; }
+    string Gender { get; }
+    string Motto { get; }
+
+    /// <summary>The room the player is in, or null.</summary>
+    RoomId? RoomId { get; }
+
+    /// <summary>Not available yet: it always throws <see cref="NotSupportedException"/>.</summary>
+    [Obsolete("Not available yet, it always throws. Take the avatar id from PlayerStepped.Avatar or from the Avatars of a room snapshot.")]
+    AvatarId? Avatar { get; }
+
+    bool IsIdle { get; }
+
+    /// <summary>False after the player logged out.</summary>
+    bool IsOnline { get; }
+
+    /// <summary>
+    /// The row of this player in a <see cref="PlayerDataAttribute"/> class. The SDK loads and saves it.
+    /// The row is loaded before the plugin gets any event, hook or command for this player.
+    /// </summary>
+    TData Data<TData>() where TData : class, new();
+
+    /// <summary>True when the player's rank has the permission key. It is a local read, so a hook may use it.</summary>
+    bool Has(string permissionKey);
+
+    /// <summary>The number that the player's rank has for a permission key, or the fallback. It is a local read, so a hook may use it.</summary>
+    int Number(string permissionKey, int fallback);
+
+    ValueTask WhisperAsync(string text);
+    ValueTask AlertAsync(string text);
+
+    /// <summary>Shows a notification bubble.</summary>
+    ValueTask BubbleAsync(string text, string image = "");
+}
+
+/// <summary>Public data of a player who may be offline.</summary>
+public sealed record PlayerProfile(PlayerId Id, string Name, string Look, string Gender, string Motto, bool IsOnline);
+
+public interface IPlayers
+{
+    IReadOnlyCollection<IPlayer> Online { get; }
+
+    IPlayer? Find(PlayerId playerId);
+    IPlayer? Find(string name);
+
+    ValueTask<PlayerProfile?> ProfileAsync(PlayerId playerId);
+    ValueTask<PlayerProfile?> ProfileAsync(string name);
+
+    /// <summary>Reads many profiles in one call. A player who does not exist has no entry.</summary>
+    ValueTask<IReadOnlyDictionary<PlayerId, PlayerProfile>> ProfilesAsync(IReadOnlyCollection<PlayerId> players);
+
+    /// <summary>Counts the furni with this definition in the inventory of a player.</summary>
+    ValueTask<int> CountFurniAsync(PlayerId player, int definitionId);
+
+    /// <summary>Calls that give, take or change something. Gifts and takes work for a player who is online or offline.</summary>
+    IPlayerActions Actions { get; }
+}
+
+/// <summary>
+/// A key that the emulator performs only once, such as <c>reward:42:level10</c>.
+/// A second call with the same key answers <see cref="GrantResult.AlreadyDone"/> and changes nothing.
+/// </summary>
+public readonly record struct OnceKey(string Value, bool KeepForever = false)
+{
+    public static implicit operator OnceKey(string value) => new(value);
+
+    /// <summary>A key for a reward that exists once per account. The emulator never forgets it.</summary>
+    public static OnceKey Forever(string value) => new(value, true);
+}
+
+public enum GrantResult
+{
+    Done,
+    AlreadyDone,
+}
+
+public readonly record struct Currency(int Type)
+{
+    public static readonly Currency Credits = new(-1);
+    public static readonly Currency Duckets = new(0);
+    public static readonly Currency Diamonds = new(5);
+}
+
+public interface IPlayerActions
+{
+    ValueTask<GrantResult> GiveCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once);
+    ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once);
+    ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once);
+    ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once);
+    ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once);
+
+    /// <summary>Changes the look. Returns false when the emulator refused it because the player does not own all of the clothes.</summary>
+    ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender);
+
+    ValueTask SetMottoAsync(PlayerId playerId, string motto);
+    ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration);
+    ValueTask KickAsync(PlayerId playerId, string reason = "");
+    ValueTask MuteAsync(PlayerId playerId, TimeSpan duration);
+    ValueTask BanAsync(PlayerId playerId, TimeSpan duration, string reason);
+}
+
+/// <summary>Reads furniture definitions.</summary>
+public interface IFurniDirectory
+{
+    ValueTask<FurniDefinition?> FindAsync(int definitionId);
+    ValueTask<FurniDefinition?> FindAsync(string itemName);
+}
+
+/// <param name="ClientId">The id that the client uses for this furni.</param>
+public sealed record FurniDefinition(int Id, string ItemName, string PublicName, FurniKind Kind, int ClientId, string InteractionName, int Width, int Length, double Height, bool CanStack, bool CanWalk, bool CanSit);
+
+public enum FurniKind
+{
+    Floor,
+    Wall,
+}

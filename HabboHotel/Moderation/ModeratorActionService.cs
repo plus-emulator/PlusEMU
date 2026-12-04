@@ -7,6 +7,7 @@ using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Moderation;
 
@@ -58,6 +59,12 @@ public interface IModeratorActionService
     void Caution(GameClient actor, int targetId, string message);
     void Mute(GameClient actor, int targetId, int minutes);
     void Kick(GameClient actor, int targetId);
+
+    /// <summary>Takes a player out of the room without a moderator, with the reason as an alert when there is one. False when the player is not in a room.</summary>
+    bool Kick(int targetId, string reason);
+
+    /// <summary>Mutes a player without a moderator, online or offline.</summary>
+    void Mute(int targetId, long seconds);
     void ModerateRoom(GameClient actor, ModerateRoomRequest request);
 }
 
@@ -100,8 +107,7 @@ public sealed class ModeratorActionService(IGameClientManager clients, IModerato
         }
 
         var seconds = (long)minutes * 60;
-        store.SetMute(target.Id, seconds);
-        target.TimeMuted = seconds;
+        Mute(target.Id, target, seconds);
         target.Client?.SendNotification($"You have been muted by a moderator for {seconds.ToString(CultureInfo.InvariantCulture)} seconds!");
     }
 
@@ -122,6 +128,44 @@ public sealed class ModeratorActionService(IGameClientManager clients, IModerato
         }
 
         room.GetRoomUserManager().RemoveUserFromRoom(target!, true);
+    }
+
+    public bool Kick(int targetId, string reason)
+    {
+        var target = clients.GetClientByUserId(targetId);
+
+        if (target?.GetHabbo() is not { CurrentRoom: { } room } habbo || room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) == null) {
+            return false;
+        }
+
+        if (reason.Length > 0) {
+            target.SendNotification(reason);
+        }
+
+        room.GetRoomUserManager().RemoveUserFromRoom(target, true);
+
+        return true;
+    }
+
+    public void Mute(int targetId, long seconds) => Mute(targetId, users.GetById(targetId), seconds);
+
+    // The row goes first. The logout save writes an online player's own value under WalletSync, so it changes under that lock.
+    // After the logout save the session is gone for this, and only the row counts.
+    private void Mute(int targetId, Habbo? online, long seconds)
+    {
+        if (online == null) {
+            store.SetMute(targetId, seconds);
+
+            return;
+        }
+
+        lock (online.WalletSync) {
+            store.SetMute(targetId, seconds);
+
+            if (!online.WalletClosed) {
+                online.TimeMuted = seconds;
+            }
+        }
     }
 
     public void ModerateRoom(GameClient actor, ModerateRoomRequest request)

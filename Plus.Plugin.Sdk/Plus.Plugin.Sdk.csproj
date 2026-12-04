@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Plus.Plugin</RootNamespace>
+    <AssemblyName>Plus.Plugin.Sdk</AssemblyName>
+    <Version>1.0.0</Version>
+    <PackageId>Plus.Plugin.Sdk</PackageId>
+    <Description>The contract that Plus plugins are built against.</Description>
+    <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+    <Authors>Plus</Authors>
+    <RepositoryUrl>https://github.com/plus-emulator/PlusEMU</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/plus-emulator/PlusEMU/tree/master/docs/plugins/authors</PackageProjectUrl>
+    <PackageTags>plus;habbo;emulator;plugin</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- NuGet imports build/<package id>.targets in every project that references the package directly. -->
+    <None Include="build\Plus.Plugin.Sdk.targets" Pack="true" PackagePath="build\" />
+  </ItemGroup>
+
+  <!-- The analyzers go where NuGet hands them to the compiler of every plugin project. -->
+  <Target Name="PlusPackAnalyzers" BeforeTargets="_GetPackageFiles">
+    <MSBuild Projects="..\Plus.Plugin.Analyzers\Plus.Plugin.Analyzers.csproj" Targets="Build" Properties="Configuration=$(Configuration)">
+      <Output TaskParameter="TargetOutputs" ItemName="_PlusAnalyzer" />
+    </MSBuild>
+    <ItemGroup>
+      <None Include="@(_PlusAnalyzer)" Pack="true" PackagePath="analyzers/dotnet/cs" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The tool that writes messages.json goes into tools/, where build/Plus.Plugin.Sdk.targets looks for it. -->
+  <Target Name="PlusPackContractTool" BeforeTargets="_GetPackageFiles">
+    <MSBuild Projects="..\Plus.Plugin.Contract\Plus.Plugin.Contract.csproj" Targets="Publish" Properties="Configuration=$(Configuration);PublishDir=$(MSBuildProjectDirectory)\$(IntermediateOutputPath)contract-tool\" />
+    <ItemGroup>
+      <None Include="$(IntermediateOutputPath)contract-tool\*.dll;$(IntermediateOutputPath)contract-tool\*.json" Pack="true" PackagePath="tools" />
+    </ItemGroup>
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Plus.PluginHost" />
+    <InternalsVisibleTo Include="Plus.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

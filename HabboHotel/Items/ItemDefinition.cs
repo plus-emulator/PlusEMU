@@ -42,7 +42,7 @@ public class ItemDefinition
     /// TODO @80O: Convert to string so plugins can add new interactions.
     public InteractionType InteractionType { get; set; }
     public string InteractionName { get; set; } = string.Empty;
-    public WiredBoxDescriptor? WiredDescriptor => WiredBoxRegistry.TryGet(InteractionName, out var descriptor)
+    public WiredBoxDescriptor? WiredDescriptor => WiredBoxRegistry.TryGetPlugin(InteractionName, out var descriptor) || WiredBoxRegistry.TryGet(InteractionName, out descriptor)
         || WiredBoxRegistry.TryGet(ItemName, out descriptor) ? descriptor : null;
     public int BehaviourData { get; set; }
 

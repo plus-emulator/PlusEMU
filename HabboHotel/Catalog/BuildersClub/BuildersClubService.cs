@@ -100,10 +100,17 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
     public void PlaceFloorItem(Room room, GameClient session, BuildersClubPlacement request, int x, int y, int rotation, bool confirmed = false)
     {
         if (Prepare(room, session, request, ItemType.Floor, confirmed,
-                () => BuildersClubPlacementWarningComposer.Floor(request.PageId, request.OfferId, request.ExtraParam, x, y, rotation)) is not { } item) {
+                () => BuildersClubPlacementWarningComposer.Floor(request.PageId, request.OfferId, request.ExtraParam, x, y, rotation)) is not var (item, extraData)) {
             return;
         }
 
+        if (!RoomItemPlacementService.MayPlaceFloor(room, session, item, x, y, rotation, -1)) {
+            PlacementError(session);
+
+            return;
+        }
+
+        Store(item, extraData);
         bool placed;
 
         try {
@@ -137,22 +144,32 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
     public void PlaceWallItem(Room room, GameClient session, BuildersClubPlacement request, string wallLocation, bool confirmed = false)
     {
         if (Prepare(room, session, request, ItemType.Wall, confirmed,
-                () => BuildersClubPlacementWarningComposer.Wall(request.PageId, request.OfferId, request.ExtraParam, wallLocation)) is not { } item) {
+                () => BuildersClubPlacementWarningComposer.Wall(request.PageId, request.OfferId, request.ExtraParam, wallLocation)) is not var (item, extraData)) {
             return;
         }
 
+        string? position = null;
+
+        try {
+            position = wallLocation.StartsWith(':') ? room.GetRoomItemHandler().WallPositionCheck(wallLocation) : null;
+        }
+        catch (Exception exception) {
+            logger.LogError(exception, "Failed to read the wall position of Builders Club furni in room {RoomId}", room.Id);
+        }
+
+        // A wall furni has no tile. The plugins get the furni's own x and y, as in the placed event.
+        if (position == null || room.Plugins?.FurniPlacing(session.GetHabbo(), room, item.Definition, item.GetX, item.GetY, item.Rotation) == false) {
+            PlacementError(session);
+
+            return;
+        }
+
+        Store(item, extraData);
         bool placed;
 
         try {
-            var position = wallLocation.StartsWith(':') ? room.GetRoomItemHandler().WallPositionCheck(wallLocation) : null;
-
-            if (position == null) {
-                placed = false;
-            }
-            else {
-                item.WallCoordinates = position;
-                placed = room.GetRoomItemHandler().SetWallItem(session, item);
-            }
+            item.WallCoordinates = position;
+            placed = room.GetRoomItemHandler().SetWallItem(session, item);
         }
         catch (Exception exception) {
             logger.LogError(exception, "Failed to place Builders Club wall furni {ItemId} in room {RoomId}", item.Id, room.Id);
@@ -220,7 +237,8 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
 
     // The furni a valid placement creates, stored but not yet in the room; null when the placement is refused or waits for the
     // placer to confirm that it hides the room.
-    private Item? Prepare(Room room, GameClient session, BuildersClubPlacement request, ItemType type, bool confirmed, Func<IServerPacket> warning)
+    /// <summary>The furni to place and its stored data, after every check of the hotel. It gets its id and stored row in <see cref="Store"/>.</summary>
+    private (Item Item, string ExtraData)? Prepare(Room room, GameClient session, BuildersClubPlacement request, ItemType type, bool confirmed, Func<IServerPacket> warning)
     {
         var habbo = session.GetHabbo();
 
@@ -264,7 +282,6 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
         var extraData = ExtraData(definition, offer.Product.ExtraParam, request.ExtraParam);
         var item = new Item
         {
-            Id = store.Create(definition.Id, habbo.Id, extraData),
             OwnerId = (uint)habbo.Id,
             UserId = habbo.Id,
             Username = habbo.Username,
@@ -272,9 +289,14 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
             ExtraData = FurniExtraData.Load(definition, extraData, keepLegacy: true),
             IsBuildersClub = true
         };
-        BuildersClubItemIds.Assign(item.Id);
 
-        return item;
+        return (item, extraData);
+    }
+
+    private void Store(Item item, string extraData)
+    {
+        item.Id = store.Create(item.Definition.Id, item.UserId, extraData);
+        BuildersClubItemIds.Assign(item.Id);
     }
 
     private void Delete(uint itemId)

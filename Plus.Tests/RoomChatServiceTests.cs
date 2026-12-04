@@ -21,6 +21,8 @@ using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Rooms.Chat.Logs;
 using Plus.HabboHotel.Rooms.Chat.Styles;
+using Plus.Plugins;
+using Plus.Tests.Plugins;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.Instance;
 using Plus.HabboHotel.Users;
@@ -746,6 +748,202 @@ public sealed class RoomChatServiceTests
         Assert.Empty(world.RecipientPackets);
     }
 
+    private static (GamePlugins Plugins, RecordingPluginEvents Events) Plugins()
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+
+        return (plugins, events);
+    }
+
+    [Fact]
+    public async Task PluginsAreAskedBeforeTheWordFilterAndToldTheLineTheRoomSaw()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = text => new(false, "", text + " from a plugin");
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+
+        Assert.Equal(["chatting 7 room 42 Talk: hello", "chat 7 room 42 Talk: hello from a plugin"], events.Seen);
+        Assert.Equal(["hello from a plugin"], world.Filter.Checked);
+        Assert.Contains(world.RecipientPackets, packet => Text(packet.Payload).Contains("hello from a plugin"));
+    }
+
+    [Fact]
+    public async Task TheWordFilterAlsoChangesTheTextOfAPlugin()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = _ => new(false, "", "a bad word");
+        world.Filter.Replacement = "a *** word";
+
+        await world.Service.Shout(world.Sender, "hello", 1);
+
+        Assert.Equal(["chatting 7 room 42 Shout: hello", "chat 7 room 42 Shout: a *** word"], events.Seen);
+    }
+
+    [Fact]
+    public async Task TheTextOfAPluginIsCleanedLikeTheTextOfAPlayer()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = _ => new(false, "", "line one\nline two " + new string('x', 300));
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+
+        var told = events.Seen[^1];
+        Assert.StartsWith("chat 7 room 42 Talk: line one line two xxx", told);
+        Assert.Equal("chat 7 room 42 Talk: ".Length + RoomChatService.MaxMessageLength, told.Length);
+    }
+
+    [Fact]
+    public async Task APluginCanStopAChatLineAndThePlayerGetsTheReason()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = _ => new(true, "Not in this room.", "");
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+
+        Assert.Empty(world.RecipientPackets);
+        Assert.Contains("Not in this room.", Text(Assert.Single(world.SenderPackets).Payload));
+        Assert.Equal(["chatting 7 room 42 Talk: hello"], events.Seen);
+        Assert.Empty(world.Filter.Checked);
+        Assert.Empty(world.Quests.Progresses);
+    }
+
+    [Fact]
+    public async Task TheChatLogKeepsWhatThePlayerTypedAlsoForAWhisper()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = text => new(false, "", text + " from a plugin");
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+        await world.Service.Whisper(world.Sender, "Bob secret words", 2);
+
+        Assert.Equal(["hello", "<Whisper to Bob>: secret words"], world.Logs.Entries.Select(entry => entry.Message));
+        Assert.Contains("secret words from a plugin", Text(Assert.Single(world.RecipientPackets, packet => Text(packet.Payload).Contains("secret")).Payload));
+    }
+
+    [Fact]
+    public async Task ABannedPhraseInTheTextOfAPluginStopsTheLineAndIsNotCountedAgainstThePlayer()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        world.Filter.BannedWord = "badword";
+        events.Chat = text => new(false, "", text + " badword");
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+        await world.Service.Whisper(world.Sender, "Bob hello", 1);
+
+        Assert.Equal(0, world.Sender.GetHabbo().BannedPhraseCount);
+        Assert.Empty(world.RecipientPackets);
+        Assert.Empty(world.SenderPackets);
+        Assert.DoesNotContain(events.Seen, line => line.StartsWith("chat ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ABannedPhraseOfThePlayerIsCountedAndDoesNotReachPlugins()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        world.Filter.BannedWord = "badword";
+
+        await world.Service.Chat(world.Sender, "a badword", 1);
+
+        Assert.Equal(1, world.Sender.GetHabbo().BannedPhraseCount);
+        Assert.Empty(events.Seen);
+    }
+
+    [Fact]
+    public async Task AnEmptyTextFromAPluginStopsTheLine()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = _ => new(false, "", " \n ");
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+        await world.Service.Whisper(world.Sender, "Bob hello", 1);
+
+        Assert.Empty(world.RecipientPackets);
+        Assert.Empty(world.SenderPackets);
+        Assert.Equal(["chatting 7 room 42 Talk: hello", "chatting 7 room 42 Whisper: hello"], events.Seen);
+    }
+
+    [Fact]
+    public async Task ACommandAFloodAndAMuteDoNotAskPlugins()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        world.Commands.Handled = true;
+        await world.Service.Chat(world.Sender, ":wave", 1);
+        world.Commands.Handled = false;
+        world.Sender.GetHabbo().FloodUntil = Now.AddSeconds(1);
+        await world.Service.Chat(world.Sender, "blocked", 1);
+        await world.Service.Whisper(world.Sender, "Bob blocked", 1);
+        world.Sender.GetHabbo().FloodUntil = null;
+        world.Sender.GetHabbo().TimeMuted = 5;
+        await world.Service.Shout(world.Sender, "muted", 1);
+        await world.Service.Whisper(world.Sender, "Bob muted", 1);
+
+        Assert.Empty(events.Seen);
+    }
+
+    [Fact]
+    public async Task ALineThatWiredHidesIsNotToldAsChat()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        world.AddHiddenSpeechTrigger("magic");
+
+        await world.Service.Chat(world.Sender, "magic", 1);
+
+        Assert.Equal(["chatting 7 room 42 Talk: magic"], events.Seen);
+    }
+
+    [Fact]
+    public async Task AWhisperAsksPluginsAndIsToldWhenTheOtherPlayerGotIt()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = text => new(false, "", text.ToUpperInvariant());
+
+        await world.Service.Whisper(world.Sender, "Bob secret words", 2);
+
+        Assert.Equal(["chatting 7 room 42 Whisper: secret words", "chat 7 room 42 Whisper: SECRET WORDS"], events.Seen);
+        Assert.Contains("SECRET WORDS", Text(Assert.Single(world.RecipientPackets).Payload));
+    }
+
+    [Fact]
+    public async Task AWhisperThatAPluginStopsOrThatReachesNobodyIsNotTold()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        events.Forget();
+        events.Chat = text => new(text == "stop me", "", text);
+
+        await world.Service.Whisper(world.Sender, "Bob stop me", 2);
+        await world.Service.Whisper(world.Sender, "Nobody hello", 2);
+
+        Assert.Empty(world.RecipientPackets);
+        Assert.Equal(["chatting 7 room 42 Whisper: stop me", "chatting 7 room 42 Whisper: hello"], events.Seen);
+    }
+
+
     private static string Text(byte[] packet) => Encoding.UTF8.GetString(packet);
 
     private sealed class World
@@ -770,11 +968,16 @@ public sealed class RoomChatServiceTests
         private readonly ConcurrentDictionary<uint, Item> _floorItems;
         private uint _nextItemId = 1;
 
-        public World(TimeProvider? clock = null, IModerationManager? moderation = null, IWordFilterManager? filter = null)
+        public World(TimeProvider? clock = null, IModerationManager? moderation = null, IWordFilterManager? filter = null, IGamePlugins? plugins = null)
         {
             clock ??= new FixedClock(Now);
             _room = (Room)RuntimeHelpers.GetUninitializedObject(typeof(Room));
             _room.Id = 42;
+
+            if (plugins != null) {
+                Set(_room, "_plugins", plugins);
+            }
+
             Set(_room, "_interactionClock", clock);
             _room.MutedUsers = [];
             _room.WordFilterList = [];
@@ -804,17 +1007,25 @@ public sealed class RoomChatServiceTests
                 IgnoresComponent = new([]),
                 ReceiveWhispers = true
             });
-            SenderUser = new RoomUser(7, 1, 11, _room, Sender, TestChatEmotions.Unused, TestRewardProgress.Unused);
+            // A line that the room sees looks up its emotion. Only the tests with plugins send such a line.
+            SenderUser = new RoomUser(7, 1, 11, _room, Sender, plugins == null ? TestChatEmotions.Unused : new TestChatEmotions(), TestRewardProgress.Unused);
             Add(users, SenderUser);
             RecipientUser = new RoomUser(8, 2, 12, _room, Recipient, TestChatEmotions.Unused, TestRewardProgress.Unused);
             Add(users, RecipientUser);
+
+            // Plugins hear a line only of a player who is logged in and in the room.
+            if (plugins != null) {
+                plugins.PlayerLoggedIn(Sender.GetHabbo());
+                plugins.PlayerEnteredRoom(Sender.GetHabbo(), _room, SenderUser);
+            }
+
             var clientManager = ClientDirectory.Create(out var clients);
             Clients = clients;
             Clients.ByUserId[7] = Sender;
             Clients.ByUserId[8] = Recipient;
 
             Service = new RoomChatService(new Styles(), Logs, filter ?? Filter, Commands,
-                moderation ?? DefaultProxy<IModerationManager>.Create(), Settings, Quests, Rewards, clientManager, clock);
+                moderation ?? DefaultProxy<IModerationManager>.Create(), Settings, Quests, Rewards, clientManager, clock, plugins);
         }
 
         public void AddHiddenSpeechTrigger(string message)
@@ -919,6 +1130,9 @@ public sealed class RoomChatServiceTests
     private sealed class RecordingFilter : IWordFilterManager
     {
         public bool Banned { get; set; }
+
+        /// <summary>A text with this word is banned, also when <see cref="Banned"/> is false.</summary>
+        public string BannedWord { get; set; } = "";
         public string Replacement { get; set; } = "";
         public List<string> Checked { get; } = [];
         public void Init() { }
@@ -928,7 +1142,7 @@ public sealed class RoomChatServiceTests
 
             return Replacement.Length == 0 ? message : Replacement;
         }
-        public bool CheckBannedWords(string message) => Banned;
+        public bool CheckBannedWords(string message) => Banned || BannedWord.Length > 0 && message.Contains(BannedWord, StringComparison.Ordinal);
         public bool IsFiltered(string message) => Banned;
     }
 

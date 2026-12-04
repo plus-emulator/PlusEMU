@@ -1,0 +1,96 @@
+# Testing with the fake hotel
+
+The fake hotel runs your plugin in a normal unit test, without a server and without a plugin process. It is the `Plus.Plugin.Testing` package. The template adds it to the test project for you.
+
+## A first test
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#first -->
+```csharp
+using Plus.Plugin;
+using Plus.Plugin.Testing;
+using Xunit;
+
+namespace Guide.Tests;
+
+public sealed class WelcomeTests
+{
+    [Fact]
+    public async Task APlayerWhoLogsInIsWelcomed()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+
+        var frank = await hotel.LoginAsync("Frank");
+
+        Assert.Equal("Welcome, Frank. Players online: 1.", frank.Bubbles[0].Text);
+    }
+}
+```
+
+`FakeHotel.StartAsync<TPlugin>()` loads every class of the plugin's DLL, the way the emulator does. It reads `plugin.json` from the DLL, makes the services, and runs `StartAsync`. `await using` stops the plugin at the end of the test.
+
+## Make things happen
+
+Each step of a test returns after the plugin has handled it, so the next line can check the result.
+
+| Step | What happens |
+|---|---|
+| `AddPlayer(name)` | A player who exists and is offline. |
+| `LoginAsync(name)` or `LoginAsync(player)` | The player logs in. Player data is loaded, then the plugin gets `PlayerLoggedIn`. |
+| `LogoutAsync(player)` | The player leaves the room, logs out, and the player data is saved. |
+| `EnterRoomAsync(player, room)`, `LeaveRoomAsync(player)` | The player enters or leaves a room. The room entry hooks are asked first. |
+| `SayAsync(player, text)` | The player says a line in the room. A line like `:hello` runs a command, when the player may use it. Any other line goes to the chat hooks and then to `PlayerChatted`. |
+| `WalkAsync(player, tile)` | The player clicks a tile. The walk hooks are asked first. |
+| `UseFurniAsync(player, furni)`, `PlaceFurniAsync(player, definition, tile, rotation)`, `MoveFurniAsync(player, furni, tile, rotation)` | The player uses, places, or moves and turns a furni. The furni hooks are asked first, then the plugin gets the furni event. A placed furni gets a new id. |
+| `PurchaseAsync(player, page, offer, name, amount, credits)` | The player buys an offer. The purchase hooks are asked first, then the plugin gets `PurchaseCompleted`. |
+| `PublishAsync(event)` | Any other event, such as `AchievementUnlocked` or `FurniPlaced`. |
+| `ClientReadyAsync(player)` | The client part is ready. The plugin gets `ClientPartReady`. |
+| `SendFromClientAsync(player, message)`, `RequestFromClientAsync(player, request)` | The client part sends a message or a request. `RequestFromClientAsync` returns the typed answer, and throws when no handler answered. |
+| `RconAsync(name, parameters)` | A website runs an RCON command. |
+| `ChangeSettingAsync(name, value)`, `ChangeText(name, value)` | The owner changes a setting or a text. |
+| `AdvanceAsync(time)` | Fake time passes. Jobs run, player data is saved every 5 seconds, and `TimeProvider` moves. |
+| `UseInteractionAsync(use)`, `WalkOnInteractionAsync(step)`, `WalkOffInteractionAsync(step)`, `PlaceInteractionAsync(placement)`, `MoveInteractionAsync(move)` | A step of a furni interaction runs. The result is the list of its actions, or null when the emulator would not ask the plugin. |
+| `StopAsync()` | The plugin stops and saves its player data. |
+
+## Check what the plugin did
+
+| Where | What you find |
+|---|---|
+| `player.Whispers`, `player.Alerts`, `player.Bubbles` | What the player got to read. A whisper needs a room: the fake drops one to a player in no room, as the emulator does. |
+| `player.Messages` | What reached the client part, after the trip through JSON. |
+| `player.Wallet`, `player.Badges`, `player.Furni` | What the player has. A test can fill them first. |
+| `player.Effects`, `player.Sanctions`, `player.Look`, `player.Motto` | What the plugin changed. |
+| The result of `SayAsync` | `Shown`, `Stopped` or `Command`, the text the room saw, and the reason of a hook. |
+| The `HookResult` of the other hook steps | `Allowed`, and the reason when a hook stopped the action. |
+| `hotel.Storage` | The plugin's tables. |
+| `hotel.Log` | The lines of the plugin log. |
+| `hotel.Failures` | Plugin code that threw. |
+| `hotel.Services` | The plugin's container, to take a handler or a service. |
+| `hotel.Rooms` | The fake rooms and furniture definitions. A test fills them, and reads `Fired` and `Sent`. See [The rooms API](rooms.md). |
+| `hotel.Balls`, `hotel.FurnitureRows` | The numbers of the balls and the furniture rows that the emulator would accept. See [Furniture from plugins](furniture.md). |
+| `hotel.NewActions()` | A `RoomActions` for a Wired effect that the test runs itself. |
+
+## Set up a test
+
+`StartAsync` takes options:
+
+- `options.Settings["name"]` and `options.Texts["name"]`: values of the owner, by the name in snake case.
+- `options.ThrowFailures`: by default, the step throws the error of plugin code that failed, so your test shows it. Set it to `false` to test what the emulator does instead: it writes the failure down and goes on.
+- `options.Classes`: only these classes of the plugin take part. Use it to test one class alone.
+- `options.PluginId`: an id when the classes are not in a plugin DLL with a `plugin.json`.
+- `options.StartsAt`: the time that `TimeProvider` gives the plugin at the start. The default is 7 December 2026, 12:00 UTC.
+
+A player gets keys with `player.Grant(key)` and numbers with `player.SetNumber(key, number)`.
+
+## The same rules as the emulator
+
+The fake hotel follows the rules of the emulator for what it copies: the checks of the manifest, the names of commands and RCON commands, typed command arguments, the order of hooks, `CancelOnError`, the text of a chat hook, the reason of a stopped action as a whisper or an alert, hook classes made at the start, calls from a hook, keys that were not declared, the rules for tables and columns, storage queries, transactions, player data and when it is saved, once-only keys, the checks of gifts, kicks and player changes, the 250 ms jobs, settings parsing, messages through JSON, the text limits of whispers, alerts and hook reasons, the size limit of messages to a client part, the names and checks of furni interactions, balls, Wired boxes and furniture rows, the actions that the emulator drops, and the batch rules and texts of the rooms API.
+
+It does not copy time limits, rate limits, budgets, restarts or the word filter of the hotel. It does not know which badges, furni and room models the hotel has. It is not a room engine: `hotel.Rooms` keeps simple lists that the test fills, and a hook step that names a furni takes the `FurniInfo` that the test gives. Balls do not move.
+
+The fake hotel does not run Wired. It puts the Wired box classes in the plugin's container, so a test can call `Run` or `Check` itself. See [Wired boxes](wired.md).
+
+## Run the tests
+
+```sh
+dotnet test
+```

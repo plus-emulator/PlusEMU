@@ -72,7 +72,7 @@ public class InteractorLoveLock : IFurniInteractor
             }
         }
         else {
-            user.MoveTo(item.SquareInFront);
+            user.WalkOnRequest(item.SquareInFront);
         }
     }
 

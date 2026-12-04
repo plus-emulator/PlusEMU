@@ -136,6 +136,7 @@ public sealed class UserNameService(
         habbo.ChangingName = false;
         room.GetRoomUserManager().RemoveUserFromRoom(session, true);
         habbo.Username = newName;
+        habbo.ProfileChanged();
         habbo.LastNameChangedAt = changedAt;
         habbo.Messenger?.NotifyChangesToFriends();
         session.Send(new UpdateUsernameComposer(newName));

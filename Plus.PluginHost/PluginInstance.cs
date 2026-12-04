@@ -116,6 +116,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     public void OnPlayersOnline(PlayerSnapshot[] online, ulong version, int[] idle)
     {
+        if (Volatile.Read(ref _stopRequested) != 0) {
+            return;
+        }
+
         var rightsAt = Rights.Now;
 
         Queue.Post("players online", () =>
@@ -133,6 +137,11 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <summary>An event that this plugin did not ask for. It still changes what the plugin knows about players.</summary>
     public void OnEventOfOthers(PluginEventType type, byte[] body, ulong version)
     {
+        // A plugin that stopped keeps no list of players. Its queue may hang, so it must not grow.
+        if (Volatile.Read(ref _stopRequested) != 0) {
+            return;
+        }
+
         var rightsAt = Rights.Now;
 
         Queue.Post($"update for {type}", () =>
@@ -543,11 +552,14 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
     public async Task StopAsync()
     {
-        foreach (var timer in _timers) {
-            timer.Dispose();
-        }
+        // A stop of the plugin and a stop of the whole process can come at the same time.
+        lock (_timers) {
+            foreach (var timer in _timers) {
+                timer.Dispose();
+            }
 
-        _timers.Clear();
+            _timers.Clear();
+        }
 
         if (!_started || Interlocked.Exchange(ref _stopRequested, 1) != 0) {
             return;
@@ -890,6 +902,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     }
 
     private void StartJobs()
+    {
+        lock (_timers) {
+            StartTimers();
+        }
+    }
+
+    private void StartTimers()
     {
         if (_data.Any) {
             var saving = 0;

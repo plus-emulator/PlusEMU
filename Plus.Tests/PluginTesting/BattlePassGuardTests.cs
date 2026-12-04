@@ -14,10 +14,10 @@ public sealed class BattlePassGuardTests
     private static readonly Price GoldPassPrice = new(5, 25);
     private static readonly Price LevelPrice = new(5, 5);
 
-    private static async Task<FakeHotel> WithSeasonAsync(DateTime? endsAt = null)
+    private static async Task<FakeHotel> WithSeasonAsync(TimeSpan? endsIn = null)
     {
         var hotel = await FakeHotel.StartAsync<BattlePassPlugin>(options => options.Settings["example_season"] = "false");
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = DateTime.UtcNow.AddDays(-1), EndsAt = endsAt ?? DateTime.UtcNow.AddDays(30) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = hotel.UtcNow().AddDays(-1), EndsAt = hotel.UtcNow().Add(endsIn ?? TimeSpan.FromDays(30)) });
         var tiers = hotel.Storage.Table<Tier>();
         await tiers.UpsertAsync(new Tier { SeasonId = 1, Level = 1, XpNeeded = 4 });
         await tiers.UpsertAsync(new Tier { SeasonId = 1, Level = 2, XpNeeded = 10 });
@@ -131,12 +131,11 @@ public sealed class BattlePassGuardTests
     [Fact]
     public async Task InTheMinuteBeforeTheSeasonClockNoticesTheEndEveryRequestIsRefused()
     {
-        var endsAt = DateTime.UtcNow.AddSeconds(2);
-        await using var hotel = await WithSeasonAsync(endsAt);
+        await using var hotel = await WithSeasonAsync(endsIn: TimeSpan.FromSeconds(2));
         var frank = await ReadyPlayerAsync(hotel, "Frank", diamonds: 100);
         await hotel.SayAsync(frank, "one");
         await hotel.SayAsync(frank, "two");
-        await Task.Delay(endsAt.AddMilliseconds(100) - DateTime.UtcNow);
+        await hotel.AdvanceAsync(TimeSpan.FromSeconds(3));
 
         await hotel.SayAsync(frank, "three");
         var claim = await hotel.RequestFromClientAsync<ClaimResult>(frank, new ClaimRequest(1, PassTrack.Free));

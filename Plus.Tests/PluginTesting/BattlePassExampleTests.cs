@@ -25,7 +25,7 @@ public sealed class BattlePassExampleTests
             options.Settings["example_season"] = "false";
             configure?.Invoke(options);
         });
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = DateTime.UtcNow.AddDays(-1), EndsAt = DateTime.UtcNow.AddDays(30) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = hotel.UtcNow().AddDays(-1), EndsAt = hotel.UtcNow().AddDays(30) });
         var tiers = hotel.Storage.Table<Tier>();
         await tiers.UpsertAsync(new Tier { SeasonId = 1, Level = 1, XpNeeded = 4 });
         await tiers.UpsertAsync(new Tier { SeasonId = 1, Level = 2, XpNeeded = 10 });
@@ -75,7 +75,7 @@ public sealed class BattlePassExampleTests
 
     private static async Task EndSeasonAsync(FakeHotel hotel)
     {
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = DateTime.UtcNow.AddDays(-31), EndsAt = DateTime.UtcNow.AddMinutes(-1) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = hotel.UtcNow().AddDays(-31), EndsAt = hotel.UtcNow().AddMinutes(-1) });
         await hotel.AdvanceAsync(TimeSpan.FromMinutes(1));
     }
 
@@ -117,6 +117,7 @@ public sealed class BattlePassExampleTests
         Assert.Equal(0, frank.Wallet[Diamonds]);
         Assert.Equal([1], LastState(frank).FreeClaimed);
         Assert.Empty(LastState(frank).GoldClaimed);
+        Assert.Equal(hotel.UtcNow(), (await hotel.Storage.Table<Claim>().GetAsync(frank.Id, 1, 1))!.ClaimedAt);
     }
 
     [Fact]
@@ -147,6 +148,7 @@ public sealed class BattlePassExampleTests
         var tier2 = await ClaimAsync(hotel, frank, 2, PassTrack.Gold);
         var tier3 = await ClaimAsync(hotel, frank, 3, PassTrack.Gold);
         var boughtAgain = await BuyGoldPassAsync(hotel, frank);
+        var pass = await hotel.Storage.Table<GoldPass>().GetAsync(frank.Id, 1);
 
         Assert.Equal(PurchaseResult.Done, bought);
         Assert.Equal(5, diamondsAfterBuying);
@@ -159,7 +161,8 @@ public sealed class BattlePassExampleTests
         Assert.Contains("GOLD1", frank.Badges);
         Assert.Equal([1, 2], LastState(frank).GoldClaimed);
         Assert.Empty(LastState(frank).FreeClaimed);
-        Assert.Equal(PassSource.Bought, (await hotel.Storage.Table<GoldPass>().GetAsync(frank.Id, 1))!.Source);
+        Assert.Equal((PassSource.Bought, hotel.UtcNow()), (pass!.Source, pass.GivenAt));
+        Assert.Equal(hotel.UtcNow(), (await hotel.Storage.Table<GoldClaim>().GetAsync(frank.Id, 1, 1))!.ClaimedAt);
     }
 
     [Fact]
@@ -362,7 +365,7 @@ public sealed class BattlePassExampleTests
         await ChatAsync(hotel, frank, 2);
         await BuyGoldPassAsync(hotel, frank);
         await ClaimAsync(hotel, frank, 1, PassTrack.Gold);
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 2, Name = "Spring", StartsAt = DateTime.UtcNow.AddMinutes(-1), EndsAt = DateTime.UtcNow.AddDays(30) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 2, Name = "Spring", StartsAt = hotel.UtcNow().AddMinutes(-1), EndsAt = hotel.UtcNow().AddDays(30) });
         await hotel.Storage.Table<Tier>().UpsertAsync(new Tier { SeasonId = 2, Level = 1, XpNeeded = 4 });
 
         await EndSeasonAsync(hotel);
@@ -418,7 +421,7 @@ public sealed class BattlePassExampleTests
         var season = Assert.IsType<SeasonMessage>(frank.Messages[0]);
 
         Assert.True(season.Id > 0);
-        Assert.True(season.EndsAt > DateTime.UtcNow.AddDays(7));
+        Assert.Equal(hotel.UtcNow().AddDays(30), season.EndsAt);
         Assert.True(season.Tiers.Count >= 5);
         Assert.All(season.Tiers, tier => Assert.True(tier.Free.Count > 0 && tier.Gold.Count > 0, $"Tier {tier.Level} needs rewards on both tracks."));
         Assert.Equal(1, await hotel.Storage.Table<Season>().CountAsync());

@@ -19,7 +19,7 @@ public sealed class BattlePassStateTests
     private static async Task<FakeHotel> WithSeasonAsync()
     {
         var hotel = await FakeHotel.StartAsync<BattlePassPlugin>(options => options.Settings["example_season"] = "false");
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = DateTime.UtcNow.AddDays(-1), EndsAt = DateTime.UtcNow.AddDays(30) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = hotel.UtcNow().AddDays(-1), EndsAt = hotel.UtcNow().AddDays(30) });
         var tiers = hotel.Storage.Table<Tier>();
         await tiers.UpsertAsync(new Tier { SeasonId = 1, Level = 1, XpNeeded = 4 });
         await tiers.UpsertAsync(new Tier { SeasonId = 1, Level = 2, XpNeeded = 10 });
@@ -163,8 +163,8 @@ public sealed class BattlePassStateTests
         await hotel.LogoutAsync(frank);
 
         // While Frank is offline, the gold pass and a claim are stored, as a website or an older session could do.
-        await hotel.Storage.Table<GoldPass>().UpsertAsync(new GoldPass { PlayerId = frank.Id, SeasonId = 1, Source = PassSource.Website, GivenAt = DateTime.UtcNow });
-        await hotel.Storage.Table<Claim>().UpsertAsync(new Claim { PlayerId = frank.Id, SeasonId = 1, Level = 1, ClaimedAt = DateTime.UtcNow });
+        await hotel.Storage.Table<GoldPass>().UpsertAsync(new GoldPass { PlayerId = frank.Id, SeasonId = 1, Source = PassSource.Website, GivenAt = hotel.UtcNow() });
+        await hotel.Storage.Table<Claim>().UpsertAsync(new Claim { PlayerId = frank.Id, SeasonId = 1, Level = 1, ClaimedAt = hotel.UtcNow() });
         await hotel.LoginAsync(frank);
         await hotel.EnterRoomAsync(frank, Lobby);
         await hotel.ClientReadyAsync(frank);
@@ -180,7 +180,7 @@ public sealed class BattlePassStateTests
         await using var hotel = await WithSeasonAsync();
         var frank = await ReadyPlayerAsync(hotel, "Frank");
         await ChatAsync(hotel, frank, 3);
-        await hotel.Storage.Table<Claim>().UpsertAsync(new Claim { PlayerId = frank.Id, SeasonId = 1, Level = 1, ClaimedAt = DateTime.UtcNow });
+        await hotel.Storage.Table<Claim>().UpsertAsync(new Claim { PlayerId = frank.Id, SeasonId = 1, Level = 1, ClaimedAt = hotel.UtcNow() });
 
         // A restarted plugin has new objects and the same tables.
         var (progress, chat, _) = CountedParts(hotel);
@@ -197,14 +197,14 @@ public sealed class BattlePassStateTests
         var frank = await ReadyPlayerAsync(hotel, "Frank");
         await ChatAsync(hotel, frank, 2);
         await hotel.RequestFromClientAsync<ClaimResult>(frank, new ClaimRequest(1, PassTrack.Free));
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 2, Name = "Weekend", StartsAt = DateTime.UtcNow.AddMinutes(-1), EndsAt = DateTime.UtcNow.AddDays(2) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 2, Name = "Weekend", StartsAt = hotel.UtcNow().AddMinutes(-1), EndsAt = hotel.UtcNow().AddDays(2) });
         await hotel.Storage.Table<Tier>().UpsertAsync(new Tier { SeasonId = 2, Level = 1, XpNeeded = 2 });
 
         await hotel.AdvanceAsync(TimeSpan.FromMinutes(1));
         await ChatAsync(hotel, frank, 1);
         var inNewSeason = LastState(frank);
         await hotel.Storage.Table<Tier>().UpsertAsync(new Tier { SeasonId = 2, Level = 1, XpNeeded = 1 });
-        await hotel.Storage.Table<Claim>().UpsertAsync(new Claim { PlayerId = frank.Id, SeasonId = 2, Level = 1, ClaimedAt = DateTime.UtcNow });
+        await hotel.Storage.Table<Claim>().UpsertAsync(new Claim { PlayerId = frank.Id, SeasonId = 2, Level = 1, ClaimedAt = hotel.UtcNow() });
         await hotel.Storage.Table<Tier>().UpsertAsync(new Tier { SeasonId = 2, Level = 2, XpNeeded = 4 });
         await hotel.AdvanceAsync(TimeSpan.FromMinutes(1));
         await ChatAsync(hotel, frank, 1);

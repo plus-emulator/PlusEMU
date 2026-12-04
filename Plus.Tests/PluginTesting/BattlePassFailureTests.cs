@@ -17,14 +17,14 @@ public sealed class BattlePassFailureTests
     private static readonly Price LevelPrice = new(5, 5);
 
     /// <summary>A hotel with one running season. The tiers need 4, 10 and 20 XP; a line of chat gives 2 XP. Tier 1 gives 10 credits on the free track.</summary>
-    private static async Task<FakeHotel> WithSeasonAsync(int seasonId = 1, DateTime? endsAt = null, Action<FakeHotelOptions>? configure = null)
+    private static async Task<FakeHotel> WithSeasonAsync(int seasonId = 1, TimeSpan? endsIn = null, Action<FakeHotelOptions>? configure = null)
     {
         var hotel = await FakeHotel.StartAsync<BattlePassPlugin>(options =>
         {
             options.Settings["example_season"] = "false";
             configure?.Invoke(options);
         });
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = seasonId, Name = "Winter", StartsAt = DateTime.UtcNow.AddDays(-1), EndsAt = endsAt ?? DateTime.UtcNow.AddDays(30) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = seasonId, Name = "Winter", StartsAt = hotel.UtcNow().AddDays(-1), EndsAt = hotel.UtcNow().Add(endsIn ?? TimeSpan.FromDays(30)) });
         var tiers = hotel.Storage.Table<Tier>();
         await tiers.UpsertAsync(new Tier { SeasonId = seasonId, Level = 1, XpNeeded = 4 });
         await tiers.UpsertAsync(new Tier { SeasonId = seasonId, Level = 2, XpNeeded = 10 });
@@ -60,7 +60,7 @@ public sealed class BattlePassFailureTests
 
     private static async Task SetSeasonEndAsync(FakeHotel hotel, DateTime endsAt, int seasonId = 1)
     {
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = seasonId, Name = "Winter", StartsAt = DateTime.UtcNow.AddDays(-31), EndsAt = endsAt });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = seasonId, Name = "Winter", StartsAt = hotel.UtcNow().AddDays(-31), EndsAt = endsAt });
         await hotel.AdvanceAsync(TimeSpan.FromMinutes(1));
     }
 
@@ -164,12 +164,11 @@ public sealed class BattlePassFailureTests
     [Fact]
     public async Task APurchaseThatCrossesTheEndOfTheSeasonTakesNoPriceWithoutTheGoldPass()
     {
-        var endsAt = DateTime.UtcNow.AddSeconds(2);
-        await using var hotel = await WithSeasonAsync(endsAt: endsAt);
+        await using var hotel = await WithSeasonAsync(endsIn: TimeSpan.FromSeconds(2));
         var frank = await ReadyPlayerAsync(hotel, "Frank", diamonds: 30);
 
         // The payment call returns only after the season has ended. A call may take up to 10 seconds.
-        var slow = new ChangedPlayers(hotel.Services.GetRequiredService<IPlayers>()) { PaymentReturnsAt = endsAt.AddMilliseconds(100) };
+        var slow = new ChangedPlayers(hotel.Services.GetRequiredService<IPlayers>()) { DuringPayment = () => hotel.AdvanceAsync(TimeSpan.FromSeconds(3)) };
 
         var result = await ShopWith(hotel, payments: slow).BuyGoldPassAsync(frank, GoldPassPrice);
         var pass = await hotel.Storage.Table<GoldPass>().GetAsync(frank.Id, 1);
@@ -181,7 +180,7 @@ public sealed class BattlePassFailureTests
     [Fact]
     public async Task PurchasesCloseAMinuteBeforeTheSeasonEndsButClaimsStayOpen()
     {
-        await using var hotel = await WithSeasonAsync(endsAt: DateTime.UtcNow.AddSeconds(50));
+        await using var hotel = await WithSeasonAsync(endsIn: TimeSpan.FromSeconds(50));
         var frank = await ReadyPlayerAsync(hotel, "Frank", diamonds: 100);
         await ChatAsync(hotel, frank, 2);
 
@@ -244,8 +243,8 @@ public sealed class BattlePassFailureTests
         await ChatAsync(hotel, anna, 3);
         await hotel.LogoutAsync(anna);
 
-        await SetSeasonEndAsync(hotel, DateTime.UtcNow.AddMinutes(-1));
-        await SetSeasonEndAsync(hotel, DateTime.UtcNow.AddDays(7));
+        await SetSeasonEndAsync(hotel, hotel.UtcNow().AddMinutes(-1));
+        await SetSeasonEndAsync(hotel, hotel.UtcNow().AddDays(7));
         await hotel.LoginAsync(anna);
         await hotel.ClientReadyAsync(anna);
 
@@ -262,9 +261,9 @@ public sealed class BattlePassFailureTests
         await ChatAsync(hotel, frank, 3);
         var seasons = hotel.Storage.Table<Season>();
 
-        await seasons.UpsertAsync(new Season { Id = 2, Name = "Weekend", StartsAt = DateTime.UtcNow.AddMinutes(-1), EndsAt = DateTime.UtcNow.AddDays(2) });
+        await seasons.UpsertAsync(new Season { Id = 2, Name = "Weekend", StartsAt = hotel.UtcNow().AddMinutes(-1), EndsAt = hotel.UtcNow().AddDays(2) });
         await hotel.AdvanceAsync(TimeSpan.FromMinutes(1));
-        await seasons.UpsertAsync(new Season { Id = 2, Name = "Weekend", StartsAt = DateTime.UtcNow.AddDays(-3), EndsAt = DateTime.UtcNow.AddMinutes(-1) });
+        await seasons.UpsertAsync(new Season { Id = 2, Name = "Weekend", StartsAt = hotel.UtcNow().AddDays(-3), EndsAt = hotel.UtcNow().AddMinutes(-1) });
         await hotel.AdvanceAsync(TimeSpan.FromMinutes(1));
 
         Assert.Equal(1, LastState(frank).SeasonId);
@@ -333,7 +332,7 @@ public sealed class BattlePassFailureTests
         var storage = new StorageWithAStep(services.GetRequiredService<IStorage>(), typeof(Reward), () => throw new PluginCallException(CallError.Unavailable, "The hotel is busy."),
             readsOfMany: true);
         var catalog = new SeasonCatalog(storage, services.GetRequiredService<IFurniDirectory>(), services.GetRequiredService<IPluginLog>());
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 2, Name = "Spring", StartsAt = DateTime.UtcNow.AddMinutes(-1), EndsAt = DateTime.UtcNow.AddDays(1) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 2, Name = "Spring", StartsAt = hotel.UtcNow().AddMinutes(-1), EndsAt = hotel.UtcNow().AddDays(1) });
         await hotel.Storage.Table<Tier>().UpsertAsync(new Tier { SeasonId = 2, Level = 1, XpNeeded = 100 });
 
         var failed = await Record.ExceptionAsync(async () => await catalog.LoadAsync());
@@ -445,7 +444,7 @@ public sealed class BattlePassFailureTests
         var players = new ChangedPlayers(services.GetRequiredService<IPlayers>()) { StaleList = [gone, frank] };
         var clock = new SeasonClock(services.GetRequiredService<SeasonCatalog>(), services.GetRequiredService<BattlePassProgress>(), players, services.GetRequiredService<IPluginLog>(),
             services.GetRequiredService<ITexts<BattlePassTexts>>());
-        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = DateTime.UtcNow.AddDays(-31), EndsAt = DateTime.UtcNow.AddMinutes(-1) });
+        await hotel.Storage.Table<Season>().UpsertAsync(new Season { Id = 1, Name = "Winter", StartsAt = hotel.UtcNow().AddDays(-31), EndsAt = hotel.UtcNow().AddMinutes(-1) });
         await hotel.LogoutAsync(gone);
 
         var firstRun = await Record.ExceptionAsync(async () => await clock.RunAsync(CancellationToken.None));
@@ -502,7 +501,7 @@ public sealed class BattlePassFailureTests
 
         await ChatAsync(hotel, frank, 2);
         frank.IsIdle = true;
-        await SetSeasonEndAsync(hotel, DateTime.UtcNow.AddMinutes(-1));
+        await SetSeasonEndAsync(hotel, hotel.UtcNow().AddMinutes(-1));
 
         Assert.Empty(frank.Bubbles);
         Assert.Empty(hotel.Failures);
@@ -519,7 +518,7 @@ public sealed class BattlePassFailureTests
 
         for (var season = 1; season <= 10; season++) {
             for (var level = 1; level <= 100; level++) {
-                await claims.UpsertAsync(new Claim { PlayerId = frank.Id, SeasonId = season, Level = level, ClaimedAt = DateTime.UtcNow.AddDays(-400) });
+                await claims.UpsertAsync(new Claim { PlayerId = frank.Id, SeasonId = season, Level = level, ClaimedAt = hotel.UtcNow().AddDays(-400) });
             }
         }
 
@@ -573,7 +572,7 @@ public sealed class BattlePassFailureTests
         var negative = staff.Whispers[^1];
         await hotel.SayAsync(staff, ":givepassxp Frank 0");
         var zero = staff.Whispers[^1];
-        await SetSeasonEndAsync(hotel, DateTime.UtcNow.AddMinutes(-1));
+        await SetSeasonEndAsync(hotel, hotel.UtcNow().AddMinutes(-1));
         await hotel.SayAsync(staff, ":givepassxp Frank 50");
         var noSeason = staff.Whispers[^1];
 
@@ -625,8 +624,8 @@ public sealed class BattlePassFailureTests
         public bool KnowsNobody { get; init; }
         public string? RefusedBadge { get; set; }
 
-        /// <summary>A payment returns only after this moment.</summary>
-        public DateTime? PaymentReturnsAt { get; init; }
+        /// <summary>Runs before a payment returns, for example to let fake time pass.</summary>
+        public Func<Task>? DuringPayment { get; init; }
 
         public IReadOnlyCollection<IPlayer> Online => StaleList ?? inner.Online;
         public IPlayerActions Actions => this;
@@ -641,10 +640,8 @@ public sealed class BattlePassFailureTests
         public async ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once)
         {
             var result = await inner.Actions.TakeCurrencyAsync(playerId, currency, amount, once);
-            var wait = (PaymentReturnsAt ?? DateTime.MinValue) - DateTime.UtcNow;
-
-            if (wait > TimeSpan.Zero) {
-                await Task.Delay(wait);
+            if (DuringPayment != null) {
+                await DuringPayment();
             }
 
             return result;

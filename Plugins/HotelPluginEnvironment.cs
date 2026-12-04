@@ -428,7 +428,7 @@ internal static class PluginConsole
     public static async Task<IReadOnlyList<string>> RunAsync(PluginManager manager, string[] arguments, bool staff) => arguments switch
     {
         ["list"] => List(manager),
-        ["info", var id] => Info(manager, id),
+        ["info", var id] => staff ? Info(manager, id).Select(AsText).ToList() : Info(manager, id),
         ["enable", var id] => [staff ? OnlyOnTheConsole : await manager.EnableAsync(id)],
         ["disable", var id] => [await manager.DisableAsync(id)],
         ["reload"] => [staff ? OnlyOnTheConsole : await manager.ReloadAsync()],
@@ -438,6 +438,9 @@ internal static class PluginConsole
         ["forget", var id] => [staff ? OnlyOnTheConsole : manager.Forget(id)],
         _ => [Usage],
     };
+
+    /// <summary>The game shows the answer in an alert that draws HTML. Error reports come from players, so they must show as plain text.</summary>
+    private static string AsText(string line) => line.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     private static IReadOnlyList<string> List(PluginManager manager)
     {

@@ -55,6 +55,33 @@ A step answers with actions on `RoomActions`, the same list as a [Wired effect](
 
 The furni is a plain furni: a use switches its state as the hotel does for a furni without an interaction. A step that comes too late, or that throws, changes nothing.
 
+### Example: a helicopter
+
+A plugin can make a new type of furni, for example for a role play hotel. The interaction name is the type. This helicopter takes off and lands when a player uses it, and gives the avatars on board an effect:
+
+<!-- sample: docs/plugins/authors/samples/Guide/Furni.cs#helicopter -->
+```csharp
+[FurniInteraction("guide_helicopter")]
+[FurniDefinition("guide_helicopter", PublicName = "Helicopter", Width = 2, Length = 2, CanWalk = true)]
+public sealed class Helicopter : IFurniInteraction
+{
+    public void OnUse(FurniUse use, RoomActions actions)
+    {
+        var takeOff = use.Furni.State != "flying";
+        actions.SetState(use.Furni.Id, takeOff ? "flying" : "landed");
+        actions.Say(use.Avatar.Id, takeOff ? "Lift off!" : "Touch down.");
+    }
+
+    public void OnWalkOn(FurniStep step, RoomActions actions) => actions.Effect(step.Avatar.Id, 70);
+
+    public void OnWalkOff(FurniStep step, RoomActions actions) => actions.Effect(step.Avatar.Id, 0);
+}
+```
+
+- The state `flying` or `landed` is text, because the furni belongs to an interaction of this plugin. The client shows the state that the furni has in its assets.
+- To give an existing furni this behaviour, set its `interaction_type` in the table `furniture` to `guide_helicopter`, then run `:update items` in the hotel.
+- A step runs only when a player does something. To react to other players, combine the furni with [Wired boxes](wired.md) of the plugin.
+
 ## Balls
 
 A ball is a furni that players kick. Mark a class with `[FurniBall]` and implement `IFurniBall`. The class gives the numbers of the ball:

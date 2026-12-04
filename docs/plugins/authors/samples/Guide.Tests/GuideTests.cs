@@ -241,6 +241,23 @@ public sealed class GuideTests
     }
     #endregion
 
+    #region helicopter
+    [Fact]
+    public async Task TheHelicopterTakesOffAndLands()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+        var helicopter = new FurniInfo(new(71), 31, "guide_helicopter", "guide_helicopter", new(3, 3), 2, 2, 1, 0, "landed", new(99));
+        var pilot = new AvatarInfo(new(4), new(1), "Frank", new(3, 3), 0, 2, GameTeam.None, 0, 0, false);
+
+        var takeOff = await hotel.UseInteractionAsync(new(Lobby.Id, helicopter, pilot, 0, HasRights: true));
+        var board = await hotel.WalkOnInteractionAsync(new(Lobby.Id, helicopter, pilot));
+
+        Assert.Equal([new RoomAction("SetState", Furni: helicopter.Id, Text: "flying"), new RoomAction("Say", Avatar: pilot.Id, Text: "Lift off!")], takeOff);
+        Assert.Equal([new RoomAction("Effect", Avatar: pilot.Id, Number: 70)], board);
+        Assert.Contains(hotel.FurnitureRows, row => row is { ItemName: "guide_helicopter", Width: 2, Length: 2, CanWalk: true });
+    }
+    #endregion
+
     #region ball
     [Fact]
     public async Task TheBallTakesItsKickPowerFromTheSettings()

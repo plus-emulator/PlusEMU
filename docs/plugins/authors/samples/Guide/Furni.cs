@@ -23,6 +23,24 @@ public sealed class GuideLamp : IFurniInteraction
 }
 #endregion
 
+#region helicopter
+[FurniInteraction("guide_helicopter")]
+[FurniDefinition("guide_helicopter", PublicName = "Helicopter", Width = 2, Length = 2, CanWalk = true)]
+public sealed class Helicopter : IFurniInteraction
+{
+    public void OnUse(FurniUse use, RoomActions actions)
+    {
+        var takeOff = use.Furni.State != "flying";
+        actions.SetState(use.Furni.Id, takeOff ? "flying" : "landed");
+        actions.Say(use.Avatar.Id, takeOff ? "Lift off!" : "Touch down.");
+    }
+
+    public void OnWalkOn(FurniStep step, RoomActions actions) => actions.Effect(step.Avatar.Id, 70);
+
+    public void OnWalkOff(FurniStep step, RoomActions actions) => actions.Effect(step.Avatar.Id, 0);
+}
+#endregion
+
 #region ball
 [FurniBall("guide_ball")]
 [FurniDefinition("guide_ball", PublicName = "Guide ball", CanWalk = true, CanStack = false)]

@@ -111,6 +111,11 @@ internal sealed partial class PluginManager
                 return NotFound(id);
             }
 
+            // A plugin that now runs alone, or no longer does, leaves its old process too.
+            if (entry.Group is { } old && old.Name != GroupNameOf(entry)) {
+                await StopGroupsAsync([old]);
+            }
+
             await RestartGroupAsync(GroupNameOf(entry));
             await StartGroupsAsync(PlanGroups());
 

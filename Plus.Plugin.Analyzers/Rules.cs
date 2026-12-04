@@ -17,7 +17,7 @@ public static class Rules
         "Name the permission key '{0}' through a [PermissionKey] const string field, so a typo does not compile", Category, DiagnosticSeverity.Warning, true);
 
     public static readonly DiagnosticDescriptor HookField = new("PLUS0004", "A hook class has no field that changes",
-        "The field '{0}' of a hook class can change. Hooks run at the same time on several threads. Make it readonly, or keep shared state in a thread-safe service.",
+        "'{0}' of a hook class can change. Hooks run at the same time on several threads. Make it readonly, or keep shared state in a thread-safe service.",
         Category, DiagnosticSeverity.Warning, true);
 
     public static readonly DiagnosticDescriptor WallClock = new("PLUS0006", "Read the time from TimeProvider",

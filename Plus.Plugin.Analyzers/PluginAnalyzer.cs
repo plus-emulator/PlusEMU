@@ -23,12 +23,12 @@ public sealed class PluginAnalyzer : DiagnosticAnalyzer
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
-            var hook = start.Compilation.GetTypeByMetadataName("Plus.Plugin.IHook`1");
+            var hook = HookTypes.Of(start.Compilation);
             var player = start.Compilation.GetTypeByMetadataName("Plus.Plugin.IPlayer");
             var message = start.Compilation.GetTypeByMetadataName("Plus.Plugin.MessageAttribute");
             var dateTime = start.Compilation.GetSpecialType(SpecialType.System_DateTime);
 
-            if (hook == null) {
+            if (hook.IsEmpty) {
                 return;
             }
 
@@ -38,6 +38,7 @@ public sealed class PluginAnalyzer : DiagnosticAnalyzer
             start.RegisterOperationAction(operation => CheckAwait(operation, hook), OperationKind.Await);
             start.RegisterOperationAction(operation => CheckClock(operation, dateTime), OperationKind.PropertyReference);
             start.RegisterSymbolAction(symbol => CheckField(symbol, hook), SymbolKind.Field);
+            start.RegisterSymbolAction(symbol => CheckProperty(symbol, hook), SymbolKind.Property);
 
             if (pluginId != null && message != null) {
                 start.RegisterSymbolAction(symbol => CheckMessage(symbol, message, pluginId), SymbolKind.NamedType);
@@ -54,7 +55,7 @@ public sealed class PluginAnalyzer : DiagnosticAnalyzer
         return match is { Success: true } ? match.Groups[1].Value : null;
     }
 
-    private static void CheckCall(OperationAnalysisContext context, INamedTypeSymbol hook, INamedTypeSymbol? player)
+    private static void CheckCall(OperationAnalysisContext context, HookTypes hook, INamedTypeSymbol? player)
     {
         var call = (IInvocationOperation)context.Operation;
 
@@ -69,7 +70,7 @@ public sealed class PluginAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void CheckAwait(OperationAnalysisContext context, INamedTypeSymbol hook)
+    private static void CheckAwait(OperationAnalysisContext context, HookTypes hook)
     {
         var wait = (IAwaitOperation)context.Operation;
 
@@ -87,12 +88,23 @@ public sealed class PluginAnalyzer : DiagnosticAnalyzer
         }
     }
 
-    private static void CheckField(SymbolAnalysisContext context, INamedTypeSymbol hook)
+    private static void CheckField(SymbolAnalysisContext context, HookTypes hook)
     {
         var field = (IFieldSymbol)context.Symbol;
 
-        if (field is { IsReadOnly: false, IsConst: false, IsImplicitlyDeclared: false } && IsHookClass(field.ContainingType, hook)) {
+        if (field is { IsReadOnly: false, IsConst: false, IsImplicitlyDeclared: false } && hook.IsHookClass(field.ContainingType)) {
             context.ReportDiagnostic(Diagnostic.Create(Rules.HookField, field.Locations[0], field.Name));
+        }
+    }
+
+    /// <summary>An auto-property with a setter keeps its value in a hidden field that can change.</summary>
+    private static void CheckProperty(SymbolAnalysisContext context, HookTypes hook)
+    {
+        var property = (IPropertySymbol)context.Symbol;
+
+        if (property.SetMethod is { IsInitOnly: false } && hook.IsHookClass(property.ContainingType)
+            && property.ContainingType.GetMembers().OfType<IFieldSymbol>().Any(field => SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property))) {
+            context.ReportDiagnostic(Diagnostic.Create(Rules.HookField, property.Locations[0], property.Name));
         }
     }
 
@@ -111,23 +123,50 @@ public sealed class PluginAnalyzer : DiagnosticAnalyzer
     private static bool IsAwaitable(ITypeSymbol type) =>
         type.Name is "Task" or "ValueTask" && type.ContainingNamespace?.ToDisplayString() == "System.Threading.Tasks";
 
-    private static bool IsHookClass(INamedTypeSymbol? type, INamedTypeSymbol hook) =>
-        type != null && type.AllInterfaces.Any(contract => contract.OriginalDefinition.Equals(hook, SymbolEqualityComparer.Default));
-
-    /// <summary>True for code in the <c>Handle</c> method of a hook class, but not inside a lambda, which the queue may run later.</summary>
-    private static bool InHookHandle(IOperation operation, INamedTypeSymbol hook)
+    /// <summary>True for code in a hook method of a hook class, such as <c>Handle</c>, but not inside a lambda, which the queue may run later.</summary>
+    private static bool InHookHandle(IOperation operation, HookTypes hook)
     {
         for (var node = operation.Syntax.Parent; node != null; node = node.Parent) {
             switch (node) {
                 case AnonymousFunctionExpressionSyntax or LocalFunctionStatementSyntax:
                     return false;
                 case MethodDeclarationSyntax method:
-                    return method.Identifier.Text == "Handle"
-                        && operation.SemanticModel?.GetDeclaredSymbol(method) is { ContainingType: var type }
-                        && IsHookClass(type, hook);
+                    return operation.SemanticModel?.GetDeclaredSymbol(method) is { ContainingType: var type }
+                        && hook.IsHookMethod(type, method.Identifier.Text);
             }
         }
 
         return false;
     }
+}
+
+/// <summary>The interfaces whose methods run on hook threads while the game waits, with the names of those methods.</summary>
+internal sealed class HookTypes
+{
+    private static readonly (string Type, string[] Methods)[] Known =
+    [
+        ("Plus.Plugin.IHook`1", ["Handle"]),
+        ("Plus.Plugin.IWiredEffect", ["Run"]),
+        ("Plus.Plugin.IWiredCondition", ["Check"]),
+        ("Plus.Plugin.IFurniInteraction", ["OnUse", "OnWalkOn", "OnWalkOff", "OnPlace", "OnMove"]),
+    ];
+
+    private readonly ImmutableArray<(INamedTypeSymbol Type, string[] Methods)> _types;
+
+    private HookTypes(ImmutableArray<(INamedTypeSymbol Type, string[] Methods)> types) => _types = types;
+
+    public bool IsEmpty => _types.IsEmpty;
+
+    public static HookTypes Of(Compilation compilation) =>
+        new(Known.Select(known => (Type: compilation.GetTypeByMetadataName(known.Type), known.Methods))
+            .Where(known => known.Type != null)
+            .Select(known => (known.Type!, known.Methods))
+            .ToImmutableArray());
+
+    public bool IsHookClass(INamedTypeSymbol? type) => type != null && _types.Any(hook => Implements(type, hook.Type));
+
+    public bool IsHookMethod(INamedTypeSymbol type, string name) => _types.Any(hook => hook.Methods.Contains(name) && Implements(type, hook.Type));
+
+    private static bool Implements(INamedTypeSymbol type, INamedTypeSymbol contract) =>
+        type.AllInterfaces.Any(candidate => candidate.OriginalDefinition.Equals(contract, SymbolEqualityComparer.Default));
 }

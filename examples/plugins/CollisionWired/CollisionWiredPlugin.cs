@@ -29,25 +29,51 @@ public sealed class AvatarsMeet : IWiredTrigger
         new ChoiceField("Two avatars meet", DistanceSlot, ["on the same tile", "on tiles next to each other"], 1));
 }
 
-/// <summary>Fires the trigger for both avatars when a player walks up to another avatar.</summary>
-public sealed class MeetFinder(IRooms rooms) : IEventHandler<PlayerStepped>
+/// <summary>
+/// Fires the trigger for both avatars when a player walks up to another player.
+/// It keeps the tiles of the players of each room from their steps, so a step makes no call.
+/// It reads a room once, at the first step in it, for the players who stand still.
+/// </summary>
+public sealed class MeetFinder(IRooms rooms) : IEventHandler<PlayerStepped>, IEventHandler<PlayerLeftRoom>
 {
+    private readonly Dictionary<RoomId, Dictionary<PlayerId, (AvatarId Avatar, Tile Tile)>> _players = [];
+
     public async ValueTask HandleAsync(PlayerStepped e, EventContext context)
     {
-        if (await rooms.SnapshotAsync(e.RoomId) is not { } room) {
-            return;
+        if (!_players.TryGetValue(e.RoomId, out var room)) {
+            room = await PlayersInAsync(e.RoomId);
+            _players[e.RoomId] = room;
         }
 
-        foreach (var other in room.Avatars.Where(avatar => avatar.Id != e.Avatar)) {
+        room[e.Player.Id] = (e.Avatar, e.To);
+
+        foreach (var (player, other) in room) {
             var distance = Tiles.Distance(e.To, other.Tile);
 
-            if (distance > 1 || Tiles.Distance(e.From, other.Tile) <= 1) {
+            if (player == e.Player.Id || distance > 1 || Tiles.Distance(e.From, other.Tile) <= 1) {
                 continue;
             }
 
             await rooms.FireTriggerAsync<AvatarsMeet>(e.RoomId, e.Avatar, key: distance);
-            await rooms.FireTriggerAsync<AvatarsMeet>(e.RoomId, other.Id, key: distance);
+            await rooms.FireTriggerAsync<AvatarsMeet>(e.RoomId, other.Avatar, key: distance);
         }
+    }
+
+    /// <summary>A player also leaves the room when they log out.</summary>
+    public ValueTask HandleAsync(PlayerLeftRoom e, EventContext context)
+    {
+        if (_players.TryGetValue(e.RoomId, out var room) && room.Remove(e.Player.Id) && room.Count == 0) {
+            _players.Remove(e.RoomId);
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private async ValueTask<Dictionary<PlayerId, (AvatarId Avatar, Tile Tile)>> PlayersInAsync(RoomId roomId)
+    {
+        var snapshot = await rooms.SnapshotAsync(roomId);
+
+        return snapshot?.Avatars.Where(avatar => avatar.PlayerId != null).ToDictionary(avatar => avatar.PlayerId!.Value, avatar => (avatar.Id, avatar.Tile)) ?? [];
     }
 }
 
@@ -77,12 +103,17 @@ public sealed class HitPickedFurni : IWiredEffect
 {
     public WiredEditor Editor => WiredEditor.Form(new FurniPickerField("Furni", 20), new DelayField("Delay"));
 
+    /// <summary>An answer holds at most this many actions. One more would stop the whole effect.</summary>
+    private const int MostActions = 256;
+
     public void Run(WiredHook hook, RoomActions actions)
     {
-        foreach (var furni in hook.PickedFurni) {
-            foreach (var avatar in hook.Avatars.Where(avatar => Tiles.Distance(avatar.Tile, furni) <= 1)) {
-                actions.Collision(avatar.Id, furni.Id);
-            }
+        var hits = hook.PickedFurni
+            .SelectMany(furni => hook.Avatars.Where(avatar => Tiles.Distance(avatar.Tile, furni) <= 1).Select(avatar => (avatar, furni)))
+            .Take(MostActions);
+
+        foreach (var (avatar, furni) in hits) {
+            actions.Collision(avatar.Id, furni.Id);
         }
     }
 }

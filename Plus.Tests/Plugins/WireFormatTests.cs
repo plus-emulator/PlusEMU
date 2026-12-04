@@ -83,6 +83,14 @@ public sealed class WireFormatTests
     }
 
     [Fact]
+    public void AFurniInteractionWithSeveralStepsReadsBack()
+    {
+        var spec = new FurniInteractionSpec("guide_lamp", 3, 0, FurniHookStep.Use | FurniHookStep.WalkOn | FurniHookStep.WalkOff);
+
+        Assert.Equal(spec, WireCodec.Decode<FurniInteractionSpec>(WireCodec.Encode(spec)));
+    }
+
+    [Fact]
     public void ABoolThatIsNotZeroOrOneIsRefused()
     {
         Assert.Throws<WireFormatException>(() => new WireReader([2]).ReadBool());

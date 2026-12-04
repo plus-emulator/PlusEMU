@@ -95,6 +95,15 @@ public sealed class PluginFurniTests
     }
 
     [Fact]
+    public async Task TheGuideSampleStartsInAPluginProcess()
+    {
+        await using var harness = await new PluginHarness().Add("guide").Started();
+        await harness.WaitFor("guide", PluginState.Active);
+
+        Assert.True(harness.Manager.TryFurniBinding("guide_helicopter", out _));
+    }
+
+    [Fact]
     public async Task TheWiredExamplesGetTheFurnitureRowsOfTheirBoxes()
     {
         await using var harness = await new PluginHarness().Add("collision").Started();

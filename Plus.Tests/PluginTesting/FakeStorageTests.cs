@@ -331,6 +331,33 @@ public sealed class FakeStorageTests
     }
 
     [Fact]
+    public async Task AKeyOrASearchValueThatDoesNotFitItsColumnIsRefused()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>(typeof(ShortNameRow));
+        var names = hotel.Storage.Table<ShortNameRow>();
+        var tooLong = new string('n', 192);
+
+        async Task Refused(Func<Task> query)
+        {
+            var error = await Assert.ThrowsAsync<PluginCallException>(query);
+            Assert.Equal(CallError.Invalid, error.Error);
+            Assert.EndsWith("of the table `short_names` is longer than 191 characters.", error.Message);
+        }
+
+        await Refused(() => names.GetAsync(tooLong).AsTask());
+        await Refused(() => names.GetManyAsync([tooLong]).AsTask());
+        await Refused(() => names.DeleteAsync(tooLong).AsTask());
+        await Refused(() => names.WhereAsync(row => row.Tag, tooLong, 10).AsTask());
+        await Refused(() => names.RangeAsync(row => row.Tag, "a", tooLong, 10).AsTask());
+
+        // The emulator counts characters, so a text of emoji fits as well.
+        var smiles = string.Concat(Enumerable.Repeat("\U0001F600", 191));
+        await names.UpsertAsync(new() { Name = smiles, Tag = smiles });
+        Assert.NotNull(await names.GetAsync(smiles));
+        Assert.Single(await names.WhereAsync(row => row.Tag, smiles, 10));
+    }
+
+    [Fact]
     public async Task TableAndColumnNamesFollowTheRulesOfTheEmulator()
     {
         var twoTables = await Assert.ThrowsAsync<InvalidOperationException>(() => Fake.Start<DemoPlugin>(typeof(ScoreRow), typeof(SecondScoreRow)));

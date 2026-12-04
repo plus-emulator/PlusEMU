@@ -21,7 +21,7 @@ public sealed class WelcomeTests
 
         var frank = await hotel.LoginAsync("Frank");
 
-        Assert.Equal("Welcome, Frank. Players online: 1.", frank.Whispers[0]);
+        Assert.Equal("Welcome, Frank. Players online: 1.", frank.Bubbles[0].Text);
     }
 }
 ```
@@ -55,7 +55,7 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 
 | Where | What you find |
 |---|---|
-| `player.Whispers`, `player.Alerts`, `player.Bubbles` | What the player got to read. |
+| `player.Whispers`, `player.Alerts`, `player.Bubbles` | What the player got to read. A whisper needs a room: the fake drops one to a player in no room, as the emulator does. |
 | `player.Messages` | What reached the client part, after the trip through JSON. |
 | `player.Wallet`, `player.Badges`, `player.Furni` | What the player has. A test can fill them first. |
 | `player.Effects`, `player.Sanctions`, `player.Look`, `player.Motto` | What the plugin changed. |

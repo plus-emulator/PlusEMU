@@ -14,7 +14,7 @@ public sealed class WelcomeTests
 
         var frank = await hotel.LoginAsync("Frank");
 
-        Assert.Equal("Welcome, Frank. Players online: 1.", frank.Whispers[0]);
+        Assert.Equal("Welcome, Frank. Players online: 1.", frank.Bubbles[0].Text);
     }
 }
 #endregion
@@ -41,7 +41,7 @@ public sealed class GuideTests
 
         Assert.Equal("Use it like this: :givepoints <name> <amount> [note]", staff.Whispers[^2]);
         Assert.Equal("Ann has 5 points now.", staff.Whispers[^1]);
-        Assert.Equal("You got 5 points. well done", ann.Whispers[^1]);
+        Assert.Equal("You got 5 points. well done", ann.Bubbles[^1].Text);
     }
     #endregion
 
@@ -92,7 +92,7 @@ public sealed class GuideTests
         var frank = await hotel.LoginAsync("Frank");
         await hotel.ChangeSettingAsync("points_per_day", "30");
 
-        Assert.Equal("Here are your 25 points for today, Frank.", frank.Whispers[^1]);
+        Assert.Equal("Here are your 25 points for today, Frank.", frank.Bubbles[^1].Text);
         Assert.Equal(25, (await hotel.Storage.Table<PointsRow>().GetAsync(frank.Id))!.Points);
         Assert.Equal("Now 30 points per day.", hotel.Log[^1].Message);
     }
@@ -123,7 +123,7 @@ public sealed class GuideTests
         await hotel.PublishAsync(new AchievementUnlocked(frank, "ACH_Login", 2));
 
         Assert.Equal(25, frank.Wallet[Currency.Credits]);
-        Assert.Single(frank.Whispers, "You got 25 credits for ACH_Login.");
+        Assert.Single(frank.Bubbles, bubble => bubble.Text == "You got 25 credits for ACH_Login.");
     }
     #endregion
 

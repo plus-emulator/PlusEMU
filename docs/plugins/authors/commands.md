@@ -38,7 +38,7 @@ public sealed class GivePointsCommand(IPlayers players, Points points) : IComman
         }
 
         var total = await points.AddAsync(target.Id, arguments.Amount);
-        await target.WhisperAsync($"You got {arguments.Amount} points. {arguments.Note}".Trim());
+        await target.BubbleAsync($"You got {arguments.Amount} points. {arguments.Note}".Trim());
         context.Reply($"{target.Name} has {total} points now.");
     }
 }
@@ -85,6 +85,6 @@ public async Task GivePointsNeedsItsKeyAndTypedArguments()
 
     Assert.Equal("Use it like this: :givepoints <name> <amount> [note]", staff.Whispers[^2]);
     Assert.Equal("Ann has 5 points now.", staff.Whispers[^1]);
-    Assert.Equal("You got 5 points. well done", ann.Whispers[^1]);
+    Assert.Equal("You got 5 points. well done", ann.Bubbles[^1].Text);
 }
 ```

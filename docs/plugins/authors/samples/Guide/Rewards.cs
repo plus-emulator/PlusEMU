@@ -14,7 +14,7 @@ public sealed class AchievementReward(IPlayers players, IPluginLog log) : IEvent
         var result = await players.Actions.GiveCurrencyAsync(e.Player.Id, Currency.Credits, credits, key);
 
         if (result == GrantResult.Done) {
-            await e.Player.WhisperAsync($"You got {credits} credits for {e.Achievement}.");
+            await e.Player.BubbleAsync($"You got {credits} credits for {e.Achievement}.");
         }
         else {
             log.Debug($"The reward {key} was paid before.");

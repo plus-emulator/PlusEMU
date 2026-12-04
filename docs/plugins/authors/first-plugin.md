@@ -58,7 +58,7 @@ Greeter/
     plugin.json             the manifest
     GreeterPlugin.cs        the entry class, settings and texts
     HelloCommand.cs         the command :hello
-    WelcomeHandler.cs       a whisper at login
+    WelcomeHandler.cs       a welcome at login
   Greeter.Tests/            the tests, with the fake hotel
     Greeter.Tests.csproj
     GreeterTests.cs
@@ -83,7 +83,7 @@ The build writes the plugin to `Greeter/bin/Debug/net11.0/greeter.dll`. The test
    greeter  1.0.0  Active
    ```
 
-4. Log in to the hotel. The plugin whispers "Welcome to the hotel" with your name. Go into a room and type `:hello`.
+4. Log in to the hotel. The plugin shows a notification bubble "Welcome to the hotel" with your name. Go into a room and type `:hello`.
 
 When the state is not `Active`, type `plugins info greeter`. The page [When a plugin fails](failures.md) explains what you see.
 
@@ -133,7 +133,7 @@ public sealed class HelloCommand(ITexts<MyPluginTexts> texts) : ICommand
 }
 ```
 
-The handler of the login event whispers the welcome:
+The handler of the login event shows the welcome in a notification bubble. A whisper needs a room, and at login the player is in no room yet, so the hotel would drop it:
 
 <!-- sample: templates/plus-plugin/MyPlugin/WelcomeHandler.cs -->
 ```csharp
@@ -146,7 +146,7 @@ public sealed class WelcomeHandler(ISettings<MyPluginSettings> settings, ITexts<
     public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context)
     {
         if (settings.Value.WelcomeOnLogin) {
-            await e.Player.WhisperAsync(texts.Value.Welcome.Format(new { player = e.Player.Name }));
+            await e.Player.BubbleAsync(texts.Value.Welcome.Format(new { player = e.Player.Name }));
         }
     }
 }

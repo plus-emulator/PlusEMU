@@ -17,7 +17,7 @@ public sealed class AchievementReward(IPlayers players, IPluginLog log) : IEvent
         var result = await players.Actions.GiveCurrencyAsync(e.Player.Id, Currency.Credits, credits, key);
 
         if (result == GrantResult.Done) {
-            await e.Player.WhisperAsync($"You got {credits} credits for {e.Achievement}.");
+            await e.Player.BubbleAsync($"You got {credits} credits for {e.Achievement}.");
         }
         else {
             log.Debug($"The reward {key} was paid before.");
@@ -83,6 +83,6 @@ public async Task AnAchievementIsPaidOnce()
     await hotel.PublishAsync(new AchievementUnlocked(frank, "ACH_Login", 2));
 
     Assert.Equal(25, frank.Wallet[Currency.Credits]);
-    Assert.Single(frank.Whispers, "You got 25 credits for ACH_Login.");
+    Assert.Single(frank.Bubbles, bubble => bubble.Text == "You got 25 credits for ACH_Login.");
 }
 ```

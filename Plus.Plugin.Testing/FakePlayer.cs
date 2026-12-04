@@ -81,10 +81,15 @@ public sealed class FakePlayer : IPlayer
 
     public int Number(string permissionKey, int fallback) => _numbers.TryGetValue(_hotel.Declared(permissionKey), out var number) ? number : fallback;
 
+    /// <summary>A whisper needs a room. The hotel drops one to a player in no room, also right at login.</summary>
     public async ValueTask WhisperAsync(string text)
     {
         await _hotel.CallAsync(this, online: true);
-        Whispers.Add(Checked(text, LongestWhisper));
+        var whisper = Checked(text, LongestWhisper);
+
+        if (RoomId != null) {
+            Whispers.Add(whisper);
+        }
     }
 
     public async ValueTask AlertAsync(string text)

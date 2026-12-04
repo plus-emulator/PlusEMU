@@ -30,7 +30,7 @@ public sealed class GivePointsCommand(IPlayers players, Points points) : IComman
         }
 
         var total = await points.AddAsync(target.Id, arguments.Amount);
-        await target.WhisperAsync($"You got {arguments.Amount} points. {arguments.Note}".Trim());
+        await target.BubbleAsync($"You got {arguments.Amount} points. {arguments.Note}".Trim());
         context.Reply($"{target.Name} has {total} points now.");
     }
 }

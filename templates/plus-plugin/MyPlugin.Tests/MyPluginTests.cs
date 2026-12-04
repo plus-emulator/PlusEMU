@@ -15,7 +15,7 @@ public sealed class MyPluginTests
 
         var frank = await hotel.LoginAsync("Frank");
 
-        Assert.Equal(["Welcome to the hotel, Frank!"], frank.Whispers);
+        Assert.Equal("Welcome to the hotel, Frank!", Assert.Single(frank.Bubbles).Text);
     }
 
     [Fact]
@@ -25,7 +25,7 @@ public sealed class MyPluginTests
 
         var frank = await hotel.LoginAsync("Frank");
 
-        Assert.Empty(frank.Whispers);
+        Assert.Empty(frank.Bubbles);
     }
 
     [Fact]

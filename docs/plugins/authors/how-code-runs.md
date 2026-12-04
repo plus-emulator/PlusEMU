@@ -94,7 +94,7 @@ public sealed class DailyGift(Points points, ISettings<GuideSettings> settings, 
 
         e.Player.Data<Visits>().LastDay = day;
         await points.AddAsync(e.Player.Id, settings.Value.PointsPerDay);
-        await e.Player.WhisperAsync(texts.Value.DailyGift.Format(new { points = settings.Value.PointsPerDay, player = e.Player.Name }));
+        await e.Player.BubbleAsync(texts.Value.DailyGift.Format(new { points = settings.Value.PointsPerDay, player = e.Player.Name }));
         log.Info($"{e.Player.Name} got the daily gift.");
     }
 }

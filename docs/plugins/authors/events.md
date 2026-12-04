@@ -7,7 +7,7 @@ An event tells the plugin that something happened in the hotel, such as a login.
 public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, IEventHandler<PlayerEnteredRoom>
 {
     public async ValueTask HandleAsync(PlayerLoggedIn e, EventContext context) =>
-        await e.Player.WhisperAsync($"Welcome, {e.Player.Name}. Players online: {players.Online.Count}.");
+        await e.Player.BubbleAsync($"Welcome, {e.Player.Name}. Players online: {players.Online.Count}.");
 
     public async ValueTask HandleAsync(PlayerEnteredRoom e, EventContext context)
     {
@@ -22,7 +22,7 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
 
 | Event | When |
 |---|---|
-| `PlayerLoggedIn` | A player logged in. |
+| `PlayerLoggedIn` | A player logged in. The player is in no room yet, so a whisper does not arrive. Use `BubbleAsync` or `AlertAsync`. |
 | `PlayerLoggedOut` | A player logged out. |
 | `PlayerEnteredRoom` | A player entered a room. `Room` has the id, name and owner. |
 | `PlayerLeftRoom` | A player left a room. |
@@ -62,6 +62,6 @@ public async Task AnAchievementIsPaidOnce()
     await hotel.PublishAsync(new AchievementUnlocked(frank, "ACH_Login", 2));
 
     Assert.Equal(25, frank.Wallet[Currency.Credits]);
-    Assert.Single(frank.Whispers, "You got 25 credits for ACH_Login.");
+    Assert.Single(frank.Bubbles, bubble => bubble.Text == "You got 25 credits for ACH_Login.");
 }
 ```

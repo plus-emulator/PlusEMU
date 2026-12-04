@@ -149,7 +149,7 @@ public sealed class WireFormatTests
             Assert.Equal((77UL, 9UL), (m.Sequence, m.Version));
             Assert.Equal(new ChatLine(42, 15, "hi", 1), WireCodec.Decode<ChatLine>(m.Body));
         });
-        AssertRoundTrip(new PlayersOnline(8, [player], []), m => Assert.Equal((8UL, player), (m.Version, m.Players[0])));
+        AssertRoundTrip(new PlayersOnline(3, 8, [player], []), m => Assert.Equal((3, 8UL, player), (m.Plugin, m.Version, m.Players[0])));
         AssertRoundTrip(new PlayersGone(3, [player]), m => Assert.Equal(player, m.Players[0]));
         AssertRoundTrip(new PlayerRoomEntry(42, 15, "Lobby", 7, "owner"), m => Assert.Equal("Lobby", m.RoomName));
         AssertRoundTrip(new PlayerRoomExit(42, 15), m => Assert.Equal(15, m.RoomId));

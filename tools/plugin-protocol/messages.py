@@ -40,7 +40,7 @@ SHAPES = [
     ("Shutdown", "Shutdown", "bool Restarting"),
     ("PlayerText", None, "int PlayerId, string Text"),
     ("Event", "Event", "ushort Type, ushort Plugin, ulong Sequence, ulong Version, byte[] Body"),
-    ("PlayersOnline", "PlayersOnline", "ulong Version, PlayerSnapshot[] Players, int[] Idle"),
+    ("PlayersOnline", "PlayersOnline", "ushort Plugin, ulong Version, PlayerSnapshot[] Players, int[] Idle"),
     ("PlayersGone", "PlayersGone", "ushort Plugin, PlayerSnapshot[] Players"),
     ("PlayerRoomEntry", None, "int PlayerId, int RoomId, string RoomName, int OwnerId, string OwnerName"),
     ("PlayerRoomExit", None, "int PlayerId, int RoomId"),

@@ -495,19 +495,21 @@ internal readonly record struct Event(ushort Type, ushort Plugin, ulong Sequence
             reader.ReadBytes().ToArray());
 }
 
-internal readonly record struct PlayersOnline(ulong Version, PlayerSnapshot[] Players, int[] Idle) : IWireMessage<PlayersOnline>
+internal readonly record struct PlayersOnline(ushort Plugin, ulong Version, PlayerSnapshot[] Players, int[] Idle) : IWireMessage<PlayersOnline>
 {
     public static MessageKind Wire => MessageKind.PlayersOnline;
 
     public void Write(WireWriter writer)
     {
+        writer.WriteUInt16(Plugin);
         writer.WriteUInt64(Version);
         WireCodec.WriteList(writer, Players);
         writer.WriteInt32s(Idle);
     }
 
     public static PlayersOnline Read(ref WireReader reader) =>
-        new(reader.ReadUInt64(),
+        new(reader.ReadUInt16(),
+            reader.ReadUInt64(),
             WireCodec.ReadList<PlayerSnapshot>(ref reader, 24),
             reader.ReadInt32s());
 }

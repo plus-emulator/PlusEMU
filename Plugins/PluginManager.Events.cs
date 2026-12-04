@@ -348,7 +348,7 @@ internal sealed partial class PluginManager
 
                     // After three rounds the list goes out anyway. A player who logged in during all of them brings the rows with the login event, which waits behind the list.
                     if (missing.Count == 0 || attempt >= 3) {
-                        group.Connection.Send(new PlayersOnline((ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), idle.ToArray()));
+                        group.Connection.Send(new PlayersOnline(PluginChannel.NoPlugin, (ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), idle.ToArray()));
                         SendRights(group.Connection, entry, players);
                         AnnounceReady(entry, group, players);
                         entry.Pending.Dequeue();
@@ -457,7 +457,7 @@ internal sealed partial class PluginManager
     private void SendOnlinePlayers(Group group)
     {
         try {
-            _environment.WithOnlinePlayers((players, idle) => group.Connection?.Send(new PlayersOnline((ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), idle.ToArray())));
+            _environment.WithOnlinePlayers((players, idle) => group.Connection?.Send(new PlayersOnline(PluginChannel.NoPlugin, (ulong)Interlocked.Read(ref _playerVersion), players.ToArray(), idle.ToArray())));
         }
         catch (Exception e) {
             _logger.LogError(e, "The list of online players could not be read for a plugin process");

@@ -413,6 +413,35 @@ public sealed class BattlePassExampleTests
     }
 
     [Fact]
+    public async Task TheTextsOfTheOwnerFillTheirNamedPlaceholders()
+    {
+        await using var hotel = await WithSeasonAsync(options =>
+        {
+            options.Texts["tier_reached"] = "Tier {level}!";
+            options.Texts["season_ended"] = "{season} is over.";
+            options.Texts["xp_given"] = "{xp} XP for {player}.";
+            options.Texts["not_online"] = "{player} is away.";
+            options.Texts["gold_pass_given"] = "Gold for {player}.";
+            options.Texts["gold_pass_already"] = "{player} had gold.";
+            options.Texts["unknown_player"] = "Who is {player}?";
+        });
+        var staff = (await hotel.LoginAsync("Staff")).Grant("battlepass.staff");
+        await hotel.EnterRoomAsync(staff, Lobby);
+        var frank = await hotel.LoginAsync("Frank");
+
+        await hotel.SayAsync(staff, ":givepassxp Nobody 5");
+        await hotel.SayAsync(staff, ":givepassxp Frank 4");
+        await hotel.SayAsync(staff, ":givegoldpass Frank");
+        await hotel.SayAsync(staff, ":givegoldpass Frank");
+        await hotel.SayAsync(staff, ":givegoldpass Nobody");
+        await EndSeasonAsync(hotel);
+
+        Assert.Equal(["Nobody is away.", "4 XP for Frank.", "Gold for Frank.", "Frank had gold.", "Who is Nobody?"], staff.Whispers);
+        Assert.Equal(["Tier 1!", "You have the gold pass of the battle pass now.", "Winter is over."], frank.Bubbles.Select(bubble => bubble.Text));
+        Assert.Empty(hotel.Failures);
+    }
+
+    [Fact]
     public async Task AHotelWithoutASeasonGetsTheExampleSeasonWithRewardsOnBothTracks()
     {
         await using var hotel = await FakeHotel.StartAsync<BattlePassPlugin>();

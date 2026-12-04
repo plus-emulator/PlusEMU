@@ -231,6 +231,10 @@ internal sealed class Host : IFrameHandler
     {
         FlushLog();
 
+        foreach (var plugin in _plugins) {
+            plugin.ReportHandled(always: true);
+        }
+
         if (Limits.Debug) {
             return;
         }

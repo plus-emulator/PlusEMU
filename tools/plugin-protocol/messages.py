@@ -94,6 +94,7 @@ SHAPES = [
     ("ClientReadyLine", None, "int PlayerId, string Version"),
     ("ClientMessageOut", None, "int PlayerId, string Name, int Request, bool TooLarge, byte[] Body"),
     ("ClientDropped", "ClientDropped", "ushort Plugin"),
+    ("Handled", "Handled", "ushort Plugin, ulong Events, ulong Invokes"),
     # Wired boxes of plugins.
     ("WiredFieldSpec", None, "WiredFieldKind Kind, string Label, int Slot, int Min, int Max, int Default, string[] Options"),
     ("WiredBoxSpec", None, "string Name, WiredBoxKind Kind, ushort Handler, int Needs, bool Else, int MatchSlot, WiredEditorWay Way, string Editor, WiredFieldSpec[] Fields"),

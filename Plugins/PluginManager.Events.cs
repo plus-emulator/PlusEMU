@@ -11,6 +11,9 @@ internal sealed partial class PluginManager
     private const int MostRightsPerMessage = 500;
     private const int FirstReadPauseMs = 250;
     private const int MostWaitingInvokes = 1000;
+
+    /// <summary>A plugin that has more events than this to handle gets no lossy events, such as steps, until it catches up.</summary>
+    private const int MostLossyBacklog = 200;
     private const int LongestReadPauseMs = 5000;
 
     private long _playerVersion;
@@ -63,7 +66,10 @@ internal sealed partial class PluginManager
         foreach (var entry in subscribers) {
             lock (entry.EventGate) {
                 if (entry is { State: PluginState.Active, Delivering: true, Pumping: false, Pending.Count: 0, Group.Connection: { WaitingBytes: <= MostBytesInFlight } connection }
+                    && entry.EventsInProcess < Math.Min(MostLossyBacklog, _options.EventBuffer)
                     && connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, 0, copy ??= body.ToArray()))) {
+                    entry.EventsSent++;
+
                     continue;
                 }
             }
@@ -77,7 +83,8 @@ internal sealed partial class PluginManager
     {
         lock (entry.EventGate) {
             // Commands and client messages that wait are not events. They have their own limit and do not stop a plugin.
-            if (entry.Pending.Count - entry.WaitingInvokes + entry.Unsaved.Count >= _options.EventBuffer) {
+            // Events that are not saved yet include those that the plugin process has not handled yet.
+            if (entry.Pending.Count - entry.WaitingInvokes + Math.Max(entry.Unsaved.Count, entry.EventsInProcess) >= _options.EventBuffer) {
                 if (!entry.Overloaded) {
                     entry.Overloaded = true;
                     _ = Task.Run(() => StopOverloadedAsync(entry));
@@ -115,14 +122,21 @@ internal sealed partial class PluginManager
                 return false;
             }
 
-            if (entry is { Pumping: false, Pending.Count: 0 }) {
-                return group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body));
+            // The line of a plugin can stand still, for example while rows of a player cannot be read, and a slow plugin can fall behind.
+            // What players send must not grow either without end.
+            // A ready signal comes once for each login and start, and the client does not send it again, so it always waits.
+            if (type != EventItem.ClientReady && entry.WaitingInvokes + entry.InvokesInProcess >= Math.Min(MostWaitingInvokes, _options.EventBuffer)) {
+                return false;
             }
 
-            // The line of a plugin can stand still, for example while rows of a player cannot be read. What players send must not grow it without end.
-            // A ready signal comes once for each login and start, and the client does not send it again, so it always waits.
-            if (type != EventItem.ClientReady && entry.WaitingInvokes >= Math.Min(MostWaitingInvokes, _options.EventBuffer)) {
-                return false;
+            if (entry is { Pumping: false, Pending.Count: 0 }) {
+                if (!group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body))) {
+                    return false;
+                }
+
+                entry.InvokesSent++;
+
+                return true;
             }
 
             entry.Pending.Enqueue(new(type, body, 0, 0));
@@ -152,6 +166,8 @@ internal sealed partial class PluginManager
         if (!group.Connection.Send(new Event((ushort)item.Type, entry.Index, item.Sequence, item.Version, item.Body))) {
             return false;
         }
+
+        entry.EventsSent++;
 
         // A plugin with player data confirms events with its saves. Until then an event is kept, to send it again after a crash.
         if (entry.HasPlayerData) {
@@ -244,7 +260,10 @@ internal sealed partial class PluginManager
             }
 
             if (EventItem.IsInvoke(item.Type)) {
-                entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body));
+                if (entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body)) == true) {
+                    entry.InvokesSent++;
+                }
+
                 entry.WaitingInvokes--;
             }
             else if (!Send(entry, item)) {
@@ -462,6 +481,7 @@ internal sealed partial class PluginManager
             member.Unsaved.Clear();
             member.Pending.Clear();
             member.WaitingInvokes = 0;
+            ForgetHandled(member);
 
             // A late event about a player who logged out meanwhile still shows who the player was.
             var gone = again.Where(item => item.Type == PluginEventType.PlayerLoggedOut).Select(item => WireCodec.Decode<PlayerSnapshot>(item.Body)).ToArray();
@@ -485,6 +505,15 @@ internal sealed partial class PluginManager
             member.Pumping = false;
             Pump(member);
         }
+    }
+
+    /// <summary>A new process of the plugin counts what it handled from zero. Runs under the event gate.</summary>
+    private static void ForgetHandled(Entry entry)
+    {
+        entry.EventsSent = 0;
+        entry.InvokesSent = 0;
+        Interlocked.Exchange(ref entry.EventsHandled, 0);
+        Interlocked.Exchange(ref entry.InvokesHandled, 0);
     }
 
     /// <summary>The process of the plugin ended. Events wait until the plugin runs again.</summary>
@@ -520,6 +549,7 @@ internal sealed partial class PluginManager
             entry.WaitingInvokes = 0;
             entry.Unsaved.Clear();
             entry.RowsSent.Clear();
+            ForgetHandled(entry);
         }
     }
 

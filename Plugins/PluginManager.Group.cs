@@ -249,6 +249,16 @@ internal sealed partial class PluginManager
                 case MessageKind.ClientDropped:
                     Interlocked.Increment(ref Member(WireCodec.Decode<ClientDropped>(body).Plugin).MessagesDropped);
                     break;
+                case MessageKind.Handled:
+                    var handled = WireCodec.Decode<Handled>(body);
+                    var handling = Member(handled.Plugin);
+
+                    if (handling.Group == this) {
+                        Interlocked.Exchange(ref handling.EventsHandled, (long)handled.Events);
+                        Interlocked.Exchange(ref handling.InvokesHandled, (long)handled.Invokes);
+                    }
+
+                    break;
                 case MessageKind.Running:
                     var running = WireCodec.Decode<Running>(body);
                     Member(running.Plugin).Busy = running.Active;

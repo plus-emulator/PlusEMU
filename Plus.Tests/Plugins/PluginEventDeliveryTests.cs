@@ -114,11 +114,17 @@ public sealed class PluginEventDeliveryTests
         Assert.Null(launcher.Current.Declare);
         await PluginHarness.Until(() => harness.Status("echo").EventsWaiting == 0, "the new process has its list of players");
 
-        for (var i = 0; i < 60; i++) {
-            events.PlayerChatted(42, 15, "line " + i, Talk);
+        // Two parts, each below the buffer, so only events that are kept for a save could fill it.
+        for (var part = 1; part <= 2; part++) {
+            for (var i = 0; i < 30; i++) {
+                events.PlayerChatted(42, 15, "line " + i, Talk);
+            }
+
+            await PluginHarness.Until(() => launcher.Current.EventsSeen.Count(sent => sent.Sequence != 0) == 30 * part || harness.Status("echo").State != PluginState.Active,
+                $"the plugin has {30 * part} lines");
+            await PluginHarness.Until(() => harness.Status("echo").EventsInProcess == 0, "the plugin process handled them");
         }
 
-        await PluginHarness.Until(() => launcher.Current.EventsSeen.Count(sent => sent.Sequence != 0) == 60 || harness.Status("echo").State != PluginState.Active, "the plugin has the 60 lines");
         Assert.Equal(PluginState.Active, harness.Status("echo").State);
     }
 

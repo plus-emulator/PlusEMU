@@ -738,6 +738,20 @@ internal sealed partial class PluginManager : IAsyncDisposable
         /// <summary>Events that the plugin got and has not confirmed with a save. Only for a plugin with player data.</summary>
         public readonly Queue<EventItem> Unsaved = new();
 
+        /// <summary>Events and invokes that went to this run of the plugin. Changed under the event gate.</summary>
+        public long EventsSent;
+        public long InvokesSent;
+
+        /// <summary>How many of them the plugin process says it has handled. It tells this every 100 ms.</summary>
+        public long EventsHandled;
+        public long InvokesHandled;
+
+        /// <summary>Events that the plugin process took and has not handled yet.</summary>
+        public long EventsInProcess => EventsSent - Interlocked.Read(ref EventsHandled);
+
+        /// <summary>Commands, client messages and ready signals that the plugin process took and has not handled yet.</summary>
+        public long InvokesInProcess => InvokesSent - Interlocked.Read(ref InvokesHandled);
+
         /// <summary>The players whose rows this run of the plugin has.</summary>
         public readonly HashSet<int> RowsSent = [];
         public HashSet<PluginEventType> Events = [];
@@ -772,10 +786,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
         {
             int waiting;
             int unsaved;
+            long inProcess;
 
             lock (EventGate) {
                 waiting = Pending.Count;
                 unsaved = Unsaved.Count;
+                inProcess = Math.Max(0, EventsInProcess);
             }
 
             lock (ClientErrors) {
@@ -787,6 +803,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     EventsDropped = Interlocked.Read(ref EventsDropped),
                     EventsWaiting = waiting,
                     EventsUnsaved = unsaved,
+                    EventsInProcess = inProcess,
                     Messages = Manifest.Messages,
                     ClientPartsReady = clientPartsReady,
                     MessagesIn = Interlocked.Read(ref MessagesIn),

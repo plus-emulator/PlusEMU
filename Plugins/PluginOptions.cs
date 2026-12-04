@@ -123,6 +123,9 @@ public sealed record PluginStatus(
     /// <summary>Events that the plugin got and has not confirmed with a save of its player data.</summary>
     public int EventsUnsaved { get; init; }
 
+    /// <summary>Events that the plugin process took and has not handled yet.</summary>
+    public long EventsInProcess { get; init; }
+
     /// <summary>The <c>messages</c> number of the manifest. A client part with another number is not used.</summary>
     public int Messages { get; init; }
 

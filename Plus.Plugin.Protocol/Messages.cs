@@ -1390,6 +1390,23 @@ internal readonly record struct ClientDropped(ushort Plugin) : IWireMessage<Clie
     public static ClientDropped Read(ref WireReader reader) => new(reader.ReadUInt16());
 }
 
+internal readonly record struct Handled(ushort Plugin, ulong Events, ulong Invokes) : IWireMessage<Handled>
+{
+    public static MessageKind Wire => MessageKind.Handled;
+
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt16(Plugin);
+        writer.WriteUInt64(Events);
+        writer.WriteUInt64(Invokes);
+    }
+
+    public static Handled Read(ref WireReader reader) =>
+        new(reader.ReadUInt16(),
+            reader.ReadUInt64(),
+            reader.ReadUInt64());
+}
+
 internal readonly record struct WiredFieldSpec(WiredFieldKind Kind, string Label, int Slot, int Min, int Max, int Default, string[] Options) : IWireBody<WiredFieldSpec>
 {
     public void Write(WireWriter writer)

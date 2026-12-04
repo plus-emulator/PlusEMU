@@ -15,6 +15,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private const int LongestErrorText = 2000;
     private const int LongestRconAnswer = 32_000;
 
+    /// <summary>The count of handled items is sent at least this often, besides the report every 100 ms.</summary>
+    private const int HandledReportStep = 32;
+
     private static readonly TimeSpan ShortestJobInterval = TimeSpan.FromMilliseconds(250);
 
     private readonly Host _host;
@@ -49,6 +52,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private int _logLines;
     private int _logLinesDropped;
     private long _logWindow;
+    private long _eventsHandled;
+    private long _invokesHandled;
+    private readonly Lock _handledGate = new();
+    private (long Events, long Invokes) _handledReported;
 
     public PluginInstance(Host host, PluginLoad load)
     {
@@ -259,7 +266,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     {
         var rightsAt = Rights.Now;
 
-        Queue.Post($"event {type}", () => HandleEventAsync(type, body, sequence, version, rightsAt));
+        Queue.Post($"event {type}", () => HandleEventAsync(type, body, sequence, version, rightsAt), _ => Handled(ref _eventsHandled));
     }
 
     private async ValueTask HandleEventAsync(PluginEventType type, byte[] body, ulong sequence, ulong version, long rightsAt)
@@ -446,7 +453,11 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 break;
             case InvokeKind.Command:
                 var command = WireCodec.Decode<CommandInvocation>(invoke.Body);
-                Queue.Post($"command {command.Command}", () => RunCommand(command), error => OnCommandDone(command, error));
+                Queue.Post($"command {command.Command}", () => RunCommand(command), error =>
+                {
+                    OnCommandDone(command, error);
+                    Handled(ref _invokesHandled);
+                });
                 break;
             case InvokeKind.SettingChanged:
                 var setting = WireCodec.Decode<ValueChanged>(invoke.Body);
@@ -463,11 +474,19 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 break;
             case InvokeKind.ClientMessage:
                 var incoming = WireCodec.Decode<ClientMessageIn>(invoke.Body);
-                Queue.Post($"message {incoming.Name}", () => HandleMessageAsync(incoming), error => ReportFailure($"message {incoming.Name}", error));
+                Queue.Post($"message {incoming.Name}", () => HandleMessageAsync(incoming), error =>
+                {
+                    ReportFailure($"message {incoming.Name}", error);
+                    Handled(ref _invokesHandled);
+                });
                 break;
             case InvokeKind.ClientReady:
                 var ready = WireCodec.Decode<ClientReadyLine>(invoke.Body);
-                Queue.Post("client part ready", () => ClientReadyAsync(ready), error => ReportFailure("client part ready", error));
+                Queue.Post("client part ready", () => ClientReadyAsync(ready), error =>
+                {
+                    ReportFailure("client part ready", error);
+                    Handled(ref _invokesHandled);
+                });
                 break;
             case InvokeKind.Rcon:
                 var rcon = WireCodec.Decode<RconInvocation>(invoke.Body);
@@ -480,6 +499,32 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                     _host.Send(new InvokeResult(correlation, error == null, error == null ? answer : ""));
                 });
                 break;
+        }
+    }
+
+    /// <summary>Counts an event or invoke of the emulator as handled. Runs on the queue.</summary>
+    private void Handled(ref long counter)
+    {
+        Interlocked.Increment(ref counter);
+        ReportHandled(always: false);
+    }
+
+    /// <summary>
+    /// Tells the emulator how many of its events and invokes this plugin has handled. The emulator compares it with what it sent,
+    /// so it sees a plugin that falls behind and applies its limits.
+    /// </summary>
+    public void ReportHandled(bool always)
+    {
+        lock (_handledGate) {
+            var now = (Events: Interlocked.Read(ref _eventsHandled), Invokes: Interlocked.Read(ref _invokesHandled));
+            var since = now.Events - _handledReported.Events + now.Invokes - _handledReported.Invokes;
+
+            if (since == 0 || !always && since < HandledReportStep) {
+                return;
+            }
+
+            _handledReported = now;
+            _host.Send(new Handled(Index, (ulong)now.Events, (ulong)now.Invokes));
         }
     }
 

@@ -51,6 +51,9 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public ConcurrentQueue<Event> EventsSeen { get; } = new();
 
+    /// <summary>The events and invokes that each plugin of this process handled. Like a real process, it handles each one at once and says so.</summary>
+    private readonly ConcurrentDictionary<ushort, (ulong Events, ulong Invokes)> _handled = new();
+
     /// <summary>The commands, client messages and ready signals that arrived.</summary>
     public ConcurrentQueue<Invoke> Invokes { get; } = new();
 
@@ -145,6 +148,9 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 if (invoke.Correlation != 0) {
                     _childSide.Send(new InvokeResult(invoke.Correlation, true, invoke.Kind == InvokeKind.Rcon ? "ok" : ""));
                 }
+                else if (invoke.Kind is InvokeKind.Command or InvokeKind.ClientMessage or InvokeKind.ClientReady) {
+                    Handled(invoke.Plugin, events: 0, invokes: 1);
+                }
 
                 break;
             case MessageKind.Hook:
@@ -171,7 +177,13 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
                 break;
             case MessageKind.Event:
-                EventsSeen.Enqueue(WireCodec.Decode<Event>(body));
+                var happened = WireCodec.Decode<Event>(body);
+                EventsSeen.Enqueue(happened);
+
+                if (happened.Plugin != PluginChannel.NoPlugin) {
+                    Handled(happened.Plugin, events: 1, invokes: 0);
+                }
+
                 break;
             case MessageKind.Shutdown:
                 if (!IgnoreShutdown) {
@@ -183,6 +195,12 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     }
 
     public void OnClosed(Exception? error) => _ended = true;
+
+    private void Handled(ushort plugin, ulong events, ulong invokes)
+    {
+        var now = _handled.AddOrUpdate(plugin, (events, invokes), (_, was) => (was.Events + events, was.Invokes + invokes));
+        _childSide.Send(new Handled(plugin, now.Events, now.Invokes));
+    }
 
     private void Load(ushort[] plugins)
     {

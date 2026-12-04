@@ -185,7 +185,9 @@ internal sealed partial class PluginManager
 
         foreach (var player in players) {
             if (_clientStates.TryGetValue(player.Id, out var client) && client.ReadyVersion(id) is { } version) {
-                group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.ClientReady, WireCodec.Encode(new ClientReadyLine(player.Id, version))));
+                if (group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.ClientReady, WireCodec.Encode(new ClientReadyLine(player.Id, version))))) {
+                    entry.InvokesSent++;
+                }
             }
         }
 

@@ -28,6 +28,9 @@ internal enum MessageKind : byte
 
     /// <summary>A message from a client part that the plugin could not take: no handler has its name, or its body does not fit the record.</summary>
     ClientDropped = 57,
+
+    /// <summary>How many events and invokes of the emulator a plugin has handled so far, so the emulator knows how far behind it is.</summary>
+    Handled = 58,
     Shutdown = 60,
 }
 

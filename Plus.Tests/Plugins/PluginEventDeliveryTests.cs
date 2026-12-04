@@ -129,6 +129,19 @@ public sealed class PluginEventDeliveryTests
     }
 
     [Fact]
+    public async Task TheListOfPlayersForAPluginThatBecameActiveGoesOnlyToThatPlugin()
+    {
+        // Other plugins of the process may still wait for events of their own that the list would overtake.
+        var launcher = new FakeLauncher();
+        await using var harness = await new PluginHarness(launcher: launcher).Add("echo").Add("watcher").Started();
+
+        var lists = launcher.Current.PlayerFrames.Where(frame => frame.Kind == MessageKind.PlayersOnline).Select(frame => WireCodec.Decode<PlayersOnline>(frame.Body).Plugin).ToList();
+
+        Assert.Contains((ushort)0, lists);
+        Assert.Contains((ushort)1, lists);
+    }
+
+    [Fact]
     public async Task APluginWhoseOnlyKeyIsRefusedStillGetsItsOwnLoginEvents()
     {
         // The plugin process expects its own login events as soon as the plugin names a key, also one that the emulator refuses.

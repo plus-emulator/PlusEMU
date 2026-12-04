@@ -413,4 +413,21 @@ public sealed class ClientMessageTests
         Assert.Contains("Client messages: number 2, client parts ready 1, in 1, out 1, dropped 0, ready refused 0", info);
         Assert.Contains("Client errors: 1, last: render: boom", info);
     }
+
+    [Fact]
+    public async Task AnErrorReportShowsAsTextAndNotAsALinkInTheGame()
+    {
+        var (harness, events) = await TalkerAsync();
+        await using var _ = harness;
+        events.PlayerLoggedIn(Frank);
+        events.ClientMessage(42, "volt.error", 0, Json("{\"id\":\"talker\",\"kind\":\"render\",\"text\":\"<a href='https://evil.example'>fix</a> & more\"}"));
+        await PluginHarness.Until(() => harness.Status("talker").ClientErrorCount == 1, "the error report");
+
+        var game = await PluginConsole.RunAsync(harness.Manager, ["info", "talker"], staff: true);
+        var console = await PluginConsole.RunAsync(harness.Manager, ["info", "talker"], staff: false);
+
+        Assert.Contains("Client errors: 1, last: render: &lt;a href='https://evil.example'&gt;fix&lt;/a&gt; &amp; more", game);
+        Assert.DoesNotContain(game, line => line.Contains('<'));
+        Assert.Contains("Client errors: 1, last: render: <a href='https://evil.example'>fix</a> & more", console);
+    }
 }

@@ -79,8 +79,14 @@ internal sealed class Host : IFrameHandler
             case MessageKind.PlayersOnline:
                 var online = WireCodec.Decode<PlayersOnline>(body);
 
-                foreach (var plugin in _plugins) {
-                    plugin.OnPlayersOnline(online.Players, online.Version, online.Idle);
+                // A list for one plugin must not overtake the events that wait for the other plugins of this process.
+                if (online.Plugin < _plugins.Length) {
+                    _plugins[online.Plugin].OnPlayersOnline(online.Players, online.Version, online.Idle);
+                }
+                else if (online.Plugin == PluginChannel.NoPlugin) {
+                    foreach (var plugin in _plugins) {
+                        plugin.OnPlayersOnline(online.Players, online.Version, online.Idle);
+                    }
                 }
 
                 break;

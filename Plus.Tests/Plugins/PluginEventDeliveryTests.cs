@@ -142,6 +142,20 @@ public sealed class PluginEventDeliveryTests
     }
 
     [Fact]
+    public async Task APluginThatIsSwitchedOffMakesNoCallsFromAProcessThatStillRuns()
+    {
+        var launcher = new FakeLauncher();
+        await using var harness = await new PluginHarness(launcher: launcher).Add("echo").Add("watcher").Started();
+        harness.Hotel.Online.Add(PluginHarness.Frank);
+        var whisper = WireCodec.Encode(new PlayerText(42, "hi"));
+
+        await harness.Manager.DisableAsync("echo");
+
+        Assert.Equal(CallStatus.Unavailable, (await launcher.Current.CallAsync(0, CallKind.PlayerWhisper, whisper)).Status);
+        Assert.Equal(CallStatus.Ok, (await launcher.Current.CallAsync(1, CallKind.PlayerWhisper, whisper)).Status);
+    }
+
+    [Fact]
     public async Task APluginWhoseOnlyKeyIsRefusedStillGetsItsOwnLoginEvents()
     {
         // The plugin process expects its own login events as soon as the plugin names a key, also one that the emulator refuses.

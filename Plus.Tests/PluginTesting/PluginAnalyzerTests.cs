@@ -100,6 +100,57 @@ public sealed class PluginAnalyzerTests
     }
 
     [Fact]
+    public async Task AnAutoPropertyThatChangesInAHookClassIsFlagged()
+    {
+        var found = await Diagnose("""
+            public sealed class Counts : IHook<PlayerChatting>
+            {
+                public int Lines { get; set; }
+                public int Start { get; init; }
+                public int Fixed { get; }
+                public int Computed => Lines + 1;
+                public static int All { get; private set; }
+
+                public void Handle(PlayerChatting e) { }
+            }
+
+            public sealed class NoHook
+            {
+                public int Free { get; set; }
+            }
+            """);
+
+        Assert.Equal(["PLUS0004 6", "PLUS0004 10"], found);
+    }
+
+    [Fact]
+    public async Task WiredBoxesAndFurniInteractionsFollowTheHookRules()
+    {
+        var found = await Diagnose("""
+            public sealed class Effect(IPlayers players) : IWiredEffect
+            {
+                private int _runs;
+
+                public void Run(WiredHook hook, RoomActions actions) => _ = players.ProfileAsync(new PlayerId(1));
+            }
+
+            public sealed class Condition(IPlayers players) : IWiredCondition
+            {
+                public bool Check(WiredHook hook) => players.ProfileAsync(new PlayerId(1)).IsCompleted;
+            }
+
+            public sealed class Lamp(IPlayers players) : IFurniInteraction
+            {
+                public void OnUse(FurniUse use, RoomActions actions) => _ = players.ProfileAsync(new PlayerId(1));
+
+                public void Later() => _ = players.ProfileAsync(new PlayerId(1));
+            }
+            """);
+
+        Assert.Equal(["PLUS0004 6", "PLUS0001 8", "PLUS0001 13", "PLUS0001 18"], found);
+    }
+
+    [Fact]
     public async Task TheClockOfDateTimeIsFlagged()
     {
         var found = await Diagnose("""

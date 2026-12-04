@@ -123,7 +123,7 @@ public sealed class Progress(SeasonCatalog catalog, IStorage storage, IClientMes
             await SendStateAsync(player);
         }
         else if (catalog.LevelFor(after) > catalog.LevelFor(before)) {
-            await Tell.BubbleAsync(player, string.Format(texts.Value.TierReached, catalog.LevelFor(after)));
+            await Tell.BubbleAsync(player, texts.Value.TierReached.Format(new { level = catalog.LevelFor(after) }));
         }
     }
 
@@ -203,11 +203,11 @@ public sealed class GivePassXpCommand(Progress progress, IPlayers players, IText
         }
 
         if (players.Find(arguments.Name) is not { } player) {
-            context.Reply(string.Format(texts.Value.NotOnline, arguments.Name));
+            context.Reply(texts.Value.NotOnline.Format(new { player = arguments.Name }));
 
             return;
         }
 
-        context.Reply(await progress.AddXpAsync(player, arguments.Amount) ? string.Format(texts.Value.XpGiven, player.Name, arguments.Amount) : texts.Value.NoSeason);
+        context.Reply(await progress.AddXpAsync(player, arguments.Amount) ? texts.Value.XpGiven.Format(new { player = player.Name, xp = arguments.Amount }) : texts.Value.NoSeason);
     }
 }

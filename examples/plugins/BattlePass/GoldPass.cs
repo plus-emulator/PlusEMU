@@ -227,7 +227,7 @@ public sealed class GiveGoldPassCommand(GoldPasses passes, IPlayers players, ITe
     public async ValueTask ExecuteAsync(CommandContext context, Arguments arguments)
     {
         if (await players.ProfileAsync(arguments.Name) is not { } profile) {
-            context.Reply(string.Format(texts.Value.UnknownPlayer, arguments.Name));
+            context.Reply(texts.Value.UnknownPlayer.Format(new { player = arguments.Name }));
 
             return;
         }
@@ -239,7 +239,7 @@ public sealed class GiveGoldPassCommand(GoldPasses passes, IPlayers players, ITe
             GiveResult.NoSeason => texts.Value.NoSeason,
             _ => texts.Value.UnknownPlayer,
         };
-        context.Reply(string.Format(reply, profile.Name));
+        context.Reply(reply.Format(new { player = profile.Name }));
     }
 }
 

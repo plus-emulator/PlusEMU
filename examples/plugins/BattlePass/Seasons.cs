@@ -198,7 +198,7 @@ public sealed class SeasonClock(SeasonCatalog catalog, Progress progress, IPlaye
         }
 
         var newSeason = before?.Id != catalog.Current?.Id;
-        var ended = newSeason && before != null ? string.Format(texts.Value.SeasonEnded, before.Name) : "";
+        var ended = newSeason && before != null ? texts.Value.SeasonEnded.Format(new { season = before.Name }) : "";
 
         if (newSeason) {
             log.Info($"The season is now {catalog.Current?.Name ?? "none"}.");

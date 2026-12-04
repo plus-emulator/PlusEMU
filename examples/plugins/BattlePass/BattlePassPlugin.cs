@@ -47,16 +47,16 @@ public sealed class BattlePassSettings
 [Texts]
 public sealed class BattlePassTexts
 {
-    public string TierReached { get; set; } = "You reached tier {0} of the battle pass.";
-    public string SeasonEnded { get; set; } = "The battle pass season {0} has ended.";
-    public string XpGiven { get; set; } = "{0} got {1} battle pass XP.";
+    public string TierReached { get; set; } = "You reached tier {level} of the battle pass.";
+    public string SeasonEnded { get; set; } = "The battle pass season {season} has ended.";
+    public string XpGiven { get; set; } = "{player} got {xp} battle pass XP.";
     public string XpUsage { get; set; } = "Use :givepassxp <name> <amount> with an amount of 1 or more.";
-    public string NotOnline { get; set; } = "{0} is not online.";
+    public string NotOnline { get; set; } = "{player} is not online.";
     public string GoldPassReceived { get; set; } = "You have the gold pass of the battle pass now.";
-    public string GoldPassGiven { get; set; } = "{0} has the gold pass now.";
-    public string GoldPassAlready { get; set; } = "{0} has the gold pass already.";
+    public string GoldPassGiven { get; set; } = "{player} has the gold pass now.";
+    public string GoldPassAlready { get; set; } = "{player} has the gold pass already.";
     public string NoSeason { get; set; } = "No season of the battle pass runs now.";
-    public string UnknownPlayer { get; set; } = "There is no player with the name {0}.";
+    public string UnknownPlayer { get; set; } = "There is no player with the name {player}.";
 }
 
 /// <summary>The XP of one season, as an older version of the plugin kept it. The XP of a season is in <see cref="SeasonXp"/> now.</summary>

@@ -57,6 +57,8 @@ The settings are in `server_settings` with the key `plugin.battlepass.<name>`. A
 
 The texts of the server part are in `server_locale` with the key `plugin.battlepass.<name>`.
 
+A text names its placeholders: `{level}` in `tier_reached`, `{season}` in `season_ended`, `{player}` and `{xp}` in `xp_given`, and `{player}` in `not_online`, `gold_pass_given`, `gold_pass_already` and `unknown_player`. Up to version 2.1.0 these texts used `{0}` and `{1}`. A hotel that ran an older version keeps its stored texts, so change `{0}` and `{1}` in those rows to the new names, then type `:update locale`.
+
 ## The gold pass
 
 A player has the gold pass for one season. It ends with the season. A player who gets it later can claim the gold rewards of every tier already reached. There are three ways to get it:

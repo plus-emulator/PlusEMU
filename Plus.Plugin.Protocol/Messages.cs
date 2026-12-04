@@ -1641,7 +1641,8 @@ internal readonly record struct FurniInteractionSpec(string Name, ushort Handler
         new(reader.ReadString(),
             reader.ReadUInt16(),
             reader.ReadInt32(),
-            WireCodec.Known((FurniHookStep)reader.ReadByte()));
+            // A set of flags, so Known would refuse it. The registration refuses unknown steps with a reason.
+            (FurniHookStep)reader.ReadByte());
 }
 
 internal readonly record struct BallSpec(string Name, int KickPower, int DribblePower, int StepMilliseconds, string[] States, int AvatarPass, int AvatarStop, int AvatarBounce, int MaxTurns, int GoalFlashMilliseconds) : IWireBody<BallSpec>

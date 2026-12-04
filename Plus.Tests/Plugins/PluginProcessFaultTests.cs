@@ -71,6 +71,20 @@ public sealed class PluginProcessFaultTests
     }
 
     [Fact]
+    public async Task ReloadingAPluginThatNowRunsAloneMovesItToItsOwnProcess()
+    {
+        await using var harness = await new PluginHarness().Add("echo").Add("watcher").Started();
+        Assert.Equal("plugins", harness.Status("echo").Group);
+
+        new PluginStateFile(Path.Combine(harness.Root, "state.json")).Write(new(new HashSet<string>(), new HashSet<string> { "echo" }));
+        await harness.Manager.ReloadAsync("echo");
+
+        var echo = await harness.WaitFor("echo", PluginState.Active, and: status => status.Group == "echo");
+        var watcher = await harness.WaitFor("watcher", PluginState.Active);
+        Assert.NotEqual(echo.ProcessId, watcher.ProcessId);
+    }
+
+    [Fact]
     public async Task AfterAStartThatHangsTheOtherPluginsRunInAFreshProcess()
     {
         var launcher = new CountingLauncher(PluginHarness.RealLauncher());

@@ -10,6 +10,9 @@ internal sealed partial class PluginManager
     private const int MostBytesOfOneSave = 64 * 1024 * 1024;
     private const int SlowTableChangeSeconds = 10;
 
+    /// <summary>The plugin process reads frames of at most 4 MB, so a query answer stays well below that.</summary>
+    private const int MostQueryBytes = 1024 * 1024;
+
     /// <summary>Runs a storage call of a plugin and returns the bytes of the answer.</summary>
     private async Task<byte[]> StorageCallAsync(Group group, Entry member, Call call)
     {
@@ -25,7 +28,9 @@ internal sealed partial class PluginManager
 
                 return [];
             case CallKind.StorageQuery:
-                return WireCodec.Encode(await storage.QueryAsync(plugin, WireCodec.Decode<TableQuery>(call.Body)));
+                var answer = WireCodec.Encode(await storage.QueryAsync(plugin, WireCodec.Decode<TableQuery>(call.Body)));
+
+                return answer.Length <= MostQueryBytes ? answer : throw new PluginStorageException("The rows of this query are larger than 1 MB. Ask for fewer rows.");
             case CallKind.StorageBegin:
                 return WireCodec.Encode(new TransactionRef(await storage.BeginAsync(plugin)));
             case CallKind.StorageCommit:

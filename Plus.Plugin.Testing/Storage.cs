@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Plus.Plugin.Testing;
@@ -310,6 +311,7 @@ internal sealed class MemoryTransaction(FakeHotel hotel)
 internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, MemoryTransaction? transaction) : ITable<TRow> where TRow : class, new()
 {
     private const int LargestLimit = 1000;
+    private const int MostAnswerBytes = 1024 * 1024;
 
     private SortedDictionary<object[], object[]> Rows => transaction?.RowsOf(model) ?? hotel.RowsOf(model);
 
@@ -330,7 +332,7 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
             throw Invalid($"A query can ask for at most {LargestLimit} keys.");
         }
 
-        return wanted.Distinct(new KeyEquality()).Where(Rows.ContainsKey).Order(CellComparer.Instance).Select(key => (TRow)model.Row(Rows[key])).ToList();
+        return Answer(wanted.Distinct(new KeyEquality()).Where(Rows.ContainsKey).Order(CellComparer.Instance).Select(key => Rows[key]));
     }
 
     public async ValueTask<IReadOnlyList<TRow>> RangeAsync<TValue>(Expression<Func<TRow, TValue>> column, TValue from, TValue to, int limit, bool descending = false)
@@ -428,8 +430,21 @@ internal sealed class MemoryTable<TRow>(FakeHotel hotel, TableModel model, Memor
 
     private List<TRow> Take(IEnumerable<object[]> rows, int limit) =>
         limit is >= 1 and <= LargestLimit
-            ? rows.Take(limit).Select(row => (TRow)model.Row(row)).ToList()
+            ? Answer(rows.Take(limit))
             : throw Invalid($"The limit must be between 1 and {LargestLimit}, not {limit}.");
+
+    /// <summary>The rows as objects, or <see cref="CallError.Invalid"/> when they are larger than the emulator sends in one answer.</summary>
+    private List<TRow> Answer(IEnumerable<object[]> rows)
+    {
+        var found = rows.ToList();
+
+        // The size of the answer in the format that the emulator sends: 12 bytes for each cell and 4 for each row, plus the texts as UTF-8.
+        var bytes = 12 + found.Sum(row => 4 + row.Sum(cell => 12L + (cell is string text ? Encoding.UTF8.GetByteCount(text) : 0)));
+
+        return bytes <= MostAnswerBytes
+            ? found.Select(row => (TRow)model.Row(row)).ToList()
+            : throw Invalid("The rows of this query are larger than 1 MB. Ask for fewer rows.");
+    }
 
     private static PluginCallException Invalid(string message) => new(CallError.Invalid, message);
 

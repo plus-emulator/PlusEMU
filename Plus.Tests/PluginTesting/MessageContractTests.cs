@@ -240,3 +240,68 @@ public sealed class MessageContractTests
         Assert.Contains("KudosState and SameName have the same message name 'starter.kudos_state'.", error.Errors);
     }
 }
+
+/// <summary>The build runs the messages tool. An error of the tool must be a build error line, so the build fails and names the file.</summary>
+public sealed class MessageToolTests
+{
+    [Fact]
+    public async Task ABrokenManifestIsABuildErrorOfTheManifest()
+    {
+        var folder = Directory.CreateTempSubdirectory("plus-messages-");
+
+        try {
+            var manifest = Path.Combine(folder.FullName, "plugin.json");
+            await File.WriteAllTextAsync(manifest, "{ \"id\": ");
+
+            var (exitCode, output) = await RunAsync(typeof(MessageToolTests).Assembly.Location, manifest, Path.Combine(folder.FullName, "messages.json"));
+
+            Assert.Equal(1, exitCode);
+            Assert.StartsWith($"{manifest} : error PLUS0100 : ", output);
+        }
+        finally {
+            folder.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task AMissingPluginIsABuildErrorOfThePlugin()
+    {
+        var folder = Directory.CreateTempSubdirectory("plus-messages-");
+
+        try {
+            var manifest = Path.Combine(folder.FullName, "plugin.json");
+            var plugin = Path.Combine(folder.FullName, "missing.dll");
+            await File.WriteAllTextAsync(manifest, "{ \"id\": \"starter\" }");
+
+            var (exitCode, output) = await RunAsync(plugin, manifest, Path.Combine(folder.FullName, "messages.json"));
+
+            Assert.Equal(1, exitCode);
+            Assert.StartsWith($"{plugin} : error PLUS0100 : ", output);
+        }
+        finally {
+            folder.Delete(true);
+        }
+    }
+
+    private static async Task<(int ExitCode, string Output)> RunAsync(params string[] arguments)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") is { Length: > 0 } host ? host : "dotnet")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.ArgumentList.Add("exec");
+        start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "Plus.Plugin.Contract.dll"));
+
+        foreach (var argument in arguments) {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var tool = System.Diagnostics.Process.Start(start)!;
+        var output = tool.StandardOutput.ReadToEndAsync();
+        var error = tool.StandardError.ReadToEndAsync();
+        await tool.WaitForExitAsync();
+
+        return (tool.ExitCode, await output + await error);
+    }
+}

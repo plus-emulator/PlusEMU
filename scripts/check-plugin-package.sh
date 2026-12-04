@@ -92,5 +92,52 @@ fi
 grep -q PLUS0101 "$WORK/ci-build.log" || { echo "FAIL: the CI build did not say that messages.json is stale"; cat "$WORK/ci-build.log"; exit 1; }
 DOTNET_CLI_HOME="$WORK/home" NUGET_PACKAGES="$WORK/packages" dotnet build "$PLUGIN" -c Release -v q
 
+# A message record may use a type of a referenced project. The messages tool must find its DLL.
+LINKED="$WORK/linked"
+rm -rf "$LINKED" "$WORK/shared" && mkdir -p "$LINKED" "$WORK/shared"
+cp "$PLUGIN/nuget.config" "$LINKED/"
+cat > "$WORK/shared/Shared.csproj" <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+</Project>
+EOF
+printf 'namespace Shared;\n\npublic sealed record Prize(string Name, int Amount);\n' > "$WORK/shared/Prize.cs"
+cat > "$LINKED/Linked.csproj" <<EOF
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>linked</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Plus.Plugin.Sdk" Version="$VERSION" />
+    <ProjectReference Include="../shared/Shared.csproj" />
+  </ItemGroup>
+</Project>
+EOF
+printf '{\n  "id": "linked",\n  "name": "Linked",\n  "version": "1.0.0",\n  "sdk": "1.0"\n}\n' > "$LINKED/plugin.json"
+cat > "$LINKED/LinkedPlugin.cs" <<'EOF'
+using Plus.Plugin;
+
+public sealed class LinkedPlugin : PluginBase;
+
+[Message("linked.prize")]
+public sealed record LinkedPrize(Shared.Prize Prize);
+EOF
+DOTNET_CLI_HOME="$WORK/home" NUGET_PACKAGES="$WORK/packages" dotnet build "$LINKED" -c Release -v q > "$WORK/linked-build.log" 2>&1 || { echo "FAIL: the plugin with a project reference did not build"; cat "$WORK/linked-build.log"; exit 1; }
+grep -q '"name": "linked.prize"' "$LINKED/messages.json" 2>/dev/null || { echo "FAIL: messages.json misses a message record that uses a type of a referenced project"; cat "$WORK/linked-build.log"; exit 1; }
+
+# An error of the messages tool fails the build.
+printf '{ "id": "linked", "messages": [' > "$LINKED/plugin.json"
+if DOTNET_CLI_HOME="$WORK/home" NUGET_PACKAGES="$WORK/packages" dotnet build "$LINKED" -c Release -v q > "$WORK/broken-build.log" 2>&1; then
+  echo "FAIL: a build with a broken plugin.json passed"
+  cat "$WORK/broken-build.log"
+  exit 1
+fi
+grep -q PLUS0100 "$WORK/broken-build.log" || { echo "FAIL: the build did not show the error of the messages tool"; cat "$WORK/broken-build.log"; exit 1; }
+
 PLUS_PACKAGED_PLUGIN="$OUT/packaged.dll" dotnet test "$ROOT/Plus.Tests" --filter "FullyQualifiedName~PluginPackageTests" -v q
-echo "OK: a plugin built from the Plus.Plugin.Sdk $VERSION package runs its analyzers, writes messages.json, loads and answers its command."
+echo "OK: a plugin built from the Plus.Plugin.Sdk $VERSION package runs its analyzers, writes messages.json, fails on a broken plugin.json, loads and answers its command."

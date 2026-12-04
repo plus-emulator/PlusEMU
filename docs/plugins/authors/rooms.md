@@ -101,6 +101,8 @@ public sealed class CopyRoomCommand(IRooms rooms) : ICommand<CopyArguments>
 
 `FireTriggerAsync` fires a trigger of the plugin from queue code, for example after an event. The room must be loaded, and a given avatar or furni must be in it. A room without a box of that trigger drops the fire; that is no error. See [Wired boxes](wired.md).
 
+`IPlayer.Avatar` is not available yet. It always throws `NotSupportedException`, and the build warns with `CS0618`. Take the avatar id of a player from `PlayerStepped.Avatar`, or from the avatar in `SnapshotAsync(roomId).Avatars` whose `PlayerId` is the player.
+
 <!-- sample: docs/plugins/authors/samples/Guide/Furni.cs#goal -->
 ```csharp
 public sealed class GoalBell(IRooms rooms, IPlayers players, TimeProvider clock) : IEventHandler<BallScored>

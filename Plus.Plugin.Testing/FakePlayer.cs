@@ -27,7 +27,8 @@ public sealed class FakePlayer : IPlayer
     public string Motto { get; set; } = "";
     public RoomId? RoomId { get; internal set; }
 
-    /// <summary>Rooms are not part of the fake, as in the emulator today.</summary>
+    /// <summary>Throws, as in the emulator. Take the avatar id from <see cref="PlayerStepped.Avatar"/> or from a room snapshot.</summary>
+    [Obsolete("Not available yet, it always throws. Take the avatar id from PlayerStepped.Avatar or from the Avatars of a room snapshot.")]
     public AvatarId? Avatar => throw new NotSupportedException("This part of the plugin SDK is not available in this emulator version.");
 
     public bool IsIdle { get; set; }

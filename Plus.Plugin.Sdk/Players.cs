@@ -12,7 +12,8 @@ public interface IPlayer
     /// <summary>The room the player is in, or null.</summary>
     RoomId? RoomId { get; }
 
-    /// <summary>The avatar of the player in the current room, or null.</summary>
+    /// <summary>Not available yet: it always throws <see cref="NotSupportedException"/>.</summary>
+    [Obsolete("Not available yet, it always throws. Take the avatar id from PlayerStepped.Avatar or from the Avatars of a room snapshot.")]
     AvatarId? Avatar { get; }
 
     bool IsIdle { get; }

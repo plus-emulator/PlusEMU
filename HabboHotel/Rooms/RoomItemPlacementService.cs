@@ -495,7 +495,8 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.WallFurni;
         }
 
-        if (state.Length > 0 && !PluginStates.IsNumberState(item.Definition, item.ExtraData, state)) {
+        // A furni with a use of its own, such as a dice or a gate, keeps the rules of that use for its state.
+        if (state.Length > 0 && (item.Definition.InteractionType != InteractionType.None || !PluginStates.IsNumberState(item.Definition, item.ExtraData, state))) {
             return FurniRefusal.State;
         }
 

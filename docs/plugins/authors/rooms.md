@@ -29,7 +29,7 @@ Each call does what the hotel does for a player, with the same checks. A call is
 - Then each furni runs on its own, in the order of the list, with the rules for the player: rights, the inventory, the furni limit of the room, and what fits on the tile. Other work of the room runs between two furni.
 - The answer is a `BatchResult`: `Done` is how many furni worked, and `Failures` has one text for each furni that did not, as `index: reason`. The index is the place in the list, from 0.
 - A furni with a height goes to that height, but never below the floor under the furni. A furni without a height goes on top of what is on the tile.
-- A state must be a number state that the furni has, such as `"1"`, and the furni must have a number state or none. An empty state keeps the state of the furni. The room sees a new state at once.
+- A state must be a number state that the furni has, such as `"1"`, and the furni must have a number state or none. A move gives no state to a furni with a use of its own, such as a dice, a gate or a vending machine. An empty state keeps the state of the furni. The room sees a new state at once.
 - A wall furni cannot be placed or moved by a plugin, because a plugin gives a tile.
 - The hooks `FurniPlacing` and `FurniMoving` are not asked, and no furni events are sent, for a batch of the plugin itself.
 

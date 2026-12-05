@@ -1894,7 +1894,7 @@ internal readonly record struct FurniPlaceBatch(int RoomId, int PlayerId, FurniP
             WireCodec.ReadList<FurniPlaceRow>(ref reader, 29));
 }
 
-internal readonly record struct FurniMoveRow(int FurniId, int X, int Y, int Rotation) : IWireBody<FurniMoveRow>
+internal readonly record struct FurniMoveRow(int FurniId, int X, int Y, int Rotation, string State = "", bool HasHeight = false, double Height = 0) : IWireBody<FurniMoveRow>
 {
     public void Write(WireWriter writer)
     {
@@ -1902,13 +1902,19 @@ internal readonly record struct FurniMoveRow(int FurniId, int X, int Y, int Rota
         writer.WriteInt32(X);
         writer.WriteInt32(Y);
         writer.WriteInt32(Rotation);
+        writer.WriteString(State);
+        writer.WriteBool(HasHeight);
+        writer.WriteDouble(Height);
     }
 
     public static FurniMoveRow Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadInt32(),
             reader.ReadInt32(),
-            reader.ReadInt32());
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadBool(),
+            reader.ReadDouble());
 }
 
 internal readonly record struct FurniMoveBatch(int RoomId, int PlayerId, FurniMoveRow[] Furni) : IWireBody<FurniMoveBatch>
@@ -1923,7 +1929,7 @@ internal readonly record struct FurniMoveBatch(int RoomId, int PlayerId, FurniMo
     public static FurniMoveBatch Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadInt32(),
-            WireCodec.ReadList<FurniMoveRow>(ref reader, 16));
+            WireCodec.ReadList<FurniMoveRow>(ref reader, 29));
 }
 
 internal readonly record struct FurniPickUpBatch(int RoomId, int PlayerId, int[] FurniIds) : IWireBody<FurniPickUpBatch>

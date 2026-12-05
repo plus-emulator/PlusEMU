@@ -32,7 +32,9 @@ public interface IRoomItemPlacementService
     FurniRefusal PlaceForPlugin(Room room, GameClient session, uint definitionId, int x, int y, int rotation, string state, double? height) => FurniRefusal.Ignored;
 
     /// <summary>Moves a floor furni for a plugin, with the rules of the player. Plugins are not asked or told.</summary>
-    FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => FurniRefusal.Ignored;
+    /// <param name="state">A number state that the furni has, or empty to keep the state of the furni.</param>
+    /// <param name="height">The height in the room, or null for normal stacking.</param>
+    FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation, string state, double? height) => FurniRefusal.Ignored;
 }
 
 /// <summary>Why the hotel did not place or move a furni. A player gets a notice for some of these, and a plugin gets a reason.</summary>
@@ -446,7 +448,8 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
 
     public void Move(Room room, GameClient session, uint itemId, int x, int y, int rotation) => Move(room, session, itemId, x, y, rotation, byPlugin: false);
 
-    public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => Move(room, session, itemId, x, y, rotation, byPlugin: true);
+    public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation, string state, double? height) =>
+        Move(room, session, itemId, x, y, rotation, byPlugin: true);
 
     /// <param name="byPlugin">True for a move of a plugin: plugins are not asked or told, and nobody gets a notice or progress.</param>
     private FurniRefusal Move(Room room, GameClient session, uint itemId, int x, int y, int rotation, bool byPlugin)

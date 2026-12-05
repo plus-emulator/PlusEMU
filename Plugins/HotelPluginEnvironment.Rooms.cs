@@ -73,7 +73,7 @@ internal sealed partial class HotelPluginEnvironment
         (room, client, furni) => Reason(Placement!.PlaceForPlugin(room, client, (uint)furni.DefinitionId, furni.X, furni.Y, furni.Rotation, furni.State, furni.HasHeight ? furni.Height : null)));
 
     public Task<(CallOutcome Outcome, BatchAnswer Answer)> MoveFurniAsync(FurniMoveBatch batch) => BatchAsync(batch.RoomId, batch.PlayerId, Placement, batch.Furni,
-        (room, client, furni) => Reason(Placement!.MoveForPlugin(room, client, (uint)furni.FurniId, furni.X, furni.Y, furni.Rotation)));
+        (room, client, furni) => Reason(Placement!.MoveForPlugin(room, client, (uint)furni.FurniId, furni.X, furni.Y, furni.Rotation, furni.State, furni.HasHeight ? furni.Height : null)));
 
     public Task<(CallOutcome Outcome, BatchAnswer Answer)> PickUpFurniAsync(FurniPickUpBatch batch) => BatchAsync(batch.RoomId, batch.PlayerId, Pickup, batch.FurniIds, (room, client, id) =>
     {

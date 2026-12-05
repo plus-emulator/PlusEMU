@@ -670,6 +670,7 @@ public partial class PlacedFurniRoomTests
             return refusal;
         }
 
-        public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => inner.MoveForPlugin(room, session, itemId, x, y, rotation);
+        public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation, string state, double? height) =>
+            inner.MoveForPlugin(room, session, itemId, x, y, rotation, state, height);
     }
 }

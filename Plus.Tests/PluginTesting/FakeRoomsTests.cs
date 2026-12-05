@@ -197,6 +197,80 @@ public sealed class FakeRoomsTests
     }
 
     [Fact]
+    public void AMoveWithThreeValuesKeepsTheStateAndStacks()
+    {
+        var move = new FurniToMove(new(5), new(1, 1), 2);
+        var (id, tile, rotation) = move;
+
+        Assert.Equal(("", (double?)null), (move.State, move.Height));
+        Assert.Equal((new FurniId(5), new Tile(1, 1), 2), (id, tile, rotation));
+    }
+
+    [Fact]
+    public async Task AMoveSetsTheHeightAndTheStateOfAFurni()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        room.Furni.Add(new(new(5), Chair.Id, "chair", "default", new(1, 1), 1, 1, 0, 0, "0", owner.Id));
+        room.Furni.Add(new(new(6), Chair.Id, "chair", "default", new(2, 2), 1, 1, 0, 0, "1", owner.Id));
+
+        var result = await hotel.Rooms.MoveAsync(Fake.Lobby.Id, owner.Id, [new(new(5), new(1, 1), 0) { Height = 2.5, State = "1" }, new(new(6), new(3, 2), 0) { Height = 0.5 }]);
+
+        Assert.Equal(2, result.Done);
+        Assert.Equal((new Tile(1, 1), 2.5, "1"), (room.Furni[0].Tile, room.Furni[0].Height, room.Furni[0].State));
+        Assert.Equal((new Tile(3, 2), 0.5, "1"), (room.Furni[1].Tile, room.Furni[1].Height, room.Furni[1].State));
+    }
+
+    [Fact]
+    public async Task AMoveRefusesAStateThatIsNotANumberState()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        room.Furni.Add(new(new(5), Chair.Id, "chair", "default", new(1, 1), 1, 1, 0, 0, "0", owner.Id));
+        room.Furni.Add(new(new(6), Chair.Id, "chair", "default", new(2, 2), 1, 1, 0, 0, "abc", owner.Id));
+
+        var result = await hotel.Rooms.MoveAsync(Fake.Lobby.Id, owner.Id,
+            [new(new(5), new(4, 4), 0) { State = "on" }, new(new(6), new(3, 3), 0) { State = "1" }, new(new(5), new(4, 4), 0) { State = "1" }]);
+
+        const string reason = "The state must be a number state of the furni, and the furni in the inventory must have a number state.";
+        Assert.Equal(["0: " + reason, "1: " + reason], result.Failures);
+        Assert.Equal((new Tile(4, 4), "1"), (room.Furni[0].Tile, room.Furni[0].State));
+        Assert.Equal((new Tile(2, 2), "abc"), (room.Furni[1].Tile, room.Furni[1].State));
+    }
+
+    [Fact]
+    public async Task AMoveChecksTheStateAndTheHeightOfTheWholeBatchFirst()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        room.Furni.Add(new(new(5), Chair.Id, "chair", "default", new(1, 1), 1, 1, 0, 0, "0", owner.Id));
+        FurniToMove good = new(new(5), new(2, 2), 0);
+        FurniToMove[] bad = [good with { Height = 40.5 }, good with { Height = -1 }, good with { Height = double.NaN }, good with { State = new string('1', 65) }];
+
+        foreach (var move in bad) {
+            Assert.Equal("Each furni needs an id above zero, a tile from 0 to 1023, a rotation from 0 to 7, a state of at most 64 characters and a height from 0 to 40.",
+                (await Refused(hotel.Rooms.MoveAsync(Fake.Lobby.Id, owner.Id, [good, move]), CallError.Invalid)).Message);
+        }
+
+        Assert.Equal(new Tile(1, 1), room.Furni[0].Tile);
+        Assert.Equal(1, (await hotel.Rooms.MoveAsync(Fake.Lobby.Id, owner.Id, [good with { Height = 40, State = new string('0', 63) + "1" }])).Done);
+    }
+
+    [Fact]
+    public async Task AMoveWithAStateOrAHeightStillNeedsRights()
+    {
+        var (hotel, owner, room) = await Lobby();
+        await using var _ = hotel;
+        room.Furni.Add(new(new(5), Chair.Id, "chair", "default", new(1, 1), 1, 1, 0, 0, "0", owner.Id));
+        var ann = await hotel.InLobby("Ann");
+
+        var result = await hotel.Rooms.MoveAsync(Fake.Lobby.Id, ann.Id, [new(new(5), new(1, 1), 0) { State = "1", Height = 2 }]);
+
+        Assert.Equal(["0: The player has no rights for furni in this room."], result.Failures);
+        Assert.Equal((0.0, "0"), (room.Furni[0].Height, room.Furni[0].State));
+    }
+
+    [Fact]
     public async Task ACopyLeavesWiredBoxesOut()
     {
         var (hotel, owner, room) = await Lobby();

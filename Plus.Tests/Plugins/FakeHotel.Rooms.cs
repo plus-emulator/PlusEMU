@@ -79,8 +79,15 @@ internal sealed partial class FakeHotel
             return "The furni is not in this room.";
         }
 
-        RoomFurni[furni.FurniId] = placed with { X = furni.X, Y = furni.Y, Rotation = furni.Rotation };
-        RoomWork.Enqueue($"move {furni.FurniId} to {furni.X},{furni.Y} rot {furni.Rotation}");
+        RoomFurni[furni.FurniId] = placed with
+        {
+            X = furni.X,
+            Y = furni.Y,
+            Rotation = furni.Rotation,
+            Height = furni.HasHeight ? furni.Height : placed.Height,
+            State = furni.State.Length > 0 ? furni.State : placed.State,
+        };
+        RoomWork.Enqueue($"move {furni.FurniId} to {furni.X},{furni.Y} rot {furni.Rotation} state '{furni.State}' height {(furni.HasHeight ? furni.Height.ToString(System.Globalization.CultureInfo.InvariantCulture) : "stack")}");
 
         return null;
     });

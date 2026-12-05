@@ -31,7 +31,7 @@ internal sealed class HostRooms(PluginInstance plugin) : IRooms
 
     public async ValueTask<BatchResult> MoveAsync(RoomId roomId, PlayerId playerId, IReadOnlyList<FurniToMove> furni) =>
         Result(await plugin.CallAsync(CallKind.RoomMove, WireCodec.Encode(new FurniMoveBatch(roomId.Value, playerId.Value,
-            [.. furni.Select(item => new FurniMoveRow(item.FurniId.Value, item.Tile.X, item.Tile.Y, item.Rotation))]))));
+            [.. furni.Select(item => new FurniMoveRow(item.FurniId.Value, item.Tile.X, item.Tile.Y, item.Rotation, item.State ?? "", item.Height.HasValue, item.Height ?? 0))]))));
 
     public async ValueTask<BatchResult> PickUpAsync(RoomId roomId, PlayerId playerId, IReadOnlyList<FurniId> furniIds) =>
         Result(await plugin.CallAsync(CallKind.RoomPickUp, WireCodec.Encode(new FurniPickUpBatch(roomId.Value, playerId.Value, [.. furniIds.Select(id => id.Value)]))));

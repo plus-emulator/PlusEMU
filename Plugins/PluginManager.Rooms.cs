@@ -44,11 +44,8 @@ internal sealed partial class PluginManager
                 return await BatchAsync(member, place.RoomId, place.PlayerId, place.Furni.Length, CheckPlacements(place.Furni), () => _environment.PlaceFurniAsync(place), "placed");
             case CallKind.RoomMove:
                 var move = WireCodec.Decode<FurniMoveBatch>(call.Body);
-                var moves = move.Furni.All(furni => furni.FurniId > 0 && IsTile(furni.X, furni.Y) && IsRotation(furni.Rotation))
-                    ? (CallOutcome?)null
-                    : new CallOutcome(CallStatus.Invalid, $"Each furni needs an id above zero, a tile from 0 to {HighestTileCoordinate} and a rotation from 0 to 7.");
 
-                return await BatchAsync(member, move.RoomId, move.PlayerId, move.Furni.Length, moves, () => _environment.MoveFurniAsync(move), "moved");
+                return await BatchAsync(member, move.RoomId, move.PlayerId, move.Furni.Length, CheckMoves(move.Furni), () => _environment.MoveFurniAsync(move), "moved");
             case CallKind.RoomPickUp:
                 var pick = WireCodec.Decode<FurniPickUpBatch>(call.Body);
                 var picks = pick.FurniIds.All(id => id > 0) ? (CallOutcome?)null : new CallOutcome(CallStatus.Invalid, "Each furni needs an id above zero.");
@@ -153,11 +150,19 @@ internal sealed partial class PluginManager
     }
 
     private static CallOutcome? CheckPlacements(FurniPlaceRow[] furni) =>
-        furni.All(item => item.DefinitionId > 0 && IsTile(item.X, item.Y) && IsRotation(item.Rotation) && item.State.Length <= LongestFurniState
-            && (!item.HasHeight || double.IsFinite(item.Height) && item.Height is >= 0 and <= HighestFurniHeight))
+        furni.All(item => item.DefinitionId > 0 && IsTile(item.X, item.Y) && IsRotation(item.Rotation) && IsStateAndHeight(item.State, item.HasHeight, item.Height))
             ? null
             : new CallOutcome(CallStatus.Invalid, string.Create(CultureInfo.InvariantCulture,
                 $"Each furni needs a definition id above zero, a tile from 0 to {HighestTileCoordinate}, a rotation from 0 to 7, a state of at most {LongestFurniState} characters and a height from 0 to {HighestFurniHeight}."));
+
+    private static CallOutcome? CheckMoves(FurniMoveRow[] furni) =>
+        furni.All(item => item.FurniId > 0 && IsTile(item.X, item.Y) && IsRotation(item.Rotation) && IsStateAndHeight(item.State, item.HasHeight, item.Height))
+            ? null
+            : new CallOutcome(CallStatus.Invalid, string.Create(CultureInfo.InvariantCulture,
+                $"Each furni needs an id above zero, a tile from 0 to {HighestTileCoordinate}, a rotation from 0 to 7, a state of at most {LongestFurniState} characters and a height from 0 to {HighestFurniHeight}."));
+
+    private static bool IsStateAndHeight(string state, bool hasHeight, double height) =>
+        state.Length <= LongestFurniState && (!hasHeight || double.IsFinite(height) && height is >= 0 and <= HighestFurniHeight);
 
     private static bool IsTile(int x, int y) => x is >= 0 and <= HighestTileCoordinate && y is >= 0 and <= HighestTileCoordinate;
 

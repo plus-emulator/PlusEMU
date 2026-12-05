@@ -449,10 +449,12 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
     public void Move(Room room, GameClient session, uint itemId, int x, int y, int rotation) => Move(room, session, itemId, x, y, rotation, byPlugin: false);
 
     public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation, string state, double? height) =>
-        Move(room, session, itemId, x, y, rotation, byPlugin: true);
+        Move(room, session, itemId, x, y, rotation, byPlugin: true, state, height);
 
     /// <param name="byPlugin">True for a move of a plugin: plugins are not asked or told, and nobody gets a notice or progress.</param>
-    private FurniRefusal Move(Room room, GameClient session, uint itemId, int x, int y, int rotation, bool byPlugin)
+    /// <param name="state">The state that a plugin asks for, or empty.</param>
+    /// <param name="pluginHeight">The height that a plugin asks for, or null for normal stacking.</param>
+    private FurniRefusal Move(Room room, GameClient session, uint itemId, int x, int y, int rotation, bool byPlugin, string state = "", double? pluginHeight = null)
     {
         if (itemId == 0) {
             return FurniRefusal.NotInRoom;
@@ -493,7 +495,12 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.WallFurni;
         }
 
-        var height = byPlugin ? -1 : BuildHeight(room, session, item, x, y, rotation);
+        if (state.Length > 0 && !PluginStates.IsNumberState(item.Definition, item.ExtraData, state)) {
+            return FurniRefusal.State;
+        }
+
+        var height = !byPlugin ? BuildHeight(room, session, item, x, y, rotation)
+            : pluginHeight is { } asked ? AboveFloor(room, item, x, y, rotation, asked) : -1;
 
         if (item.IsTemporary) {
             if (!MayMove(room, session, item, x, y, rotation, height) || !room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: height)) {
@@ -535,6 +542,10 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
 
         if (byPlugin) {
+            if (state.Length > 0 && state != item.LegacyDataString) {
+                SetState(item, state);
+            }
+
             return FurniRefusal.None;
         }
 
@@ -551,6 +562,18 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
 
         return FurniRefusal.None;
+    }
+
+    private static void SetState(Item item, string state)
+    {
+        if (item.ExtraData is LegacyDataFormat) {
+            item.LegacyDataString = state;
+        }
+        else {
+            item.ExtraData = new LegacyDataFormat { Data = state };
+        }
+
+        item.UpdateState();
     }
 
     // The plugins see only a placement or a move that the hotel allows now. The placement checks the tile again.

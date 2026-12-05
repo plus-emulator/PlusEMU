@@ -134,6 +134,33 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((1, 1, 0.0, "0"), (lamp.GetX, lamp.GetY, lamp.GetZ, lamp.LegacyDataString));
     }
 
+    [Theory]
+    [InlineData(InteractionType.Dice)]
+    [InlineData(InteractionType.Gate)]
+    [InlineData(InteractionType.VendingMachine)]
+    public async Task APluginMoveGivesNoStateToAFurniWithAUseOfItsOwn(InteractionType kind)
+    {
+        var used = PlacedFurni(40, kind, 7);
+        used.LegacyDataString = "1";
+
+        var (_, answer) = await RoomsBridge(RoomsPlacement()).MoveFurniAsync(new(42, 7, [new(40, 1, 1, 0, "5", false, 0)]));
+
+        Assert.Equal([new BatchFailure(0, NotANumberState)], answer.Failures);
+        Assert.Equal((3, 3, "1"), (used.GetX, used.GetY, used.LegacyDataString));
+    }
+
+    [Fact]
+    public async Task APluginMoveWithoutAStateStillMovesAFurniWithAUseOfItsOwn()
+    {
+        var dice = PlacedFurni(40, InteractionType.Dice, 7);
+        dice.LegacyDataString = "4";
+
+        var (_, answer) = await RoomsBridge(RoomsPlacement()).MoveFurniAsync(new(42, 7, [new(40, 1, 1, 0)]));
+
+        Assert.Equal(1, answer.Done);
+        Assert.Equal((1, 1, "4"), (dice.GetX, dice.GetY, dice.LegacyDataString));
+    }
+
     private ConcurrentDictionary<uint, Item> PendingSaves() =>
         (ConcurrentDictionary<uint, Item>)typeof(RoomItemHandling).GetField("_movedItems", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_room.GetRoomItemHandler())!;
 

@@ -8,6 +8,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Plugins;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users.Inventory;
@@ -495,8 +496,9 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.WallFurni;
         }
 
-        // A furni with a use of its own, such as a dice or a gate, keeps the rules of that use for its state.
-        if (state.Length > 0 && (item.Definition.InteractionType != InteractionType.None || !PluginStates.IsNumberState(item.Definition, item.ExtraData, state))) {
+        // A furni with a use of its own, such as a dice, a gate or a pressure plate, keeps the rules of that use for its state.
+        if (state.Length > 0 && (item.Definition.InteractionType != InteractionType.None || WiredToggleStateTargets.LeavesAlone(item)
+                                 || !PluginStates.IsNumberState(item.Definition, item.ExtraData, state))) {
             return FurniRefusal.State;
         }
 

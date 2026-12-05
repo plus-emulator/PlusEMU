@@ -149,6 +149,21 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((3, 3, "1"), (used.GetX, used.GetY, used.LegacyDataString));
     }
 
+    [Theory]
+    [InlineData("wf_pressureplate")]
+    [InlineData("wf_ringplate")]
+    public async Task APluginMoveGivesNoStateToAFurniThatToggleStateLeavesAlone(string itemName)
+    {
+        var plate = PlacedFurni(40, InteractionType.None, 2);
+        plate.Definition.ItemName = itemName;
+        plate.LegacyDataString = "0";
+
+        var (_, answer) = await RoomsBridge(RoomsPlacement()).MoveFurniAsync(new(42, 7, [new(40, 3, 3, 0, "1", false, 0)]));
+
+        Assert.Equal([new BatchFailure(0, NotANumberState)], answer.Failures);
+        Assert.Equal("0", plate.LegacyDataString);
+    }
+
     [Fact]
     public async Task APluginMoveWithoutAStateStillMovesAFurniWithAUseOfItsOwn()
     {

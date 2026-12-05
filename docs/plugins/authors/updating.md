@@ -40,6 +40,11 @@ What happens during the reload:
 
 `sdk` in `plugin.json` is the SDK version that the plugin was built for. The emulator always brings its own SDK, so a plugin built for an older SDK runs on a newer emulator. A plugin that needs a newer SDK than the emulator has is `Rejected`, and the owner must update the emulator first.
 
+| SDK | What is new |
+|---|---|
+| `1.1` | `FurniToMove` has `State` and `Height`, so `MoveAsync` can set the state and the height of a furni. A plugin that uses them needs `"sdk": "1.1"`. |
+| `1.0` | The first SDK. |
+
 ## Test the update
 
 Write a test with the fake hotel that adds rows with `hotel.Storage` as the old version left them, and then checks that the new version reads them.

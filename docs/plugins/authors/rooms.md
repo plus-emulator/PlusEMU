@@ -11,7 +11,7 @@ Each call does what the hotel does for a player, with the same checks. A call is
 | `FindAsync(roomId)` | The id, name and owner of a room, or null when it does not exist. The room does not need to be loaded. |
 | `SnapshotAsync(roomId)` | The whole room at one moment: size, tiles, avatars, furni, game and teams. Null when the room is not loaded. |
 | `PlaceAsync(roomId, playerId, furni)` | Places furni from the inventory of the player. A `FurniToPlace` has a definition id, a tile, a rotation, and maybe a state and a height. A state is a number state that the furni has, such as `"1"`, and only for a furni whose state in the inventory is a number or empty. |
-| `MoveAsync(roomId, playerId, furni)` | Moves and turns furni in the room. |
+| `MoveAsync(roomId, playerId, furni)` | Moves and turns furni in the room. A `FurniToMove` has a furni id, a tile, a rotation, and maybe a `State` and a `Height`, with the same rules as for a placement. A move to the same tile and rotation that only changes the height or the state is fine. `State` and `Height` need SDK 1.1. |
 | `PickUpAsync(roomId, playerId, furniIds)` | Picks furni up. Each furni goes back to the inventory of its owner. A player picks up their own furni without rights, and the furni of other players with rights in the room. |
 | `CreateAsync(ownerId, name, model)` | Creates a room for a player and returns its id. |
 | `CopyAsync(roomId, options)` | Copies a room for a new owner, with or without its furni. Wired boxes stay behind. |
@@ -28,6 +28,8 @@ Each call does what the hotel does for a player, with the same checks. A call is
 - The emulator checks all values first: a definition id or furni id above zero, a tile from 0 to 1023, a rotation from 0 to 7, a state of at most 64 characters, and a height from 0 to 40. One bad value refuses the whole batch with `CallError.Invalid`.
 - Then each furni runs on its own, in the order of the list, with the rules for the player: rights, the inventory, the furni limit of the room, and what fits on the tile. Other work of the room runs between two furni.
 - The answer is a `BatchResult`: `Done` is how many furni worked, and `Failures` has one text for each furni that did not, as `index: reason`. The index is the place in the list, from 0.
+- A furni with a height goes to that height, but never below the floor under the furni. A furni without a height goes on top of what is on the tile.
+- A state must be a number state that the furni has, such as `"1"`, and the furni must have a number state or none. An empty state keeps the state of the furni. The room sees a new state at once.
 - A wall furni cannot be placed or moved by a plugin, because a plugin gives a tile.
 - The hooks `FurniPlacing` and `FurniMoving` are not asked, and no furni events are sent, for a batch of the plugin itself.
 
@@ -197,4 +199,4 @@ public async Task AGoalRingsTheBellAndRewardsThePlayer()
 }
 ```
 
-The fake leaves Wired boxes out of a copy. It knows the boxes of the plugin and of the hotel, not those of other plugins. It checks rights, the owner of a furni, the inventory, wall furni, number states and the size of the room. It does not check how many states a furni has, the furni limit, stacking or the room models. The examples `examples/plugins/RoomCopy` and `examples/plugins/StackCopy` use the rooms API too.
+The fake leaves Wired boxes out of a copy. It knows the boxes of the plugin and of the hotel, not those of other plugins. It checks rights, the owner of a furni, the inventory, wall furni, number states and the size of the room. It does not check how many states a furni has, the furni limit, stacking or the room models. A move without a height keeps the height of the furni, because the fake does not stack. The examples `examples/plugins/RoomCopy` and `examples/plugins/StackCopy` use the rooms API too.

@@ -90,7 +90,7 @@ public partial class PlacedFurniRoomTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ParityReplacementClickSkipsAChairIntroducedAtTheOldGoal(bool layered)
+    public void ParityReplacementClickLandsOnAChairIntroducedAtTheOldGoal(bool layered)
     {
         var actor = HabboParityActor(7, 7, layered);
         actor.MoveTo(7, 10);
@@ -100,7 +100,7 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((7, 9), (actor.X, actor.Y));
         actor.MoveTo(8, 9);
         ExecutorTick();
-        Assert.Equal((7, 9), (actor.X, actor.Y));
+        Assert.Equal((7, 10), (actor.X, actor.Y));
         Assert.False(actor.HasStatus("sit"));
         Assert.Contains("/mv 8,9,0.0/", ExecutorUpdate(actor).Status);
         ExecutorTick();

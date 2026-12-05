@@ -15,7 +15,7 @@ namespace Plus.Tests;
 public partial class PlacedFurniRoomTests
 {
     [Fact]
-    public void CommitServiceReplacementCancelsAPendingSeatLandingBeforeAnyHooks()
+    public void CommitServiceLandsAPendingSeatStepBeforeAReplacementClick()
     {
         Add(10, 1, 1, z: .25, seat: true);
         var events = ExecutorWalkEvents();
@@ -24,9 +24,9 @@ public partial class PlacedFurniRoomTests
         ExecutorTick();
         actor.MoveTo(0, 2);
         ExecutorTick();
-        Assert.Equal((0, 1, 0d), (actor.X, actor.Y, actor.Z));
-        // Only the walk-on announced with the seat step went out; the replaced landing runs no hooks.
-        Assert.Equal(new[] { (WiredBoxType.TriggerWalkOnFurni, 10u) }, events.Select(e => (e.Kind, e.Item)).ToArray());
+        Assert.Equal((1, 1, .25), (actor.X, actor.Y, actor.Z));
+        Assert.Equal(new[] { (WiredBoxType.TriggerWalkOnFurni, 10u), (WiredBoxType.TriggerWalkOffFurni, 10u) },
+            events.Select(e => (e.Kind, e.Item)).ToArray());
         Assert.False(actor.HasStatus("sit"));
         Assert.Contains("/mv 0,2,0.0/", ExecutorUpdate(actor).Status);
         ExecutorTick();

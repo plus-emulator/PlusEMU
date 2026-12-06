@@ -28,8 +28,12 @@ internal static class QuestWireSerializer
         packet.WriteInteger(quest.Goal);
         packet.WriteInteger(quest.SortOrder);
         packet.WriteString("");
-        packet.WriteString("");
+        packet.WriteString(quest.ChainCode);
         packet.WriteBoolean(true);
-        packet.WriteBoolean(false);
+        packet.WriteBoolean(quest.SecondsLeft.HasValue);
+
+        if (quest.SecondsLeft is { } secondsLeft) {
+            packet.WriteInteger(secondsLeft);
+        }
     }
 }

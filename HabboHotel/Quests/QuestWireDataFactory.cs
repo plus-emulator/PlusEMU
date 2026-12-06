@@ -29,12 +29,13 @@ public static class QuestWireDataFactory
 
         return new(quest.Category, categoryProgress, total, quest.RewardType, quest.Id,
             session.GetHabbo().HabboStats?.QuestId == quest.Id, quest.ActionName, quest.DataBit, quest.Reward,
-            quest.Name, progress, quest.GoalData, LegacyTimestamp(quest.UnlocksAt));
+            quest.Name, progress, quest.GoalData, quest.SortOrder, quest.ChainCode, SecondsLeft(quest, now ?? DateTimeOffset.UtcNow));
     }
 
     public static QuestWireData Empty(string category) => new(category, 0, 0, 3, 0, false, "", "", 0, "", 0, 0, 0);
 
-    private static int LegacyTimestamp(DateTimeOffset? value) => value is { } timestamp
-        ? (int)Math.Clamp(timestamp.ToUnixTimeSeconds(), 0, int.MaxValue)
-        : 0;
+    // A quest with an end time is seasonal: the client shows the time left and drops the quest when it runs out.
+    private static int? SecondsLeft(Quest quest, DateTimeOffset now) => quest.LocksAt is { } locksAt
+        ? (int)Math.Clamp(Math.Floor((locksAt - now).TotalSeconds), 0, int.MaxValue)
+        : null;
 }

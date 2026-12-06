@@ -93,8 +93,9 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
     public void Start(GameClient session, int questId)
     {
         var quest = quests.GetQuest(questId);
+        var now = (time ?? TimeProvider.System).GetUtcNow();
 
-        if (quest == null) {
+        if (quest == null || quest.UnlocksAt > now || quest.IsEndedAt(now)) {
             return;
         }
 

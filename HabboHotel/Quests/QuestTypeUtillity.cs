@@ -45,6 +45,8 @@ public static class QuestTypeUtillity
                 return "add_25_friends";
             case QuestType.WaveUsers:
                 return "wave_10_users";
+            case QuestType.CustomWiredAction:
+                return "CUSTOM_WIRED_ACTION";
             default:
             case QuestType.ExploreFindItem:
                 return "FIND_STUFF";

@@ -9,6 +9,7 @@ using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Database;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Messenger;
 
 namespace Plus.HabboHotel.Quests;
@@ -41,14 +42,14 @@ public class QuestManager : IQuestManager, IStartable
     private async Task Load()
     {
         using var connection = _database.Connection();
-        var quests = await connection.QueryAsync<QuestRow>("SELECT id, type AS Category, level_num AS Number, goal_type AS GoalType, goal_data AS GoalData, action AS Name, pixel_reward AS Reward, data_bit AS DataBit, reward_type AS RewardType, timestamp_unlock AS UnlocksAt, timestamp_lock AS LocksAt FROM quests");
+        var quests = await connection.QueryAsync<QuestRow>("SELECT id, type AS Category, level_num AS Number, goal_type AS GoalType, goal_data AS GoalData, action AS Name, pixel_reward AS Reward, data_bit AS DataBit, reward_type AS RewardType, timestamp_unlock AS UnlocksAt, timestamp_lock AS LocksAt, chain_code AS ChainCode, sort_order AS SortOrder FROM quests");
         _quests.Clear();
         _questCount.Clear();
 
         foreach (var quest in quests) {
             _quests.Add(quest.Id, new(quest.Id, quest.Category, quest.Number, (QuestType)quest.GoalType,
                 quest.GoalData, quest.Name, quest.Reward, quest.DataBit, quest.RewardType,
-                quest.UnlocksAt, quest.LocksAt));
+                quest.UnlocksAt, quest.LocksAt, quest.ChainCode, quest.SortOrder));
             AddToCounter(quest.Category);
         }
 
@@ -68,6 +69,8 @@ public class QuestManager : IQuestManager, IStartable
         public int RewardType { get; set; }
         public DateTimeOffset? UnlocksAt { get; set; }
         public DateTimeOffset? LocksAt { get; set; }
+        public string ChainCode { get; set; } = Quest.MainChain;
+        public int SortOrder { get; set; } = 1;
     }
 
 
@@ -158,6 +161,26 @@ public class QuestManager : IQuestManager, IStartable
                 break;
         }
 
+        SaveAndPublish(session, stats, quest, totalProgress, completeQuest);
+    }
+
+    public void SetWiredProgress(GameClient session, Quest quest, int progress)
+    {
+        if (session?.GetHabbo() is not { HabboStats: { } stats } habbo || stats.QuestId != quest.Id || quest.GoalType != QuestType.CustomWiredAction) {
+            return;
+        }
+
+        var target = Math.Clamp(progress, 0, quest.GoalData);
+
+        if (target == habbo.GetQuestProgress(quest.Id)) {
+            return;
+        }
+
+        SaveAndPublish(session, stats, quest, target, quest.IsCompleted(target));
+    }
+
+    private void SaveAndPublish(GameClient session, HabboStats stats, Quest quest, int totalProgress, bool completeQuest)
+    {
         // Only a write that moves an open saved row counts, so a completed quest never pays again.
         if (!_progressStore.SaveProgress(session.GetHabbo().Id, quest, totalProgress, completeQuest)) {
             stats.QuestId = 0;
@@ -166,7 +189,7 @@ public class QuestManager : IQuestManager, IStartable
             return;
         }
 
-        session.GetHabbo().Quests[stats.QuestId] = totalProgress;
+        session.GetHabbo().Quests[quest.Id] = totalProgress;
         session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category))));
 
         if (completeQuest) {
@@ -241,8 +264,6 @@ public class QuestManager : IQuestManager, IStartable
             .ToImmutableArray();
         session.Send(new QuestListComposer(new(message != null, wireQuests)));
     }
-
-    public void SetWiredProgress(GameClient session, Quest quest, int progress) => throw new NotImplementedException();
 
     public void QuestReminder(GameClient session, int questId)
     {

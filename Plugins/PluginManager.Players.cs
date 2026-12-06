@@ -124,6 +124,10 @@ internal sealed partial class PluginManager
                 var (counted, number) = await _environment.CountFurniAsync(count.PlayerId, count.DefinitionId);
 
                 return (counted, counted.Status == CallStatus.Ok ? WireCodec.Encode(new FurniCount(number)) : []);
+            case CallKind.PlayerCommands:
+                var commands = _environment.CommandsOf(WireCodec.Decode<CommandsQuery>(call.Body).PlayerId);
+
+                return (CallStatus.Ok, WireCodec.Encode(new CommandList(commands.ToArray())));
             default:
                 var query = WireCodec.Decode<ProfileQuery>(call.Body);
 

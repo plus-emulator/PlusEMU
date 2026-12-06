@@ -64,12 +64,16 @@ public sealed class RoomCommand(IRooms rooms, IFurniDirectory furni) : ICommand
             parts.Length > 5 ? double.Parse(parts[5], CultureInfo.InvariantCulture) : null);
     }
 
-    /// <summary>"furni:x:y:rotation".</summary>
+    /// <summary>"furni:x:y:rotation", then the state and the height when given.</summary>
     private static FurniToMove ToMove(string word)
     {
         var parts = word.Split(':');
 
-        return new(new(Number(parts[0])), new(Number(parts[1]), Number(parts[2])), Number(parts[3]));
+        return new(new(Number(parts[0])), new(Number(parts[1]), Number(parts[2])), Number(parts[3]))
+        {
+            State = parts.Length > 4 ? parts[4] : "",
+            Height = parts.Length > 5 ? double.Parse(parts[5], CultureInfo.InvariantCulture) : null,
+        };
     }
 
     private static string Show(BatchResult result) => $"done {result.Done}" + string.Concat(result.Failures.Select(failure => " | " + failure));

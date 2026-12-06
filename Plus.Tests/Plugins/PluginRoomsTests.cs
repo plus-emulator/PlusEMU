@@ -115,8 +115,34 @@ public sealed class PluginRoomsTests
         Assert.Equal("done 2 | 1: The furni is not in this room.", Room(harness, "pick", "15", "42", "502", "502", "501"));
         Assert.StartsWith("error Invalid: ", Room(harness, "move", "15", "42", "501:1:1:9"));
 
-        Assert.Equal(["move 501 to 1,1 rot 6", "pick 502", "pick 501"], harness.Hotel.RoomWork);
+        Assert.Equal(["move 501 to 1,1 rot 6 state '' height stack", "pick 502", "pick 501"], harness.Hotel.RoomWork);
         Assert.Equal([("roomer", "moved 1 of 2 furni for player 42 in room 15"), ("roomer", "picked up 2 of 3 furni for player 42 in room 15")], harness.Hotel.Audits);
+    }
+
+    [Fact]
+    public async Task AMoveCarriesTheStateAndTheHeightOfEachFurni()
+    {
+        await using var harness = await Roomer();
+
+        Assert.Equal("done 3", Room(harness, "move", "15", "42", "501:1:1:6:1:2.5", "502:0:0:0", "501:1:1:6::0"));
+
+        Assert.Equal(["move 501 to 1,1 rot 6 state '1' height 2.5", "move 502 to 0,0 rot 0 state '' height stack", "move 501 to 1,1 rot 6 state '' height 0"],
+            harness.Hotel.RoomWork);
+    }
+
+    [Fact]
+    public async Task AMoveWithABadStateOrHeightMovesNoFurniOfTheBatch()
+    {
+        await using var harness = await Roomer();
+        const string rule = "error Invalid: Each furni needs an id above zero, a tile from 0 to 1023, a rotation from 0 to 7, a state of at most 64 characters and a height from 0 to 40.";
+
+        Assert.Equal(rule, Room(harness, "move", "15", "42", "501:1:1:0", "502:1:1:0:0:40.5"));
+        Assert.Equal(rule, Room(harness, "move", "15", "42", "501:1:1:0", "502:1:1:0:0:-1"));
+        Assert.Equal(rule, Room(harness, "move", "15", "42", "501:1:1:0", "502:1:1:0:0:NaN"));
+        Assert.Equal(rule, Room(harness, "move", "15", "42", "501:1:1:0", "502:1:1:0:" + new string('1', 65)));
+        Assert.Empty(harness.Hotel.RoomWork);
+
+        Assert.Equal("done 1", Room(harness, "move", "15", "42", "501:1:1:0:" + new string('1', 64) + ":40"));
     }
 
     [Fact]

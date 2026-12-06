@@ -8,6 +8,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Plugins;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users.Inventory;
@@ -32,7 +33,9 @@ public interface IRoomItemPlacementService
     FurniRefusal PlaceForPlugin(Room room, GameClient session, uint definitionId, int x, int y, int rotation, string state, double? height) => FurniRefusal.Ignored;
 
     /// <summary>Moves a floor furni for a plugin, with the rules of the player. Plugins are not asked or told.</summary>
-    FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => FurniRefusal.Ignored;
+    /// <param name="state">A number state that the furni has, or empty to keep the state of the furni.</param>
+    /// <param name="height">The height in the room, or null for normal stacking.</param>
+    FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation, string state, double? height) => FurniRefusal.Ignored;
 }
 
 /// <summary>Why the hotel did not place or move a furni. A player gets a notice for some of these, and a plugin gets a reason.</summary>
@@ -446,10 +449,13 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
 
     public void Move(Room room, GameClient session, uint itemId, int x, int y, int rotation) => Move(room, session, itemId, x, y, rotation, byPlugin: false);
 
-    public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation) => Move(room, session, itemId, x, y, rotation, byPlugin: true);
+    public FurniRefusal MoveForPlugin(Room room, GameClient session, uint itemId, int x, int y, int rotation, string state, double? height) =>
+        Move(room, session, itemId, x, y, rotation, byPlugin: true, state, height);
 
     /// <param name="byPlugin">True for a move of a plugin: plugins are not asked or told, and nobody gets a notice or progress.</param>
-    private FurniRefusal Move(Room room, GameClient session, uint itemId, int x, int y, int rotation, bool byPlugin)
+    /// <param name="state">The state that a plugin asks for, or empty.</param>
+    /// <param name="pluginHeight">The height that a plugin asks for, or null for normal stacking.</param>
+    private FurniRefusal Move(Room room, GameClient session, uint itemId, int x, int y, int rotation, bool byPlugin, string state = "", double? pluginHeight = null)
     {
         if (itemId == 0) {
             return FurniRefusal.NotInRoom;
@@ -490,7 +496,14 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.WallFurni;
         }
 
-        var height = byPlugin ? -1 : BuildHeight(room, session, item, x, y, rotation);
+        // A furni with a use of its own, such as a dice, a gate or a pressure plate, keeps the rules of that use for its state.
+        if (state.Length > 0 && (item.Definition.InteractionType != InteractionType.None || WiredToggleStateTargets.LeavesAlone(item)
+                                 || !PluginStates.IsNumberState(item.Definition, item.ExtraData, state))) {
+            return FurniRefusal.State;
+        }
+
+        var height = !byPlugin ? BuildHeight(room, session, item, x, y, rotation)
+            : pluginHeight is { } asked ? AboveFloor(room, item, x, y, rotation, asked) : -1;
 
         if (item.IsTemporary) {
             if (!MayMove(room, session, item, x, y, rotation, height) || !room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, false, false, true, height: height)) {
@@ -532,6 +545,10 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
 
         if (byPlugin) {
+            if (state.Length > 0 && state != item.LegacyDataString) {
+                SetState(item, state);
+            }
+
             return FurniRefusal.None;
         }
 
@@ -548,6 +565,18 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
 
         return FurniRefusal.None;
+    }
+
+    private static void SetState(Item item, string state)
+    {
+        if (item.ExtraData is LegacyDataFormat) {
+            item.LegacyDataString = state;
+        }
+        else {
+            item.ExtraData = new LegacyDataFormat { Data = state };
+        }
+
+        item.UpdateState();
     }
 
     // The plugins see only a placement or a move that the hotel allows now. The placement checks the tile again.

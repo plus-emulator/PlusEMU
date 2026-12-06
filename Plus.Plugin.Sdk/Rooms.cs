@@ -20,7 +20,14 @@ public sealed record TileInfo(Tile Tile, double Height, bool Walkable);
 public sealed record FurniToPlace(int DefinitionId, Tile Tile, int Rotation, string State = "", double? Height = null);
 
 /// <summary>One furni to move in the room.</summary>
-public sealed record FurniToMove(FurniId FurniId, Tile Tile, int Rotation);
+public sealed record FurniToMove(FurniId FurniId, Tile Tile, int Rotation)
+{
+    /// <summary>A number state that the furni has, such as "1". Empty keeps the state of the furni.</summary>
+    public string State { get; init; } = "";
+
+    /// <summary>The height in the room. Null puts the furni on top of what is on the tile.</summary>
+    public double? Height { get; init; }
+}
 
 /// <summary>How many of a batch worked, and the reason for each one that did not.</summary>
 public sealed record BatchResult(int Done, IReadOnlyList<string> Failures);

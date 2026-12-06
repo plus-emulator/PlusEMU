@@ -107,8 +107,7 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
 
     public async ValueTask<BatchResult> PlaceAsync(RoomId roomId, PlayerId playerId, IReadOnlyList<FurniToPlace> furni)
     {
-        var values = furni.All(item => item.DefinitionId > 0 && IsTile(item.Tile) && IsRotation(item.Rotation) && (item.State ?? "").Length <= LongestFurniState
-                                       && (item.Height is not { } height || double.IsFinite(height) && height is >= 0 and <= HighestFurniHeight));
+        var values = furni.All(item => item.DefinitionId > 0 && IsTile(item.Tile) && IsRotation(item.Rotation) && IsStateAndHeight(item.State, item.Height));
 
         return await BatchAsync(roomId, playerId, furni, values ? null
             : $"Each furni needs a definition id above zero, a tile from 0 to {HighestTileCoordinate}, a rotation from 0 to 7, a state of at most {LongestFurniState} characters and a height from 0 to 40.",
@@ -145,9 +144,10 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
 
     public async ValueTask<BatchResult> MoveAsync(RoomId roomId, PlayerId playerId, IReadOnlyList<FurniToMove> furni)
     {
-        var values = furni.All(item => item.FurniId.Value > 0 && IsTile(item.Tile) && IsRotation(item.Rotation));
+        var values = furni.All(item => item.FurniId.Value > 0 && IsTile(item.Tile) && IsRotation(item.Rotation) && IsStateAndHeight(item.State, item.Height));
 
-        return await BatchAsync(roomId, playerId, furni, values ? null : $"Each furni needs an id above zero, a tile from 0 to {HighestTileCoordinate} and a rotation from 0 to 7.",
+        return await BatchAsync(roomId, playerId, furni, values ? null
+            : $"Each furni needs an id above zero, a tile from 0 to {HighestTileCoordinate}, a rotation from 0 to 7, a state of at most {LongestFurniState} characters and a height from 0 to 40.",
             (room, player, item) =>
             {
                 if (!HasRights(room, player)) {
@@ -164,14 +164,19 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
                     return "A wall furni has no tile, so a plugin cannot place or move it.";
                 }
 
+                var old = room.Furni[at];
+                var state = item.State ?? "";
+
+                if (state.Length > 0 && (!IsNumberState(state) || !IsNumberState(old.State))) {
+                    return "The state must be a number state of the furni, and the furni in the inventory must have a number state.";
+                }
+
                 if (!Fits(room, item.Tile)) {
                     return "The furni does not fit there.";
                 }
 
-                var old = room.Furni[at];
-                room.Furni[at] = Turned(old.Rotation) == Turned(item.Rotation)
-                    ? old with { Tile = item.Tile, Rotation = item.Rotation }
-                    : old with { Tile = item.Tile, Rotation = item.Rotation, Width = old.Length, Length = old.Width };
+                var moved = old with { Tile = item.Tile, Rotation = item.Rotation, Height = item.Height ?? old.Height, State = state.Length > 0 ? state : old.State };
+                room.Furni[at] = Turned(old.Rotation) == Turned(item.Rotation) ? moved : moved with { Width = old.Length, Length = old.Width };
 
                 return null;
             });
@@ -361,6 +366,9 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
     private static bool IsTile(Tile tile) => tile.X is >= 0 and <= HighestTileCoordinate && tile.Y is >= 0 and <= HighestTileCoordinate;
 
     private static bool IsRotation(int rotation) => rotation is >= 0 and <= 7;
+
+    private static bool IsStateAndHeight(string? state, double? height) =>
+        (state ?? "").Length <= LongestFurniState && (height is not { } given || double.IsFinite(given) && given is >= 0 and <= HighestFurniHeight);
 
     /// <summary>An empty state keeps the state of the furni. Any other state is a plain number. The fake does not know how many states a furni has.</summary>
     private static bool IsNumberState(string state) => state.Length == 0 || int.TryParse(state, NumberStyles.None, CultureInfo.InvariantCulture, out _);

@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
@@ -77,6 +78,57 @@ public sealed class QuestWiredProgressTests
         Assert.Empty(chatSent);
         Assert.Equal(0, other.GetHabbo().GetQuestProgress(Game.Id));
     }
+
+    [Fact]
+    public void ACompletedQuestPaysItsRewardInTheActivityPointTypeItNames()
+    {
+        var diamonds = new Quest(2200, "gems", 1, QuestType.CustomWiredAction, 2, "1700000000001", 3, "", ActivityPointType.Diamonds, null, null);
+        var (manager, _) = Manager(diamonds);
+        var (client, sent) = Client(diamonds.Id, (diamonds.Id, 0));
+        client.GetHabbo().Duckets = 10;
+
+        manager.SetWiredProgress(client, diamonds, 2);
+
+        Assert.Equal(3, client.GetHabbo().Diamonds);
+        Assert.Equal(10, client.GetHabbo().Duckets);
+        Assert.Equal([(3, 3, ActivityPointType.Diamonds)], PointNotifications(sent));
+    }
+
+    [Fact]
+    public void ACompletedQuestOfTheDefaultTypePaysDuckets()
+    {
+        var (manager, _) = Manager(Dots);
+        var (client, sent) = Client(Dots.Id, (Dots.Id, 0));
+        client.GetHabbo().Duckets = 10;
+
+        manager.SetWiredProgress(client, Dots, 50);
+
+        Assert.Equal(60, client.GetHabbo().Duckets);
+        Assert.Equal([(60, 50, ActivityPointType.Duckets)], PointNotifications(sent));
+    }
+
+    [Fact]
+    public void ACompletedQuestWithRewardTypeMinusOnePaysNoCurrency()
+    {
+        var (manager, store) = Manager(Game);
+        var (client, sent) = Client(Game.Id, (Game.Id, 0));
+        client.GetHabbo().Duckets = 10;
+
+        manager.SetWiredProgress(client, Game, 1);
+
+        Assert.Single(store.Saved);
+        Assert.Equal(10, client.GetHabbo().Duckets);
+        Assert.Equal([new KeyValuePair<int, int>(ActivityPointType.Duckets, 10)], client.GetHabbo().Currencies.Snapshot());
+        Assert.Empty(PointNotifications(sent));
+    }
+
+    private static (int Balance, int Amount, int Type)[] PointNotifications(List<(uint Header, byte[] Payload)> sent) =>
+        [.. sent.Where(packet => packet.Header == ServerPacketHeader.HabboActivityPointNotificationComposer).Select(packet =>
+        {
+            var reader = new FlashIncomingPacket { Buffer = packet.Payload };
+
+            return (reader.ReadInt(), reader.ReadInt(), reader.ReadInt());
+        })];
 
     private static bool IsQuestPacket(uint header) => header is ServerPacketHeader.QuestStartedComposer or ServerPacketHeader.QuestCompletedComposer;
 

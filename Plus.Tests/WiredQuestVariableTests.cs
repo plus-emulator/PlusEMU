@@ -1,9 +1,14 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Plus.Communication.Packets.Incoming;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Variables;
 using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
 using Xunit;
 
@@ -253,6 +258,112 @@ public sealed class WiredQuestVariableTests
         Assert.Equal(2, stage.Module.Read(currentStep, stage.Holder, stage.Frame)!.Value);
     }
 
+    // Variable Changed modes: created, value changed, deleted, the increased/decreased/unchanged mask, and any origin.
+    private static readonly int[] OnCreated = [1, 0, 0, 0, -1];
+    private static readonly int[] OnIncreased = [0, 1, 0, 1, -1];
+    private static readonly int[] OnDecreased = [0, 1, 0, 2, -1];
+
+    [Fact]
+    public void GiveFiresVariableChangedAsCreatedForTheQuestDefinitionAndItsHolder()
+    {
+        var stage = new Stage((7, "wf_var_quest", "games\t" + GameCode));
+
+        Assert.True(stage.Give(7));
+
+        var change = Assert.Single(stage.Module.DrainChanges());
+        Assert.Equal((WiredVariableChangeKind.Created, stage.Holder.EntityId, stage.Holder.StorageId), (change.Kind, change.EntityId, change.Key.HolderId));
+        Assert.Null(change.Before);
+        Assert.Equal(0, change.After!.Value);
+        Assert.True(stage.Fires(OnCreated, change, 7));
+        Assert.False(stage.Fires(OnIncreased, change, 7));
+
+        Assert.False(stage.Give(7)); // already held: nothing changed, nothing fires
+        Assert.Empty(stage.Module.DrainChanges());
+    }
+
+    [Fact]
+    public void ChangeVariableValueFiresVariableChangedWithTheOldAndNewProgress()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"), (9, "wf_var_quest", "games\t" + GameCode));
+        Assert.True(stage.Give(7));
+        stage.Module.DrainChanges();
+
+        Assert.True(stage.Change(7, 1, 2)); // + 2
+
+        var change = Assert.Single(stage.Module.DrainChanges());
+        Assert.Equal((WiredVariableChangeKind.Updated, 0L, 2L, stage.Holder.EntityId), (change.Kind, change.Before!.Value, change.After!.Value, change.EntityId));
+        Assert.True(stage.Fires(OnIncreased, change, 7));
+        Assert.False(stage.Fires(OnDecreased, change, 7));
+        Assert.False(stage.Fires(OnCreated, change, 7));
+        Assert.False(stage.Fires(OnIncreased, change, 9)); // another quest variable's trigger
+        Assert.True(stage.FiresOnPickedBox(change, 7));
+        Assert.False(stage.FiresOnPickedBox(change, 9));
+
+        stage.Change(7, 1, 0); // + 0 changes nothing
+        Assert.Empty(stage.Module.DrainChanges());
+    }
+
+    [Fact]
+    public void GiveWithReplaceOnAHeldQuestFiresAsAProgressChange()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"));
+        Assert.True(stage.Give(7));
+        stage.Module.DrainChanges();
+
+        Assert.True(stage.Give(7, 2, replace: true));
+
+        var change = Assert.Single(stage.Module.DrainChanges());
+        Assert.Equal((WiredVariableChangeKind.Updated, 0L, 2L), (change.Kind, change.Before!.Value, change.After!.Value));
+        Assert.True(stage.Fires(OnIncreased, change, 7));
+
+        Assert.False(stage.Give(7, 2, replace: true)); // the same progress again
+        Assert.Empty(stage.Module.DrainChanges());
+    }
+
+    [Fact]
+    public void GiveChainFiresVariableChangedAsCreated()
+    {
+        var stage = new Stage((8, "wf_var_quest_chain", "chain\t" + ChainCode));
+
+        Assert.True(stage.Give(8));
+
+        var change = Assert.Single(stage.Module.DrainChanges());
+        Assert.Equal((WiredVariableChangeKind.Created, 0L), (change.Kind, change.After!.Value));
+        Assert.True(stage.Fires(OnCreated, change, 8));
+    }
+
+    [Fact]
+    public void QuestVariablesListTheRoomUsersWhoHoldThemWithTheirValue()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"), (8, "wf_var_quest_chain", "chain\t" + ChainCode));
+        var menu = stage.Menu();
+        var quest = menu.Catalog().Find("user:7")!;
+        var chain = menu.Catalog().Find("user:8")!;
+        Assert.True(quest.HasHolders);
+        Assert.True(chain.HasHolders);
+        Assert.Empty(menu.LiveEntities(quest)); // nobody started the quest
+        Assert.Equal(0, menu.Page(quest, 1, 10, 0, -1).Total);
+
+        stage.World.Habbo.Quests[2371] = 2;
+        stage.World.Habbo.Quests[2370] = 1;
+
+        Assert.Equal([(stage.Holder.EntityId, 2L)], menu.LiveEntities(quest));
+        var page = menu.Page(quest, 1, 10, 0, -1);
+        Assert.Equal(2, Assert.Single(page.Holders).Value.Value);
+        Assert.Equal([(stage.Holder.EntityId, 1L)], menu.LiveEntities(chain));
+    }
+
+    [Fact]
+    public void TheCatalogListsQuestVariablesAsInterceptable()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"), (8, "wf_var_quest_chain", "chain\t" + ChainCode));
+        stage.Menu();
+
+        Assert.True(stage.World.Room.GetWired().Variables.TryCaptureNativeCatalog(out var catalog));
+        Assert.True(catalog!.Variables.Single(variable => variable.Id == "user:7").CanInterceptChanges);
+        Assert.True(catalog.Variables.Single(variable => variable.Id == "user:8").CanInterceptChanges);
+    }
+
     /// <summary>A room with the quest definitions, driven through the real Give, Change and Remove Variable boxes.</summary>
     private sealed class Stage
     {
@@ -263,8 +374,11 @@ public sealed class WiredQuestVariableTests
         public WiredVariableFrame Frame { get; }
         private readonly WiredVariableExecutors _executor;
 
+        private readonly (uint Id, string Box, string Text)[] _definitions;
+
         public Stage(params (uint Id, string Box, string Text)[] definitions)
         {
+            _definitions = definitions;
             var directory = new Directory();
             var bindings = new Dictionary<uint, WiredQuestBinding>();
 
@@ -281,7 +395,47 @@ public sealed class WiredQuestVariableTests
             _executor = new(Module, TimeProvider.System);
             Holder = WiredVariableRuntimeFrames.UserHolder(World.Actor);
             Frame = new(42, [Holder]) { Trigger = [Holder] };
+            typeof(WiredRoomVariables).GetField("<Module>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(World.Room.GetWired().Variables, Module);
         }
+
+        /// <summary>Places the definition boxes in the room, so its variable menu lists them.</summary>
+        public WiredVariableMenu Menu()
+        {
+            var variables = World.Room.GetWired().Variables;
+            typeof(WiredRoomVariables).GetField("_quests", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(variables, Quests);
+
+            foreach (var (id, box, text) in _definitions) {
+                Assert.True(WiredBoxRegistry.TryGet(box, out var descriptor));
+                var item = new Item { Id = id, RoomId = 42, OwnerId = 1, Definition = new() { Id = id, InteractionName = box } };
+                ((System.Collections.Concurrent.ConcurrentDictionary<uint, Item>)typeof(RoomItemHandling)
+                    .GetField("_floorItems", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(World.Room.GetRoomItemHandler())!)[id] = item;
+                var placed = new WiredVariableDefinitionBox(World.Room, item, descriptor);
+                WiredNativeTestSupport.InstallLegacyVariableDraft(placed, new() { Text = text });
+                variables.ConfigurationLoaded(placed);
+            }
+
+            return new(World.Room, variables);
+        }
+
+        /// <summary>Whether a Variable Changed trigger on the definition, with these editor modes, runs for the change.</summary>
+        public bool Fires(int[] modes, WiredVariableChange change, uint id)
+        {
+            Assert.True(WiredBoxRegistry.TryGet("wf_trg_var_changed", out var descriptor));
+            var trigger = new WiredVariableChangedTrigger(World.Room, new Item { Id = 500, RoomId = 42 }, descriptor);
+            WiredNativeTestSupport.Install(trigger, WiredNativeEditorProjection.DefaultNative(descriptor) with
+            {
+                OwnedIntParams = [.. modes],
+                VariableIds = [$"user:{id}"]
+            });
+
+            return trigger.Execute(new WiredRuntimeContext(World.Room, new(WiredEventKind.Variable) { VariableChange = change },
+                new(() => [], () => []), new NoOperations()));
+        }
+
+        /// <summary>Whether a Variable Changed trigger watching the picked definition box sees the change as a value change.</summary>
+        public bool FiresOnPickedBox(WiredVariableChange change, uint id) => WiredVariableChangedTrigger.MatchesPickedBoxes(
+            new() { IntParams = [0, 1, 1, 1, 1, 1, 1, -1, 1], SelectedItems = [id] }, change, Module, 42);
 
         public long? Read(uint id) => Module.Read(new(WiredVariableTarget.User, $"custom:{id}"), Holder, Frame)?.Value;
 
@@ -293,6 +447,13 @@ public sealed class WiredQuestVariableTests
 
         private bool Run(string box, int[] parameters, uint id) =>
             _executor.Execute(box, WiredNativeTestSupport.Scalar(box, new() { IntParams = [.. parameters], Text = $"custom:{id}" }), Frame);
+    }
+
+    private sealed class NoOperations : IWiredRuntimeOperations
+    {
+        public bool CallStacks(WiredRuntimeContext context, IEnumerable<Item> targets, bool negative = false) => throw new NotSupportedException();
+        public bool SendSignal(WiredRuntimeContext context, IEnumerable<Item> receivers, WiredSelection selection, bool negative = false) => throw new NotSupportedException();
+        public void ResetTimers(IEnumerable<Item> targets) => throw new NotSupportedException();
     }
 
     private sealed class Directory : IWiredVariableDirectory

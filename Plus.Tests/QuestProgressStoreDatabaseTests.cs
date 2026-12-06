@@ -89,7 +89,7 @@ public sealed class QuestProgressStoreDatabaseTests
     public void CompletedQuestPaysItsRewardOnlyOnceInTheSameSessionAndAfterARelog() => WithSchema((database, connection) =>
     {
         connection.Execute("""
-            INSERT INTO quests VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL)
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, timestamp_unlock, timestamp_lock) VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL)
             """);
         var store = new QuestProgressStore(database);
         var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null),
@@ -121,7 +121,7 @@ public sealed class QuestProgressStoreDatabaseTests
     public void LoginLoadsSavedQuestProgressSoTheListAndTheNextStepContinueFromIt() => WithSchema((database, connection) =>
     {
         connection.Execute("""
-            INSERT INTO quests VALUES (115, 'social', 1, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL),
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, timestamp_unlock, timestamp_lock) VALUES (115, 'social', 1, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL),
                 (116, 'social', 2, 9, 3, 'CHAT', 10, '', 0, NULL, NULL),
                 (101, 'room_builder', 1, 0, 5, 'MOVEITEM', 10, '', 0, NULL, NULL);
             INSERT INTO user_quests (user_id, quest_id, progress) VALUES (7, 115, 1), (7, 101, 2);
@@ -150,7 +150,7 @@ public sealed class QuestProgressStoreDatabaseTests
     public void ProgressOnACompletedActiveQuestPaysNothingAndKeepsTheSavedRow() => WithSchema((database, connection) =>
     {
         connection.Execute("""
-            INSERT INTO quests VALUES (101, 'room_builder', 1, 0, 3, 'MOVEITEM', 10, '', 0, NULL, NULL);
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, timestamp_unlock, timestamp_lock) VALUES (101, 'room_builder', 1, 0, 3, 'MOVEITEM', 10, '', 0, NULL, NULL);
             INSERT INTO user_quests (user_id, quest_id, progress) VALUES (7, 101, 3);
             """);
         var (manager, _) = Quests(database);
@@ -172,7 +172,7 @@ public sealed class QuestProgressStoreDatabaseTests
     public void CancelKeepsTheSavedRowOfACompletedActiveQuest() => WithSchema((database, connection) =>
     {
         connection.Execute("""
-            INSERT INTO quests VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL);
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, timestamp_unlock, timestamp_lock) VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL);
             INSERT INTO user_quests (user_id, quest_id, progress) VALUES (7, 115, 1);
             UPDATE user_statistics SET quest_id = 115 WHERE id = 7;
             """);
@@ -260,6 +260,7 @@ public sealed class QuestProgressStoreDatabaseTests
                 CREATE TABLE user_statistics (id INT PRIMARY KEY, quest_id INT UNSIGNED NOT NULL DEFAULT 0);
                 INSERT INTO user_statistics (id) VALUES (7);
                 """);
+            connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/183_QuestChainCodeAndSortOrder.sql")));
 
             test(new SchemaDatabase(new MySqlConnectionStringBuilder(server) { Database = schema }.ConnectionString), connection);
         }

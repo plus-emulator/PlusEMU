@@ -33,6 +33,8 @@ public sealed class QuestDefinitionDatabaseTests
                 """);
             connection.Execute(File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations",
                 "28_UseUtcQuestDefinitionTimes.sql")));
+            connection.Execute(File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations",
+                "183_QuestChainCodeAndSortOrder.sql")));
 
             var database = new ProbeDatabase(new MySqlConnectionStringBuilder(
                 Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!)

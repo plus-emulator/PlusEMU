@@ -40,14 +40,14 @@ public sealed partial class WiredRoomVariables
         Func<WiredVariableReference, WiredVariableHolder, WiredVariableFrame, long?>? builtinRead = null,
         Func<WiredVariableReference, WiredVariableHolder, int, WiredVariableFrame, bool>? builtinWrite = null,
         Action<Item, WiredVariableFrame>? stateChanged = null, IItemTravelStore? travelStore = null,
-        Plus.HabboHotel.Quests.IQuestManager? quests = null)
+        Plus.HabboHotel.Quests.IQuestManager? quests = null, Plus.HabboHotel.Quests.IQuestProgressService? questProgress = null)
     {
         _room = room;
         _clock = clock;
         _quests = quests;
         _directory = new(new(new DatabaseWiredVariableDirectory(database)), this);
         Module = new(room.Id, _directory, new DatabaseWiredVariableStore(database), clock,
-            new RoomWiredBuiltinVariables(room, builtinRead, builtinWrite, stateChanged, new RoomItemMetadataStore(database), travelStore, quests, QuestBinding), ResolveDerived);
+            new RoomWiredBuiltinVariables(room, builtinRead, builtinWrite, stateChanged, new RoomItemMetadataStore(database), travelStore, quests, QuestBinding, questProgress), ResolveDerived);
         Editor = new(Module);
         Fx = new(Module);
         _persistence = new(database, Module, clock);

@@ -15,7 +15,8 @@ public sealed class RoomWiredBuiltinVariables(Room room,
     Func<WiredVariableReference, WiredVariableHolder, WiredVariableFrame, long?>? engineRead = null,
     Func<WiredVariableReference, WiredVariableHolder, int, WiredVariableFrame, bool>? engineWrite = null,
     Action<Item, WiredVariableFrame>? stateChanged = null, IRoomItemMetadataStore? metadataStore = null, IItemTravelStore? travelStore = null,
-    Plus.HabboHotel.Quests.IQuestManager? quests = null, Func<uint, WiredQuestBinding?>? questBindings = null) : IWiredBuiltinVariables
+    Plus.HabboHotel.Quests.IQuestManager? quests = null, Func<uint, WiredQuestBinding?>? questBindings = null,
+    Plus.HabboHotel.Quests.IQuestProgressService? questProgress = null) : IWiredBuiltinVariables
 {
     /// <summary>Source capabilities, independent of whether a particular holder currently has the variable.</summary>
     public static bool HasNumericValue(WiredVariableReference reference)

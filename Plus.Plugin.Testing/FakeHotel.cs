@@ -326,7 +326,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
         RequireRunning();
         var room = RequireRoom(player);
 
-        if (Command(text) is var (command, arguments) && (command.Attribute.Permission.Length == 0 || player.HasKey(command.Attribute.Permission))) {
+        if (Command(text) is var (command, arguments) && MayUse(player, command.Attribute.Permission)) {
             Post($"command {command.Name}", () => command.ExecuteAsync(Services, new FakeCommandContext(this, player, arguments)),
                 _ => player.Whispers.Add("Something went wrong with this command."));
             await StepAsync();

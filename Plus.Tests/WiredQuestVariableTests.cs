@@ -11,8 +11,8 @@ namespace Plus.Tests;
 
 public sealed class WiredQuestVariableTests
 {
-    private static Quest Q(int id, string category, int number, QuestType type, int goal, string name) =>
-        new(id, category, number, type, goal, name, 0, "", 0, null, null);
+    private static Quest Q(int id, string category, int number, QuestType type, int goal, string name, string? chain = null) =>
+        new(id, category, number, type, goal, name, 0, "", 0, null, null, chain ?? category);
 
     private static readonly Quest[] Table =
     [
@@ -23,7 +23,11 @@ public sealed class WiredQuestVariableTests
         Q(5, "dupes", 1, QuestType.SocialChat, 1, "twin"),
         Q(6, "dupes", 2, QuestType.SocialChat, 1, "twin"),
         Q(7, "clash", 1, QuestType.SocialChat, 1, "a"),
-        Q(8, "clash", 1, QuestType.SocialChat, 1, "b")
+        Q(8, "clash", 1, QuestType.SocialChat, 1, "b"),
+        Q(9, "campaign_a", 1, QuestType.SocialChat, 1, "split1", "split"),
+        Q(10, "campaign_b", 2, QuestType.SocialChat, 1, "split2", "split"),
+        Q(11, "campaign", 2, QuestType.SocialChat, 1, "coded2", "code"),
+        Q(12, "campaign", 1, QuestType.SocialChat, 1, "coded1", "code")
     ];
 
     private static Habbo Player(params (int Quest, int Progress)[] progress)
@@ -45,6 +49,10 @@ public sealed class WiredQuestVariableTests
         Assert.Equal(new[] { 1, 2, 3 }, WiredQuestVariables.ResolveChain(quests, "social")!.Select(step => step.Id));
         Assert.Null(WiredQuestVariables.ResolveChain(quests, "clash")); // two steps at one position
         Assert.Null(WiredQuestVariables.ResolveChain(quests, "nothing"));
+        // A chain is found by its chain code, ordered by number, and must stay inside one campaign.
+        Assert.Equal(new[] { 12, 11 }, WiredQuestVariables.ResolveChain(quests, "code")?.Select(step => step.Id));
+        Assert.Null(WiredQuestVariables.ResolveChain(quests, "campaign"));
+        Assert.Null(WiredQuestVariables.ResolveChain(quests, "split"));
     }
 
     [Fact]
@@ -53,12 +61,15 @@ public sealed class WiredQuestVariableTests
         var quests = new Quests(Table);
         var player = Player((1, 5), (2, 1), (3, 1));
         Assert.Equal(5, WiredQuestVariables.Read(quests, new(WiredQuestKind.Quest, "chat"), player));
-        Assert.Equal(0, WiredQuestVariables.Read(quests, new(WiredQuestKind.Quest, "dance"), player)); // no progress is a real zero
+        Assert.Null(WiredQuestVariables.Read(quests, new(WiredQuestKind.Quest, "dance"), player)); // not started: not held
+        Assert.Equal(0, WiredQuestVariables.Read(quests, new(WiredQuestKind.Quest, "dance"), Player((4, 0)))); // started: held at 0
         Assert.Null(WiredQuestVariables.Read(quests, new(WiredQuestKind.Quest, "twin"), player));
         Assert.Null(WiredQuestVariables.Read(quests, new(WiredQuestKind.Quest, "chat"), null)); // offline or bot
         // Step 1 (5/5) and the find-item step (1 completes it) are done; step 2 is 1/3.
         Assert.Equal(2, WiredQuestVariables.Read(quests, new(WiredQuestKind.Chain, "social"), player));
         Assert.Null(WiredQuestVariables.Read(quests, new(WiredQuestKind.Chain, "clash"), player));
+        Assert.Null(WiredQuestVariables.Read(quests, new(WiredQuestKind.Chain, "social"), Player())); // no step started: not held
+        Assert.Equal(0, WiredQuestVariables.Read(quests, new(WiredQuestKind.Chain, "social"), Player((2, 1))));
     }
 
     [Fact]
@@ -97,7 +108,7 @@ public sealed class WiredQuestVariableTests
     }
 
     [Fact]
-    public void DefinitionIsAReadOnlyUserVariableOverItsOwnTokenAndBlankStaysInactive()
+    public void DefinitionIsAWritableUserVariableOverItsOwnTokenAndBlankStaysInactive()
     {
         Assert.True(WiredBoxRegistry.TryGet("wf_var_quest", out var descriptor));
         var blank = WiredNativeEditorProjection.DefaultNative(descriptor);
@@ -109,11 +120,229 @@ public sealed class WiredQuestVariableTests
         Assert.Equal("tasks", definition.Name);
         Assert.True(definition.HasValue);
         Assert.Equal(new WiredVariableReference(WiredVariableTarget.User, "internal:@quest.7"), definition.Link!.Source);
-        Assert.True(definition.Link.ReadOnly);
+        Assert.False(definition.Link.ReadOnly); // Give and Change Variable Value reach the quest
         // The builtin token is not a picker id anyone can name directly.
         Assert.False(WiredVariableDescription.TryParseCatalogId("user:internal:@quest.7", out _, out _));
         Assert.True(WiredNativeEditorProjection.TryCompile(7, descriptor, blank with { Text = "tasks only" }, out var malformed));
         Assert.False(WiredVariableDefinitions.TryDecode("wf_var_quest", 7, 1, 5, malformed, out _, out _));
+    }
+
+    private const string GameCode = "1795686837869";
+    private const string ChainCode = "1795686706974";
+
+    private static readonly Quest[] Event =
+    [
+        new(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, GameCode, 1, "", -1, null, null, ChainCode),
+        new(2371, "dec26_games", 2, QuestType.CustomWiredAction, 3, "tokens", 1, "", -1, null, null, ChainCode),
+        new(5, "social", 1, QuestType.SocialChat, 5, "chat", 0, "", 0, null, null)
+    ];
+
+    [Fact]
+    public void GiveVariableStartsTheQuestAndTheVariableIsHeldFromThen()
+    {
+        var stage = new Stage((7, "wf_var_quest", "games\t" + GameCode));
+        Assert.Null(stage.Read(7));
+
+        Assert.True(stage.Give(7));
+        Assert.Equal(["start 2370"], stage.Quests.Calls);
+        Assert.Same(stage.World.Client, stage.Quests.Session);
+        Assert.Equal(0, stage.Read(7));
+
+        Assert.False(stage.Give(7, 1)); // already held: a plain Give changes nothing
+        Assert.Equal(["start 2370"], stage.Quests.Calls);
+        Assert.Equal(0, stage.Read(7));
+    }
+
+    [Fact]
+    public void GiveWithAValueStartsTheQuestAndThenSetsItsProgress()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"));
+
+        Assert.True(stage.Give(7, 2));
+        Assert.Equal(["start 2371", "progress 2371 2"], stage.Quests.Calls);
+        Assert.Equal(2, stage.Read(7));
+    }
+
+    [Fact]
+    public void GiveWithReplaceSetsTheProgressOfAHeldQuest()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"));
+        Assert.True(stage.Give(7));
+
+        Assert.True(stage.Give(7, 2, replace: true));
+        Assert.Equal(["start 2371", "progress 2371 2"], stage.Quests.Calls);
+        Assert.Equal(2, stage.Read(7));
+    }
+
+    [Fact]
+    public void ChangeVariableValueSetsTheQuestProgressAndTheVariableReadsWhatWasSaved()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"));
+        Assert.False(stage.Change(7, 1, 1)); // not held: nothing to change
+        Assert.Empty(stage.Quests.Calls);
+        Assert.Null(stage.Read(7));
+
+        Assert.True(stage.Give(7));
+        Assert.True(stage.Change(7, 1, 1)); // + 1
+        Assert.Equal("progress 2371 1", stage.Quests.Calls[^1]);
+        Assert.Equal(1, stage.Read(7));
+
+        stage.Change(7, 3, 4); // * 4 asks for 4; the quest manager saves its goal of 3 and completes the quest
+        Assert.Equal("progress 2371 4", stage.Quests.Calls[^1]);
+        Assert.Equal(3, stage.Read(7));
+
+        stage.Change(7, 2, 1); // the quest is complete and no longer active, so the manager keeps 3
+        Assert.Equal("progress 2371 2", stage.Quests.Calls[^1]);
+        Assert.Equal(3, stage.Read(7)); // still held and readable after completion
+    }
+
+    [Fact]
+    public void ChangeOnAQuestThatIsNotAWiredQuestKeepsItsProgress()
+    {
+        var stage = new Stage((7, "wf_var_quest", "chat\tchat"));
+        stage.World.Habbo.Quests[5] = 1;
+        Assert.Equal(1, stage.Read(7));
+
+        stage.Change(7, 0, 4);
+        Assert.Equal(1, stage.Read(7));
+        Assert.Equal(1, stage.World.Habbo.GetQuestProgress(5));
+    }
+
+    [Fact]
+    public void RemoveVariableLeavesTheQuestAndItsProgress()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"));
+        Assert.True(stage.Give(7, 2));
+        var calls = stage.Quests.Calls.Count;
+
+        Assert.False(stage.Remove(7));
+        Assert.Equal(calls, stage.Quests.Calls.Count);
+        Assert.Equal(2, stage.Read(7));
+    }
+
+    [Fact]
+    public void UnknownOrAmbiguousQuestCodeNeitherReadsNorStarts()
+    {
+        var stage = new Stage((7, "wf_var_quest", "games\tmissing"));
+
+        Assert.False(stage.Give(7, 1));
+        Assert.Empty(stage.Quests.Calls);
+        Assert.Null(stage.Read(7));
+    }
+
+    [Fact]
+    public void GiveChainStartsItsFirstStepAndTheChainValueStaysTheCompletedCount()
+    {
+        var stage = new Stage((8, "wf_var_quest_chain", "chain\t" + ChainCode));
+        var currentStep = new WiredVariableReference(WiredVariableTarget.User, WiredQuestVariables.Token(8, WiredQuestVariables.CurrentStepPart));
+        Assert.Null(stage.Read(8));
+        Assert.Null(stage.Module.Read(currentStep, stage.Holder, stage.Frame));
+
+        Assert.True(stage.Give(8));
+        Assert.Equal(["start 2370"], stage.Quests.Calls);
+        Assert.Equal(0, stage.Read(8));
+        Assert.Equal(1, stage.Module.Read(currentStep, stage.Holder, stage.Frame)!.Value);
+
+        Assert.False(stage.Give(8)); // held
+        Assert.False(stage.Change(8, 0, 2)); // the completed count is read-only
+        Assert.Equal(["start 2370"], stage.Quests.Calls);
+        Assert.Equal(0, stage.Read(8));
+
+        stage.World.Habbo.Quests[2370] = 1;
+        Assert.Equal(1, stage.Read(8));
+        Assert.Equal(2, stage.Module.Read(currentStep, stage.Holder, stage.Frame)!.Value);
+    }
+
+    /// <summary>A room with the quest definitions, driven through the real Give, Change and Remove Variable boxes.</summary>
+    private sealed class Stage
+    {
+        public WiredChestProtocolTests.World World { get; } = new();
+        public QuestRuntime Quests { get; } = new(Event);
+        public WiredVariableModule Module { get; }
+        public WiredVariableHolder Holder { get; }
+        public WiredVariableFrame Frame { get; }
+        private readonly WiredVariableExecutors _executor;
+
+        public Stage(params (uint Id, string Box, string Text)[] definitions)
+        {
+            var directory = new Directory();
+            var bindings = new Dictionary<uint, WiredQuestBinding>();
+
+            foreach (var (id, box, text) in definitions) {
+                Assert.True(WiredBoxRegistry.TryGet(box, out var descriptor));
+                Assert.True(WiredNativeEditorProjection.TryCompile(id, descriptor, WiredNativeEditorProjection.DefaultNative(descriptor) with { Text = text }, out var runtime));
+                Assert.True(WiredVariableDefinitions.TryDecode(box, id, 42, 1, runtime, out var definition, out _));
+                directory.Rows[id] = definition!;
+                bindings[id] = WiredQuestVariables.Binding(box, text)!;
+            }
+
+            Module = new(42, directory, new MemoryWiredVariableStore(), TimeProvider.System,
+                new RoomWiredBuiltinVariables(World.Room, quests: Quests, questBindings: bindings.GetValueOrDefault, questProgress: Quests));
+            _executor = new(Module, TimeProvider.System);
+            Holder = WiredVariableRuntimeFrames.UserHolder(World.Actor);
+            Frame = new(42, [Holder]) { Trigger = [Holder] };
+        }
+
+        public long? Read(uint id) => Module.Read(new(WiredVariableTarget.User, $"custom:{id}"), Holder, Frame)?.Value;
+
+        public bool Give(uint id, int value = 0, bool replace = false) => Run("wf_act_give_var", [0, replace ? 1 : 0, value, 0, 0], id);
+
+        public bool Change(uint id, int operation, int value) => Run("wf_act_change_var_val", [0, operation, 0, value, 0, 0, 0, 0, 0], id);
+
+        public bool Remove(uint id) => Run("wf_act_remove_var", [0, 0, 0], id);
+
+        private bool Run(string box, int[] parameters, uint id) =>
+            _executor.Execute(box, WiredNativeTestSupport.Scalar(box, new() { IntParams = [.. parameters], Text = $"custom:{id}" }), Frame);
+    }
+
+    private sealed class Directory : IWiredVariableDirectory
+    {
+        public Dictionary<uint, WiredVariableDefinition> Rows { get; } = [];
+        public WiredVariableDefinition? Find(uint id) => Rows.GetValueOrDefault(id);
+        public uint? GetRoomOwner(uint roomId) => roomId == 42 ? 1u : null;
+    }
+
+    /// <summary>Records starts and Wired progress writes, and saves progress only for the active Wired quest up to its goal.</summary>
+    private sealed class QuestRuntime(Quest[] table) : IQuestManager, IQuestProgressService
+    {
+        private int _active;
+        public List<string> Calls { get; } = [];
+        public GameClient? Session { get; private set; }
+        public IReadOnlyList<Quest> GetQuests() => table;
+        public Quest? GetQuest(int id) => table.SingleOrDefault(quest => quest.Id == id);
+        public void Init() { }
+        public int GetAmountOfQuestsInCategory(string category) => table.Count(quest => quest.Category == category);
+        public void ProgressUserQuest(GameClient session, QuestType type, int data = 0) => throw new NotSupportedException();
+        public Quest? GetNextQuestInSeries(string category, int number) => throw new NotSupportedException();
+        public void GetList(GameClient session, ClientPacket? message) => throw new NotSupportedException();
+        public void QuestReminder(GameClient session, int questId) => throw new NotSupportedException();
+        public void Cancel(GameClient session) => throw new NotSupportedException();
+        public void StartNext(GameClient session) => throw new NotSupportedException();
+
+        public void Start(GameClient session, int questId)
+        {
+            Calls.Add($"start {questId}");
+            Session = session;
+            session.GetHabbo().Quests.TryAdd(questId, 0);
+            _active = questId;
+        }
+
+        public void SetWiredProgress(GameClient session, Quest quest, int progress)
+        {
+            Calls.Add($"progress {quest.Id} {progress}");
+            Session = session;
+
+            if (quest.Id != _active || quest.GoalType != QuestType.CustomWiredAction) {
+                return;
+            }
+
+            var saved = Math.Clamp(progress, 0, quest.GoalData);
+            session.GetHabbo().Quests[quest.Id] = saved;
+
+            if (quest.IsCompleted(saved)) {
+                _active = 0;
+            }
+        }
     }
 
     public sealed class Quests(Quest[] table) : IQuestManager

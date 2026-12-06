@@ -171,6 +171,9 @@ internal enum CallKind : ushort
     PlayerBubble = 30,
     PlayerFurniCount = 31,
 
+    /// <summary>The chat commands that a player who is online may use. The answer is empty for a player who is not online.</summary>
+    PlayerCommands = 32,
+
     /// <summary>A message to the client part of a player.</summary>
     ClientSend = 40,
 

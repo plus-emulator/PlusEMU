@@ -26,6 +26,9 @@ public interface ICommandManager
     /// <summary>Removes a command that <see cref="TryRegister"/> added. Returns false when the key belongs to another command.</summary>
     bool Unregister(ICommandBase command) => false;
 
+    /// <summary>The commands that the session may use, sorted by key: those with an empty permission key and those with a key that the player's rank has.</summary>
+    IReadOnlyList<ICommandBase> CommandsFor(GameClient session) => [];
+
     void LogCommand(int userId, string data, string? machineId);
     bool TryGetCommand(string command, [NotNullWhen(true)] out ICommandBase? chatCommand);
 }

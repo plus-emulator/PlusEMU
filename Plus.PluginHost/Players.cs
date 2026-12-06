@@ -316,6 +316,8 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
 
     public int Number(string permissionKey, int fallback) => plugin.Rights.Number(state.Id, permissionKey, fallback);
 
+    public ValueTask<IReadOnlyList<CommandInfo>> CommandsAsync() => throw new NotImplementedException();
+
     public async ValueTask WhisperAsync(string text) => await plugin.CallAsync(CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(state.Id, text)));
 
     public async ValueTask AlertAsync(string text) => await plugin.CallAsync(CallKind.PlayerAlert, WireCodec.Encode(new PlayerText(state.Id, text)));

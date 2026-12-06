@@ -148,6 +148,8 @@ public class CommandManager : ICommandManager
 
     public bool Unregister(ICommandBase command) => _commands.TryRemove(new KeyValuePair<string, ICommandBase>(command.Key, command));
 
+    public IReadOnlyList<ICommandBase> CommandsFor(GameClient session) => throw new NotImplementedException();
+
     private static bool MayUse(GameClient session, ICommandBase command) =>
         command.Permission.Length == 0 || session.GetHabbo().Access.Can(command.Permission);
 

@@ -198,14 +198,26 @@ public class QuestManager : IQuestManager, IStartable
             session.GetHabbo().QuestLastCompleted = quest.Id;
             session.Send(new QuestCompletedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), QuestWireKind.Completed)));
 
-            lock (session.GetHabbo().WalletSync) {
-                if (!session.GetHabbo().WalletClosed) {
-                    session.GetHabbo().Duckets += quest.Reward;
-                    session.Send(new HabboActivityPointNotificationComposer(session.GetHabbo().Duckets, quest.Reward));
-                }
-            }
+            PayReward(session, quest);
 
             GetList(session, null);
+        }
+    }
+
+    // The reward is paid in the quest's activity point type. A negative type pays no currency, just like Habbo.
+    private static void PayReward(GameClient session, Quest quest)
+    {
+        var habbo = session.GetHabbo();
+
+        if (!ActivityPointType.IsValid(quest.RewardType)) {
+            return;
+        }
+
+        lock (habbo.WalletSync) {
+            if (!habbo.WalletClosed) {
+                habbo.Currencies[quest.RewardType] += quest.Reward;
+                session.Send(new HabboActivityPointNotificationComposer(habbo.Currencies[quest.RewardType], quest.Reward, quest.RewardType));
+            }
         }
     }
 

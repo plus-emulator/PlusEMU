@@ -38,6 +38,7 @@ public sealed class RoomCommand(IRooms rooms, IFurniDirectory furni) : ICommand
                 "foreign" => await Done(rooms.FireTriggerAsync<NotMine>(Room(words[1]))),
                 "def" => Show(await furni.FindAsync(Number(words[1]))),
                 "defname" => Show(await furni.FindAsync(words[1])),
+                "commands" => await ShowCommands(context.Player),
                 _ => "unknown",
             });
         }
@@ -47,6 +48,14 @@ public sealed class RoomCommand(IRooms rooms, IFurniDirectory furni) : ICommand
         catch (InvalidOperationException e) {
             context.Reply($"error {e.Message}");
         }
+    }
+
+    /// <summary>The number of commands, a colon, then "name|usage|description" for each, split by semicolons.</summary>
+    private static async Task<string> ShowCommands(IPlayer player)
+    {
+        var commands = await player.CommandsAsync();
+
+        return $"{commands.Count}:" + string.Join(';', commands.Select(command => $"{command.Name}|{command.Usage}|{command.Description}"));
     }
 
     private static int Number(string word) => int.Parse(word, CultureInfo.InvariantCulture);

@@ -242,6 +242,8 @@ public class QuestManager : IQuestManager, IStartable
         session.Send(new QuestListComposer(new(message != null, wireQuests)));
     }
 
+    public void SetWiredProgress(GameClient session, Quest quest, int progress) => throw new NotImplementedException();
+
     public void QuestReminder(GameClient session, int questId)
     {
         var quest = GetQuest(questId);

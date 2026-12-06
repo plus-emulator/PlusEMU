@@ -10,7 +10,8 @@ public enum QuestWireKind
 
 public static class QuestWireDataFactory
 {
-    public static QuestWireData Create(GameClient session, Quest quest, int categoryTotal, QuestWireKind kind = QuestWireKind.Started)
+    public static QuestWireData Create(GameClient session, Quest quest, int categoryTotal, QuestWireKind kind = QuestWireKind.Started,
+        DateTimeOffset? now = null)
     {
         var progress = session.GetHabbo().GetQuestProgress(quest.Id);
         var categoryProgress = kind == QuestWireKind.Completed ? quest.Number : quest.Number - 1;

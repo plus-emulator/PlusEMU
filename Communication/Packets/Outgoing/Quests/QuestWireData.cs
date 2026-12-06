@@ -4,7 +4,7 @@ using Plus.HabboHotel.GameClients;
 namespace Plus.Communication.Packets.Outgoing.Quests;
 
 public sealed record QuestWireData(string Category, int CategoryProgress, int CategoryTotal, int RewardType, int Id, bool Started,
-    string ActionName, string DataBit, int Reward, string Name, int UserProgress, int Goal, int TimeUnlock);
+    string ActionName, string DataBit, int Reward, string Name, int UserProgress, int Goal, int SortOrder, string ChainCode = "", int? SecondsLeft = null);
 
 public sealed record QuestListData(bool Send, ImmutableArray<QuestWireData> Quests);
 
@@ -26,7 +26,7 @@ internal static class QuestWireSerializer
         packet.WriteString(quest.Name);
         packet.WriteInteger(quest.UserProgress);
         packet.WriteInteger(quest.Goal);
-        packet.WriteInteger(quest.TimeUnlock);
+        packet.WriteInteger(quest.SortOrder);
         packet.WriteString("");
         packet.WriteString("");
         packet.WriteBoolean(true);

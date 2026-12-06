@@ -9,7 +9,7 @@ The manifest is the file `plugin.json` next to the project file of the plugin. I
   "name": "Guide",
   "version": "1.0.0",
   "authors": ["Plus"],
-  "sdk": "1.0",
+  "sdk": "1.2",
   "messages": 1
 }
 ```

@@ -45,6 +45,7 @@ The three version fields have different names on purpose: each one names the con
 | Let the owner set values | `[Settings]` and `ISettings<T>` | [Settings and texts](settings-and-texts.md) |
 | Let the owner change texts | `[Texts]` and `ITexts<T>`, with `{name}` placeholders | [Settings and texts](settings-and-texts.md) |
 | Declare a permission key | `[PermissionKey]` on a `const string` field | [Permission keys](permission-keys.md) |
+| List the commands a player may use | `await player.CommandsAsync()` | [Commands](commands.md#the-commands-a-player-may-use) |
 | Give a reward once | `IPlayerActions` with a `OnceKey` | [Giving and taking](rewards.md) |
 | Read the time | `TimeProvider` | [How plugin code runs](how-code-runs.md#the-time) |
 | Work again and again | `[Schedule("hh:mm:ss")]` and `IScheduledJob` | [Scheduled jobs](scheduled-jobs.md) |

@@ -14,6 +14,11 @@ public sealed class CommandAttribute(string name) : Attribute
     public string Permission { get; init; } = "";
 }
 
+/// <param name="Name">The command without the colon, such as <c>ha</c>.</param>
+/// <param name="Usage">The words after the command as the hotel writes them, such as <c>%message%</c> or <c>&lt;amount&gt;</c>. Empty when the command takes no words.</param>
+/// <param name="Description">The description as the hotel has it. It may be empty.</param>
+public sealed record CommandInfo(string Name, string Usage, string Description);
+
 public interface ICommand
 {
     ValueTask ExecuteAsync(CommandContext context);

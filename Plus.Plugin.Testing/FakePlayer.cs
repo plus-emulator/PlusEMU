@@ -81,6 +81,8 @@ public sealed class FakePlayer : IPlayer
 
     public int Number(string permissionKey, int fallback) => _numbers.TryGetValue(_hotel.Declared(permissionKey), out var number) ? number : fallback;
 
+    public ValueTask<IReadOnlyList<CommandInfo>> CommandsAsync() => throw new NotImplementedException();
+
     /// <summary>A whisper needs a room. The hotel drops one to a player in no room, also right at login.</summary>
     public async ValueTask WhisperAsync(string text)
     {

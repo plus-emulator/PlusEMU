@@ -1252,6 +1252,41 @@ internal readonly record struct FurniCount(int Count) : IWireBody<FurniCount>
     public static FurniCount Read(ref WireReader reader) => new(reader.ReadInt32());
 }
 
+internal readonly record struct CommandsQuery(int PlayerId) : IWireBody<CommandsQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+    }
+
+    public static CommandsQuery Read(ref WireReader reader) => new(reader.ReadInt32());
+}
+
+internal readonly record struct CommandRow(string Name, string Usage, string Description) : IWireBody<CommandRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Name);
+        writer.WriteString(Usage);
+        writer.WriteString(Description);
+    }
+
+    public static CommandRow Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadString());
+}
+
+internal readonly record struct CommandList(CommandRow[] Commands) : IWireBody<CommandList>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Commands);
+    }
+
+    public static CommandList Read(ref WireReader reader) => new(WireCodec.ReadList<CommandRow>(ref reader, 12));
+}
+
 internal readonly record struct ProfileQuery(int[] Ids, string Name) : IWireBody<ProfileQuery>
 {
     public void Write(WireWriter writer)

@@ -33,6 +33,9 @@ public interface IPlayer
     /// <summary>The number that the player's rank has for a permission key, or the fallback. It is a local read, so a hook may use it.</summary>
     int Number(string permissionKey, int fallback);
 
+    /// <summary>The chat commands that this player may use, sorted by name. It is the same list as the command <c>:commands</c> shows: the commands of the hotel and of every plugin. Empty when the player is offline.</summary>
+    ValueTask<IReadOnlyList<CommandInfo>> CommandsAsync();
+
     ValueTask WhisperAsync(string text);
     ValueTask AlertAsync(string text);
 

@@ -15,11 +15,13 @@ public sealed record WiredVariableDescription(WiredVariableDefinition Definition
     public bool IsDerived { get; init; }
     public bool CanCreateAndDelete => !ReadOnly && !IsBuiltin && !IsDerived && Definition.Target is WiredVariableTarget.User or WiredVariableTarget.Furni;
     public bool CanWriteValue => !ReadOnly && HasValue;
+    /// <summary>A quest or quest chain variable: its own builtin token reads each player's quest state.</summary>
+    public bool IsQuest => !IsDerived && Definition.Link?.Source.Token is { } source && WiredQuestVariables.IsToken(source);
     /// <summary>
     /// A furni or user variable the Variables tab lists holder by holder: one of the room's own boxes, or an echo of one, which shows the
-    /// holders of the variable it echoes.
+    /// holders of the variable it echoes. A quest variable lists the players in the room who started its quest.
     /// </summary>
-    public bool HasHolders => !IsBuiltin && !IsDerived && !Definition.IsPointer && Definition.Target is WiredVariableTarget.User or WiredVariableTarget.Furni
+    public bool HasHolders => IsQuest || !IsBuiltin && !IsDerived && !Definition.IsPointer && Definition.Target is WiredVariableTarget.User or WiredVariableTarget.Furni
         && (Definition.Link is null || IsEcho);
     /// <summary>A holder variable of its own whose values are kept when the holder leaves.</summary>
     public bool IsPermanent => HasHolders && !IsEcho && Definition.IsDurable;

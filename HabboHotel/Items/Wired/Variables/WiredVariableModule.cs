@@ -275,7 +275,18 @@ public sealed class WiredVariableModule(uint roomId, IWiredVariableDirectory dir
 
                 var given = mutation == WiredVariableMutation.Remove ? 0 : transform(held?.Value ?? 0);
 
-                return given is >= int.MinValue and <= int.MaxValue && builtins!.Write(builtin, holder, (int)given, frame, out completed);
+                if (given is < int.MinValue or > int.MaxValue || !builtins!.Write(builtin, holder, (int)given, frame, out completed)) {
+                    return false;
+                }
+
+                // A quest start reports as created and a new progress as changed; the quest itself is never re-created.
+                if (quest && builtins.Read(builtin, holder, frame) is { } written && written.Value != held?.Value) {
+                    _changes.Enqueue(new(roomId, new(0, holder.Target, holder.StorageId),
+                        held is null ? WiredVariableChangeKind.Created : WiredVariableChangeKind.Updated, held, written, holder.EntityId, frame.Depth + 1)
+                    { Origin = origin, InternalKey = RoomWiredBuiltinVariables.Normalize(builtin.Token) });
+                }
+
+                return true;
             }
 
             if (mutation != WiredVariableMutation.Set) {
@@ -945,11 +956,20 @@ public sealed class WiredVariableModule(uint roomId, IWiredVariableDirectory dir
         }
     }
 
-    /// <summary>The reference whose changes a Variable Changed trigger on this reference sees. An Echo reports the changes of the variable it mirrors.</summary>
+    /// <summary>
+    /// The reference whose changes a Variable Changed trigger on this reference sees. An Echo reports the changes of the variable it mirrors,
+    /// and a quest variable those of its own quest token.
+    /// </summary>
     public WiredVariableReference ChangeSource(WiredVariableReference reference)
     {
         lock (_gate) {
-            return Resolve(reference, false)?.Definition is { } terminal && terminal.RoomId == roomId && terminal.Token != reference.Token
+            var resolved = Resolve(reference, false);
+
+            if (resolved?.Builtin is { } builtin && RoomWiredBuiltinVariables.IsQuestValue(builtin)) {
+                return builtin;
+            }
+
+            return resolved?.Definition is { } terminal && terminal.RoomId == roomId && terminal.Token != reference.Token
                 && TryDefinitionId(reference.Token, out _) ? new(reference.Target, terminal.Token) : reference;
         }
     }

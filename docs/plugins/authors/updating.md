@@ -42,6 +42,7 @@ What happens during the reload:
 
 | SDK | What is new |
 |---|---|
+| `1.2` | `IPlayer.CommandsAsync()` lists the chat commands that a player may use, and the fake hotel has `AddHotelCommand`. A plugin that uses them needs `"sdk": "1.2"`. |
 | `1.1` | `FurniToMove` has `State` and `Height`, so `MoveAsync` can set the state and the height of a furni. A plugin that uses them needs `"sdk": "1.1"`. |
 | `1.0` | The first SDK. |
 

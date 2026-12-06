@@ -35,3 +35,22 @@ public sealed class GivePointsCommand(IPlayers players, Points points) : IComman
     }
 }
 #endregion
+
+#region list
+public sealed record FindArguments(string Start);
+
+[Command("findcommand", Description = "Shows your commands that start with a word")]
+public sealed class FindCommandCommand : ICommand<FindArguments>
+{
+    public async ValueTask ExecuteAsync(CommandContext context, FindArguments arguments)
+    {
+        var found = (await context.Player.CommandsAsync())
+            .Where(command => command.Name.StartsWith(arguments.Start, StringComparison.OrdinalIgnoreCase))
+            .Take(10)
+            .Select(command => $":{command.Name} {command.Usage}".TrimEnd())
+            .ToList();
+
+        context.Reply(found.Count > 0 ? string.Join(", ", found) : $"No command starts with {arguments.Start}.");
+    }
+}
+#endregion

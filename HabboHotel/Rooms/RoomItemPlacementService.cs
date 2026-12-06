@@ -602,15 +602,15 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
     private static double BuildHeight(Room room, GameClient session, Item item, int x, int y, int rotation) =>
         room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id)?.BuildHeight is { } height ? AboveFloor(room, item, x, y, rotation, height) : -1;
 
-    // A height never below the floor under the item's footprint, or -1 when the footprint leaves the map.
+    // A height never below the floor under the item's footprint, or -1 when the footprint leaves the map or the floor.
     private static double AboveFloor(Room room, Item item, int x, int y, int rotation, double height)
     {
         var map = room.GetGameMap();
         var footprint = Gamemap.GetAffectedTiles(item.Definition.Length, item.Definition.Width, x, y, rotation).Values
             .Select(tile => (X: tile.X, Y: tile.Y)).Append((X: x, Y: y)).ToArray();
 
-        // An off-map tile is refused by the placement itself.
-        if (footprint.Any(tile => !map.ValidTile(tile.X, tile.Y))) {
+        // Normal stacking then refuses a tile off the map or without floor.
+        if (footprint.Any(tile => !map.ValidTile(tile.X, tile.Y) || map.Model.SqState[tile.X, tile.Y] == SquareState.Blocked)) {
             return -1;
         }
 

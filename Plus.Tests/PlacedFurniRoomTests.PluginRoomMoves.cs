@@ -60,6 +60,25 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task AFurniWithAHeightNeverGoesOnATileWithoutFloor()
+    {
+        Set("_gamemap", new Gamemap(_room, new RoomModel("hole", 0, 0, 0, 0, "0000\r0x00\r0000\r0000", 0, 0, false),
+            TestLogging.Navigation, _roomSettings, TestGroupManager.Empty, TestNavigationDatabase.Instance, TestNavigationRewards.Instance));
+        _room.GetGameMap().GenerateMaps();
+        var chair = Add(30, 3, 3, height: 1);
+        var bench = Add(31, 0, 3, height: 1, width: 2);
+        RoomsInventory(Owned(60, RoomsDefinition(120)));
+
+        var (_, moved) = await RoomsBridge(RoomsPlacement()).MoveFurniAsync(new(42, 7, [new(30, 1, 1, 0, "", true, 0), new(31, 0, 1, 0, "", true, 1)]));
+        var (_, placed) = await RoomsBridge(RoomsPlacement()).PlaceFurniAsync(new(42, 7, [new(120, 1, 1, 0, "", true, 0)]));
+
+        Assert.Equal((0, 2, 0), (moved.Done, moved.Failures.Length, placed.Done));
+        Assert.Equal((3, 3), (chair.GetX, chair.GetY));
+        Assert.Equal((0, 3), (bench.GetX, bench.GetY));
+        Assert.Null(_room.GetRoomItemHandler().GetItem(60));
+    }
+
+    [Fact]
     public async Task APluginMoveOnTheSameTileChangesOnlyTheHeightOrNothing()
     {
         var chair = Add(30, 1, 1, height: 1);

@@ -154,7 +154,7 @@ public static class WiredVariableDefinitions
                 break;
             case "wf_var_quest":
             case "wf_var_quest_chain":
-                // A read-only user variable over the real quest tables; its own builtin token reads the player's quest state.
+                // A user variable over the real quest tables; its own builtin token reads and writes the player's quest state.
                 if (ints.Length != 0 || configuration.VariableIds.Length != 0 || WiredQuestVariables.Binding(name, text.Contains('\t') ? text : "") is null) {
                     return false;
                 }
@@ -163,7 +163,7 @@ public static class WiredVariableDefinitions
                 target = WiredVariableTarget.User;
                 availability = WiredVariableAvailability.RoomActive;
                 hasValue = true;
-                link = new(roomId, new(WiredVariableTarget.User, WiredQuestVariables.Token(itemId)), true);
+                link = new(roomId, new(WiredVariableTarget.User, WiredQuestVariables.Token(itemId)), false);
                 break;
             case "wf_var_dailytask":
                 // Name TAB task text. PlusEMU has no daily tasks, so this is a user variable that Wired effects set; the task text is kept with the box.

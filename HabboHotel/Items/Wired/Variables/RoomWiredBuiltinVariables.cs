@@ -174,6 +174,10 @@ public sealed class RoomWiredBuiltinVariables(Room room,
     public static bool CarriesPresenceValue(WiredVariableReference reference) => reference.Target == WiredVariableTarget.User
         && Normalize(reference.Token) == "@handitem";
 
+    /// <summary>A quest variable: Give starts the quest, its value is the quest progress, and Remove leaves the quest.</summary>
+    public static bool IsQuestValue(WiredVariableReference reference) => reference.Target == WiredVariableTarget.User
+        && WiredQuestVariables.TryParseKey(Normalize(reference.Token), out _);
+
     /// <summary>
     /// A built-in that Give and Remove Variable save on but never change: @habbicon. A placeholder reads null after each.
     /// </summary>
@@ -240,6 +244,12 @@ public sealed class RoomWiredBuiltinVariables(Room room,
 
             if (avatar is null || !Matches(avatar, holder)) {
                 return false;
+            }
+
+            if (WiredQuestVariables.TryParseKey(key, out var questDefinition)) {
+                return !avatar.IsBot && quests is not null && questProgress is not null && questBindings?.Invoke(questDefinition) is { } binding
+                    && avatar.GetClient() is { } session && session.GetHabbo() is not null
+                    && WiredQuestVariables.Write(quests, questProgress, binding, session, value);
             }
 
             if (key == "@handitem" && value is >= 0 and <= 9999) {
@@ -441,8 +451,9 @@ public sealed class RoomWiredBuiltinVariables(Room room,
 
         var habbo = avatar.GetClient()?.GetHabbo();
 
-        return part == WiredQuestVariables.CurrentStepPart ? WiredQuestVariables.CurrentStep(quests, binding, habbo)
-            : WiredQuestVariables.Read(quests, binding, habbo);
+        var value = WiredQuestVariables.Read(quests, binding, habbo);
+
+        return part == WiredQuestVariables.CurrentStepPart && value is not null ? WiredQuestVariables.CurrentStep(quests, binding, habbo) : value;
     }
 
     private long? ReadAvatar(string key, WiredVariableHolder holder)

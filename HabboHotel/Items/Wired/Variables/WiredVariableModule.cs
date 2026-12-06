@@ -263,11 +263,13 @@ public sealed class WiredVariableModule(uint roomId, IWiredVariableDirectory dir
         }
 
         if (resolved.Builtin is { } builtin) {
-            if (mutation != WiredVariableMutation.Set && RoomWiredBuiltinVariables.CarriesPresenceValue(builtin)) {
+            var quest = RoomWiredBuiltinVariables.IsQuestValue(builtin);
+
+            if (mutation != WiredVariableMutation.Set && (quest || RoomWiredBuiltinVariables.CarriesPresenceValue(builtin))) {
                 var held = builtins?.Read(builtin, holder, frame);
 
-                // Give keeps a present value; Replace sets it; Remove takes it away.
-                if (mutation == WiredVariableMutation.Give && held is not null || mutation == WiredVariableMutation.Remove && held is null) {
+                // Give keeps a present value; Replace sets it; Remove takes it away, except from a quest, which stays.
+                if (mutation == WiredVariableMutation.Give && held is not null || mutation == WiredVariableMutation.Remove && (held is null || quest)) {
                     return false;
                 }
 

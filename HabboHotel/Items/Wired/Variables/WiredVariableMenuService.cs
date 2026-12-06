@@ -3,6 +3,7 @@ using Plus.Communication.Packets;
 using Plus.Communication.Packets.Outgoing.WiredVariables;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.PathFinding;
 
 namespace Plus.HabboHotel.Items.Wired.Variables;
 
@@ -126,7 +127,7 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
 
         var menu = Menu(room);
 
-        if (!menu.Write(request.Target, request.TargetId, request.DefinitionId, request.Value, WiredVariableMutation.Set, request.Token)) {
+        if (!AsRoomTick(room, () => menu.Write(request.Target, request.TargetId, request.DefinitionId, request.Value, WiredVariableMutation.Set, request.Token))) {
             session.SendNotification("The variable value could not be changed.");
         }
 
@@ -165,7 +166,7 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
         uint definitionId = 0;
         var custom = token.StartsWith("custom:", StringComparison.Ordinal) && WiredVariableModule.TryDefinitionId(token, out definitionId);
 
-        Menu(room).Write(target, targetId, custom ? definitionId : 0, request.Value, mutation, custom ? "" : token);
+        AsRoomTick(room, () => Menu(room).Write(target, targetId, custom ? definitionId : 0, request.Value, mutation, custom ? "" : token));
     }
 
     /// <summary>
@@ -206,12 +207,22 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
                 session.SendNotification("You do not have permission to clear variable holders.");
             }
         }
-        else if (!menu.Write(request.Target, request.TargetId, request.DefinitionId, request.Value,
-            request.Action == 1 ? WiredVariableMutation.Remove : WiredVariableMutation.Replace)) {
+        else if (!AsRoomTick(room, () => menu.Write(request.Target, request.TargetId, request.DefinitionId, request.Value,
+            request.Action == 1 ? WiredVariableMutation.Remove : WiredVariableMutation.Replace))) {
             session.SendNotification("The variable value could not be changed.");
         }
 
         SendSnapshot(room, session, menu.Snapshot(), exact);
+    }
+
+    // A write that moves a furni carries the users on it at once, as in a room tick, instead of on the next tick.
+    private static bool AsRoomTick(Room room, Func<bool> write)
+    {
+        lock (room.NavigationSync) {
+            using var owner = RoomOwnerScope.Enter(room);
+
+            return write();
+        }
     }
 
     private static void SendSnapshot(Room room, GameClient session, WiredVariableMenuSnapshot snapshot, bool exact)

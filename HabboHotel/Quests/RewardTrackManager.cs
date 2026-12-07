@@ -92,7 +92,21 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     }
 
     /// <summary>Swaps in the stored track definitions. Player progress stays as it is.</summary>
-    public Task ReloadDefinitions() => throw new NotImplementedException();
+    public async Task ReloadDefinitions()
+    {
+        try {
+            var tracks = await LoadDefinitions();
+
+            lock (_definitions) {
+                _tracks = tracks;
+            }
+
+            _logger.LogInformation("Reloaded {Count} reward tracks.", tracks.Count);
+        }
+        catch (Exception exception) {
+            _logger.LogError(exception, "Reward track definitions failed to reload. The loaded tracks stay.");
+        }
+    }
 
     public void Progress(GameClient session, string actionType, int amount = 1) => Progress(session, actionType, amount, null);
 
@@ -162,7 +176,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
 
         var now = _clock.GetUtcNow();
-        var track = FindActive(Snapshot(), trackId, now);
+        var track = FindLive(Snapshot(), trackId, now);
         var task = track?.Tasks.FirstOrDefault(task => string.Equals(task.Id, taskId, StringComparison.Ordinal));
 
         if (track == null || task == null || !string.Equals(task.ActionType, RewardTrackActions.CustomWiredAction, StringComparison.Ordinal)) {
@@ -190,11 +204,6 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
 
     /// <summary>Sends the live tracks. <paramref name="reload"/> tells an open track window that the list changed.</summary>
     public void SendTracks(GameClient session, bool reload)
-    {
-        throw new NotImplementedException();
-    }
-
-    private void SendTracksBeforeCampaigns(GameClient session)
     {
         if (session == null) {
             return;
@@ -224,7 +233,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 wire.Add(RewardTrackWireSnapshot.Capture(track, StateFor(habbo.Id, track.Id)));
             }
 
-            SendTrackPacket(session, new RewardTracksComposer(false, System.Collections.Immutable.ImmutableArray.CreateRange(wire), false));
+            SendTrackPacket(session, new RewardTracksComposer(false, System.Collections.Immutable.ImmutableArray.CreateRange(wire), reload));
         }
     }
 
@@ -248,7 +257,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
             }
 
             var now = _clock.GetUtcNow();
-            var track = FindActive(Snapshot(), trackId, now);
+            var track = FindLive(Snapshot(), trackId, now);
             var state = track == null ? null : StateFor(habbo.Id, track.Id);
             var result = RewardTrackRules.PreviewClaim(track, state, prizeId);
 
@@ -270,7 +279,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return Task.CompletedTask;
             }
 
-            if (StoreClaim(habbo, track.Id, prize.Id, resolved, now) is not { } delivered) {
+            if (StoreClaim(habbo, track, prize.Id, resolved, now) is not { } delivered) {
                 // Nothing was committed; the prize stays claimable so the player can retry.
                 LogClaim(habbo.Id, trackId, prizeId, RewardTrackResults.Unknown);
                 SendTrackPacket(session, new RewardTrackClaimResultComposer(trackId, prizeId, RewardTrackResults.Unknown));
@@ -312,7 +321,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return;
             }
 
-            var track = FindActive(Snapshot(), trackId, _clock.GetUtcNow());
+            var track = FindLive(Snapshot(), trackId, _clock.GetUtcNow());
             var state = track == null ? null : StateFor(habbo.Id, track.Id);
 
             lock (habbo.WalletSync) {
@@ -437,10 +446,10 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                                  && definition.ProductType == (furni.Type == ItemType.Wall ? "i" : "s"))
             .MinBy(definition => definition.Id);
 
-    private Delivered? StoreClaim(Habbo habbo, string trackId, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
+    private Delivered? StoreClaim(Habbo habbo, RewardTrack track, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
     {
         if (grant is not RewardTrackCurrencyGrant currency) {
-            return InsertClaim(habbo, trackId, prizeId, grant, claimedAt);
+            return InsertClaim(habbo, track, prizeId, grant, claimedAt);
         }
 
         lock (habbo.WalletSync) {
@@ -456,7 +465,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return null;
             }
 
-            if (InsertClaim(habbo, trackId, prizeId, grant, claimedAt) is not { } delivered) {
+            if (InsertClaim(habbo, track, prizeId, grant, claimedAt) is not { } delivered) {
                 return null;
             }
 
@@ -471,14 +480,21 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    private Delivered? InsertClaim(Habbo habbo, string trackId, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
+    private Delivered? InsertClaim(Habbo habbo, RewardTrack track, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
     {
         var userId = habbo.Id;
+        var trackId = track.Id;
 
         try {
             using var connection = _database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction();
+
+            // The shared row lock makes a staff disable wait until this claim commits, so a claim never pays after it.
+            if (!_campaigns.LockLive(track.CampaignId, claimedAt, connection, transaction)) {
+                return null;
+            }
+
             connection.Execute(
                 "INSERT INTO users_reward_track_prizes (user_id, track_id, prize_id, claimed_at) VALUES (@userId, @trackId, @prizeId, @claimedAt)",
                 new { userId, trackId, prizeId, claimedAt = claimedAt.UtcDateTime }, transaction);
@@ -695,11 +711,11 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         using var connection = _database.Connection();
         var trackRows = (await connection.QueryAsync<TrackRow>(
             """
-            SELECT id AS Id, theme AS Theme, sort_order AS SortOrder, starts_at AS StartsAt, ends_at AS EndsAt,
+            SELECT id AS Id, campaign_id AS CampaignId, theme AS Theme, sort_order AS SortOrder,
                    has_premium <> 0 AS HasPremium, premium_task_points_boost AS Boost,
                    premium_instant_points AS InstantPoints, premium_cost_diamonds AS CostDiamonds,
                    premium_cost_credits AS CostCredits
-            FROM reward_tracks WHERE enabled <> 0
+            FROM reward_tracks
             """)).ToList();
         var taskRows = (await connection.QueryAsync<TaskRow>(
             """
@@ -758,9 +774,9 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    private bool IsLive(RewardTrack track, DateTimeOffset now) => throw new NotImplementedException();
+    private bool IsLive(RewardTrack track, DateTimeOffset now) => _campaigns.Book.IsLive(track.CampaignId, now);
 
-    private RewardTrack? FindActive(List<RewardTrack> tracks, string trackId, DateTimeOffset now)
+    private RewardTrack? FindLive(List<RewardTrack> tracks, string trackId, DateTimeOffset now)
     {
         foreach (var track in tracks) {
             if (track.Id == trackId && IsLive(track, now)) {

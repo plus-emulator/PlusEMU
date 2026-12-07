@@ -2366,17 +2366,16 @@ DROP TABLE IF EXISTS `reward_tracks`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `reward_tracks` (
   `id` varchar(64) NOT NULL,
+  `campaign_id` int(11) NOT NULL,
   `theme` varchar(64) NOT NULL DEFAULT 'blue',
   `sort_order` int(11) NOT NULL DEFAULT 0,
-  `starts_at` datetime(6) DEFAULT NULL,
-  `ends_at` datetime(6) DEFAULT NULL,
   `has_premium` tinyint(1) NOT NULL DEFAULT 0,
   `premium_task_points_boost` double NOT NULL DEFAULT 0,
   `premium_instant_points` int(11) NOT NULL DEFAULT 0,
   `premium_cost_diamonds` int(11) NOT NULL DEFAULT 0,
   `premium_cost_credits` int(11) NOT NULL DEFAULT 0,
-  `enabled` tinyint(1) NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `campaign_id` (`campaign_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -13535,6 +13534,20 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `campaign_calendars` WRITE;
 /*!40000 ALTER TABLE `campaign_calendars` DISABLE KEYS */;
 /*!40000 ALTER TABLE `campaign_calendars` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `campaigns`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `campaigns` WRITE;
+/*!40000 ALTER TABLE `campaigns` DISABLE KEYS */;
+INSERT INTO `campaigns` VALUES
+(1,'introduction','introduction','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-07 00:00:00.000000');
+/*!40000 ALTER TABLE `campaigns` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -105005,7 +105018,7 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `reward_tracks` WRITE;
 /*!40000 ALTER TABLE `reward_tracks` DISABLE KEYS */;
 INSERT INTO `reward_tracks` VALUES
-('introduction','blue',0,NULL,NULL,1,1.5,25,0,25,1);
+('introduction',1,'blue',0,1,1.5,25,0,25);
 /*!40000 ALTER TABLE `reward_tracks` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;

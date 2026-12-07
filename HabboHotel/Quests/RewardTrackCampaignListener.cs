@@ -1,9 +1,27 @@
+using Microsoft.Extensions.DependencyInjection;
 using Plus.HabboHotel.Campaigns;
+using Plus.HabboHotel.GameClients;
 
 namespace Plus.HabboHotel.Quests;
 
 /// <summary>Sends the reward track list again to every online player when a campaign with a track changes.</summary>
 public sealed class RewardTrackCampaignListener(IServiceProvider services) : ICampaignListener
 {
-    public Task CampaignsChanged(CampaignChange change) => throw new NotImplementedException();
+    // The tracks need the campaigns and the campaigns need every listener, so the tracks are looked up on each change.
+    public async Task CampaignsChanged(CampaignChange change)
+    {
+        var tracks = services.GetRequiredService<RewardTrackManager>();
+
+        if ((change.ContentChanged & CampaignContent.RewardTrack) != 0) {
+            await tracks.ReloadDefinitions();
+        }
+
+        if (!change.Affects(CampaignContent.RewardTrack)) {
+            return;
+        }
+
+        foreach (var session in services.GetRequiredService<IGameClientManager>().GetClients) {
+            tracks.SendTracks(session, reload: true);
+        }
+    }
 }

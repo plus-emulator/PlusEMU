@@ -200,15 +200,15 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
     {
         var created = (await _store.Create(Edit("xmas2026", new(false, null, null)), Campaign.HotelOwner, Audit("create", 5))).Campaign!;
 
-        var stale = await _store.Delete(created.Code, 2, Audit("delete", 5));
+        var stale = await _store.Delete(created.Code, 2, Audit("delete", 5), _ => true);
         Assert.Equal((CampaignEditError.Conflict, created), (stale.Error, stale.Campaign));
         Assert.Single(await _store.LoadAll());
 
-        var deleted = await _store.Delete(created.Code, 1, Audit("delete", 6));
+        var deleted = await _store.Delete(created.Code, 1, Audit("delete", 6), _ => true);
         Assert.True(deleted.Ok);
         Assert.Empty(await _store.LoadAll());
         Assert.Equal([(created.Id.Value, (int?)5, "create", 1), (created.Id.Value, (int?)6, "delete", 1)], AuditRows());
-        Assert.Equal(CampaignEditError.NotFound, (await _store.Delete(created.Code, 1, Audit("delete", 6))).Error);
+        Assert.Equal(CampaignEditError.NotFound, (await _store.Delete(created.Code, 1, Audit("delete", 6), _ => true)).Error);
     }
 
     [RoomComponentDatabaseFact]

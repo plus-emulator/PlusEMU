@@ -17,7 +17,7 @@ public interface ICampaignStore
     Task<CampaignEditResult> Change(CampaignCode code, int revision, CampaignAudit audit, CampaignScheduleEdit? schedule,
         Func<Campaign, CampaignTransaction, Task<ContentWriteOutcome>>? content);
 
-    Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit);
+    Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit, Func<Campaign, bool> mayDelete);
 
     bool LockLive(CampaignId id, DateTimeOffset now, IDbConnection connection, IDbTransaction transaction);
 }
@@ -99,7 +99,7 @@ public sealed class CampaignStore(IDatabase database) : ICampaignStore
         return new CampaignEditResult(CampaignEditError.None, stored);
     });
 
-    public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit) => InTransaction(async (connection, transaction) =>
+    public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit, Func<Campaign, bool> mayDelete) => InTransaction(async (connection, transaction) =>
     {
         var stored = await Find(connection, transaction, code, lockRow: true);
 

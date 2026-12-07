@@ -78,18 +78,18 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
     public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignActor actor) =>
         Write(CampaignContent.None, () => Book.Find(code) is { } campaign && !MayDelete(campaign, actor)
             ? Task.FromResult(new CampaignEditResult(CampaignEditError.OwnedByPlugin, campaign))
-            : _store.Delete(code, revision, Audit(actor, "delete")));
+            : _store.Delete(code, revision, Audit(actor, "delete"), _ => true));
 
     public Task<CampaignEditResult> EditContent(CampaignCode code, int revision, CampaignActor actor, CampaignContent kind,
         Func<Campaign, CampaignTransaction, Task<ContentWriteOutcome>> write) =>
         Write(kind, () => _store.Change(code, revision, Audit(actor, "content:" + kind.ToString().ToLowerInvariant()), null, write));
 
-    public async Task<Campaign> Ensure(CampaignCode code, string name, CampaignWindow window, string owner)
+    public async Task<CampaignEditResult> Ensure(CampaignCode code, string name, CampaignWindow window, string owner)
     {
         var result = await Write(CampaignContent.None, () =>
             _store.Create(new(code, 0, name, window, CampaignPromo.None), owner, new(null, "ensure", owner, _clock.GetUtcNow())));
 
-        return result.Campaign!;
+        return new CampaignEditResult(CampaignEditError.None, result.Campaign);
     }
 
     public bool LockLive(CampaignId? id, DateTimeOffset now, IDbConnection connection, IDbTransaction transaction) =>

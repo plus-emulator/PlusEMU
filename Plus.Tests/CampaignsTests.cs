@@ -152,13 +152,13 @@ public sealed class CampaignsTests
         Assert.Equal(2, listener.Changes.Count);
         Assert.True(campaigns.Book.Find(Code("xmas2026"))!.Window.Enabled);
 
-        var content = await campaigns.EditContent(Code("xmas2026"), saved.Campaign!.Revision, new CampaignActor.Plugin("campaigns"), CampaignContent.Quests,
+        var content = await campaigns.EditContent(Code("xmas2026"), saved.Campaign!.Revision, new CampaignActor.Plugin("campaigns", null), CampaignContent.Quests,
             (_, _) => Task.FromResult(new ContentWriteOutcome(true)));
         Assert.True(content.Ok);
         Assert.Equal(("content:quests", (int?)null, "xmas2026"), Last(store));
         Assert.Equal(CampaignContent.Quests, listener.Changes[^1].ContentChanged);
 
-        var ensured = await campaigns.Ensure(Code("battlepass_s2"), "Season 2", new(true, Now, Now.AddDays(60)), "plugin:battlepass");
+        var ensured = (await campaigns.Ensure(Code("battlepass_s2"), "Season 2", new(true, Now, Now.AddDays(60)), "plugin:battlepass")).Campaign!;
         Assert.Equal("plugin:battlepass", ensured.Owner);
         Assert.Equal(("ensure", (int?)null, "battlepass_s2"), Last(store));
         Assert.Equal(4, listener.Changes.Count);
@@ -180,7 +180,7 @@ public sealed class CampaignsTests
 
         var ensured = await campaigns.Ensure(Code("battlepass_s1"), "Renamed", new(false, Now, Now.AddDays(1)), "plugin:battlepass");
 
-        Assert.Equal(existing, ensured);
+        Assert.Equal((CampaignEditError.None, existing), (ensured.Error, ensured.Campaign));
         Assert.Equal(existing, Assert.Single(campaigns.Book.All));
         Assert.Empty(store.Audits);
         Assert.Empty(listener.Changes);
@@ -193,11 +193,11 @@ public sealed class CampaignsTests
         await campaigns.Start();
 
         Assert.Equal(CampaignEditError.OwnedByPlugin, (await campaigns.Delete(Code("battlepass_s1"), 1, Alice)).Error);
-        Assert.Equal(CampaignEditError.OwnedByPlugin, (await campaigns.Delete(Code("battlepass_s1"), 1, new CampaignActor.Plugin("campaigns"))).Error);
+        Assert.Equal(CampaignEditError.OwnedByPlugin, (await campaigns.Delete(Code("battlepass_s1"), 1, new CampaignActor.Plugin("campaigns", null))).Error);
         Assert.Empty(store.Audits);
         Assert.Empty(listener.Changes);
 
-        Assert.True((await campaigns.Delete(Code("battlepass_s1"), 1, new CampaignActor.Plugin("battlepass"))).Ok);
+        Assert.True((await campaigns.Delete(Code("battlepass_s1"), 1, new CampaignActor.Plugin("battlepass", null))).Ok);
         Assert.Empty(campaigns.Book.All);
     }
 
@@ -427,7 +427,7 @@ public sealed class CampaignsTests
             return new(CampaignEditError.None, changed);
         }
 
-        public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit)
+        public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit, Func<Campaign, bool> mayDelete)
         {
             var row = Rows.FirstOrDefault(row => row.Code == code);
 

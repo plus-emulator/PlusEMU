@@ -16,7 +16,8 @@ public interface ICampaigns
     Task<CampaignEditResult> EditContent(CampaignCode code, int revision, CampaignActor actor, CampaignContent kind,
         Func<Campaign, CampaignTransaction, Task<ContentWriteOutcome>> write);
 
-    Task<Campaign> Ensure(CampaignCode code, string name, CampaignWindow window, string owner);
+    /// <summary>Creates the campaign when the code is free. An existing campaign is returned unchanged.</summary>
+    Task<CampaignEditResult> Ensure(CampaignCode code, string name, CampaignWindow window, string owner);
 
     /// <summary>Locks the row for share in the caller's transaction, so a staff save waits for the claim.</summary>
     bool LockLive(CampaignId? id, DateTimeOffset now, IDbConnection connection, IDbTransaction transaction);
@@ -49,7 +50,7 @@ public abstract record CampaignActor
 
     public sealed record Rcon : CampaignActor;
 
-    public sealed record Plugin(string PluginId) : CampaignActor;
+    public sealed record Plugin(string PluginId, int? StaffUserId) : CampaignActor;
 }
 
 public sealed record CampaignScheduleEdit(CampaignCode Code, int Revision, string Name, CampaignWindow Window, CampaignPromo Promo);

@@ -4,6 +4,7 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
+using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Moderation;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
@@ -273,7 +274,9 @@ public sealed class RoomChatService(
             message = habbo.Access.Can(PermissionKeys.ChatFilterBypass) ? asked : wordFilterManager.CheckMessage(asked);
         }
 
-        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, user.LastBubble, false)) {
+        // Wired never reads the words of a whisper, for privacy. It only learns that the user whispered.
+        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, "", user.LastBubble, WiredChatType.Whisper)) {
+            room.GetWired().AfterFlash(() => session.Send(new WiredChatComposer(user.VirtualId, user.VirtualId, message, user.LastBubble, -1, true)));
             room.GetWired().FinishSpeech();
 
             return;

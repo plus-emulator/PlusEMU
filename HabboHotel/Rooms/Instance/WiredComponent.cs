@@ -125,7 +125,8 @@ public partial class WiredComponent : IWiredRuntimeOperations
         // The hidden message is echoed to its speaker as a whisper, after the stack's flash and its messages.
         _engine.SpeechHidden = evt =>
         {
-            if (evt.Actor?.GetClient() is not { } client) {
+            // The chat service echoes a hidden whisper, because Wired never holds its words.
+            if (evt.ChatType == WiredChatType.Whisper || evt.Actor?.GetClient() is not { } client) {
                 return;
             }
 
@@ -664,7 +665,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
             EventItem = arguments.OfType<Item>().FirstOrDefault(),
             Message = kind == WiredEventKind.Speech ? arguments.OfType<string>().FirstOrDefault() ?? "" : "",
             ChatStyle = kind == WiredEventKind.Speech ? arguments.OfType<int>().FirstOrDefault() : 0,
-            ChatType = kind == WiredEventKind.Speech && arguments.OfType<bool>().FirstOrDefault() ? 1 : 0
+            ChatType = kind == WiredEventKind.Speech ? arguments.OfType<WiredChatType>().FirstOrDefault() : WiredChatType.Talk
         };
 
         if (kind is WiredEventKind.GameStart or WiredEventKind.GameEnd) {

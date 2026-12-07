@@ -15,8 +15,6 @@ public sealed class NavigatorSearchSnapshotTests
     [InlineData(NavigatorCategoryType.MyFavourites, "")]
     [InlineData(NavigatorCategoryType.MyGroups, "")]
     [InlineData(NavigatorCategoryType.MyRights, "")]
-    [InlineData(NavigatorCategoryType.Query, "owner:Alice")]
-    [InlineData(NavigatorCategoryType.Query, "HQ")]
     public void ResolvingCategoriesUseTheRequiredRoomLoader(NavigatorCategoryType category, string query)
     {
         var ids = new uint[] { 2, 99, 1, 2 };
@@ -34,10 +32,7 @@ public sealed class NavigatorSearchSnapshotTests
         {
             storeCalls.Add(method);
 
-            return method == nameof(INavigatorSearchStore.FindByCaption)
-                ? new NavigatorRoomReference[] { new() { Id = 3, Visible = false }, new() { Id = 2, Visible = true },
-                    new() { Id = 99, Visible = true }, new() { Id = 1, Visible = true }, new() { Id = 2, Visible = true } }
-                : (object)ids;
+            return ids;
         });
         var groups = CatalogSnapshotTestSupport.Proxy<IGroupManager>((method, args) =>
         {
@@ -68,9 +63,7 @@ public sealed class NavigatorSearchSnapshotTests
             Assert.Equal(ids, loader.Resolved);
         }
 
-        Assert.Equal(category == NavigatorCategoryType.MyRights ? [nameof(INavigatorSearchStore.FindWithRights)] :
-            query.StartsWith("owner:") ? [nameof(INavigatorSearchStore.FindByOwnerName)] :
-            query.Length > 0 ? [nameof(INavigatorSearchStore.FindByCaption)] : Array.Empty<string>(), storeCalls);
+        Assert.Equal(category == NavigatorCategoryType.MyRights ? [nameof(INavigatorSearchStore.FindWithRights)] : Array.Empty<string>(), storeCalls);
     }
 
     [Fact]

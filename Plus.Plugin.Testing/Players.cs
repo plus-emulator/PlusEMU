@@ -13,8 +13,6 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
     private const long LongestEffectOrMute = 365L * 24 * 60 * 60;
     private const long LongestBan = 100L * 365 * 24 * 60 * 60;
 
-    private static readonly HashSet<int> Currencies = [-1, 0, 5, 103];
-
     public IReadOnlyCollection<IPlayer> Online => hotel.Known.Where(player => player.IsOnline).ToList();
 
     public IPlayerActions Actions => this;
@@ -76,7 +74,8 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
         {
             var player = Known(playerId);
 
-            if (!Currencies.Contains(currency.Type)) {
+            // -1 is credits. Every other currency is an activity point type from 0 up.
+            if (currency.Type < -1) {
                 throw Invalid($"This hotel has no currency with the number {currency.Type}.");
             }
 
@@ -161,7 +160,30 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
         OnlinePlayer(playerId).Effects.Add(new(effectId, duration));
     }
 
-    public ValueTask ShowEffectAsync(PlayerId playerId, int effectId) => throw new NotImplementedException();
+    public async ValueTask ShowEffectAsync(PlayerId playerId, int effectId)
+    {
+        await hotel.CallAsync(null, false);
+
+        if (effectId is < 0 or > HighestEffect) {
+            throw Invalid($"A shown effect has an id from 0 to {HighestEffect}. 0 takes it off.");
+        }
+
+        var player = OnlinePlayer(playerId);
+
+        if (player.RoomId is not { } roomId) {
+            throw Invalid("The player is not in a room.");
+        }
+
+        player.ShownEffect = effectId;
+
+        if (hotel.Rooms.All.FirstOrDefault(room => room.Info.Id == roomId) is { } room) {
+            for (var index = 0; index < room.Avatars.Count; index++) {
+                if (room.Avatars[index].PlayerId == playerId) {
+                    room.Avatars[index] = room.Avatars[index] with { Effect = effectId };
+                }
+            }
+        }
+    }
 
     public async ValueTask KickAsync(PlayerId playerId, string reason = "")
     {

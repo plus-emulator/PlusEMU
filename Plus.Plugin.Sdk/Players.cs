@@ -84,6 +84,10 @@ public enum GrantResult
     AlreadyDone,
 }
 
+/// <summary>
+/// A currency by the number that the client uses: -1 is credits, and every number from 0 up is an activity point type,
+/// such as 0 for duckets, 5 for diamonds, 103 for GOTW points or the number of a seasonal currency. Any other number is refused.
+/// </summary>
 public readonly record struct Currency(int Type)
 {
     public static readonly Currency Credits = new(-1);

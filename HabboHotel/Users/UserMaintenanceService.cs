@@ -1,3 +1,4 @@
+using System.Globalization;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
@@ -50,13 +51,13 @@ public interface IUserMaintenanceService
 
 public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccountSessionGate sessionGate, IGameClientManager clients) : IUserMaintenanceService
 {
-    public Task<GrantOutcome> GiveCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, currency, amount, 1);
+    public Task<GrantOutcome> GiveCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, Alias(currency), currency, amount, 1);
 
-    public Task<GrantOutcome> TakeCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, currency, amount, -1);
+    public Task<GrantOutcome> TakeCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, Alias(currency), currency, amount, -1);
 
-    public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount) => throw new NotImplementedException();
+    public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, 1);
 
-    public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount) => throw new NotImplementedException();
+    public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, -1);
 
     public async Task<bool> SyncCurrency(int userId, string currency)
     {
@@ -145,9 +146,9 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
         return true;
     }
 
-    private async Task<GrantOutcome> ChangeCurrency(int userId, string currency, int amount, int sign)
+    private async Task<GrantOutcome> ChangeCurrency(int userId, UserCurrency? known, string currency, int amount, int sign)
     {
-        if (!TryCurrency(currency, out var type)) {
+        if (known is not { } type) {
             return GrantOutcome.Fail(GrantOutcome.InvalidPayload, "Unknown currency.");
         }
 
@@ -182,6 +183,8 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
 
         return failure != null ? GrantOutcome.Fail(failure) : GrantOutcome.Success(new { userId, currency, balance, online = false });
     }
+
+    private static UserCurrency? Alias(string? alias) => TryCurrency(alias, out var currency) ? currency : null;
 
     // Aliases are the RCON contract: coins and credits are one balance, pixels and duckets are one balance.
     private static bool TryCurrency(string? alias, out UserCurrency currency)

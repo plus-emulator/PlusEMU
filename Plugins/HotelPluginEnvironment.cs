@@ -154,21 +154,11 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
             return CallStatus.Unavailable;
         }
 
-        // The numbers are the currency numbers of the client.
-        var currency = type switch
-        {
-            -1 => "credits",
-            0 => "duckets",
-            5 => "diamonds",
-            103 => "gotw",
-            _ => null,
-        };
-
-        if (currency == null) {
+        if (UserCurrency.From(type) == null) {
             return new(CallStatus.Invalid, $"This hotel has no currency with the number {type}.");
         }
 
-        return Outcome(amount > 0 ? await _maintenance.GiveCurrency(playerId, currency, amount) : await _maintenance.TakeCurrency(playerId, currency, -amount));
+        return Outcome(amount > 0 ? await _maintenance.GiveCurrency(playerId, type, amount) : await _maintenance.TakeCurrency(playerId, type, -amount));
     }
 
     public async Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take)
@@ -217,7 +207,32 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
     public Task<CallOutcome> GiveEffectAsync(int playerId, int effectId, int seconds) => OnlineAsync(_effects, playerId,
         (effects, client) => Task.FromResult(effects.Give(client, effectId, seconds) ? CallStatus.Ok : new CallOutcome(CallStatus.Unavailable, "The effects of the player are not loaded yet.")));
 
-    public Task<CallOutcome> ShowEffectAsync(int playerId, int effectId) => throw new NotImplementedException();
+    public Task<CallOutcome> ShowEffectAsync(int playerId, int effectId)
+    {
+        if (_clients.GetClientByUserId(playerId)?.GetHabbo() is not { } habbo) {
+            return Task.FromResult(NotOnline);
+        }
+
+        if (habbo.Effects == null) {
+            return Task.FromResult(new CallOutcome(CallStatus.Unavailable, "The effects of the player are not loaded yet."));
+        }
+
+        var shown = false;
+
+        if (habbo.CurrentRoom is { } room) {
+            room.RunFastPass(() =>
+            {
+                if (room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } avatar) {
+                    avatar.ApplyEffect(effectId);
+                    // The room takes back an effect it gave when the avatar leaves.
+                    avatar.RoomEffect = effectId;
+                    shown = true;
+                }
+            });
+        }
+
+        return Task.FromResult(shown ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The player is not in a room."));
+    }
 
     public Task<CallOutcome> KickAsync(int playerId, string reason) => OnlineAsync(_moderation, playerId,
         (moderation, _) => Task.FromResult(moderation.Kick(playerId, reason) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The player is not in a room.")));

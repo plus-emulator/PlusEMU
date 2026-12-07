@@ -80,6 +80,7 @@ SHAPES = [
     ("FurniGift", None, "int PlayerId, int DefinitionId, int Amount, string OnceKey, bool KeepForever"),
     ("LookChange", None, "int PlayerId, string Look, string Gender"),
     ("EffectGift", None, "int PlayerId, int EffectId, long Seconds"),
+    ("EffectShow", None, "int PlayerId, int EffectId"),
     ("Sanction", None, "int PlayerId, long Seconds, string Reason"),
     ("BubbleText", None, "int PlayerId, string Text, string Image"),
     ("FurniCountQuery", None, "int PlayerId, int DefinitionId"),

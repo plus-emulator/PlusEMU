@@ -35,3 +35,18 @@ public sealed class FirstVisitCommand(IPlayers players) : ICommand
     }
 }
 #endregion
+
+#region show-effect
+[Command("glow", Description = "Shows a glow on your avatar, or takes it off with :glow off")]
+public sealed class GlowCommand(IPlayers players) : ICommand
+{
+    private const int Glow = 4;
+
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        // 0 takes the effect off. The effect also ends when the player leaves the room.
+        var effect = context.Arguments is ["off", ..] ? 0 : Glow;
+        await players.Actions.ShowEffectAsync(context.Player.Id, effect);
+    }
+}
+#endregion

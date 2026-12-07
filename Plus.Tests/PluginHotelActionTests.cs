@@ -133,6 +133,55 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task TheHotelShowsAnEffectOnTheAvatarToEveryoneInTheRoomWithoutTheInventory()
+    {
+        var avatar = ExecutorActor(2, 1);
+        _client.GetHabbo().Client = _client;
+        var effects = AvatarEffects(TimeProvider.System);
+        AddLeaver(out var visitor);
+        var bridge = ActionBridge();
+        _client.Packets.Clear();
+        visitor.Packets.Clear();
+
+        Assert.Equal(CallStatus.Ok, (await bridge.ShowEffectAsync(7, 1001)).Status);
+
+        Assert.Equal(1001, avatar.CurrentEffect);
+        Assert.Equal([1001], EffectsSent(_client.Packets));
+        Assert.Equal([1001], EffectsSent(visitor.Packets));
+        Assert.Empty(effects.GetAllEffects);
+        Assert.DoesNotContain(ServerPacketHeader.AvatarEffectAddedComposer, _client.Sent);
+
+        Assert.Equal(CallStatus.Ok, (await bridge.ShowEffectAsync(7, 0)).Status);
+
+        Assert.Equal(0, avatar.CurrentEffect);
+        Assert.Equal([1001, 0], EffectsSent(visitor.Packets));
+    }
+
+    [Fact]
+    public async Task AnEffectThatAPluginShowedEndsWhenTheAvatarLeavesTheRoom()
+    {
+        ExecutorActor(2, 1);
+        _client.GetHabbo().Client = _client;
+        var effects = AvatarEffects(TimeProvider.System);
+        var bridge = ActionBridge();
+
+        Assert.Equal(CallStatus.Ok, (await bridge.ShowEffectAsync(7, 1001)).Status);
+        _room.GetRoomUserManager().RemoveUserFromRoom(_client, true, false);
+
+        Assert.Equal(0, effects.CurrentEffect);
+    }
+
+    [Fact]
+    public async Task AnEffectNeedsAPlayerWhoIsOnlineAndInARoom()
+    {
+        var bridge = ActionBridge();
+        AvatarEffects(TimeProvider.System);
+
+        Assert.Equal(new CallOutcome(CallStatus.Invalid, "The player is not in a room."), await bridge.ShowEffectAsync(7, 1001));
+        Assert.Equal(CallStatus.NotFound, (await bridge.ShowEffectAsync(8, 1001)).Status);
+    }
+
+    [Fact]
     public async Task TheHotelKicksAPlayerOutOfTheRoomWithTheReason()
     {
         ExecutorActor(2, 1);

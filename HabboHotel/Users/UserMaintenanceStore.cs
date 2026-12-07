@@ -15,19 +15,19 @@ public interface IUserMaintenanceStore
     string? ReadMotto(int userId);
 }
 
-/// <summary>Parameterized maintenance SQL; credits live in users, activity points in user_currencies by a closed enum switch.</summary>
+/// <summary>Parameterized maintenance SQL; credits live in users, activity points in user_currencies by their type.</summary>
 public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceStore
 {
     public int? ReadCurrency(int userId, UserCurrency currency)
     {
         using var connection = database.Connection();
 
-        if (currency == UserCurrency.Credits) {
+        if (currency.IsCredits) {
             return connection.QuerySingleOrDefault<int?>("SELECT credits FROM users WHERE id = @userId", new { userId });
         }
 
         return connection.QuerySingleOrDefault<int?>("SELECT COALESCE(c.amount, 0) FROM users u LEFT JOIN user_currencies c ON c.user_id = u.id AND c.type = @type WHERE u.id = @userId",
-            new { userId, type = PointsType(currency) });
+            new { userId, type = currency.Type });
     }
 
     // Existence is the row contract: the row is locked, must exist exactly once, and an identical value still succeeds.
@@ -41,11 +41,11 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
             return false;
         }
 
-        if (currency == UserCurrency.Credits) {
+        if (currency.IsCredits) {
             connection.Execute("UPDATE users SET credits = @value WHERE id = @userId LIMIT 1", new { userId, value }, transaction);
         }
         else {
-            UserCurrencyStore.Set(connection, userId, PointsType(currency), value, transaction);
+            UserCurrencyStore.Set(connection, userId, currency.Type, value, transaction);
         }
 
         transaction.Commit();
@@ -63,17 +63,17 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
             return (GrantOutcome.UserNotFound, 0);
         }
 
-        var balance = (currency == UserCurrency.Credits ? credits : UserCurrencyStore.Get(connection, userId, PointsType(currency), transaction, forUpdate: true)) + delta;
+        var balance = (currency.IsCredits ? credits : UserCurrencyStore.Get(connection, userId, currency.Type, transaction, forUpdate: true)) + delta;
 
         if (GrantOutcome.CheckBalance(balance) is { } error) {
             return (error, 0);
         }
 
-        if (currency == UserCurrency.Credits) {
+        if (currency.IsCredits) {
             connection.Execute("UPDATE users SET credits = @balance WHERE id = @userId LIMIT 1", new { userId, balance }, transaction);
         }
         else {
-            UserCurrencyStore.Set(connection, userId, PointsType(currency), (int)balance, transaction);
+            UserCurrencyStore.Set(connection, userId, currency.Type, (int)balance, transaction);
         }
 
         transaction.Commit();
@@ -87,12 +87,4 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
 
         return connection.QuerySingleOrDefault<string?>("SELECT motto FROM users WHERE id = @userId", new { userId });
     }
-
-    private static int PointsType(UserCurrency currency) => currency switch
-    {
-        UserCurrency.Duckets => ActivityPointType.Duckets,
-        UserCurrency.Diamonds => ActivityPointType.Diamonds,
-        UserCurrency.Gotw => ActivityPointType.Gotw,
-        _ => throw new ArgumentOutOfRangeException(nameof(currency)),
-    };
 }

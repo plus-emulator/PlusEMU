@@ -174,6 +174,9 @@ internal enum CallKind : ushort
     /// <summary>The chat commands that a player who is online may use. The answer is empty for a player who is not online.</summary>
     PlayerCommands = 32,
 
+    /// <summary>Shows an effect on the avatar of a player in its room, without the effect inventory. 0 takes it off.</summary>
+    PlayerShowEffect = 33,
+
     /// <summary>A message to the client part of a player.</summary>
     ClientSend = 40,
 

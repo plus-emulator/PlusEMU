@@ -50,6 +50,36 @@ public sealed class FakeGrantTests
     }
 
     [Fact]
+    public async Task ASeasonalCurrencyIsGivenAndTakenOnlineAndOffline()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+        var gina = hotel.AddPlayer("Gina");
+        var actions = Players(hotel).Actions;
+        var season = new Currency(104);
+
+        Assert.Equal(GrantResult.Done, await actions.GiveCurrencyAsync(frank.Id, season, 30, "season:1"));
+        Assert.Equal(GrantResult.Done, await actions.TakeCurrencyAsync(frank.Id, season, 10, "season:2"));
+        Assert.Equal(CallError.Invalid, (await Assert.ThrowsAsync<PluginCallException>(() => actions.TakeCurrencyAsync(frank.Id, season, 21, "season:3").AsTask())).Error);
+        Assert.Equal(GrantResult.Done, await actions.GiveCurrencyAsync(gina.Id, season, 5, "season:4"));
+
+        Assert.Equal(20, frank.Wallet[season]);
+        Assert.Equal(5, gina.Wallet[season]);
+    }
+
+    [Fact]
+    public async Task ACurrencyNumberTheHotelDoesNotKnowIsRefused()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+
+        var error = await Assert.ThrowsAsync<PluginCallException>(() => Players(hotel).Actions.GiveCurrencyAsync(frank.Id, new Currency(-2), 5, "odd").AsTask());
+
+        Assert.Equal((CallError.Invalid, "This hotel has no currency with the number -2."), (error.Error, error.Message));
+        Assert.Empty(frank.Wallet);
+    }
+
+    [Fact]
     public async Task AKeyIsKeptForNinetyDaysUnlessItIsKeptForever()
     {
         await using var hotel = await Fake.Start<DemoPlugin>();

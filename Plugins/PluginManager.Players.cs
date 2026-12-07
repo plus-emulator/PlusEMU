@@ -80,6 +80,12 @@ internal sealed partial class PluginManager
                 }
 
                 return (await _environment.GiveEffectAsync(effect.PlayerId, effect.EffectId, (int)effect.Seconds), []);
+            case CallKind.PlayerShowEffect:
+                var shown = WireCodec.Decode<EffectShow>(call.Body);
+
+                return shown.EffectId is < 0 or > HighestEffect
+                    ? (new(CallStatus.Invalid, $"A shown effect has an id from 0 to {HighestEffect}. 0 takes it off."), [])
+                    : (await _environment.ShowEffectAsync(shown.PlayerId, shown.EffectId), []);
             case CallKind.PlayerKick:
                 var kick = WireCodec.Decode<PlayerText>(call.Body);
 

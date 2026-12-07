@@ -58,6 +58,9 @@ internal interface IPluginEnvironment
     /// <summary>Adds an effect to the effects of a player who is online, as a purchase does.</summary>
     Task<CallOutcome> GiveEffectAsync(int playerId, int effectId, int seconds) => Unavailable;
 
+    /// <summary>Shows an effect on the avatar of a player in its room, as the Wired effect does. 0 takes it off.</summary>
+    Task<CallOutcome> ShowEffectAsync(int playerId, int effectId) => Unavailable;
+
     /// <summary>Takes a player out of the room the player is in, with the reason as an alert when there is one.</summary>
     Task<CallOutcome> KickAsync(int playerId, string reason) => Unavailable;
 

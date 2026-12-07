@@ -1199,6 +1199,19 @@ internal readonly record struct EffectGift(int PlayerId, int EffectId, long Seco
             reader.ReadInt64());
 }
 
+internal readonly record struct EffectShow(int PlayerId, int EffectId) : IWireBody<EffectShow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(EffectId);
+    }
+
+    public static EffectShow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
 internal readonly record struct Sanction(int PlayerId, long Seconds, string Reason) : IWireBody<Sanction>
 {
     public void Write(WireWriter writer)

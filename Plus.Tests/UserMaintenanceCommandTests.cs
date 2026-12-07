@@ -168,6 +168,8 @@ public sealed class UserMaintenanceCommandTests
 
             return Task.FromResult(Result ? GrantOutcome.Success(new { }) : GrantOutcome.Fail(GrantOutcome.InvalidPayload));
         }
+        public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount) => throw new NotSupportedException();
+        public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount) => throw new NotSupportedException();
         public Task<bool> SyncCurrency(int userId, string currency)
         {
             Calls.Add($"sync {userId} {currency}");

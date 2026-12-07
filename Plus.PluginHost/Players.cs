@@ -369,6 +369,9 @@ internal sealed class HostPlayerActions(PluginInstance plugin) : IPlayerActions
     public async ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration) =>
         await plugin.CallAsync(CallKind.PlayerEffect, WireCodec.Encode(new EffectGift(playerId.Value, effectId, Seconds(duration))));
 
+    public async ValueTask ShowEffectAsync(PlayerId playerId, int effectId) =>
+        await plugin.CallAsync(CallKind.PlayerShowEffect, WireCodec.Encode(new EffectShow(playerId.Value, effectId)));
+
     public async ValueTask KickAsync(PlayerId playerId, string reason = "") => await plugin.CallAsync(CallKind.PlayerKick, WireCodec.Encode(new PlayerText(playerId.Value, reason ?? "")));
 
     public async ValueTask MuteAsync(PlayerId playerId, TimeSpan duration) =>

@@ -25,7 +25,18 @@ public sealed class FakePlayer : IPlayer
     public string Look { get; set; } = "hr-100-61.hd-180-1.ch-210-66.lg-270-82.sh-290-80";
     public string Gender { get; set; } = "M";
     public string Motto { get; set; } = "";
-    public RoomId? RoomId { get; internal set; }
+    public RoomId? RoomId
+    {
+        get;
+        internal set
+        {
+            if (field != value) {
+                ShownEffect = 0;
+            }
+
+            field = value;
+        }
+    }
 
     /// <summary>Throws, as in the emulator. Take the avatar id from <see cref="PlayerStepped.Avatar"/> or from a room snapshot.</summary>
     [Obsolete("Not available yet, it always throws. Take the avatar id from PlayerStepped.Avatar or from the Avatars of a room snapshot.")]
@@ -54,6 +65,9 @@ public sealed class FakePlayer : IPlayer
     public Dictionary<int, int> Furni { get; } = [];
 
     public List<Effect> Effects { get; } = [];
+
+    /// <summary>The effect that the avatar shows in its room. 0 is none. It goes back to 0 when the player leaves the room.</summary>
+    public int ShownEffect { get; internal set; }
     public List<Sanction> Sanctions { get; } = [];
 
     /// <summary>Gives the player's rank a permission key.</summary>

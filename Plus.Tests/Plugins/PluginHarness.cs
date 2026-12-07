@@ -230,6 +230,8 @@ internal sealed partial class FakeHotel : IPluginEnvironment
 
     public Task<CallOutcome> GiveEffectAsync(int playerId, int effectId, int seconds) => Act(playerId, $"effect {playerId} {effectId} {seconds}s");
 
+    public Task<CallOutcome> ShowEffectAsync(int playerId, int effectId) => Act(playerId, $"show {playerId} {effectId}");
+
     public Task<CallOutcome> KickAsync(int playerId, string reason) => Act(playerId, $"kick {playerId} {reason}".TrimEnd());
 
     public Task<CallOutcome> MuteAsync(int playerId, int seconds) => Act(playerId, $"mute {playerId} {seconds}s");

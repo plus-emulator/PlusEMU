@@ -84,6 +84,10 @@ public enum GrantResult
     AlreadyDone,
 }
 
+/// <summary>
+/// A currency by the number that the client uses: -1 is credits, and every number from 0 up is an activity point type,
+/// such as 0 for duckets, 5 for diamonds, 103 for GOTW points or the number of a seasonal currency. Any other number is refused.
+/// </summary>
 public readonly record struct Currency(int Type)
 {
     public static readonly Currency Credits = new(-1);
@@ -104,6 +108,12 @@ public interface IPlayerActions
 
     ValueTask SetMottoAsync(PlayerId playerId, string motto);
     ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration);
+
+    /// <summary>
+    /// Shows an effect on the avatar of the player in its room now, as the Wired effect does. The effect inventory does not change.
+    /// 0 takes the effect off. The effect ends when the avatar leaves the room. The effect id is from 0 to 99,999.
+    /// </summary>
+    ValueTask ShowEffectAsync(PlayerId playerId, int effectId);
     ValueTask KickAsync(PlayerId playerId, string reason = "");
     ValueTask MuteAsync(PlayerId playerId, TimeSpan duration);
     ValueTask BanAsync(PlayerId playerId, TimeSpan duration, string reason);

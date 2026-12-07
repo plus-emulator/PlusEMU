@@ -219,7 +219,7 @@ internal static class WiredNativeCatalogProjection
 
     private const int ReferenceAvailability = 20;
 
-    internal static WiredNativeVariable Project(WiredNativeEndpoint endpoint, ImmutableArray<KeyValuePair<int, string>>? connector, string? fallback = null)
+    internal static WiredNativeVariable Project(WiredNativeEndpoint endpoint, ImmutableArray<KeyValuePair<int, string>>? connector, string? fallback = null, bool questChain = false)
     {
         var description = endpoint.Description;
         var definition = description.Definition;
@@ -228,8 +228,10 @@ internal static class WiredNativeCatalogProjection
         var hasValue = description.HasValue;
         // A sub-variable is writable only when its derivation writes through to the parent (Time Utilities Value mode).
         var writable = (!derived || description.IsDerived) && endpoint.Writable;
-        var presence = writable && !description.IsDerived && (builtin is { } reference ? RoomWiredBuiltinVariables.SupportsPresenceMutation(reference)
-            : endpoint.Terminal?.Target is WiredVariableTarget.User or WiredVariableTarget.Furni or WiredVariableTarget.Context);
+        // Give Variable starts a quest or a chain, and Change Variable Value sets a quest's progress. A chain's value only reads.
+        var quest = builtin is { } questToken && RoomWiredBuiltinVariables.IsQuestValue(questToken) && !derived;
+        var presence = writable && !description.IsDerived && (quest || (builtin is { } reference ? RoomWiredBuiltinVariables.SupportsPresenceMutation(reference)
+            : endpoint.Terminal?.Target is WiredVariableTarget.User or WiredVariableTarget.Furni or WiredVariableTarget.Context));
         var timestamps = !derived && builtin is null && endpoint.Terminal is not null;
         var target = CatalogTarget(definition.Target);
 
@@ -240,14 +242,13 @@ internal static class WiredNativeCatalogProjection
         // A context variable box is never interceptable. A variable without a value has no last update time.
         var crossRoom = definition.Link is { } link && link.SourceRoomId != definition.RoomId;
         var customEcho = description.IsEcho && builtin is null;
-        // A quest variable reports its quest's start and progress changes.
-        var quest = builtin is { } questToken && RoomWiredBuiltinVariables.IsQuestValue(questToken) && !derived;
         var variable = new WiredNativeVariable(description.CatalogId, description.IsDerived || definition.Link is not null && !crossRoom && !customEcho ? 2 : 0,
             definition.Name, description.IsEcho ? WiredVariableDescription.EchoAvailability
                 : builtin is not null || description.IsDerived || definition.Target == WiredVariableTarget.Context ? 999
                 : crossRoom ? ReferenceAvailability : (int)(endpoint.Terminal?.Availability ?? definition.Availability), target,
             !derived && builtin is null && endpoint.Terminal is { Target: WiredVariableTarget.Global, HasValue: true },
-            presence, hasValue, writable && hasValue && (builtin is null || RoomWiredBuiltinVariables.SupportsNumericWrite(builtin)),
+            presence, hasValue, writable && hasValue && (builtin is null || quest && !questChain || RoomWiredBuiltinVariables.SupportsNumericWrite(builtin)),
+            // A quest variable reports its quest's start and progress changes.
             quest || (definition.InterceptsChanges || description.IsDerived) && (definition.Link is null || crossRoom || customEcho) && (writable || description.Interceptable) && builtin is null, false,
             timestamps && definition.Target != WiredVariableTarget.Global, timestamps && hasValue, connector)
         { TextConnectorFallback = fallback };

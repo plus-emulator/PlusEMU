@@ -165,7 +165,8 @@ public sealed partial class WiredRoomVariables
             }
 
             var variables = endpoints.Select(endpoint => WiredNativeCatalogProjection.Project(endpoint,
-                connectors.GetValueOrDefault(endpoint.Description.Definition.ItemId), fallbacks.GetValueOrDefault(endpoint.Description.Definition.ItemId)))
+                connectors.GetValueOrDefault(endpoint.Description.Definition.ItemId), fallbacks.GetValueOrDefault(endpoint.Description.Definition.ItemId),
+                QuestBinding(endpoint.Description.Definition.ItemId) is { Kind: WiredQuestKind.Chain }))
                 .OrderBy(variable => variable.Target).ThenBy(variable => variable.Name, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(variable => variable.Id, StringComparer.Ordinal).Concat(WiredNativeCatalogProjection.BuiltinsFor(_room.GetRoomItemHandler().GetFloor)).ToImmutableArray();
 

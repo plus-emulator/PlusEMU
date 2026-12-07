@@ -341,6 +341,8 @@ public sealed class WiredQuestVariableTests
         var chain = menu.Catalog().Find("user:8")!;
         Assert.True(quest.HasHolders);
         Assert.True(chain.HasHolders);
+        Assert.True(quest.CanCreateAndDelete);
+        Assert.True(chain.CanCreateAndDelete);
         Assert.Empty(menu.LiveEntities(quest)); // nobody started the quest
         Assert.Equal(0, menu.Page(quest, 1, 10, 0, -1).Total);
 
@@ -362,6 +364,21 @@ public sealed class WiredQuestVariableTests
         Assert.True(stage.World.Room.GetWired().Variables.TryCaptureNativeCatalog(out var catalog));
         Assert.True(catalog!.Variables.Single(variable => variable.Id == "user:7").CanInterceptChanges);
         Assert.True(catalog.Variables.Single(variable => variable.Id == "user:8").CanInterceptChanges);
+    }
+
+    [Fact]
+    public void TheCatalogLetsGiveAndChangeVariablePickAQuestAndGiveVariablePickAChain()
+    {
+        var stage = new Stage((7, "wf_var_quest", "tokens\ttokens"), (8, "wf_var_quest_chain", "chain\t" + ChainCode));
+        stage.Menu();
+
+        Assert.True(stage.World.Room.GetWired().Variables.TryCaptureNativeCatalog(out var catalog));
+        var quest = catalog!.Variables.Single(variable => variable.Id == "user:7");
+        var chain = catalog.Variables.Single(variable => variable.Id == "user:8");
+        Assert.True(quest.CanCreateAndDelete);
+        Assert.True(quest.CanWriteValue);
+        Assert.True(chain.CanCreateAndDelete);
+        Assert.False(chain.CanWriteValue);
     }
 
     /// <summary>A room with the quest definitions, driven through the real Give, Change and Remove Variable boxes.</summary>

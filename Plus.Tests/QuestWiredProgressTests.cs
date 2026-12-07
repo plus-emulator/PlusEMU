@@ -13,6 +13,7 @@ namespace Plus.Tests;
 public sealed class QuestWiredProgressTests
 {
     private static readonly Quest Game = new(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, "1795686837869", 1, "", -1, null, null, "1795686706974");
+    private static readonly Quest Hunt = new(2361, "dec26_games", 2, QuestType.CustomWiredAction, 2, "1795687392524", 1, "", -1, null, null, "1795686706974");
     private static readonly Quest Dots = new(2122, "connect_dots26", 1, QuestType.CustomWiredAction, 50, "1775040549468", 50, "", 0, null, null);
     private static readonly Quest Chat = new(5, "social", 1, QuestType.SocialChat, 1, "chat", 5, "", 0, null, null);
 
@@ -28,11 +29,61 @@ public sealed class QuestWiredProgressTests
         Assert.Equal(1, client.GetHabbo().GetQuestProgress(Game.Id));
         Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
         Assert.Equal(Game.Id, client.GetHabbo().QuestLastCompleted);
-        Assert.Equal([ServerPacketHeader.QuestStartedComposer, ServerPacketHeader.QuestCompletedComposer], sent.Select(packet => packet.Header).Where(IsQuestPacket).Take(2));
+        Assert.Equal([ServerPacketHeader.QuestCompletedComposer], sent.Select(packet => packet.Header).Where(IsQuestPacket));
 
         manager.SetWiredProgress(client, Game, 1);
 
         Assert.Single(store.Saved);
+    }
+
+    [Fact]
+    public void TheCompletedQuestIsSentAsAcceptedWithItsFinalProgress()
+    {
+        var (manager, _) = Manager(Game);
+        var (client, sent) = Client(Game.Id, (Game.Id, 0));
+
+        manager.SetWiredProgress(client, Game, 1);
+
+        var reader = new FlashIncomingPacket { Buffer = sent.Single(packet => packet.Header == ServerPacketHeader.QuestCompletedComposer).Payload };
+        Assert.Equal("dec26_games", reader.ReadString());
+        Assert.Equal(1, reader.ReadInt());
+        reader.ReadInt();
+        reader.ReadInt();
+        Assert.Equal(Game.Id, reader.ReadInt());
+        Assert.True(reader.ReadBool());
+        reader.ReadString();
+        reader.ReadString();
+        reader.ReadInt();
+        reader.ReadString();
+        Assert.Equal(1, reader.ReadInt());
+    }
+
+    [Fact]
+    public void CompletingAChainQuestStartsTheNextQuestOfThatChain()
+    {
+        var (manager, store) = Manager(Game, Hunt);
+        var (client, sent) = Client(Game.Id, (Game.Id, 0));
+
+        manager.SetWiredProgress(client, Game, 1);
+
+        Assert.Equal([(7, Hunt.Id)], store.Started);
+        Assert.Equal(Hunt.Id, client.GetHabbo().HabboStats!.QuestId);
+        Assert.Equal(Game.Id, client.GetHabbo().QuestLastCompleted);
+        Assert.Equal([ServerPacketHeader.QuestCompletedComposer, ServerPacketHeader.QuestListComposer],
+            sent.Select(packet => packet.Header).Where(header => IsQuestPacket(header) || header == ServerPacketHeader.QuestListComposer));
+    }
+
+    [Fact]
+    public void CompletingAMainChainQuestLeavesNoQuestActive()
+    {
+        var next = new Quest(6, "social", 2, QuestType.SocialChat, 1, "chat2", 5, "", 0, null, null);
+        var (manager, store) = Manager(Chat, next);
+        var (client, _) = Client(Chat.Id, (Chat.Id, 0));
+
+        manager.ProgressUserQuest(client, QuestType.SocialChat);
+
+        Assert.Empty(store.Started);
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
     }
 
     [Fact]
@@ -159,7 +210,14 @@ public sealed class QuestWiredProgressTests
     private sealed class Store : IQuestProgressStore
     {
         public List<(int UserId, int QuestId, int Progress, bool Completed)> Saved { get; } = [];
-        public bool TryStart(int userId, Quest quest, out int progress) => throw new NotSupportedException();
+        public List<(int UserId, int QuestId)> Started { get; } = [];
+        public bool TryStart(int userId, Quest quest, out int progress)
+        {
+            Started.Add((userId, quest.Id));
+            progress = 0;
+
+            return true;
+        }
         public void Cancel(int userId, Quest quest) => throw new NotSupportedException();
         public bool SaveProgress(int userId, Quest quest, int progress, bool completed)
         {

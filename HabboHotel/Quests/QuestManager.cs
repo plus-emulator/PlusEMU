@@ -190,18 +190,42 @@ public class QuestManager : IQuestManager, IStartable
         }
 
         session.GetHabbo().Quests[quest.Id] = totalProgress;
-        session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category))));
 
-        if (completeQuest) {
-            _messengerDataLoader.BroadcastStatusUpdate(session.GetHabbo(), MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
-            stats.QuestId = 0;
-            session.GetHabbo().QuestLastCompleted = quest.Id;
-            session.Send(new QuestCompletedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), QuestWireKind.Completed)));
+        if (!completeQuest) {
+            session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category))));
 
-            PayReward(session, quest);
-
-            GetList(session, null);
+            return;
         }
+
+        _messengerDataLoader.BroadcastStatusUpdate(session.GetHabbo(), MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
+        session.Send(new QuestCompletedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), QuestWireKind.Completed)));
+        stats.QuestId = 0;
+        session.GetHabbo().QuestLastCompleted = quest.Id;
+        StartNextInChain(session, stats, quest);
+        GetList(session, null);
+        PayReward(session, quest);
+    }
+
+    // A seasonal chain moves on by itself: the next quest of the chain is accepted as soon as one is completed.
+    private void StartNextInChain(GameClient session, HabboStats stats, Quest completed)
+    {
+        if (completed.ChainCode == Quest.MainChain) {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var next = _quests.Values
+            .Where(quest => quest.Category == completed.Category && quest.ChainCode == completed.ChainCode && quest.Number > completed.Number)
+            .Where(quest => !(quest.UnlocksAt > now) && !quest.IsEndedAt(now))
+            .OrderBy(quest => quest.Number)
+            .FirstOrDefault();
+
+        if (next == null || !_progressStore.TryStart(session.GetHabbo().Id, next, out var progress)) {
+            return;
+        }
+
+        session.GetHabbo().Quests[next.Id] = progress;
+        stats.QuestId = next.Id;
     }
 
     // The reward is paid in the quest's activity point type. A negative type pays no currency, just like Habbo.

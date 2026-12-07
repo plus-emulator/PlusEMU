@@ -6342,6 +6342,7 @@ INSERT INTO `acl_permissions` VALUES
 ('command.update_anti_mutant','command','Migrated chat command.',1),
 ('command.update_bans','command','Migrated chat command.',1),
 ('command.update_bots','command','Migrated chat command.',1),
+('command.update_campaigns','command','Reload the campaign schedule.',0),
 ('command.update_cata_full','command','Migrated chat command.',1),
 ('command.update_catalog','command','Migrated chat command.',1),
 ('command.update_chat_styles','command','Migrated chat command.',1),

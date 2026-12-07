@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS `campaigns` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `code` (`code`),
   CONSTRAINT `campaign_window` CHECK (`starts_at` IS NULL OR `ends_at` IS NULL OR `ends_at` > `starts_at`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `campaign_audit` (
   `id` bigint(20) NOT NULL AUTO_INCREMENT,
@@ -29,7 +29,10 @@ CREATE TABLE IF NOT EXISTS `campaign_audit` (
   `at` datetime(6) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `campaign` (`campaign_id`, `id`)
-);
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO acl_permissions (`key`, category, description, is_orphan)
+VALUES ('command.update_campaigns', 'command', 'Reload the campaign schedule.', FALSE);
 
 INSERT IGNORE INTO role_permissions (role_id, permission_key)
 SELECT role_id, 'command.update_campaigns' FROM role_permissions WHERE permission_key = 'command.update_quests';

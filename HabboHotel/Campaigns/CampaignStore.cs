@@ -103,6 +103,10 @@ public sealed class CampaignStore(IDatabase database) : ICampaignStore
     {
         var stored = await Find(connection, transaction, code, lockRow: true);
 
+        if (stored != null && !mayDelete(stored)) {
+            return new CampaignEditResult(CampaignEditError.OwnedByPlugin, stored);
+        }
+
         if (stored == null || stored.Revision != revision) {
             return new CampaignEditResult(stored == null ? CampaignEditError.NotFound : CampaignEditError.Conflict, stored);
         }

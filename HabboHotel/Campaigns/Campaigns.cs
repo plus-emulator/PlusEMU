@@ -10,12 +10,19 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
     // A timer cannot wait much longer than 49 days, so a far boundary is reached in steps.
     private static readonly TimeSpan LongestWait = TimeSpan.FromDays(1);
 
+    // Listeners run after the writer lock is released, so a listener may write. A write made inside a listener
+    // returns without waiting, and the running delivery tells its change after the current one, in order.
+    private static readonly AsyncLocal<bool> InListener = new();
+
     private readonly ICampaignStore _store;
     private readonly ICampaignListener[] _listeners;
     private readonly TimeProvider _clock;
     private readonly ILogger<Campaigns> _logger;
     private readonly SemaphoreSlim _writer = new(1, 1);
+    private readonly Lock _pendingLock = new();
+    private readonly Queue<(CampaignChange Change, TaskCompletionSource Told)> _pending = new();
     private readonly ITimer _boundary;
+    private bool _telling;
     private CampaignBook _book = CampaignBook.Empty;
     private DateTimeOffset _statusAt;
 
@@ -53,15 +60,18 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
 
     public async Task Reload()
     {
+        Task told;
         await _writer.WaitAsync();
 
         try {
-            await Publish(CampaignContent.None);
+            told = await Publish(CampaignContent.None);
             _logger.LogInformation("Loaded {Count} campaigns.", Book.All.Count);
         }
         finally {
             _writer.Release();
         }
+
+        await Tell(told);
     }
 
     public Task<CampaignEditResult> Save(CampaignScheduleEdit edit, CampaignActor actor)
@@ -76,9 +86,7 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
     }
 
     public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignActor actor) =>
-        Write(CampaignContent.None, () => Book.Find(code) is { } campaign && !MayDelete(campaign, actor)
-            ? Task.FromResult(new CampaignEditResult(CampaignEditError.OwnedByPlugin, campaign))
-            : _store.Delete(code, revision, Audit(actor, "delete"), _ => true));
+        Write(CampaignContent.None, () => _store.Delete(code, revision, Audit(actor, "delete"), stored => MayDelete(stored, actor)));
 
     public Task<CampaignEditResult> EditContent(CampaignCode code, int revision, CampaignActor actor, CampaignContent kind,
         Func<Campaign, CampaignTransaction, Task<ContentWriteOutcome>> write) =>
@@ -86,6 +94,10 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
 
     public async Task<CampaignEditResult> Ensure(CampaignCode code, string name, CampaignWindow window, string owner)
     {
+        if (!window.IsValid) {
+            return new CampaignEditResult(CampaignEditError.InvalidWindow, null);
+        }
+
         var result = await Write(CampaignContent.None, () =>
             _store.Create(new(code, 0, name, window, CampaignPromo.None), owner, new(null, "ensure", owner, _clock.GetUtcNow())));
 
@@ -99,39 +111,51 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
 
     private async Task<CampaignEditResult> Write(CampaignContent kind, Func<Task<CampaignEditResult>> write)
     {
+        CampaignEditResult result;
+        var told = Task.CompletedTask;
         await _writer.WaitAsync();
 
         try {
-            var result = await write();
+            result = await write();
 
             if (result.Ok) {
-                await Publish(kind);
+                try {
+                    told = await Publish(kind);
+                }
+                catch (Exception exception) {
+                    // The write is stored. The old book stays until the next reload reads it.
+                    _logger.LogError(exception, "Campaigns failed to reload after a stored write.");
+                }
             }
-
-            return result;
         }
         finally {
             _writer.Release();
         }
+
+        await Tell(told);
+
+        return result;
     }
 
-    private async Task Publish(CampaignContent kind)
+    private async Task<Task> Publish(CampaignContent kind)
     {
         var before = Book;
         var after = new CampaignBook(await _store.LoadAll());
         var now = _clock.GetUtcNow();
         Volatile.Write(ref _book, after);
-        await Announce(new CampaignChange(before, after, CampaignBook.StatusChanges(before, _statusAt, after, now), CampaignBook.Edits(before, after), kind), now);
+
+        return Announce(new CampaignChange(before, after, CampaignBook.StatusChanges(before, _statusAt, after, now), CampaignBook.Edits(before, after), kind), now);
     }
 
     private async Task OnBoundary()
     {
+        var told = Task.CompletedTask;
         await _writer.WaitAsync();
 
         try {
             var book = Book;
             var now = _clock.GetUtcNow();
-            await Announce(new CampaignChange(book, book, CampaignBook.StatusChanges(book, _statusAt, book, now), [], CampaignContent.None), now);
+            told = Announce(new CampaignChange(book, book, CampaignBook.StatusChanges(book, _statusAt, book, now), [], CampaignContent.None), now);
         }
         catch (Exception exception) {
             _logger.LogError(exception, "The campaign boundary timer failed.");
@@ -139,28 +163,74 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
         finally {
             _writer.Release();
         }
+
+        await Tell(told);
     }
 
-    private async Task Announce(CampaignChange change, DateTimeOffset now)
+    private Task Announce(CampaignChange change, DateTimeOffset now)
     {
         _statusAt = now;
         Arm(now);
 
         if (change.StatusChanged.IsEmpty && change.Edited.IsEmpty && change.ContentChanged == CampaignContent.None) {
-            return;
+            return Task.CompletedTask;
         }
 
         foreach (var code in change.StatusChanged) {
             _logger.LogInformation("Campaign {Code} is now {Status}.", code, change.After.Find(code)?.Window.StatusAt(now) ?? CampaignStatus.Off);
         }
 
-        foreach (var listener in _listeners) {
-            try {
-                await listener.CampaignsChanged(change);
+        var told = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        lock (_pendingLock) {
+            _pending.Enqueue((change, told));
+        }
+
+        return told.Task;
+    }
+
+    private async Task Tell(Task told)
+    {
+        bool deliver;
+
+        lock (_pendingLock) {
+            deliver = !_telling && _pending.Count > 0;
+            _telling |= deliver;
+        }
+
+        if (deliver) {
+            await TellPending();
+        }
+        else if (!InListener.Value) {
+            await told;
+        }
+    }
+
+    private async Task TellPending()
+    {
+        InListener.Value = true;
+
+        while (true) {
+            (CampaignChange Change, TaskCompletionSource Told) next;
+
+            lock (_pendingLock) {
+                if (!_pending.TryDequeue(out next)) {
+                    _telling = false;
+
+                    return;
+                }
             }
-            catch (Exception exception) {
-                _logger.LogError(exception, "Campaign listener {Listener} failed.", listener.GetType().Name);
+
+            foreach (var listener in _listeners) {
+                try {
+                    await listener.CampaignsChanged(next.Change);
+                }
+                catch (Exception exception) {
+                    _logger.LogError(exception, "Campaign listener {Listener} failed.", listener.GetType().Name);
+                }
             }
+
+            next.Told.SetResult();
         }
     }
 
@@ -173,7 +243,7 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
     private CampaignAudit Audit(CampaignActor actor, string action) => actor switch
     {
         CampaignActor.Staff staff => new(staff.UserId, action, staff.Name, _clock.GetUtcNow()),
-        CampaignActor.Plugin plugin => new(null, action, Campaign.PluginOwner(plugin.PluginId), _clock.GetUtcNow()),
+        CampaignActor.Plugin plugin => new(plugin.StaffUserId, action, Campaign.PluginOwner(plugin.PluginId), _clock.GetUtcNow()),
         _ => new(null, action, "rcon", _clock.GetUtcNow()),
     };
 

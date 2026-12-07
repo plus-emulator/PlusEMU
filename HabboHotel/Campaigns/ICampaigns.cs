@@ -28,6 +28,7 @@ public interface ICampaigns
 [Singleton]
 public interface ICampaignListener
 {
+    /// <summary>Runs outside the write lock, once per change and in change order. A write made here is told after this change.</summary>
     Task CampaignsChanged(CampaignChange change);
 }
 

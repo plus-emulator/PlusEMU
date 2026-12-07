@@ -8,6 +8,7 @@ public interface INavigatorSearchStore
     IReadOnlyList<uint> FindByOwnerName(string username);
     IReadOnlyList<NavigatorRoomReference> FindByCaption(string captionPrefix);
     IReadOnlyList<uint> FindWithRights(int userId, int limit);
+    IReadOnlyList<uint> Search(NavigatorQuery query, int limit);
 }
 
 public sealed class NavigatorSearchStore(IDatabase database) : INavigatorSearchStore
@@ -25,6 +26,8 @@ public sealed class NavigatorSearchStore(IDatabase database) : INavigatorSearchS
 
         return connection.Query<NavigatorRoomReference>("SELECT id,state<>'invisible' AS Visible FROM rooms WHERE caption LIKE @query ORDER BY users_now DESC LIMIT 50", new { query = $"{captionPrefix}%" }).ToArray();
     }
+
+    public IReadOnlyList<uint> Search(NavigatorQuery query, int limit) => throw new NotImplementedException();
 
     public IReadOnlyList<uint> FindWithRights(int userId, int limit)
     {

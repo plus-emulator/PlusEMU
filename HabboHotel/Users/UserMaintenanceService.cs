@@ -8,9 +8,25 @@ using Plus.HabboHotel.Users.Grants;
 
 namespace Plus.HabboHotel.Users;
 
-public enum UserCurrency
+/// <summary>A balance of a user: credits, or an activity point type such as duckets, diamonds or a seasonal currency.</summary>
+public readonly record struct UserCurrency
 {
-    Credits, Duckets, Diamonds, Gotw
+    private const int CreditsType = -1;
+
+    public static readonly UserCurrency Credits = new(CreditsType);
+    public static readonly UserCurrency Duckets = new(ActivityPointType.Duckets);
+    public static readonly UserCurrency Diamonds = new(ActivityPointType.Diamonds);
+    public static readonly UserCurrency Gotw = new(ActivityPointType.Gotw);
+
+    private UserCurrency(int type) => Type = type;
+
+    /// <summary>The currency number of the client: -1 for credits, otherwise the activity point type.</summary>
+    public int Type { get; }
+
+    public bool IsCredits => Type == CreditsType;
+
+    /// <summary>The currency with this client number, or null when the hotel has no such currency.</summary>
+    public static UserCurrency? From(int type) => type == CreditsType || ActivityPointType.IsValid(type) ? new UserCurrency(type) : null;
 }
 
 /// <summary>
@@ -184,48 +200,29 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
         }
     }
 
-    private static int Balance(Habbo habbo, UserCurrency currency) => currency switch
-    {
-        UserCurrency.Credits => habbo.Credits,
-        UserCurrency.Duckets => habbo.Duckets,
-        UserCurrency.Diamonds => habbo.Diamonds,
-        _ => habbo.GotwPoints,
-    };
+    private static int Balance(Habbo habbo, UserCurrency currency) => currency.IsCredits ? habbo.Credits : habbo.Currencies[currency.Type];
 
     private static void SetBalance(Habbo habbo, UserCurrency currency, int value)
     {
-        switch (currency) {
-            case UserCurrency.Credits:
-                habbo.Credits = value;
-                break;
-            case UserCurrency.Duckets:
-                habbo.Duckets = value;
-                break;
-            case UserCurrency.Diamonds:
-                habbo.Diamonds = value;
-                break;
-            default:
-                habbo.GotwPoints = value;
-                break;
+        if (currency.IsCredits) {
+            habbo.Credits = value;
+        }
+        else {
+            habbo.Currencies[currency.Type] = value;
         }
     }
 
     // The duckets notification carries the signed change for give and take, and the loaded value for reload; take keeps its legacy positive amount.
     private static void Publish(GameClient client, Habbo habbo, UserCurrency currency, int pixelAmount)
     {
-        switch (currency) {
-            case UserCurrency.Credits:
-                client.Send(new CreditBalanceComposer(habbo.Credits));
-                break;
-            case UserCurrency.Duckets:
-                client.Send(new HabboActivityPointNotificationComposer(habbo.Duckets, pixelAmount));
-                break;
-            case UserCurrency.Diamonds:
-                client.Send(new HabboActivityPointNotificationComposer(habbo.Diamonds, 0, ActivityPointType.Diamonds));
-                break;
-            default:
-                client.Send(new HabboActivityPointNotificationComposer(habbo.GotwPoints, 0, ActivityPointType.Gotw));
-                break;
+        if (currency.IsCredits) {
+            client.Send(new CreditBalanceComposer(habbo.Credits));
+        }
+        else if (currency == UserCurrency.Duckets) {
+            client.Send(new HabboActivityPointNotificationComposer(habbo.Duckets, pixelAmount));
+        }
+        else {
+            client.Send(new HabboActivityPointNotificationComposer(habbo.Currencies[currency.Type], 0, currency.Type));
         }
     }
 }

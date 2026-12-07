@@ -18,13 +18,13 @@ namespace Plus.Tests;
 public sealed class UserMaintenanceServiceTests
 {
     [Theory]
-    [InlineData("coins", 1)]
-    [InlineData("credits", 1)]
-    [InlineData("pixels", 2)]
-    [InlineData("duckets", 2)]
-    [InlineData("diamonds", 3)]
-    [InlineData("gotw", 4)]
-    public async Task EveryAliasChangesItsOwnBalanceOnceAndPersistsIt(string alias, int kind)
+    [InlineData("coins", -1)]
+    [InlineData("credits", -1)]
+    [InlineData("pixels", 0)]
+    [InlineData("duckets", 0)]
+    [InlineData("diamonds", 5)]
+    [InlineData("gotw", 103)]
+    public async Task EveryAliasChangesItsOwnBalanceOnceAndPersistsIt(string alias, int type)
     {
         var (habbo, client, sent, clients) = Setup();
         var store = new RecordingStore();
@@ -32,7 +32,7 @@ public sealed class UserMaintenanceServiceTests
         Assert.True((await Service(store, clients).GiveCurrency(7, alias, 5)).Succeeded);
 
         var (currency, value) = Assert.Single(store.Written);
-        Assert.Equal(kind, (int)currency + 1);
+        Assert.Equal(type, currency.Type);
         Assert.Equal(value, Balance(habbo, currency));
         Assert.Equal(Start(currency) + 5, value);
         Assert.Single(sent);
@@ -375,21 +375,9 @@ public sealed class UserMaintenanceServiceTests
         return bytes;
     }
 
-    private static int Start(UserCurrency currency) => currency switch
-    {
-        UserCurrency.Credits => 100,
-        UserCurrency.Duckets => 20,
-        UserCurrency.Diamonds => 20,
-        _ => 20,
-    };
+    private static int Start(UserCurrency currency) => currency.IsCredits ? 100 : 20;
 
-    private static int Balance(Habbo habbo, UserCurrency currency) => currency switch
-    {
-        UserCurrency.Credits => habbo.Credits,
-        UserCurrency.Duckets => habbo.Duckets,
-        UserCurrency.Diamonds => habbo.Diamonds,
-        _ => habbo.GotwPoints,
-    };
+    private static int Balance(Habbo habbo, UserCurrency currency) => currency.IsCredits ? habbo.Credits : habbo.Currencies[currency.Type];
 
     private static (Habbo Habbo, Plus.Communication.Flash.FlashGameClient Client, List<(uint Header, byte[] Payload)> Sent, IGameClientManager Clients) Setup()
     {

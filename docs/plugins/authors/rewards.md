@@ -59,13 +59,57 @@ The emulator takes the key first. When the hotel then refuses, it gives the key 
 
 | Call | Rule |
 |---|---|
-| `GiveCurrencyAsync`, `TakeCurrencyAsync` | An amount above 0. The currency is `Currency.Credits`, `Currency.Duckets`, `Currency.Diamonds`, or `new Currency(103)` for the points of the week. |
+| `GiveCurrencyAsync`, `TakeCurrencyAsync` | An amount above 0. The currency is any currency of the hotel: `Currency.Credits`, `Currency.Duckets`, `Currency.Diamonds`, or `new Currency(type)` for another activity point type, such as `103` for the points of the week or the number of a seasonal currency. A number below -1 is refused with `CallError.Invalid`. Other currencies than credits, duckets, diamonds and points of the week need SDK 1.3. |
 | `GiveFurniAsync` | A furniture definition id that the hotel gives, and 1 to 100 furni. |
 | `GiveBadgeAsync`, `TakeBadgeAsync` | A badge code of 1 to 35 characters. `GiveBadgeAsync` needs a badge that the hotel has. |
 
-`IPlayers.Actions` has more calls without a key: `SetLookAsync`, `SetMottoAsync`, `GiveEffectAsync`, `KickAsync`, `MuteAsync` and `BanAsync`. Look, motto, effect and kick need the player online. A kick also needs the player in a room: it takes the player out of the room and shows the reason as an alert. The emulator checks the values as it checks those of a player, for example a motto of at most 38 characters.
+`IPlayers.Actions` has more calls without a key: `SetLookAsync`, `SetMottoAsync`, `GiveEffectAsync`, `ShowEffectAsync`, `KickAsync`, `MuteAsync` and `BanAsync`. Look, motto, effect and kick need the player online. A kick also needs the player in a room: it takes the player out of the room and shows the reason as an alert. The emulator checks the values as it checks those of a player, for example a motto of at most 38 characters.
 
 The owner sees every gift, take, kick, mute and ban in the log category `Plugin.Audit`, with the plugin id and the key.
+
+## Show an effect in the room
+
+`GiveEffectAsync` puts an effect in the effect inventory of the player. `ShowEffectAsync` shows an effect on the avatar in the room now, as the Wired effect "give effect" does. Every player in the room sees it. The effect inventory does not change.
+
+- The effect id is from 0 to 99,999. 0 takes the effect off.
+- The effect ends when the avatar leaves the room.
+- A player who is not online: `CallError.NotFound`. A player who is online but in no room: `CallError.Invalid`.
+- It needs SDK 1.3, so the plugin needs `"sdk": "1.3"` in `plugin.json`.
+
+<!-- sample: docs/plugins/authors/samples/Guide/Rewards.cs#show-effect -->
+```csharp
+[Command("glow", Description = "Shows a glow on your avatar, or takes it off with :glow off")]
+public sealed class GlowCommand(IPlayers players) : ICommand
+{
+    private const int Glow = 4;
+
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        // 0 takes the effect off. The effect also ends when the player leaves the room.
+        var effect = context.Arguments is ["off", ..] ? 0 : Glow;
+        await players.Actions.ShowEffectAsync(context.Player.Id, effect);
+    }
+}
+```
+
+In the fake hotel, `FakePlayer.ShownEffect` is the effect that the avatar shows. When the player stands in a fake room, the avatar of the player in `FakeRoom.Avatars` gets the effect too, so a room snapshot shows it:
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#show-effect -->
+```csharp
+[Fact]
+public async Task GlowShowsAnEffectInTheRoomAndTakesItOff()
+{
+    await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+    var frank = await hotel.LoginAsync("Frank");
+    await hotel.EnterRoomAsync(frank, Lobby);
+
+    await hotel.SayAsync(frank, ":glow");
+    Assert.Equal(4, frank.ShownEffect);
+
+    await hotel.SayAsync(frank, ":glow off");
+    Assert.Equal(0, frank.ShownEffect);
+}
+```
 
 ## Test a reward
 

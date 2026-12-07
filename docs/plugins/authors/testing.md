@@ -59,6 +59,7 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `player.Messages` | What reached the client part, after the trip through JSON. |
 | `player.Wallet`, `player.Badges`, `player.Furni` | What the player has. A test can fill them first. |
 | `player.Effects`, `player.Sanctions`, `player.Look`, `player.Motto` | What the plugin changed. |
+| `player.ShownEffect` | The effect that the avatar shows in its room. 0 is none. It goes back to 0 when the player leaves the room. |
 | The result of `SayAsync` | `Shown`, `Stopped` or `Command`, the text the room saw, and the reason of a hook. |
 | The `HookResult` of the other hook steps | `Allowed`, and the reason when a hook stopped the action. |
 | `hotel.Storage` | The plugin's tables. |

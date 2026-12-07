@@ -351,16 +351,6 @@ public class RoomManager : IRoomManager, IStartable
     }
 
 
-    public List<Room> SearchGroupRooms(string query)
-    {
-        return _rooms.Values.Where(x => x.Group != null && x.Group.Name.ToLower().Contains(query.ToLower()) && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.UsersNow).Take(50).ToList();
-    }
-
-    public List<Room> SearchTaggedRooms(string query)
-    {
-        return _rooms.Values.Where(x => x.Tags.Contains(query) && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.UsersNow).Take(50).ToList();
-    }
-
     public List<Room> GetPopularRooms(int category, int amount = 50)
     {
         return _rooms.Values.Where(x => x.UsersNow > 0 && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.UsersNow).Take(amount).ToList();

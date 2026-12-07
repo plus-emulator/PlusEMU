@@ -12,10 +12,32 @@ public enum CampaignStatus
 public sealed record CampaignWindow(bool Enabled, DateTimeOffset? StartsAt, DateTimeOffset? EndsAt)
 {
     /// <summary>False when the end is not after the start.</summary>
-    public bool IsValid => throw new NotImplementedException();
+    public bool IsValid => StartsAt is not { } start || EndsAt is not { } end || end > start;
 
-    public CampaignStatus StatusAt(DateTimeOffset now) => throw new NotImplementedException();
+    public CampaignStatus StatusAt(DateTimeOffset now)
+    {
+        if (!Enabled) {
+            return CampaignStatus.Off;
+        }
+
+        if (now < StartsAt) {
+            return CampaignStatus.Upcoming;
+        }
+
+        return now >= EndsAt ? CampaignStatus.Ended : CampaignStatus.Live;
+    }
 
     /// <summary>The first start or end after <paramref name="now"/>, or null when time alone changes nothing.</summary>
-    public DateTimeOffset? NextBoundaryAfter(DateTimeOffset now) => throw new NotImplementedException();
+    public DateTimeOffset? NextBoundaryAfter(DateTimeOffset now)
+    {
+        if (!Enabled) {
+            return null;
+        }
+
+        if (now < StartsAt) {
+            return StartsAt;
+        }
+
+        return now < EndsAt ? EndsAt : null;
+    }
 }

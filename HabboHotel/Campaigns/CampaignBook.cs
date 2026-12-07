@@ -1,29 +1,42 @@
 using System.Collections.Immutable;
+using Plus.Plugin;
 
 namespace Plus.HabboHotel.Campaigns;
 
-/// <summary>All campaigns at one moment. It never changes; a change replaces the whole book.</summary>
 public sealed class CampaignBook
 {
     public static readonly CampaignBook Empty = new([]);
 
-    public CampaignBook(IEnumerable<Campaign> campaigns) => throw new NotImplementedException();
+    private readonly ImmutableDictionary<CampaignId, Campaign> _byId;
+    private readonly ImmutableDictionary<CampaignCode, Campaign> _byCode;
 
-    public ImmutableArray<Campaign> All => throw new NotImplementedException();
+    public CampaignBook(IEnumerable<Campaign> campaigns)
+    {
+        All = campaigns.ToImmutableArray();
+        _byId = All.ToImmutableDictionary(campaign => campaign.Id);
+        _byCode = All.ToImmutableDictionary(campaign => campaign.Code);
+    }
 
-    public Campaign? Find(CampaignId id) => throw new NotImplementedException();
+    public IReadOnlyList<Campaign> All { get; }
 
-    public Campaign? Find(CampaignCode code) => throw new NotImplementedException();
+    public Campaign? Find(CampaignId id) => _byId.GetValueOrDefault(id);
 
-    /// <summary>A null id is permanent content, which is always live.</summary>
-    public bool IsLive(CampaignId? id, DateTimeOffset now) => throw new NotImplementedException();
+    public Campaign? Find(CampaignCode code) => _byCode.GetValueOrDefault(code);
 
-    public DateTimeOffset? NextBoundaryAfter(DateTimeOffset now) => throw new NotImplementedException();
+    public bool IsLive(CampaignId? id, DateTimeOffset now) =>
+        id is not { } campaignId || Find(campaignId)?.Window.StatusAt(now) == CampaignStatus.Live;
 
-    /// <summary>Codes whose status differs between the two books. A missing campaign counts as Off.</summary>
+    public DateTimeOffset? NextBoundaryAfter(DateTimeOffset now) => All.Select(campaign => campaign.Window.NextBoundaryAfter(now)).Min();
+
     public static ImmutableArray<CampaignCode> StatusChanges(CampaignBook before, DateTimeOffset beforeAt, CampaignBook after, DateTimeOffset afterAt) =>
-        throw new NotImplementedException();
+        [.. Codes(before, after).Where(code => Status(before, code, beforeAt) != Status(after, code, afterAt))];
 
-    /// <summary>Codes that were added, removed or changed in any field.</summary>
-    public static ImmutableArray<CampaignCode> Edits(CampaignBook before, CampaignBook after) => throw new NotImplementedException();
+    public static ImmutableArray<CampaignCode> Edits(CampaignBook before, CampaignBook after) =>
+        [.. Codes(before, after).Where(code => before.Find(code) != after.Find(code))];
+
+    private static IEnumerable<CampaignCode> Codes(CampaignBook before, CampaignBook after) =>
+        before.All.Select(campaign => campaign.Code).Union(after.All.Select(campaign => campaign.Code));
+
+    private static CampaignStatus Status(CampaignBook book, CampaignCode code, DateTimeOffset at) =>
+        book.Find(code)?.Window.StatusAt(at) ?? CampaignStatus.Off;
 }

@@ -4,14 +4,26 @@ namespace Plus.HabboHotel.Campaigns;
 
 public readonly record struct CampaignId(int Value);
 
-/// <summary>1 to 64 characters of a-z, 0-9 and _.</summary>
 public readonly record struct CampaignCode
 {
+    public const int MaxLength = 64;
+
     private CampaignCode(string value) => Value = value;
 
     public string Value { get; }
 
-    public static bool TryParse(string? text, out CampaignCode code) => throw new NotImplementedException();
+    public static bool TryParse(string? text, out CampaignCode code)
+    {
+        code = default;
+
+        if (string.IsNullOrEmpty(text) || text.Length > MaxLength || !text.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_')) {
+            return false;
+        }
+
+        code = new CampaignCode(text);
+
+        return true;
+    }
 
     public override string ToString() => Value;
 }

@@ -11,6 +11,7 @@ using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Core;
 using Plus.Database;
 using Plus.HabboHotel.Badges;
+using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Habbicons;
@@ -31,6 +32,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     private readonly IDatabase _database;
     private readonly IBadgeManager _badgeManager;
     private readonly TimeProvider _clock;
+    private readonly ICampaigns _campaigns;
     private readonly IDailyTaskManager? _dailyTasks;
     private readonly IItemDataManager? _items;
     private readonly IItemFactory? _itemFactory;
@@ -44,7 +46,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     private readonly HashSet<int> _loaded = new();
     private List<RewardTrack> _tracks = new();
 
-    public RewardTrackManager(ILogger<RewardTrackManager> logger, IDatabase database, IBadgeManager badgeManager, TimeProvider clock,
+    public RewardTrackManager(ILogger<RewardTrackManager> logger, IDatabase database, IBadgeManager badgeManager, TimeProvider clock, ICampaigns campaigns,
         IDailyTaskManager? dailyTasks = null, IItemDataManager? items = null, IItemFactory? itemFactory = null, IHabbiconService? habbicons = null,
         IHabbiconAchievementService? habbiconAchievements = null)
     {
@@ -52,6 +54,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         _database = database;
         _badgeManager = badgeManager;
         _clock = clock;
+        _campaigns = campaigns;
         // Every progress action also reaches the daily tasks, and a claimed daily task is an action of its own.
         _dailyTasks = dailyTasks;
         _items = items;
@@ -88,6 +91,9 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
+    /// <summary>Swaps in the stored track definitions. Player progress stays as it is.</summary>
+    public Task ReloadDefinitions() => throw new NotImplementedException();
+
     public void Progress(GameClient session, string actionType, int amount = 1) => Progress(session, actionType, amount, null);
 
     public void Progress(GameClient session, string actionType, int amount, string? parameter)
@@ -118,7 +124,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
             }
 
             foreach (var track in tracks) {
-                if (!track.IsActiveAt(now)) {
+                if (!IsLive(track, now)) {
                     continue;
                 }
 
@@ -180,7 +186,15 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    public void SendTracks(GameClient session)
+    public void SendTracks(GameClient session) => SendTracks(session, false);
+
+    /// <summary>Sends the live tracks. <paramref name="reload"/> tells an open track window that the list changed.</summary>
+    public void SendTracks(GameClient session, bool reload)
+    {
+        throw new NotImplementedException();
+    }
+
+    private void SendTracksBeforeCampaigns(GameClient session)
     {
         if (session == null) {
             return;
@@ -203,7 +217,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
             var wire = new List<RewardTrackWireTrack>();
 
             foreach (var track in tracks) {
-                if (!track.IsActiveAt(now)) {
+                if (!IsLive(track, now)) {
                     continue;
                 }
 
@@ -710,7 +724,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         var tracks = new Dictionary<string, RewardTrack>(StringComparer.Ordinal);
 
         foreach (var row in trackRows) {
-            tracks[row.Id] = new RewardTrack(row.Id, row.Theme, row.SortOrder, row.StartsAt, row.EndsAt, row.HasPremium != 0, row.Boost, row.InstantPoints, row.CostDiamonds, row.CostCredits);
+            tracks[row.Id] = new RewardTrack(row.Id, new CampaignId(row.CampaignId), row.Theme, row.SortOrder, row.HasPremium != 0, row.Boost, row.InstantPoints, row.CostDiamonds, row.CostCredits);
         }
 
         var levels = levelRows.GroupBy(row => (row.TrackId, row.TaskId)).ToDictionary(
@@ -744,10 +758,12 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    private static RewardTrack? FindActive(List<RewardTrack> tracks, string trackId, DateTimeOffset now)
+    private bool IsLive(RewardTrack track, DateTimeOffset now) => throw new NotImplementedException();
+
+    private RewardTrack? FindActive(List<RewardTrack> tracks, string trackId, DateTimeOffset now)
     {
         foreach (var track in tracks) {
-            if (track.Id == trackId && track.IsActiveAt(now)) {
+            if (track.Id == trackId && IsLive(track, now)) {
                 return track;
             }
         }
@@ -800,10 +816,9 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     private sealed class TrackRow
     {
         public string Id { get; set; } = "";
+        public int CampaignId { get; set; }
         public string Theme { get; set; } = "";
         public int SortOrder { get; set; }
-        public DateTimeOffset? StartsAt { get; set; }
-        public DateTimeOffset? EndsAt { get; set; }
         public int HasPremium { get; set; }
         public double Boost { get; set; }
         public int InstantPoints { get; set; }

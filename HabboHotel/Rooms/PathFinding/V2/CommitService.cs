@@ -14,12 +14,6 @@ internal sealed class CommitService(Room room, RoomNavigation navigation, Moveme
             return false;
         }
 
-        if (ReplacedSeatGoal(actor)) {
-            cancellation.Cancel(actor);
-
-            return false;
-        }
-
         var revision = state.LocationRevision;
         var count = state.PendingCount;
         var held = state.PendingHeld;
@@ -74,16 +68,6 @@ internal sealed class CommitService(Room room, RoomNavigation navigation, Moveme
         finally {
             actor.Movement.LandingInProgress = false;
         }
-    }
-    private bool ReplacedSeatGoal(RoomUser actor)
-    {
-        var state = actor.Movement;
-        var target = state.Pending[state.PendingCount - 1];
-        var command = state.Commands.Read();
-
-        return context.Graph.IsSeat(target) && state.PendingPurpose[state.PendingCount - 1] == StepPurpose.Goal
-            && command != null && command.Sequence > state.ConsumedSequence && !actor.Frozen
-            && (actor.CanWalk || command.Origin != MoveOrigin.User);
     }
     // True when the committed prefix reached the end of the route.
     private bool Advance(RoomUser actor, int accepted, int count)

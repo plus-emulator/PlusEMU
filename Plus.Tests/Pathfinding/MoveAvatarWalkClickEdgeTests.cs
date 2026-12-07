@@ -104,6 +104,29 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task AClickDuringTheStepOntoAChairWalksOnFromTheChair()
+    {
+        FallbackModel(EdgeRoom);
+        Add(20, 5, 4, height: 1, stackable: false, seat: true);
+        var actor = FallbackActor(5, 2);
+        var move = EdgeMove();
+        await move.Parse(_client, ClientPacket(5, 4));
+        ExecutorTick();
+        ExecutorTick();
+        var onto = ExecutorUpdate(actor);
+        Assert.Equal((5, 3, "/mv 5,4,0.0//"), (onto.X, onto.Y, onto.Status));
+
+        await move.Parse(_client, ClientPacket(4, 5));
+        ExecutorTick();
+
+        var off = ExecutorUpdate(actor);
+        Assert.Equal((5, 4, "/mv 4,5,0.0//"), (off.X, off.Y, off.Status));
+        FallbackRun(actor, 4);
+        FallbackAssertStopped(actor, 4, 5);
+        Assert.False(actor.HasStatus("sit"));
+    }
+
+    [Fact]
     public async Task AClickWithNoRouteOnTheLastStepLetsTheWalkArrive()
     {
         FallbackModel(EdgeRoom);

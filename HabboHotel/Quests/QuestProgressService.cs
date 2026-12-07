@@ -88,13 +88,14 @@ public interface IQuestProgressService
     void StartNext(GameClient session);
 }
 
-public sealed class QuestProgressService(IQuestProgressStore store, IQuestManager quests) : IQuestProgressService
+public sealed class QuestProgressService(IQuestProgressStore store, IQuestManager quests, TimeProvider? time = null) : IQuestProgressService
 {
     public void Start(GameClient session, int questId)
     {
         var quest = quests.GetQuest(questId);
+        var now = (time ?? TimeProvider.System).GetUtcNow();
 
-        if (quest == null) {
+        if (quest == null || quest.UnlocksAt > now || quest.IsEndedAt(now)) {
             return;
         }
 

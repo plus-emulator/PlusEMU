@@ -9,6 +9,7 @@ using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Database;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Messenger;
 
 namespace Plus.HabboHotel.Quests;
@@ -41,14 +42,14 @@ public class QuestManager : IQuestManager, IStartable
     private async Task Load()
     {
         using var connection = _database.Connection();
-        var quests = await connection.QueryAsync<QuestRow>("SELECT id, type AS Category, level_num AS Number, goal_type AS GoalType, goal_data AS GoalData, action AS Name, pixel_reward AS Reward, data_bit AS DataBit, reward_type AS RewardType, timestamp_unlock AS UnlocksAt, timestamp_lock AS LocksAt FROM quests");
+        var quests = await connection.QueryAsync<QuestRow>("SELECT id, type AS Category, level_num AS Number, goal_type AS GoalType, goal_data AS GoalData, action AS Name, pixel_reward AS Reward, data_bit AS DataBit, reward_type AS RewardType, timestamp_unlock AS UnlocksAt, timestamp_lock AS LocksAt, chain_code AS ChainCode, sort_order AS SortOrder FROM quests");
         _quests.Clear();
         _questCount.Clear();
 
         foreach (var quest in quests) {
             _quests.Add(quest.Id, new(quest.Id, quest.Category, quest.Number, (QuestType)quest.GoalType,
                 quest.GoalData, quest.Name, quest.Reward, quest.DataBit, quest.RewardType,
-                quest.UnlocksAt, quest.LocksAt));
+                quest.UnlocksAt, quest.LocksAt, quest.ChainCode, quest.SortOrder));
             AddToCounter(quest.Category);
         }
 
@@ -68,6 +69,8 @@ public class QuestManager : IQuestManager, IStartable
         public int RewardType { get; set; }
         public DateTimeOffset? UnlocksAt { get; set; }
         public DateTimeOffset? LocksAt { get; set; }
+        public string ChainCode { get; set; } = Quest.MainChain;
+        public int SortOrder { get; set; } = 1;
     }
 
 
@@ -158,6 +161,26 @@ public class QuestManager : IQuestManager, IStartable
                 break;
         }
 
+        SaveAndPublish(session, stats, quest, totalProgress, completeQuest);
+    }
+
+    public void SetWiredProgress(GameClient session, Quest quest, int progress)
+    {
+        if (session?.GetHabbo() is not { HabboStats: { } stats } habbo || stats.QuestId != quest.Id || quest.GoalType != QuestType.CustomWiredAction) {
+            return;
+        }
+
+        var target = Math.Clamp(progress, 0, quest.GoalData);
+
+        if (target == habbo.GetQuestProgress(quest.Id)) {
+            return;
+        }
+
+        SaveAndPublish(session, stats, quest, target, quest.IsCompleted(target));
+    }
+
+    private void SaveAndPublish(GameClient session, HabboStats stats, Quest quest, int totalProgress, bool completeQuest)
+    {
         // Only a write that moves an open saved row counts, so a completed quest never pays again.
         if (!_progressStore.SaveProgress(session.GetHabbo().Id, quest, totalProgress, completeQuest)) {
             stats.QuestId = 0;
@@ -166,23 +189,59 @@ public class QuestManager : IQuestManager, IStartable
             return;
         }
 
-        session.GetHabbo().Quests[stats.QuestId] = totalProgress;
-        session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category))));
+        session.GetHabbo().Quests[quest.Id] = totalProgress;
 
-        if (completeQuest) {
-            _messengerDataLoader.BroadcastStatusUpdate(session.GetHabbo(), MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
-            stats.QuestId = 0;
-            session.GetHabbo().QuestLastCompleted = quest.Id;
-            session.Send(new QuestCompletedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), QuestWireKind.Completed)));
+        if (!completeQuest) {
+            session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category))));
 
-            lock (session.GetHabbo().WalletSync) {
-                if (!session.GetHabbo().WalletClosed) {
-                    session.GetHabbo().Duckets += quest.Reward;
-                    session.Send(new HabboActivityPointNotificationComposer(session.GetHabbo().Duckets, quest.Reward));
-                }
+            return;
+        }
+
+        _messengerDataLoader.BroadcastStatusUpdate(session.GetHabbo(), MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
+        session.Send(new QuestCompletedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), QuestWireKind.Completed)));
+        stats.QuestId = 0;
+        session.GetHabbo().QuestLastCompleted = quest.Id;
+        StartNextInChain(session, stats, quest);
+        GetList(session, null);
+        PayReward(session, quest);
+    }
+
+    // A seasonal chain moves on by itself: the next quest of the chain is accepted as soon as one is completed.
+    private void StartNextInChain(GameClient session, HabboStats stats, Quest completed)
+    {
+        if (completed.ChainCode == Quest.MainChain) {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var next = _quests.Values
+            .Where(quest => quest.Category == completed.Category && quest.ChainCode == completed.ChainCode && quest.Number > completed.Number)
+            .Where(quest => !(quest.UnlocksAt > now) && !quest.IsEndedAt(now))
+            .OrderBy(quest => quest.Number)
+            .FirstOrDefault();
+
+        if (next == null || !_progressStore.TryStart(session.GetHabbo().Id, next, out var progress)) {
+            return;
+        }
+
+        session.GetHabbo().Quests[next.Id] = progress;
+        stats.QuestId = next.Id;
+    }
+
+    // The reward is paid in the quest's activity point type. A negative type pays no currency, just like Habbo.
+    private static void PayReward(GameClient session, Quest quest)
+    {
+        var habbo = session.GetHabbo();
+
+        if (!ActivityPointType.IsValid(quest.RewardType)) {
+            return;
+        }
+
+        lock (habbo.WalletSync) {
+            if (!habbo.WalletClosed) {
+                habbo.Currencies[quest.RewardType] += quest.Reward;
+                session.Send(new HabboActivityPointNotificationComposer(habbo.Currencies[quest.RewardType], quest.Reward, quest.RewardType));
             }
-
-            GetList(session, null);
         }
     }
 

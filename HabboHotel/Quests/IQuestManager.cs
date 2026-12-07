@@ -13,6 +13,9 @@ public interface IQuestManager
     void GetList(GameClient session, ClientPacket? message);
     void QuestReminder(GameClient session, int questId);
 
+    /// <summary>Sets the player's progress on their active Wired quest and completes it at the goal.</summary>
+    void SetWiredProgress(GameClient session, Quest quest, int progress) { }
+
     /// <summary>Every loaded quest, for lookups by name or chain; implementations that cannot enumerate expose none.</summary>
     IReadOnlyList<Quest> GetQuests() => [];
 }

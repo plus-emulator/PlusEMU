@@ -1,3 +1,4 @@
+using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users;
 
@@ -9,13 +10,13 @@ public enum WiredQuestKind
     Chain
 }
 
-/// <summary>A quest definition's meaning: which real quest (its Quest.Name) or chain (its Quest.Category) it reads for each player.</summary>
+/// <summary>A quest definition's meaning: which real quest (its Quest.Name) or chain (its Quest.ChainCode) it reads for each player.</summary>
 public sealed record WiredQuestBinding(WiredQuestKind Kind, string Target);
 
 /// <summary>
-/// Local name/value policy over the real quest tables, not official server parity. A quest variable reads the player's own
-/// progress on the one quest with that exact name; a chain variable counts the player's completed steps of the chain with
-/// that exact category. A name that matches no quest, or more than one, is unavailable — never the first match or a zero.
+/// A quest variable is the player's own progress on the one quest with that exact code, and a chain variable counts the
+/// player's completed steps of the chain with that exact chain code. A player holds the variable once the quest, or a step
+/// of the chain, is started. A code that matches no quest, or more than one, is unavailable, never the first match or a zero.
 /// </summary>
 public static class WiredQuestVariables
 {
@@ -78,18 +79,25 @@ public static class WiredQuestVariables
         return matches.Length == 1 ? matches[0] : null;
     }
 
-    /// <summary>The chain's steps in order; a category without steps, or with two steps at one position, is unavailable.</summary>
-    public static IReadOnlyList<Quest>? ResolveChain(IQuestManager quests, string category)
+    /// <summary>
+    /// The chain's steps in order. A chain code without steps, with steps in more than one campaign, or with two steps at one
+    /// position is unavailable.
+    /// </summary>
+    public static IReadOnlyList<Quest>? ResolveChain(IQuestManager quests, string chainCode)
     {
-        var steps = quests.GetQuests().Where(quest => quest.Category == category).OrderBy(quest => quest.Number).ToArray();
+        var steps = quests.GetQuests().Where(quest => quest.ChainCode == chainCode).OrderBy(quest => quest.Number).ToArray();
 
-        return steps.Length == 0 || steps.Select(step => step.Number).Distinct().Count() != steps.Length ? null : steps;
+        return steps.Length == 0 || steps.Select(step => step.Category).Distinct().Count() != 1
+            || steps.Select(step => step.Number).Distinct().Count() != steps.Length ? null : steps;
     }
 
     /// <summary>ExploreFindItem completes at one regardless of its stored goal data.</summary>
     public static int EffectiveTarget(Quest quest) => quest.GoalType == QuestType.ExploreFindItem ? 1 : quest.GoalData;
 
-    /// <summary>The player's own value: quest progress, or the number of completed chain steps. Null when unavailable.</summary>
+    /// <summary>
+    /// The player's own value: quest progress, or the number of completed chain steps. Null when unavailable or when the player
+    /// has not started the quest or any step of the chain.
+    /// </summary>
     public static long? Read(IQuestManager quests, WiredQuestBinding binding, Habbo? habbo)
     {
         if (habbo is null) {
@@ -97,10 +105,55 @@ public static class WiredQuestVariables
         }
 
         if (binding.Kind == WiredQuestKind.Quest) {
-            return ResolveQuest(quests, binding.Target) is { } quest ? habbo.GetQuestProgress(quest.Id) : null;
+            return ResolveQuest(quests, binding.Target) is { } quest && habbo.Quests.TryGetValue(quest.Id, out var progress) ? progress : null;
         }
 
-        return ResolveChain(quests, binding.Target) is { } steps ? steps.Count(step => step.IsCompleted(habbo.GetQuestProgress(step.Id))) : null;
+        return ResolveChain(quests, binding.Target) is { } steps && steps.Any(step => habbo.Quests.ContainsKey(step.Id))
+            ? steps.Count(step => step.IsCompleted(habbo.GetQuestProgress(step.Id))) : null;
+    }
+
+    /// <summary>
+    /// Gives the variable or writes its value. A player without the quest starts it, and a value above 0 then becomes its progress.
+    /// A held quest takes the value as its progress, which the quest manager saves only for the active Wired quest. A chain starts
+    /// its first step not yet completed and its value only reads. True when the player's quest state changed.
+    /// </summary>
+    public static bool Write(IQuestManager quests, IQuestProgressService progress, WiredQuestBinding binding, GameClient session, int value)
+    {
+        var habbo = session.GetHabbo();
+        var before = Read(quests, binding, habbo);
+
+        if (binding.Kind == WiredQuestKind.Chain) {
+            if (before is not null || ResolveChain(quests, binding.Target) is not { } steps
+                || steps.FirstOrDefault(step => !step.IsCompleted(habbo.GetQuestProgress(step.Id))) is not { } next) {
+                return false;
+            }
+
+            progress.Start(session, next.Id);
+
+            return Read(quests, binding, habbo) is not null;
+        }
+
+        if (ResolveQuest(quests, binding.Target) is not { } quest) {
+            return false;
+        }
+
+        if (before is null) {
+            progress.Start(session, quest.Id);
+
+            if (!habbo.Quests.ContainsKey(quest.Id)) {
+                return false;
+            }
+
+            if (value > 0) {
+                quests.SetWiredProgress(session, quest, value);
+            }
+
+            return true;
+        }
+
+        quests.SetWiredProgress(session, quest, value);
+
+        return Read(quests, binding, habbo) != before;
     }
 
     /// <summary>The Number of the chain's first step this player has not completed, or its last step once all are done.</summary>

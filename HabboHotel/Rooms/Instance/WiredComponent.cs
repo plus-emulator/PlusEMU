@@ -41,12 +41,14 @@ public partial class WiredComponent : IWiredRuntimeOperations
     private readonly IAccessControl _access;
     private readonly IItemTravelStore _travelStore;
     private readonly Plus.HabboHotel.Quests.IQuestManager? _quests;
+    private readonly Plus.HabboHotel.Quests.IQuestProgressService? _questProgress;
     private readonly Action<WiredModernAction> _bindMovementPublication;
 
     public WiredComponent(Room instance, ILogger logger, TimeProvider clock, ISettingsManager settings, IWiredRoomSettingsFactory settingsFactory,
         IWiredConfigurationStore configurationStore, IDatabase database, IWiredRewardService rewardService,
         IBotManagementStore botStore, IGameClientManager clients, IGroupManager groups, IItemDataManager definitions,
-        ICommandManager commands, IAccessControl access, IItemTravelStore travelStore, Plus.HabboHotel.Quests.IQuestManager? quests = null) //, RoomItem Items)
+        ICommandManager commands, IAccessControl access, IItemTravelStore travelStore, Plus.HabboHotel.Quests.IQuestManager? quests = null,
+        Plus.HabboHotel.Quests.IQuestProgressService? questProgress = null) //, RoomItem Items)
     {
         _room = instance;
         _counters = new(observeTransition: ObserveClock, gameTransition: ControlGameTimer,
@@ -65,6 +67,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
         _access = access;
         _travelStore = travelStore;
         _quests = quests;
+        _questProgress = questProgress;
         Settings = settingsFactory.Create(instance);
         _engine = new(
             () => (long)Stopwatch.GetElapsedTime(0).TotalMilliseconds,

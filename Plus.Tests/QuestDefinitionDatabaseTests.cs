@@ -33,6 +33,8 @@ public sealed class QuestDefinitionDatabaseTests
                 """);
             connection.Execute(File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations",
                 "28_UseUtcQuestDefinitionTimes.sql")));
+            connection.Execute(File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations",
+                "183_QuestChainCodeAndSortOrder.sql")));
 
             var database = new ProbeDatabase(new MySqlConnectionStringBuilder(
                 Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!)
@@ -61,6 +63,46 @@ public sealed class QuestDefinitionDatabaseTests
             Assert.Contains("`timestamp_lock` datetime(6) NULL DEFAULT NULL", pristineSchema);
             Assert.Contains("'2012-12-03 06:00:00'", pristineSchema);
             Assert.DoesNotContain("'1354514400'", pristineSchema);
+        }
+        finally {
+            connection.Execute("USE information_schema");
+            connection.Execute($"DROP DATABASE `{schema}`");
+        }
+    }
+
+    [RoomComponentDatabaseFact]
+    public async Task RewardTypeMigrationKeepsEveryTypeAndStoresMinusOne()
+    {
+        using var connection = new MySqlConnection(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"));
+        connection.Open();
+        var schema = "quest_reward_type_" + Guid.NewGuid().ToString("N");
+        connection.Execute($"CREATE DATABASE `{schema}`");
+
+        try {
+            connection.Execute($"USE `{schema}`");
+            connection.Execute("""
+                CREATE TABLE quests (
+                    id INT UNSIGNED PRIMARY KEY, type VARCHAR(32) NOT NULL DEFAULT '', level_num INT NOT NULL DEFAULT 1,
+                    goal_type INT NOT NULL DEFAULT 0, goal_data INT UNSIGNED NOT NULL DEFAULT 0, action VARCHAR(32) NOT NULL DEFAULT '',
+                    chain_code VARCHAR(32) NOT NULL DEFAULT 'MAIN_CHAIN', sort_order INT NOT NULL DEFAULT 1,
+                    pixel_reward INT NOT NULL DEFAULT 10, data_bit VARCHAR(2) NOT NULL DEFAULT '',
+                    reward_type ENUM('0','1','2','3','4','5') NOT NULL DEFAULT '0',
+                    timestamp_unlock DATETIME(6) NULL, timestamp_lock DATETIME(6) NULL);
+                INSERT INTO quests (id, reward_type) VALUES (1, '0'), (2, '3'), (3, '5');
+                """);
+            var migration = File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations", "184_QuestRewardTypeAnyActivityPointType.sql"));
+            connection.Execute(migration);
+            connection.Execute(migration);
+            connection.Execute("INSERT INTO quests (id, reward_type) VALUES (4, -1), (5, 103)");
+            connection.Execute("INSERT INTO quests (id) VALUES (6)");
+
+            var database = new ProbeDatabase(new MySqlConnectionStringBuilder(
+                Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!)
+            { Database = schema }.ConnectionString);
+            var manager = new QuestManager(database, null!, TestLogging.For<QuestManager>(), null!);
+            await manager.Start();
+
+            Assert.Equal([0, 3, 5, -1, 103, 0], Enumerable.Range(1, 6).Select(id => manager.GetQuest(id)!.RewardType));
         }
         finally {
             connection.Execute("USE information_schema");

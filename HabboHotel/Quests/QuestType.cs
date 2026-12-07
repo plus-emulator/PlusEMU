@@ -31,5 +31,6 @@ public enum QuestType
     GiveItem = 26,
     GiveCoffee = 27,
     WaveReindeer = 28,
-    XmasParty = 29
+    XmasParty = 29,
+    CustomWiredAction = 30
 }

@@ -240,13 +240,15 @@ internal static class WiredNativeCatalogProjection
         // A context variable box is never interceptable. A variable without a value has no last update time.
         var crossRoom = definition.Link is { } link && link.SourceRoomId != definition.RoomId;
         var customEcho = description.IsEcho && builtin is null;
+        // A quest variable reports its quest's start and progress changes.
+        var quest = builtin is { } questToken && RoomWiredBuiltinVariables.IsQuestValue(questToken) && !derived;
         var variable = new WiredNativeVariable(description.CatalogId, description.IsDerived || definition.Link is not null && !crossRoom && !customEcho ? 2 : 0,
             definition.Name, description.IsEcho ? WiredVariableDescription.EchoAvailability
                 : builtin is not null || description.IsDerived || definition.Target == WiredVariableTarget.Context ? 999
                 : crossRoom ? ReferenceAvailability : (int)(endpoint.Terminal?.Availability ?? definition.Availability), target,
             !derived && builtin is null && endpoint.Terminal is { Target: WiredVariableTarget.Global, HasValue: true },
             presence, hasValue, writable && hasValue && (builtin is null || RoomWiredBuiltinVariables.SupportsNumericWrite(builtin)),
-            (definition.InterceptsChanges || description.IsDerived) && (definition.Link is null || crossRoom || customEcho) && (writable || description.Interceptable) && builtin is null, false,
+            quest || (definition.InterceptsChanges || description.IsDerived) && (definition.Link is null || crossRoom || customEcho) && (writable || description.Interceptable) && builtin is null, false,
             timestamps && definition.Target != WiredVariableTarget.Global, timestamps && hasValue, connector)
         { TextConnectorFallback = fallback };
 

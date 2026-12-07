@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Incoming;
 using Plus.HabboHotel.GameClients;
@@ -27,6 +28,30 @@ public sealed class QuestProgressServiceTests
         Assert.Equal(quest.Id, Assert.IsType<HabboStats>(client.GetHabbo().HabboStats).QuestId);
         Assert.Equal(1, manager.ListRequests);
         Assert.Single(sent);
+    }
+
+    [Fact]
+    public void StartRefusesAQuestBeforeItOpensAndAfterItEnds()
+    {
+        var opens = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var ends = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
+        var quest = new Quest(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, "1795686837869", 1, "", -1, opens, ends, "1795686706974");
+        var manager = new QuestManagerFake(quest);
+        var store = new RecordingStore();
+
+        foreach (var at in new[] { opens.AddTicks(-1), ends }) {
+            var (client, sent) = Client(7);
+
+            new QuestProgressService(store, manager, new FakeTimeProvider(at)).Start(client, quest.Id);
+
+            Assert.Empty(store.Starts);
+            Assert.Equal(0, Assert.IsType<HabboStats>(client.GetHabbo().HabboStats).QuestId);
+            Assert.Empty(sent);
+        }
+
+        var (open, _) = Client(7);
+        new QuestProgressService(store, manager, new FakeTimeProvider(opens)).Start(open, quest.Id);
+        Assert.Equal((7, quest.Id), Assert.Single(store.Starts));
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Plus.Plugin;
 
@@ -7,14 +8,14 @@ public sealed class CampaignBook
 {
     public static readonly CampaignBook Empty = new([]);
 
-    private readonly ImmutableDictionary<CampaignId, Campaign> _byId;
-    private readonly ImmutableDictionary<CampaignCode, Campaign> _byCode;
+    private readonly FrozenDictionary<CampaignId, Campaign> _byId;
+    private readonly FrozenDictionary<CampaignCode, Campaign> _byCode;
 
     public CampaignBook(IEnumerable<Campaign> campaigns)
     {
         All = campaigns.ToImmutableArray();
-        _byId = All.ToImmutableDictionary(campaign => campaign.Id);
-        _byCode = All.ToImmutableDictionary(campaign => campaign.Code);
+        _byId = All.ToDictionary(campaign => campaign.Id).ToFrozenDictionary();
+        _byCode = All.ToDictionary(campaign => campaign.Code).ToFrozenDictionary();
     }
 
     public IReadOnlyList<Campaign> All { get; }
@@ -24,7 +25,7 @@ public sealed class CampaignBook
     public Campaign? Find(CampaignCode code) => _byCode.GetValueOrDefault(code);
 
     public bool IsLive(CampaignId? id, DateTimeOffset now) =>
-        id is not { } campaignId || Find(campaignId)?.Window.StatusAt(now) == CampaignStatus.Live;
+        id is not { } campaignId || _byId.TryGetValue(campaignId, out var campaign) && campaign.Window.StatusAt(now) == CampaignStatus.Live;
 
     public DateTimeOffset? NextBoundaryAfter(DateTimeOffset now) => All.Select(campaign => campaign.Window.NextBoundaryAfter(now)).Min();
 

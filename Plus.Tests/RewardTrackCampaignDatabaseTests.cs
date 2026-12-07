@@ -1,5 +1,8 @@
 using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
+using Plus.Database;
+using Plus.Database.Migrator;
 using Plus.HabboHotel.Campaigns;
 using Plus.Plugin;
 using Xunit;
@@ -125,6 +128,43 @@ public sealed class RewardTrackCampaignDatabaseTests(CampaignSchema fresh) : ICl
         }
         finally {
             server.Execute($"DROP DATABASE `{migrated}`");
+        }
+    }
+
+    // A new hotel imports FreshInstall.sql and then runs every migration again, so the Habboween migration meets the new track shape.
+    [SchemaMigrationDatabaseFact]
+    public async Task ANewHotelStartsWithEveryTrackOnALiveCampaign()
+    {
+        var server = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(SchemaMigrationDatabaseFactAttribute.Variable));
+        var schema = "tracks_new_hotel_" + Guid.NewGuid().ToString("N");
+        using var root = new MySqlConnection(server.ConnectionString);
+        root.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+        try {
+            var migrator = new SchemaMigrator(new DatabaseConfiguration
+            {
+                Hostname = server.Server,
+                Port = server.Port,
+                Username = server.UserID,
+                Password = server.Password,
+                Name = schema,
+                Migrations = new MigrationConfiguration { DumpCommand = string.Empty },
+            }, NullLogger<SchemaMigrator>.Instance, MigrationScripts.Load(), () => File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql")));
+
+            Assert.True(await migrator.Run(MigrationMode.Startup));
+
+            var connectionString = new MySqlConnectionStringBuilder(server.ConnectionString) { Database = schema }.ConnectionString;
+            var book = new CampaignBook(await new CampaignStore(new HabbiconDatabaseTests.TestDatabase(connectionString)).LoadAll());
+            using var connection = new MySqlConnection(connectionString);
+
+            Assert.Equal(["habboween2026|habboween2026|red|1", "introduction|introduction|blue|0"], connection.Query<string>(
+                "SELECT CONCAT_WS('|', t.id, c.code, t.theme, t.sort_order) FROM reward_tracks t JOIN campaigns c ON c.id = t.campaign_id ORDER BY t.id"));
+            Assert.True(book.IsLive(book.Find(Code("habboween2026"))!.Id, Now));
+            Assert.True(book.IsLive(book.Find(Code("introduction"))!.Id, Now));
+            Assert.Equal(17, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM reward_track_tasks WHERE track_id = 'habboween2026'"));
+        }
+        finally {
+            root.Execute($"DROP DATABASE `{schema}`");
         }
     }
 

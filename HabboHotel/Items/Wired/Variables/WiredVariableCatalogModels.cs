@@ -13,7 +13,8 @@ public sealed record WiredVariableDescription(WiredVariableDefinition Definition
     public bool HasTextConnector => TextConnector.Count > 0 || HasTextConnectorFallback;
     public bool IsBuiltin { get; init; }
     public bool IsDerived { get; init; }
-    public bool CanCreateAndDelete => !ReadOnly && !IsBuiltin && !IsDerived && Definition.Target is WiredVariableTarget.User or WiredVariableTarget.Furni;
+    /// <summary>Give and Remove Variable can pick it. Giving a quest variable starts its quest.</summary>
+    public bool CanCreateAndDelete => IsQuest || !ReadOnly && !IsBuiltin && !IsDerived && Definition.Target is WiredVariableTarget.User or WiredVariableTarget.Furni;
     public bool CanWriteValue => !ReadOnly && HasValue;
     /// <summary>A quest or quest chain variable: its own builtin token reads each player's quest state.</summary>
     public bool IsQuest => !IsDerived && Definition.Link?.Source.Token is { } source && WiredQuestVariables.IsToken(source);

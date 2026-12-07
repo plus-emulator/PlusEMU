@@ -48,7 +48,7 @@ public partial class WiredComponent
             return key switch
             {
                 "@event.signal.antenna_id" when evt.Kind == WiredEventKind.Signal => unchecked((uint)evt.Code),
-                "@event.chat.type" when evt.Kind == WiredEventKind.Speech => evt.ChatType,
+                "@event.chat.type" when evt.Kind == WiredEventKind.Speech => (int)evt.ChatType,
                 "@event.chat.style" when evt.Kind == WiredEventKind.Speech => evt.ChatStyle,
                 "@event.link.source_room_id" when evt.Kind == WiredEventKind.Enter && evt.Actor != null => evt.Actor.WiredRoomEntry.SourceRoomId,
                 _ => null

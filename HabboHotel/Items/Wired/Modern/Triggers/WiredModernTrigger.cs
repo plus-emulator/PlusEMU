@@ -123,7 +123,7 @@ public class WiredModernTrigger : WiredModernBox, IWiredClickTrigger
         return name switch
         {
             "wf_trg_enter_room" or "wf_trg_leave_room" => evt.Actor != null && WiredTriggerPredicates.MatchesName(config, WiredModernCondition.Name(evt.Actor)),
-            "wf_trg_says_something" => evt.Actor != null && WiredTriggerPredicates.MatchesChat(config, evt.Message, evt.Actor.HabboId == context.Room.OwnerId),
+            "wf_trg_says_something" => evt.Actor != null && WiredTriggerPredicates.MatchesChat(config, evt.Message, evt.ChatType, evt.Actor.HabboId == context.Room.OwnerId),
             "wf_trg_walks_on_furni" or "wf_trg_walks_off_furni" or "wf_trg_click_furni" => evt.Actor != null && ItemMatches(),
             "wf_trg_stuff_state" or "wf_trg_state_changed" => ItemMatches(true),
             "wf_trg_click_tile" => evt.Actor != null && (deferItems

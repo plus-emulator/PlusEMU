@@ -579,7 +579,7 @@ public class RoomUser
             return;
         }
 
-        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, colour, shout)) {
+        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk)) {
             room.GetWired().FinishSpeech();
 
             return;

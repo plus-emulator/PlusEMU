@@ -137,7 +137,7 @@ public partial class ModernWiredRuntimeTests
         using var f = LinkBatchRoom(LinkBatchSaysTrigger, out var sent);
 
         using (RoomOwnerScope.Enter(f.Room)) {
-            f.Room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, f.Habbo, "go1", 0, false);
+            f.Room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, f.Habbo, "go1", 0, WiredChatType.Talk);
             f.Room.GetWired().FinishSpeech();
         }
 

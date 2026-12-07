@@ -11,7 +11,9 @@ using Plus.HabboHotel.Habbicons;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
+using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Moderation;
 using Plus.HabboHotel.Quests;
@@ -242,18 +244,34 @@ public sealed class RoomChatServiceTests
         Assert.Equal(kept, Message(Assert.Single(world.RecipientPackets)));
     }
 
-    // A Says Something trigger reads the cleaned whisper.
+    // Wired never reads the words of a whisper. A whisper reaches Wired as an empty whisper, so a keyword cannot match it.
     [Fact]
-    public async Task AWhisperReachesWiredCleaned()
+    public async Task AWhisperReachesWiredAsAnEmptyWhisper()
     {
         var world = new World();
-        world.AddHiddenSpeechTrigger("hello");
+        var seen = world.ObserveWiredEvents();
+
+        await world.Service.Whisper(world.Sender, "Bob secret words", 0);
+
+        var speech = Assert.Single(seen, evt => evt.Kind == WiredEventKind.Speech);
+        Assert.Equal("", speech.Message);
+        Assert.Equal(WiredChatType.Whisper, speech.ChatType);
+    }
+
+    // A keyword or exact Says Something trigger does not fire on a whisper, so the recipient still gets it.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AKeywordTriggerDoesNotFireOnAWhisper(int mode)
+    {
+        var world = new World();
+        world.AddHiddenSpeechTrigger("hello", mode);
         Set(world.SenderUser, "_chatEmotions", new TestChatEmotions());
 
-        await world.Service.Whisper(world.Sender, "Bob hel\u0001lo", 0);
+        await world.Service.Whisper(world.Sender, "Bob hello", 0);
 
-        Assert.Empty(world.RecipientPackets);
         Assert.Equal("hello", Message(Assert.Single(world.SenderPackets)));
+        Assert.Equal("hello", Message(Assert.Single(world.RecipientPackets)));
     }
 
     // `users.username` holds at most 125 characters. A longer target name matches nobody and the whisper is dropped before anything sees it.
@@ -380,8 +398,8 @@ public sealed class RoomChatServiceTests
         }
     }
 
-    // A whisper fires a Says Something trigger like a spoken line does, whoever it is addressed to. A hidden message is not delivered to its
-    // recipient and the speaker gets one whisper echo. The "disable whispering to Wired" preference changes nothing.
+    // A whisper fires a Match All Text trigger, whoever it is addressed to. A hidden message is not delivered to its recipient and the
+    // speaker gets one whisper echo. The "disable whispering to Wired" preference changes nothing.
     [Theory]
     [InlineData("Bob", false)]
     [InlineData("Bob", true)]
@@ -391,7 +409,7 @@ public sealed class RoomChatServiceTests
     public async Task AWhisperFiresASaysSomethingTriggerAndHidesTheMessage(string target, bool whisperDisabled)
     {
         var world = new World();
-        world.AddHiddenSpeechTrigger("hello");
+        world.AddHiddenSpeechTrigger("", MatchAllText);
         Set(world.SenderUser, "_chatEmotions", new TestChatEmotions());
         world.Sender.GetHabbo().WiredPreferences = new(false, false, false, whisperDisabled, false, "");
 
@@ -410,7 +428,7 @@ public sealed class RoomChatServiceTests
     public async Task AWhisperThatATriggerHidesIsLogged(string target)
     {
         var world = new World();
-        world.AddHiddenSpeechTrigger("hello");
+        world.AddHiddenSpeechTrigger("", MatchAllText);
         Set(world.SenderUser, "_chatEmotions", new TestChatEmotions());
 
         await new WhisperEvent(world.Service).Parse(world.Sender, HabbiconTestSupport.Incoming(target + " hello", 0));
@@ -426,7 +444,7 @@ public sealed class RoomChatServiceTests
     public async Task ABannedPhraseInAWhisperThatATriggerHidesIsLoggedAndCounted()
     {
         var world = new World();
-        world.AddHiddenSpeechTrigger("hello");
+        world.AddHiddenSpeechTrigger("", MatchAllText);
         world.Filter.Banned = true;
         Set(world.SenderUser, "_chatEmotions", new TestChatEmotions());
 
@@ -944,6 +962,9 @@ public sealed class RoomChatServiceTests
     }
 
 
+    private const int ExactMatch = 1;
+    private const int MatchAllText = 2;
+
     private static string Text(byte[] packet) => Encoding.UTF8.GetString(packet);
 
     private sealed class World
@@ -1028,7 +1049,16 @@ public sealed class RoomChatServiceTests
                 moderation ?? DefaultProxy<IModerationManager>.Create(), Settings, Quests, Rewards, clientManager, clock, plugins);
         }
 
-        public void AddHiddenSpeechTrigger(string message)
+        public List<WiredRuntimeEvent> ObserveWiredEvents()
+        {
+            var seen = new List<WiredRuntimeEvent>();
+            var engine = (WiredStackEngine)Get(_wired, "_engine");
+            engine.ObserveEvent = (evt, _) => seen.Add(evt);
+
+            return seen;
+        }
+
+        public void AddHiddenSpeechTrigger(string message, int mode = ExactMatch)
         {
             _room.HideWired = true;
 
@@ -1048,7 +1078,7 @@ public sealed class RoomChatServiceTests
             {
                 Category = WiredBoxCategory.Trigger,
                 NativeCode = 0,
-                OwnedIntParams = [0, 1, 1],
+                OwnedIntParams = [0, mode, 1],
                 Text = message,
                 FurniSourceTypes = [],
                 UserSourceTypes = [],

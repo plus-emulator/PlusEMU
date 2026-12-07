@@ -3,6 +3,11 @@ using Plus.HabboHotel.Items.Wired.Variables;
 
 namespace Plus.HabboHotel.Items.Wired.Runtime;
 
+public enum WiredChatType
+{
+    Talk, Shout, Whisper
+}
+
 public enum WiredEventKind
 {
     Enter, Speech, WalkOn, WalkOff, Use, StateChanged, GameStart, GameEnd, Collision,
@@ -26,7 +31,7 @@ public sealed record WiredRuntimeEvent(WiredEventKind Kind)
     public uint SourceId { get; init; }
     public RoomUser? TargetUser { get; init; }
     public string Message { get; init; } = "";
-    public int ChatType { get; init; }
+    public WiredChatType ChatType { get; init; }
     public int ChatStyle { get; init; }
     public int Action { get; init; }
     public int Code { get; init; }

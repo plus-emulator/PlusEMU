@@ -334,9 +334,9 @@ public partial class ModernWiredBehaviorTests
     public void ChatMatchAndHideFieldsUseExistingEditorOrder()
     {
         var config = new WiredConfiguration { IntParams = [1, 1, 1], Text = "hello" };
-        Assert.True(WiredTriggerPredicates.MatchesChat(config, "HELLO", true));
-        Assert.False(WiredTriggerPredicates.MatchesChat(config, "HELLO", false));
-        Assert.False(WiredTriggerPredicates.MatchesChat(config, "hello world", true));
+        Assert.True(WiredTriggerPredicates.MatchesChat(config, "HELLO", WiredChatType.Talk, true));
+        Assert.False(WiredTriggerPredicates.MatchesChat(config, "HELLO", WiredChatType.Talk, false));
+        Assert.False(WiredTriggerPredicates.MatchesChat(config, "hello world", WiredChatType.Talk, true));
         Assert.True(WiredTriggerPredicates.HidesChat(config));
     }
 

@@ -14,8 +14,6 @@ public interface IRoomManager
     bool TryGetModel(string id, [NotNullWhen(true)] out RoomModel? model);
     void UnloadRoom(uint roomId);
     bool TryLoadRoom(uint roomId, [NotNullWhen(true)] out Room? room);
-    List<Room> SearchGroupRooms(string query);
-    List<Room> SearchTaggedRooms(string query);
     List<Room> GetPopularRooms(int category, int amount = 50);
     List<Room> GetRecommendedRooms(int amount = 50, int currentRoomId = 0);
     List<Room> GetPopularRatedRooms(int amount = 50);

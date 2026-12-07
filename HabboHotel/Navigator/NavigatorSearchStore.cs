@@ -5,25 +5,31 @@ namespace Plus.HabboHotel.Navigator;
 
 public interface INavigatorSearchStore
 {
-    IReadOnlyList<uint> FindByOwnerName(string username);
-    IReadOnlyList<NavigatorRoomReference> FindByCaption(string captionPrefix);
     IReadOnlyList<uint> FindWithRights(int userId, int limit);
+    IReadOnlyList<uint> Search(NavigatorQuery query, int limit);
 }
 
 public sealed class NavigatorSearchStore(IDatabase database) : INavigatorSearchStore
 {
-    public IReadOnlyList<uint> FindByOwnerName(string username)
+    private const string OwnerMatches = "r.owner = (SELECT id FROM users WHERE username = @text LIMIT 1)";
+    private const string NameMatches = "r.caption REGEXP @wordStart";
+    private const string TagMatches = "FIND_IN_SET(@text, r.tags) > 0";
+
+    public IReadOnlyList<uint> Search(NavigatorQuery query, int limit)
     {
+        var condition = query.Filter switch
+        {
+            NavigatorSearchFilter.RoomName => NameMatches,
+            NavigatorSearchFilter.Owner => OwnerMatches,
+            NavigatorSearchFilter.Tag => TagMatches,
+            NavigatorSearchFilter.Group => "EXISTS (SELECT 1 FROM `groups` g WHERE g.room_id = r.id AND g.name REGEXP @wordStart)",
+            _ => $"{OwnerMatches} OR {NameMatches} OR {TagMatches}"
+        };
+        var ownerFirst = query.Filter == NavigatorSearchFilter.Anything ? $"({OwnerMatches}) DESC, " : "";
         using var connection = database.Connection();
 
-        return connection.Query<uint>("SELECT id FROM rooms WHERE owner=(SELECT id FROM users WHERE username=@username LIMIT 1) AND state<>'invisible' ORDER BY users_now DESC LIMIT 50", new { username }).ToArray();
-    }
-
-    public IReadOnlyList<NavigatorRoomReference> FindByCaption(string captionPrefix)
-    {
-        using var connection = database.Connection();
-
-        return connection.Query<NavigatorRoomReference>("SELECT id,state<>'invisible' AS Visible FROM rooms WHERE caption LIKE @query ORDER BY users_now DESC LIMIT 50", new { query = $"{captionPrefix}%" }).ToArray();
+        return connection.Query<uint>($"SELECT r.id FROM rooms r WHERE r.state <> 'invisible' AND ({condition}) ORDER BY {ownerFirst}r.users_now DESC, r.id LIMIT @limit",
+            new { text = query.Text, wordStart = WordStart(query.Text), limit }).ToArray();
     }
 
     public IReadOnlyList<uint> FindWithRights(int userId, int limit)
@@ -32,10 +38,8 @@ public sealed class NavigatorSearchStore(IDatabase database) : INavigatorSearchS
 
         return connection.Query<uint>("SELECT room_id FROM room_rights WHERE user_id=@userId LIMIT @limit", new { userId, limit }).ToArray();
     }
-}
 
-public sealed class NavigatorRoomReference
-{
-    public int Id { get; init; }
-    public bool Visible { get; init; }
+    // Matches the text at the start of any word, so "lab" finds "Wired lab" but not "Collaboration".
+    private static string WordStart(string text) =>
+        "(^|[^[:alnum:]])" + string.Concat(text.Select(c => char.IsAsciiLetterOrDigit(c) || !char.IsAscii(c) ? c.ToString() : "\\" + c));
 }

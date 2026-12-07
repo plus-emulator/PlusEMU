@@ -46,7 +46,7 @@ public sealed class GuestRoomInfoService(IRoomDataLoader rooms, INavigatorManage
             return null;
         }
 
-        return Capture(data, viewer, isLoading, checkEntry, clock);
+        return Capture(data, viewer, isLoading, checkEntry, clock) with { StaffPick = navigator.TryGetFeaturedRoom(roomId, out _) };
     }
 
     internal static GuestRoomInfoSnapshot Capture(RoomData data, Habbo viewer, bool isLoading, bool checkEntry, TimeProvider clock) =>

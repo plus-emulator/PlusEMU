@@ -1,7 +1,25 @@
 -- Habbo's Habboween 2026 reward track. Its prizes give Letters (activity point type 104) to spend on the hween26sc catalog page.
 -- Prizes use Habbo's product format: product_item_type_id picks the product and reward_type holds its id, code or currency type.
-INSERT IGNORE INTO reward_tracks (id, theme, sort_order, starts_at, ends_at, has_premium, premium_task_points_boost, premium_instant_points, premium_cost_diamonds, premium_cost_credits, enabled)
-VALUES ('habboween2026', 'red', 1, NULL, NULL, 1, 1.2, 0, 75, 75, 1);
+-- From migration 187 on a track has no window of its own, so it gets a campaign with its own code.
+SET @habboween_campaign = IF(
+  EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reward_tracks' AND COLUMN_NAME = 'campaign_id'),
+  'INSERT IGNORE INTO campaigns (code, name, enabled) VALUES (''habboween2026'', ''habboween2026'', 1)',
+  'SELECT 1'
+);
+PREPARE habboween_campaign_statement FROM @habboween_campaign;
+EXECUTE habboween_campaign_statement;
+DEALLOCATE PREPARE habboween_campaign_statement;
+
+SET @habboween_track = IF(
+  EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'reward_tracks' AND COLUMN_NAME = 'campaign_id'),
+  'INSERT IGNORE INTO reward_tracks (id, campaign_id, theme, sort_order, has_premium, premium_task_points_boost, premium_instant_points, premium_cost_diamonds, premium_cost_credits)
+   SELECT ''habboween2026'', id, ''red'', 1, 1, 1.2, 0, 75, 75 FROM campaigns WHERE code = ''habboween2026''',
+  'INSERT IGNORE INTO reward_tracks (id, theme, sort_order, starts_at, ends_at, has_premium, premium_task_points_boost, premium_instant_points, premium_cost_diamonds, premium_cost_credits, enabled)
+   VALUES (''habboween2026'', ''red'', 1, NULL, NULL, 1, 1.2, 0, 75, 75, 1)'
+);
+PREPARE habboween_track_statement FROM @habboween_track;
+EXECUTE habboween_track_statement;
+DEALLOCATE PREPARE habboween_track_statement;
 
 INSERT IGNORE INTO reward_track_tasks (track_id, id, action_type, parameter, premium, sort_order) VALUES
     ('habboween2026', 'start_campaign', 'custom_wired_action', '', 0, 1),

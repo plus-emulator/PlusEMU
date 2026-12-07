@@ -34,7 +34,7 @@ public partial class PlacedFurniRoomTests
         _client.GetHabbo().Access = UserAccess.Create([], keys.Select(key => new UserPermissionOverride(key, false)), keys);
 
     [Fact]
-    public async Task TheHotelGivesAndTakesTheCurrenciesItKnows()
+    public async Task TheHotelGivesAndTakesEveryCurrencyItKnows()
     {
         var calls = new List<string>();
         var maintenance = Proxy<IUserMaintenanceService>((method, args) =>
@@ -55,9 +55,13 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(CallStatus.Ok, (await bridge.ChangeCurrencyAsync(42, 5, -20)).Status);
         Assert.Equal(CallStatus.NotFound, (await bridge.ChangeCurrencyAsync(404, -1, 5)).Status);
         Assert.Equal(new CallOutcome(CallStatus.Invalid, "The player does not have enough of this currency."), await bridge.ChangeCurrencyAsync(402, 5, -9));
-        Assert.Equal(CallStatus.Invalid, (await bridge.ChangeCurrencyAsync(42, 99, 5)).Status);
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeCurrencyAsync(42, 103, 3)).Status);
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeCurrencyAsync(42, 104, 8)).Status);
+        Assert.Equal(CallStatus.Ok, (await bridge.ChangeCurrencyAsync(42, 104, -2)).Status);
+        Assert.Equal(new CallOutcome(CallStatus.Invalid, "This hotel has no currency with the number -2."), await bridge.ChangeCurrencyAsync(42, -2, 5));
 
-        Assert.Equal(["GiveCurrency 42 credits 50", "GiveCurrency 42 duckets 7", "TakeCurrency 42 diamonds 20", "GiveCurrency 404 credits 5", "TakeCurrency 402 diamonds 9"], calls);
+        Assert.Equal(["GiveCurrency 42 -1 50", "GiveCurrency 42 0 7", "TakeCurrency 42 5 20", "GiveCurrency 404 -1 5", "TakeCurrency 402 5 9",
+            "GiveCurrency 42 103 3", "GiveCurrency 42 104 8", "TakeCurrency 42 104 2"], calls);
     }
 
     [Fact]

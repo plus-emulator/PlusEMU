@@ -127,6 +127,22 @@ public sealed class GuideTests
     }
     #endregion
 
+    #region show-effect
+    [Fact]
+    public async Task GlowShowsAnEffectInTheRoomAndTakesItOff()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+        var frank = await hotel.LoginAsync("Frank");
+        await hotel.EnterRoomAsync(frank, Lobby);
+
+        await hotel.SayAsync(frank, ":glow");
+        Assert.Equal(4, frank.ShownEffect);
+
+        await hotel.SayAsync(frank, ":glow off");
+        Assert.Equal(0, frank.ShownEffect);
+    }
+    #endregion
+
     #region jobs
     [Fact]
     public async Task ActivePlayersGetAPointEveryTenMinutes()

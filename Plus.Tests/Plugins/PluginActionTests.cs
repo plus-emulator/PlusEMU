@@ -99,6 +99,34 @@ public sealed class PluginActionTests
     }
 
     [Fact]
+    public async Task AShownEffectNeedsAnIdFromZeroToTheHighest()
+    {
+        await using var harness = await Keeper();
+
+        Assert.Equal("ok", Act(harness, "show", "42", "7"));
+        Assert.Equal("ok", Act(harness, "show", "42", "99999"));
+        Assert.Equal("ok", Act(harness, "show", "42", "0"));
+        Assert.StartsWith("error Invalid: ", Act(harness, "show", "42", "-1"));
+        Assert.StartsWith("error Invalid: ", Act(harness, "show", "42", "100000"));
+        Assert.StartsWith("error NotFound: ", Act(harness, "show", "999", "7"));
+
+        Assert.Equal(["show 42 7", "show 42 99999", "show 42 0"], harness.Hotel.Done);
+    }
+
+    [Fact]
+    public async Task ASeasonalCurrencyReachesTheHotelByItsNumber()
+    {
+        await using var harness = await Keeper();
+        harness.Hotel.Wallets[(42, 104)] = 0;
+
+        Assert.Equal("Done", Act(harness, "pay", "42", "104", "30", "season:1"));
+        Assert.Equal("Done", Act(harness, "charge", "42", "104", "10", "season:2"));
+        Assert.StartsWith("error Invalid: ", Act(harness, "charge", "42", "104", "21", "season:3"));
+
+        Assert.Equal(20, harness.Hotel.Wallets[(42, 104)]);
+    }
+
+    [Fact]
     public async Task KickMuteAndBanAreDoneAndWrittenDownWithThePlugin()
     {
         await using var harness = await Keeper();

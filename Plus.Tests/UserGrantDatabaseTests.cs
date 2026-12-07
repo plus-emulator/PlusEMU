@@ -368,6 +368,21 @@ public sealed class UserGrantDatabaseTests : IDisposable
     }
 
     [RconGrantDatabaseFact]
+    public async Task AnOfflineSeasonalCurrencyIsWrittenToItsOwnRowAndNeverGoesBelowZero()
+    {
+        var maintenance = Maintenance();
+
+        Assert.Equal(GrantOutcome.Ok, (await maintenance.GiveCurrency(User, 104, 25)).Code);
+        Assert.Equal(25, Scalar("SELECT amount FROM user_currencies WHERE user_id = 962001 AND type = 104"));
+        Assert.Equal(GrantOutcome.InsufficientBalance, (await maintenance.TakeCurrency(User, 104, 26)).Code);
+        Assert.Equal(GrantOutcome.Ok, (await maintenance.TakeCurrency(User, 104, 20)).Code);
+        Assert.Equal(5, Scalar("SELECT amount FROM user_currencies WHERE user_id = 962001 AND type = 104"));
+        Assert.Equal(10, Scalar("SELECT amount FROM user_currencies WHERE user_id = 962001 AND type = 0"));
+        Assert.Equal(GrantOutcome.UserNotFound, (await maintenance.GiveCurrency(962999, 104, 1)).Code);
+        Assert.Equal(GrantOutcome.InvalidPayload, (await maintenance.GiveCurrency(User, -2, 1)).Code);
+    }
+
+    [RconGrantDatabaseFact]
     public async Task BadgesFollowTheDatabaseDefinitionsAndOnlyLeaveOfflineAccounts()
     {
         var service = Service();

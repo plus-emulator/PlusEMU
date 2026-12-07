@@ -353,6 +353,88 @@ public sealed class UserMaintenanceServiceTests
         Assert.Equal(new[] { Int32s(25, 0, 5), Int32s(25, 0, 103) }, sent.Select(packet => packet.Payload).ToArray());
     }
 
+    private const int Seasonal = 104;
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(5)]
+    [InlineData(103)]
+    [InlineData(Seasonal)]
+    public async Task EveryTypeTheHotelKnowsChangesItsOwnBalanceOnceAndPersistsIt(int type)
+    {
+        var (habbo, _, sent, clients) = Setup();
+        var store = new RecordingStore();
+        var currency = UserCurrency.From(type)!.Value;
+        var before = Balance(habbo, currency);
+
+        Assert.True((await Service(store, clients).GiveCurrency(7, type, 5)).Succeeded);
+
+        Assert.Equal((currency, before + 5), Assert.Single(store.Written));
+        Assert.Equal(before + 5, Balance(habbo, currency));
+        Assert.Single(sent);
+    }
+
+    [Fact]
+    public async Task ASeasonalCurrencyIsGivenAndTakenOnlineWithTheBalanceCheckAndItsOwnNotification()
+    {
+        var (habbo, _, sent, clients) = Setup();
+        habbo.Currencies[Seasonal] = 20;
+        var store = new RecordingStore();
+        var service = Service(store, clients);
+
+        Assert.True((await service.GiveCurrency(7, Seasonal, 5)).Succeeded);
+        Assert.True((await service.TakeCurrency(7, Seasonal, 15)).Succeeded);
+        Assert.Equal(GrantOutcome.InsufficientBalance, (await service.TakeCurrency(7, Seasonal, 11)).Code);
+
+        Assert.Equal(10, habbo.Currencies[Seasonal]);
+        Assert.Equal((100, 20, 20, 20), (habbo.Credits, habbo.Duckets, habbo.Diamonds, habbo.GotwPoints));
+        Assert.Equal(new[] { (Seasonal, 25), (Seasonal, 10) }, store.Written.Select(write => (write.Currency.Type, write.Value)));
+        Assert.Equal(new[] { Int32s(25, 0, Seasonal), Int32s(10, 0, Seasonal) }, sent.Select(packet => packet.Payload).ToArray());
+    }
+
+    [Fact]
+    public async Task WithoutASessionASeasonalChangeIsAnOfflineDeltaOfItsType()
+    {
+        var store = new RecordingStore();
+        var service = Service(store, new GameClientManager(null!, null!));
+
+        Assert.True((await service.GiveCurrency(7, Seasonal, 5)).Succeeded);
+        Assert.True((await service.TakeCurrency(7, Seasonal, 3)).Succeeded);
+
+        Assert.Equal(new[] { (Seasonal, 5L), (Seasonal, -3L) }, store.Changed.Select(change => (change.Currency.Type, change.Delta)));
+        Assert.Empty(store.Written);
+    }
+
+    [Theory]
+    [InlineData(-2)]
+    [InlineData(int.MinValue)]
+    public async Task ACurrencyTypeTheHotelDoesNotKnowIsRefusedWithoutAnyEffect(int type)
+    {
+        var (_, _, sent, clients) = Setup();
+        var store = new RecordingStore();
+        var service = Service(store, clients);
+
+        Assert.Equal(GrantOutcome.InvalidPayload, (await service.GiveCurrency(7, type, 5)).Code);
+        Assert.Equal(GrantOutcome.InvalidPayload, (await service.TakeCurrency(7, type, 5)).Code);
+
+        Assert.Empty(store.Written);
+        Assert.Empty(store.Changed);
+        Assert.Empty(sent);
+    }
+
+    [Fact]
+    public async Task TheRconAliasesStayTheSameSoANumberIsNotAnAlias()
+    {
+        var (_, _, sent, clients) = Setup();
+        var store = new RecordingStore();
+
+        Assert.Equal(GrantOutcome.InvalidPayload, (await Service(store, clients).GiveCurrency(7, "104", 5)).Code);
+
+        Assert.Empty(store.Written);
+        Assert.Empty(sent);
+    }
+
     private static byte[] Int32s(params int[] values)
     {
         var bytes = new byte[values.Length * 4];

@@ -77,10 +77,12 @@ public static class PermissionKeys
     public const string CommandOverrideMassenable = "command.override_massenable";
     public const string CommandPet = "command.pet";
     public const string CommandPickall = "command.pickall";
+    public const string CommandMakepublic = "command.makepublic";
     public const string CommandPickallbc = "command.pickallbc";
     public const string CommandPull = "command.pull";
     public const string CommandPush = "command.push";
     public const string CommandRegenmaps = "command.regenmaps";
+    public const string CommandRemovepublic = "command.removepublic";
     public const string CommandRoom = "command.room";
     public const string CommandRoomalert = "command.roomalert";
     public const string CommandRoombadge = "command.roombadge";

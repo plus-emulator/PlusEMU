@@ -45,7 +45,7 @@ public sealed class GetGuestRoomResultComposer(GuestRoomInfoSnapshot snapshot) :
         }
 
         packet.WriteBoolean(snapshot.CheckEntry);
-        packet.WriteBoolean(false);
+        packet.WriteBoolean(snapshot.StaffPick);
         packet.WriteBoolean(false);
         packet.WriteBoolean(false);
         packet.WriteInteger(snapshot.WhoCanMute);

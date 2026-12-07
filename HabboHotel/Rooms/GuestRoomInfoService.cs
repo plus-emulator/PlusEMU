@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Plus.HabboHotel.Navigator;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
 
@@ -29,14 +30,15 @@ public sealed record GuestRoomInfoSnapshot(
     int WhoCanKick,
     int WhoCanBan,
     bool CanModify,
-    int ExtraFlood);
+    int ExtraFlood,
+    bool StaffPick = false);
 
 public interface IGuestRoomInfoService
 {
     GuestRoomInfoSnapshot? Capture(uint roomId, Habbo viewer, bool isLoading, bool checkEntry);
 }
 
-public sealed class GuestRoomInfoService(IRoomDataLoader rooms, TimeProvider clock) : IGuestRoomInfoService
+public sealed class GuestRoomInfoService(IRoomDataLoader rooms, INavigatorManager navigator, TimeProvider clock) : IGuestRoomInfoService
 {
     public GuestRoomInfoSnapshot? Capture(uint roomId, Habbo viewer, bool isLoading, bool checkEntry)
     {
@@ -44,7 +46,7 @@ public sealed class GuestRoomInfoService(IRoomDataLoader rooms, TimeProvider clo
             return null;
         }
 
-        return Capture(data, viewer, isLoading, checkEntry, clock);
+        return Capture(data, viewer, isLoading, checkEntry, clock) with { StaffPick = navigator.TryGetFeaturedRoom(roomId, out _) };
     }
 
     internal static GuestRoomInfoSnapshot Capture(RoomData data, Habbo viewer, bool isLoading, bool checkEntry, TimeProvider clock) =>

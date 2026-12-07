@@ -17,6 +17,7 @@ public interface INavigatorManager
     bool TryGetSearchResultList(int id, [NotNullWhen(true)] out SearchResultList? searchResultList);
     bool TryGetFeaturedRoom(uint roomId, [NotNullWhen(true)] out FeaturedRoom? publicRoom);
     IReadOnlyCollection<FeaturedRoom> FeaturedRooms { get; }
+    PublicRoomChange SetPublic(uint roomId, bool isPublic);
     Task<Dictionary<int, SavedSearch>> LoadUserNavigatorPreferences(int habboId);
     Task SaveHomeRoom(GameClient session, uint roomId);
 }

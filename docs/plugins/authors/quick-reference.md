@@ -7,7 +7,7 @@ The most used commands, names and rules on one page. Each line links to the page
 | What | Command |
 |---|---|
 | Make the packages (until they are on NuGet.org) | `scripts/pack-plugin-packages.sh ~/plus-packages` |
-| Install the template | `dotnet new install ~/plus-packages/Plus.Plugin.Templates.1.1.0.nupkg` |
+| Install the template | `dotnet new install ~/plus-packages/Plus.Plugin.Templates.1.2.0.nupkg` |
 | Make a plugin | `dotnet new plus-plugin -n Greeter` |
 | Build, with the [build checks](build-checks.md) as errors | `dotnet build -warnaserror` |
 | Test in the [fake hotel](testing.md) | `dotnet test` |
@@ -45,6 +45,7 @@ The three version fields have different names on purpose: each one names the con
 | Let the owner set values | `[Settings]` and `ISettings<T>` | [Settings and texts](settings-and-texts.md) |
 | Let the owner change texts | `[Texts]` and `ITexts<T>`, with `{name}` placeholders | [Settings and texts](settings-and-texts.md) |
 | Declare a permission key | `[PermissionKey]` on a `const string` field | [Permission keys](permission-keys.md) |
+| List the commands a player may use | `await player.CommandsAsync()` | [Commands](commands.md#the-commands-a-player-may-use) |
 | Give a reward once | `IPlayerActions` with a `OnceKey` | [Giving and taking](rewards.md) |
 | Read the time | `TimeProvider` | [How plugin code runs](how-code-runs.md#the-time) |
 | Work again and again | `[Schedule("hh:mm:ss")]` and `IScheduledJob` | [Scheduled jobs](scheduled-jobs.md) |

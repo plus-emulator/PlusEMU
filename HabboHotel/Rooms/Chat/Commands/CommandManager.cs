@@ -58,12 +58,8 @@ public class CommandManager : ICommandManager
             var list = new StringBuilder();
             list.Append("This is the list of commands you have available:\n");
 
-            foreach (var cmdList in _commands.ToList()) {
-                if (!MayUse(session, cmdList.Value)) {
-                    continue;
-                }
-
-                list.Append($"{Usage(cmdList.Value)} - {cmdList.Value.Description}\n");
+            foreach (var allowed in CommandsFor(session)) {
+                list.Append($"{Usage(allowed)} - {allowed.Description}\n");
             }
 
             session.Send(new MOTDNotificationComposer(list.ToString()));
@@ -147,6 +143,9 @@ public class CommandManager : ICommandManager
     public bool TryRegister(ICommandBase command) => _commands.TryAdd(command.Key, command);
 
     public bool Unregister(ICommandBase command) => _commands.TryRemove(new KeyValuePair<string, ICommandBase>(command.Key, command));
+
+    public IReadOnlyList<ICommandBase> CommandsFor(GameClient session) =>
+        _commands.Values.Where(command => MayUse(session, command)).OrderBy(command => command.Key, StringComparer.Ordinal).ToList();
 
     private static bool MayUse(GameClient session, ICommandBase command) =>
         command.Permission.Length == 0 || session.GetHabbo().Access.Can(command.Permission);

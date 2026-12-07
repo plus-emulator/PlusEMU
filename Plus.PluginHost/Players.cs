@@ -316,6 +316,13 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
 
     public int Number(string permissionKey, int fallback) => plugin.Rights.Number(state.Id, permissionKey, fallback);
 
+    public async ValueTask<IReadOnlyList<CommandInfo>> CommandsAsync()
+    {
+        var answer = WireCodec.Decode<CommandList>(await plugin.CallAsync(CallKind.PlayerCommands, WireCodec.Encode(new CommandsQuery(state.Id))));
+
+        return answer.Commands.Select(row => new CommandInfo(row.Name, row.Usage, row.Description)).ToArray();
+    }
+
     public async ValueTask WhisperAsync(string text) => await plugin.CallAsync(CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(state.Id, text)));
 
     public async ValueTask AlertAsync(string text) => await plugin.CallAsync(CallKind.PlayerAlert, WireCodec.Encode(new PlayerText(state.Id, text)));

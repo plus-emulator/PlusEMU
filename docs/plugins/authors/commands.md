@@ -55,6 +55,35 @@ public sealed class GivePointsCommand(IPlayers players, Points points) : IComman
 
 A command without `Permission` is open to every player.
 
+## The commands a player may use
+
+`IPlayer.CommandsAsync()` lists the chat commands that the player may use, sorted by name. It is the same list that the chat command `:commands` shows: the commands of the hotel and of every plugin, with the same permission rule. Use it to help a player find a command.
+
+<!-- sample: docs/plugins/authors/samples/Guide/Commands.cs#list -->
+```csharp
+public sealed record FindArguments(string Start);
+
+[Command("findcommand", Description = "Shows your commands that start with a word")]
+public sealed class FindCommandCommand : ICommand<FindArguments>
+{
+    public async ValueTask ExecuteAsync(CommandContext context, FindArguments arguments)
+    {
+        var found = (await context.Player.CommandsAsync())
+            .Where(command => command.Name.StartsWith(arguments.Start, StringComparison.OrdinalIgnoreCase))
+            .Take(10)
+            .Select(command => $":{command.Name} {command.Usage}".TrimEnd())
+            .ToList();
+
+        context.Reply(found.Count > 0 ? string.Join(", ", found) : $"No command starts with {arguments.Start}.");
+    }
+}
+```
+
+- Each `CommandInfo` has `Name` without the colon, `Usage` with the words after the command as the hotel writes them, and `Description`. `Usage` and `Description` may be empty.
+- The list is empty when the player is offline.
+- It is a call to the hotel, so a hook cannot use it.
+- It needs SDK 1.2, so a plugin that uses it needs `"sdk": "1.2"` in `plugin.json`.
+
 ## Rules
 
 - A command name has 1 to 32 lower-case letters, digits and underscores. The SDK makes the name lower case.
@@ -88,3 +117,5 @@ public async Task GivePointsNeedsItsKeyAndTypedArguments()
     Assert.Equal("You got 5 points. well done", ann.Bubbles[^1].Text);
 }
 ```
+
+The fake hotel has no commands of its own. Add them with `hotel.AddHotelCommand(name, usage, description, permission)`, and `CommandsAsync` lists them together with the commands of the plugin. See [Testing](testing.md#set-up-a-test).

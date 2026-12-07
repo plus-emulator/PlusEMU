@@ -78,6 +78,9 @@ internal interface IPluginEnvironment
     /// <summary>The public data of players, by id or by name. A player who does not exist has no entry.</summary>
     Task<IReadOnlyList<PlayerProfileRow>> ProfilesAsync(IReadOnlyList<int> ids, string name) => Task.FromResult<IReadOnlyList<PlayerProfileRow>>([]);
 
+    /// <summary>The chat commands that a player who is online may use, sorted by name. A player who is not online has none.</summary>
+    IReadOnlyList<CommandRow> CommandsOf(int playerId) => [];
+
     /// <summary>Makes the plugin's own permission keys known to the hotel, so the owner can give them to ranks.</summary>
     void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) { }
 

@@ -605,6 +605,7 @@ public sealed class BattlePassFailureTests
         public TData Data<TData>() where TData : class, new() => (TData)(_data.TryGetValue(typeof(TData), out var data) ? data : _data[typeof(TData)] = new TData());
         public bool Has(string permissionKey) => false;
         public int Number(string permissionKey, int fallback) => fallback;
+        public ValueTask<IReadOnlyList<CommandInfo>> CommandsAsync() => throw Gone();
         public ValueTask WhisperAsync(string text) => throw Gone();
         public ValueTask AlertAsync(string text) => throw Gone();
         public ValueTask BubbleAsync(string text, string image = "") => throw Gone();

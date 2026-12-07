@@ -14,7 +14,7 @@ namespace Plus.Plugin.Testing;
 /// </summary>
 public sealed partial class FakeHotel : IAsyncDisposable
 {
-    private const string HostSdk = "1.1";
+    private const string HostSdk = "1.2";
     private const int LongestRconAnswer = 32_000;
     private const string HookCallError = "A hook cannot make calls, because the game waits for its answer. Use IPluginQueue.Post for work that makes calls.";
     private const int LargestFromClient = 8 * 1024;
@@ -326,7 +326,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
         RequireRunning();
         var room = RequireRoom(player);
 
-        if (Command(text) is var (command, arguments) && (command.Attribute.Permission.Length == 0 || player.HasKey(command.Attribute.Permission))) {
+        if (Command(text) is var (command, arguments) && MayUse(player, command.Attribute.Permission)) {
             Post($"command {command.Name}", () => command.ExecuteAsync(Services, new FakeCommandContext(this, player, arguments)),
                 _ => player.Whispers.Add("Something went wrong with this command."));
             await StepAsync();

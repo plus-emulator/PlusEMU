@@ -212,6 +212,25 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
     }
 
     [RoomComponentDatabaseFact]
+    public async Task DeleteAsksTheLockedRowWhoMayDeleteIt()
+    {
+        var created = (await _store.Create(Edit("battlepass_s1", new(true, null, null)), "plugin:battlepass", Audit("ensure", null))).Campaign!;
+        Campaign? asked = null;
+
+        var refused = await _store.Delete(created.Code, 1, Audit("delete", 5), stored =>
+        {
+            asked = stored;
+
+            return false;
+        });
+
+        Assert.Equal((CampaignEditError.OwnedByPlugin, created), (refused.Error, refused.Campaign));
+        Assert.Equal(created, asked);
+        Assert.Single(await _store.LoadAll());
+        Assert.Single(AuditRows());
+    }
+
+    [RoomComponentDatabaseFact]
     public async Task LockLiveAnswersFromTheRowItLocks()
     {
         var live = (await _store.Create(Edit("live", new(true, Now.AddDays(-1), Now.AddDays(1))), Campaign.HotelOwner, Audit("create", 5))).Campaign!;
@@ -265,21 +284,26 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
     {
         var migrated = "campaigns_migrated_" + Guid.NewGuid().ToString("N");
         using var server = _schema.Server();
-        server.Execute($"CREATE DATABASE `{migrated}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        // A latin1 schema proves the migration sets the engine and character set itself.
+        server.Execute($"CREATE DATABASE `{migrated}` CHARACTER SET latin1 COLLATE latin1_swedish_ci");
 
         try {
             using (var connection = new MySqlConnection(new MySqlConnectionStringBuilder(_schema.ConnectionString) { Database = migrated }.ConnectionString)) {
                 connection.Execute("""
                     CREATE TABLE role_permissions (role_id INT NOT NULL, permission_key VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, PRIMARY KEY (role_id, permission_key));
                     INSERT INTO role_permissions VALUES (8, 'command.update_quests'), (9, 'command.update_quests'), (9, 'command.update'), (3, 'command.update');
+                    CREATE TABLE acl_permissions (`key` VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, category VARCHAR(64) NOT NULL,
+                        description VARCHAR(255) NOT NULL DEFAULT '', is_orphan TINYINT(1) NOT NULL DEFAULT 0, PRIMARY KEY (`key`));
                     """);
                 var sql = File.ReadAllText(HabbiconPacketTests.Repo(Migration));
                 connection.Execute(sql);
                 connection.Execute(sql);
 
                 Assert.Equal([8, 9], connection.Query<int>("SELECT role_id FROM role_permissions WHERE permission_key = 'command.update_campaigns' ORDER BY role_id"));
+                Assert.Equal(("command", false), connection.QuerySingle<(string, bool)>("SELECT category, is_orphan FROM acl_permissions WHERE `key` = 'command.update_campaigns'"));
             }
 
+            Assert.Equal(Tables(server, _schema.Schema), Tables(server, migrated));
             Assert.Equal(Columns(server, _schema.Schema), Columns(server, migrated));
             Assert.Equal(Checks(server, _schema.Schema), Checks(server, migrated));
             Assert.NotEmpty(Checks(server, migrated));
@@ -299,6 +323,7 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
 
         Assert.NotEmpty(quests);
         Assert.Equal(quests, campaigns);
+        Assert.Matches(@"\('command\.update_campaigns','command','[^']+',0\)", fresh);
         Assert.Contains("CREATE TABLE `campaigns` (", fresh);
         Assert.Contains("CREATE TABLE `campaign_audit` (", fresh);
     }
@@ -316,6 +341,11 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
 
         return connection.Query<(int, int?, string, int)>("SELECT campaign_id, user_id, action, revision FROM campaign_audit ORDER BY id").ToList();
     }
+
+    private static string[] Tables(MySqlConnection server, string schema) => server.Query<string>(
+        "SELECT CONCAT_WS('|', TABLE_NAME, ENGINE, TABLE_COLLATION) FROM information_schema.TABLES " +
+        "WHERE TABLE_SCHEMA = @schema AND TABLE_NAME IN ('campaigns', 'campaign_audit') ORDER BY TABLE_NAME",
+        new { schema }).ToArray();
 
     private static string[] Columns(MySqlConnection server, string schema) => server.Query<string>(
         "SELECT CONCAT_WS('|', TABLE_NAME, COLUMN_NAME, ORDINAL_POSITION, COLUMN_TYPE, IS_NULLABLE, IFNULL(COLUMN_DEFAULT, 'none'), CHARACTER_SET_NAME, COLLATION_NAME, EXTRA, COLUMN_KEY) " +

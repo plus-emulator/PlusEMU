@@ -313,6 +313,94 @@ public sealed class CampaignsTests
     }
 
     [Fact]
+    public async Task AListenerMayWriteAndEveryListenerHearsTheChangesInOrder()
+    {
+        var store = new MemoryStore([]);
+        var writer = new WritingListener();
+        var recorder = new RecordingListener();
+        var campaigns = new Campaigns(store, [writer, recorder], new FakeTimeProvider(Now), NullLogger<Campaigns>.Instance);
+        writer.Campaigns = campaigns;
+        await campaigns.Start();
+
+        var saved = await campaigns.Save(Edit("xmas2026", 0, new(false, null, null)), Alice).WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(saved.Ok);
+        Assert.True((await writer.Written!.WaitAsync(TimeSpan.FromSeconds(5))).Ok);
+        Assert.Equal([["xmas2026"], ["xmas2026_promo"]], recorder.Changes.Select(change => Codes(change.Edited)));
+        Assert.Equal(2, writer.Heard);
+        Assert.NotNull(campaigns.Book.Find(Code("xmas2026_promo")));
+    }
+
+    [Fact]
+    public async Task APluginWriteRecordsTheStaffUserWhoAskedForIt()
+    {
+        var (campaigns, store, _, _) = Hotel(Row(1, "dec26_games", new(true, null, null)));
+        await campaigns.Start();
+
+        var result = await campaigns.EditContent(Code("dec26_games"), 1, new CampaignActor.Plugin("campaigns", 7), CampaignContent.Quests,
+            (_, _) => Task.FromResult(new ContentWriteOutcome(true)));
+
+        Assert.True(result.Ok);
+        Assert.Equal(("content:quests", (int?)7, "dec26_games"), Last(store));
+        Assert.Equal(7, campaigns.Book.Find(Code("dec26_games"))!.UpdatedBy);
+    }
+
+    [Fact]
+    public async Task EnsureRefusesAWindowThatEndsBeforeItStarts()
+    {
+        var (campaigns, store, listener, _) = Hotel();
+        await campaigns.Start();
+
+        var result = await campaigns.Ensure(Code("battlepass_s2"), "Season 2", new(true, Now, Now.AddDays(-1)), "plugin:battlepass");
+
+        Assert.Equal((CampaignEditError.InvalidWindow, (Campaign?)null), (result.Error, result.Campaign));
+        Assert.Empty(store.Rows);
+        Assert.Empty(store.Audits);
+        Assert.Empty(listener.Changes);
+    }
+
+    [Fact]
+    public async Task AStoredWriteStaysASuccessWhenTheBookCannotReload()
+    {
+        var (campaigns, store, listener, _) = Hotel(Row(1, "habboween2026", new(true, null, null)));
+        await campaigns.Start();
+        var before = campaigns.Book;
+
+        store.FailLoad = true;
+        var result = await campaigns.Save(Edit("xmas2026", 0, new(false, null, null)), Alice);
+
+        Assert.True(result.Ok);
+        Assert.Equal("xmas2026", result.Campaign!.Code.Value);
+        Assert.Same(before, campaigns.Book);
+        Assert.Empty(listener.Changes);
+
+        store.FailLoad = false;
+        await campaigns.Reload();
+
+        Assert.NotNull(campaigns.Book.Find(Code("xmas2026")));
+        Assert.Equal(["xmas2026"], Codes(Assert.Single(listener.Changes).Edited));
+    }
+
+    [Fact]
+    public async Task DeleteAsksTheStoredOwnerNotTheBook()
+    {
+        var (campaigns, store, listener, _) = Hotel(
+            Row(1, "battlepass_s1", new(true, null, null)),
+            Row(2, "xmas2026", new(true, null, null)) with { Owner = "plugin:battlepass" });
+        await campaigns.Start();
+
+        store.Rows[0] = store.Rows[0] with { Owner = "plugin:battlepass" };
+        store.Rows[1] = store.Rows[1] with { Owner = Campaign.HotelOwner };
+
+        Assert.Equal(CampaignEditError.OwnedByPlugin, (await campaigns.Delete(Code("battlepass_s1"), 1, Alice)).Error);
+        Assert.Empty(store.Audits);
+        Assert.Empty(listener.Changes);
+
+        Assert.True((await campaigns.Delete(Code("xmas2026"), 1, Alice)).Ok);
+        Assert.Equal(["battlepass_s1"], Codes(campaigns.Book.All.Select(campaign => campaign.Code)));
+    }
+
+    [Fact]
     public async Task LockLiveTrustsPermanentContentAndAsksTheStoreForCampaigns()
     {
         var (campaigns, store, _, _) = Hotel(Row(1, "habboween2026", new(true, null, null)));
@@ -370,6 +458,23 @@ public sealed class CampaignsTests
         }
     }
 
+    private sealed class WritingListener : ICampaignListener
+    {
+        public Campaigns? Campaigns { get; set; }
+        public Task<CampaignEditResult>? Written { get; private set; }
+        public int Heard { get; private set; }
+
+        public async Task CampaignsChanged(CampaignChange change)
+        {
+            Heard++;
+
+            if (change.Edited.Any(code => code.Value == "xmas2026")) {
+                Written = Campaigns!.Save(Edit("xmas2026_promo", 0, new(false, null, null)), Alice);
+                await Written;
+            }
+        }
+    }
+
     private sealed class FailingListener : ICampaignListener
     {
         public Task CampaignsChanged(CampaignChange change) => throw new InvalidOperationException("listener failed");
@@ -381,8 +486,11 @@ public sealed class CampaignsTests
         public List<(string Action, int? UserId, string Code)> Audits { get; } = [];
         public List<CampaignId> Locks { get; } = [];
         public bool Live { get; set; } = true;
+        public bool FailLoad { get; set; }
 
-        public Task<IReadOnlyList<Campaign>> LoadAll() => Task.FromResult<IReadOnlyList<Campaign>>(Rows.ToArray());
+        public Task<IReadOnlyList<Campaign>> LoadAll() => FailLoad
+            ? throw new InvalidOperationException("The database is gone.")
+            : Task.FromResult<IReadOnlyList<Campaign>>(Rows.ToArray());
 
         public Task<CampaignEditResult> Create(CampaignScheduleEdit edit, string owner, CampaignAudit audit)
         {
@@ -430,6 +538,10 @@ public sealed class CampaignsTests
         public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit, Func<Campaign, bool> mayDelete)
         {
             var row = Rows.FirstOrDefault(row => row.Code == code);
+
+            if (row != null && !mayDelete(row)) {
+                return Task.FromResult(new CampaignEditResult(CampaignEditError.OwnedByPlugin, row));
+            }
 
             if (row == null || row.Revision != revision) {
                 return Task.FromResult(new CampaignEditResult(row == null ? CampaignEditError.NotFound : CampaignEditError.Conflict, row));

@@ -104,6 +104,12 @@ public interface IPlayerActions
 
     ValueTask SetMottoAsync(PlayerId playerId, string motto);
     ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration);
+
+    /// <summary>
+    /// Shows an effect on the avatar of the player in its room now, as the Wired effect does. The effect inventory does not change.
+    /// 0 takes the effect off. The effect ends when the avatar leaves the room. The effect id is from 0 to 99,999.
+    /// </summary>
+    ValueTask ShowEffectAsync(PlayerId playerId, int effectId);
     ValueTask KickAsync(PlayerId playerId, string reason = "");
     ValueTask MuteAsync(PlayerId playerId, TimeSpan duration);
     ValueTask BanAsync(PlayerId playerId, TimeSpan duration, string reason);

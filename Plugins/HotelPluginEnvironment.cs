@@ -217,6 +217,8 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
     public Task<CallOutcome> GiveEffectAsync(int playerId, int effectId, int seconds) => OnlineAsync(_effects, playerId,
         (effects, client) => Task.FromResult(effects.Give(client, effectId, seconds) ? CallStatus.Ok : new CallOutcome(CallStatus.Unavailable, "The effects of the player are not loaded yet.")));
 
+    public Task<CallOutcome> ShowEffectAsync(int playerId, int effectId) => throw new NotImplementedException();
+
     public Task<CallOutcome> KickAsync(int playerId, string reason) => OnlineAsync(_moderation, playerId,
         (moderation, _) => Task.FromResult(moderation.Kick(playerId, reason) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The player is not in a room.")));
 

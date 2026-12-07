@@ -161,6 +161,8 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
         OnlinePlayer(playerId).Effects.Add(new(effectId, duration));
     }
 
+    public ValueTask ShowEffectAsync(PlayerId playerId, int effectId) => throw new NotImplementedException();
+
     public async ValueTask KickAsync(PlayerId playerId, string reason = "")
     {
         await hotel.CallAsync(null, false);

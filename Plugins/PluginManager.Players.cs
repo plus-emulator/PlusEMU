@@ -80,6 +80,8 @@ internal sealed partial class PluginManager
                 }
 
                 return (await _environment.GiveEffectAsync(effect.PlayerId, effect.EffectId, (int)effect.Seconds), []);
+            case CallKind.PlayerShowEffect:
+                throw new NotImplementedException();
             case CallKind.PlayerKick:
                 var kick = WireCodec.Decode<PlayerText>(call.Body);
 

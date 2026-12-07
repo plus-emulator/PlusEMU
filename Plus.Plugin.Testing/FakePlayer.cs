@@ -54,6 +54,9 @@ public sealed class FakePlayer : IPlayer
     public Dictionary<int, int> Furni { get; } = [];
 
     public List<Effect> Effects { get; } = [];
+
+    /// <summary>The effect that the avatar shows in its room. 0 is none. It goes back to 0 when the player leaves the room.</summary>
+    public int ShownEffect { get; internal set; }
     public List<Sanction> Sanctions { get; } = [];
 
     /// <summary>Gives the player's rank a permission key.</summary>

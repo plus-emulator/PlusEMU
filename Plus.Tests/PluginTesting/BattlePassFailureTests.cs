@@ -659,6 +659,7 @@ public sealed class BattlePassFailureTests
         public ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender) => inner.Actions.SetLookAsync(playerId, look, gender);
         public ValueTask SetMottoAsync(PlayerId playerId, string motto) => inner.Actions.SetMottoAsync(playerId, motto);
         public ValueTask GiveEffectAsync(PlayerId playerId, int effectId, TimeSpan duration) => inner.Actions.GiveEffectAsync(playerId, effectId, duration);
+        public ValueTask ShowEffectAsync(PlayerId playerId, int effectId) => inner.Actions.ShowEffectAsync(playerId, effectId);
         public ValueTask KickAsync(PlayerId playerId, string reason = "") => inner.Actions.KickAsync(playerId, reason);
         public ValueTask MuteAsync(PlayerId playerId, TimeSpan duration) => inner.Actions.MuteAsync(playerId, duration);
         public ValueTask BanAsync(PlayerId playerId, TimeSpan duration, string reason) => inner.Actions.BanAsync(playerId, duration, reason);

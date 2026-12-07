@@ -37,6 +37,12 @@ public interface IUserMaintenanceService
 {
     Task<GrantOutcome> GiveCurrency(int userId, string currency, int amount);
     Task<GrantOutcome> TakeCurrency(int userId, string currency, int amount);
+
+    /// <summary>Gives any currency of the hotel by its client number: -1 for credits, otherwise an activity point type.</summary>
+    Task<GrantOutcome> GiveCurrency(int userId, int type, int amount);
+
+    /// <summary>Takes any currency of the hotel by its client number: -1 for credits, otherwise an activity point type.</summary>
+    Task<GrantOutcome> TakeCurrency(int userId, int type, int amount);
     Task<bool> SyncCurrency(int userId, string currency);
     Task<bool> ReloadCurrency(int userId, string currency);
     Task<bool> ReloadMotto(int userId);
@@ -47,6 +53,10 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
     public Task<GrantOutcome> GiveCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, currency, amount, 1);
 
     public Task<GrantOutcome> TakeCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, currency, amount, -1);
+
+    public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount) => throw new NotImplementedException();
+
+    public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount) => throw new NotImplementedException();
 
     public async Task<bool> SyncCurrency(int userId, string currency)
     {

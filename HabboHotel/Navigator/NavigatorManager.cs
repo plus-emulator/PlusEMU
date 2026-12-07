@@ -98,6 +98,8 @@ public sealed class NavigatorManager : INavigatorManager, IStartable
 
     public IReadOnlyCollection<FeaturedRoom> FeaturedRooms => _featuredRooms.Values;
 
+    public PublicRoomChange SetPublic(uint roomId, bool isPublic) => throw new NotImplementedException();
+
     public async Task<Dictionary<int, SavedSearch>> LoadUserNavigatorPreferences(int userId)
     {
         using var connection = _database.Connection();

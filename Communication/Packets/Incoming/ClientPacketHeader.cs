@@ -327,6 +327,7 @@ public static class ClientPacketHeader
     public const uint UpdateNavigatorSettingsEvent = 3653;
     public const uint CheckGnomeNameEvent = 3048;
     public const uint NavigatorSearchEvent = 2345;
+    public const uint ToggleStaffPickEvent = 2442;
     public const uint GetPetInformationEvent = 1187;
     public const uint GetGuestRoomEvent = 2237;
     public const uint UpdateThreadEvent = 3560;

@@ -4,6 +4,7 @@ using Plus.Communication.Packets.Incoming.Navigator;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Communication.Packets.Outgoing.Navigator;
 using Plus.HabboHotel.Groups;
+using Plus.HabboHotel.Navigator;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
@@ -113,7 +114,7 @@ public sealed class GuestRoomInfoSnapshotTests
     {
         var rooms = new MissingRoomDataLoader();
 
-        var snapshot = new GuestRoomInfoService(rooms, TimeProvider.System)
+        var snapshot = new GuestRoomInfoService(rooms, CatalogSnapshotTestSupport.Proxy<INavigatorManager>((method, _) => throw new InvalidOperationException(method)), TimeProvider.System)
             .Capture(404, new Habbo { Id = 7, Username = "viewer" }, true, true);
 
         Assert.Null(snapshot);

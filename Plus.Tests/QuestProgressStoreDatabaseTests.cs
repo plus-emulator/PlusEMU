@@ -4,10 +4,12 @@ using MySqlConnector;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Database;
+using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users;
+using Plus.Plugin;
 using Xunit;
 
 namespace Plus.Tests;
@@ -186,15 +188,55 @@ public sealed class QuestProgressStoreDatabaseTests
         Assert.False(new QuestProgressStore(database).TryStart(UserId, RequestFriend, out _));
     });
 
-    private static (QuestManager Manager, QuestProgressService Service) Quests(IDatabase database)
+    [RoomComponentDatabaseFact]
+    public void CancellingAClosedActiveQuestKeepsItsSavedRow() => WithSchema((database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, campaign_id) VALUES (30, 'dec26_games', 1, 9, 5, 'CHAT', 10, '', 0, 2);
+            INSERT INTO user_quests (user_id, quest_id, progress) VALUES (7, 30, 2);
+            UPDATE user_statistics SET quest_id = 30 WHERE id = 7;
+            """);
+        var (_, service) = Quests(database, Games(2, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        var (client, _) = Login(activeQuest: 30);
+
+        service.Cancel(client, 30);
+
+        Assert.Equal(2, SavedProgress(connection, 30));
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
+    });
+
+    [RoomComponentDatabaseFact]
+    public void AQuestReloadEndsAnActiveQuestThatIsNoLongerOpen() => WithSchema((database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, campaign_id) VALUES (30, 'dec26_games', 1, 9, 5, 'CHAT', 10, '', 0, 3);
+            """);
+        var (client, sent) = Login(activeQuest: 30);
+        var (manager, _) = Quests(database, [client], Games(2, DateTimeOffset.UtcNow.AddMinutes(-1)), Games(3, DateTimeOffset.UtcNow.AddDays(1)));
+        Assert.Equal(30, client.GetHabbo().HabboStats!.QuestId);
+
+        connection.Execute("UPDATE quests SET campaign_id = 2 WHERE id = 30");
+        manager.Init();
+
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
+        Assert.Contains(sent, packet => packet.Header == ServerPacketHeader.QuestAbortedComposer && packet.Payload[0] == 1);
+    });
+
+    private static (QuestManager Manager, QuestProgressService Service) Quests(IDatabase database, params Campaign[] campaigns) => Quests(database, [], campaigns);
+
+    private static (QuestManager Manager, QuestProgressService Service) Quests(IDatabase database, List<GameClient> online, params Campaign[] campaigns)
     {
         var store = new QuestProgressStore(database);
         var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null),
-            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
+            TestLogging.For<QuestManager>(), store, new FixedCampaigns(campaigns), TimeProvider.System, DailyTaskTests.ClientList.Create(online));
         manager.Init();
 
         return (manager, new QuestProgressService(store, manager));
     }
+
+    private static Campaign Games(int id, DateTimeOffset end) =>
+        new(new CampaignId(id), CampaignCode.TryParse("games" + id, out var code) ? code : throw new ArgumentException("code"), "games" + id, Campaign.HotelOwner,
+            new(true, null, end), CampaignPromo.None, CampaignContent.Quests, 1, null, end.AddDays(-30));
 
     private static Dictionary<string, (int Id, bool Started, int Progress)> ListedQuests(byte[] payload)
     {

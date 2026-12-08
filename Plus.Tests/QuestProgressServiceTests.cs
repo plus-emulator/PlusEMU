@@ -1,9 +1,12 @@
+using System.Buffers.Binary;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Incoming;
 using Plus.Communication.Packets.Outgoing;
+using Plus.Communication.Revisions;
 using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Quests;
@@ -315,6 +318,83 @@ public sealed class QuestProgressServiceTests
         Assert.Empty(store.Progress);
     }
 
+    [Fact]
+    public void AQuestTimerEndingTheQuestDuringTheSaveSendsNoProgressUpdate()
+    {
+        var quest = GamesQuest(30, goal: 5);
+        var clients = new List<GameClient>();
+        var (manager, store, _, clock) = Live([quest], end: Now.AddMilliseconds(5), clients);
+        var (client, sent) = Client(7, quest.Id);
+        clients.Add(client);
+        store.OnSave = () =>
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(10));
+            manager.RefreshAll();
+        };
+
+        manager.ProgressUserQuest(client, QuestType.SocialChat);
+
+        Assert.Equal([(true, quest.Id)], Cancelled(sent));
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
+        Assert.DoesNotContain(sent, packet => packet.Header == ServerPacketHeader.QuestStartedComposer);
+    }
+
+    [Theory]
+    [InlineData("campaign")]
+    [InlineData("day")]
+    public void ProgressBeforeTheQuestOpensIsRefused(string opensLater)
+    {
+        var quest = opensLater == "day"
+            ? new Quest(30, "dec26_games", 1, QuestType.SocialChat, 5, "chat", 5, "", 0, new(GamesId, 3600))
+            : GamesQuest(30, goal: 5);
+        var (manager, store, campaigns, _) = Live([quest], end: Now.AddDays(10), start: Now.AddSeconds(-60));
+
+        if (opensLater == "campaign") {
+            campaigns.Book = new([Games(new(true, Now.AddHours(1), Now.AddDays(10)))]);
+        }
+
+        var (client, sent) = Client(7, quest.Id);
+
+        manager.ProgressUserQuest(client, QuestType.SocialChat);
+
+        Assert.Empty(store.Progress);
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
+        Assert.Equal([(true, quest.Id)], Cancelled(sent));
+    }
+
+    [Fact]
+    public void ACancelThatNamesAnotherQuestLeavesTheActiveQuest()
+    {
+        var quest = GamesQuest(30, goal: 3);
+        var (manager, store, _, _) = Live([quest], end: Now.AddDays(1));
+        var (client, sent) = Client(7, quest.Id);
+
+        new QuestProgressService(store, manager).Cancel(client, 31);
+
+        Assert.Empty(store.Cancels);
+        Assert.Equal(quest.Id, client.GetHabbo().HabboStats!.QuestId);
+        Assert.Empty(Cancelled(sent));
+    }
+
+    [Fact]
+    public void ARefusedActionAndTheQuestTimerAtTheSameTimeSendOneAlert()
+    {
+        var quest = GamesQuest(30, goal: 5);
+        var (manager, store, _, _) = Live([quest], end: Now);
+
+        for (var round = 0; round < 300; round++) {
+            var (client, alerts) = CountingClient(7, quest.Id);
+            using var gate = new Barrier(2);
+            var action = Task.Run(() => { gate.SignalAndWait(); manager.ProgressUserQuest(client, QuestType.SocialChat); });
+            var timer = Task.Run(() => { gate.SignalAndWait(); manager.Refresh(client); });
+            Task.WaitAll(action, timer);
+
+            Assert.Equal(1, alerts());
+        }
+
+        Assert.Empty(store.Progress);
+    }
+
     private static Quest GamesQuest(int id, int goal) => new(id, "dec26_games", 1, QuestType.SocialChat, goal, "chat", 5, "", 0, new(GamesId));
 
     private static Campaign Games(CampaignWindow window) =>
@@ -332,6 +412,30 @@ public sealed class QuestProgressServiceTests
         manager.Swap(quests);
 
         return (manager, store, campaigns, clock);
+    }
+
+    private static (FlashGameClient Client, Func<int> Alerts) CountingClient(int userId, int questId)
+    {
+        var alerts = 0;
+        var headers = typeof(ServerPacketHeader).GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Select(field => (uint)field.GetRawConstantValue()!).Where(id => id > 0).ToDictionary(id => id, id => id);
+        var client = new FlashGameClient(TestGameServer.Instance, new FlashPacketFactory(), TestLogging.GameClient)
+        {
+            Revision = new Revision { InternalIdToOutgoingIdMapping = headers },
+            SendCallback = args =>
+            {
+                var bytes = args.MemoryBuffer.ToArray();
+
+                if (BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(4, 2)) == ServerPacketHeader.QuestAbortedComposer && bytes[6] == 1) {
+                    Interlocked.Increment(ref alerts);
+                }
+
+                return true;
+            }
+        };
+        client.SetHabbo(new Habbo { Id = userId, HabboStats = new HabboStats(0, 0, 0, 0, 0, 0, 0, questId, 0, "") });
+
+        return (client, () => Volatile.Read(ref alerts));
     }
 
     private static List<(bool Expired, int QuestId)> Cancelled(List<(uint Header, byte[] Payload)> sent) =>
@@ -362,6 +466,7 @@ public sealed class QuestProgressServiceTests
         public bool Fail { get; init; }
         public (bool Started, int Progress) Result { get; set; } = (true, 0);
         public List<int> Cancels { get; } = [];
+        public Action? OnSave { get; set; }
         public List<(int UserId, int QuestId)> Starts { get; } = [];
         public List<(int UserId, int QuestId, int Progress, bool Completed)> Progress { get; } = [];
         public bool TryStart(int userId, Quest quest, out int progress)
@@ -391,6 +496,7 @@ public sealed class QuestProgressServiceTests
                 throw new InvalidOperationException("forced failure");
             }
 
+            OnSave?.Invoke();
             Progress.Add((userId, quest.Id, progress, completed));
 
             return true;

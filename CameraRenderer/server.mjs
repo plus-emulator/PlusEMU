@@ -9,6 +9,7 @@ import { createAssetCache, freshness } from './asset-cache.mjs';
 import { createAvatarStore } from './avatar-store.mjs';
 import { animatedPng, avatarRequest, avatarSettings, AVATAR_ROOM_ID, loopLength } from './avatar.mjs';
 import { createFurnitureDataSource, fetchCameraData } from './furniture-data.mjs';
+import { graphicsWork, openGraphics } from './graphics.mjs';
 import { allowedBrowserRequest, assetLayout, authorized, buildEffectCatalogue, cameraEffectAsset, containedPath, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_AVATAR_QUEUE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, PREPARE_DEADLINE_MS, QUEUE_WAIT_MS, SMALL_PNG_SIZE, validPng, validateJob, validatePreparation } from './security.mjs';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
@@ -121,22 +122,32 @@ async function safeFile(root, name) {
     if (!containedPath(base, target)) throw new Error('Invalid asset path');
     return readFile(target);
 }
+// The service manager starts the service again, and with it a new browser.
+function restartRenderer(reason) {
+    if (shuttingDown) return;
+    console.error(`${reason}; restarting renderer`);
+    process.exit(1);
+}
+let withoutGraphics = false;
+// Only a new browser gets WebGL back. A browser that never had it gains nothing from a quick restart, so the
+// service stays up for its first half minute.
+function restartWithoutGraphics() {
+    if (withoutGraphics) return;
+    withoutGraphics = true;
+    setTimeout(() => restartRenderer('Trusted camera browser has no WebGL'), Math.max(0, 30000 - process.uptime() * 1000));
+}
 async function createPage(abort, furniture) {
     furniture ??= await currentCatalogue();
     // A background page and a photo may both start the first page; they share one browser.
     browser ??= chromium.launch({executablePath:process.env.CAMERA_CHROMIUM_PATH || undefined, headless:true, chromiumSandbox, args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}).then(launched => {
-        launched.once('disconnected', () => {
-            if (shuttingDown) return;
-            console.error('Trusted camera browser disconnected; restarting renderer');
-            process.exit(1);
-        });
+        launched.once('disconnected', () => restartRenderer('Trusted camera browser disconnected'));
         return launched;
     }, error => { browser = undefined; throw error; });
     if (abort?.done) throw new Error('Camera render timed out');
     const context = await (await browser).newContext({viewport:{width:2048,height:2048},deviceScaleFactor:1,extraHTTPHeaders:{Authorization:`Bearer ${secret}`}});
     if (abort) abort.context = context;
     if (abort?.done) throw new Error('Camera render timed out');
-    const slot = { context, page: null, busy: true, preparing: null, roomId: 0, geometry: null, usedAt: 0, failures: [], furnitureVersion: furniture.version };
+    const slot = { context, page: null, graphics: null, busy: true, preparing: null, roomId: 0, geometry: null, usedAt: 0, failures: [], furnitureVersion: furniture.version };
     try {
         await context.route('**/*', async route => {
             const request = route.request();
@@ -163,6 +174,8 @@ async function createPage(abort, furniture) {
         page.on('requestfailed', request => { if (!adImages.has(request.url())) slot.failures.push('Failed trusted asset: '+request.url()); });
         await page.goto(`${origin}/page/camera.html`, {waitUntil:'load',timeout:15000});
         await page.waitForFunction(() => window.cameraReady === true, {timeout:15000});
+        slot.graphics = await openGraphics(page);
+        if (!slot.graphics) { restartWithoutGraphics(); throw new Error('Camera browser has no WebGL'); }
         if (slot.failures.length) throw new Error(slot.failures[0]);
         return slot;
     } catch (error) {
@@ -194,7 +207,7 @@ async function borrowIdlePage(abort, roomId, geometry) {
             if (abort?.done) throw new Error('Camera render timed out');
             const furniture = await currentCatalogue();
             if (abort?.done) throw new Error('Camera render timed out');
-            for (const entry of [...pool]) if (!entry.busy && entry.furnitureVersion !== furniture.version) await discardPage(entry);
+            for (const entry of [...pool]) if (!entry.busy && (entry.furnitureVersion !== furniture.version || !await graphicsWork(entry.graphics))) await discardPage(entry);
             const current = pool.filter(entry => !entry.busy && entry.furnitureVersion === furniture.version);
             const preparing = current.filter(entry => entry.preparing);
             const idle = current.filter(entry => !entry.preparing);
@@ -324,6 +337,7 @@ async function onPage(roomId, geometry, work) {
         if (abort.done) throw new Error('Camera render timed out');
         const result = await work(slot.page);
         if (abort.done) throw new Error('Camera render timed out');
+        if (!await graphicsWork(slot.graphics)) throw new Error('Camera page lost WebGL');
         if (slot.failures.length) throw new Error(slot.failures[0]);
         return result;
         } finally {

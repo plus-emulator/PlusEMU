@@ -16,6 +16,18 @@ namespace Plus.Tests;
 public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : IClassFixture<CampaignSchema>
 {
     public const string Migration = "Database/Migrations/188_QuestsOnCampaigns.sql";
+
+    /// <summary>Runs migration 188 statement by statement, the way the migrator does.</summary>
+    public static void RunMigration(MySqlConnection connection)
+    {
+        if (connection.State != System.Data.ConnectionState.Open) {
+            connection.Open();
+        }
+
+        foreach (var statement in SqlScript.Split(File.ReadAllText(HabbiconPacketTests.Repo(Migration)))) {
+            connection.Execute(statement);
+        }
+    }
     private const int Day = 86_400;
     private static readonly DateTime XmasStart = new(2012, 12, 1, 6, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime GamesEnd = new(2026, 12, 31, 23, 59, 59, DateTimeKind.Utc);
@@ -35,7 +47,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
             using (var connection = new MySqlConnection(connectionString)) {
                 connection.Execute(OldSchema);
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/186_Campaigns.sql")));
-                connection.Execute("INSERT INTO campaigns (code, name, enabled) VALUES ('clash', 'Calendar', 0)");
+                connection.Execute("INSERT INTO campaigns (code, name, enabled) VALUES ('clash', 'Calendar', 0), ('busy', 'Busy', 0), ('busy_quests', 'Busy quests', 0)");
 
                 for (var day = 1; day <= 30; day++) {
                     old.Add(new(300 + day, "xmas2012_" + day, XmasStart.AddDays(day - 1), XmasStart.AddDays(day)));
@@ -60,6 +72,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
                     new(409, "far_1", new(2012, 1, 1, 0, 0, 0, DateTimeKind.Utc), new(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
                     new(410, "far_2", new(2012, 1, 1, 0, 0, 0, DateTimeKind.Utc), null),
                     new(331, "xmas2012_31", null, null),
+                    new(411, "busy_1", new(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc), new(2026, 4, 1, 0, 0, 0, DateTimeKind.Utc)),
                 ]);
 
                 foreach (var quest in old) {
@@ -67,9 +80,8 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
                         "VALUES (@Id, @Category, 1, 30, 1, 'x', @Unlock, @Lock)", quest);
                 }
 
-                var sql = File.ReadAllText(HabbiconPacketTests.Repo(Migration));
-                connection.Execute(sql);
-                connection.Execute(sql);
+                RunMigration(connection);
+                RunMigration(connection);
             }
 
             var after = DateTime.UtcNow.AddSeconds(1);
@@ -78,7 +90,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
                 var campaigns = connection.Query<(string Code, bool Enabled, DateTime? StartsAt, DateTime? EndsAt)>(
                     "SELECT code, enabled, starts_at, ends_at FROM campaigns").ToDictionary(row => row.Code);
 
-                Assert.Equal(["backwards", "clash", "clash_quests", "dec26_games", "far", "mixed", "odd_name", "open_end", "summer", "xmas2012"], campaigns.Keys.Order());
+                Assert.Equal(["backwards", "busy", "busy_quests", "busy_quests_2", "clash", "clash_quests", "dec26_games", "far", "mixed", "odd_name", "open_end", "summer", "xmas2012"], campaigns.Keys.Order());
                 Assert.Equal<(bool, DateTime?, DateTime?)>((false, XmasStart, XmasStart.AddDays(30)), (campaigns["xmas2012"].Enabled, campaigns["xmas2012"].StartsAt, campaigns["xmas2012"].EndsAt));
                 Assert.Equal<(bool, DateTime?, DateTime?)>((true, null, GamesEnd), (campaigns["dec26_games"].Enabled, campaigns["dec26_games"].StartsAt, campaigns["dec26_games"].EndsAt));
                 Assert.Equal<(bool, DateTime?, DateTime?)>((false, null, null), (campaigns["clash"].Enabled, campaigns["clash"].StartsAt, campaigns["clash"].EndsAt));
@@ -100,6 +112,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
                 Assert.Equal<(string?, int?, int?)>((null, null, null), (rows[3].Code, rows[3].Opens, rows[3].Closes));
                 Assert.Equal<(string?, string?, string?)>(("clash_quests", "mixed", "odd_name"), (rows[400].Code, rows[401].Code, rows[404].Code));
                 Assert.Equal<(string?, string?)>((null, "summer"), (rows[407].Code, rows[408].Code));
+                Assert.Equal("busy_quests_2", rows[411].Code);
                 Assert.Equal<(string?, int?, int?)>(("far", null, int.MaxValue), (rows[409].Code, rows[409].Opens, rows[409].Closes));
                 Assert.Equal<(string?, int?, int?)>(("xmas2012", null, 0), (rows[331].Code, rows[331].Opens, rows[331].Closes));
                 Assert.Equal(0, connection.ExecuteScalar<int>(
@@ -111,7 +124,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
 
             var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
             var stored = new CampaignBook(await new CampaignStore(database).LoadAll());
-            Assert.All(stored.All.Where(campaign => campaign.Code.Value != "clash"), campaign => Assert.Equal(CampaignContent.Quests, campaign.Contents));
+            Assert.All(stored.All.Where(campaign => campaign.Code.Value is not ("clash" or "busy" or "busy_quests")), campaign => Assert.Equal(CampaignContent.Quests, campaign.Contents));
 
             // The old windows had no switch, so every campaign is switched on to compare them.
             var book = new CampaignBook(stored.All.Select(campaign => campaign with { Window = campaign.Window with { Enabled = true } }));

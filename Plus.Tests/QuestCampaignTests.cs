@@ -32,6 +32,11 @@ public sealed class QuestCampaignTests
         new(GamesId), "1795686706974");
     private static readonly Quest GamesHunt = new(183, "dec26_games", 2, QuestType.CustomWiredAction, 2, "1795687392524", 1, "", -1,
         new(GamesId, Day), "1795686706974");
+    private static readonly Quest Week1 = new(401, "weekly", 1, QuestType.SocialWave, 1, "week1", 0, "", 0, new(XmasId, null, 7 * Day));
+    private static readonly Quest Week2 = new(402, "weekly", 2, QuestType.SocialWave, 1, "week2", 0, "", 0, new(XmasId, 7 * Day, 14 * Day));
+    private static readonly Quest ChainFirst = new(411, "chain", 1, QuestType.CustomWiredAction, 1, "c1", 1, "", -1, new(GamesId), "chain");
+    private static readonly Quest ChainMissed = new(412, "chain", 2, QuestType.CustomWiredAction, 1, "c2", 1, "", -1, new(GamesId, null, Day), "chain");
+    private static readonly Quest ChainLast = new(413, "chain", 3, QuestType.CustomWiredAction, 1, "c3", 1, "", -1, new(GamesId), "chain");
     private static readonly Quest GamesFinal = new(184, "dec26_games", 3, QuestType.CustomWiredAction, 1, "1795687392525", 1, "", -1,
         new(GamesId), "1795686706974");
 
@@ -315,6 +320,139 @@ public sealed class QuestCampaignTests
     }
 
     [Fact]
+    public async Task OneFailingPlayerDoesNotStopThePushForOthersOrLaterDays()
+    {
+        var hotel = await Hotel([Door1, Door2, Door3], Xmas(new(true, Start, Start.AddDays(30))));
+        hotel.Clients.Add(BrokenPlayer().Client);
+        var (_, sent) = hotel.Online(0);
+
+        hotel.Clock.Advance(TimeSpan.FromDays(1));
+        hotel.Clock.Advance(TimeSpan.FromDays(1));
+
+        Assert.Equal(["xmas2012_2", "xmas2012_3"], Lists(sent).Select(list => list.Quests.Single().Category));
+    }
+
+    [Fact]
+    public async Task MovingTheCampaignStartArmsTheNextDayAgain()
+    {
+        var hotel = await Hotel([Door1, Door2], Xmas(new(true, Start, Start.AddDays(30))));
+        var (_, sent) = hotel.Online(0);
+
+        await hotel.Campaigns.Save(Schedule(hotel.Campaigns.Book, "xmas2012", new(true, Start.AddHours(12), Start.AddDays(30))), new CampaignActor.Rcon());
+        hotel.Clock.Advance(TimeSpan.FromDays(1));
+        var beforeTheNewOffset = Lists(sent).Count;
+        hotel.Clock.Advance(TimeSpan.FromHours(12));
+
+        // One list for the edit and one when the moved start opens day 1; day 2 waits for its own moved offset.
+        Assert.Equal(2, beforeTheNewOffset);
+        Assert.Equal(3, Lists(sent).Count);
+        Assert.Equal(["xmas2012_2"], Lists(sent).Last().Quests.Select(quest => quest.Category));
+    }
+
+    [Fact]
+    public void AnArmThatReadAnOldCampaignBookDoesNotOverwriteANewerOne()
+    {
+        var clock = new FakeTimeProvider(Start.AddHours(1));
+        var campaigns = new GatedCampaigns(Book(Xmas(new(false, Start, Start.AddDays(30)))));
+        var clients = new List<GameClient>();
+        var manager = new QuestManager(null!, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null), NullLogger<QuestManager>.Instance,
+            new RecordingStore(), campaigns, clock, DailyTaskTests.ClientList.Create(clients));
+        manager.Swap([Door1, Door2]);
+        var (client, sent) = Player(0);
+        clients.Add(client);
+        var reload = new Thread(() => manager.Swap([Door1, Door2]));
+        campaigns.BlockThread = reload.ManagedThreadId;
+        reload.Start();
+        Assert.True(campaigns.Reached.Wait(TimeSpan.FromSeconds(5)));
+
+        campaigns.Book = Book(Xmas(new(true, Start, Start.AddDays(30))));
+        var release = Task.Run(async () => { await Task.Delay(200); campaigns.Release.Set(); });
+        manager.RefreshAll();
+        reload.Join();
+        release.Wait();
+        var before = Lists(sent).Count;
+        clock.Advance(TimeSpan.FromDays(1));
+
+        Assert.Equal(before + 1, Lists(sent).Count);
+    }
+
+    [Fact]
+    public async Task ClearingAnExpiredActiveQuestSendsAnExpiredCancelBeforeTheList()
+    {
+        var hotel = await Hotel([Social, Games], GamesCampaign(new(true, null, End)));
+        var (_, sent) = hotel.Online(Games.Id, (Games.Id, 3));
+
+        await hotel.Campaigns.Save(Schedule(hotel.Campaigns.Book, "dec26_games", new(false, null, End)), new CampaignActor.Rcon());
+
+        Assert.Equal([ServerPacketHeader.QuestAbortedComposer, ServerPacketHeader.QuestListComposer],
+            sent.Select(packet => packet.Header).Where(header => header is ServerPacketHeader.QuestAbortedComposer or ServerPacketHeader.QuestListComposer));
+        Assert.Equal(1, sent.Single(packet => packet.Header == ServerPacketHeader.QuestAbortedComposer).Payload[0]);
+        Assert.Empty(hotel.Store.Cancelled);
+    }
+
+    [Fact]
+    public void ACategoryWithSeveralWindowsOffersTheOpenWeekAfterAMissedOne()
+    {
+        var (manager, _, clock, _) = Manager([Week1, Week2], Xmas(new(true, Start, Start.AddDays(30))));
+        var (client, sent) = Player(0);
+
+        clock.SetUtcNow(Start.AddDays(1));
+        manager.GetList(client, null);
+        clock.SetUtcNow(Start.AddDays(8));
+        manager.GetList(client, null);
+
+        Assert.Equal([Week1.Id, Week2.Id], Lists(sent).Select(list => list.Quests.Single().Id));
+    }
+
+    [Fact]
+    public void ACompletedWeekWaitsForTheNextWeekAsAnEmptyEntry()
+    {
+        var (manager, _, clock, _) = Manager([Week1, Week2], Xmas(new(true, Start, Start.AddDays(30))));
+        var (client, sent) = Player(0, (Week1.Id, 1));
+
+        clock.SetUtcNow(Start.AddDays(1));
+        manager.GetList(client, null);
+
+        var quest = Assert.Single(Assert.Single(Lists(sent)).Quests);
+        Assert.Equal(("weekly", 0), (quest.Category, quest.Id));
+    }
+
+    [Fact]
+    public void AChainSkipsANextQuestWhoseWindowHasEnded()
+    {
+        var (manager, _, clock, store) = Manager([ChainFirst, ChainMissed, ChainLast], GamesCampaign(new(true, Start, End)));
+        var (client, _) = Player(ChainFirst.Id);
+        clock.SetUtcNow(Start.AddDays(2));
+
+        manager.SetWiredProgress(client, ChainFirst, 1);
+
+        Assert.Equal([(7, ChainLast.Id)], store.Started);
+        Assert.Equal(ChainLast.Id, client.GetHabbo().HabboStats!.QuestId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AQuestThatClosesWhenItOpensNeverOpens(bool campaignHasAStart)
+    {
+        var book = Book(Xmas(new(true, campaignHasAStart ? Start : null, null)));
+
+        Assert.False(Daily(160, 11, null, 0).IsOpen(book, Start.AddDays(5)));
+        Assert.False(Daily(149, 7, 6 * Day, 6 * Day).IsOpen(book, Start.AddDays(6)));
+    }
+
+    [Fact]
+    public void TryClearQuestClearsOnlyTheGivenQuest()
+    {
+        var stats = new HabboStats(0, 0, 0, 0, 0, 0, 0, Games.Id, 0, "");
+
+        Assert.False(stats.TryClearQuest(Social.Id));
+        Assert.Equal(Games.Id, stats.QuestId);
+        Assert.True(stats.TryClearQuest(Games.Id));
+        Assert.Equal(0, stats.QuestId);
+    }
+
+    [Fact]
     public async Task AChangeToACampaignWithoutQuestsSendsNothing()
     {
         var track = new Campaign(new CampaignId(3), Code("introduction"), "Introduction", Campaign.HotelOwner, new(true, null, null), CampaignPromo.None,
@@ -492,6 +630,44 @@ public sealed class QuestCampaignTests
         public bool LockLive(CampaignId id, DateTimeOffset now, IDbConnection connection, IDbTransaction transaction) => throw new NotSupportedException();
         public Task<CampaignEditResult> Create(CampaignScheduleEdit edit, string owner, CampaignAudit audit) => throw new NotSupportedException();
         public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit, Func<Campaign, bool> mayDelete) => throw new NotSupportedException();
+    }
+
+    // A player whose quest data throws, standing in for any failure of one session.
+    private static (GameClient Client, List<(uint Header, byte[] Payload)> Sent) BrokenPlayer() =>
+        HabbiconTestSupport.Client(new Habbo { Id = 8, HabboStats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 0, 0, ""), Quests = null! });
+
+    // Holds one thread inside its read of the book, so a test can land a newer book meanwhile.
+    private sealed class GatedCampaigns(CampaignBook book) : ICampaigns
+    {
+        private CampaignBook _book = book;
+        public int? BlockThread;
+        public readonly ManualResetEventSlim Reached = new(false);
+        public readonly ManualResetEventSlim Release = new(false);
+
+        public CampaignBook Book
+        {
+            get
+            {
+                var snapshot = Volatile.Read(ref _book);
+
+                if (BlockThread == Environment.CurrentManagedThreadId) {
+                    BlockThread = null;
+                    Reached.Set();
+                    Release.Wait();
+                }
+
+                return snapshot;
+            }
+            set => Volatile.Write(ref _book, value);
+        }
+
+        public bool LockLive(CampaignId? id, DateTimeOffset now, IDbConnection connection, IDbTransaction transaction) => throw new NotSupportedException();
+        public Task<CampaignEditResult> Save(CampaignScheduleEdit edit, CampaignActor actor) => throw new NotSupportedException();
+        public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignActor actor) => throw new NotSupportedException();
+        public Task<CampaignEditResult> EditContent(CampaignCode code, int revision, CampaignActor actor, CampaignContent kind,
+            Func<Campaign, CampaignTransaction, Task<ContentWriteOutcome>> write) => throw new NotSupportedException();
+        public Task<CampaignEditResult> Ensure(CampaignCode code, string name, CampaignWindow window, string owner) => throw new NotSupportedException();
+        public Task Reload() => throw new NotSupportedException();
     }
 
     private sealed class RecordingStore : IQuestProgressStore

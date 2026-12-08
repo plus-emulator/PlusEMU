@@ -43,7 +43,7 @@ public sealed class QuestDefinitionDatabaseTests
                 CREATE TABLE reward_tracks (id VARCHAR(64) NOT NULL, campaign_id INT NOT NULL, PRIMARY KEY (id));
                 """);
             connection.Execute(File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations", "186_Campaigns.sql")));
-            connection.Execute(File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations", "188_QuestsOnCampaigns.sql")));
+            QuestCampaignMigrationDatabaseTests.RunMigration(connection);
 
             var database = new ProbeDatabase(new MySqlConnectionStringBuilder(
                 Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!)

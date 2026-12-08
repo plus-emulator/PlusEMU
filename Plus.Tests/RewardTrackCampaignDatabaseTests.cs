@@ -85,36 +85,50 @@ public sealed class RewardTrackCampaignDatabaseTests(CampaignSchema fresh) : ICl
                       `enabled` tinyint(1) NOT NULL DEFAULT 1,
                       PRIMARY KEY (`id`)
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+                    CREATE TABLE users_reward_tracks (user_id INT NOT NULL, track_id VARCHAR(64) NOT NULL, points INT NOT NULL, premium TINYINT(1) NOT NULL,
+                        PRIMARY KEY (user_id, track_id));
                     """);
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/186_Campaigns.sql")));
                 connection.Execute("""
-                    INSERT INTO campaigns (code, name, enabled, starts_at, ends_at) VALUES ('xmas', 'Christmas calendar', 0, '2026-12-01 00:00:00', '2026-12-25 00:00:00');
+                    INSERT INTO campaigns (code, name, enabled, starts_at, ends_at) VALUES ('xmas', 'Christmas calendar', 0, '2026-12-01 00:00:00', '2026-12-25 00:00:00'),
+                        ('spring', 'Spring', 1, NULL, NULL), ('spring_track', 'Spring games', 1, NULL, NULL);
                     INSERT INTO reward_tracks (id, theme, sort_order, starts_at, ends_at, has_premium, premium_task_points_boost, premium_cost_diamonds, premium_cost_credits, enabled) VALUES
                         ('habboween2026', 'red', 1, NULL, NULL, 1, 1.2, 75, 75, 1),
                         ('xmas', 'blue', 2, '2026-12-01 00:00:00', '2027-01-01 00:00:00', 0, 0, 0, 0, 1),
                         ('summer', 'blue', 3, '2026-06-01 00:00:00.123456', '2026-09-01 00:00:00', 0, 0, 0, 0, 0),
                         ('Odd-Id', 'blue', 4, NULL, NULL, 0, 0, 0, 0, 1),
-                        ('backwards', 'blue', 5, '2026-12-31 00:00:00', '2026-12-01 00:00:00', 0, 0, 0, 0, 1);
+                        ('backwards', 'blue', 5, '2026-12-31 00:00:00', '2026-12-01 00:00:00', 0, 0, 0, 0, 1),
+                        ('spring', 'blue', 6, NULL, NULL, 0, 0, 0, 0, 1),
+                        ('xmas-2026', 'blue', 7, NULL, NULL, 0, 0, 0, 0, 1),
+                        ('xmas_2026', 'blue', 8, NULL, NULL, 0, 0, 0, 0, 1);
+                    INSERT INTO users_reward_tracks (user_id, track_id, points, premium) VALUES (7, 'xmas', 30, 1), (7, 'xmas-2026', 12, 0), (8, 'xmas_2026', 5, 0);
                     """);
-                var sql = File.ReadAllText(HabbiconPacketTests.Repo(Migration));
-                connection.Execute(sql);
-                connection.Execute(sql);
+                RunMigration(connection);
+                RunMigration(connection);
 
                 Assert.Equal([
                     "backwards|backwards|hotel|0|2026-12-31 00:00:00.000000|none",
                     "habboween2026|habboween2026|hotel|1|none|none",
                     "odd_id|Odd-Id|hotel|1|none|none",
+                    "spring|Spring|hotel|1|none|none",
+                    "spring_track|Spring games|hotel|1|none|none",
+                    "spring_track_2|spring|hotel|1|none|none",
                     "summer|summer|hotel|0|2026-06-01 00:00:00.123456|2026-09-01 00:00:00.000000",
                     "xmas|Christmas calendar|hotel|0|2026-12-01 00:00:00.000000|2026-12-25 00:00:00.000000",
+                    "xmas_2026|xmas-2026|hotel|1|none|none",
+                    "xmas_2026_track|xmas_2026|hotel|1|none|none",
                     "xmas_track|xmas|hotel|1|2026-12-01 00:00:00.000000|2027-01-01 00:00:00.000000",
                 ], connection.Query<string>(
                     "SELECT CONCAT_WS('|', code, name, owner, enabled, IFNULL(CAST(starts_at AS CHAR), 'none'), IFNULL(CAST(ends_at AS CHAR), 'none')) FROM campaigns ORDER BY code"));
                 Assert.Equal([
-                    "Odd-Id|odd_id|4", "backwards|backwards|5", "habboween2026|habboween2026|1", "summer|summer|3", "xmas|xmas_track|2",
+                    "Odd-Id|odd_id|4", "backwards|backwards|5", "habboween2026|habboween2026|1", "spring|spring_track_2|6", "summer|summer|3",
+                    "xmas|xmas_track|2", "xmas-2026|xmas_2026|7", "xmas_2026|xmas_2026_track|8",
                 ], connection.Query<string>(
                     "SELECT CONCAT_WS('|', t.id, c.code, t.sort_order) FROM reward_tracks t JOIN campaigns c ON c.id = t.campaign_id ORDER BY t.id COLLATE utf8mb4_bin"));
                 Assert.Equal(("red", 1.2, 75), connection.QuerySingle<(string, double, int)>(
                     "SELECT theme, premium_task_points_boost, premium_cost_diamonds FROM reward_tracks WHERE id = 'habboween2026'"));
+                Assert.Equal(["7|xmas|30|1", "7|xmas-2026|12|0", "8|xmas_2026|5|0"], connection.Query<string>(
+                    "SELECT CONCAT_WS('|', user_id, track_id, points, premium) FROM users_reward_tracks ORDER BY user_id, track_id COLLATE utf8mb4_bin"));
             }
 
             Assert.Equal(Columns(server, fresh.Schema), Columns(server, migrated));
@@ -165,6 +179,18 @@ public sealed class RewardTrackCampaignDatabaseTests(CampaignSchema fresh) : ICl
         }
         finally {
             root.Execute($"DROP DATABASE `{schema}`");
+        }
+    }
+
+    /// <summary>Runs migration 187 statement by statement, the way the migrator does.</summary>
+    public static void RunMigration(MySqlConnection connection)
+    {
+        if (connection.State != System.Data.ConnectionState.Open) {
+            connection.Open();
+        }
+
+        foreach (var statement in SqlScript.Split(File.ReadAllText(HabbiconPacketTests.Repo(Migration)))) {
+            connection.Execute(statement);
         }
     }
 

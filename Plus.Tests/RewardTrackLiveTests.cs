@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using System.Text;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -514,6 +513,22 @@ public class RewardTrackLiveTests
     }
 
     [Fact]
+    public async Task PremiumTheLockedCampaignRowRefusesTakesNoCurrency()
+    {
+        var database = TrackDatabase();
+        var campaigns = new FakeCampaigns(Live()) { RowIsLive = false };
+        var (client, habbo, manager) = await Claimer(database, new BadgeDefinitions(), campaigns: campaigns);
+        habbo.Credits = 100;
+
+        manager.PurchasePremium(client, "introduction");
+
+        Assert.Equal(RewardTrackResults.Unknown, client.PremiumResult());
+        Assert.Empty(database.Committed);
+        Assert.Equal(100, habbo.Credits);
+        Assert.Equal([new CampaignId(1)], campaigns.Locked);
+    }
+
+    [Fact]
     public async Task ReloadDefinitionsShowsNewTasksAndKeepsProgressMadeOnline()
     {
         var database = TaskDatabase();
@@ -608,7 +623,35 @@ public class RewardTrackLiveTests
     }
 
     [Fact]
-    public void TheProductionScanBuildsCampaignsWithTheRewardTrackListener()
+    public async Task ReloadingTheCampaignsAfterATrackMovedInSqlSendsTheNewList()
+    {
+        var database = TrackDatabase();
+        var hidden = Disabled() with { Id = new CampaignId(2), Code = Code("hidden") };
+        var hotel = await Hotel(database, Live(), hidden);
+        database.Tables["FROM reward_tracks"].Rows[0]["CampaignId"] = 2;
+
+        await hotel.Campaigns.Reload();
+
+        var list = Assert.Single(hotel.Client.TrackLists());
+        Assert.Empty(list.Tracks);
+        Assert.True(list.Reload);
+    }
+
+    [Fact]
+    public async Task APlayerWhoseSendFailsDoesNotStopTheListForTheOthers()
+    {
+        var hotel = await Hotel(TrackDatabase(), Live());
+        var other = await hotel.Online(8);
+        hotel.Client.FailSends = true;
+
+        await hotel.Campaigns.Save(Schedule(hotel.Campaigns.Book, new CampaignWindow(false, null, null)), new CampaignActor.Rcon());
+
+        var list = Assert.Single(other.TrackLists());
+        Assert.Empty(list.Tracks);
+    }
+
+    [Fact]
+    public async Task TheProductionScanBuildsCampaignsWithTheRewardTrackListener()
     {
         var services = new ServiceCollection();
         services.AddSingleton(EditorTestSupport.UntouchableDatabase());
@@ -622,12 +665,13 @@ public class RewardTrackLiveTests
         Plus.Program.AddAssignableTo<ICampaignListener>(services, typeof(Plus.Program).Assembly);
         using var provider = services.BuildServiceProvider();
 
-        var campaigns = provider.GetRequiredService<ICampaigns>();
+        var campaigns = Assert.Single(provider.GetServices<ICampaigns>());
         var tracks = provider.GetRequiredService<IRewardTrackManager>();
+        var listener = Assert.Single(provider.GetServices<ICampaignListener>().OfType<RewardTrackCampaignListener>());
 
         Assert.Same(tracks, provider.GetRequiredService<RewardTrackManager>());
-        Assert.Contains(provider.GetServices<ICampaignListener>(), listener => listener is RewardTrackCampaignListener);
-        Assert.Same(campaigns, typeof(RewardTrackManager).GetField("_campaigns", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(tracks));
+        Assert.Same(campaigns, provider.GetRequiredService<Plus.HabboHotel.Campaigns.Campaigns>());
+        await listener.CampaignsChanged(new CampaignChange(CampaignBook.Empty, CampaignBook.Empty, [], [], CampaignContent.None));
     }
 
     private static Campaign Live() => new(new CampaignId(1), Code("introduction"), "Introduction", Campaign.HotelOwner, new(true, null, null), CampaignPromo.None,
@@ -675,13 +719,15 @@ public class RewardTrackLiveTests
         RewardTrackManager? manager = null;
         var services = new ServiceCollection();
         services.AddSingleton<IGameClientManager>(DailyTaskTests.ClientList.Create(clients));
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         services.AddSingleton(_ => manager!);
-        var schedule = new Plus.HabboHotel.Campaigns.Campaigns(new MemoryCampaignStore(campaigns), [new RewardTrackCampaignListener(services.BuildServiceProvider())], clock,
+        var told = new ToldListener();
+        var schedule = new Plus.HabboHotel.Campaigns.Campaigns(new MemoryCampaignStore(campaigns), [new RewardTrackCampaignListener(services.BuildServiceProvider()), told], clock,
             NullLogger<Plus.HabboHotel.Campaigns.Campaigns>.Instance);
         manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, new BadgeDefinitions(), clock, schedule, itemFactory: new ItemFactory(database));
         await schedule.Start();
         await manager.Start();
-        var hotel = new OnlineHotel(schedule, manager, clients, clock);
+        var hotel = new OnlineHotel(schedule, manager, clients, clock, told);
         await hotel.Online(7);
         hotel.Client.Sent.Clear();
         hotel.Client.ClearBodies();
@@ -689,7 +735,8 @@ public class RewardTrackLiveTests
         return hotel;
     }
 
-    private sealed record OnlineHotel(Plus.HabboHotel.Campaigns.Campaigns Campaigns, RewardTrackManager Tracks, List<GameClient> Clients, FakeTimeProvider Clock)
+    private sealed record OnlineHotel(Plus.HabboHotel.Campaigns.Campaigns Campaigns, RewardTrackManager Tracks, List<GameClient> Clients, FakeTimeProvider Clock,
+        ToldListener Listeners)
     {
         public TestClient Client => (TestClient)Clients[0];
 
@@ -702,8 +749,18 @@ public class RewardTrackLiveTests
             return client;
         }
 
-        /// <summary>Waits until the schedule has told its listeners about every change so far.</summary>
-        public Task Told() => Campaigns.Reload();
+        /// <summary>Waits until the reward track listener has handled the next change.</summary>
+        public Task Told() => Listeners.Next();
+    }
+
+    /// <summary>Runs after the reward track listener, so a change it has seen is one the tracks have handled.</summary>
+    private sealed class ToldListener : ICampaignListener
+    {
+        private readonly System.Threading.Channels.Channel<CampaignChange> _changes = System.Threading.Channels.Channel.CreateUnbounded<CampaignChange>();
+
+        public Task CampaignsChanged(CampaignChange change) => _changes.Writer.WriteAsync(change).AsTask();
+
+        public async Task Next() => await _changes.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private sealed class FakeCampaigns(params Campaign[] campaigns) : ICampaigns
@@ -1119,6 +1176,16 @@ public class RewardTrackLiveTests
             return (RewardTrackResults)BinaryPrimitives.ReadInt32BigEndian(body.AsSpan(body.Length - 4));
         }
 
+        /// <summary>Result code of the last RewardTrackPremiumPurchaseResult: string track, int result, int points.</summary>
+        public RewardTrackResults PremiumResult()
+        {
+            var body = _bodies[Sent.LastIndexOf(ServerPacketHeader.RewardTrackPremiumPurchaseResultComposer)];
+
+            return (RewardTrackResults)BinaryPrimitives.ReadInt32BigEndian(body.AsSpan(body.Length - 8));
+        }
+
+        public bool FailSends { get; set; }
+
         public void ClearBodies() => _bodies.Clear();
 
         /// <summary>Every RewardTracks packet sent: bool disabled, int count, tracks, bool reload.</summary>
@@ -1175,6 +1242,13 @@ public class RewardTrackLiveTests
         internal override (bool Complete, bool Malformed, uint MessageId, int HeaderLength, int Length) GetMessageIdAndPacketLength(ReadOnlyMemory<byte> buffer) =>
             (true, false, 0, 0, 0);
 
-        public override void CreateHeader(Memory<byte> memory, uint messageId) => Sent.Add(messageId);
+        public override void CreateHeader(Memory<byte> memory, uint messageId)
+        {
+            if (FailSends) {
+                throw new IOException("The connection is gone.");
+            }
+
+            Sent.Add(messageId);
+        }
     }
 }

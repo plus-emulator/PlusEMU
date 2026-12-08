@@ -55,6 +55,11 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
                     new(404, "Odd-Name_1", new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc)),
                     new(405, "open_end_1", new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), new(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc)),
                     new(406, "open_end_2", new(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), null),
+                    new(407, "summer", null, null),
+                    new(408, "summer_1", new(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), new(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc)),
+                    new(409, "far_1", new(2012, 1, 1, 0, 0, 0, DateTimeKind.Utc), new(2099, 1, 1, 0, 0, 0, DateTimeKind.Utc)),
+                    new(410, "far_2", new(2012, 1, 1, 0, 0, 0, DateTimeKind.Utc), null),
+                    new(331, "xmas2012_31", null, null),
                 ]);
 
                 foreach (var quest in old) {
@@ -73,7 +78,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
                 var campaigns = connection.Query<(string Code, bool Enabled, DateTime? StartsAt, DateTime? EndsAt)>(
                     "SELECT code, enabled, starts_at, ends_at FROM campaigns").ToDictionary(row => row.Code);
 
-                Assert.Equal(["backwards", "clash", "clash_quests", "dec26_games", "mixed", "odd_name", "open_end", "xmas2012"], campaigns.Keys.Order());
+                Assert.Equal(["backwards", "clash", "clash_quests", "dec26_games", "far", "mixed", "odd_name", "open_end", "summer", "xmas2012"], campaigns.Keys.Order());
                 Assert.Equal<(bool, DateTime?, DateTime?)>((false, XmasStart, XmasStart.AddDays(30)), (campaigns["xmas2012"].Enabled, campaigns["xmas2012"].StartsAt, campaigns["xmas2012"].EndsAt));
                 Assert.Equal<(bool, DateTime?, DateTime?)>((true, null, GamesEnd), (campaigns["dec26_games"].Enabled, campaigns["dec26_games"].StartsAt, campaigns["dec26_games"].EndsAt));
                 Assert.Equal<(bool, DateTime?, DateTime?)>((false, null, null), (campaigns["clash"].Enabled, campaigns["clash"].StartsAt, campaigns["clash"].EndsAt));
@@ -94,6 +99,9 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
                 Assert.Equal<(string?, int?, int?)>((null, null, null), (rows[2].Code, rows[2].Opens, rows[2].Closes));
                 Assert.Equal<(string?, int?, int?)>((null, null, null), (rows[3].Code, rows[3].Opens, rows[3].Closes));
                 Assert.Equal<(string?, string?, string?)>(("clash_quests", "mixed", "odd_name"), (rows[400].Code, rows[401].Code, rows[404].Code));
+                Assert.Equal<(string?, string?)>((null, "summer"), (rows[407].Code, rows[408].Code));
+                Assert.Equal<(string?, int?, int?)>(("far", null, int.MaxValue), (rows[409].Code, rows[409].Opens, rows[409].Closes));
+                Assert.Equal<(string?, int?, int?)>(("xmas2012", null, 0), (rows[331].Code, rows[331].Opens, rows[331].Closes));
                 Assert.Equal(0, connection.ExecuteScalar<int>(
                     "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'quests' AND COLUMN_NAME LIKE 'timestamp%'"));
             }
@@ -111,7 +119,8 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
                 null!, new FixedCampaigns(book.All.ToArray()), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
             await manager.Start();
 
-            foreach (var quest in old) {
+            // The list never showed xmas2012, so a day without times stays closed. An offset past 2080 stops at the largest int.
+            foreach (var quest in old.Where(quest => quest.Id is not (331 or 409))) {
                 var loaded = manager.GetQuest(quest.Id)!;
 
                 if (quest.Lock is { } locks && !(quest.Unlock >= locks)) {
@@ -136,6 +145,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
             Assert.Equal(0, connection.ExecuteScalar<int>(
                 "SELECT COUNT(*) FROM quests q LEFT JOIN campaigns c ON c.id = q.campaign_id WHERE q.type LIKE 'xmas2012%' AND (c.code IS NULL OR c.code <> 'xmas2012')"));
             Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM quests WHERE type NOT LIKE 'xmas2012%' AND campaign_id IS NOT NULL"));
+            Assert.Equal(12, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM quests WHERE id IN (156, 157, 158, 159, 160, 161, 162, 163, 164, 165, 166, 181) AND closes_after_seconds = 0"));
         }
 
         var book = new CampaignBook(await new CampaignStore(fresh.Database()).LoadAll());

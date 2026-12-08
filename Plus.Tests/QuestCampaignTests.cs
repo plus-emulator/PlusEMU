@@ -277,6 +277,30 @@ public sealed class QuestCampaignTests
     }
 
     [Fact]
+    public async Task TheNextDayOpensForOnlinePlayersAtItsOffset()
+    {
+        var hotel = await Hotel([Door1, Door2], Xmas(new(true, Start, Start.AddDays(30))));
+        var (client, sent) = hotel.Online(Door1.Id, (Door1.Id, 1));
+
+        hotel.Clock.Advance(TimeSpan.FromDays(1));
+
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
+        Assert.Equal(1, client.GetHabbo().GetQuestProgress(Door1.Id));
+        Assert.Equal(["xmas2012_2"], Assert.Single(Lists(sent)).Quests.Select(quest => quest.Category));
+    }
+
+    [Fact]
+    public async Task QuestsWithoutTheirOwnOffsetsWakeNobody()
+    {
+        var hotel = await Hotel([Social, Games], GamesCampaign(new(true, null, End)));
+        var (_, sent) = hotel.Online(Social.Id);
+
+        hotel.Clock.Advance(TimeSpan.FromDays(2));
+
+        Assert.Empty(Lists(sent));
+    }
+
+    [Fact]
     public async Task AChangeToACampaignWithoutQuestsSendsNothing()
     {
         var track = new Campaign(new CampaignId(3), Code("introduction"), "Introduction", Campaign.HotelOwner, new(true, null, null), CampaignPromo.None,

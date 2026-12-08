@@ -53,6 +53,10 @@ public class Quest
             return true;
         }
 
+        if (NeverOpens) {
+            return false;
+        }
+
         if (book.Find(schedule.Campaign) is not { } campaign || campaign.Window.StatusAt(now) != CampaignStatus.Live) {
             return false;
         }
@@ -71,6 +75,12 @@ public class Quest
 
         return Offset(campaign, schedule.ClosesAfterSeconds) is { } close && !(end <= close) ? close : end;
     }
+
+    /// <summary>Whether the quest's window is over for good: it never opens, or it closed before now. A permanent quest never ends.</summary>
+    public bool IsEndedAt(CampaignBook book, DateTimeOffset now) => NeverOpens || ClosesAt(book) <= now;
+
+    // A window that closes when or before it opens, like an untimed xmas2012 day, stays shut even when the campaign loses its start.
+    private bool NeverOpens => Schedule is { ClosesAfterSeconds: { } closes } schedule && closes <= (schedule.OpensAfterSeconds ?? 0);
 
     /// <summary>The next moment after now when the quest's own offsets open or close it inside its enabled campaign.</summary>
     public DateTimeOffset? NextChangeAfter(CampaignBook book, DateTimeOffset now)

@@ -291,16 +291,28 @@ public sealed class QuestProgressServiceTests
         Assert.Equal([(false, quest.Id)], Cancelled(sent));
     }
 
-    [Fact]
-    public void EndingAQuestLeavesAQuestStartedMeanwhileActive()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheExpiredAlertGoesOutOnceWhenARefusedActionAndTheQuestTimerBothEndTheQuest(bool actionFirst)
     {
-        var stats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 12, 0, "");
+        var quest = GamesQuest(30, goal: 3);
+        var clients = new List<GameClient>();
+        var (manager, store, _, _) = Live([quest], end: Now, clients);
+        var (client, sent) = Client(7, quest.Id);
+        clients.Add(client);
 
-        Assert.False(stats.EndQuest(11));
-        Assert.Equal(12, stats.QuestId);
-        Assert.True(stats.EndQuest(12));
-        Assert.Equal(0, stats.QuestId);
-        Assert.False(stats.EndQuest(12));
+        if (actionFirst) {
+            manager.ProgressUserQuest(client, QuestType.SocialChat);
+            manager.RefreshAll();
+        }
+        else {
+            manager.RefreshAll();
+            manager.ProgressUserQuest(client, QuestType.SocialChat);
+        }
+
+        Assert.Equal([(true, quest.Id)], Cancelled(sent));
+        Assert.Empty(store.Progress);
     }
 
     private static Quest GamesQuest(int id, int goal) => new(id, "dec26_games", 1, QuestType.SocialChat, goal, "chat", 5, "", 0, new(GamesId));

@@ -26,7 +26,7 @@ public interface IQuestManager
     /// <summary>Ends the player's active quest because it closed. The client shows that it expired, just like Habbo. The saved progress stays.</summary>
     void EndExpired(GameClient session, Quest quest)
     {
-        if (session.GetHabbo()?.HabboStats is { } stats && stats.EndQuest(quest.Id)) {
+        if (session.GetHabbo()?.HabboStats is { } stats && stats.TryClearQuest(quest.Id)) {
             session.Send(new QuestAbortedComposer(Wire(session, quest), expired: true));
             GetList(session, null);
         }

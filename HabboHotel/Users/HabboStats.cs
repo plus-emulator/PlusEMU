@@ -36,7 +36,7 @@ public class HabboStats
     public string RespectsTimestamp { get; set; }
 
     /// <summary>Clears the active quest only while it is still this quest, so a quest started meanwhile stays active.</summary>
-    public bool EndQuest(int questId) => throw new NotImplementedException();
+    public bool EndQuest(int questId) => TryClearQuest(questId);
 
     /// <summary>Clears the active quest only while it is still the given quest, so a quest started meanwhile stays.</summary>
     public bool TryClearQuest(int questId) => questId != 0 && Interlocked.CompareExchange(ref _questId, 0, questId) == questId;

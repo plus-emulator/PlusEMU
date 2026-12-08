@@ -23,6 +23,15 @@ public interface IQuestManager
     /// <summary>Whether the quest is open now. Without a campaign schedule only permanent quests are.</summary>
     bool IsOpen(Quest quest) => quest.Schedule == null;
 
+    /// <summary>Ends the player's active quest because it closed. The client shows that it expired, just like Habbo. The saved progress stays.</summary>
+    void EndExpired(GameClient session, Quest quest)
+    {
+        if (session.GetHabbo()?.HabboStats is { } stats && stats.EndQuest(quest.Id)) {
+            session.Send(new QuestAbortedComposer(Wire(session, quest), expired: true));
+            GetList(session, null);
+        }
+    }
+
     /// <summary>The quest as the client sees it, with the seconds left of its window.</summary>
     QuestWireData Wire(GameClient session, Quest quest, QuestWireKind kind = QuestWireKind.Started) =>
         QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), null, kind);

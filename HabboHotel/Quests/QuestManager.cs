@@ -262,6 +262,12 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
 
     private void SaveAndPublish(GameClient session, HabboStats stats, Quest quest, int totalProgress, bool completeQuest)
     {
+        if (!IsOpen(quest)) {
+            ((IQuestManager)this).EndExpired(session, quest);
+
+            return;
+        }
+
         // Only a write that moves an open saved row counts, so a completed quest never pays again.
         if (!_progressStore.SaveProgress(session.GetHabbo().Id, quest, totalProgress, completeQuest)) {
             stats.QuestId = 0;

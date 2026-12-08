@@ -105,6 +105,12 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
             return;
         }
 
+        if (!quests.IsOpen(quest)) {
+            quests.EndExpired(session, quest);
+
+            return;
+        }
+
         store.Cancel(habbo.Id, quest);
         stats.QuestId = 0;
         session.Send(new QuestAbortedComposer(quests.Wire(session, quest)));

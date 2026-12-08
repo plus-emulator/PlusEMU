@@ -186,7 +186,7 @@ public sealed class QuestWiredProgressTests
     {
         var store = new Store();
         var messenger = CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null);
-        var manager = new QuestManager(null!, messenger, NullLogger<QuestManager>.Instance, store, new FixedCampaigns(), TimeProvider.System);
+        var manager = new QuestManager(null!, messenger, NullLogger<QuestManager>.Instance, store, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
         manager.Swap(quests);
 
         return (manager, store);

@@ -93,7 +93,7 @@ public sealed class QuestProgressStoreDatabaseTests
             """);
         var store = new QuestProgressStore(database);
         var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null),
-            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System);
+            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
         manager.Init();
         var service = new QuestProgressService(store, manager);
 
@@ -129,7 +129,7 @@ public sealed class QuestProgressStoreDatabaseTests
             """);
         var store = new QuestProgressStore(database);
         var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null),
-            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System);
+            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
         manager.Init();
         var (client, sent) = Login(activeQuest: 101);
 
@@ -190,7 +190,7 @@ public sealed class QuestProgressStoreDatabaseTests
     {
         var store = new QuestProgressStore(database);
         var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null),
-            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System);
+            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
         manager.Init();
 
         return (manager, new QuestProgressService(store, manager));

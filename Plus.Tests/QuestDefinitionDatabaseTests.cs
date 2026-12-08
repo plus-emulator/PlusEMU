@@ -50,7 +50,7 @@ public sealed class QuestDefinitionDatabaseTests
             { Database = schema, AllowZeroDateTime = true, ConvertZeroDateTime = true }.ConnectionString);
             var book = new CampaignBook(await new CampaignStore(database).LoadAll());
             var manager = new QuestManager(database, null!, TestLogging.For<QuestManager>(), null!, new FixedCampaigns(book.All.ToArray()),
-                TimeProvider.System);
+                TimeProvider.System, DailyTaskTests.ClientList.Create([]));
             await manager.Start();
 
             Assert.Equal(20, manager.StartOrder);
@@ -103,7 +103,7 @@ public sealed class QuestDefinitionDatabaseTests
             var database = new ProbeDatabase(new MySqlConnectionStringBuilder(
                 Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!)
             { Database = schema }.ConnectionString);
-            var manager = new QuestManager(database, null!, TestLogging.For<QuestManager>(), null!, new FixedCampaigns(), TimeProvider.System);
+            var manager = new QuestManager(database, null!, TestLogging.For<QuestManager>(), null!, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
             await manager.Start();
 
             Assert.Equal([0, 3, 5, -1, 103, 0], Enumerable.Range(1, 6).Select(id => manager.GetQuest(id)!.RewardType));

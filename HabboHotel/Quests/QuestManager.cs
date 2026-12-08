@@ -23,10 +23,11 @@ public class QuestManager : IQuestManager, IStartable
     private readonly ILogger<QuestManager> _logger;
     private readonly ICampaigns _campaigns;
     private readonly TimeProvider _clock;
+    private readonly IGameClientManager _clients;
     private QuestCatalog _catalog = QuestCatalog.Empty;
 
     public QuestManager(IDatabase database, IMessengerDataLoader messengerDataLoader, ILogger<QuestManager> logger, IQuestProgressStore progressStore,
-        ICampaigns campaigns, TimeProvider clock)
+        ICampaigns campaigns, TimeProvider clock, IGameClientManager clients)
     {
         _database = database;
         _messengerDataLoader = messengerDataLoader;
@@ -34,6 +35,7 @@ public class QuestManager : IQuestManager, IStartable
         _progressStore = progressStore;
         _campaigns = campaigns;
         _clock = clock;
+        _clients = clients;
     }
 
     public int StartOrder => 20;
@@ -105,6 +107,9 @@ public class QuestManager : IQuestManager, IStartable
 
     public QuestWireData Wire(GameClient session, Quest quest, QuestWireKind kind = QuestWireKind.Started) =>
         QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), quest.ClosesAt(_campaigns.Book), kind, _clock.GetUtcNow());
+
+    /// <summary>Refreshes every online player and waits for the next quest that opens or closes inside its campaign.</summary>
+    public void RefreshAll() => throw new NotImplementedException();
 
     /// <summary>Clears an active quest that is no longer open and sends the quest list again. The saved progress stays.</summary>
     public void Refresh(GameClient session)

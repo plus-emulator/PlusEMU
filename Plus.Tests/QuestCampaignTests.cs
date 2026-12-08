@@ -358,7 +358,7 @@ public sealed class QuestCampaignTests
         var schedule = new FixedCampaigns(campaigns);
         var store = new RecordingStore();
         var manager = new QuestManager(null!, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null), NullLogger<QuestManager>.Instance, store,
-            schedule, clock);
+            schedule, clock, DailyTaskTests.ClientList.Create([]));
         manager.Swap(quests);
 
         return (manager, schedule, clock, store);
@@ -384,9 +384,9 @@ public sealed class QuestCampaignTests
             NullLogger<Plus.HabboHotel.Campaigns.Campaigns>.Instance);
         var store = new RecordingStore();
         manager = new QuestManager(null!, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null), NullLogger<QuestManager>.Instance, store,
-            schedule, clock);
-        manager.Swap(quests);
+            schedule, clock, DailyTaskTests.ClientList.Create(clients));
         await schedule.Start();
+        manager.Swap(quests);
 
         return new(schedule, manager, store, clients, clock);
     }

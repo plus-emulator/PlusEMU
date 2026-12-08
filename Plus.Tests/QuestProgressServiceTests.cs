@@ -128,7 +128,7 @@ public sealed class QuestProgressServiceTests
     {
         var quest = new Quest(3, "social", 1, QuestType.SocialChat, 5, "chat", 5, "", 3, null);
         var store = new RecordingStore { Fail = true };
-        var manager = new QuestManager(null!, null!, NullLogger<QuestManager>.Instance, store, new FixedCampaigns(), TimeProvider.System);
+        var manager = new QuestManager(null!, null!, NullLogger<QuestManager>.Instance, store, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
         manager.Swap([quest]);
         var (client, sent) = Client(7, quest.Id);
         client.GetHabbo().Quests[quest.Id] = 1;

@@ -108,7 +108,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
             // The old windows had no switch, so every campaign is switched on to compare them.
             var book = new CampaignBook(stored.All.Select(campaign => campaign with { Window = campaign.Window with { Enabled = true } }));
             var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null), NullLogger<QuestManager>.Instance,
-                null!, new FixedCampaigns(book.All.ToArray()), TimeProvider.System);
+                null!, new FixedCampaigns(book.All.ToArray()), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
             await manager.Start();
 
             foreach (var quest in old) {
@@ -155,7 +155,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
         services.AddSingleton<IGameClientManager>(DailyTaskTests.ClientList.Create(clients));
         services.AddSingleton(_ => manager!);
         manager = new QuestManager(fresh.Database(), CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null), NullLogger<QuestManager>.Instance,
-            null!, new FixedCampaigns(), TimeProvider.System);
+            null!, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
         await manager.Start();
         var id = 90_000 + Random.Shared.Next(9_999);
 

@@ -1,10 +1,11 @@
 -- A timed quest is open while its campaign is live and inside its own offsets from the campaign start.
--- Categories group by the text before a last _<number>, so xmas2012_1 to xmas2012_30 become campaign xmas2012.
+-- Categories with any time group by the text before a last _<number>, so xmas2012_1 to xmas2012_30 become campaign xmas2012.
+-- A category without times stays permanent, except in xmas2012: the list never showed it, so such a day joins and never opens.
 -- A group with any unlock or lock gets one campaign: the earliest unlock to the latest lock, where a missing lock means no end.
 -- A missing unlock counts from the moment of the migration, so every quest keeps its window from then on.
 -- A quest bound equal to the campaign bound is stored as NULL, so moving or prolonging the campaign moves it too.
 -- The quest list never showed xmas2012, so its campaign starts disabled. A window that ends before it starts was never live,
--- so its campaign is disabled and open-ended. A taken code gets _quests. Idempotent.
+-- so its campaign is disabled and open-ended. A taken code gets _quests. An offset past 2080 stops at the largest int. Idempotent.
 
 ALTER TABLE `quests`
   ADD COLUMN IF NOT EXISTS `campaign_id` int(11) DEFAULT NULL AFTER `id`,
@@ -16,22 +17,27 @@ CREATE TEMPORARY TABLE `quest_campaign_rows` (
   `base` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `unlocks_at` datetime(6) DEFAULT NULL,
   `locks_at` datetime(6) DEFAULT NULL,
+  `timed` tinyint(1) NOT NULL,
   PRIMARY KEY (`quest_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET @quest_campaign_rows = IF(
   EXISTS(SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'quests' AND COLUMN_NAME = 'timestamp_unlock'),
-  'INSERT INTO `quest_campaign_rows` (`quest_id`, `base`, `unlocks_at`, `locks_at`)
+  'INSERT INTO `quest_campaign_rows` (`quest_id`, `base`, `unlocks_at`, `locks_at`, `timed`)
    SELECT `id`, CONVERT(LEFT(COALESCE(NULLIF(LOWER(REGEXP_REPLACE(REGEXP_REPLACE(`type`, ''_[0-9]+$'', ''''), ''[^A-Za-z0-9_]'', ''_'')), ''''), ''quests''), 57)
           USING ascii) COLLATE ascii_bin,
-          `timestamp_unlock`, `timestamp_lock`
+          `timestamp_unlock`, `timestamp_lock`,
+          EXISTS(SELECT 1 FROM `quests` `t` WHERE `t`.`type` = `quests`.`type`
+            AND (`t`.`timestamp_unlock` IS NOT NULL OR `t`.`timestamp_lock` IS NOT NULL))
    FROM `quests` WHERE `campaign_id` IS NULL',
   'DO 0'
 );
 PREPARE quest_campaign_rows_statement FROM @quest_campaign_rows;
 EXECUTE quest_campaign_rows_statement;
 DEALLOCATE PREPARE quest_campaign_rows_statement;
+
+DELETE FROM `quest_campaign_rows` WHERE `timed` = 0 AND `base` <> 'xmas2012';
 
 SET @quest_campaign_now = UTC_TIMESTAMP();
 
@@ -57,9 +63,12 @@ FROM (
             NULL, MIN(COALESCE(`unlocks_at`, @quest_campaign_now))) AS `starts_at`,
          IF(COUNT(`locks_at`) < COUNT(*), NULL, MAX(`locks_at`)) AS `ends_at`
   FROM `quest_campaign_rows`
+  WHERE `timed` = 1
   GROUP BY `base`
   HAVING COUNT(`unlocks_at`) + COUNT(`locks_at`) > 0
 ) AS `windows`;
+
+START TRANSACTION;
 
 INSERT INTO `campaigns` (`code`, `name`, `owner`, `enabled`, `starts_at`, `ends_at`)
 SELECT `code`, `base`, 'hotel', `enabled`, `starts_at`, `ends_at` FROM `quest_campaign_groups`;
@@ -69,8 +78,12 @@ JOIN `quest_campaign_rows` r ON r.`quest_id` = q.`id`
 JOIN `quest_campaign_groups` g ON g.`base` = r.`base`
 JOIN `campaigns` c ON c.`code` = g.`code`
 SET q.`campaign_id` = c.`id`,
-    q.`opens_after_seconds` = IF(r.`unlocks_at` IS NULL OR r.`unlocks_at` <=> g.`starts_at`, NULL, TIMESTAMPDIFF(SECOND, g.`starts_at`, r.`unlocks_at`)),
-    q.`closes_after_seconds` = IF(r.`locks_at` IS NULL OR r.`locks_at` <=> g.`ends_at`, NULL, TIMESTAMPDIFF(SECOND, g.`starts_at`, r.`locks_at`));
+    q.`opens_after_seconds` = IF(r.`unlocks_at` IS NULL OR r.`unlocks_at` <=> g.`starts_at`, NULL,
+      LEAST(TIMESTAMPDIFF(SECOND, g.`starts_at`, r.`unlocks_at`), 2147483647)),
+    q.`closes_after_seconds` = IF(r.`timed` = 0, 0, IF(r.`locks_at` IS NULL OR r.`locks_at` <=> g.`ends_at`, NULL,
+      LEAST(TIMESTAMPDIFF(SECOND, g.`starts_at`, r.`locks_at`), 2147483647)));
+
+COMMIT;
 
 DROP TEMPORARY TABLE `quest_campaign_groups`;
 DROP TEMPORARY TABLE `quest_campaign_rows`;

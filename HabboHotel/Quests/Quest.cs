@@ -72,6 +72,16 @@ public class Quest
         return Offset(campaign, schedule.ClosesAfterSeconds) is { } close && !(end <= close) ? close : end;
     }
 
+    /// <summary>The next moment after now when the quest's own offsets open or close it inside its enabled campaign.</summary>
+    public DateTimeOffset? NextChangeAfter(CampaignBook book, DateTimeOffset now)
+    {
+        if (Schedule is not { } schedule || book.Find(schedule.Campaign) is not { Window.Enabled: true } campaign) {
+            return null;
+        }
+
+        return new[] { Offset(campaign, schedule.OpensAfterSeconds), Offset(campaign, schedule.ClosesAfterSeconds) }.Where(at => at > now).Min();
+    }
+
     // The offsets count from the campaign start, so a campaign without a start opens and closes its quests at its own bounds.
     private static DateTimeOffset? Offset(Campaign campaign, int? seconds) =>
         campaign.Window.StartsAt is { } start && seconds is { } offset ? start.AddSeconds(offset) : null;

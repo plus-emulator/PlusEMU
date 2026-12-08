@@ -15,8 +15,11 @@ using Plus.HabboHotel.Users.Messenger;
 
 namespace Plus.HabboHotel.Quests;
 
-public class QuestManager : IQuestManager, IStartable
+public class QuestManager : IQuestManager, IStartable, IDisposable
 {
+    // A timer cannot wait longer than about 49 days, so a far quest offset is checked again after this wait.
+    private static readonly TimeSpan LongestWait = TimeSpan.FromDays(30);
+
     private readonly IDatabase _database;
     private readonly IMessengerDataLoader _messengerDataLoader;
     private readonly IQuestProgressStore _progressStore;
@@ -24,6 +27,8 @@ public class QuestManager : IQuestManager, IStartable
     private readonly ICampaigns _campaigns;
     private readonly TimeProvider _clock;
     private readonly IGameClientManager _clients;
+    private readonly ITimer _days;
+    private long _wakeAtTicks = long.MaxValue;
     private QuestCatalog _catalog = QuestCatalog.Empty;
 
     public QuestManager(IDatabase database, IMessengerDataLoader messengerDataLoader, ILogger<QuestManager> logger, IQuestProgressStore progressStore,
@@ -36,6 +41,7 @@ public class QuestManager : IQuestManager, IStartable
         _campaigns = campaigns;
         _clock = clock;
         _clients = clients;
+        _days = clock.CreateTimer(_ => OnDay(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     public int StartOrder => 20;
@@ -61,7 +67,11 @@ public class QuestManager : IQuestManager, IStartable
     }
 
     /// <summary>Replaces every quest at once, so a reader sees the old or the new quests and never a mix.</summary>
-    internal void Swap(IEnumerable<Quest> quests) => Volatile.Write(ref _catalog, new QuestCatalog(quests));
+    internal void Swap(IEnumerable<Quest> quests)
+    {
+        Volatile.Write(ref _catalog, new QuestCatalog(quests));
+        Arm();
+    }
 
     private sealed class QuestCatalog
     {
@@ -109,7 +119,36 @@ public class QuestManager : IQuestManager, IStartable
         QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), quest.ClosesAt(_campaigns.Book), kind, _clock.GetUtcNow());
 
     /// <summary>Refreshes every online player and waits for the next quest that opens or closes inside its campaign.</summary>
-    public void RefreshAll() => throw new NotImplementedException();
+    public void RefreshAll()
+    {
+        foreach (var session in _clients.GetClients) {
+            Refresh(session);
+        }
+
+        Arm();
+    }
+
+    public void Dispose() => _days.Dispose();
+
+    // The campaign timer wakes at campaign bounds. This one wakes at the quest offsets between them.
+    private void Arm()
+    {
+        var now = _clock.GetUtcNow();
+        var book = _campaigns.Book;
+        var next = Catalog.All.Select(quest => quest.NextChangeAfter(book, now)).Min();
+        Interlocked.Exchange(ref _wakeAtTicks, next?.UtcTicks ?? long.MaxValue);
+        _days.Change(next is { } at ? at - now < LongestWait ? at - now : LongestWait : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    private void OnDay()
+    {
+        if (Interlocked.Read(ref _wakeAtTicks) <= _clock.GetUtcNow().UtcTicks) {
+            RefreshAll();
+        }
+        else {
+            Arm();
+        }
+    }
 
     /// <summary>Clears an active quest that is no longer open and sends the quest list again. The saved progress stays.</summary>
     public void Refresh(GameClient session)

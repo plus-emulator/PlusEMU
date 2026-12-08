@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Plus.HabboHotel.Campaigns;
-using Plus.HabboHotel.GameClients;
 
 namespace Plus.HabboHotel.Quests;
 
@@ -16,12 +15,8 @@ public sealed class QuestCampaignListener(IServiceProvider services) : ICampaign
             await quests.Reload();
         }
 
-        if (!change.Affects(CampaignContent.Quests)) {
-            return;
-        }
-
-        foreach (var session in services.GetRequiredService<IGameClientManager>().GetClients) {
-            quests.Refresh(session);
+        if (change.Affects(CampaignContent.Quests)) {
+            quests.RefreshAll();
         }
     }
 }

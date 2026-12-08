@@ -13549,7 +13549,7 @@ LOCK TABLES `campaigns` WRITE;
 /*!40000 ALTER TABLE `campaigns` DISABLE KEYS */;
 INSERT INTO `campaigns` VALUES
 (1,'introduction','introduction','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-07 00:00:00.000000'),
-(2,'xmas2012','xmas2012','hotel',0,'2012-12-03 06:00:00.000000',NULL,'','','',1,NULL,'2026-12-08 00:00:00.000000');
+(2,'xmas2012','xmas2012','hotel',0,'2012-12-03 06:00:00.000000','2012-12-24 06:00:00.000000','','','',1,NULL,'2026-12-08 00:00:00.000000');
 /*!40000 ALTER TABLE `campaigns` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -104956,20 +104956,20 @@ INSERT INTO `quests` VALUES
 (149,2,'xmas2012_7',7,27,5,'pass_coffee','MAIN_CHAIN',1,0,'',0,518400,518400),
 (150,2,'xmas2012_8',8,28,5,'wave_reindeer','MAIN_CHAIN',1,0,'',0,604800,691200),
 (151,2,'xmas2012_9',9,23,1,'place_tree','MAIN_CHAIN',1,0,'',0,691200,777600),
-(152,2,'xmas2012_10',10,23,100,'dance','MAIN_CHAIN',1,0,'',0,777600,1814400),
-(156,2,'xmas2012_11',11,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(157,2,'xmas2012_12',12,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(158,2,'xmas2012_13',13,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(159,2,'xmas2012_14',14,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(160,2,'xmas2012_15',15,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(161,2,'xmas2012_16',16,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(162,2,'xmas2012_17',17,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(163,2,'xmas2012_18',18,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(164,2,'xmas2012_19',19,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(165,2,'xmas2012_20',20,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(166,2,'xmas2012_21',0,0,0,'','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(180,2,'xmas2012_22',22,17,45207,'find_fire','MAIN_CHAIN',1,0,'',0,1814400,1814400),
-(181,2,'xmas2012_23',23,29,300,'party','MAIN_CHAIN',1,0,'',0,NULL,NULL);
+(152,2,'xmas2012_10',10,23,100,'dance','MAIN_CHAIN',1,0,'',0,777600,NULL),
+(156,2,'xmas2012_11',11,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(157,2,'xmas2012_12',12,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(158,2,'xmas2012_13',13,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(159,2,'xmas2012_14',14,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(160,2,'xmas2012_15',15,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(161,2,'xmas2012_16',16,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(162,2,'xmas2012_17',17,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(163,2,'xmas2012_18',18,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(164,2,'xmas2012_19',19,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(165,2,'xmas2012_20',20,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(166,2,'xmas2012_21',0,0,0,'','MAIN_CHAIN',1,10,'',0,NULL,0),
+(180,2,'xmas2012_22',22,17,45207,'find_fire','MAIN_CHAIN',1,0,'',0,1814400,NULL),
+(181,2,'xmas2012_23',23,29,300,'party','MAIN_CHAIN',1,0,'',0,NULL,0);
 /*!40000 ALTER TABLE `quests` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;

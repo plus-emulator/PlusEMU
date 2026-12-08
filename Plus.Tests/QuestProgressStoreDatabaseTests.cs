@@ -15,8 +15,8 @@ namespace Plus.Tests;
 public sealed class QuestProgressStoreDatabaseTests
 {
     private const int UserId = 7;
-    private static readonly Quest RequestFriend = new(115, "social", 3, QuestType.SocialFriend, 1, "REQUESTFRIEND", 10, "", 0, null, null);
-    private static readonly Quest MoveItem = new(101, "room_builder", 1, QuestType.FurniMove, 3, "MOVEITEM", 10, "", 0, null, null);
+    private static readonly Quest RequestFriend = new(115, "social", 3, QuestType.SocialFriend, 1, "REQUESTFRIEND", 10, "", 0, null);
+    private static readonly Quest MoveItem = new(101, "room_builder", 1, QuestType.FurniMove, 3, "MOVEITEM", 10, "", 0, null);
 
     [RoomComponentDatabaseFact]
     public void StartRefusesACompletedQuestAndKeepsItsSavedRow() => WithSchema((database, connection) =>
@@ -89,11 +89,11 @@ public sealed class QuestProgressStoreDatabaseTests
     public void CompletedQuestPaysItsRewardOnlyOnceInTheSameSessionAndAfterARelog() => WithSchema((database, connection) =>
     {
         connection.Execute("""
-            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, timestamp_unlock, timestamp_lock) VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL)
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type) VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0)
             """);
         var store = new QuestProgressStore(database);
         var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null),
-            TestLogging.For<QuestManager>(), store);
+            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System);
         manager.Init();
         var service = new QuestProgressService(store, manager);
 
@@ -121,15 +121,15 @@ public sealed class QuestProgressStoreDatabaseTests
     public void LoginLoadsSavedQuestProgressSoTheListAndTheNextStepContinueFromIt() => WithSchema((database, connection) =>
     {
         connection.Execute("""
-            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, timestamp_unlock, timestamp_lock) VALUES (115, 'social', 1, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL),
-                (116, 'social', 2, 9, 3, 'CHAT', 10, '', 0, NULL, NULL),
-                (101, 'room_builder', 1, 0, 5, 'MOVEITEM', 10, '', 0, NULL, NULL);
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type) VALUES (115, 'social', 1, 10, 1, 'REQUESTFRIEND', 10, '', 0),
+                (116, 'social', 2, 9, 3, 'CHAT', 10, '', 0),
+                (101, 'room_builder', 1, 0, 5, 'MOVEITEM', 10, '', 0);
             INSERT INTO user_quests (user_id, quest_id, progress) VALUES (7, 115, 1), (7, 101, 2);
             UPDATE user_statistics SET quest_id = 101 WHERE id = 7;
             """);
         var store = new QuestProgressStore(database);
         var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null),
-            TestLogging.For<QuestManager>(), store);
+            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System);
         manager.Init();
         var (client, sent) = Login(activeQuest: 101);
 
@@ -150,7 +150,7 @@ public sealed class QuestProgressStoreDatabaseTests
     public void ProgressOnACompletedActiveQuestPaysNothingAndKeepsTheSavedRow() => WithSchema((database, connection) =>
     {
         connection.Execute("""
-            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, timestamp_unlock, timestamp_lock) VALUES (101, 'room_builder', 1, 0, 3, 'MOVEITEM', 10, '', 0, NULL, NULL);
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type) VALUES (101, 'room_builder', 1, 0, 3, 'MOVEITEM', 10, '', 0);
             INSERT INTO user_quests (user_id, quest_id, progress) VALUES (7, 101, 3);
             """);
         var (manager, _) = Quests(database);
@@ -172,7 +172,7 @@ public sealed class QuestProgressStoreDatabaseTests
     public void CancelKeepsTheSavedRowOfACompletedActiveQuest() => WithSchema((database, connection) =>
     {
         connection.Execute("""
-            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type, timestamp_unlock, timestamp_lock) VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0, NULL, NULL);
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type) VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0);
             INSERT INTO user_quests (user_id, quest_id, progress) VALUES (7, 115, 1);
             UPDATE user_statistics SET quest_id = 115 WHERE id = 7;
             """);
@@ -190,7 +190,7 @@ public sealed class QuestProgressStoreDatabaseTests
     {
         var store = new QuestProgressStore(database);
         var manager = new QuestManager(database, CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null),
-            TestLogging.For<QuestManager>(), store);
+            TestLogging.For<QuestManager>(), store, new FixedCampaigns(), TimeProvider.System);
         manager.Init();
 
         return (manager, new QuestProgressService(store, manager));
@@ -253,7 +253,7 @@ public sealed class QuestProgressStoreDatabaseTests
                     id INT UNSIGNED PRIMARY KEY, type VARCHAR(32) NOT NULL, level_num INT NOT NULL,
                     goal_type INT NOT NULL, goal_data INT UNSIGNED NOT NULL, action VARCHAR(32) NOT NULL,
                     pixel_reward INT NOT NULL, data_bit VARCHAR(2) NOT NULL, reward_type INT NOT NULL,
-                    timestamp_unlock DATETIME(6) NULL, timestamp_lock DATETIME(6) NULL);
+                    campaign_id INT NULL, opens_after_seconds INT NULL, closes_after_seconds INT NULL);
                 CREATE TABLE user_quests (
                     user_id INT NOT NULL, quest_id INT UNSIGNED NOT NULL, progress INT DEFAULT 0,
                     PRIMARY KEY (user_id, quest_id));

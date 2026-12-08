@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Plus.HabboHotel.Groups;
+using Plus.HabboHotel.Quests;
 
 namespace Plus.HabboHotel.Users.UserData;
 
@@ -9,14 +10,16 @@ internal class LoadStatisticsLoginTask : IUserDataLoadingTask
     private readonly IGroupManager _groups;
     private readonly TimeProvider _clock;
     private readonly ILogger<LoadStatisticsLoginTask> _logger;
+    private readonly IQuestManager? _quests;
 
     public LoadStatisticsLoginTask(IHabboStatsService habboStatsService, IGroupManager groups,
-        TimeProvider clock, ILogger<LoadStatisticsLoginTask> logger)
+        TimeProvider clock, ILogger<LoadStatisticsLoginTask> logger, IQuestManager? quests = null)
     {
         _habboStatsService = habboStatsService;
         _groups = groups;
         _clock = clock;
         _logger = logger;
+        _quests = quests;
     }
 
     public async Task Load(Habbo habbo)

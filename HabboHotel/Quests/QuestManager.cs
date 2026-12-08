@@ -277,11 +277,11 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
 
         var next = Catalog.All
             .Where(quest => quest.Category == completed.Category && quest.ChainCode == completed.ChainCode && quest.Number > completed.Number)
-            .Where(IsOpen)
             .OrderBy(quest => quest.Number)
             .FirstOrDefault();
 
-        if (next == null || !_progressStore.TryStart(session.GetHabbo().Id, next, out var progress)) {
+        // A chain waits for its next quest to open and never skips ahead to a later one.
+        if (next == null || !IsOpen(next) || !_progressStore.TryStart(session.GetHabbo().Id, next, out var progress)) {
             return;
         }
 

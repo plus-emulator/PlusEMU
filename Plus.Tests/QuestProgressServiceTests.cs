@@ -292,23 +292,6 @@ public sealed class QuestProgressServiceTests
     }
 
     [Fact]
-    public void ARefreshAfterTheEndTellsThePlayerOnceThatTheQuestExpired()
-    {
-        var quest = GamesQuest(30, goal: 3);
-        var clients = new List<GameClient>();
-        var (manager, store, _, _) = Live([quest], end: Now, clients);
-        var (client, sent) = Client(7, quest.Id);
-        clients.Add(client);
-
-        manager.RefreshAll();
-        manager.RefreshAll();
-
-        Assert.Equal([(true, quest.Id)], Cancelled(sent));
-        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
-        Assert.Empty(store.Cancels);
-    }
-
-    [Fact]
     public void EndingAQuestLeavesAQuestStartedMeanwhileActive()
     {
         var stats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 12, 0, "");

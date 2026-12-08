@@ -160,7 +160,8 @@ internal static class LegacyMigrations
         // 27_UseUtcRewardTimes: server_rewards.reward_start/reward_end INT -> DATETIME(6) (file:1-23). Before: int(11).
         new("27_UseUtcRewardTimes.sql", DataType("server_rewards", "reward_start", "datetime"), Rerunnable: false),
         // 28_UseUtcQuestDefinitionTimes: quests.timestamp_unlock/timestamp_lock INT -> DATETIME(6) (file:4-26). Before: int(11).
-        new("28_UseUtcQuestDefinitionTimes.sql", DataType("quests", "timestamp_unlock", "datetime"), Rerunnable: false),
+        // 188_QuestsOnCampaigns drops both columns and adds quests.campaign_id.
+        new("28_UseUtcQuestDefinitionTimes.sql", Any(DataType("quests", "timestamp_unlock", "datetime"), Column("quests", "campaign_id")), Rerunnable: false),
         // 29_UseUtcAmbassadorLogTimes: ambassador_logs.timestamp DOUBLE -> DATETIME(6) (file:1-14). Before: double. 69 keeps the table.
         new("29_UseUtcAmbassadorLogTimes.sql", DataType("ambassador_logs", "timestamp", "datetime"), Rerunnable: false),
         // 33_UseUtcRoomInvitationTimes: chatlogs_console_invitations.timestamp DOUBLE -> DATETIME(6) (file:1-14). Before: double.

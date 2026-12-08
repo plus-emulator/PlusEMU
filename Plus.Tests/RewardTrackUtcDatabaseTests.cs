@@ -180,7 +180,8 @@ public class RewardTrackUtcDatabaseTests
     private static void MigrateToCampaigns(MySqlConnection connection)
     {
         connection.Execute("CREATE TABLE acl_permissions (`key` VARCHAR(191) PRIMARY KEY, category VARCHAR(64) NOT NULL, description VARCHAR(255) NOT NULL DEFAULT '', is_orphan TINYINT(1) NOT NULL DEFAULT 0); " +
-            "CREATE TABLE role_permissions (role_id INT NOT NULL, permission_key VARCHAR(191) NOT NULL, PRIMARY KEY (role_id, permission_key))");
+            "CREATE TABLE role_permissions (role_id INT NOT NULL, permission_key VARCHAR(191) NOT NULL, PRIMARY KEY (role_id, permission_key)); " +
+            "CREATE TABLE quests (id INT UNSIGNED PRIMARY KEY, campaign_id INT NULL)");
         connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/186_Campaigns.sql")));
         RewardTrackCampaignDatabaseTests.RunMigration(connection);
     }

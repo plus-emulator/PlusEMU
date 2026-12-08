@@ -31,7 +31,8 @@ public sealed class CampaignStore(IDatabase database) : ICampaignStore
     {
         using var connection = database.Connection();
         var rows = await connection.QueryAsync<Row>("SELECT " + Columns + ", " +
-            "EXISTS (SELECT 1 FROM reward_tracks WHERE reward_tracks.campaign_id = campaigns.id) AS HasRewardTrack FROM campaigns ORDER BY id");
+            "EXISTS (SELECT 1 FROM reward_tracks WHERE reward_tracks.campaign_id = campaigns.id) AS HasRewardTrack, " +
+            "EXISTS (SELECT 1 FROM quests WHERE quests.campaign_id = campaigns.id) AS HasQuests FROM campaigns ORDER BY id");
 
         return rows.Select(row => row.Capture()).OfType<Campaign>().ToArray();
     }
@@ -168,12 +169,14 @@ public sealed class CampaignStore(IDatabase database) : ICampaignStore
         public int? UpdatedBy { get; init; }
         public DateTimeOffset UpdatedAt { get; init; }
         public bool HasRewardTrack { get; init; }
+        public bool HasQuests { get; init; }
 
         public CampaignWindow Window() => new(Enabled, StartsAt, EndsAt);
 
         private CampaignContent Contents() =>
             (Owner.StartsWith("plugin:", StringComparison.Ordinal) ? CampaignContent.Plugin : CampaignContent.None) |
-            (HasRewardTrack ? CampaignContent.RewardTrack : CampaignContent.None);
+            (HasRewardTrack ? CampaignContent.RewardTrack : CampaignContent.None) |
+            (HasQuests ? CampaignContent.Quests : CampaignContent.None);
 
         public Campaign? Capture() => CampaignCode.TryParse(Code, out var code)
             ? new(new CampaignId(Id), code, Name, Owner, Window(), new CampaignPromo(PromoTitle, PromoImage, PromoLink),

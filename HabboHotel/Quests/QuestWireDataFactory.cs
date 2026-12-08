@@ -10,8 +10,8 @@ public enum QuestWireKind
 
 public static class QuestWireDataFactory
 {
-    public static QuestWireData Create(GameClient session, Quest quest, int categoryTotal, QuestWireKind kind = QuestWireKind.Started,
-        DateTimeOffset? now = null)
+    public static QuestWireData Create(GameClient session, Quest quest, int categoryTotal, DateTimeOffset? closesAt,
+        QuestWireKind kind = QuestWireKind.Started, DateTimeOffset? now = null)
     {
         var progress = session.GetHabbo().GetQuestProgress(quest.Id);
         var categoryProgress = kind == QuestWireKind.Completed ? quest.Number : quest.Number - 1;
@@ -29,13 +29,13 @@ public static class QuestWireDataFactory
 
         return new(quest.Category, categoryProgress, total, quest.RewardType, quest.Id,
             session.GetHabbo().HabboStats?.QuestId == quest.Id, quest.ActionName, quest.DataBit, quest.Reward,
-            quest.Name, progress, quest.GoalData, quest.SortOrder, quest.ChainCode, SecondsLeft(quest, now ?? DateTimeOffset.UtcNow));
+            quest.Name, progress, quest.GoalData, quest.SortOrder, quest.ChainCode, SecondsLeft(closesAt, now ?? DateTimeOffset.UtcNow));
     }
 
     public static QuestWireData Empty(string category) => new(category, 0, 0, 3, 0, false, "", "", 0, "", 0, 0, 0);
 
-    // A quest with an end time is seasonal: the client shows the time left and drops the quest when it runs out.
-    private static int? SecondsLeft(Quest quest, DateTimeOffset now) => quest.LocksAt is { } locksAt
-        ? (int)Math.Clamp(Math.Floor((locksAt - now).TotalSeconds), 0, int.MaxValue)
+    // A quest that closes is seasonal: the client shows the time left and drops the quest when it runs out.
+    private static int? SecondsLeft(DateTimeOffset? closesAt, DateTimeOffset now) => closesAt is { } end
+        ? (int)Math.Clamp(Math.Floor((end - now).TotalSeconds), 0, int.MaxValue)
         : null;
 }

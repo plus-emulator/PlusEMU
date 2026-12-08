@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using MySqlConnector;
 using Plus.Database;
+using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Quests;
 using Xunit;
 
@@ -10,7 +11,7 @@ namespace Plus.Tests;
 public sealed class QuestDefinitionDatabaseTests
 {
     [RoomComponentDatabaseFact]
-    public async Task MigrationAndAsyncManagerLoadPreserveUtcDefinitionTimes()
+    public async Task QuestTimesKeepTheirMicrosecondsOnTheirCampaign()
     {
         using var connection = new MySqlConnection(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"));
         connection.Open();
@@ -35,28 +36,31 @@ public sealed class QuestDefinitionDatabaseTests
                 "28_UseUtcQuestDefinitionTimes.sql")));
             connection.Execute(File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations",
                 "183_QuestChainCodeAndSortOrder.sql")));
+            connection.Execute("""
+                CREATE TABLE acl_permissions (`key` VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, category VARCHAR(64) NOT NULL,
+                    description VARCHAR(255) NOT NULL DEFAULT '', is_orphan TINYINT(1) NOT NULL DEFAULT 0, PRIMARY KEY (`key`));
+                CREATE TABLE role_permissions (role_id INT NOT NULL, permission_key VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, PRIMARY KEY (role_id, permission_key));
+                CREATE TABLE reward_tracks (id VARCHAR(64) NOT NULL, campaign_id INT NOT NULL, PRIMARY KEY (id));
+                """);
+            connection.Execute(File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations", "186_Campaigns.sql")));
+            QuestCampaignMigrationDatabaseTests.RunMigration(connection);
 
             var database = new ProbeDatabase(new MySqlConnectionStringBuilder(
                 Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!)
             { Database = schema, AllowZeroDateTime = true, ConvertZeroDateTime = true }.ConnectionString);
-            var manager = new QuestManager(database, null!, TestLogging.For<QuestManager>(), null!);
+            var book = new CampaignBook(await new CampaignStore(database).LoadAll());
+            var manager = new QuestManager(database, null!, TestLogging.For<QuestManager>(), null!, new FixedCampaigns(book.All.ToArray()),
+                TimeProvider.System, DailyTaskTests.ClientList.Create([]));
             await manager.Start();
 
             Assert.Equal(20, manager.StartOrder);
-            Assert.Null(manager.GetQuest(1)!.UnlocksAt);
-            Assert.Null(manager.GetQuest(1)!.LocksAt);
-            Assert.Null(manager.GetQuest(2)!.UnlocksAt);
-            Assert.Null(manager.GetQuest(2)!.LocksAt);
-            Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1_700_000_000).AddTicks(6_543_210),
-                manager.GetQuest(3)!.UnlocksAt);
-            Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(2_200_000_000).AddTicks(1_234_560),
-                manager.GetQuest(3)!.LocksAt);
-            Assert.Equal(2, connection.QuerySingle<int>("""
-                SELECT COUNT(*) FROM information_schema.columns
-                WHERE table_schema = DATABASE() AND table_name = 'quests'
-                    AND column_name IN ('timestamp_unlock', 'timestamp_lock')
-                    AND DATA_TYPE = 'datetime' AND DATETIME_PRECISION = 6
-                """));
+            Assert.Null(manager.GetQuest(1)!.Schedule);
+            Assert.Null(manager.GetQuest(2)!.Schedule);
+            var future = book.Find(manager.GetQuest(3)!.Schedule!.Campaign)!;
+            Assert.Equal(new QuestSchedule(future.Id), manager.GetQuest(3)!.Schedule);
+            Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1_700_000_000).AddTicks(6_543_210), future.Window.StartsAt);
+            Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(2_200_000_000).AddTicks(1_234_560), future.Window.EndsAt);
+            Assert.Equal(future.Window.EndsAt, manager.GetQuest(3)!.ClosesAt(book));
             var pristineSchema = File.ReadAllText(Path.Combine(RepositoryRoot(), "Resources", "SQLs",
                 "Original Database.sql"));
             Assert.Contains("`timestamp_unlock` datetime(6) NULL DEFAULT NULL", pristineSchema);
@@ -87,7 +91,7 @@ public sealed class QuestDefinitionDatabaseTests
                     chain_code VARCHAR(32) NOT NULL DEFAULT 'MAIN_CHAIN', sort_order INT NOT NULL DEFAULT 1,
                     pixel_reward INT NOT NULL DEFAULT 10, data_bit VARCHAR(2) NOT NULL DEFAULT '',
                     reward_type ENUM('0','1','2','3','4','5') NOT NULL DEFAULT '0',
-                    timestamp_unlock DATETIME(6) NULL, timestamp_lock DATETIME(6) NULL);
+                    campaign_id INT NULL, opens_after_seconds INT NULL, closes_after_seconds INT NULL);
                 INSERT INTO quests (id, reward_type) VALUES (1, '0'), (2, '3'), (3, '5');
                 """);
             var migration = File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations", "184_QuestRewardTypeAnyActivityPointType.sql"));
@@ -99,7 +103,7 @@ public sealed class QuestDefinitionDatabaseTests
             var database = new ProbeDatabase(new MySqlConnectionStringBuilder(
                 Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!)
             { Database = schema }.ConnectionString);
-            var manager = new QuestManager(database, null!, TestLogging.For<QuestManager>(), null!);
+            var manager = new QuestManager(database, null!, TestLogging.For<QuestManager>(), null!, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
             await manager.Start();
 
             Assert.Equal([0, 3, 5, -1, 103, 0], Enumerable.Range(1, 6).Select(id => manager.GetQuest(id)!.RewardType));

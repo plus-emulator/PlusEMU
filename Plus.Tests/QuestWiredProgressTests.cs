@@ -1,4 +1,3 @@
-using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
@@ -12,10 +11,10 @@ namespace Plus.Tests;
 
 public sealed class QuestWiredProgressTests
 {
-    private static readonly Quest Game = new(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, "1795686837869", 1, "", -1, null, null, "1795686706974");
-    private static readonly Quest Hunt = new(2361, "dec26_games", 2, QuestType.CustomWiredAction, 2, "1795687392524", 1, "", -1, null, null, "1795686706974");
-    private static readonly Quest Dots = new(2122, "connect_dots26", 1, QuestType.CustomWiredAction, 50, "1775040549468", 50, "", 0, null, null);
-    private static readonly Quest Chat = new(5, "social", 1, QuestType.SocialChat, 1, "chat", 5, "", 0, null, null);
+    private static readonly Quest Game = new(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, "1795686837869", 1, "", -1, null, "1795686706974");
+    private static readonly Quest Hunt = new(2361, "dec26_games", 2, QuestType.CustomWiredAction, 2, "1795687392524", 1, "", -1, null, "1795686706974");
+    private static readonly Quest Dots = new(2122, "connect_dots26", 1, QuestType.CustomWiredAction, 50, "1775040549468", 50, "", 0, null);
+    private static readonly Quest Chat = new(5, "social", 1, QuestType.SocialChat, 1, "chat", 5, "", 0, null);
 
     [Fact]
     public void ReachingTheGoalCompletesTheActiveWiredQuestOnce()
@@ -76,7 +75,7 @@ public sealed class QuestWiredProgressTests
     [Fact]
     public void CompletingAMainChainQuestLeavesNoQuestActive()
     {
-        var next = new Quest(6, "social", 2, QuestType.SocialChat, 1, "chat2", 5, "", 0, null, null);
+        var next = new Quest(6, "social", 2, QuestType.SocialChat, 1, "chat2", 5, "", 0, null);
         var (manager, store) = Manager(Chat, next);
         var (client, _) = Client(Chat.Id, (Chat.Id, 0));
 
@@ -133,7 +132,7 @@ public sealed class QuestWiredProgressTests
     [Fact]
     public void ACompletedQuestPaysItsRewardInTheActivityPointTypeItNames()
     {
-        var diamonds = new Quest(2200, "gems", 1, QuestType.CustomWiredAction, 2, "1700000000001", 3, "", ActivityPointType.Diamonds, null, null);
+        var diamonds = new Quest(2200, "gems", 1, QuestType.CustomWiredAction, 2, "1700000000001", 3, "", ActivityPointType.Diamonds, null);
         var (manager, _) = Manager(diamonds);
         var (client, sent) = Client(diamonds.Id, (diamonds.Id, 0));
         client.GetHabbo().Duckets = 10;
@@ -187,14 +186,8 @@ public sealed class QuestWiredProgressTests
     {
         var store = new Store();
         var messenger = CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((_, _) => null);
-        var manager = new QuestManager(null!, messenger, NullLogger<QuestManager>.Instance, store);
-        var loaded = (Dictionary<int, Quest>)typeof(QuestManager).GetField("_quests", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        var counts = (Dictionary<string, int>)typeof(QuestManager).GetField("_questCount", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-
-        foreach (var quest in quests) {
-            loaded.Add(quest.Id, quest);
-            counts[quest.Category] = counts.GetValueOrDefault(quest.Category) + 1;
-        }
+        var manager = new QuestManager(null!, messenger, NullLogger<QuestManager>.Instance, store, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
+        manager.Swap(quests);
 
         return (manager, store);
     }

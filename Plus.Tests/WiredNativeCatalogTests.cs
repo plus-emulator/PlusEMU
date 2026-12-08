@@ -961,7 +961,7 @@ public sealed class WiredNativeCatalogTests(Xunit.Abstractions.ITestOutputHelper
             var module = new WiredVariableModule(42, Directory, new MemoryWiredVariableStore(), World.Clock, new RoomWiredBuiltinVariables(World.Room));
             typeof(WiredRoomVariables).GetField("<Module>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Variables, module);
             typeof(WiredRoomVariables).GetField("_quests", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Variables,
-                new WiredQuestVariableTests.Quests([new Plus.HabboHotel.Quests.Quest(1, "social", 1, Plus.HabboHotel.Quests.QuestType.SocialChat, 5, "chat", 0, "", 0, null, null)]));
+                new WiredQuestVariableTests.Quests([new Plus.HabboHotel.Quests.Quest(1, "social", 1, Plus.HabboHotel.Quests.QuestType.SocialChat, 5, "chat", 0, "", 0, null)]));
         }
 
         public WiredVariableDefinitionBox AddDefinition(uint id, string name = "wf_var_user", WiredConfiguration? proposed = null)

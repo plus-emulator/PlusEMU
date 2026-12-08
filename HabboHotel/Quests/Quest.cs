@@ -1,4 +1,5 @@
 using Plus.HabboHotel.Campaigns;
+using Plus.Plugin;
 
 namespace Plus.HabboHotel.Quests;
 
@@ -46,10 +47,34 @@ public class Quest
     public string ActionName => QuestTypeUtillity.GetString(GoalType);
 
     /// <summary>A permanent quest is always open. A campaign quest is open while its campaign is live and inside its own offsets.</summary>
-    public bool IsOpen(CampaignBook book, DateTimeOffset now) => Schedule is null ? true : throw new NotImplementedException();
+    public bool IsOpen(CampaignBook book, DateTimeOffset now)
+    {
+        if (Schedule is not { } schedule) {
+            return true;
+        }
+
+        if (book.Find(schedule.Campaign) is not { } campaign || campaign.Window.StatusAt(now) != CampaignStatus.Live) {
+            return false;
+        }
+
+        return !(Offset(campaign, schedule.OpensAfterSeconds) > now) && !(Offset(campaign, schedule.ClosesAfterSeconds) <= now);
+    }
 
     /// <summary>When the quest closes: its own close or its campaign's end, whichever comes first. Null when it never closes.</summary>
-    public DateTimeOffset? ClosesAt(CampaignBook book) => Schedule is null ? null : throw new NotImplementedException();
+    public DateTimeOffset? ClosesAt(CampaignBook book)
+    {
+        if (Schedule is not { } schedule || book.Find(schedule.Campaign) is not { } campaign) {
+            return null;
+        }
+
+        var end = campaign.Window.EndsAt;
+
+        return Offset(campaign, schedule.ClosesAfterSeconds) is { } close && !(end <= close) ? close : end;
+    }
+
+    // The offsets count from the campaign start, so a campaign without a start opens and closes its quests at its own bounds.
+    private static DateTimeOffset? Offset(Campaign campaign, int? seconds) =>
+        campaign.Window.StartsAt is { } start && seconds is { } offset ? start.AddSeconds(offset) : null;
 
     public int CompletionProgress => GoalType == QuestType.ExploreFindItem ? 1 : GoalData;
 

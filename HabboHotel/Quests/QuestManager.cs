@@ -107,7 +107,18 @@ public class QuestManager : IQuestManager, IStartable
         QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), quest.ClosesAt(_campaigns.Book), kind, _clock.GetUtcNow());
 
     /// <summary>Clears an active quest that is no longer open and sends the quest list again. The saved progress stays.</summary>
-    public void Refresh(GameClient session) => throw new NotImplementedException();
+    public void Refresh(GameClient session)
+    {
+        if (session.GetHabbo() is not { HabboStats: { } stats }) {
+            return;
+        }
+
+        if (GetQuest(stats.QuestId) is { } active && !IsOpen(active)) {
+            stats.QuestId = 0;
+        }
+
+        GetList(session, null);
+    }
 
     public void ProgressUserQuest(GameClient session, QuestType type, int data = 0)
     {
@@ -264,15 +275,14 @@ public class QuestManager : IQuestManager, IStartable
 
     public void GetList(GameClient session, ClientPacket? message)
     {
+        var book = _campaigns.Book;
+        var now = _clock.GetUtcNow();
+        var open = Catalog.All.Where(quest => quest.IsOpen(book, now)).ToList();
         var userQuestGoals = new Dictionary<string, int>();
         // A category without a current quest is listed as empty.
         var userQuests = new Dictionary<string, Quest?>();
 
-        foreach (var quest in Catalog.All) {
-            if (quest.Category.Contains("xmas2012")) {
-                continue;
-            }
-
+        foreach (var quest in open) {
             if (!userQuestGoals.ContainsKey(quest.Category)) {
                 userQuestGoals.Add(quest.Category, 1);
                 userQuests.Add(quest.Category, null);
@@ -287,16 +297,9 @@ public class QuestManager : IQuestManager, IStartable
             }
         }
 
-        foreach (var quest in Catalog.All) {
-            foreach (var goal in userQuestGoals) {
-                if (quest.Category.Contains("xmas2012")) {
-                    continue;
-                }
-
-                if (quest.Category == goal.Key && quest.Number == goal.Value) {
-                    userQuests[goal.Key] = quest;
-                    break;
-                }
+        foreach (var quest in open) {
+            if (userQuestGoals[quest.Category] == quest.Number) {
+                userQuests[quest.Category] = quest;
             }
         }
 

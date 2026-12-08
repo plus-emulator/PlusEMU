@@ -46,6 +46,11 @@ internal class LoadStatisticsLoginTask : IUserDataLoadingTask
                 stats.FavouriteGroupId = 0;
             }
 
+            // An active quest whose campaign ended or closed while the player was away is no longer active. Its progress stays.
+            if (_quests?.GetQuest(stats.QuestId) is { } active && !_quests.IsOpen(active)) {
+                stats.QuestId = 0;
+            }
+
             habbo.HabboStats = stats;
         }
         catch (Exception e) {

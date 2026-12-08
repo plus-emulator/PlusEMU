@@ -32,6 +32,8 @@ public sealed class QuestCampaignTests
         new(GamesId), "1795686706974");
     private static readonly Quest GamesHunt = new(183, "dec26_games", 2, QuestType.CustomWiredAction, 2, "1795687392524", 1, "", -1,
         new(GamesId, Day), "1795686706974");
+    private static readonly Quest GamesFinal = new(184, "dec26_games", 3, QuestType.CustomWiredAction, 1, "1795687392525", 1, "", -1,
+        new(GamesId), "1795686706974");
 
     [Fact]
     public void APermanentQuestIsAlwaysOpenAndNeverCloses()
@@ -216,6 +218,18 @@ public sealed class QuestCampaignTests
         manager.SetWiredProgress(client, Games, 1);
 
         Assert.Equal((7, Games.Id, 1, true), Assert.Single(store.Saved));
+        Assert.Empty(store.Started);
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
+    }
+
+    [Fact]
+    public void CompletingAChainQuestWaitsForItsNextQuestInsteadOfSkippingAhead()
+    {
+        var (manager, _, _, store) = Manager([Games, GamesHunt, GamesFinal], GamesCampaign(new(true, Start, End)));
+        var (client, _) = Player(Games.Id);
+
+        manager.SetWiredProgress(client, Games, 1);
+
         Assert.Empty(store.Started);
         Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
     }

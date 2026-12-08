@@ -84,7 +84,8 @@ public sealed class QuestProgressStore(IDatabase database) : IQuestProgressStore
 public interface IQuestProgressService
 {
     void Start(GameClient session, int questId);
-    void Cancel(GameClient session);
+    /// <summary>Cancels the active quest when it is the quest the client names.</summary>
+    void Cancel(GameClient session, int questId);
     void StartNext(GameClient session);
 }
 
@@ -97,11 +98,18 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
         }
     }
 
-    public void Cancel(GameClient session)
+    public void Cancel(GameClient session, int questId)
     {
         var habbo = session.GetHabbo();
 
-        if (habbo.HabboStats is not { } stats || quests.GetQuest(stats.QuestId) is not { } quest) {
+        if (habbo.HabboStats is not { } stats || stats.QuestId != questId || quests.GetQuest(questId) is not { } quest) {
+            return;
+        }
+
+        if (!quests.IsOpen(quest)) {
+            quests.EndExpired(session, quest);
+            quests.GetList(session, null);
+
             return;
         }
 

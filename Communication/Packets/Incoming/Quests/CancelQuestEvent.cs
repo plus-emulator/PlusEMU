@@ -7,7 +7,7 @@ internal sealed class CancelQuestEvent(IQuestProgressService quests) : IPacketEv
 {
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
-        quests.Cancel(session);
+        quests.Cancel(session, packet.ReadInt());
 
         return Task.CompletedTask;
     }

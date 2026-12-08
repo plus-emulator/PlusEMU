@@ -14,6 +14,9 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
     // returns without waiting, and the running delivery tells its change after the current one, in order.
     private static readonly AsyncLocal<bool> InListener = new();
 
+    // Content tables can change in SQL without the campaigns table, so a reload tells listeners that any content may have changed.
+    private static readonly CampaignContent AnyContent = Enum.GetValues<CampaignContent>().Aggregate(CampaignContent.None, (all, kind) => all | kind);
+
     private readonly ICampaignStore _store;
     private readonly ICampaignListener[] _listeners;
     private readonly TimeProvider _clock;
@@ -64,7 +67,7 @@ public sealed class Campaigns : ICampaigns, IStartable, IDisposable
         await _writer.WaitAsync();
 
         try {
-            told = await Publish(CampaignContent.None);
+            told = await Publish(AnyContent);
             _logger.LogInformation("Loaded {Count} campaigns.", Book.All.Count);
         }
         finally {

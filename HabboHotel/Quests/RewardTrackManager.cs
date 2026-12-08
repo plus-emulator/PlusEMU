@@ -321,7 +321,8 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return;
             }
 
-            var track = FindLive(Snapshot(), trackId, _clock.GetUtcNow());
+            var now = _clock.GetUtcNow();
+            var track = FindLive(Snapshot(), trackId, now);
             var state = track == null ? null : StateFor(habbo.Id, track.Id);
 
             lock (habbo.WalletSync) {
@@ -343,13 +344,15 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 var costCredits = Math.Max(0, track.PremiumCostCredits);
                 var costDiamonds = Math.Max(0, track.PremiumCostDiamonds);
 
-                if (!TryBuyPremium(habbo.Id, track.Id, costCredits, costDiamonds, quote.Points, out var denied)) {
-                    if (!denied) {
-                        return;
-                    }
+                var bought = BuyPremium(habbo.Id, track, costCredits, costDiamonds, quote.Points, now);
 
-                    LogPremium(habbo.Id, trackId, RewardTrackResults.NotEnoughCurrency);
-                    SendTrackPacket(session, new RewardTrackPremiumPurchaseResultComposer(trackId, RewardTrackResults.NotEnoughCurrency, state.Points));
+                if (bought == null) {
+                    return;
+                }
+
+                if (bought != RewardTrackResults.Ok) {
+                    LogPremium(habbo.Id, trackId, bought.Value);
+                    SendTrackPacket(session, new RewardTrackPremiumPurchaseResultComposer(trackId, bought.Value, state.Points));
 
                     return;
                 }
@@ -580,21 +583,25 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    private bool TryBuyPremium(int userId, string trackId, int credits, int diamonds, int points, out bool denied)
+    /// <summary>Ok, NotEnoughCurrency, or Unknown when the campaign is no longer live. Null when the write failed.</summary>
+    private RewardTrackResults? BuyPremium(int userId, RewardTrack track, int credits, int diamonds, int points, DateTimeOffset now)
     {
-        denied = false;
+        var trackId = track.Id;
 
         try {
             using var connection = _database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction();
+
+            if (!_campaigns.LockLive(track.CampaignId, now, connection, transaction)) {
+                return RewardTrackResults.Unknown;
+            }
+
             var balance = connection.QuerySingleOrDefault<int?>("SELECT credits FROM users WHERE id = @userId FOR UPDATE", new { userId }, transaction);
 
             if (balance == null || balance < credits ||
                 UserCurrencyStore.Get(connection, userId, ActivityPointType.Diamonds, transaction, forUpdate: true) < diamonds) {
-                denied = true;
-
-                return false;
+                return RewardTrackResults.NotEnoughCurrency;
             }
 
             connection.Execute("UPDATE users SET credits = credits - @credits WHERE id = @userId", new { userId, credits }, transaction);
@@ -608,12 +615,12 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 new { userId, trackId, points }, transaction);
             transaction.Commit();
 
-            return true;
+            return RewardTrackResults.Ok;
         }
         catch (Exception exception) {
             _logger.LogError(exception, "Reward track premium write failed for user {UserId} track {TrackId}", userId, trackId);
 
-            return false;
+            return null;
         }
     }
 

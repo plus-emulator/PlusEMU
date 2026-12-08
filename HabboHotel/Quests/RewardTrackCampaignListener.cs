@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.GameClients;
 
@@ -21,7 +22,13 @@ public sealed class RewardTrackCampaignListener(IServiceProvider services) : ICa
         }
 
         foreach (var session in services.GetRequiredService<IGameClientManager>().GetClients) {
-            tracks.SendTracks(session, reload: true);
+            try {
+                tracks.SendTracks(session, reload: true);
+            }
+            catch (Exception exception) {
+                services.GetRequiredService<ILogger<RewardTrackCampaignListener>>().LogError(exception, "Reward track list failed to send to user {UserId}.",
+                    session.GetHabbo()?.Id);
+            }
         }
     }
 }

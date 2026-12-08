@@ -102,12 +102,13 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
     {
         var habbo = session.GetHabbo();
 
-        if (habbo.HabboStats is not { } stats || quests.GetQuest(stats.QuestId) is not { } quest) {
+        if (habbo.HabboStats is not { } stats || stats.QuestId != questId || quests.GetQuest(questId) is not { } quest) {
             return;
         }
 
         if (!quests.IsOpen(quest)) {
             quests.EndExpired(session, quest);
+            quests.GetList(session, null);
 
             return;
         }

@@ -101,7 +101,7 @@ public sealed class QuestProgressServiceTests
         var (client, sent) = Client(7, quest.Id);
         var store = new RecordingStore { Fail = true };
 
-        Assert.Throws<InvalidOperationException>(() => new QuestProgressService(store, manager).Cancel(client));
+        Assert.Throws<InvalidOperationException>(() => new QuestProgressService(store, manager).Cancel(client, quest.Id));
         Assert.Equal(quest.Id, Assert.IsType<HabboStats>(client.GetHabbo().HabboStats).QuestId);
         Assert.Equal(0, manager.ListRequests);
         Assert.Empty(sent);
@@ -271,7 +271,7 @@ public sealed class QuestProgressServiceTests
         var (client, sent) = Client(7, quest.Id);
         client.GetHabbo().Quests[quest.Id] = 1;
 
-        new QuestProgressService(store, manager).Cancel(client);
+        new QuestProgressService(store, manager).Cancel(client, quest.Id);
 
         Assert.Empty(store.Cancels);
         Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
@@ -285,7 +285,7 @@ public sealed class QuestProgressServiceTests
         var (manager, store, _, _) = Live([quest], end: Now.AddDays(1));
         var (client, sent) = Client(7, quest.Id);
 
-        new QuestProgressService(store, manager).Cancel(client);
+        new QuestProgressService(store, manager).Cancel(client, quest.Id);
 
         Assert.Equal([quest.Id], store.Cancels);
         Assert.Equal([(false, quest.Id)], Cancelled(sent));

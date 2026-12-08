@@ -494,7 +494,7 @@ public sealed class WiredQuestVariableTests
         public Quest? GetNextQuestInSeries(string category, int number) => throw new NotSupportedException();
         public void GetList(GameClient session, ClientPacket? message) => throw new NotSupportedException();
         public void QuestReminder(GameClient session, int questId) => throw new NotSupportedException();
-        public void Cancel(GameClient session) => throw new NotSupportedException();
+        public void Cancel(GameClient session, int questId) => throw new NotSupportedException();
         public void StartNext(GameClient session) => throw new NotSupportedException();
 
         public void Start(GameClient session, int questId)

@@ -179,7 +179,7 @@ public sealed class QuestProgressStoreDatabaseTests
         var (_, service) = Quests(database);
         var (client, _) = Login(activeQuest: RequestFriend.Id);
 
-        service.Cancel(client);
+        service.Cancel(client, RequestFriend.Id);
 
         Assert.Equal(new[] { 1 }, connection.Query<int>("SELECT progress FROM user_quests WHERE user_id = 7 AND quest_id = 115"));
         Assert.Equal(0, ActiveQuest(connection));

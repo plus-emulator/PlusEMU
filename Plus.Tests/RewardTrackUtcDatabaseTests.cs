@@ -2,11 +2,15 @@ using System.Reflection;
 using Dapper;
 using MySqlConnector;
 using Plus.Communication.Flash;
+using Plus.Communication.Packets.Outgoing;
 using Plus.Communication.Packets.Outgoing.Quests;
+using Plus.Database;
 using Plus.HabboHotel.Badges;
+using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Users;
 using Microsoft.Extensions.Logging.Abstractions;
+using Plus.Plugin;
 using Xunit;
 
 namespace Plus.Tests;
@@ -14,7 +18,7 @@ namespace Plus.Tests;
 public class RewardTrackUtcDatabaseTests
 {
     [RewardTrackUtcDatabaseFact]
-    public async Task MigratedWindowsMaterializeWithProductionFlagsAndBoundsAreExact()
+    public async Task MigratedWindowsMoveToTheTrackCampaignsWithExactBounds()
     {
         await WithSchema(async connectionString =>
         {
@@ -24,25 +28,27 @@ public class RewardTrackUtcDatabaseTests
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Resources/SQLs/Updates/15_IntroductionRewardTrack.sql")));
                 connection.Execute("INSERT INTO reward_tracks (id, theme, sort_order, starts_at, ends_at, has_premium, enabled) VALUES ('early', 'blue', 1, 1700000000, 2147483647, 0, 1), ('late', 'blue', 2, 1700001000, 0, 0, 1), ('neg', 'blue', 3, -5, 0, 0, 1)");
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/35_UseUtcRewardTrackTimes.sql")));
+                MigrateToCampaigns(connection);
             }
 
-            var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, new HabbiconDatabaseTests.TestDatabase(connectionString), NoBadges(), new FixedTimeProvider(FixedTimeProvider.Epoch));
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var campaigns = await Schedule(database, FixedTimeProvider.Epoch);
+            var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, NoBadges(), new FixedTimeProvider(FixedTimeProvider.Epoch), campaigns);
             await manager.Start();
             var tracks = Loaded(manager).ToDictionary(track => track.Id);
+            var book = campaigns.Book;
 
-            Assert.Null(tracks["introduction"].StartsAt);
-            Assert.Null(tracks["introduction"].EndsAt);
-            Assert.Equal(new DateTimeOffset(2023, 11, 14, 22, 13, 20, TimeSpan.Zero), tracks["early"].StartsAt);
-            Assert.Equal(new DateTimeOffset(2038, 1, 19, 3, 14, 7, TimeSpan.Zero), tracks["early"].EndsAt);
-            Assert.Null(tracks["neg"].StartsAt);
-            Assert.Null(tracks["neg"].EndsAt);
+            var start = new DateTimeOffset(2023, 11, 14, 22, 13, 20, TimeSpan.Zero);
+            var end = new DateTimeOffset(2038, 1, 19, 3, 14, 7, TimeSpan.Zero);
+            Assert.Equal(new CampaignWindow(true, null, null), book.Find(tracks["introduction"].CampaignId)!.Window);
+            Assert.Equal(new CampaignWindow(true, start, end), book.Find(tracks["early"].CampaignId)!.Window);
+            Assert.Equal(new CampaignWindow(true, null, null), book.Find(tracks["neg"].CampaignId)!.Window);
+            Assert.Equal("early", book.Find(tracks["early"].CampaignId)!.Code.Value);
 
-            var start = tracks["early"].StartsAt!.Value;
-            var end = tracks["early"].EndsAt!.Value;
-            Assert.False(tracks["early"].IsActiveAt(start.AddTicks(-1)));
-            Assert.True(tracks["early"].IsActiveAt(start));
-            Assert.True(tracks["early"].IsActiveAt(end.AddTicks(-1)));
-            Assert.False(tracks["early"].IsActiveAt(end));
+            Assert.False(book.IsLive(tracks["early"].CampaignId, start.AddTicks(-1)));
+            Assert.True(book.IsLive(tracks["early"].CampaignId, start));
+            Assert.True(book.IsLive(tracks["early"].CampaignId, end.AddTicks(-1)));
+            Assert.False(book.IsLive(tracks["early"].CampaignId, end));
         });
     }
 
@@ -56,13 +62,16 @@ public class RewardTrackUtcDatabaseTests
                 connection.Execute("CREATE TABLE badge_definitions (code VARCHAR(64) PRIMARY KEY, required_right VARCHAR(64) NOT NULL DEFAULT '') ENGINE=InnoDB");
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Resources/SQLs/Updates/15_IntroductionRewardTrack.sql")));
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/35_UseUtcRewardTrackTimes.sql")));
-                connection.Execute("INSERT INTO reward_tracks (id, theme, sort_order, has_premium, enabled) VALUES ('open', 'blue', 4, 0, 1)");
+                MigrateToCampaigns(connection);
+                connection.Execute("INSERT INTO campaigns (code, name, enabled) VALUES ('open', 'Open', 1)");
+                connection.Execute("INSERT INTO reward_tracks (id, campaign_id, theme, sort_order, has_premium) VALUES ('open', LAST_INSERT_ID(), 'blue', 4, 0)");
                 connection.Execute("INSERT INTO reward_track_prizes (track_id, id, required_points, product_item_type_id, reward_type, extra_params, reward_amount, premium, sort_order) VALUES ('open', 'coins', 10, 8, '0', '', 3, 0, 1)");
                 connection.Execute("INSERT INTO users_reward_tracks (user_id, track_id, points, premium) VALUES (7, 'open', 60, 0)");
             }
 
             var captured = new DateTimeOffset(2040, 1, 2, 3, 4, 5, TimeSpan.Zero).AddTicks(1_234_560);
-            var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, new HabbiconDatabaseTests.TestDatabase(connectionString), NoBadges(), new FixedTimeProvider(captured));
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, NoBadges(), new FixedTimeProvider(captured), await Schedule(database, captured));
             await manager.Start();
             var habbo = new Habbo { Id = 7, Username = "claimer" };
             var (client, sent) = HabbiconTestSupport.Client(habbo);
@@ -90,6 +99,53 @@ public class RewardTrackUtcDatabaseTests
     }
 
     [RewardTrackUtcDatabaseFact]
+    public async Task NothingIsPaidOrSoldAfterTheCampaignRowIsDisabled()
+    {
+        await WithSchema(async connectionString =>
+        {
+            using (var connection = new MySqlConnection(connectionString)) {
+                connection.Open();
+                connection.Execute("CREATE TABLE badge_definitions (code VARCHAR(64) PRIMARY KEY, required_right VARCHAR(64) NOT NULL DEFAULT '') ENGINE=InnoDB");
+                connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Resources/SQLs/Updates/15_IntroductionRewardTrack.sql")));
+                connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/35_UseUtcRewardTrackTimes.sql")));
+                MigrateToCampaigns(connection);
+                connection.Execute("CREATE TABLE users (id INT PRIMARY KEY, credits INT NOT NULL DEFAULT 0); INSERT INTO users (id, credits) VALUES (7, 100); " +
+                    "CREATE TABLE user_currencies (user_id INT NOT NULL, type INT NOT NULL, amount INT NOT NULL DEFAULT 0, PRIMARY KEY (user_id, type))");
+                connection.Execute("INSERT INTO reward_track_prizes (track_id, id, required_points, product_item_type_id, reward_type, extra_params, reward_amount, premium, sort_order) VALUES ('introduction', 'coins', 10, 8, '0', '', 3, 0, 99)");
+                connection.Execute("INSERT INTO users_reward_tracks (user_id, track_id, points, premium) VALUES (7, 'introduction', 60, 0)");
+            }
+
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, NoBadges(), new FixedTimeProvider(FixedTimeProvider.Epoch),
+                await Schedule(database, FixedTimeProvider.Epoch));
+            await manager.Start();
+            var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7, Username = "claimer", Credits = 100 });
+
+            using (var connection = new MySqlConnection(connectionString)) {
+                connection.Execute("UPDATE campaigns SET enabled = 0 WHERE code = 'introduction'");
+            }
+
+            await manager.Claim(client, "introduction", "coins");
+            manager.PurchasePremium(client, "introduction");
+
+            Assert.Equal(RewardTrackResults.Unknown, Result(sent, ServerPacketHeader.RewardTrackClaimResultComposer, 4));
+            Assert.Equal(RewardTrackResults.Unknown, Result(sent, ServerPacketHeader.RewardTrackPremiumPurchaseResultComposer, 8));
+            using var verify = new MySqlConnection(connectionString);
+            verify.Open();
+            Assert.Equal(0, verify.ExecuteScalar<int>("SELECT COUNT(*) FROM users_reward_track_prizes"));
+            Assert.Equal(0, verify.ExecuteScalar<int>("SELECT COUNT(*) FROM user_currencies"));
+            Assert.Equal((100, false), verify.QuerySingle<(int, bool)>(
+                "SELECT u.credits, t.premium FROM users u JOIN users_reward_tracks t ON t.user_id = u.id WHERE u.id = 7 AND t.track_id = 'introduction'"));
+
+            verify.Execute("UPDATE campaigns SET enabled = 1 WHERE code = 'introduction'");
+            manager.PurchasePremium(client, "introduction");
+
+            Assert.Equal(RewardTrackResults.Ok, Result(sent, ServerPacketHeader.RewardTrackPremiumPurchaseResultComposer, 8));
+            Assert.Equal(75, verify.ExecuteScalar<int>("SELECT credits FROM users WHERE id = 7"));
+        });
+    }
+
+    [RewardTrackUtcDatabaseFact]
     public async Task PristineDefinitionsUseNullableUtcWindowsAndNullIntroductionBounds()
     {
         await WithSchema(async connectionString =>
@@ -111,6 +167,30 @@ public class RewardTrackUtcDatabaseTests
                 Assert.Equal(("datetime", "YES", "NULL", 6), row);
             }
         });
+    }
+
+    /// <summary>The result code of the last packet with this header, read from its end.</summary>
+    private static RewardTrackResults Result(List<(uint Header, byte[] Payload)> sent, uint header, int fromEnd)
+    {
+        var payload = sent.Last(packet => packet.Header == header).Payload;
+
+        return (RewardTrackResults)System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(payload.Length - fromEnd));
+    }
+
+    private static void MigrateToCampaigns(MySqlConnection connection)
+    {
+        connection.Execute("CREATE TABLE acl_permissions (`key` VARCHAR(191) PRIMARY KEY, category VARCHAR(64) NOT NULL, description VARCHAR(255) NOT NULL DEFAULT '', is_orphan TINYINT(1) NOT NULL DEFAULT 0); " +
+            "CREATE TABLE role_permissions (role_id INT NOT NULL, permission_key VARCHAR(191) NOT NULL, PRIMARY KEY (role_id, permission_key))");
+        connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/186_Campaigns.sql")));
+        RewardTrackCampaignDatabaseTests.RunMigration(connection);
+    }
+
+    private static async Task<Plus.HabboHotel.Campaigns.Campaigns> Schedule(IDatabase database, DateTimeOffset now)
+    {
+        var campaigns = new Plus.HabboHotel.Campaigns.Campaigns(new CampaignStore(database), [], new FixedTimeProvider(now), NullLogger<Plus.HabboHotel.Campaigns.Campaigns>.Instance);
+        await campaigns.Start();
+
+        return campaigns;
     }
 
     private static string Statement(string dump, string opening)

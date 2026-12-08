@@ -1,3 +1,5 @@
+using Plus.HabboHotel.Campaigns;
+
 namespace Plus.HabboHotel.Quests;
 
 public sealed class RewardTrackLevel
@@ -75,13 +77,12 @@ public sealed class RewardTrack
     private readonly List<RewardTrackTask> _tasks = new();
     private readonly List<RewardTrackPrize> _prizes = new();
 
-    public RewardTrack(string id, string theme, int sortOrder, DateTimeOffset? startsAt, DateTimeOffset? endsAt, bool hasPremium, double premiumTaskPointsBoost, int premiumInstantPoints, int premiumCostDiamonds, int premiumCostCredits)
+    public RewardTrack(string id, CampaignId campaignId, string theme, int sortOrder, bool hasPremium, double premiumTaskPointsBoost, int premiumInstantPoints, int premiumCostDiamonds, int premiumCostCredits)
     {
         Id = id;
+        CampaignId = campaignId;
         Theme = string.IsNullOrWhiteSpace(theme) ? "blue" : theme;
         SortOrder = sortOrder;
-        StartsAt = startsAt?.ToUniversalTime();
-        EndsAt = endsAt?.ToUniversalTime();
         HasPremium = hasPremium;
         PremiumTaskPointsBoost = premiumTaskPointsBoost;
         PremiumInstantPoints = premiumInstantPoints;
@@ -90,11 +91,9 @@ public sealed class RewardTrack
     }
 
     public string Id { get; }
+    public CampaignId CampaignId { get; }
     public string Theme { get; }
     public int SortOrder { get; }
-    // A missing bound is unbounded on that side. The start is inclusive and the end is exclusive.
-    public DateTimeOffset? StartsAt { get; }
-    public DateTimeOffset? EndsAt { get; }
     public bool HasPremium { get; }
     public double PremiumTaskPointsBoost { get; }
     public int PremiumInstantPoints { get; }
@@ -102,9 +101,6 @@ public sealed class RewardTrack
     public int PremiumCostCredits { get; }
     public IReadOnlyList<RewardTrackTask> Tasks => _tasks;
     public IReadOnlyList<RewardTrackPrize> Prizes => _prizes;
-
-    public bool IsActiveAt(DateTimeOffset capturedUtcNow) =>
-        (StartsAt is not { } startsAt || startsAt <= capturedUtcNow) && (EndsAt is not { } endsAt || capturedUtcNow < endsAt);
 
     public void AddTask(RewardTrackTask task)
     {

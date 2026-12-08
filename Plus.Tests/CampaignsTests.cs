@@ -296,7 +296,12 @@ public sealed class CampaignsTests
         Assert.False(campaigns.Book.IsLive(new CampaignId(1), Now));
 
         await campaigns.Reload();
-        Assert.Single(listener.Changes);
+        var unchanged = listener.Changes[^1];
+        Assert.Equal(2, listener.Changes.Count);
+        Assert.Empty(unchanged.StatusChanged);
+        Assert.Empty(unchanged.Edited);
+        Assert.True(unchanged.Affects(CampaignContent.RewardTrack));
+        Assert.True(unchanged.Affects(CampaignContent.Quests | CampaignContent.Calendar | CampaignContent.Plugin));
     }
 
     [Fact]

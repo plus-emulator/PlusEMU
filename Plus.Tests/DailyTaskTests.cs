@@ -335,7 +335,7 @@ public sealed class DailyTaskTests
     public void RewardTrackProgressReachesDailyTasksAndAClaimIsATrackAction()
     {
         var daily = new RecordingDailyTasks();
-        var tracks = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, null!, null!, new Clock(Now, Zone), daily);
+        var tracks = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, null!, null!, new Clock(Now, Zone), null!, daily);
         var (client, _) = HabbiconTestSupport.Client(User());
 
         tracks.Progress(client, RewardTrackActions.Wave);
@@ -356,6 +356,7 @@ public sealed class DailyTaskTests
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         Plus.Program.AddAssignableTo<IStartable>(services, typeof(Plus.Program).Assembly);
         Plus.Program.AddAssignableTo<IDailyTaskStore>(services, typeof(Plus.Program).Assembly);
+        Plus.Program.AddAssignableTo<Plus.HabboHotel.Campaigns.ICampaignStore>(services, typeof(Plus.Program).Assembly);
         using var provider = services.BuildServiceProvider();
 
         var daily = provider.GetRequiredService<IDailyTaskManager>();

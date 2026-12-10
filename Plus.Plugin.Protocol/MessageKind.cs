@@ -206,6 +206,15 @@ internal enum CallKind : ushort
     /// <summary>A furniture definition by id or by item name.</summary>
     FurniDefinition = 209,
 
+    /// <summary>Adds avatars without an account to a loaded room. The answer has their ids.</summary>
+    RoomAddAvatars = 210,
+
+    /// <summary>Removes avatars that the plugin added. The answer has how many left.</summary>
+    RoomRemoveAvatars = 211,
+
+    /// <summary>Makes avatars that the plugin added walk or talk. The answer has one failure per avatar that did not.</summary>
+    RoomOrderAvatars = 212,
+
     /// <summary>
     /// The furni interactions, balls and furniture rows of a plugin, while it starts. The answer has one outcome per item.
     /// The value of a row is "added" or "exists".

@@ -198,13 +198,13 @@ public sealed class RoomUnitMoveTests
         var world = new World();
         var (owner, _) = world.Client(RoomOwnerId, "owner");
         var speech = new List<RandomSpeech>();
-        var stressBot = new RoomBot(-1, 42, "generic", "stand", "Stress", "", "hr-100", 3, 1, 0, 0, 0, 0, 0, 0, ref speech, "M", 0,
+        var temporaryBot = new RoomBot(-1, 42, "generic", "stand", "Temporary", "", "hr-100", 3, 1, 0, 0, 0, 0, 0, 0, ref speech, "M", 0,
             RoomOwnerId, false, 7, false, 0)
         { IsTemporary = true };
-        var stress = world.Room.GetRoomUserManager().DeployBot(stressBot, null!);
+        var temporary = world.Room.GetRoomUserManager().DeployBot(temporaryBot, null!);
 
-        // An avatar's or pet's room index, the bot's database id and a temporary stress bot are all refused.
-        foreach (var index in new[] { world.Avatar.VirtualId, world.Pet.VirtualId, BotId, stress.VirtualId }) {
+        // An avatar's or pet's room index, the bot's database id and a temporary bot are all refused.
+        foreach (var index in new[] { world.Avatar.VirtualId, world.Pet.VirtualId, BotId, temporary.VirtualId }) {
             world.MoveBot(owner, index, 0, 3, 2);
         }
 
@@ -212,7 +212,7 @@ public sealed class RoomUnitMoveTests
         Assert.Equal((3, 3, 0), (world.Avatar.X, world.Avatar.Y, world.Avatar.RotBody));
         Assert.Equal((1, 1, 0), (world.Pet.X, world.Pet.Y, world.Pet.RotBody));
         Assert.Equal((2, 1, 4), (world.Bot.X, world.Bot.Y, world.Bot.RotBody));
-        Assert.Equal((3, 1), (stress.X, stress.Y));
+        Assert.Equal((3, 1), (temporary.X, temporary.Y));
     }
 
     [Theory]

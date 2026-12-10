@@ -23,7 +23,7 @@ internal sealed class LandingService(Room room, RoomNavigation navigation, Movem
         SetLandingPosition(actor, landing);
 
         // A step comes before the door tile sends the player out, so plugins see it before "left the room".
-        if (!actor.IsBot && actor.Stress == null && (actor.X != fromX || actor.Y != fromY)) {
+        if (!actor.IsBot && actor.Temporary == null && (actor.X != fromX || actor.Y != fromY)) {
             room.Plugins?.PlayerStepped(actor, room, fromX, fromY);
         }
 

@@ -14,6 +14,37 @@ public sealed class RoomCaller(IRooms rooms) : IHook<PlayerChatting>
 
 public sealed class FakeRoomsTests
 {
+    [Fact]
+    public async Task TemporaryAvatarsFollowTheLimitsOfTheEmulator()
+    {
+        var (hotel, _, room) = await Lobby();
+        await using var _ = hotel;
+        var second = hotel.Rooms.AddRoom(new(new(9), "Second", new(1), "Owner"), 8, 6);
+        var third = hotel.Rooms.AddRoom(new(new(10), "Third", new(1), "Owner"), 8, 6);
+        var hundred = Enumerable.Range(1, 100).Select(n => new TemporaryAvatar($"P{n}")).ToList();
+
+        for (var i = 0; i < 20; i++) {
+            await hotel.Rooms.AddTemporaryAvatarsAsync(Fake.Lobby.Id, hundred);
+            await hotel.Rooms.AddTemporaryAvatarsAsync(second.Info.Id, hundred);
+        }
+
+        Assert.Contains("at most 2000", (await Assert.ThrowsAsync<PluginCallException>(() => hotel.Rooms.AddTemporaryAvatarsAsync(Fake.Lobby.Id, [new("One")]).AsTask())).Message);
+        Assert.Contains("at most 4000", (await Assert.ThrowsAsync<PluginCallException>(() => hotel.Rooms.AddTemporaryAvatarsAsync(third.Info.Id, [new("One")]).AsTask())).Message);
+        Assert.Equal(CallError.Invalid, (await Assert.ThrowsAsync<PluginCallException>(() =>
+            hotel.Rooms.AddTemporaryAvatarsAsync(third.Info.Id, [new("Bot") { Kind = TemporaryAvatarKind.Bot, OnHorse = true }]).AsTask())).Error);
+        Assert.Equal(CallError.Invalid, (await Assert.ThrowsAsync<PluginCallException>(() => hotel.Rooms.AddTemporaryAvatarsAsync(third.Info.Id, [.. hundred, new("Extra")]).AsTask())).Error);
+
+        Assert.Equal(2000, await hotel.Rooms.RemoveTemporaryAvatarsAsync(Fake.Lobby.Id));
+        Assert.Empty(room.TemporaryAvatars);
+        var rider = Assert.Single(await hotel.Rooms.AddTemporaryAvatarsAsync(third.Info.Id, [new("Rider") { OnHorse = true }], new(7, 5), 4));
+        var result = await hotel.Rooms.OrderTemporaryAvatarsAsync(third.Info.Id, [new(rider) { WalkTo = new(1, 2), Say = "Hi" }, new(new(77)) { Say = "Nope" }, new(rider) { WalkTo = new(8, 1) }]);
+
+        Assert.Equal(1, result.Done);
+        Assert.Equal(["1: The avatar is not a temporary avatar of this plugin in this room.", "2: The tile is not part of the room."], result.Failures);
+        Assert.Equal(new Tile(1, 2), third.TemporaryAvatars.Single().Tile);
+        Assert.Equal(["Hi"], third.TemporaryAvatars.Single().Said);
+    }
+
     private static readonly FurniDefinition Chair = new(30, "chair", "Chair", FurniKind.Floor, 3030, "default", 1, 1, 1.0, false, false, true);
     private static readonly FurniDefinition Poster = new(31, "poster", "Poster", FurniKind.Wall, 3031, "default", 1, 1, 0, false, false, false);
 

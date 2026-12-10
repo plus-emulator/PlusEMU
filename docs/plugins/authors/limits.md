@@ -49,6 +49,7 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | A whisper, an alert of `IPlayer` | 512 characters, 4,096 characters. A longer text is refused with `CallError.Invalid`. |
 | The reason of a hook that stops an action | 512 characters. A longer reason is cut. |
 | Furni in one batch of the rooms API | 1 to 100 |
+| Temporary avatars in one batch, in one room, in the hotel | 1 to 100, 2,000, 4,000 (a horse counts as one) |
 | A room snapshot | 1 MB, about 10,000 furni |
 | A room name | 3 to 25 characters |
 | RCON parameters | 8, with no colon and no line break |

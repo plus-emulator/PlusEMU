@@ -201,12 +201,12 @@ public class RoomUser
 
     public bool IsPet => IsBot && BotData.IsPet;
 
-    /// <summary>Set only for a :stress player: a player avatar that has no session.</summary>
-    internal StressPlayer? Stress { get; init; }
+    /// <summary>Set only for a temporary player avatar of a plugin: a player avatar that has no session.</summary>
+    internal TemporaryAvatar? Temporary { get; init; }
 
-    // A bot or stress player has no effects component; its effect is the last one sent for it.
+    // A bot or temporary player has no effects component; its effect is the last one sent for it.
     private int _botEffect;
-    public int CurrentEffect => IsBot || Stress != null ? _botEffect : GetClient()?.GetHabbo()?.Effects?.CurrentEffect ?? 0;
+    public int CurrentEffect => IsBot || Temporary != null ? _botEffect : GetClient()?.GetHabbo()?.Effects?.CurrentEffect ?? 0;
 
 
     public bool IsDancing
@@ -235,7 +235,7 @@ public class RoomUser
     {
         get
         {
-            if (IsBot || Stress != null) {
+            if (IsBot || Temporary != null) {
                 return false;
             }
 
@@ -483,14 +483,14 @@ public class RoomUser
     {
         var room = GetRoom();
 
-        if (room == null || !IsBot && Stress == null || IsPet && room.Behavior.MuteAllPets) {
+        if (room == null || !IsBot && Temporary == null || IsPet && room.Behavior.MuteAllPets) {
             return;
         }
 
-        var style = IsPet ? 0 : Stress != null || colour != 0 ? colour : 2;
+        var style = IsPet ? 0 : Temporary != null || colour != 0 ? colour : 2;
 
         room.SendChat(receiver => new ChatComposer(VirtualId, message, 0, style, receiver),
-            user => user.GetClient()?.GetHabbo() is { } habbo && (Stress != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech)));
+            user => user.GetClient()?.GetHabbo() is { } habbo && (Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech)));
 
         if (!IsPet) {
             room.GetRoomUserManager().TurnHeadsToward(this);
@@ -876,7 +876,7 @@ public class RoomUser
             return;
         }
 
-        if (IsBot || Stress != null) {
+        if (IsBot || Temporary != null) {
             _botEffect = effectId;
             room.SendPacket(new AvatarEffectComposer(VirtualId, effectId, delay));
 

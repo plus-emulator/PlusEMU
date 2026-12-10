@@ -39,6 +39,11 @@ public sealed class RoomCommand(IRooms rooms, IFurniDirectory furni) : ICommand
                 "def" => Show(await furni.FindAsync(Number(words[1]))),
                 "defname" => Show(await furni.FindAsync(words[1])),
                 "commands" => await ShowCommands(context.Player),
+                "crowd" => Show(await rooms.AddTemporaryAvatarsAsync(Room(words[1]), [.. Enumerable.Range(1, Number(words[2])).Select(n => Avatar(words, n))],
+                    words.Count > 5 ? new Tile(Number(words[4]), Number(words[5])) : null, words.Count > 6 ? Number(words[6]) : 0)),
+                "uncrowd" => (await rooms.RemoveTemporaryAvatarsAsync(Room(words[1]), words.Count > 2 ? [.. words.Skip(2).Select(word => new AvatarId(Number(word)))] : null)).ToString(),
+                "order" => Show(await rooms.OrderTemporaryAvatarsAsync(Room(words[1]),
+                    [new(new(Number(words[2]))) { WalkTo = words[3] == "-" ? null : new Tile(Number(words[3]), Number(words[4])), Say = words.Count > 5 ? string.Join(' ', words.Skip(5)) : "" }])),
                 _ => "unknown",
             });
         }
@@ -57,6 +62,17 @@ public sealed class RoomCommand(IRooms rooms, IFurniDirectory furni) : ICommand
 
         return $"{commands.Count}:" + string.Join(';', commands.Select(command => $"{command.Name}|{command.Usage}|{command.Description}"));
     }
+
+    /// <summary>"player", "bot", "horse" or "horsebot" as the fourth word; the default is a player.</summary>
+    private static TemporaryAvatar Avatar(IReadOnlyList<string> words, int n) => (words.Count > 3 ? words[3] : "player") switch
+    {
+        "bot" => new($"Bot{n}") { Kind = TemporaryAvatarKind.Bot },
+        "horse" => new($"Rider{n}", "hd-180-1", "F") { OnHorse = true },
+        "horsebot" => new($"Bot{n}") { Kind = TemporaryAvatarKind.Bot, OnHorse = true },
+        _ => new($"Player{n}"),
+    };
+
+    private static string Show(IReadOnlyList<AvatarId> avatars) => "ids " + string.Join(",", avatars.Select(avatar => avatar.Value));
 
     private static int Number(string word) => int.Parse(word, CultureInfo.InvariantCulture);
 

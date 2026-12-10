@@ -62,7 +62,7 @@ public sealed class PluginFilesTests : IDisposable
         Assert.Contains("version", Assert.Throws<PluginRejectedException>(() => Parse(Manifest(version: version))).Message);
 
     [Theory]
-    [InlineData("1.4")]
+    [InlineData("1.5")]
     [InlineData("2.0")]
     public void APluginBuiltForANewerSdkIsRefusedWithBothVersions(string sdk)
     {
@@ -77,7 +77,8 @@ public sealed class PluginFilesTests : IDisposable
     [InlineData("1.1")]
     [InlineData("1.2")]
     [InlineData("1.3")]
-    public void APluginBuiltForSdk1Point3OrOlderLoads(string sdk) => Assert.Equal(sdk, Parse(Manifest(sdk: sdk)).Sdk);
+    [InlineData("1.4")]
+    public void APluginBuiltForSdk1Point4OrOlderLoads(string sdk) => Assert.Equal(sdk, Parse(Manifest(sdk: sdk)).Sdk);
 
     [Theory]
     [InlineData("not json")]

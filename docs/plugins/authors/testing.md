@@ -66,7 +66,7 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `hotel.Log` | The lines of the plugin log. |
 | `hotel.Failures` | Plugin code that threw. |
 | `hotel.Services` | The plugin's container, to take a handler or a service. |
-| `hotel.Rooms` | The fake rooms and furniture definitions. A test fills them, and reads `Fired` and `Sent`. See [The rooms API](rooms.md). |
+| `hotel.Rooms` | The fake rooms and furniture definitions. A test fills them, and reads `Fired`, `Sent` and the `TemporaryAvatars` of each room. See [The rooms API](rooms.md). |
 | `hotel.Balls`, `hotel.FurnitureRows` | The numbers of the balls and the furniture rows that the emulator would accept. See [Furniture from plugins](furniture.md). |
 | `hotel.NewActions()` | A `RoomActions` for a Wired effect that the test runs itself. |
 

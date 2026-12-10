@@ -184,4 +184,58 @@ internal sealed partial class FakeHotel
 
     public Task<FurniDefinitionSnapshot?> FurniDefinitionAsync(int id, string itemName) =>
         Task.FromResult<FurniDefinitionSnapshot?>(id == ChairDefinition || id == 0 && itemName == "chair_basic" ? ChairRow : null);
+
+    /// <summary>The temporary avatars of each plugin, by id.</summary>
+    public ConcurrentDictionary<int, string> TemporaryAvatars { get; } = new();
+
+    private int _nextAvatar = 1000;
+
+    public Task<(CallOutcome Outcome, int[] Ids)> AddTemporaryAvatarsAsync(string pluginId, TemporaryAvatarAdd add)
+    {
+        if (!LoadedRooms.Contains(add.RoomId)) {
+            return Task.FromResult<(CallOutcome, int[])>((CallStatus.NotFound, []));
+        }
+
+        var ids = add.Avatars.Select(_ => Interlocked.Increment(ref _nextAvatar)).ToArray();
+
+        foreach (var (id, avatar) in ids.Zip(add.Avatars)) {
+            TemporaryAvatars[id] = pluginId;
+            RoomWork.Enqueue($"avatar {id} {avatar.Kind} {avatar.Name} '{avatar.Look}' {avatar.Gender}{(avatar.OnHorse ? " horse" : "")}{(add.HasTile ? $" at {add.X},{add.Y} rot {add.Rotation}" : "")}");
+        }
+
+        return Task.FromResult<(CallOutcome, int[])>((CallStatus.Ok, ids));
+    }
+
+    public Task<(CallOutcome Outcome, int Count)> RemoveTemporaryAvatarsAsync(string pluginId, int roomId, int[] ids)
+    {
+        var gone = TemporaryAvatars.Where(pair => pair.Value == pluginId && (ids.Length == 0 || ids.Contains(pair.Key))).Select(pair => pair.Key).ToList();
+        gone.ForEach(id => TemporaryAvatars.TryRemove(id, out _));
+
+        return Task.FromResult<(CallOutcome, int)>((CallStatus.Ok, gone.Count));
+    }
+
+    public Task<(CallOutcome Outcome, BatchAnswer Answer)> OrderTemporaryAvatarsAsync(string pluginId, TemporaryAvatarOrderBatch batch)
+    {
+        var failures = new List<BatchFailure>();
+
+        for (var i = 0; i < batch.Orders.Length; i++) {
+            var order = batch.Orders[i];
+
+            if (TemporaryAvatars.GetValueOrDefault(order.Avatar) != pluginId) {
+                failures.Add(new(i, "The avatar is not a temporary avatar of this plugin in this room."));
+                continue;
+            }
+
+            RoomWork.Enqueue($"order {order.Avatar}{(order.HasTile ? $" to {order.X},{order.Y}" : "")}{(order.Say.Length > 0 ? $" say {order.Say}" : "")}");
+        }
+
+        return Task.FromResult<(CallOutcome, BatchAnswer)>((CallStatus.Ok, new(batch.Orders.Length - failures.Count, [.. failures])));
+    }
+
+    public Task RemoveAllTemporaryAvatarsAsync(string pluginId)
+    {
+        RoomWork.Enqueue($"remove all avatars of {pluginId}");
+
+        return RemoveTemporaryAvatarsAsync(pluginId, 0, []);
+    }
 }

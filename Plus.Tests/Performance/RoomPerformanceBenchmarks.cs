@@ -63,7 +63,7 @@ public class RoomPerformanceBenchmarks
         Measure("500 bot chat messages to observer", 100, () =>
         {
             foreach (var bot in bots.Bots) {
-                bot.Chat("Stress bot checking room traffic.");
+                bot.Chat("Temporary bot checking room traffic.");
             }
         });
         Measure("500 avatar status updates to observer", 1000, () =>

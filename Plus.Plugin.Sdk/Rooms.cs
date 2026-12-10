@@ -37,6 +37,33 @@ public sealed record RoomCopyOptions(PlayerId NewOwnerId, string Name, bool With
 /// <param name="FurniLeftOut">The furni that the copy rules left out, Wired boxes included.</param>
 public sealed record RoomCopyResult(RoomId Room, int FurniCopied, int FurniLeftOut);
 
+public enum TemporaryAvatarKind
+{
+    Player = 1,
+    Bot = 2,
+}
+
+/// <summary>An avatar without an account. The room shows it as a player or as a bot. It is never saved.</summary>
+/// <param name="Name">1 to 32 characters.</param>
+/// <param name="Look">A figure, such as <c>hd-180-1.ch-210-66</c>. Empty gives a random look for the gender.</param>
+/// <param name="Gender"><c>M</c> or <c>F</c>.</param>
+public sealed record TemporaryAvatar(string Name, string Look = "", string Gender = "M")
+{
+    public TemporaryAvatarKind Kind { get; init; } = TemporaryAvatarKind.Player;
+
+    /// <summary>The player rides a horse of its own. The horse counts as one more avatar. A bot cannot ride.</summary>
+    public bool OnHorse { get; init; }
+}
+
+/// <summary>What one temporary avatar does next. A bot also walks around by itself.</summary>
+public sealed record TemporaryAvatarOrder(AvatarId Avatar)
+{
+    public Tile? WalkTo { get; init; }
+
+    /// <summary>A chat line of at most 100 characters. Empty says nothing.</summary>
+    public string Say { get; init; } = "";
+}
+
 public interface IRooms
 {
     ValueTask<RoomInfo?> FindAsync(RoomId roomId);
@@ -69,6 +96,20 @@ public interface IRooms
 
     /// <summary>Sends an avatar of a player to a room.</summary>
     ValueTask SendPlayerAsync(PlayerId playerId, RoomId roomId);
+
+    /// <summary>
+    /// Adds 1 to 100 temporary avatars on one tile of a loaded room. Without a tile they come in at the door.
+    /// A room holds at most 2,000 temporary avatars and the hotel 4,000, horses included. They leave when the plugin stops or the room unloads.
+    /// </summary>
+    /// <returns>The avatars, in the order of the list.</returns>
+    ValueTask<IReadOnlyList<AvatarId>> AddTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<TemporaryAvatar> avatars, Tile? tile = null, int rotation = 0);
+
+    /// <summary>Removes temporary avatars of this plugin from a room, with their horses. Without a list it removes all of them.</summary>
+    /// <returns>How many avatars left the room.</returns>
+    ValueTask<int> RemoveTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<AvatarId>? avatars = null);
+
+    /// <summary>Makes 1 to 100 temporary avatars of this plugin walk or talk. A new walk replaces the walk an avatar is on.</summary>
+    ValueTask<BatchResult> OrderTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<TemporaryAvatarOrder> orders);
 
     /// <summary>Fires a plugin trigger in a room, for code that runs on the plugin's queue.</summary>
     ValueTask FireTriggerAsync<TTrigger>(RoomId roomId, AvatarId? avatar = null, FurniId? furniId = null, int key = 0) where TTrigger : IWiredTrigger;

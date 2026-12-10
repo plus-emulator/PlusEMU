@@ -53,6 +53,23 @@ internal sealed class HostRooms(PluginInstance plugin) : IRooms
     public async ValueTask SendPlayerAsync(PlayerId playerId, RoomId roomId) =>
         await plugin.CallAsync(CallKind.RoomSendPlayer, WireCodec.Encode(new PlayerSend(playerId.Value, roomId.Value)));
 
+    public async ValueTask<IReadOnlyList<AvatarId>> AddTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<TemporaryAvatar> avatars, Tile? tile = null, int rotation = 0)
+    {
+        var rows = avatars.Select(avatar => new TemporaryAvatarRow((byte)avatar.Kind, avatar.Name ?? "", avatar.Look ?? "", avatar.Gender ?? "", avatar.OnHorse)).ToArray();
+        var answer = await plugin.CallAsync(CallKind.RoomAddAvatars,
+            WireCodec.Encode(new TemporaryAvatarAdd(roomId.Value, tile.HasValue, tile?.X ?? 0, tile?.Y ?? 0, rotation, rows)));
+
+        return [.. WireCodec.Decode<TemporaryAvatarIds>(answer).Ids.Select(id => new AvatarId(id))];
+    }
+
+    public async ValueTask<int> RemoveTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<AvatarId>? avatars = null) =>
+        WireCodec.Decode<TemporaryAvatarCount>(await plugin.CallAsync(CallKind.RoomRemoveAvatars,
+            WireCodec.Encode(new TemporaryAvatarRemove(roomId.Value, avatars == null, [.. avatars?.Select(avatar => avatar.Value) ?? []])))).Count;
+
+    public async ValueTask<BatchResult> OrderTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<TemporaryAvatarOrder> orders) =>
+        Result(await plugin.CallAsync(CallKind.RoomOrderAvatars, WireCodec.Encode(new TemporaryAvatarOrderBatch(roomId.Value,
+            [.. orders.Select(order => new TemporaryAvatarOrderRow(order.Avatar.Value, order.WalkTo.HasValue, order.WalkTo?.X ?? 0, order.WalkTo?.Y ?? 0, order.Say ?? ""))]))));
+
     public async ValueTask FireTriggerAsync<TTrigger>(RoomId roomId, AvatarId? avatar = null, FurniId? furniId = null, int key = 0) where TTrigger : IWiredTrigger
     {
         var name = plugin.TriggerName(typeof(TTrigger))

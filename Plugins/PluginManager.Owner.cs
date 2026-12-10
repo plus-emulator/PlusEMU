@@ -59,7 +59,7 @@ internal sealed partial class PluginManager
             bool lastOfGroup;
 
             lock (_lock) {
-                RemoveCommands(entry);
+                RemoveCommandsAndAvatars(entry);
                 StopEvents(entry);
                 entry.State = PluginState.Stopped;
                 entry.Detail = "Switched off by the owner.";

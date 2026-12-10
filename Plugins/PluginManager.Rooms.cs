@@ -1,4 +1,5 @@
 using System.Globalization;
+using Plus.HabboHotel.Rooms;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
@@ -12,6 +13,9 @@ internal sealed partial class PluginManager
     private const int ShortestRoomName = 3;
     private const int LongestRoomName = 25;
     private const int LongestModelOrItemName = 100;
+    private const int MostAvatarsPerBatch = 100;
+    private const int LongestAvatarName = 32;
+    private const int LongestSay = 100;
 
     /// <summary>A snapshot goes to the plugin in one message. It must stay far below the send queue of the channel.</summary>
     private const int MostSnapshotBytes = 1024 * 1024;
@@ -107,6 +111,62 @@ internal sealed partial class PluginManager
                 return send.PlayerId <= 0 || send.RoomId <= 0
                     ? (CallStatus.NotFound, [])
                     : Audited(member, await _environment.SendPlayerAsync(send), $"sent player {send.PlayerId} to room {send.RoomId}");
+            case CallKind.RoomAddAvatars:
+                var add = WireCodec.Decode<TemporaryAvatarAdd>(call.Body);
+
+                if (CheckAvatars(add) is { } badAvatars) {
+                    return (badAvatars, []);
+                }
+
+                var (added, ids) = await _environment.AddTemporaryAvatarsAsync(member.Manifest.Id, add);
+
+                if (added.Status != CallStatus.Ok) {
+                    return (added, []);
+                }
+
+                Audit(member.Manifest.Id, $"added {ids.Length} temporary avatars to room {add.RoomId}");
+
+                return (added, WireCodec.Encode(new TemporaryAvatarIds(ids)));
+            case CallKind.RoomRemoveAvatars:
+                var remove = WireCodec.Decode<TemporaryAvatarRemove>(call.Body);
+
+                if (remove.RoomId <= 0) {
+                    return (CallStatus.NotFound, []);
+                }
+
+                if (!remove.All && remove.Ids.Length is < 1 or > RoomUserManager.MaxTemporaryAvatars) {
+                    return (new(CallStatus.Invalid, $"A list has 1 to {RoomUserManager.MaxTemporaryAvatars} avatars."), []);
+                }
+
+                var (removed, count) = await _environment.RemoveTemporaryAvatarsAsync(member.Manifest.Id, remove.RoomId, remove.All ? [] : remove.Ids);
+
+                if (removed.Status != CallStatus.Ok) {
+                    return (removed, []);
+                }
+
+                if (count > 0) {
+                    Audit(member.Manifest.Id, $"removed {count} temporary avatars from room {remove.RoomId}");
+                }
+
+                return (removed, WireCodec.Encode(new TemporaryAvatarCount(count)));
+            case CallKind.RoomOrderAvatars:
+                var order = WireCodec.Decode<TemporaryAvatarOrderBatch>(call.Body);
+
+                if (order.Orders.Length is < 1 or > MostAvatarsPerBatch) {
+                    return (new(CallStatus.Invalid, $"A batch has 1 to {MostAvatarsPerBatch} orders."), []);
+                }
+
+                if (!order.Orders.All(row => (!row.HasTile || IsTile(row.X, row.Y)) && row.Say.Length <= LongestSay && (row.HasTile || row.Say.Length > 0))) {
+                    return (new(CallStatus.Invalid, $"Each order needs a tile from 0 to {HighestTileCoordinate}, a text of 1 to {LongestSay} characters, or both."), []);
+                }
+
+                if (order.RoomId <= 0) {
+                    return (CallStatus.NotFound, []);
+                }
+
+                var (ordered, done) = await _environment.OrderTemporaryAvatarsAsync(member.Manifest.Id, order);
+
+                return ordered.Status == CallStatus.Ok ? (ordered, WireCodec.Encode(done)) : (ordered, []);
             default:
                 var definition = WireCodec.Decode<FurniDefinitionQuery>(call.Body);
 
@@ -147,6 +207,25 @@ internal sealed partial class PluginManager
         }
 
         return (ran, WireCodec.Encode(answer));
+    }
+
+    private static CallOutcome? CheckAvatars(TemporaryAvatarAdd add)
+    {
+        if (add.Avatars.Length is < 1 or > MostAvatarsPerBatch) {
+            return new(CallStatus.Invalid, $"A batch has 1 to {MostAvatarsPerBatch} avatars.");
+        }
+
+        if (add.HasTile && (!IsTile(add.X, add.Y) || !IsRotation(add.Rotation))) {
+            return new(CallStatus.Invalid, $"The tile must be from 0 to {HighestTileCoordinate} and the rotation from 0 to 7.");
+        }
+
+        var valid = add.Avatars.All(avatar => avatar.Kind is (byte)TemporaryAvatarKind.Player or (byte)TemporaryAvatarKind.Bot
+            && avatar.Name.Trim().Length is >= 1 and <= LongestAvatarName && avatar.Name.Length <= LongestAvatarName && !avatar.Name.Any(char.IsControl)
+            && avatar.Look.Length <= LongestLook && !avatar.Look.Any(char.IsControl) && avatar.Gender is "M" or "F"
+            && !(avatar.OnHorse && avatar.Kind == (byte)TemporaryAvatarKind.Bot));
+
+        return valid ? null : new(CallStatus.Invalid,
+            $"Each avatar needs the kind player or bot, a name of 1 to {LongestAvatarName} characters, a look of at most {LongestLook} characters and the gender M or F. Only a player can ride a horse.");
     }
 
     private static CallOutcome? CheckPlacements(FurniPlaceRow[] furni) =>

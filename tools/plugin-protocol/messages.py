@@ -137,6 +137,13 @@ SHAPES = [
     ("RoomOwnerChange", None, "int RoomId, int NewOwnerId"),
     ("PlayerSend", None, "int PlayerId, int RoomId"),
     ("FurniDefinitionQuery", None, "int Id, string ItemName"),
+    ("TemporaryAvatarRow", None, "byte Kind, string Name, string Look, string Gender, bool OnHorse"),
+    ("TemporaryAvatarAdd", None, "int RoomId, bool HasTile, int X, int Y, int Rotation, TemporaryAvatarRow[] Avatars"),
+    ("TemporaryAvatarIds", None, "int[] Ids"),
+    ("TemporaryAvatarRemove", None, "int RoomId, bool All, int[] Ids"),
+    ("TemporaryAvatarCount", None, "int Count"),
+    ("TemporaryAvatarOrderRow", None, "int Avatar, bool HasTile, int X, int Y, string Say"),
+    ("TemporaryAvatarOrderBatch", None, "int RoomId, TemporaryAvatarOrderRow[] Orders"),
 ]
 
 # type: (write call, read call, smallest size in bytes)

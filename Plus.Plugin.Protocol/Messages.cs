@@ -2106,3 +2106,110 @@ internal readonly record struct FurniDefinitionQuery(int Id, string ItemName) : 
         new(reader.ReadInt32(),
             reader.ReadString());
 }
+
+internal readonly record struct TemporaryAvatarRow(byte Kind, string Name, string Look, string Gender, bool OnHorse) : IWireBody<TemporaryAvatarRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteByte(Kind);
+        writer.WriteString(Name);
+        writer.WriteString(Look);
+        writer.WriteString(Gender);
+        writer.WriteBool(OnHorse);
+    }
+
+    public static TemporaryAvatarRow Read(ref WireReader reader) =>
+        new(reader.ReadByte(),
+            reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadString(),
+            reader.ReadBool());
+}
+
+internal readonly record struct TemporaryAvatarAdd(int RoomId, bool HasTile, int X, int Y, int Rotation, TemporaryAvatarRow[] Avatars) : IWireBody<TemporaryAvatarAdd>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteBool(HasTile);
+        writer.WriteInt32(X);
+        writer.WriteInt32(Y);
+        writer.WriteInt32(Rotation);
+        WireCodec.WriteList(writer, Avatars);
+    }
+
+    public static TemporaryAvatarAdd Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadBool(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            WireCodec.ReadList<TemporaryAvatarRow>(ref reader, 14));
+}
+
+internal readonly record struct TemporaryAvatarIds(int[] Ids) : IWireBody<TemporaryAvatarIds>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32s(Ids);
+    }
+
+    public static TemporaryAvatarIds Read(ref WireReader reader) => new(reader.ReadInt32s());
+}
+
+internal readonly record struct TemporaryAvatarRemove(int RoomId, bool All, int[] Ids) : IWireBody<TemporaryAvatarRemove>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteBool(All);
+        writer.WriteInt32s(Ids);
+    }
+
+    public static TemporaryAvatarRemove Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadBool(),
+            reader.ReadInt32s());
+}
+
+internal readonly record struct TemporaryAvatarCount(int Count) : IWireBody<TemporaryAvatarCount>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Count);
+    }
+
+    public static TemporaryAvatarCount Read(ref WireReader reader) => new(reader.ReadInt32());
+}
+
+internal readonly record struct TemporaryAvatarOrderRow(int Avatar, bool HasTile, int X, int Y, string Say) : IWireBody<TemporaryAvatarOrderRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Avatar);
+        writer.WriteBool(HasTile);
+        writer.WriteInt32(X);
+        writer.WriteInt32(Y);
+        writer.WriteString(Say);
+    }
+
+    public static TemporaryAvatarOrderRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadBool(),
+            reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct TemporaryAvatarOrderBatch(int RoomId, TemporaryAvatarOrderRow[] Orders) : IWireBody<TemporaryAvatarOrderBatch>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        WireCodec.WriteList(writer, Orders);
+    }
+
+    public static TemporaryAvatarOrderBatch Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            WireCodec.ReadList<TemporaryAvatarOrderRow>(ref reader, 17));
+}

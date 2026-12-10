@@ -1,6 +1,6 @@
 # The rooms API
 
-`IRooms` lets queue code read rooms and change them for a player: place, move and pick up furni, create and copy rooms, change the owner, send a player to a room, and fire a Wired trigger. `IFurniDirectory` reads the furniture definitions of the hotel. Ask for them in a constructor.
+`IRooms` lets queue code read rooms and change them for a player: place, move and pick up furni, create and copy rooms, change the owner, send a player to a room, add avatars without an account, and fire a Wired trigger. `IFurniDirectory` reads the furniture definitions of the hotel. Ask for them in a constructor.
 
 Each call does what the hotel does for a player, with the same checks. A call is a call: it runs on the queue, never in a hook. The owner sees every change in the log category `Plugin.Audit`.
 
@@ -17,6 +17,9 @@ Each call does what the hotel does for a player, with the same checks. A call is
 | `CopyAsync(roomId, options)` | Copies a room for a new owner, with or without its furni. Wired boxes stay behind. |
 | `SetOwnerAsync(roomId, newOwnerId)` | Gives a room to another player. |
 | `SendPlayerAsync(playerId, roomId)` | Sends a player who is online to a room, as a staff summon does. |
+| `AddTemporaryAvatarsAsync(roomId, avatars, tile, rotation)` | Adds avatars without an account to a loaded room and returns their ids. See [Temporary avatars](#temporary-avatars). Needs SDK 1.4. |
+| `RemoveTemporaryAvatarsAsync(roomId, avatars)` | Removes temporary avatars of the plugin, or all of them without a list. Needs SDK 1.4. |
+| `OrderTemporaryAvatarsAsync(roomId, orders)` | Makes temporary avatars of the plugin walk to a tile, say a line, or both. Needs SDK 1.4. |
 | `FireTriggerAsync<TTrigger>(roomId, avatar, furni, key)` | Fires a Wired trigger of the plugin in a loaded room. |
 
 ## Batches
@@ -99,6 +102,47 @@ public sealed class CopyRoomCommand(IRooms rooms) : ICommand<CopyArguments>
 }
 ```
 
+## Temporary avatars
+
+A temporary avatar has no account. The room shows it as a player, or as a bot that also walks around by itself. A player can ride a horse of its own. Use them to fill a room, for example to test how a room runs with many avatars.
+
+- A batch adds 1 to 100 avatars on one tile. Without a tile they come in at the door.
+- A `TemporaryAvatar` has a name of 1 to 32 characters, a look and the gender `M` or `F`. An empty look gives a random look for the gender.
+- A room holds at most 2,000 temporary avatars and the hotel 4,000. A horse counts as one more avatar. A batch that does not fit is refused with `CallError.Invalid`, and no avatar of it is added.
+- A plugin removes and orders only its own avatars. An order for another avatar fails in the `BatchResult`.
+- The emulator never saves them. They leave when the plugin stops or restarts, and when the room unloads. A snapshot does not list them.
+- They do not send events: no `PlayerEnteredRoom`, `PlayerStepped` or `PlayerChatted`.
+
+<!-- sample: docs/plugins/authors/samples/Guide/Rooms.cs#crowd -->
+```csharp
+[Command("crowd", Description = "Fills the room with avatars that walk and talk, or clears them")]
+public sealed class CrowdCommand(IRooms rooms) : ICommand<CrowdCommand.Words>
+{
+    public sealed record Words(string Amount);
+
+    public async ValueTask ExecuteAsync(CommandContext context, Words words)
+    {
+        if (context.Player.RoomId is not { } roomId) {
+            context.Reply("Go into a room first.");
+
+            return;
+        }
+
+        if (words.Amount == "clear") {
+            context.Reply($"{await rooms.RemoveTemporaryAvatarsAsync(roomId)} avatars left.");
+
+            return;
+        }
+
+        // A batch has at most 100 avatars. An empty look gives a random look.
+        var amount = int.TryParse(words.Amount, out var asked) ? Math.Clamp(asked, 1, 100) : 10;
+        var crowd = await rooms.AddTemporaryAvatarsAsync(roomId, [.. Enumerable.Range(1, amount).Select(n => new TemporaryAvatar($"Guest{n}"))]);
+        await rooms.OrderTemporaryAvatarsAsync(roomId, [.. crowd.Select(avatar => new TemporaryAvatarOrder(avatar) { WalkTo = new(3, 3), Say = "Hello!" })]);
+        context.Reply($"{crowd.Count} avatars came in.");
+    }
+}
+```
+
 ## Fire a trigger
 
 `FireTriggerAsync` fires a trigger of the plugin from queue code, for example after an event. The room must be loaded, and a given avatar or furni must be in it. A room without a box of that trigger drops the fire; that is no error. See [Wired boxes](wired.md).
@@ -159,7 +203,7 @@ public sealed class GuideLampCommand(IFurniDirectory directory, IPlayers players
 
 ## Test the rooms API
 
-`hotel.Rooms` is a fake `IRooms` and `IFurniDirectory` with simple lists. A test adds rooms, furni, avatars and definitions, and reads what the plugin did. The batches have the same rules and the same `index: reason` texts as the emulator. `Fired` has the triggers that the plugin fired, and `Sent` the players it sent.
+`hotel.Rooms` is a fake `IRooms` and `IFurniDirectory` with simple lists. A test adds rooms, furni, avatars and definitions, and reads what the plugin did. The batches have the same rules and the same `index: reason` texts as the emulator. `Fired` has the triggers that the plugin fired, and `Sent` the players it sent. `TemporaryAvatars` of a room has the temporary avatars that the plugin added, with their tile and what they said. A walk ends on its tile at once.
 
 <!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#rooms -->
 ```csharp
@@ -200,3 +244,31 @@ public async Task AGoalRingsTheBellAndRewardsThePlayer()
 ```
 
 The fake leaves Wired boxes out of a copy. It knows the boxes of the plugin and of the hotel, not those of other plugins. It checks rights, the owner of a furni, the inventory, wall furni, number states and the size of the room. It does not check how many states a furni has, the furni limit, stacking or the room models. A move without a height keeps the height of the furni, because the fake does not stack. The examples `examples/plugins/RoomCopy` and `examples/plugins/StackCopy` use the rooms API too.
+
+A test of the `:crowd` command above:
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#crowd -->
+```csharp
+[Fact]
+public async Task CrowdAddsAvatarsThatWalkAndTalkAndClearsThem()
+{
+    await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+    var room = hotel.Rooms.AddRoom(Lobby);
+    var frank = await hotel.LoginAsync("Frank");
+    await hotel.EnterRoomAsync(frank, Lobby);
+
+    await hotel.SayAsync(frank, ":crowd 3");
+
+    Assert.Equal("3 avatars came in.", frank.Whispers[^1]);
+    Assert.All(room.TemporaryAvatars, avatar =>
+    {
+        Assert.Equal(new Tile(3, 3), avatar.Tile);
+        Assert.Equal("Hello!", Assert.Single(avatar.Said));
+    });
+
+    await hotel.SayAsync(frank, ":crowd clear");
+
+    Assert.Equal("3 avatars left.", frank.Whispers[^1]);
+    Assert.Empty(room.TemporaryAvatars);
+}
+```

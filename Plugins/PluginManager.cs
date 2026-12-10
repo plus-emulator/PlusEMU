@@ -220,7 +220,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
             lock (_lock) {
                 foreach (var entry in _entries.Values.Where(entry => entry.State is not (PluginState.Disabled or PluginState.Failed))) {
-                    RemoveCommands(entry);
+                    RemoveCommandsAndAvatars(entry);
                     StopEvents(entry);
                     entry.State = PluginState.Stopped;
                     entry.Detail = "The emulator stopped.";
@@ -267,7 +267,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             var found = candidates.Where(candidate => candidate.Manifest != null).ToDictionary(candidate => candidate.Manifest!.Id);
 
             foreach (var gone in _entries.Values.Where(entry => !found.ContainsKey(entry.Manifest.Id)).ToList()) {
-                RemoveCommands(gone);
+                RemoveCommandsAndAvatars(gone);
                 StopEvents(gone);
                 _entries.TryRemove(gone.Manifest.Id, out _);
             }
@@ -278,7 +278,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 entry.RunAlone = choices.RunAlone.Contains(id);
 
                 if (choices.Disabled.Contains(id)) {
-                    RemoveCommands(entry);
+                    RemoveCommandsAndAvatars(entry);
                     StopEvents(entry);
                     entry.State = PluginState.Stopped;
                     entry.Detail = "Switched off by the owner.";
@@ -507,7 +507,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private void Fail(Entry member, string detail)
     {
         lock (_lock) {
-            RemoveCommands(member);
+            RemoveCommandsAndAvatars(member);
             member.State = PluginState.Failed;
             member.Detail = detail;
             StopEvents(member);
@@ -520,7 +520,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     private void SwitchOff(Entry member, string detail)
     {
-        RemoveCommands(member);
+        RemoveCommandsAndAvatars(member);
         member.State = PluginState.Disabled;
         member.Detail = detail;
         member.Group = null;
@@ -529,7 +529,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         _logger.LogError("Plugin {Plugin} was switched off: {Detail}", member.Manifest.Id, detail);
     }
 
-    private void RemoveCommands(Entry entry)
+    private void RemoveCommandsAndAvatars(Entry entry)
     {
         foreach (var command in entry.Commands) {
             _environment.RemoveCommand(entry.Manifest.Id, command);
@@ -537,6 +537,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         entry.Commands.Clear();
         entry.RconCommands = new(StringComparer.Ordinal);
+        RemoveTemporaryAvatars(entry);
     }
 
     /// <summary>Runs after a plugin process ended on its own. Finds the cause, switches off what keeps failing and starts the rest again.</summary>

@@ -98,7 +98,6 @@ public static class PermissionKeys
     public const string CommandSpush = "command.spush";
     public const string CommandStand = "command.stand";
     public const string CommandStats = "command.stats";
-    public const string CommandStress = "command.stress";
     public const string CommandSummon = "command.summon";
     public const string CommandSuperfastwalk = "command.superfastwalk";
     public const string CommandTakebadge = "command.takebadge";

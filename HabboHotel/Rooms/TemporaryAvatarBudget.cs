@@ -1,7 +1,7 @@
 namespace Plus.HabboHotel.Rooms;
 
-/// <summary>Caps the stress entities (players, horses and bots) that all rooms hold together.</summary>
-internal static class StressBudget
+/// <summary>Caps the temporary avatars and their horses that all rooms hold together.</summary>
+internal static class TemporaryAvatarBudget
 {
     public const int GlobalMax = 4000;
 

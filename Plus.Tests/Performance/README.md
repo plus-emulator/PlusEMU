@@ -109,11 +109,11 @@ microbenchmark observations, not a guarantee of live room tick duration.
   event-args object and one transport send per recipient remain necessary here.
   WsSessionProxy still copies the encoded bytes for each recipient; that copy
   and the WebSocket library queue/framing cost are outside these timings.
-- Temporary stress bots no longer restore/capture/zero walkability bytes while
+- Temporary bots no longer restore/capture/zero walkability bytes while
   walking or in fallback removal. UpdateUserMovement still maintains occupancy.
   Ordinary bots/users keep their existing reservations. The roaming worker owns
   structural floor validation; this branch does not edit GameMap, GenericBot or
-  PathFinding. A normal avatar can still reserve a tile occupied by a stress bot;
+  PathFinding. A normal avatar can still reserve a tile occupied by a temporary bot;
   this change specifically removes temporary-bot writes.
 
 RoomBroadcastTests checks 500-recipient wire bytes, revision headers, factory and

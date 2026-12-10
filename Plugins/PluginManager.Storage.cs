@@ -174,7 +174,23 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <summary>The process of a plugin is gone: events wait, and what the plugin left open in the database is rolled back.</summary>
+    /// <summary>Runs off the manager's lock, because a room pass may wait for a room that waits for the manager.</summary>
+    private void RemoveTemporaryAvatars(Entry member)
+    {
+        var pluginId = member.Manifest.Id;
+
+        _ = Task.Run(async () =>
+        {
+            try {
+                await _environment.RemoveAllTemporaryAvatarsAsync(pluginId);
+            }
+            catch (Exception e) {
+                _logger.LogError(e, "The temporary avatars of the plugin {Plugin} could not be removed", pluginId);
+            }
+        });
+    }
+
+    /// <summary>The process of a plugin is gone: events wait, its temporary avatars leave, and what it left open in the database is rolled back.</summary>
     private void ProcessGone(Entry member)
     {
         PauseEvents(member);
@@ -183,6 +199,8 @@ internal sealed partial class PluginManager
             member.SaveOf = default;
             member.SaveRows = [];
         }
+
+        RemoveTemporaryAvatars(member);
 
         try {
             _environment.Storage?.Abandon(member.Manifest.Id);

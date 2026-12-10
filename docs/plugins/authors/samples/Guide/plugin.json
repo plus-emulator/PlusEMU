@@ -3,6 +3,6 @@
   "name": "Guide",
   "version": "1.0.0",
   "authors": ["Plus"],
-  "sdk": "1.3",
+  "sdk": "1.4",
   "messages": 1
 }

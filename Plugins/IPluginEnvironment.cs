@@ -151,6 +151,18 @@ internal interface IPluginEnvironment
 
     /// <summary>A furniture definition by id, or by item name when the id is 0. Null when there is none.</summary>
     Task<FurniDefinitionSnapshot?> FurniDefinitionAsync(int id, string itemName) => Task.FromResult<FurniDefinitionSnapshot?>(null);
+
+    /// <summary>Adds avatars without an account for a plugin. The values are checked already.</summary>
+    Task<(CallOutcome Outcome, int[] Ids)> AddTemporaryAvatarsAsync(string pluginId, TemporaryAvatarAdd add) => Task.FromResult<(CallOutcome, int[])>((CallStatus.Unavailable, []));
+
+    /// <summary>Removes avatars of a plugin from a room. An empty list removes all of them.</summary>
+    Task<(CallOutcome Outcome, int Count)> RemoveTemporaryAvatarsAsync(string pluginId, int roomId, int[] ids) => Task.FromResult<(CallOutcome, int)>((CallStatus.Unavailable, 0));
+
+    Task<(CallOutcome Outcome, BatchAnswer Answer)> OrderTemporaryAvatarsAsync(string pluginId, TemporaryAvatarOrderBatch batch) =>
+        Task.FromResult<(CallOutcome, BatchAnswer)>((CallStatus.Unavailable, default));
+
+    /// <summary>Removes the avatars of a plugin from every room, after its process is gone.</summary>
+    Task RemoveAllTemporaryAvatarsAsync(string pluginId) => Task.CompletedTask;
 }
 
 internal interface IPluginChild : IDisposable

@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Dapper;
 using MySqlConnector;
 using Xunit;
@@ -37,15 +36,6 @@ public sealed class StressOwnerOnlyMigrationTests
 
             Assert.Equal([9], connection.Query<int>("SELECT role_id FROM role_permissions WHERE permission_key = 'command.stress'"));
         });
-    }
-
-    [Fact]
-    public void TheFreshInstallGrantsTheStressCommandToTheOwnerRoleOnly()
-    {
-        var fresh = File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql"));
-
-        Assert.Equal(["9"], Regex.Matches(fresh, @"\((\d+),'command\.stress'\)").Select(match => match.Groups[1].Value));
-        Assert.Contains("(9,'owner','Owner',", fresh);
     }
 
     private static void InSchema(Action<MySqlConnection> run)

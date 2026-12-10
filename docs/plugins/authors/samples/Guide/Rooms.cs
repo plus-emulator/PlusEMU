@@ -71,3 +71,32 @@ public sealed class GuideLampCommand(IFurniDirectory directory, IPlayers players
     }
 }
 #endregion
+
+#region crowd
+[Command("crowd", Description = "Fills the room with avatars that walk and talk, or clears them")]
+public sealed class CrowdCommand(IRooms rooms) : ICommand<CrowdCommand.Words>
+{
+    public sealed record Words(string Amount);
+
+    public async ValueTask ExecuteAsync(CommandContext context, Words words)
+    {
+        if (context.Player.RoomId is not { } roomId) {
+            context.Reply("Go into a room first.");
+
+            return;
+        }
+
+        if (words.Amount == "clear") {
+            context.Reply($"{await rooms.RemoveTemporaryAvatarsAsync(roomId)} avatars left.");
+
+            return;
+        }
+
+        // A batch has at most 100 avatars. An empty look gives a random look.
+        var amount = int.TryParse(words.Amount, out var asked) ? Math.Clamp(asked, 1, 100) : 10;
+        var crowd = await rooms.AddTemporaryAvatarsAsync(roomId, [.. Enumerable.Range(1, amount).Select(n => new TemporaryAvatar($"Guest{n}"))]);
+        await rooms.OrderTemporaryAvatarsAsync(roomId, [.. crowd.Select(avatar => new TemporaryAvatarOrder(avatar) { WalkTo = new(3, 3), Say = "Hello!" })]);
+        context.Reply($"{crowd.Count} avatars came in.");
+    }
+}
+#endregion

@@ -578,7 +578,7 @@ internal sealed partial class PluginManager
                     case CallKind.BallTune:
                         answer = _manager.TuneBalls(member, WireCodec.Decode<BallList>(call.Body));
                         break;
-                    case >= CallKind.RoomFind and <= CallKind.FurniDefinition:
+                    case >= CallKind.RoomFind and <= CallKind.RoomOrderAvatars:
                         ((status, text), answer) = await _manager.RoomCallAsync(member, call);
                         break;
                     default:

@@ -33,6 +33,20 @@ public sealed class FakeRoom
 
     public bool GameRunning { get; set; }
     public List<TeamInfo> Teams { get; } = [];
+
+    /// <summary>The temporary avatars that plugin code added. A snapshot does not list them, as in the emulator.</summary>
+    public List<FakeTemporaryAvatar> TemporaryAvatars { get; } = [];
+}
+
+/// <summary>A temporary avatar in a fake room. A walk ends on its tile at once.</summary>
+public sealed class FakeTemporaryAvatar(AvatarId id, TemporaryAvatar avatar, Tile tile)
+{
+    public AvatarId Id { get; } = id;
+    public TemporaryAvatar Avatar { get; } = avatar;
+    public Tile Tile { get; internal set; } = tile;
+
+    /// <summary>Everything the avatar said, in order.</summary>
+    public List<string> Said { get; } = [];
 }
 
 public sealed record FiredTrigger(RoomId RoomId, string Trigger, AvatarId? Avatar, FurniId? Furni, int Key);
@@ -47,12 +61,16 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
     private const double HighestFurniHeight = 40.0;
     private const int LongestFurniState = 64;
     private const int LongestModelOrItemName = 100;
+    private const int MostTemporaryAvatarsPerRoom = 2000;
+    private const int MostTemporaryAvatarsInHotel = 4000;
 
     private readonly FakeHotel _hotel;
     private readonly List<FakeRoom> _rooms = [];
     private readonly List<FurniDefinition> _definitions = [];
     private readonly List<FiredTrigger> _fired = [];
     private readonly List<SentPlayer> _sent = [];
+
+    private int _nextTemporaryId;
 
     internal FakeRooms(FakeHotel hotel) => _hotel = hotel;
 
@@ -271,6 +289,116 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
 
         _sent.Add(new(playerId, roomId));
     }
+
+    public async ValueTask<IReadOnlyList<AvatarId>> AddTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<TemporaryAvatar> avatars, Tile? tile = null, int rotation = 0)
+    {
+        await _hotel.CallAsync(null, false);
+
+        if (avatars.Count is < 1 or > MostFurniPerBatch) {
+            throw new PluginCallException(CallError.Invalid, $"A batch has 1 to {MostFurniPerBatch} avatars.");
+        }
+
+        if (tile is { } at && (!IsTile(at) || !IsRotation(rotation))) {
+            throw new PluginCallException(CallError.Invalid, $"The tile must be from 0 to {HighestTileCoordinate} and the rotation from 0 to 7.");
+        }
+
+        if (!avatars.All(avatar => avatar.Kind is TemporaryAvatarKind.Player or TemporaryAvatarKind.Bot && (avatar.Name ?? "").Trim().Length is >= 1 and <= 32
+                && (avatar.Look ?? "").Length <= 255 && avatar.Gender is "M" or "F" && !(avatar.OnHorse && avatar.Kind == TemporaryAvatarKind.Bot))) {
+            throw new PluginCallException(CallError.Invalid,
+                "Each avatar needs the kind player or bot, a name of 1 to 32 characters, a look of at most 255 characters and the gender M or F. Only a player can ride a horse.");
+        }
+
+        if (Room(roomId) is not { Loaded: true } room) {
+            throw new PluginCallException(CallError.NotFound, "The room is not loaded.");
+        }
+
+        var spot = tile ?? new Tile(0, 0);
+
+        if (spot.X >= room.Width || spot.Y >= room.Length) {
+            throw new PluginCallException(CallError.Invalid, "The tile is not part of the room.");
+        }
+
+        var added = avatars.Sum(avatar => avatar.OnHorse ? 2 : 1);
+        var held = Held(room);
+
+        if (held + added > MostTemporaryAvatarsPerRoom) {
+            throw new PluginCallException(CallError.Invalid, $"This room has {held} temporary avatars and horses. A room holds at most {MostTemporaryAvatarsPerRoom}.");
+        }
+
+        if (_rooms.Sum(Held) + added > MostTemporaryAvatarsInHotel) {
+            throw new PluginCallException(CallError.Invalid, $"The hotel holds at most {MostTemporaryAvatarsInHotel} temporary avatars and horses.");
+        }
+
+        var ids = new List<AvatarId>();
+
+        foreach (var avatar in avatars) {
+            var made = new FakeTemporaryAvatar(new(--_nextTemporaryId), avatar, spot);
+            room.TemporaryAvatars.Add(made);
+            ids.Add(made.Id);
+        }
+
+        return ids;
+    }
+
+    public async ValueTask<int> RemoveTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<AvatarId>? avatars = null)
+    {
+        await _hotel.CallAsync(null, false);
+
+        if (avatars is { Count: < 1 or > MostTemporaryAvatarsPerRoom }) {
+            throw new PluginCallException(CallError.Invalid, $"A list has 1 to {MostTemporaryAvatarsPerRoom} avatars.");
+        }
+
+        if (Room(roomId) is not { Loaded: true } room) {
+            throw new PluginCallException(CallError.NotFound, "The room is not loaded.");
+        }
+
+        return room.TemporaryAvatars.RemoveAll(avatar => avatars == null || avatars.Contains(avatar.Id));
+    }
+
+    public async ValueTask<BatchResult> OrderTemporaryAvatarsAsync(RoomId roomId, IReadOnlyList<TemporaryAvatarOrder> orders)
+    {
+        await _hotel.CallAsync(null, false);
+
+        if (orders.Count is < 1 or > MostFurniPerBatch) {
+            throw new PluginCallException(CallError.Invalid, $"A batch has 1 to {MostFurniPerBatch} orders.");
+        }
+
+        if (!orders.All(order => (order.WalkTo is not { } to || IsTile(to)) && (order.Say ?? "").Length <= 100 && (order.WalkTo.HasValue || (order.Say ?? "").Length > 0))) {
+            throw new PluginCallException(CallError.Invalid, $"Each order needs a tile from 0 to {HighestTileCoordinate}, a text of 1 to 100 characters, or both.");
+        }
+
+        if (Room(roomId) is not { Loaded: true } room) {
+            throw new PluginCallException(CallError.NotFound, "The room is not loaded.");
+        }
+
+        var failures = new List<string>();
+
+        for (var index = 0; index < orders.Count; index++) {
+            var order = orders[index];
+
+            if (room.TemporaryAvatars.FirstOrDefault(avatar => avatar.Id == order.Avatar) is not { } avatar) {
+                failures.Add($"{index}: The avatar is not a temporary avatar of this plugin in this room.");
+                continue;
+            }
+
+            if (order.WalkTo is { } walk) {
+                if (walk.X >= room.Width || walk.Y >= room.Length) {
+                    failures.Add($"{index}: The tile is not part of the room.");
+                    continue;
+                }
+
+                avatar.Tile = walk;
+            }
+
+            if ((order.Say ?? "").Length > 0) {
+                avatar.Said.Add(order.Say!);
+            }
+        }
+
+        return new(orders.Count - failures.Count, failures);
+    }
+
+    private static int Held(FakeRoom room) => room.TemporaryAvatars.Sum(avatar => avatar.Avatar.OnHorse ? 2 : 1);
 
     public async ValueTask FireTriggerAsync<TTrigger>(RoomId roomId, AvatarId? avatar = null, FurniId? furniId = null, int key = 0) where TTrigger : IWiredTrigger
     {

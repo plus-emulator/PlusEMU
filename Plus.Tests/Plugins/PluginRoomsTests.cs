@@ -231,4 +231,65 @@ public sealed class PluginRoomsTests
 
         Assert.Equal("copy 15 to 101 'Lobby (copy)' for 42 with furni", harness.Hotel.RoomWork.First());
     }
+
+    [Fact]
+    public async Task TemporaryAvatarsComeInWithTheirIdsAndTheOwnerSeesItInTheLog()
+    {
+        await using var harness = await Roomer();
+
+        Assert.Equal("ids 1001,1002", Room(harness, "crowd", "15", "2"));
+        Assert.Equal("ids 1003", Room(harness, "crowd", "15", "1", "horse", "3", "1", "6"));
+        Assert.Equal("ids 1004", Room(harness, "crowd", "15", "1", "bot"));
+
+        Assert.Equal(["avatar 1001 1 Player1 '' M", "avatar 1002 1 Player2 '' M", "avatar 1003 1 Rider1 'hd-180-1' F horse at 3,1 rot 6", "avatar 1004 2 Bot1 '' M"],
+            harness.Hotel.RoomWork);
+        Assert.Equal([("roomer", "added 2 temporary avatars to room 15"), ("roomer", "added 1 temporary avatars to room 15"), ("roomer", "added 1 temporary avatars to room 15")],
+            harness.Hotel.Audits);
+        Assert.Equal("error NotFound: The player or thing was not found.", Room(harness, "crowd", "99", "1"));
+    }
+
+    [Fact]
+    public async Task BadTemporaryAvatarsAreRefusedBeforeTheHotelSeesThem()
+    {
+        await using var harness = await Roomer();
+
+        Assert.Equal("error Invalid: A batch has 1 to 100 avatars.", Room(harness, "crowd", "15", "101"));
+        Assert.StartsWith("error Invalid: Each avatar needs the kind player or bot", Room(harness, "crowd", "15", "1", "horsebot"));
+        Assert.Equal("error Invalid: The tile must be from 0 to 1023 and the rotation from 0 to 7.", Room(harness, "crowd", "15", "1", "player", "1", "1", "8"));
+        Assert.Equal("error Invalid: The tile must be from 0 to 1023 and the rotation from 0 to 7.", Room(harness, "crowd", "15", "1", "player", "1024", "1"));
+
+        Assert.Empty(harness.Hotel.RoomWork);
+        Assert.Empty(harness.Hotel.Audits);
+        Assert.Equal(PluginState.Active, harness.Status("roomer").State);
+    }
+
+    [Fact]
+    public async Task APluginOrdersAndRemovesOnlyItsOwnAvatars()
+    {
+        await using var harness = await Roomer();
+        Room(harness, "crowd", "15", "3");
+        harness.Hotel.TemporaryAvatars[7] = "someone";
+
+        Assert.Equal("done 1", Room(harness, "order", "15", "1001", "1", "0", "Hello", "there"));
+        Assert.Equal("done 0 | 0: The avatar is not a temporary avatar of this plugin in this room.", Room(harness, "order", "15", "7", "-", "-", "Hi"));
+        Assert.Equal("error Invalid: Each order needs a tile from 0 to 1023, a text of 1 to 100 characters, or both.", Room(harness, "order", "15", "1001", "-"));
+        Assert.Contains("order 1001 to 1,0 say Hello there", harness.Hotel.RoomWork);
+
+        Assert.Equal("1", Room(harness, "uncrowd", "15", "1002", "7"));
+        Assert.Equal("2", Room(harness, "uncrowd", "15"));
+        Assert.Equal("someone", Assert.Single(harness.Hotel.TemporaryAvatars).Value);
+        Assert.Contains(("roomer", "removed 2 temporary avatars from room 15"), harness.Hotel.Audits);
+    }
+
+    [Fact]
+    public async Task TheAvatarsOfAPluginLeaveWhenItStops()
+    {
+        await using var harness = await Roomer();
+        Room(harness, "crowd", "15", "2");
+
+        await harness.Manager.DisableAsync("roomer");
+
+        await PluginHarness.Until(() => harness.Hotel.TemporaryAvatars.IsEmpty, "the avatars left");
+        Assert.Contains("remove all avatars of roomer", harness.Hotel.RoomWork);
+    }
 }

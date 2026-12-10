@@ -143,6 +143,31 @@ public sealed class GuideTests
     }
     #endregion
 
+    #region crowd
+    [Fact]
+    public async Task CrowdAddsAvatarsThatWalkAndTalkAndClearsThem()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>();
+        var room = hotel.Rooms.AddRoom(Lobby);
+        var frank = await hotel.LoginAsync("Frank");
+        await hotel.EnterRoomAsync(frank, Lobby);
+
+        await hotel.SayAsync(frank, ":crowd 3");
+
+        Assert.Equal("3 avatars came in.", frank.Whispers[^1]);
+        Assert.All(room.TemporaryAvatars, avatar =>
+        {
+            Assert.Equal(new Tile(3, 3), avatar.Tile);
+            Assert.Equal("Hello!", Assert.Single(avatar.Said));
+        });
+
+        await hotel.SayAsync(frank, ":crowd clear");
+
+        Assert.Equal("3 avatars left.", frank.Whispers[^1]);
+        Assert.Empty(room.TemporaryAvatars);
+    }
+    #endregion
+
     #region jobs
     [Fact]
     public async Task ActivePlayersGetAPointEveryTenMinutes()

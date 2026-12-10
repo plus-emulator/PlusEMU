@@ -173,6 +173,8 @@ public static class PermissionKeys
 
     public const string CommandUpdateBots = "command.update_bots";
 
+    public const string CommandUpdateCampaigns = "command.update_campaigns";
+
     public const string CommandUpdateCatalog = "command.update_catalog";
 
     public const string CommandUpdateChatStyles = "command.update_chat_styles";

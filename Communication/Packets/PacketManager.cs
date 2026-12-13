@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Plus.Communication.Attributes;
 using Plus.Communication.Packets.Incoming;
 using Plus.Communication.Packets.Incoming.Camera;
+using Plus.Communication.Packets.Incoming.Handshake;
 using Plus.HabboHotel.GameClients;
 using System.Diagnostics;
 using System.Reflection;
@@ -18,16 +19,11 @@ public sealed class PacketManager : IPacketManager, IDisposable
     private readonly Dictionary<uint, IReadOnlyList<string>> _requiredPermissions = new();
     private readonly Dictionary<uint, string> _packetNames = new();
 
-    /// <summary>
-    ///     The maximum time a task can run for before it is considered dead
-    ///     (can be used for debugging any locking issues with certain areas of code)
-    /// </summary>
-    private readonly TimeSpan _maximumRunTimeInSec; // 5 minutes in debug. 30 seconds in release.
+    private readonly bool _debuggerAttached = Debugger.IsAttached;
     private readonly CancellationTokenSource _cancellationTokenSource = new();
 
     public PacketManager(IEnumerable<IPacketEvent> incomingPackets, ILogger<PacketManager> logger, TimeProvider? clock = null)
     {
-        _maximumRunTimeInSec = Debugger.IsAttached ? TimeSpan.FromMinutes(30) : TimeSpan.FromSeconds(5);
         _logger = logger;
         _clock = clock ?? TimeProvider.System;
 
@@ -113,9 +109,13 @@ public sealed class PacketManager : IPacketManager, IDisposable
             return;
         }
 
-        // The trusted camera renderer has its own bounded deadline. Other packet limits stay unchanged.
-        var timeout = pak is RenderRoomEvent or RenderRoomThumbnailEvent
-            ? TimeSpan.FromSeconds(30) : _maximumRunTimeInSec;
+        var timeout = pak switch
+        {
+            RenderRoomEvent or RenderRoomThumbnailEvent => TimeSpan.FromSeconds(30),
+            _ when _debuggerAttached => TimeSpan.FromMinutes(30),
+            SSOTicketEvent => TimeSpan.FromSeconds(10),
+            _ => TimeSpan.FromSeconds(5)
+        };
         await task.WaitAsync(timeout, _clock, _cancellationTokenSource.Token).ContinueWith(t =>
         {
             if (t.IsFaulted && t.Exception != null) {

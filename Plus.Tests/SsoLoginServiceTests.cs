@@ -1,7 +1,10 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Reflection;
+using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Attributes;
+using Plus.Communication.Packets;
+using Plus.Communication.Packets.Incoming;
 using Plus.Communication.Packets.Incoming.Handshake;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Core;
@@ -47,6 +50,24 @@ public class SsoLoginServiceTests
         Assert.True(Attribute.IsDefined(typeof(SSOTicketEvent), typeof(NoAuthenticationRequiredAttribute)));
         login.Completed.SetResult();
         await pending;
+    }
+
+    [Theory]
+    [InlineData(9999, false)]
+    [InlineData(10000, true)]
+    public async Task SsoLoginClosesTheConnectionOnlyAtTenSeconds(int elapsedMilliseconds, bool closed)
+    {
+        var clock = new FakeTimeProvider();
+        var login = new PendingLogin();
+        using var manager = new PacketManager([new SSOTicketEvent(login)], TestLogging.For<PacketManager>(), clock);
+        var (client, _) = HabbiconTestSupport.Client(null);
+
+        var pending = manager.TryExecutePacket(client, ClientPacketHeader.SSOTicketEvent, HabbiconTestSupport.Incoming("ticket"));
+        clock.Advance(TimeSpan.FromMilliseconds(elapsedMilliseconds));
+        login.Completed.SetResult();
+        await pending;
+
+        Assert.Equal(closed, client.Closed.IsCancellationRequested);
     }
 
     [Theory]

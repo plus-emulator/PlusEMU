@@ -25,12 +25,13 @@ public sealed class HabboContentDecember2026Tests
     }
 
     [Fact]
-    public void SilverOffersAreNotSoldForFree()
+    public void SilverOffersAreSoldForTheSameNumberOfDiamonds()
     {
-        var sql = FreshInstall();
+        var offers = Section(FreshInstall(), "catalog_offers");
 
-        Assert.DoesNotContain("(35505,'nft_h26_candycane',", Section(sql, "catalog_offers"));
-        Assert.DoesNotContain("(35505, 'nft_h26_candycane',", File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/190_CatalogHabboDecember2026.sql")));
+        Assert.Contains("(35376,'nft_h26_nutbowl',0,65,5,", offers);
+        Assert.Contains("(35505,'nft_h26_candycane',0,55,5,", offers);
+        Assert.Contains("(35306,'nft_h26_iceskaterack',0,210,5,", offers);
     }
 
     [Fact]
@@ -38,8 +39,7 @@ public sealed class HabboContentDecember2026Tests
     {
         var figuredata = File.ReadAllText(HabbiconPacketTests.Repo("Config/figuredata.xml"));
 
-        foreach (var id in new[] { 6659, 6660, 6661, 6665, 6669, 6670, 6671, 6672, 6673 })
-        {
+        foreach (var id in new[] { 6659, 6660, 6661, 6665, 6669, 6670, 6671, 6672, 6673 }) {
             Assert.Matches($"<set id=\"{id}\" ", figuredata);
         }
     }

@@ -3,7 +3,7 @@
 -- - Offers Habbo lists on a page this hotel already has. A new offer gets Habbo's offer id, key and prices.
 -- - A Habbo offer id this hotel already has is only linked to the page, when the key and the products match.
 -- - Furniture with no public Habbo offer gets a price 0 offer on its furni line page under Staff > Other (the page is made when missing).
--- - Offers Habbo prices in silver are left out: this hotel has no silver price, so they would be free.
+-- - This hotel has no silver, so an offer Habbo prices in silver costs the same number of diamonds.
 -- Furniture is found by item name. Migration 189 adds the new furniture rows, so it must run first: an offer whose furniture
 -- is missing is skipped, and so is every Staff offer for a missing row. Existing offers and pages are not changed.
 -- Idempotent: reruns end in the same state.
@@ -249,6 +249,7 @@ INSERT INTO offer_plan_190 (offer_id, offer_key, cost_credits, cost_points, poin
     (33139, 'xmas_c25_treetopper2', 3, 0, 0, 0, 1, ''),
     (33141, 'xmas_c25_snowytree', 3, 0, 0, 0, 1, ''),
     (33142, 'xmas_c25_largeicehole', 3, 0, 0, 0, 1, ''),
+    (35306, 'nft_h26_iceskaterack', 0, 210, 5, 0, 0, ''),
     (35318, 'xmas_c26_candycanebumpercar', 4, 10, 5, 0, 1, ''),
     (35319, 'xmas_c26_candycanelamppost', 4, 0, 0, 0, 1, ''),
     (35320, 'xmas_c26_candycanelane', 3, 0, 0, 0, 1, ''),
@@ -265,6 +266,7 @@ INSERT INTO offer_plan_190 (offer_id, offer_key, cost_credits, cost_points, poin
     (35344, 'xmas_c26_ticketbooth', 6, 10, 5, 0, 1, ''),
     (35345, 'xmas_c26_xmasmonorailsleigh', 9, 10, 5, 0, 1, ''),
     (35353, 'xmas_c26_themeparkbackground', 6, 0, 0, 0, 1, ''),
+    (35376, 'nft_h26_nutbowl', 0, 65, 5, 0, 0, ''),
     (35382, 'sc26_popcornbucket', 0, 50, 102, 0, 1, ''),
     (35383, 'sc26_xmasmerch', 0, 150, 102, 0, 1, ''),
     (35384, 'sc26_xmasshopstand', 0, 300, 102, 0, 1, ''),
@@ -273,6 +275,7 @@ INSERT INTO offer_plan_190 (offer_id, offer_key, cost_credits, cost_points, poin
     (35444, 'ducket_c26_plantpot', 0, 50, 0, 0, 1, ''),
     (35450, 'ducket_c27_tinygreenhouse', 0, 350, 0, 0, 1, ''),
     (35451, 'ducket_c27_wateringcan', 0, 50, 0, 0, 1, ''),
+    (35505, 'nft_h26_candycane', 0, 55, 5, 0, 0, ''),
     (35510, 'dia_c27_wateringcan', 0, 2, 5, 0, 0, ''),
     (35511, 'dia_c27_tinygreenhouse', 0, 4, 5, 0, 0, ''),
     (35512, 'dia_c26_birdfeeder', 0, 3, 5, 0, 0, ''),
@@ -398,6 +401,7 @@ INSERT INTO product_plan_190 (offer_id, position, product_type, furniture_type, 
     (33139, 0, 'furni', 's', 'xmas_c25_treetopper2', NULL, NULL, 1),
     (33141, 0, 'furni', 's', 'xmas_c25_snowytree', NULL, NULL, 1),
     (33142, 0, 'furni', 's', 'xmas_c25_largeicehole', NULL, NULL, 1),
+    (35306, 0, 'furni', 's', 'nft_h26_iceskaterack', NULL, NULL, 1),
     (35318, 0, 'furni', 's', 'xmas_c26_candycanebumpercar', NULL, NULL, 1),
     (35319, 0, 'furni', 's', 'xmas_c26_candycanelamppost', NULL, NULL, 1),
     (35320, 0, 'furni', 's', 'xmas_c26_candycanelane', NULL, NULL, 1),
@@ -414,6 +418,7 @@ INSERT INTO product_plan_190 (offer_id, position, product_type, furniture_type, 
     (35344, 0, 'furni', 's', 'xmas_c26_ticketbooth', NULL, NULL, 1),
     (35345, 0, 'furni', 's', 'xmas_c26_xmasmonorailsleigh', NULL, NULL, 1),
     (35353, 0, 'furni', 'i', 'xmas_c26_themeparkbackground', NULL, NULL, 1),
+    (35376, 0, 'furni', 's', 'nft_h26_nutbowl', NULL, NULL, 1),
     (35382, 0, 'furni', 's', 'sc26_popcornbucket', NULL, NULL, 1),
     (35383, 0, 'furni', 's', 'sc26_xmasmerch', NULL, NULL, 1),
     (35384, 0, 'furni', 's', 'sc26_xmasshopstand', NULL, NULL, 1),
@@ -422,6 +427,7 @@ INSERT INTO product_plan_190 (offer_id, position, product_type, furniture_type, 
     (35444, 0, 'furni', 's', 'ducket_c26_plantpot', NULL, NULL, 1),
     (35450, 0, 'furni', 's', 'ducket_c27_tinygreenhouse', NULL, NULL, 1),
     (35451, 0, 'furni', 's', 'ducket_c27_wateringcan', NULL, NULL, 1),
+    (35505, 0, 'furni', 's', 'nft_h26_candycane', NULL, NULL, 1),
     (35510, 0, 'furni', 's', 'ducket_c27_wateringcan', NULL, NULL, 1),
     (35511, 0, 'furni', 's', 'ducket_c27_tinygreenhouse', NULL, NULL, 1),
     (35512, 0, 'furni', 's', 'ducket_c26_birdfeeder', NULL, NULL, 1),
@@ -958,6 +964,9 @@ INSERT INTO link_plan_190 (catalog_mode, page_link, offer_id, offer_key, habbo_i
     ('NORMAL', 'ducket_furni', 35443, 'ducket_c26_birdfeeder', 1, 1, 'insert'),
     ('NORMAL', 'ducket_furni', 35451, 'ducket_c27_wateringcan', 2, 2, 'insert'),
     ('NORMAL', 'ducket_furni', 35450, 'ducket_c27_tinygreenhouse', 3, 3, 'insert'),
+    ('NORMAL', 'silver_shop', 35376, 'nft_h26_nutbowl', 0, 0, 'insert'),
+    ('NORMAL', 'silver_shop', 35505, 'nft_h26_candycane', 1, 1, 'insert'),
+    ('NORMAL', 'silver_shop', 35306, 'nft_h26_iceskaterack', 2, 2, 'insert'),
     ('NORMAL', 'ducket_diamonds', 35513, 'dia_c26_plantpot', 0, 0, 'insert'),
     ('NORMAL', 'ducket_diamonds', 35510, 'dia_c27_wateringcan', 1, 1, 'insert'),
     ('NORMAL', 'ducket_diamonds', 35512, 'dia_c26_birdfeeder', 2, 2, 'insert'),
@@ -1576,6 +1585,18 @@ UPDATE catalog_page_offers po JOIN link_plan_190 l ON l.page_id = po.page_id AND
 SET po.position = po.position + 1 WHERE po.position >= 3;
 INSERT IGNORE INTO catalog_page_offers (page_id, offer_id, position)
 SELECT l.page_id, l.offer_id, 3 FROM link_plan_190 l WHERE l.catalog_mode = 'NORMAL' AND l.page_link = 'ducket_furni' AND l.offer_id = 35450 AND l.ok = 1 AND l.linked = 0;
+UPDATE catalog_page_offers po JOIN link_plan_190 l ON l.page_id = po.page_id AND l.catalog_mode = 'NORMAL' AND l.page_link = 'silver_shop' AND l.offer_id = 35376 AND l.ok = 1 AND l.linked = 0
+SET po.position = po.position + 1 WHERE po.position >= 0;
+INSERT IGNORE INTO catalog_page_offers (page_id, offer_id, position)
+SELECT l.page_id, l.offer_id, 0 FROM link_plan_190 l WHERE l.catalog_mode = 'NORMAL' AND l.page_link = 'silver_shop' AND l.offer_id = 35376 AND l.ok = 1 AND l.linked = 0;
+UPDATE catalog_page_offers po JOIN link_plan_190 l ON l.page_id = po.page_id AND l.catalog_mode = 'NORMAL' AND l.page_link = 'silver_shop' AND l.offer_id = 35505 AND l.ok = 1 AND l.linked = 0
+SET po.position = po.position + 1 WHERE po.position >= 1;
+INSERT IGNORE INTO catalog_page_offers (page_id, offer_id, position)
+SELECT l.page_id, l.offer_id, 1 FROM link_plan_190 l WHERE l.catalog_mode = 'NORMAL' AND l.page_link = 'silver_shop' AND l.offer_id = 35505 AND l.ok = 1 AND l.linked = 0;
+UPDATE catalog_page_offers po JOIN link_plan_190 l ON l.page_id = po.page_id AND l.catalog_mode = 'NORMAL' AND l.page_link = 'silver_shop' AND l.offer_id = 35306 AND l.ok = 1 AND l.linked = 0
+SET po.position = po.position + 1 WHERE po.position >= 2;
+INSERT IGNORE INTO catalog_page_offers (page_id, offer_id, position)
+SELECT l.page_id, l.offer_id, 2 FROM link_plan_190 l WHERE l.catalog_mode = 'NORMAL' AND l.page_link = 'silver_shop' AND l.offer_id = 35306 AND l.ok = 1 AND l.linked = 0;
 UPDATE catalog_page_offers po JOIN link_plan_190 l ON l.page_id = po.page_id AND l.catalog_mode = 'NORMAL' AND l.page_link = 'dynamic_product_category_chair' AND l.offer_id = 1894 AND l.ok = 1 AND l.linked = 0
 SET po.position = po.position + 1 WHERE po.position >= 96;
 INSERT IGNORE INTO catalog_page_offers (page_id, offer_id, position)
@@ -1732,7 +1753,6 @@ INSERT INTO staff_plan_190 (line, item_name, furniture_type) VALUES
     ('newyear_2027', 'clothing_r26_popbottlegold', 's'),
     ('newyear_2027', 'year2027', 'i'),
     ('nft2026', 'clothing_nt_merchxmas26', 's'),
-    ('nft2026', 'nft_h26_candycane', 's'),
     ('nft2027', 'clothing_nft27_geometricglasses', 's'),
     ('nft2027', 'clothing_nft27_nordicbun', 's'),
     ('nft2027', 'clothing_nft27_nynecklace', 's'),

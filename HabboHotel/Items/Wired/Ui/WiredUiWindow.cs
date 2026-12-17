@@ -1,0 +1,82 @@
+using System.Collections.Immutable;
+
+namespace Plus.HabboHotel.Items.Wired.Ui;
+
+/// <summary>The window kinds of the data block. Type 4 does not exist.</summary>
+public enum WiredUiWindowType : short
+{
+    Notification = 0,
+    Warning = 1,
+    Confirmation = 2,
+    Keyboard = 3,
+    Cutscene = 5
+}
+
+/// <summary>The answer of a UI furni save. The client shows it as <c>wired.ui.error.&lt;code&gt;</c>.</summary>
+public enum WiredUiSaveResult
+{
+    Ok = 0,
+    TypeMismatch = 1,
+    TitleTooLong = 2,
+    BodyTooLong = 3,
+    ButtonTooLong = 4,
+    GroupTooLong = 5,
+    NoRights = 6,
+    NotInRoom = 7,
+    EditingDisabled = 9,
+    GroupInvalid = 10,
+    KeysInvalid = 19
+}
+
+/// <summary>The result of a UI input: accepted, or rejected because the window does not take that input now.</summary>
+public enum WiredUiInputResult
+{
+    Accepted = 0,
+    Rejected = 2
+}
+
+/// <summary>
+/// One player-made window: the UI furni it belongs to, its Window Group, its title and the content of its type.
+/// An empty text means the client shows its default text.
+/// </summary>
+public sealed record WiredUiWindow(uint FurniId, string Group, string Title, WiredUiContent Content)
+{
+    public WiredUiWindowType Type => Content.Type;
+}
+
+/// <summary>The part of a window that depends on its type. Each type has its own record, so a window cannot hold fields of another type.</summary>
+public abstract record WiredUiContent
+{
+    private protected WiredUiContent() { }
+
+    public abstract WiredUiWindowType Type { get; }
+}
+
+public sealed record WiredUiNotification(string Body, string Primary) : WiredUiContent
+{
+    public override WiredUiWindowType Type => WiredUiWindowType.Notification;
+}
+
+/// <summary>A warning has a second button only when <see cref="Secondary"/> is not null.</summary>
+public sealed record WiredUiWarning(string Body, string Primary, string? Secondary) : WiredUiContent
+{
+    public override WiredUiWindowType Type => WiredUiWindowType.Warning;
+}
+
+public sealed record WiredUiConfirmation(string Body, string Primary, string Secondary) : WiredUiContent
+{
+    public override WiredUiWindowType Type => WiredUiWindowType.Confirmation;
+}
+
+/// <summary>The selected key codes in the order the editor sent them.</summary>
+public sealed record WiredUiKeyboard(ImmutableArray<int> Keys, bool BindWasd, bool Repeat) : WiredUiContent
+{
+    public override WiredUiWindowType Type => WiredUiWindowType.Keyboard;
+}
+
+public sealed record WiredUiCutscene(string Id, ImmutableArray<WiredUiCutsceneOption> Options) : WiredUiContent
+{
+    public override WiredUiWindowType Type => WiredUiWindowType.Cutscene;
+}
+
+public readonly record struct WiredUiCutsceneOption(string Id, string Text);

@@ -95,7 +95,7 @@ public static class WiredUiRules
             return WiredUiSaveResult.ButtonTooLong;
         }
 
-        var group = Group(window.Group);
+        var group = window.Group;
 
         if (group.Length > MaxGroup) {
             return WiredUiSaveResult.GroupTooLong;
@@ -110,13 +110,9 @@ public static class WiredUiRules
                 ? WiredUiSaveResult.KeysInvalid : WiredUiSaveResult.Ok;
     }
 
-    // A group of only spaces is saved as no group.
-    public static string Group(string sent) => sent.Trim(' ');
-
-    /// <summary>The window as it is stored: its texts through the word filter, its group trimmed and never filtered.</summary>
+    /// <summary>The window as it is stored: its texts through the word filter, its group never filtered.</summary>
     public static WiredUiWindow Stored(WiredUiWindow window, Func<string, string> filter) => window with
     {
-        Group = Group(window.Group),
         Title = filter(window.Title),
         Content = window.Content switch
         {

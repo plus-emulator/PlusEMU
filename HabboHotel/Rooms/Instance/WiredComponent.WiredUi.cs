@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
+using Plus.Communication.Packets.Outgoing.Rooms.Notifications;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
@@ -71,6 +72,15 @@ public partial class WiredComponent
                 var saved = WiredUiRules.Stored(window, filter);
                 UiWindowStore.Save(saved, item.Definition.ItemName);
                 _ui.Remember(saved);
+
+                if (saved != window) {
+                    session.Send(new RoomNotificationComposer("content_moderation.message_blocked", new Dictionary<string, string>
+                    {
+                        { "context", "WIRED_CHAT" },
+                        { "message", "Bobba! That text was flagged by our system. Please try again." }
+                    }));
+                }
+
                 session.Send(new ObjectDataUpdateComposer(furniId, ""));
             }
         }

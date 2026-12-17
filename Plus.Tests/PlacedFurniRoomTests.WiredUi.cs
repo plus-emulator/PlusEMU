@@ -168,7 +168,8 @@ public partial class PlacedFurniRoomTests
         { UiNote, [(short)0, "g_9_z", "", "", ""], 0 },
         { UiNote, [(short)1, "", "", "", "", false], 1 },
         { UiNote, [(short)2, "", "", "", "", ""], 1 },
-        { UiNote, [(short)0, " ", " ", " ", " "], 0 },
+        { UiNote, [(short)0, "", " ", " ", " "], 0 },
+        { UiNote, [(short)0, " ", "", "", ""], 10 },
         { UiKeys, [(short)3, "", "", 0, true, true], 19 },
         { UiKeys, [(short)3, "", "", 2, 65, 65, true, true], 19 },
         { UiKeys, [(short)3, "", "", 1, 84, true, true], 19 },
@@ -308,8 +309,8 @@ public partial class PlacedFurniRoomTests
 
         Assert.Equal("saved", await SaveUiBox(UiInputTrigger, "wf_trg_ui_input", [UiNote], "notification.primary\tkeyboard.key_space"));
 
-        Assert.Equal((new[] { "keyboard.key_space", "notification.primary" }, true), UiEnvironment(_client));
-        Assert.Equal((new[] { "keyboard.key_space", "notification.primary" }, true), UiEnvironment(visitorClient));
+        AssertUiEnvironment(new[] { "keyboard.key_space", "notification.primary" }, true, _client);
+        AssertUiEnvironment(new[] { "keyboard.key_space", "notification.primary" }, true, visitorClient);
     }
 
     [Fact]
@@ -324,7 +325,7 @@ public partial class PlacedFurniRoomTests
         visitorClient.Packets.Clear();
         _room.GetWired().SendEnvironment(visitorClient);
 
-        Assert.Equal((new[] { "keyboard.key_space", "notification.close", "notification.primary" }, true), UiEnvironment(visitorClient));
+        AssertUiEnvironment(new[] { "keyboard.key_space", "notification.close", "notification.primary" }, true, visitorClient);
     }
 
     [Fact]
@@ -334,12 +335,13 @@ public partial class PlacedFurniRoomTests
         _room.GetWired().UiWindowStore = _uiStore;
 
         _room.GetWired().SendEnvironment(visitorClient);
-        Assert.Equal((Array.Empty<string>(), false), UiEnvironment(visitorClient));
+        AssertUiEnvironment(Array.Empty<string>(), false, visitorClient);
 
+        visitorClient.Packets.Clear();
         PlaceUi(UiNote, "wf_ui_notification", 3, 0);
         Assert.DoesNotContain(visitorClient.Packets, packet => packet.Header == ServerPacketHeader.WiredEnvironmentComposer);
         _room.GetWired().SendEnvironment(visitorClient);
-        Assert.Equal((Array.Empty<string>(), true), UiEnvironment(visitorClient));
+        AssertUiEnvironment(Array.Empty<string>(), true, visitorClient);
     }
 
     [Fact]
@@ -559,6 +561,7 @@ public partial class PlacedFurniRoomTests
 
         Assert.Empty(UiEvents(visitorClient));
         Assert.Empty(UiEvents(_client));
+        visitorClient.GetHabbo().CurrentRoom = _room;
         Assert.True(_room.GetRoomUserManager().AddAvatarToRoom(visitorClient));
         visitorClient.Packets.Clear();
         Assert.Equal(["result 951 1 primary 2 ''"], await UiInput(visitorClient, UiNote, 1, "primary"));
@@ -800,6 +803,14 @@ public partial class PlacedFurniRoomTests
         WiredUiCutscene cutscene => $"{window} [{string.Join(',', cutscene.Options)}]",
         _ => window.ToString()
     };
+
+    private static void AssertUiEnvironment(string[] listened, bool customUi, TestClient client)
+    {
+        var (sentListened, sentCustomUi) = UiEnvironment(client);
+
+        Assert.Equal(listened, sentListened);
+        Assert.Equal(customUi, sentCustomUi);
+    }
 
     private static (string[] Listened, bool CustomUi) UiEnvironment(TestClient client)
     {

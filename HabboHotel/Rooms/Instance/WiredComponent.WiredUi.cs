@@ -1,11 +1,13 @@
 using System.Buffers.Binary;
 using System.Collections.Immutable;
+using Plus.Communication.Packets;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Ui;
 
 namespace Plus.HabboHotel.Rooms.Instance;
@@ -76,6 +78,101 @@ public partial class WiredComponent
         session.Send(new WiredUiUpdateResultComposer(furniId, result.Value));
 
         return true;
+    });
+
+    /// <summary>An input from a user's window. Its UI Input stacks run at once, so their output comes before the input's answer.</summary>
+    internal void UiInput(GameClient session, uint furniId, int requestId, string input) =>
+        RunForUser(session, user => _ui.Input(user.HabboId, furniId, requestId, input, _engine.NowMilliseconds));
+
+    internal void UiUserClosed(GameClient session, uint furniId) => RunForUser(session, user => _ui.UserClosed(user.HabboId, furniId));
+
+    /// <summary>Open UI: shows each picked window to each user. Runs inside the effect of <paramref name="context"/>.</summary>
+    internal bool OpenUi(WiredRuntimeContext context, RoomUser[] users, uint[] picks, bool closeExisting)
+    {
+        var windows = picks.Select(furniId => UiFurni(furniId) is { } item ? UiWindow(item) : null).OfType<WiredUiWindow>().ToArray();
+        var changed = false;
+
+        foreach (var user in users) {
+            changed |= RunUi(user, _ui.Open(user.HabboId, windows, closeExisting), context);
+        }
+
+        return changed;
+    }
+
+    /// <summary>Close UI: closes each picked window, and with <paramref name="sameGroup"/> the open window of its group.</summary>
+    internal bool CloseUi(WiredRuntimeContext context, RoomUser[] users, uint[] picks, bool sameGroup)
+    {
+        var changed = false;
+
+        foreach (var user in users) {
+            changed |= RunUi(user, _ui.Close(user.HabboId, picks, sameGroup), context);
+        }
+
+        return changed;
+    }
+
+    internal bool UiIsOpen(int habboId, uint furniId, bool sameGroup) => _ui.IsOpen(habboId, furniId, sameGroup);
+
+    private void RunForUser(GameClient session, Func<RoomUser, List<WiredUiStep>> decide)
+    {
+        if (!ReferenceEquals(session.GetHabbo()?.CurrentRoom, _room) || _room.GetRoomUserManager()?.GetRoomUserByHabbo(session.GetHabbo().Id) is not { } user) {
+            return;
+        }
+
+        WithRoomOwner(true, () => _engine.Mutate(() => RunUi(user, decide(user))));
+        FlushSpeechOutput();
+    }
+
+    // The packets wait with the chat output of the stacks the steps fire, so the user gets both in the order of the steps. Inside an
+    // effect, the effects of the UI Closed stacks run after that effect, so the steps after them wait for them.
+    private bool RunUi(RoomUser user, IReadOnlyList<WiredUiStep> steps, WiredRuntimeContext? effect = null)
+    {
+        void Send(IServerPacket packet)
+        {
+            if (user.GetClient() is { } client) {
+                AfterFlash(() => client.Send(packet));
+            }
+        }
+
+        for (var index = 0; index < steps.Count; index++) {
+            var step = steps[index];
+
+            switch (step.Kind) {
+                case WiredUiStepKind.Show:
+                    Send(new WiredUiShowComposer(step.Window!));
+                    break;
+                case WiredUiStepKind.Close:
+                    Send(new WiredUiCloseComposer(step.FurniId));
+                    break;
+                case WiredUiStepKind.Result:
+                    Send(new WiredUiInputResultComposer(step.FurniId, step.RequestId, step.Input, step.Result, ""));
+                    break;
+                case WiredUiStepKind.Input:
+                    FireUi(WiredEventKind.UiInput, user, step.FurniId, step.Input);
+                    break;
+                case WiredUiStepKind.Closed:
+                    FireUi(WiredEventKind.UiClosed, user, step.FurniId, "");
+                    var rest = steps.Skip(index + 1).ToArray();
+
+                    if (effect != null && rest.Length > 0 && _engine.ScheduleAux(effect, 0, () => RunUi(user, rest, effect))) {
+                        return true;
+                    }
+
+                    break;
+            }
+        }
+
+        return steps.Count > 0;
+    }
+
+    // The UI triggers run at once, inside the input or the stack that caused them.
+    private void FireUi(WiredEventKind kind, RoomUser user, uint furniId, string input) => _engine.DispatchAtOnce(new(kind)
+    {
+        Actor = user,
+        EventItem = UiFurni(furniId),
+        Code = unchecked((int)furniId),
+        Message = input,
+        Visits = _room.GetRoomUserManager()?.Visits ?? int.MaxValue
     });
 
     /// <summary>

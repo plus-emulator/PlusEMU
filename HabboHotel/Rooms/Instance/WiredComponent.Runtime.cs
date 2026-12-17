@@ -151,6 +151,7 @@ public partial class WiredComponent
         WiredBotTargets.For(_room).Forget(actor);
         WiredGameState.For(_room).Forget(actor);
         ForgetUserVisualization(actor.VirtualId);
+        _ui.Leave(actor.HabboId);
 
         return true;
     });

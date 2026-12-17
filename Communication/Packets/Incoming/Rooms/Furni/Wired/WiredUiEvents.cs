@@ -35,11 +35,25 @@ public sealed class WiredUiUpdateConfigurationEvent(IWordFilterManager wordFilte
 /// <summary>[furni id, request id, input name, value]: a user pressed a button or a key of an open window.</summary>
 public sealed class WiredUiInputEvent : RoomPacketEvent
 {
-    public override Task Parse(Room room, GameClient session, IIncomingPacket packet) => Task.CompletedTask;
+    public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
+    {
+        var furniId = BuildersClubItemIds.FromWire(packet.ReadUInt());
+        var requestId = packet.ReadInt();
+        var input = packet.ReadString();
+        packet.ReadString();
+        room.GetWired().UiInput(session, furniId, requestId, input);
+
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>[furni id]: the user closed a window.</summary>
 public sealed class WiredUiCloseEvent : RoomPacketEvent
 {
-    public override Task Parse(Room room, GameClient session, IIncomingPacket packet) => Task.CompletedTask;
+    public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
+    {
+        room.GetWired().UiUserClosed(session, BuildersClubItemIds.FromWire(packet.ReadUInt()));
+
+        return Task.CompletedTask;
+    }
 }

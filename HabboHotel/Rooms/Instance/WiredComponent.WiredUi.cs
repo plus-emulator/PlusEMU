@@ -175,6 +175,18 @@ public partial class WiredComponent
         Visits = _room.GetRoomUserManager()?.Visits ?? int.MaxValue
     });
 
+    private ImmutableArray<string> ListenedUiInputs() =>
+        WiredUiRules.ListenedInputs(ConfiguredBoxes(WiredUiRules.InputTrigger).Select(box => box.Configuration.Text));
+
+    private void UiInputTriggerSaved()
+    {
+        var environment = Environment();
+
+        foreach (var user in _room.GetRoomUserManager()?.GetRoomUsers() ?? []) {
+            user.GetClient()?.Send(environment);
+        }
+    }
+
     /// <summary>
     /// The key a save of a UI box is refused with, or null. Every picked furni must be a UI furni, and UI Input must list inputs of the
     /// room's UI furni.

@@ -34,7 +34,10 @@ public partial class WiredComponent
         }
 
         foreach (var viewer in _fxViewers.Keys.Where(viewer => ReferenceEquals(users.GetRoomUserByVirtualId(viewer.VirtualId), viewer))) {
-            viewer.GetClient()?.Send(new WiredEnvironmentComposer(_clickUserTriggers.Count != 0, EnabledAchievements()));
+            viewer.GetClient()?.Send(Environment());
         }
     }
+
+    private WiredEnvironmentComposer Environment() =>
+        new(_clickUserTriggers.Count != 0, EnabledAchievements(), ListenedUiInputs(), UiFurniInRoom().Any());
 }

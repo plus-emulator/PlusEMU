@@ -41,7 +41,12 @@ public static class WiredUiRules
     // The 41 keys the keyboard editor offers: 0-9, A-Z without T (it focuses the chat), Enter, Space and the arrows.
     private static readonly FrozenDictionary<int, string> KeyNames = new Dictionary<int, string>
     {
-        [13] = "key_enter", [32] = "key_space", [37] = "key_left", [38] = "key_up", [39] = "key_right", [40] = "key_down"
+        [13] = "key_enter",
+        [32] = "key_space",
+        [37] = "key_left",
+        [38] = "key_up",
+        [39] = "key_right",
+        [40] = "key_down"
     }.Concat(Enumerable.Range('0', 10).Select(code => KeyValuePair.Create(code, "key_" + (char)code)))
         .Concat(Enumerable.Range('A', 26).Where(code => code != 'T').Select(code => KeyValuePair.Create(code, "key_" + char.ToLowerInvariant((char)code))))
         .ToFrozenDictionary();

@@ -25,7 +25,7 @@ using Plus.HabboHotel.Rooms;
 namespace Plus.HabboHotel.Users;
 
 public sealed record FigureUpdateRequest(string Gender, string Figure);
-public sealed record SoundVolumeRequest(int System, int Furni, int Music);
+public sealed record SoundVolumeRequest(int System, int Furni, int Music, int? Wired = null);
 
 public interface IUserProfileService
 {
@@ -47,6 +47,7 @@ public interface IUserProfileService
     Task SetChatDisplayPreferences(GameClient session, int chatMode, int bubbleWidth, int scrollSpeed);
     Task SetChatSize(GameClient session, int chatSize);
     Task SetOnlineIndicatorPreference(GameClient session, int preference);
+    Task SetKeyboardLayout(GameClient session, int layout);
     void SetFriendBarState(GameClient session, int state);
     Task SetWiredPreferences(GameClient session, WiredAccountPreferences preferences);
 }
@@ -407,6 +408,8 @@ public sealed class UserProfileService(
 
         return Task.CompletedTask;
     }
+
+    public Task SetKeyboardLayout(GameClient session, int layout) => throw new NotImplementedException();
 
     private static bool InRange(int value, int max) => value >= 0 && value <= max;
 

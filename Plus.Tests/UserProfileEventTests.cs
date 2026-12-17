@@ -125,6 +125,7 @@ public sealed class UserProfileEventTests
         public Task SetChatDisplayPreferences(GameClient session, int chatMode, int bubbleWidth, int scrollSpeed) => Task.CompletedTask;
         public Task SetChatSize(GameClient session, int chatSize) => Task.CompletedTask;
         public Task SetOnlineIndicatorPreference(GameClient session, int preference) => Task.CompletedTask;
+        public Task SetKeyboardLayout(GameClient session, int layout) => Task.CompletedTask;
         public Task SetMessengerInvitePreference(GameClient session, bool enabled)
         {
             Invites = enabled;

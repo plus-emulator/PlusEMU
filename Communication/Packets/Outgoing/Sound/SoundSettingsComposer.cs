@@ -13,10 +13,11 @@ public class SoundSettingsComposer : IServerPacket
     private readonly int _friendBarState;
     private readonly WiredAccountPreferences _wired;
     private readonly ChatDisplayPreferences _display;
+    private readonly int _keyboardLayout;
 
     public uint MessageId => ServerPacketHeader.SoundSettingsComposer;
 
-    public SoundSettingsComposer(IEnumerable<int> volumes, bool chatPreference, bool invitesStatus, bool focusPreference, int friendBarState, WiredAccountPreferences wired, ChatDisplayPreferences display)
+    public SoundSettingsComposer(IEnumerable<int> volumes, bool chatPreference, bool invitesStatus, bool focusPreference, int friendBarState, WiredAccountPreferences wired, ChatDisplayPreferences display, int keyboardLayout)
     {
         _volumes = volumes.ToArray();
         _chatPreference = chatPreference;
@@ -25,10 +26,11 @@ public class SoundSettingsComposer : IServerPacket
         _friendBarState = friendBarState;
         _wired = wired;
         _display = display;
+        _keyboardLayout = keyboardLayout;
     }
 
     public static SoundSettingsComposer For(Habbo habbo) => new(habbo.ClientVolume, habbo.ChatPreference, habbo.AllowMessengerInvites,
-        habbo.FocusPreference, FriendBarStateUtility.GetInt(habbo.FriendbarState), habbo.WiredPreferences, habbo.ChatDisplay);
+        habbo.FocusPreference, FriendBarStateUtility.GetInt(habbo.FriendbarState), habbo.WiredPreferences, habbo.ChatDisplay, habbo.KeyboardLayout);
 
     public void Compose(IOutgoingPacket packet)
     {

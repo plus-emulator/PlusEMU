@@ -38,6 +38,7 @@ public static class ClientPacketHeader
     public const uint SetChatStylePreferenceEvent = 3551;
     public const uint SetChatDisplayPreferencesEvent = 1626;
     public const uint SetOnlineIndicatorPreferenceEvent = 3014;
+    public const uint SetKeyboardLayoutPreferenceEvent = 1564;
     public const uint SetChatPreferenceEvent = 65476;
 
     // Catalog

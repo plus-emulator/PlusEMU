@@ -56,10 +56,10 @@ public sealed class WiredOctoberRuntimeTests
     [Fact]
     public void EnvironmentPacketListsTheEnabledAchievements()
     {
-        // [click user wired, n, achievement x n], nothing after.
+        // [click user wired, n, achievement x n, n, listened input x n, custom input window].
         var packet = new HabbiconTestSupport.RecordingPacket();
         new WiredEnvironmentComposer(true, ["ACH_RoomEntry", "ACH_Login"]).Compose(packet);
-        Assert.Equal(new object[] { true, 2, "ACH_RoomEntry", "ACH_Login" }, packet.Writes);
+        Assert.Equal(new object[] { true, 2, "ACH_RoomEntry", "ACH_Login", 0, false }, packet.Writes);
     }
 
     [Theory]

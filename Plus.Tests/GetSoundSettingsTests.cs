@@ -15,7 +15,7 @@ public sealed class GetSoundSettingsTests
     private const string FullFrame =
         "00000014" + "0000001E" + "00000028" + "01" + "00" + "01" + "00000001" + "00000000" +
         "01" + "00" + "01" + "00000000" + "01" + "00" + "0006766F6C746572" +
-        "00000000" + "00000000" + "00000001" + "00000001" + "00000000";
+        "00000000" + "00000000" + "00000001" + "00000001" + "00000000" + "00000000" + "FFFFFFFF";
 
     private static Habbo User() => new()
     {
@@ -75,7 +75,7 @@ public sealed class GetSoundSettingsTests
         Assert.Equal(FullFrame, Convert.ToHexString(sent[0].Payload));
         Assert.Equal("00000001" + "00000002" + "00000003" + "01" + "00" + "01" + "00000001" + "00000000" +
             "01" + "00" + "01" + "00000000" + "01" + "01" + "0000" +
-            "00000000" + "00000000" + "00000001" + "00000001" + "00000000", Convert.ToHexString(sent[1].Payload));
+            "00000000" + "00000000" + "00000001" + "00000001" + "00000000" + "00000000" + "FFFFFFFF", Convert.ToHexString(sent[1].Payload));
     }
 
     [Fact]

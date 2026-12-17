@@ -40,7 +40,7 @@ public sealed class UserUpdateComposerGrammarTests
 
     private sealed record ReadUser(int Index, int X, int Y, string Z, int Head, int Body, int Third, string Status);
 
-    // i32 count; per user index, x, y, z string, head, body, third, status string. Anything short or left over is a failure.
+    // i32 count; per user index, x, y, z string, head, body, third, status string, room group role. Anything short or left over is a failure.
     private static List<ReadUser> ReadUserUpdate(byte[] bytes)
     {
         var position = 0;
@@ -68,6 +68,7 @@ public sealed class UserUpdateComposerGrammarTests
 
         for (var i = 0; i < count; i++) {
             users.Add(new(Int(), Int(), Int(), String(), Int(), Int(), Int(), String()));
+            Assert.Equal(0, Int());
         }
 
         Assert.Equal(bytes.Length, position);

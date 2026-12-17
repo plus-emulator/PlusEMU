@@ -400,6 +400,7 @@ public sealed class RoomUnitMoveTests
                 var (head, body) = (packet.ReadInt(), packet.ReadInt());
                 packet.ReadInt();
                 var status = packet.ReadString();
+                packet.ReadInt();
 
                 if (id == unit.VirtualId) {
                     return (x, y, head, body, status.Contains("/mv "));

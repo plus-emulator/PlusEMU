@@ -1,4 +1,5 @@
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 
@@ -7,13 +8,28 @@ namespace Plus.Communication.Packets.Incoming.Rooms.Furni.Wired;
 /// <summary>[furni id]: the editor asks for the stored window of a UI furni.</summary>
 public sealed class WiredUiGetConfigurationEvent : RoomPacketEvent
 {
-    public override Task Parse(Room room, GameClient session, IIncomingPacket packet) => Task.CompletedTask;
+    public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
+    {
+        room.GetWired().SendUiEditor(session, BuildersClubItemIds.FromWire(packet.ReadUInt()));
+
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>The window data block: the editor saves a UI furni. The hotel word filter applies to its texts.</summary>
 public sealed class WiredUiUpdateConfigurationEvent(IWordFilterManager wordFilter) : RoomPacketEvent
 {
-    public override Task Parse(Room room, GameClient session, IIncomingPacket packet) => Task.CompletedTask;
+    public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
+    {
+        room.GetWired().SaveUiWindow(session, packet, text =>
+        {
+            var filtered = wordFilter.CheckMessage(text);
+
+            return filtered == text.TrimEnd(' ') ? text : filtered;
+        });
+
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>[furni id, request id, input name, value]: a user pressed a button or a key of an open window.</summary>

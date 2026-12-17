@@ -309,6 +309,8 @@ public partial class WiredComponent
             LabelAttached(item);
         }
 
+        UiFurniAttached(item);
+
         if (WiredCounterController.Recognizes(item) && ReferenceEquals(_room.GetRoomItemHandler().GetItem(item.Id), item)
             && (!_counterItems.TryGetValue(item.Id, out var previous) || !ReferenceEquals(previous, item))) {
             _counterItems[item.Id] = item;

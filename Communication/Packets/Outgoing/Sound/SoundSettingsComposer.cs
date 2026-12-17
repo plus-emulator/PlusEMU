@@ -57,5 +57,8 @@ public class SoundSettingsComposer : IServerPacket
         packet.WriteInteger(_display.BubbleWidth);
         packet.WriteInteger(_display.ScrollSpeed);
         packet.WriteInteger(_display.OnlineIndicator);
+        packet.WriteInteger(_keyboardLayout);
+        // A wired volume below zero leaves the client's own value.
+        packet.WriteInteger(_volumes.Length > 3 ? _volumes[3] : -1);
     }
 }

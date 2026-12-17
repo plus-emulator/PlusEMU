@@ -230,6 +230,25 @@ public partial class PlacedFurniRoomTests
         Assert.Equal("953 2 '' 'bobba' '<b>[b]</b>\n  &amp; %username%' ' Yes\n' 'No ❤'", await OpenUiEditor(UiConfirm));
     }
 
+    [Fact]
+    public async Task AFilteredTextShowsTheModerationNoticeBeforeTheSaveIsAnswered()
+    {
+        UiRoom();
+
+        Assert.Equal(0, await SaveUi(_client, UiNote, (short)0, "", "Hi", "Call 1234567890", "Ok"));
+        Assert.Equal([ServerPacketHeader.RoomNotificationComposer, ServerPacketHeader.ObjectDataUpdateComposer, ServerPacketHeader.WiredUiUpdateResultComposer],
+            _client.Packets.Select(packet => packet.Header).ToArray());
+        var notice = UiFrame(_client.Packets[0].Body);
+        Assert.Equal("content_moderation.message_blocked", notice.ReadString());
+        Assert.Equal(2, notice.ReadInt());
+        Assert.Equal(("context", "WIRED_CHAT"), (notice.ReadString(), notice.ReadString()));
+        Assert.Equal(("message", "Bobba! That text was flagged by our system. Please try again."), (notice.ReadString(), notice.ReadString()));
+        Assert.False(notice.HasDataRemaining());
+
+        Assert.Equal(0, await SaveUi(_client, UiNote, (short)0, "", "Hi", "Hello", "Ok"));
+        Assert.DoesNotContain(_client.Packets, packet => packet.Header == ServerPacketHeader.RoomNotificationComposer);
+    }
+
     [Theory]
     [InlineData("wf_act_open_ui")]
     [InlineData("wf_act_close_ui")]

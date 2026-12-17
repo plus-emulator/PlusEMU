@@ -1,8 +1,11 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Ui;
 
 namespace Plus.HabboHotel.Rooms.Instance;
@@ -74,6 +77,51 @@ public partial class WiredComponent
 
         return true;
     });
+
+    /// <summary>
+    /// The key a save of a UI box is refused with, or null. Every picked furni must be a UI furni, and UI Input must list inputs of the
+    /// room's UI furni.
+    /// </summary>
+    internal string? UiSaveRefusal(string name, WiredNativeEditorConfiguration native)
+    {
+        if (!WiredUiRules.UiBoxes.Contains(name)) {
+            return null;
+        }
+
+        string? refusal = null;
+        _engine.Mutate(() =>
+        {
+            if ((native.FurniSourceTypes.IsDefaultOrEmpty || native.FurniSourceTypes[0] == WiredSources.Selected)
+                && native.PrimaryItems.Any(pick => _room.GetRoomItemHandler()?.GetItem(pick.ItemId) is { } picked && UiFurni(picked.Id) == null)) {
+                refusal = WiredUiRules.RequireUiFurniture;
+            }
+            else if (name == WiredUiRules.InputTrigger && !WiredUiRules.ValidTriggerInputs(native.Text, RoomUiInputs())) {
+                refusal = WiredUiRules.InputsInvalid;
+            }
+
+            return true;
+        });
+
+        return refusal;
+    }
+
+    /// <summary>Editor context 10 of UI Input: every input of the room's UI furni.</summary>
+    internal ImmutableArray<string> UiInputOptions()
+    {
+        var inputs = ImmutableArray<string>.Empty;
+        _engine.Mutate(() =>
+        {
+            inputs = RoomUiInputs();
+
+            return true;
+        });
+
+        return inputs;
+    }
+
+    private ImmutableArray<string> RoomUiInputs() => WiredUiRules.RoomInputs(UiFurniInRoom().Select(UiWindow).OfType<WiredUiWindow>());
+
+    private IEnumerable<Item> UiFurniInRoom() => _room.GetRoomItemHandler()?.GetFloor.Where(item => !item.IsTemporary && WiredUiRules.IsUiFurni(item)) ?? [];
 
     private Item? UiFurni(uint furniId) => _room.GetRoomItemHandler()?.GetItem(furniId) is { IsTemporary: false } item && WiredUiRules.IsUiFurni(item) ? item : null;
 

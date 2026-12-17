@@ -62,7 +62,7 @@ WHERE c.position > ch.position
   AND NOT EXISTS (SELECT 1 FROM catalog_pages u WHERE u.link = 'wired_ui' AND u.catalog_mode = c.catalog_mode);
 
 INSERT INTO catalog_pages (parent_id, caption, icon, position, link, layout, catalog_mode, visible, enabled, required_club_level)
-SELECT ch.parent_id, 'Wired UI', 80, ch.position + 1, 'wired_ui', 'default_3x3', ch.catalog_mode, 1, 1, 0
+SELECT ch.parent_id, 'Wired UI', 376, ch.position + 1, 'wired_ui', 'default_3x3', ch.catalog_mode, 1, 1, 0
 FROM catalog_pages ch
 WHERE ch.link = 'wired_chests_parent'
   AND NOT EXISTS (SELECT 1 FROM catalog_pages u WHERE u.link = 'wired_ui' AND u.catalog_mode = ch.catalog_mode);

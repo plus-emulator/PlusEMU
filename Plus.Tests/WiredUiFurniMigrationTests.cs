@@ -102,12 +102,12 @@ public sealed class WiredUiFurniMigrationTests
     {
         WithCatalogue(true, connection =>
         {
-            var page = connection.QuerySingle<(int, string, string, string, string, bool, bool, int)>(
-                "SELECT id, caption, link, layout, catalog_mode, visible, enabled, parent_id FROM catalog_pages WHERE link = 'wired_ui' AND catalog_mode = @mode",
+            var page = connection.QuerySingle<(int, string, int, string, string, string, bool, bool, int)>(
+                "SELECT id, caption, icon, link, layout, catalog_mode, visible, enabled, parent_id FROM catalog_pages WHERE link = 'wired_ui' AND catalog_mode = @mode",
                 new { mode });
             var pageId = page.Item1;
 
-            Assert.Equal((pageId, "Wired UI", "wired_ui", "default_3x3", mode, true, true, wiredId), page);
+            Assert.Equal((pageId, "Wired UI", 376, "wired_ui", "default_3x3", mode, true, true, wiredId), page);
             Assert.Equal(siblings, connection.Query<(string, int)>(
                 "SELECT caption, position FROM catalog_pages WHERE parent_id = @wiredId ORDER BY position", new { wiredId }).ToArray());
             Assert.Equal(new[] { ("Other", 8) }, connection.Query<(string, int)>("SELECT caption, position FROM catalog_pages WHERE link = 'other'").ToArray());

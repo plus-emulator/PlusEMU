@@ -86242,8 +86242,8 @@ INSERT INTO `catalog_pages` VALUES
 (2100000119,1700000014,'Newyear_2027',1,'catalog.pages.administrator',110,NULL,'default_3x3','NORMAL',1,1,0),
 (2100000120,1700000014,'Nft2027',1,'catalog.pages.administrator',110,NULL,'default_3x3','NORMAL',1,1,0),
 (2100000121,1700000014,'Nftmerch',1,'catalog.pages.administrator',110,NULL,'default_3x3','NORMAL',1,1,0),
-(2100000122,2000000008,'Wired UI',80,NULL,8,'wired_ui','default_3x3','NORMAL',1,1,0),
-(2100000123,2100000006,'Wired UI',80,NULL,8,'wired_ui','default_3x3','BUILDERS_CLUB',1,1,0);
+(2100000122,2000000008,'Wired UI',376,NULL,8,'wired_ui','default_3x3','NORMAL',1,1,0),
+(2100000123,2100000006,'Wired UI',376,NULL,8,'wired_ui','default_3x3','BUILDERS_CLUB',1,1,0);
 /*!40000 ALTER TABLE `catalog_pages` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;

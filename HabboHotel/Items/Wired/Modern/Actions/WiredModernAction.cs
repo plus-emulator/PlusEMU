@@ -658,8 +658,10 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
                     // Flee moves with any user in the room. Chase only follows a user in its own row or column; at other offsets it takes a
                     // random step. Flee steps straight away only from such a user, too.
                     // Chase also needs a clear line to the user. The line is clear when the mover could move onto every tile in between.
+                    // Chase ignores a user who stands on the mover.
                     var random = _random ?? Random.Shared;
-                    var lined = context.Targets.AllUsers().Where(user => user.X == item.GetX || user.Y == item.GetY);
+                    var lined = context.Targets.AllUsers().Where(user => (user.X == item.GetX || user.Y == item.GetY)
+                        && (flee || !WiredRoomOperations.IsOnItem(user, item)));
                     var oneTile = item.Definition.Width == 1 && item.Definition.Length == 1;
                     var inLine = WiredDirectionalActions.Nearest(item, flee || !oneTile ? lined : lined.Where(ClearLine), 3, random);
                     var nearest = flee ? WiredDirectionalActions.Nearest(item, context.Targets.AllUsers(), null, random) : inLine;

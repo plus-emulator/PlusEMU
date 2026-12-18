@@ -164,6 +164,8 @@ public static class ClientPacketHeader
     public const uint GetForumThreadEvent = 2659;
     public const uint UpdateForumReadMarkersEvent = 1503;
     public const uint GetForumsUnreadCountEvent = 2812;
+    public const uint CallForHelpFromForumThreadEvent = 3563;
+    public const uint CallForHelpFromForumMessageEvent = 320;
 
     // Sound
 

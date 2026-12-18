@@ -26,7 +26,7 @@ namespace Plus.Tests
             Assert.Equal((0, 0, 0), (empty.Threads, empty.Messages, empty.Unread));
             Assert.Empty(store.Threads(Owner, 10, 0, 20, Now)!.Threads);
             Assert.Null(store.Forum(Owner, 12, Now));
-            Assert.Equal(2, store.List(Owner, 0, 0, 20, Now).Total);
+            Assert.Equal(2, store.List(Owner, 2, 0, 20, Now).Total);
             var first = Assert.IsType<ForumPostResult>(store.Post(Owner, 10, 0, "First exact title", "First message body", Now));
             var other = Assert.IsType<ForumPostResult>(store.Post(Member, 11, 0, "Other exact title", "Another forum body", Now));
             var reply = Assert.IsType<ForumPostResult>(store.Post(Member, 10, first.Thread.Id, "", "Distinct reply body", Now.AddSeconds(30)));
@@ -51,6 +51,45 @@ namespace Plus.Tests
         }
 
         [GroupForumDatabaseFact]
+        public void MostActiveAndMostViewedListPublicForumsByTheirSevenDayScore()
+        {
+            using var fixture = new Fixture();
+            var store = fixture.Store;
+            Assert.Empty(store.List(Owner, 0, 0, 20, Now).Forums);
+            Assert.NotNull(store.Post(Owner, 10, 0, "Old exact title", "Old message body", Now.AddDays(-8)));
+            Assert.NotNull(store.Post(Owner, 11, 0, "First exact title", "First message body", Now.AddDays(-1)));
+            Assert.NotNull(store.Post(Owner, 11, 0, "Second exact title", "Second message body", Now.AddDays(-1).AddMinutes(1)));
+            Assert.NotNull(store.Post(Member, 10, 0, "Third exact title", "Third message body", Now.AddDays(-1)));
+            store.Threads(Owner, 10, 0, 20, Now);
+            store.Threads(Member, 10, 0, 20, Now);
+            store.Threads(Owner, 11, 0, 20, Now.AddDays(-8));
+
+            var active = store.List(Owner, 0, 0, 20, Now);
+            Assert.Equal(new[] { (11, 2), (10, 1) }, active.Forums.Select(forum => (forum.Id, forum.Score)));
+            Assert.Equal(new[] { (10, 2) }, store.List(Owner, 1, 0, 20, Now).Forums.Select(forum => (forum.Id, forum.Score)));
+            Assert.All(store.List(Owner, 2, 0, 20, Now).Forums, forum => Assert.Equal(0, forum.Score));
+            Assert.Equal(0, store.Forum(Owner, 10, Now)!.Score);
+
+            store.Settings(Owner, 11, new(1, 1, 1, 2), Now);
+            Assert.Equal(new[] { 10 }, store.List(Owner, 0, 0, 20, Now).Forums.Select(forum => forum.Id));
+        }
+
+        [GroupForumDatabaseFact]
+        public void ANewForumUsesHabboDefaultsAndThreadsListPinnedThenNewestMessage()
+        {
+            using var fixture = new Fixture();
+            var store = fixture.Store;
+            Assert.Equal(new ForumPermissions(0, 1, 1, 2), store.Forum(Owner, 10, Now)!.Permissions);
+            var first = store.Post(Owner, 10, 0, "First exact title", "First message body", Now)!.Thread;
+            var second = store.Post(Owner, 10, 0, "Second exact title", "Second message body", Now.AddMinutes(1))!.Thread;
+            var third = store.Post(Owner, 10, 0, "Third exact title", "Third message body", Now.AddMinutes(2))!.Thread;
+            Assert.NotNull(store.Post(Owner, 10, first.Id, "", "First reply body", Now.AddMinutes(3)));
+            store.UpdateThread(Owner, 10, second.Id, true, false, Now);
+
+            Assert.Equal(new[] { second.Id, first.Id, third.Id }, store.Threads(Owner, 10, 0, 20, Now)!.Threads.Select(thread => thread.Id));
+        }
+
+        [GroupForumDatabaseFact]
         public void EnablingAForumOpensItOnceAndListsIt()
         {
             using var fixture = new Fixture();
@@ -60,7 +99,7 @@ namespace Plus.Tests
             Assert.False(store.Enable(12));
             Assert.False(store.Enable(99));
             Assert.NotNull(store.Forum(Owner, 12, Now));
-            Assert.Equal(3, store.List(Owner, 0, 0, 20, Now).Total);
+            Assert.Equal(3, store.List(Owner, 2, 0, 20, Now).Total);
         }
 
         [GroupForumDatabaseFact]
@@ -243,7 +282,7 @@ namespace Plus.Tests
             fixture.Connection.Execute("INSERT INTO `groups`(id,name,`desc`,badge,owner_id,forum_enabled) VALUES(2147483647,'Maximum','Description','badge',1,TRUE)");
             Assert.Equal(int.MaxValue, fixture.Store.Forum(Owner, int.MaxValue, Now)!.Id);
             fixture.Connection.Execute("INSERT INTO `groups`(id,name,`desc`,badge,owner_id,forum_enabled) VALUES(2147483648,'Overflow','Description','badge',1,TRUE)");
-            Assert.Throws<OverflowException>(() => fixture.Store.List(Owner, 0, 0, 20, Now));
+            Assert.Throws<OverflowException>(() => fixture.Store.List(Owner, 2, 0, 20, Now));
         }
 
         internal sealed class Fixture : IDisposable
@@ -282,6 +321,8 @@ namespace Plus.Tests
                     Connection.Execute(migration);
                     Connection.Execute(migration);
                     Assert.Contains(migration.TrimEnd(), dump.TrimEnd());
+                    var redesign = File.ReadAllText(Path.Combine(RepositoryRoot(), "Database", "Migrations", "197_HabboGroupRedesign.sql"));
+                    Connection.Execute(Regex.Match(redesign, @"CREATE TABLE IF NOT EXISTS `group_forum_readers`[\s\S]*?\) ENGINE=[^;]*;").Value);
                     Connection.Execute("""
                         INSERT INTO users(id,username,auth_ticket,look) VALUES
                           (1,'Owner','ticket1','hd-180-1'),(2,'Member','ticket2','hd-180-1'),(3,'Admin','ticket3','hd-180-1'),

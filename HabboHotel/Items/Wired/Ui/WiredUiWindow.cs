@@ -25,7 +25,13 @@ public enum WiredUiSaveResult
     NotInRoom = 7,
     EditingDisabled = 9,
     GroupInvalid = 10,
-    KeysInvalid = 19
+    KeysInvalid = 19,
+    CutsceneIdInvalid = 23,
+    CutsceneIdTaken = 24,
+    CutsceneOptionCount = 25,
+    CutsceneOptionIdInvalid = 26,
+    CutsceneOptionIdTaken = 27,
+    CutsceneOptionTextInvalid = 28
 }
 
 /// <summary>The result of a UI input: accepted, or rejected because the window does not take that input now.</summary>
@@ -74,6 +80,7 @@ public sealed record WiredUiKeyboard(ImmutableArray<int> Keys, bool BindWasd, bo
     public override WiredUiWindowType Type => WiredUiWindowType.Keyboard;
 }
 
+/// <summary>The options in the order the editor sent them. An option with an empty id is named by its 1-based position.</summary>
 public sealed record WiredUiCutscene(string Id, ImmutableArray<WiredUiCutsceneOption> Options) : WiredUiContent
 {
     public override WiredUiWindowType Type => WiredUiWindowType.Cutscene;

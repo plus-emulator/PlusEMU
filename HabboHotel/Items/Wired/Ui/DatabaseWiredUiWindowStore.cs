@@ -32,7 +32,7 @@ public sealed class DatabaseWiredUiWindowStore(IDatabase database) : IWiredUiWin
     }
 
     private sealed record StoredWindow(WiredUiWindowType Type, string Group, string Title, string Body, string Primary, string? Secondary,
-        int[] Keys, bool BindWasd, bool Repeat)
+        int[] Keys, bool BindWasd, bool Repeat, string? CutsceneId = null, StoredOption[]? Options = null)
     {
         public static StoredWindow From(WiredUiWindow window) => window.Content switch
         {
@@ -40,7 +40,9 @@ public sealed class DatabaseWiredUiWindowStore(IDatabase database) : IWiredUiWin
             WiredUiWarning w => new(window.Type, window.Group, window.Title, w.Body, w.Primary, w.Secondary, [], false, false),
             WiredUiConfirmation c => new(window.Type, window.Group, window.Title, c.Body, c.Primary, c.Secondary, [], false, false),
             WiredUiKeyboard k => new(window.Type, window.Group, window.Title, "", "", null, [.. k.Keys], k.BindWasd, k.Repeat),
-            _ => throw new ArgumentException("Only the four UI furni types are stored.", nameof(window))
+            WiredUiCutscene s => new(window.Type, window.Group, window.Title, "", "", null, [], false, false, s.Id,
+                [.. s.Options.Select(option => new StoredOption(option.Id, option.Text))]),
+            _ => throw new ArgumentException("Only the UI furni types are stored.", nameof(window))
         };
 
         public WiredUiWindow? ToWindow(uint itemId)
@@ -51,10 +53,13 @@ public sealed class DatabaseWiredUiWindowStore(IDatabase database) : IWiredUiWin
                 WiredUiWindowType.Warning => new WiredUiWarning(Body, Primary, Secondary),
                 WiredUiWindowType.Confirmation => new WiredUiConfirmation(Body, Primary, Secondary ?? ""),
                 WiredUiWindowType.Keyboard => new WiredUiKeyboard([.. Keys ?? []], BindWasd, Repeat),
+                WiredUiWindowType.Cutscene => new WiredUiCutscene(CutsceneId ?? "", [.. (Options ?? []).Select(option => new WiredUiCutsceneOption(option.Id ?? "", option.Text ?? ""))]),
                 _ => null
             };
 
             return content is null ? null : new(itemId, Group ?? "", Title ?? "", content);
         }
     }
+
+    private sealed record StoredOption(string Id, string Text);
 }

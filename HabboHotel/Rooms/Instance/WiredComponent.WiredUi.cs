@@ -66,7 +66,7 @@ public partial class WiredComponent
                 return false;
             }
 
-            result = WiredUiRules.Check(layout, sentType, window);
+            result = WiredUiRules.Check(layout, sentType, window, OtherCutsceneIds(furniId));
 
             if (result == WiredUiSaveResult.Ok) {
                 var saved = WiredUiRules.Stored(window, filter);
@@ -237,6 +237,9 @@ public partial class WiredComponent
 
         return inputs;
     }
+
+    private string[] OtherCutsceneIds(uint furniId) =>
+        [.. UiFurniInRoom().Where(item => item.Id != furniId).Select(UiWindow).Select(window => window is null ? null : WiredUiRules.CutsceneId(window)).OfType<string>()];
 
     private ImmutableArray<string> RoomUiInputs() => WiredUiRules.RoomInputs(UiFurniInRoom().Select(UiWindow).OfType<WiredUiWindow>());
 

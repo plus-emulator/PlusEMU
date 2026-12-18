@@ -21,6 +21,9 @@ public static class WiredUiRules
     public const int MaxGroup = 64;
     public const int MaxKeyEntries = 41;
     public const int MaxTriggerInputs = 10;
+    public const int MaxCutsceneId = 40;
+    public const int MaxCutsceneOptions = 20;
+    public const int MaxCutsceneOptionText = 120;
 
     // Our safety cap: a held key repeats about 8 times a second, so more than this in one second is dropped without a reply.
     public const int InputsPerSecond = 20;
@@ -35,7 +38,8 @@ public static class WiredUiRules
         ["wf_ui_notification"] = WiredUiWindowType.Notification,
         ["wf_ui_warning"] = WiredUiWindowType.Warning,
         ["wf_ui_confirmation"] = WiredUiWindowType.Confirmation,
-        ["wf_ui_keyboard"] = WiredUiWindowType.Keyboard
+        ["wf_ui_keyboard"] = WiredUiWindowType.Keyboard,
+        ["wf_ui_cutscene_options"] = WiredUiWindowType.Cutscene
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     // The 41 keys the keyboard editor offers: 0-9, A-Z without T (it focuses the chat), Enter, Space and the arrows.
@@ -66,6 +70,7 @@ public static class WiredUiRules
         WiredUiWindowType.Warning => new(furniId, "", "", new WiredUiWarning("", "", null)),
         WiredUiWindowType.Confirmation => new(furniId, "", "", new WiredUiConfirmation("", "", "")),
         WiredUiWindowType.Keyboard => new(furniId, "", "", new WiredUiKeyboard(DefaultKeys, true, true)),
+        WiredUiWindowType.Cutscene => new(furniId, "", "", new WiredUiCutscene("", [])),
         _ => null
     };
 
@@ -75,9 +80,10 @@ public static class WiredUiRules
 
     /// <summary>
     /// The answer to a save read in the furni's own layout. The checks run in this order: type, title, body, buttons, group length,
-    /// group characters, keys.
+    /// group characters, keys, then the cutscene checks in the order of their codes. <paramref name="takenCutsceneIds"/> are the
+    /// identifiers of the other cutscene windows in the room.
     /// </summary>
-    public static WiredUiSaveResult Check(WiredUiWindowType furniType, short sentType, WiredUiWindow window)
+    public static WiredUiSaveResult Check(WiredUiWindowType furniType, short sentType, WiredUiWindow window, IReadOnlyCollection<string>? takenCutsceneIds = null)
     {
         if (sentType != (short)furniType) {
             return WiredUiSaveResult.TypeMismatch;
@@ -101,14 +107,50 @@ public static class WiredUiRules
             return WiredUiSaveResult.GroupTooLong;
         }
 
-        if (!group.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_')) {
+        if (!IsName(group)) {
             return WiredUiSaveResult.GroupInvalid;
         }
 
-        return window.Content is WiredUiKeyboard keyboard
-            && (keyboard.Keys.IsEmpty || keyboard.Keys.Distinct().Count() != keyboard.Keys.Length || keyboard.Keys.Any(key => !KeyNames.ContainsKey(key)))
-                ? WiredUiSaveResult.KeysInvalid : WiredUiSaveResult.Ok;
+        return window.Content switch
+        {
+            WiredUiKeyboard keyboard when keyboard.Keys.IsEmpty || keyboard.Keys.Distinct().Count() != keyboard.Keys.Length
+                || keyboard.Keys.Any(key => !KeyNames.ContainsKey(key)) => WiredUiSaveResult.KeysInvalid,
+            WiredUiCutscene cutscene => CheckCutscene(cutscene, takenCutsceneIds ?? []),
+            _ => WiredUiSaveResult.Ok
+        };
     }
+
+    private static WiredUiSaveResult CheckCutscene(WiredUiCutscene cutscene, IReadOnlyCollection<string> takenIds)
+    {
+        if (cutscene.Id.Length is 0 or > MaxCutsceneId || !IsName(cutscene.Id)) {
+            return WiredUiSaveResult.CutsceneIdInvalid;
+        }
+
+        if (takenIds.Contains(cutscene.Id)) {
+            return WiredUiSaveResult.CutsceneIdTaken;
+        }
+
+        if (cutscene.Options.Length is 0 or > MaxCutsceneOptions) {
+            return WiredUiSaveResult.CutsceneOptionCount;
+        }
+
+        if (cutscene.Options.Any(option => option.Id.Length > MaxCutsceneId || !IsName(option.Id))) {
+            return WiredUiSaveResult.CutsceneOptionIdInvalid;
+        }
+
+        if (OptionNames(cutscene).Distinct(StringComparer.Ordinal).Count() != cutscene.Options.Length) {
+            return WiredUiSaveResult.CutsceneOptionIdTaken;
+        }
+
+        return cutscene.Options.Any(option => option.Text.Length is 0 or > MaxCutsceneOptionText || option.Text.Contains('\n') || option.Text.Contains('\r'))
+            ? WiredUiSaveResult.CutsceneOptionTextInvalid : WiredUiSaveResult.Ok;
+    }
+
+    private static bool IsName(string text) => text.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_');
+
+    // An option with an empty id answers to its 1-based position.
+    private static IEnumerable<string> OptionNames(WiredUiCutscene cutscene) =>
+        cutscene.Options.Select((option, index) => option.Id.Length == 0 ? (index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : option.Id);
 
     /// <summary>The window as it is stored: its texts through the word filter, its group never filtered.</summary>
     public static WiredUiWindow Stored(WiredUiWindow window, Func<string, string> filter) => window with
@@ -119,13 +161,20 @@ public static class WiredUiRules
             WiredUiNotification notification => new WiredUiNotification(filter(notification.Body), filter(notification.Primary)),
             WiredUiWarning warning => new WiredUiWarning(filter(warning.Body), filter(warning.Primary), warning.Secondary is { } secondary ? filter(secondary) : null),
             WiredUiConfirmation confirmation => new WiredUiConfirmation(filter(confirmation.Body), filter(confirmation.Primary), filter(confirmation.Secondary)),
+            WiredUiCutscene cutscene => cutscene with { Options = [.. cutscene.Options.Select(option => option with { Text = filter(option.Text) })] },
             var other => other
         }
     };
 
-    public static bool IsDialog(WiredUiWindow window) => window.Type is WiredUiWindowType.Notification or WiredUiWindowType.Warning or WiredUiWindowType.Confirmation;
+    /// <summary>Every window but the keyboard closes on a valid input.</summary>
+    public static bool ClosesOnInput(WiredUiWindow window) => window.Type != WiredUiWindowType.Keyboard;
 
-    /// <summary>The short input names a window takes, as the client sends them. A keyboard has no <c>close</c>.</summary>
+    /// <summary>A cutscene without options has nothing to answer, so Open UI does not show it.</summary>
+    public static bool CanShow(WiredUiWindow window) => window.Content is not WiredUiCutscene { Options.IsEmpty: true };
+
+    public static string? CutsceneId(WiredUiWindow window) => window.Content is WiredUiCutscene cutscene ? cutscene.Id : null;
+
+    /// <summary>The short input names a window takes, as the client sends them. A keyboard and a cutscene have no <c>close</c>.</summary>
     public static IEnumerable<string> Inputs(WiredUiWindow window) => window.Content switch
     {
         WiredUiNotification => ["close", "primary"],
@@ -133,7 +182,7 @@ public static class WiredUiRules
         WiredUiWarning or WiredUiConfirmation => ["close", "primary", "secondary"],
         WiredUiKeyboard keyboard => keyboard.Keys.Where(key => !(keyboard.BindWasd && Wasd.Contains(key)))
             .Select(key => KeyNames.GetValueOrDefault(key)).OfType<string>(),
-        WiredUiCutscene cutscene => cutscene.Options.Select(option => option.Id),
+        WiredUiCutscene cutscene => OptionNames(cutscene),
         _ => []
     };
 

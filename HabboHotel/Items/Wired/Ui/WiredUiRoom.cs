@@ -55,7 +55,7 @@ public sealed class WiredUiRoom
         var shownGroups = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var window in windows) {
-            if (window.Group.Length > 0 && shownGroups.Contains(window.Group)) {
+            if (!WiredUiRules.CanShow(window) || window.Group.Length > 0 && shownGroups.Contains(window.Group)) {
                 continue;
             }
 
@@ -98,8 +98,8 @@ public sealed class WiredUiRoom
     }
 
     /// <summary>
-    /// An input of a user. A valid dialog input closes the window, then fires UI Input, answers 0 and fires UI Closed. A valid key fires UI
-    /// Input and answers 0, and the keyboard stays open. Any other input only answers 2. Inputs over the rate cap get no answer.
+    /// An input of a user. A valid button or option closes the window, then fires UI Input, answers 0 and fires UI Closed. A valid key
+    /// fires UI Input and answers 0, and the keyboard stays open. Any other input only answers 2. Inputs over the rate cap get no answer.
     /// </summary>
     public List<WiredUiStep> Input(int user, uint furniId, int requestId, string input, long now)
     {
@@ -115,9 +115,9 @@ public sealed class WiredUiRoom
         }
 
         var steps = new List<WiredUiStep>();
-        var dialog = WiredUiRules.IsDialog(window);
+        var closes = WiredUiRules.ClosesOnInput(window);
 
-        if (dialog) {
+        if (closes) {
             steps.Add(new(WiredUiStepKind.Close, furniId));
             open.Remove(window);
         }
@@ -125,7 +125,7 @@ public sealed class WiredUiRoom
         steps.Add(new(WiredUiStepKind.Input, furniId, window, WiredUiRules.FullName(window, input)));
         steps.Add(new(WiredUiStepKind.Result, furniId, Input: input, RequestId: requestId));
 
-        if (dialog) {
+        if (closes) {
             steps.Add(new(WiredUiStepKind.Closed, furniId));
         }
 

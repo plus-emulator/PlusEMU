@@ -10,7 +10,7 @@ namespace Plus.Tests;
 public sealed class WiredUiWindowStoreDatabaseTests
 {
     [RoomComponentDatabaseFact]
-    public void EveryWindowTypeLoadsBackAsSaved()
+    public void EveryWindowTypeLoadsBackAsSavedWithItsContentAsOneTypedObject()
     {
         var server = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;
         var schema = "wired_ui_store_" + Guid.NewGuid().ToString("N");
@@ -44,6 +44,15 @@ public sealed class WiredUiWindowStoreDatabaseTests
                 Assert.NotNull(loaded);
                 Assert.Equal(Describe(window), Describe(loaded));
             }
+
+            using var check = database.Connection();
+            Assert.Equal("""{"Group":"","Title":"Pick","Content":{"$type":5,"Id":"q1","Options":[{"Id":"a","Text":"Left"},{"Id":"","Text":"Right"}]}}""",
+                check.QuerySingle<string>("SELECT configuration FROM wired_item_configurations WHERE item_id = 5"));
+
+            check.Execute("""INSERT INTO wired_item_configurations VALUES (6, 'wf_ui_notification', 1, '{"Group":"","Title":"","Content":{"$type":4}}'), """
+                + """(7, 'wf_ui_notification', 1, '{"Group":"","Title":""}')""");
+            Assert.Null(store.Load(6));
+            Assert.Null(store.Load(7));
         }
         finally {
             setup.Execute($"DROP DATABASE `{schema}`");

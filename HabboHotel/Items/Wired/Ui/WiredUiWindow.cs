@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace Plus.HabboHotel.Items.Wired.Ui;
 
@@ -49,40 +50,35 @@ public sealed record WiredUiWindow(uint FurniId, string Group, string Title, Wir
     public WiredUiWindowType Type => Content.Type;
 }
 
-/// <summary>The part of a window that depends on its type. Each type has its own record, so a window cannot hold fields of another type.</summary>
+/// <summary>
+/// The part of a window that depends on its type. Each type has its own record, so a window cannot hold fields of another type. Stored
+/// as JSON with the window type in <c>$type</c>.
+/// </summary>
+[JsonPolymorphic]
+[JsonDerivedType(typeof(WiredUiNotification), (int)WiredUiWindowType.Notification)]
+[JsonDerivedType(typeof(WiredUiWarning), (int)WiredUiWindowType.Warning)]
+[JsonDerivedType(typeof(WiredUiConfirmation), (int)WiredUiWindowType.Confirmation)]
+[JsonDerivedType(typeof(WiredUiKeyboard), (int)WiredUiWindowType.Keyboard)]
+[JsonDerivedType(typeof(WiredUiCutscene), (int)WiredUiWindowType.Cutscene)]
 public abstract record WiredUiContent
 {
-    private protected WiredUiContent() { }
+    private protected WiredUiContent(WiredUiWindowType type) => Type = type;
 
-    public abstract WiredUiWindowType Type { get; }
+    [JsonIgnore]
+    public WiredUiWindowType Type { get; }
 }
 
-public sealed record WiredUiNotification(string Body, string Primary) : WiredUiContent
-{
-    public override WiredUiWindowType Type => WiredUiWindowType.Notification;
-}
+public sealed record WiredUiNotification(string Body, string Primary) : WiredUiContent(WiredUiWindowType.Notification);
 
 /// <summary>A warning has a second button only when <see cref="Secondary"/> is not null.</summary>
-public sealed record WiredUiWarning(string Body, string Primary, string? Secondary) : WiredUiContent
-{
-    public override WiredUiWindowType Type => WiredUiWindowType.Warning;
-}
+public sealed record WiredUiWarning(string Body, string Primary, string? Secondary) : WiredUiContent(WiredUiWindowType.Warning);
 
-public sealed record WiredUiConfirmation(string Body, string Primary, string Secondary) : WiredUiContent
-{
-    public override WiredUiWindowType Type => WiredUiWindowType.Confirmation;
-}
+public sealed record WiredUiConfirmation(string Body, string Primary, string Secondary) : WiredUiContent(WiredUiWindowType.Confirmation);
 
 /// <summary>The selected key codes in the order the editor sent them.</summary>
-public sealed record WiredUiKeyboard(ImmutableArray<int> Keys, bool BindWasd, bool Repeat) : WiredUiContent
-{
-    public override WiredUiWindowType Type => WiredUiWindowType.Keyboard;
-}
+public sealed record WiredUiKeyboard(ImmutableArray<int> Keys, bool BindWasd, bool Repeat) : WiredUiContent(WiredUiWindowType.Keyboard);
 
 /// <summary>The options in the order the editor sent them. An option with an empty id is named by its 1-based position.</summary>
-public sealed record WiredUiCutscene(string Id, ImmutableArray<WiredUiCutsceneOption> Options) : WiredUiContent
-{
-    public override WiredUiWindowType Type => WiredUiWindowType.Cutscene;
-}
+public sealed record WiredUiCutscene(string Id, ImmutableArray<WiredUiCutsceneOption> Options) : WiredUiContent(WiredUiWindowType.Cutscene);
 
 public readonly record struct WiredUiCutsceneOption(string Id, string Text);

@@ -217,7 +217,7 @@ public class PetBot : BotAi
     /// </summary>
     public void WalkTo(Point tile)
     {
-        if (GetRoom() is not { } room || GetRoomUser() is not { } pet) {
+        if (GetRoom() is not { } room || GetRoomUser() is not { RidingHorse: false } pet) {
             return;
         }
 

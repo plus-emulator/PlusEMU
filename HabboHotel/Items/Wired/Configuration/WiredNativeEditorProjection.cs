@@ -53,7 +53,7 @@ public static class WiredNativeEditorProjection
         UnreleasedHabboFeatures.InviteToGroupAction, UnreleasedHabboFeatures.RemoveFromGroupAction, UnreleasedHabboFeatures.GroupMembershipTrigger,
         Modern.Addons.WiredContextMenuRule.Addon, Modern.Addons.WiredContextMenuRule.Trigger,
         WiredUiRules.InputTrigger, WiredUiRules.ClosedTrigger, WiredUiRules.IsOpenCondition, WiredUiRules.NotOpenCondition,
-        WiredUiRules.OpenAction, WiredUiRules.CloseAction
+        WiredUiRules.OpenAction, WiredUiRules.CloseAction, WiredBotActions.PetMove
     };
 
     public static WiredNativeEditorMetadata Metadata(string name)

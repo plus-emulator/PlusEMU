@@ -346,6 +346,7 @@ public partial class WiredComponent
 
         _counters.Forget(item);
         WiredProjectileFlights.For(_room).Forget(item);
+        UiFurniDetached(item);
 
         if (_counterItems.TryGetValue(item.Id, out var attached) && ReferenceEquals(attached, item)) {
             _counterItems.Remove(item.Id);

@@ -26,6 +26,7 @@ public sealed class WiredUiRoom
     private readonly Dictionary<uint, WiredUiWindow> _windows = [];
     private readonly Dictionary<int, List<WiredUiWindow>> _open = [];
     private readonly Dictionary<int, (long Start, int Count)> _inputs = [];
+    private readonly HashSet<uint> _pickedUp = [];
 
     public WiredUiWindow? Window(uint furniId) => _windows.GetValueOrDefault(furniId);
 
@@ -36,13 +37,24 @@ public sealed class WiredUiRoom
         var window = store.Load(item.Id) is { } stored && stored.Type == type ? stored : WiredUiRules.DefaultWindow(item.Id, item.Definition.ItemName);
 
         if (window != null) {
-            _windows[item.Id] = window;
+            Remember(window);
         }
 
         return window;
     }
 
-    public void Remember(WiredUiWindow window) => _windows[window.FurniId] = window;
+    public void Remember(WiredUiWindow window)
+    {
+        _windows[window.FurniId] = window;
+        _pickedUp.Remove(window.FurniId);
+    }
+
+    /// <summary>The furni left the room: its window is forgotten once no user has it open.</summary>
+    public void PickedUp(uint furniId)
+    {
+        _pickedUp.Add(furniId);
+        Release(furniId);
+    }
 
     /// <summary>
     /// Open UI for one user. A window already open stays as it is, and an open window of the same group blocks the new one; with
@@ -122,6 +134,7 @@ public sealed class WiredUiRoom
         if (closes) {
             steps.Add(new(WiredUiStepKind.Close, furniId));
             open.Remove(window);
+            Release(furniId);
         }
 
         steps.Add(new(WiredUiStepKind.Input, furniId, window, WiredUiRules.FullName(window, input)));
@@ -150,8 +163,13 @@ public sealed class WiredUiRoom
     /// <summary>The user left the room: the windows are dropped without packets or triggers.</summary>
     public void Leave(int user)
     {
-        _open.Remove(user);
         _inputs.Remove(user);
+
+        if (_open.Remove(user, out var open)) {
+            foreach (var window in open) {
+                Release(window.FurniId);
+            }
+        }
     }
 
     /// <summary>Whether the user has the furni's window open, or with <paramref name="sameGroup"/> any window of its non-empty group.</summary>
@@ -178,11 +196,20 @@ public sealed class WiredUiRoom
     private string GroupOf(List<WiredUiWindow> open, uint furniId) =>
         (open.Find(window => window.FurniId == furniId) ?? Window(furniId))?.Group ?? "";
 
-    private static void CloseWindow(List<WiredUiStep> steps, List<WiredUiWindow> open, WiredUiWindow window)
+    private void CloseWindow(List<WiredUiStep> steps, List<WiredUiWindow> open, WiredUiWindow window)
     {
         open.Remove(window);
+        Release(window.FurniId);
         steps.Add(new(WiredUiStepKind.Close, window.FurniId));
         steps.Add(new(WiredUiStepKind.Closed, window.FurniId));
+    }
+
+    private void Release(uint furniId)
+    {
+        if (_pickedUp.Contains(furniId) && !_open.Values.Any(open => open.Exists(window => window.FurniId == furniId))) {
+            _pickedUp.Remove(furniId);
+            _windows.Remove(furniId);
+        }
     }
 
     private bool Admit(int user, long now)

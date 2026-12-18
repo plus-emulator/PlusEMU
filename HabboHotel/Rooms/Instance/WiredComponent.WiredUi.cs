@@ -249,6 +249,13 @@ public partial class WiredComponent
 
     private WiredUiWindow? UiWindow(Item item) => _ui.Window(item.Id) ?? _ui.Load(item, UiWindowStore);
 
+    private void UiFurniDetached(Item item)
+    {
+        if (!item.IsTemporary && WiredUiRules.IsUiFurni(item) && _room.GetRoomItemHandler()?.GetItem(item.Id) is null) {
+            _ui.PickedUp(item.Id);
+        }
+    }
+
     private void UiFurniAttached(Item item)
     {
         if (!item.IsTemporary && WiredUiRules.IsUiFurni(item) && ReferenceEquals(_room.GetRoomItemHandler()?.GetItem(item.Id), item)) {

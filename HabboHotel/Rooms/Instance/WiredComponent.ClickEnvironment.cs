@@ -10,6 +10,8 @@ public partial class WiredComponent
     // Click User triggers and Context Menu Items: while the room has one, the client waits for the click response.
     private readonly HashSet<uint> _clickResponders = [];
 
+    public bool RequiresClickResponse => _clickResponders.Count != 0;
+
     private void UpdateClickEnvironment(uint id, IWiredItem? item = null)
     {
         var hadResponder = _clickResponders.Count != 0;
@@ -43,5 +45,5 @@ public partial class WiredComponent
     }
 
     private WiredEnvironmentComposer Environment() =>
-        new(_clickResponders.Count != 0, EnabledAchievements(), ListenedUiInputs(), UiFurniInRoom().Any());
+        new(RequiresClickResponse, EnabledAchievements(), ListenedUiInputs(), UiFurniInRoom().Any());
 }

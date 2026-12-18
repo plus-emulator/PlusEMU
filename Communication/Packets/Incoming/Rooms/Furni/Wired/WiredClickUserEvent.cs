@@ -4,9 +4,10 @@ using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.PathFinding;
 
-namespace Plus.Communication.Packets.Incoming.Rooms.Engine;
+namespace Plus.Communication.Packets.Incoming.Rooms.Furni.Wired;
 
-public sealed class ClickUserEvent : RoomPacketEvent
+/// <summary>A click on a room unit while the room needs the click response: fires Click User and answers with the wired menu.</summary>
+public sealed class WiredClickUserEvent : RoomPacketEvent
 {
     public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
     {
@@ -36,9 +37,6 @@ public sealed class ClickUserEvent : RoomPacketEvent
             var result = room.GetWired().DispatchClickUser(actor, target);
             openMenu = !result.BlockMenu;
 
-            // The server turns the clicker toward the clicked user. The client sends this
-            // click instead of a look-at message, so without this turn the clicker would never face them.
-            // A clicker who already faces the target gets no update.
             if (!result.DoNotRotate && Rotation.Calculate(actor.X, actor.Y, target.X, target.Y) != actor.RotBody) {
                 actor.TurnToward(target.X, target.Y);
             }

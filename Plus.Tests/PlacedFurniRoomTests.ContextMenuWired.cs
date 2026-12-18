@@ -434,7 +434,7 @@ public partial class PlacedFurniRoomTests
     private async Task<(int RoomIndex, bool OpenMenu, (int, string, bool)[] Items)> ClickUser(TestClient client, int virtualId)
     {
         client.Packets.Clear();
-        await new ClickUserEvent().Parse(_room, client, ClientPacket(virtualId));
+        await new WiredClickUserEvent().Parse(_room, client, ClientPacket(virtualId));
         var frame = new FlashIncomingPacket { Buffer = Assert.Single(client.Packets, packet => packet.Header == ServerPacketHeader.WiredClickUserResponseComposer).Body };
 
         return (frame.ReadInt(), frame.ReadBool(), ReadMenu(frame));

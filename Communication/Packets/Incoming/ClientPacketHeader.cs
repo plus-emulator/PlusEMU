@@ -225,7 +225,8 @@ public static class ClientPacketHeader
     public const uint WiredMenuPermissionsSaveEvent = 65465;
     public const uint WiredRoomUpdateEvent = 1470;
     public const uint ClickFurniEvent = 2324;
-    public const uint ClickUserEvent = 10020;
+    public const uint ClickCharacterEvent = 3507;
+    public const uint WiredClickUserEvent = 1921;
     public const uint WiredUserVariablesRequestEvent = 10024;
     public const uint WiredUserVariableUpdateEvent = 10025;
     public const uint WiredUserVariableManageEvent = 10026;

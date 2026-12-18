@@ -7,6 +7,7 @@ using Plus.Communication.Flash;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming;
 using Plus.Communication.Packets.Incoming.Rooms.Engine;
+using Plus.Communication.Packets.Incoming.Rooms.Furni.Wired;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Communication.Revisions;
 using Plus.HabboHotel.GameClients;
@@ -104,7 +105,7 @@ public class WiredClickPacketHookTests
     public async Task ClickUserCarriesExactActorAndTargetAndOnlyAcceptedSettings(bool blockMenu, bool noRotate)
     {
         var world = new World("wf_trg_click_user", [blockMenu ? 1 : 0, noRotate ? 1 : 0]);
-        await new ClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
         world.FlushWired(responseEvent: true);
         var evt = Assert.Single(world.Capture.Events);
         Assert.Same(world.Actor, evt.Actor);
@@ -122,14 +123,12 @@ public class WiredClickPacketHookTests
     public async Task R139a_ClickUserSuppressionSendsNoInClientLink(bool blockMenu, bool noRotate)
     {
         var world = new World("wf_trg_click_user", [blockMenu ? 1 : 0, noRotate ? 1 : 0]);
-        await new ClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
         world.FlushWired(responseEvent: true);
         Assert.DoesNotContain(world.Packets, p => p.Id == 2023);
     }
 
-    // After a click on a user the clicker turns to face them in the next status update. In a room with a Click User trigger the
-    // client sends only the click packet, so the server turns the clicker; without one it sends only a look-at message. The case
-    // without a trigger here only checks that a click alone still turns the clicker.
+    // The client sends ClickCharacter on every click on a user, then WiredClickUser while the room needs the click response.
     [Theory]
     [InlineData("wf_trg_click_user", 0, 1, 6)]
     [InlineData("wf_trg_click_user", 2, 1, 2)]
@@ -140,7 +139,7 @@ public class WiredClickPacketHookTests
         Place(world.Actor, 1, 1, 4);
         Place(world.Target, x, y, 0);
 
-        await new ClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        await ClientClick(world);
 
         Assert.Equal((rotation, rotation), (world.Actor.RotBody, world.Actor.RotHead));
         Assert.True(world.Actor.UpdateNeeded);
@@ -155,7 +154,7 @@ public class WiredClickPacketHookTests
         Place(world.Actor, 1, 1, rotation);
         Place(world.Target, x, y, 0);
 
-        await new ClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        await ClientClick(world);
 
         Assert.Equal((rotation, rotation), (world.Actor.RotBody, world.Actor.RotHead));
         Assert.False(world.Actor.UpdateNeeded);
@@ -168,10 +167,35 @@ public class WiredClickPacketHookTests
         Place(world.Actor, 1, 1, 4);
         Place(world.Target, 0, 1, 0);
 
-        await new ClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        await ClientClick(world);
 
         Assert.Equal((4, 4), (world.Actor.RotBody, world.Actor.RotHead));
         Assert.False(world.Actor.UpdateNeeded);
+    }
+
+    // While the room needs the click response, WiredClickUser does the click; ClickCharacter alone fires, sends and turns nothing.
+    [Fact]
+    public async Task ClickCharacterLeavesTheClickToWiredClickUser()
+    {
+        var world = new World("wf_trg_click_user", [0, 0]);
+        Place(world.Actor, 1, 1, 4);
+        Place(world.Target, 0, 1, 0);
+
+        await new ClickCharacterEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        world.FlushWired(responseEvent: true);
+
+        Assert.Empty(world.Capture.Events);
+        Assert.Empty(world.Packets);
+        Assert.Equal(4, world.Actor.RotBody);
+    }
+
+    private static async Task ClientClick(World world)
+    {
+        await new ClickCharacterEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+
+        if (world.Room.GetWired().RequiresClickResponse) {
+            await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        }
     }
 
     private static void Place(RoomUser user, int x, int y, int rotation)
@@ -188,7 +212,8 @@ public class WiredClickPacketHookTests
 
         foreach (var fields in new[] { new[] { id, 1 }, new[] { id, 1, 1 }, new[] { id, 2, 1, 1 },
             new[] { id, 1, 2, 1 }, new[] { id, 1, 1, 0 }, new[] { id, 1, 1, -1 }, new[] { id, 1, 1, 1, 0 } }) {
-            await new ClickUserEvent().Parse(world.Room, world.Client, Packet(fields));
+            await new ClickCharacterEvent().Parse(world.Room, world.Client, Packet(fields));
+            await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(fields));
         }
 
         world.FlushWired(responseEvent: true);
@@ -258,7 +283,7 @@ public class WiredClickPacketHookTests
     {
         var world = new World("wf_trg_click_user", [1, 1]);
         world.AddBox("wf_cnd_user_count_in", [10, 20, 0]);
-        await new ClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
         world.FlushWired(responseEvent: true);
         Assert.Empty(world.Capture.Events);
         Assert.DoesNotContain(world.Packets, p => p.Id == 2023);
@@ -276,7 +301,7 @@ public class WiredClickPacketHookTests
         var world = new World("wf_trg_click_user", [1, 1]);
         world.Target.BotData = (RoomBot)RuntimeHelpers.GetUninitializedObject(typeof(RoomBot));
         world.Target.BotData.AiType = pet ? BotAiType.Pet : BotAiType.Generic;
-        await new ClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
         world.FlushWired(responseEvent: true);
 
         if (pet) {
@@ -479,7 +504,7 @@ public class WiredClickPacketHookTests
     {
         var world = new World("wf_trg_click_user", [0, 0]);
         WiredNativeTestSupport.Install(world.Capture, WiredNativeEditorProjection.DefaultNative(world.Capture.Descriptor) with { Delay = 1 });
-        await new ClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
         world.FlushWired(responseEvent: true);
         Assert.Empty(world.Capture.Events);
         var replacement = new RoomUser(world.Actor.HabboId, 1, world.Actor.VirtualId, world.Room, world.Client, TestChatEmotions.Unused, TestRewardProgress.Unused);
@@ -492,7 +517,7 @@ public class WiredClickPacketHookTests
     [Fact]
     public void ActualClickHandlersAndResponseMappingsAreUnique()
     {
-        IPacketEvent[] handlers = [new ClickFurniEvent(new FurnitureUseService(null!, null!)), new ClickUserEvent()];
+        IPacketEvent[] handlers = [new ClickFurniEvent(new FurnitureUseService(null!, null!)), new WiredClickUserEvent()];
         using var manager = new PacketManager(handlers, NullLogger<PacketManager>.Instance);
         var registered = (Dictionary<uint, IPacketEvent>)Get(manager, "_incomingPackets");
         var revision = new Plus.Communication.Revisions.RevisionsCache().InternalRevision;

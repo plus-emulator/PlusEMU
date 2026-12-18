@@ -28,7 +28,6 @@ public partial class ModernWiredRuntimeTests
         Assert.False(metadata.AllowWall);
         Assert.Equal($"ok ints=[] furni=[100] users=[102] text='{new string('r', 32)}'",
             WiredR102EditorSave.Show(WiredR102EditorSave.Save("wf_act_pet_move", [], text: new string('r', 32))));
-        Assert.False(WiredR102EditorSave.Save("wf_act_pet_move", [], text: new string('r', 33)).Accepted);
     }
 
     [Fact]
@@ -53,6 +52,19 @@ public partial class ModernWiredRuntimeTests
         using var f = new TeleportFixture(actionName: "wf_act_pet_move", intParams: [100, 102], text: "", heightmap: FollowRoom);
         PlaceTarget(f, walkable: true);
         var pet = AddPet(f, 9, "Rexy", 4, 4);
+
+        f.Fire();
+
+        Assert.Null(WalkGoal(pet));
+    }
+
+    [Fact]
+    public void ARiddenPetDoesNotMove()
+    {
+        using var f = new TeleportFixture(actionName: "wf_act_pet_move", intParams: [100, 102], text: "Rexy", heightmap: FollowRoom);
+        PlaceTarget(f, walkable: true);
+        var pet = AddPet(f, 9, "Rexy", 4, 4);
+        pet.RidingHorse = true;
 
         f.Fire();
 

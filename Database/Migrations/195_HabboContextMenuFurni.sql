@@ -3,8 +3,9 @@
 -- The boxes are sold like on habbo.com: first on the New Additions page of both catalogues, with Habbo's offer ids and prices.
 -- The trigger is also sold last on the Wired Triggers page. The add-on is not on the Wired Add-Ons page.
 -- The old offers that sold only these boxes are removed. An offer id that another offer took is skipped.
--- Saved settings of both boxes are removed, so every box opens with Habbo's defaults: the old 20 ints and 6 variables have no
--- place in Habbo's 50 ints and 12 variables, and an old trigger menu type of 0 now means the furni menu.
+-- Settings saved in the old layout (any editor code other than Habbo's) are removed, so the box opens with Habbo's defaults: the
+-- old 20 ints and 6 variables have no place in Habbo's 50 ints and 12 variables, and an old trigger menu type of 0 now means the
+-- furni menu.
 -- Idempotent: reruns end in the same state.
 
 START TRANSACTION;
@@ -61,7 +62,9 @@ JOIN context_menu_195 c ON c.item_name = f.item_name
 SET o.sprite_id = f.sprite_id
 WHERE f.type = 's';
 
-DELETE w FROM wired_item_configurations w JOIN context_menu_195 c ON c.item_name = w.box_name;
+DELETE w FROM wired_item_configurations w
+JOIN context_menu_195 c ON c.item_name = w.box_name
+WHERE NOT (JSON_VALUE(w.configuration, '$.NativeCode') <=> c.custom_params);
 
 -- 2. Offers
 

@@ -522,7 +522,7 @@ public static class ServerPacketHeader
     public const uint WiredContractOpenComposer = 205;
     public const uint WiredContractContentsComposer = 2777;
     public const uint WiredContractUpdateResultComposer = 3189;
-    public const uint WiredFurniContextMenuComposer = 3571;
+    public const uint WiredClickFurniResponseComposer = 3571;
 
     // Wired monitor.
     public const uint WiredRoomStatsComposer = 2406;

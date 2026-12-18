@@ -4,9 +4,9 @@ using Plus.HabboHotel.Items.Wired.Modern.Addons;
 namespace Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 
 /// <summary>The wired menu of a clicked furni: its id (a wall item's is negative), then the items.</summary>
-public sealed class WiredFurniContextMenuComposer(int furniId, IReadOnlyList<WiredContextMenuEntry> items) : IServerPacket
+public sealed class WiredClickFurniResponseComposer(int furniId, IReadOnlyList<WiredContextMenuEntry> items) : IServerPacket
 {
-    public uint MessageId => ServerPacketHeader.WiredFurniContextMenuComposer;
+    public uint MessageId => ServerPacketHeader.WiredClickFurniResponseComposer;
 
     public void Compose(IOutgoingPacket packet)
     {

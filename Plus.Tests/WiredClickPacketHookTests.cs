@@ -128,35 +128,32 @@ public class WiredClickPacketHookTests
         Assert.DoesNotContain(world.Packets, p => p.Id == 2023);
     }
 
-    // The client sends ClickCharacter on every click on a user, then WiredClickUser while the room needs the click response.
+    // While the room needs the click response the client sends no LookTo, so WiredClickUser turns the clicker.
     [Theory]
-    [InlineData("wf_trg_click_user", 0, 1, 6)]
-    [InlineData("wf_trg_click_user", 2, 1, 2)]
-    [InlineData(null, 2, 1, 2)]
-    public async Task ClickingAUserTurnsTheClickerTowardThem(string? trigger, int x, int y, int rotation)
+    [InlineData(0, 1, 6)]
+    [InlineData(2, 1, 2)]
+    public async Task ClickingAUserTurnsTheClickerTowardThem(int x, int y, int rotation)
     {
-        var world = new World(trigger, trigger == null ? [] : [1, 0]);
+        var world = new World("wf_trg_click_user", [1, 0]);
         Place(world.Actor, 1, 1, 4);
         Place(world.Target, x, y, 0);
 
-        await ClientClick(world);
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
 
         Assert.Equal((rotation, rotation), (world.Actor.RotBody, world.Actor.RotHead));
         Assert.True(world.Actor.UpdateNeeded);
     }
 
-    [Theory]
-    [InlineData("wf_trg_click_user", 0, 1, 6)]
-    [InlineData(null, 2, 1, 2)]
-    public async Task ClickingAUserTheClickerAlreadyFacesSendsNoUpdate(string? trigger, int x, int y, int rotation)
+    [Fact]
+    public async Task ClickingAUserTheClickerAlreadyFacesSendsNoUpdate()
     {
-        var world = new World(trigger, trigger == null ? [] : [1, 0]);
-        Place(world.Actor, 1, 1, rotation);
-        Place(world.Target, x, y, 0);
+        var world = new World("wf_trg_click_user", [1, 0]);
+        Place(world.Actor, 1, 1, 6);
+        Place(world.Target, 0, 1, 0);
 
-        await ClientClick(world);
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
 
-        Assert.Equal((rotation, rotation), (world.Actor.RotBody, world.Actor.RotHead));
+        Assert.Equal((6, 6), (world.Actor.RotBody, world.Actor.RotHead));
         Assert.False(world.Actor.UpdateNeeded);
     }
 
@@ -167,35 +164,24 @@ public class WiredClickPacketHookTests
         Place(world.Actor, 1, 1, 4);
         Place(world.Target, 0, 1, 0);
 
-        await ClientClick(world);
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
 
         Assert.Equal((4, 4), (world.Actor.RotBody, world.Actor.RotHead));
         Assert.False(world.Actor.UpdateNeeded);
     }
 
-    // While the room needs the click response, WiredClickUser does the click; ClickCharacter alone fires, sends and turns nothing.
     [Fact]
-    public async Task ClickCharacterLeavesTheClickToWiredClickUser()
+    public async Task ClickingAPetTurnsTheClickerToo()
     {
-        var world = new World("wf_trg_click_user", [0, 0]);
+        var world = new World("wf_trg_click_user", [0, 1]);
+        world.Target.BotData = (RoomBot)RuntimeHelpers.GetUninitializedObject(typeof(RoomBot));
+        world.Target.BotData.AiType = BotAiType.Pet;
         Place(world.Actor, 1, 1, 4);
-        Place(world.Target, 0, 1, 0);
+        Place(world.Target, 2, 1, 0);
 
-        await new ClickCharacterEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
-        world.FlushWired(responseEvent: true);
+        await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
 
-        Assert.Empty(world.Capture.Events);
-        Assert.Empty(world.Packets);
-        Assert.Equal(4, world.Actor.RotBody);
-    }
-
-    private static async Task ClientClick(World world)
-    {
-        await new ClickCharacterEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
-
-        if (world.Room.GetWired().RequiresClickResponse) {
-            await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(world.Target.VirtualId));
-        }
+        Assert.Equal((2, 2), (world.Actor.RotBody, world.Actor.RotHead));
     }
 
     private static void Place(RoomUser user, int x, int y, int rotation)
@@ -212,7 +198,6 @@ public class WiredClickPacketHookTests
 
         foreach (var fields in new[] { new[] { id, 1 }, new[] { id, 1, 1 }, new[] { id, 2, 1, 1 },
             new[] { id, 1, 2, 1 }, new[] { id, 1, 1, 0 }, new[] { id, 1, 1, -1 }, new[] { id, 1, 1, 1, 0 } }) {
-            await new ClickCharacterEvent().Parse(world.Room, world.Client, Packet(fields));
             await new WiredClickUserEvent().Parse(world.Room, world.Client, Packet(fields));
         }
 

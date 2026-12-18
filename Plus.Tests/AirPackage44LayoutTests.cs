@@ -41,7 +41,7 @@ public sealed class AirPackage44LayoutTests
     public void WiredContextMenusListItemIdTextAndEnabled()
     {
         Assert.Equal(new object[] { 5, true, 1, 42, "Wave", false }, Writes(new WiredClickUserResponseComposer(5, true, [new(42, "Wave", false)])));
-        Assert.Equal(new object[] { -9, 0 }, Writes(new WiredFurniContextMenuComposer(-9, [])));
+        Assert.Equal(new object[] { -9, 0 }, Writes(new WiredClickFurniResponseComposer(-9, [])));
     }
 
     [Theory]

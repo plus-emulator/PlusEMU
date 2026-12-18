@@ -28,11 +28,12 @@ public sealed class HabboContextMenuFurniMigrationTests
                 (1, 0, 35672, 8), (1, 1, 35663, 7), (1, 2, 30, 3), (2, 0, 35672, 8), (2, 1, 35663, 7),
                 (3, 4, 30, 3), (3, 5, 35663, 7)
             }, listed);
-            Assert.Equal(new[] { 2u }, connection.Query<uint>("SELECT item_id FROM wired_item_configurations"));
+            Assert.Equal(new[] { 2u, 4u }, connection.Query<uint>("SELECT item_id FROM wired_item_configurations ORDER BY item_id"));
 
             connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo(Migration)));
 
             Assert.Equal(listed, Listing(connection));
+            Assert.Equal(2, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM wired_item_configurations"));
             Assert.Equal(3, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM catalog_offer_products"));
         });
     }
@@ -54,7 +55,7 @@ public sealed class HabboContextMenuFurniMigrationTests
         "SELECT po.page_id, po.position, o.id, o.cost_credits FROM catalog_page_offers po JOIN catalog_offers o ON o.id = po.offer_id " +
         "ORDER BY po.page_id, po.position").ToArray();
 
-    // The boxes as migrations 173 and 174 left them, sold on the Wired Triggers and Wired Add-Ons pages, with a saved setting each.
+    // The boxes as migrations 173 and 174 left them, sold on the Wired Triggers and Wired Add-Ons pages, with old and Habbo settings.
     private static void WithCatalogue(bool wiredPages, Action<MySqlConnection> body)
     {
         var server = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;
@@ -85,7 +86,8 @@ public sealed class HabboContextMenuFurniMigrationTests
                 INSERT INTO catalog_offer_products (offer_id, position, product_type, furniture_id) VALUES
                     (20, 0, 'furni', 10), (21, 0, 'furni', 11), (30, 0, 'furni', 12);
                 INSERT INTO wired_item_configurations (item_id, box_name, schema_version, configuration) VALUES
-                    (1, 'wf_xtra_context_menu_item', 1, '{}'), (2, 'wf_act_show_message', 1, '{}'), (3, 'wf_trg_click_context_menu', 1, '{}');
+                    (1, 'wf_xtra_context_menu_item', 1, '{"NativeCode":9000}'), (2, 'wf_act_show_message', 1, '{}'),
+                    (3, 'wf_trg_click_context_menu', 1, '{"NativeCode":9001}'), (4, 'wf_trg_click_context_menu', 1, '{"NativeCode":35}');
                 """);
             connection.Execute(wiredPages
                 ? """

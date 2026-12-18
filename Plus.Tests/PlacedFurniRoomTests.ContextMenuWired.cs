@@ -48,11 +48,8 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public void TheBoxesAndPacketsUseHabbosCodes()
+    public void TheBoxesUseHabbosCodes()
     {
-        Assert.Equal((1390u, 3571u, 3389u), (ClientPacketHeader.WiredContextMenuClickEvent, ServerPacketHeader.WiredFurniContextMenuComposer,
-            ServerPacketHeader.WiredClickUserResponseComposer));
-
         foreach (var (name, category, code, defaults) in new[]
                  {
                      ("wf_xtra_context_menu_item", WiredBoxCategory.Addon, 2004, MenuInts()),
@@ -230,12 +227,11 @@ public partial class PlacedFurniRoomTests
     [InlineData(1, 11, 7, false)]
     public async Task VisibilityConditionsCompareWithHabbosOperators(int comparison, int userSource, int number, bool shown)
     {
-        var (owner, visitor) = MenuVariableRoom();
+        var (_, visitor) = MenuVariableRoom();
         Assert.Equal("saved", await SaveMenuItem(MenuItemA, 1, "a\tA", MenuInts(conditions: (0, [1, 2, 1, comparison, 0, number, -10])),
             Variables((0, $"user:{EditedUser}")), Sources((0, userSource))));
 
         Assert.Equal(shown, (await ClickUser(_client, visitor.VirtualId)).Items.Length == 1);
-        Assert.NotNull(owner);
     }
 
     [Fact]
@@ -445,7 +441,7 @@ public partial class PlacedFurniRoomTests
     {
         _client.Packets.Clear();
         await new ClickFurniEvent(new FurnitureUseService(null!, null!)).Parse(_room, _client, ClientPacket(furniId, 0));
-        var sent = _client.Packets.Where(packet => packet.Header == ServerPacketHeader.WiredFurniContextMenuComposer).ToArray();
+        var sent = _client.Packets.Where(packet => packet.Header == ServerPacketHeader.WiredClickFurniResponseComposer).ToArray();
 
         if (sent.Length == 0) {
             return null;

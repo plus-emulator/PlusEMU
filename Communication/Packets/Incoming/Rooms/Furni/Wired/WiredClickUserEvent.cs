@@ -13,6 +13,7 @@ public sealed class WiredClickUserEvent : RoomPacketEvent
     {
         int virtualId;
         var openMenu = true;
+        var turn = true;
 
         try {
             virtualId = packet.ReadInt();
@@ -36,10 +37,12 @@ public sealed class WiredClickUserEvent : RoomPacketEvent
         if (!target.IsPet) {
             var result = room.GetWired().DispatchClickUser(actor, target);
             openMenu = !result.BlockMenu;
+            turn = !result.DoNotRotate;
+        }
 
-            if (!result.DoNotRotate && Rotation.Calculate(actor.X, actor.Y, target.X, target.Y) != actor.RotBody) {
-                actor.TurnToward(target.X, target.Y);
-            }
+        // The client sends no LookTo while the room needs this click, so the server turns the clicker.
+        if (turn && Rotation.Calculate(actor.X, actor.Y, target.X, target.Y) != actor.RotBody) {
+            actor.TurnToward(target.X, target.Y);
         }
 
         session.Send(new WiredClickUserResponseComposer(virtualId, openMenu,

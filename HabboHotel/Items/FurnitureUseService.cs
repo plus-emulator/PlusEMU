@@ -205,7 +205,7 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
         // A wall item's menu carries its negative id.
         if (room.GetWired().ContextMenu(new(WiredEventKind.ContextMenu) { Actor = actor, EventItem = item }) is { Count: > 0 } menu) {
             var wireId = unchecked((int)BuildersClubItemIds.ToWire(item.Id));
-            session.Send(new WiredFurniContextMenuComposer(item.IsWallItem ? -wireId : wireId, menu));
+            session.Send(new WiredClickFurniResponseComposer(item.IsWallItem ? -wireId : wireId, menu));
         }
     }
 

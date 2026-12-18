@@ -82,7 +82,7 @@ namespace Plus.HabboHotel.Groups.Forums
         public void Report(GameClient session, int groupId, int threadId, int messageId, int topic, string message) => Execute(session, (viewer, _) =>
         {
             if (store.ReportTarget(viewer, groupId, threadId, messageId) is { } target) {
-                tickets.Submit(session, new(message, topic, target.AuthorId, 0, [target.Text]));
+                tickets.Submit(session, new(message, topic, target.AuthorId, target.RoomId, [target.Text], target.AuthorName));
             }
 
             return null;

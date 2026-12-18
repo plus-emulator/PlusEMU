@@ -16,6 +16,7 @@ public interface IGroupInvitationStore
     int? Save(int groupId, int userId, int inviterId, uint roomId, DateTimeOffset createdAt);
     GroupInvitation? Find(int invitationId);
     GroupInvitation? Find(int groupId, int userId);
+    IReadOnlyList<GroupInvitation> ForGroup(int groupId);
     bool Delete(int invitationId);
     void DeleteAll(int userId);
     int Count(int userId);
@@ -54,6 +55,14 @@ public sealed class GroupInvitationStore(IDatabase database) : IGroupInvitationS
 
         return connection.QuerySingleOrDefault<InvitationRow>("SELECT " + Columns + " FROM group_invitations WHERE group_id = @groupId AND user_id = @userId",
             new { groupId, userId })?.ToInvitation();
+    }
+
+    public IReadOnlyList<GroupInvitation> ForGroup(int groupId)
+    {
+        using var connection = database.Connection();
+
+        return connection.Query<InvitationRow>("SELECT " + Columns + " FROM group_invitations WHERE group_id = @groupId ORDER BY id", new { groupId })
+            .Select(row => row.ToInvitation()).ToList();
     }
 
     public bool Delete(int invitationId)

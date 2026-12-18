@@ -10,7 +10,7 @@ namespace Plus.HabboHotel.Groups.Forums
         private const string Member = "EXISTS(SELECT 1 FROM group_memberships gm WHERE gm.group_id=g.id AND gm.user_id=@userId)";
         private const string Admin = "EXISTS(SELECT 1 FROM group_memberships gm WHERE gm.group_id=g.id AND gm.user_id=@userId AND gm.`rank`<>'0')";
         private const string Readable = "(@staff OR g.owner_id=@userId OR COALESCE(f.read_permission,0)=0 OR COALESCE(f.read_permission,0)=1 AND " + Member + " OR COALESCE(f.read_permission,0)=2 AND " + Admin + ")";
-        private const string ForumColumns = "g.id,g.name,g.`desc` AS Description,g.badge,g.owner_id AS OwnerId," +
+        private const string ForumColumns = "g.id,g.name,g.`desc` AS Description,g.badge,g.owner_id AS OwnerId,g.room_id AS RoomId," +
             "COALESCE(f.read_permission,0) AS ReadPermission,COALESCE(f.post_permission,1) AS PostPermission," +
             "COALESCE(f.thread_permission,1) AS ThreadPermission,COALESCE(f.moderate_permission,2) AS ModeratePermission," +
             "COALESCE(f.message_count,0) AS Messages,COALESCE(r.last_message_id,0) AS LastRead," +
@@ -242,11 +242,11 @@ namespace Plus.HabboHotel.Groups.Forums
                 }
 
                 if (messageId == 0) {
-                    return new ForumReportTarget(thread.AuthorId, thread.Title);
+                    return new ForumReportTarget(thread.AuthorId, thread.AuthorName, thread.Title, forum.RoomId);
                 }
 
                 return ReadMessage(connection, transaction, groupId, threadId, messageId) is { } message && Visible(message.State, forum, viewer)
-                    ? new ForumReportTarget(message.AuthorId, message.Body) : null;
+                    ? new ForumReportTarget(message.AuthorId, message.AuthorName, message.Body, forum.RoomId) : null;
             });
 
         public bool Enable(int groupId)
@@ -329,6 +329,7 @@ namespace Plus.HabboHotel.Groups.Forums
         {
             public uint Id { get; set; }
             public uint OwnerId { get; set; }
+            public int RoomId { get; set; }
             public string Name { get; set; } = "";
             public string Description { get; set; } = "";
             public string Badge { get; set; } = "";

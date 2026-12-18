@@ -18,33 +18,6 @@ public class GroupInvitationTests
     private const int OwnerId = 7;
 
     [Fact]
-    public void GroupPacketsUseHabboHeaderIds()
-    {
-        Assert.Equal(
-            new uint[] { 2562, 187, 757, 2411, 2755, 2041, 2711, 1451 },
-            new[]
-            {
-                ClientPacketHeader.GetGroupListEvent, ClientPacketHeader.RespondToGroupInvitationEvent, ClientPacketHeader.RejectAllGroupInvitationsEvent,
-                ClientPacketHeader.CancelGroupInvitationEvent, ClientPacketHeader.GetGroupInvitationSettingsEvent, ClientPacketHeader.SetGroupInvitationSettingsEvent,
-                ClientPacketHeader.InviteUserToGroupEvent, ClientPacketHeader.InviteRoomUserToGroupEvent
-            });
-        Assert.Equal(
-            new uint[] { 3388, 2354, 1937, 1022, 3946, 2326 },
-            new[]
-            {
-                ServerPacketHeader.GroupListResultComposer, ServerPacketHeader.GroupInvitationActionResultComposer, ServerPacketHeader.GroupInvitationCountComposer,
-                ServerPacketHeader.GroupInvitationChangedComposer, ServerPacketHeader.GroupInvitationSettingsComposer, ServerPacketHeader.GroupInvitationSentComposer
-            });
-        Assert.Equal(
-            new uint[] { 1047, 929, 2250, 2606 },
-            new[]
-            {
-                ServerPacketHeader.GuildMemberFurniCountInHQComposer, ServerPacketHeader.HabboGroupJoinFailedComposer, ServerPacketHeader.GuildEditFailedComposer,
-                ServerPacketHeader.GuildMemberMgmtFailedComposer
-            });
-    }
-
-    [Fact]
     public void FriendInviteStoresTheInvitationAndShowsItToTheOnlineFriend()
     {
         var hotel = new Hotel(GroupType.Locked);
@@ -214,7 +187,7 @@ public class GroupInvitationTests
         Assert.False(hotel.Group.IsMember(6));
         Assert.Single(hotel.Store.Rows);
         var result = new PayloadReader(Assert.Single(sent).Payload);
-        Assert.Equal((id, GroupId, 0, 1), (result.Int(), result.Int(), result.Int(), result.Int()));
+        Assert.Equal((id, 0, 0, 1), (result.Int(), result.Int(), result.Int(), result.Int()));
     }
 
     [Fact]
@@ -382,6 +355,8 @@ public class GroupInvitationTests
 
         public GroupInvitation? Find(int groupId, int userId) =>
             Rows.Values.FirstOrDefault(invitation => invitation.GroupId == groupId && invitation.UserId == userId);
+
+        public IReadOnlyList<GroupInvitation> ForGroup(int groupId) => throw new NotSupportedException();
 
         public bool Delete(int invitationId) => Rows.Remove(invitationId);
 

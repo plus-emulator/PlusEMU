@@ -537,6 +537,7 @@ public class GroupManagementTests : IDisposable
         public bool Accept(int groupId, int userId) => true;
         public bool Decline(int groupId, int userId) => true;
         public bool SetAdmin(int groupId, int userId, bool isAdmin) => true;
+        public DateTimeOffset? JoinedAt(int groupId, int userId) => null;
     }
 
     private sealed class ValueReader(List<object> values)

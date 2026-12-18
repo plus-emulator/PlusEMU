@@ -328,7 +328,7 @@ public partial class PlacedFurniRoomTests
             Participation = new GroupParticipationService(manager, snapshots, clients, new GroupWiredJoinStore(), gate, store, events);
             Mutation = new GroupMembershipMutationService(manager, rooms,
                 Proxy<IGroupMemberIdentityLookup>((_, args) => new GroupMemberIdentity((int)args[0]!, "guest", "hr-1")),
-                Proxy<IGroupMembershipMutationStore>((_, _) => true), events);
+                Proxy<IGroupMembershipMutationStore>((method, _) => method == nameof(IGroupMembershipMutationStore.JoinedAt) ? null : true), events);
             Removal = new GroupRemovalService(manager, rooms, Proxy<ISettingsManager>((_, _) => "0"), clients, snapshots,
                 Proxy<IGroupRemovalStore>((method, args) =>
                 {
@@ -377,6 +377,8 @@ public partial class PlacedFurniRoomTests
         public GroupInvitation? Find(int invitationId) => rows.Values.FirstOrDefault(invitation => invitation.Id == invitationId);
 
         public GroupInvitation? Find(int groupId, int userId) => rows.GetValueOrDefault((groupId, userId));
+
+        public IReadOnlyList<GroupInvitation> ForGroup(int groupId) => throw new NotSupportedException();
 
         public bool Delete(int invitationId) => Find(invitationId) is { } invitation && rows.Remove((invitation.GroupId, invitation.UserId));
 

@@ -25,7 +25,8 @@ public sealed class GroupRemovalService(
     IGroupInfoSnapshotService _groupInfo,
     IGroupRemovalStore _store,
     IAccountSessionGate _sessions,
-    IGroupMembershipEvents? _membership = null) : IGroupRemovalService
+    IGroupMembershipEvents? _membership = null,
+    IGroupInvitationStore? _invitations = null) : IGroupRemovalService
 {
     public Task Delete(GameClient session, int groupId)
     {
@@ -42,6 +43,7 @@ public sealed class GroupRemovalService(
         }
 
         List<int> memberIds;
+        IReadOnlyList<GroupInvitation> invitations;
 
         lock (group) {
             if (!_groupManager.TryGetGroup(group.Id, out var current) || !ReferenceEquals(current, group)) {
@@ -57,6 +59,7 @@ public sealed class GroupRemovalService(
             }
 
             memberIds = group.GetAllMembers.Append(session.GetHabbo().Id).Distinct().ToList();
+            invitations = _invitations?.ForGroup(group.Id) ?? [];
 
             if (!_store.Delete(group.Id)) {
                 return Task.CompletedTask;
@@ -90,6 +93,10 @@ public sealed class GroupRemovalService(
             }
 
             client.Send(new GroupDeactivatedComposer(group.Id));
+        }
+
+        foreach (var invitation in invitations) {
+            _clients.GetClientByUserId(invitation.UserId)?.Send(GroupInvitationChangedComposer.Removed(invitation.Id, group.Id, _invitations!.Count(invitation.UserId)));
         }
 
         session.SendNotification("You have successfully deleted your group.");

@@ -129,7 +129,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         var action = answer == 0 ? GroupInvitationAction.Accept : GroupInvitationAction.Reject;
 
         if (invitation == null || invitation.UserId != userId) {
-            session.Send(new GroupInvitationActionResultComposer(invitationId, invitation?.GroupId ?? 0, action, GroupInvitationResult.Unavailable, false, store.Count(userId), null));
+            session.Send(new GroupInvitationActionResultComposer(invitationId, 0, action, GroupInvitationResult.Unavailable, false, store.Count(userId), null));
 
             return;
         }

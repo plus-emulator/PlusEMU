@@ -64,6 +64,25 @@ public sealed class GroupMembershipMutationServiceTests
     }
 
     [Fact]
+    public async Task AcceptingARequestRemovesTheUsersInvitation()
+    {
+        var group = Group(requests: [8]);
+        var cancelled = new List<(int, int)>();
+        var invitations = Proxy<IGroupInvitationService>((method, args) =>
+        {
+            Assert.Equal(nameof(IGroupInvitationService.Cancel), method);
+            cancelled.Add(((int)args[0]!, (int)args[1]!));
+
+            return true;
+        });
+        var (owner, _) = Client(7, false);
+
+        await Service(group, new RecordingStore(true), new(8, "Target", "hr-1"), invitations).Accept(owner, group.Id, 8);
+
+        Assert.Equal((group.Id, 8), Assert.Single(cancelled));
+    }
+
+    [Fact]
     public async Task UnauthorizedActorAndFailedStorePublishNothing()
     {
         var deniedGroup = Group(requests: [8]);
@@ -142,7 +161,7 @@ public sealed class GroupMembershipMutationServiceTests
     public void MemberUpdateComposerIsIndependentOfMutableHabboSource()
     {
         var source = new Habbo { Id = 8, Username = "Before", Look = "hr-1" };
-        var snapshot = new GroupMemberUpdateSnapshot(9, 1, source.Id, source.Username, source.Look);
+        var snapshot = new GroupMemberUpdateSnapshot(9, 1, source.Id, source.Username, source.Look, "Nov 19, 2026");
         var (client, sent) = HabbiconTestSupport.Client(new Habbo());
         var composer = new GroupMemberUpdatedComposer(snapshot);
         client.Send(composer);
@@ -158,7 +177,20 @@ public sealed class GroupMembershipMutationServiceTests
         var offset = 12;
         Assert.Equal("Before", ReadString(body, ref offset));
         Assert.Equal("hr-1", ReadString(body, ref offset));
-        Assert.Equal(string.Empty, ReadString(body, ref offset));
+        Assert.Equal("Nov 19, 2026", ReadString(body, ref offset));
+    }
+
+    [Fact]
+    public async Task AnAdminChangeSendsTheMemberSinceDate()
+    {
+        var group = Group(members: [8]);
+        var (owner, sent) = Client(7, false);
+
+        await Service(group, new RecordingStore(true), new(8, "Target", "hr-1")).GiveAdmin(owner, group.Id, 8);
+
+        var body = Assert.Single(sent).Payload.AsSpan();
+        var offset = 12;
+        Assert.Equal(("Target", "hr-1", "Nov 19, 2026"), (ReadString(body, ref offset), ReadString(body, ref offset), ReadString(body, ref offset)));
     }
 
     [Theory]
@@ -236,16 +268,15 @@ public sealed class GroupMembershipMutationServiceTests
             var database = new ProbeDatabase(new MySqlConnectionStringBuilder(root) { Database = schema }.ConnectionString);
 
             using (var connection = database.Connection()) {
-                connection.Execute("CREATE TABLE group_invitations(user_id INT NOT NULL, group_id INT NOT NULL, PRIMARY KEY(group_id, user_id)); INSERT INTO group_invitations VALUES(8,9)");
                 connection.Execute("CREATE TABLE group_memberships(user_id INT NOT NULL,group_id INT NOT NULL,`rank` INT NOT NULL DEFAULT 0,joined_at DATETIME(6) NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE group_requests(user_id INT NOT NULL,group_id INT NOT NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE groups(id INT PRIMARY KEY,`state` ENUM('0','1','2') NOT NULL,admindeco BOOL NOT NULL,forum_enabled BOOL NOT NULL); INSERT INTO groups VALUES(9,'1',0,0); INSERT INTO group_requests VALUES(8,9),(11,9),(12,9),(13,9),(14,10)");
             }
 
             var store = new GroupMembershipMutationStore(database);
             Assert.True(store.Accept(9, 8));
             Assert.True(store.SetAdmin(9, 8, true));
+            Assert.NotNull(store.JoinedAt(9, 8));
 
             using (var verify = database.Connection()) {
-                Assert.Equal(0, verify.ExecuteScalar<int>("SELECT COUNT(*) FROM group_invitations"));
                 Assert.Equal(1, verify.ExecuteScalar<int>("SELECT `rank` FROM group_memberships WHERE user_id=8 AND group_id=9"));
             }
 
@@ -275,7 +306,8 @@ public sealed class GroupMembershipMutationServiceTests
         }
     }
 
-    private static GroupMembershipMutationService Service(Group group, IGroupMembershipMutationStore store, GroupMemberIdentity? identity) => new(
+    private static GroupMembershipMutationService Service(Group group, IGroupMembershipMutationStore store, GroupMemberIdentity? identity,
+        IGroupInvitationService? invitations = null) => new(
         Proxy<IGroupManager>((method, args) =>
         {
             if (method != nameof(IGroupManager.TryGetGroup)) {
@@ -297,7 +329,8 @@ public sealed class GroupMembershipMutationServiceTests
             return false;
         }),
         Proxy<IGroupMemberIdentityLookup>((method, _) => method == nameof(IGroupMemberIdentityLookup.Find) ? identity : throw new NotSupportedException(method)),
-        store);
+        store,
+        invitations: invitations);
 
     private static Group Group(int[]? members = null, int[]? administrators = null, int[]? requests = null) => new(
         9, "Crew", "", "b01014s02024", 42, 7, null, 0, 1, 1, 0, false,
@@ -345,6 +378,7 @@ public sealed class GroupMembershipMutationServiceTests
         }
         public bool Decline(int groupId, int userId) => succeeds;
         public bool SetAdmin(int groupId, int userId, bool isAdmin) => succeeds;
+        public DateTimeOffset? JoinedAt(int groupId, int userId) => new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.Zero);
     }
 
     private sealed class RecordingService : IGroupMembershipMutationService

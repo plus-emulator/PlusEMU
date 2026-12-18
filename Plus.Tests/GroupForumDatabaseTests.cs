@@ -48,6 +48,8 @@ namespace Plus.Tests
             Assert.Empty(store.List(Owner, 3, 0, 20, Now).Forums);
             var summary = store.Forum(Owner, 10, Now.AddMinutes(1))!;
             Assert.Equal((1, 2, 2, 2, 2, "Member", 30), (summary.Threads, summary.Messages, summary.Unread, summary.LastMessageId, summary.LastAuthorId, summary.LastAuthorName, summary.LastPostSecondsAgo));
+            fixture.Connection.Execute("UPDATE `groups` SET room_id=42 WHERE id=10");
+            Assert.Equal(new ForumReportTarget(2, "Member", "Distinct reply body", 42), store.ReportTarget(Owner, 10, first.Thread.Id, reply.Message.Id));
         }
 
         [GroupForumDatabaseFact]

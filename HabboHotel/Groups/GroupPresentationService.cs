@@ -12,7 +12,10 @@ namespace Plus.HabboHotel.Groups;
 
 public sealed record GroupMembersRequest(int GroupId, int Page, string Search, int RequestType);
 
-public sealed record GroupMemberPresentation(int Role, int Id, string Username, string Look, string MemberSince = "", int InvitationId = 0);
+public sealed record GroupMemberPresentation(int Role, int Id, string Username, string Look, string MemberSince = "", int InvitationId = 0)
+{
+    public static string Since(DateTimeOffset? date) => date?.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) ?? "";
+}
 
 public sealed record GroupMembersPresentation(
     int GroupId,
@@ -113,18 +116,17 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
         var actorId = session.GetHabbo().Id;
         var canManage = group.CreatorId == actorId || group.IsAdmin(actorId);
         var requestType = !canManage && request.RequestType >= 2 ? 0 : request.RequestType;
-        var filter = request.Search.ToLowerInvariant();
+        var filter = Query(request.Search).ToLowerInvariant();
         var (total, rows) = members.Page(group.Id, group.CreatorId, requestType, filter, Math.Max(0L, (long)request.Page * GroupMembersPresentation.PageSize), GroupMembersPresentation.PageSize);
         var page = rows.Select(row => new GroupMemberPresentation(row.Rank, row.UserId, row.Username, row.Look,
-            row.Since?.ToString("MMM d, yyyy", CultureInfo.InvariantCulture) ?? "", row.InvitationId)).ToImmutableArray();
+            GroupMemberPresentation.Since(row.Since), row.InvitationId)).ToImmutableArray();
         session.Send(new GroupMembersComposer(new GroupMembersPresentation(group.Id, group.Name, group.RoomId, group.Badge, total, page, canManage,
             request.Page, requestType, filter)));
     }
 
     public void ShowGroupList(GameClient session, GroupListRequest request)
     {
-        var query = request.Query.Trim();
-        query = query.Length > MaxQueryLength ? query[..MaxQueryLength] : query;
+        var query = Query(request.Query);
         var offset = (long)request.ChunkIndex * request.PageSize;
 
         if (request.ListType is < GroupListRequest.All or > GroupListRequest.New || request.PageSize is < 1 or > 100 || offset is < 0 or > int.MaxValue) {
@@ -158,6 +160,13 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
         GroupManagementSnapshotService.TryParseBadge(BadgePartUtility.DefaultBadge, out var defaultBadge);
         session.Send(new GroupCreationWindowComposer(new GroupCreationPresentation(price, availableRooms,
             groups.BadgePartIds.ToEditorIds(defaultBadge))));
+    }
+
+    private static string Query(string text)
+    {
+        text = text.Trim();
+
+        return text.Length > MaxQueryLength ? text[..MaxQueryLength] : text;
     }
 
     private static BadgePartPresentation CapturePart(GroupBadgeParts part) =>

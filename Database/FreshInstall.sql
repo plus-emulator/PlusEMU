@@ -1345,7 +1345,7 @@ CREATE TABLE `group_forum_threads` (
   `moderated_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`id`),
   UNIQUE KEY `forum_thread_identity` (`group_id`,`id`),
-  KEY `forum_threads` (`group_id`,`pinned`,`updated_at`),
+  KEY `forum_threads` (`group_id`,`pinned`,`last_message_id`),
   KEY `fk_group_forum_threads_author_id` (`author_id`),
   CONSTRAINT `fk_group_forum_threads_author_id` FOREIGN KEY (`author_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `group_forum_threads_ibfk_1` FOREIGN KEY (`group_id`) REFERENCES `group_forums` (`group_id`) ON DELETE CASCADE
@@ -1409,7 +1409,7 @@ CREATE TABLE `group_memberships` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `group_user` (`group_id`,`user_id`),
   KEY `userid` (`user_id`),
-  KEY `joined_at` (`joined_at`),
+  KEY `group_joined_at` (`group_id`,`joined_at`),
   CONSTRAINT `fk_group_memberships_group_id` FOREIGN KEY (`group_id`) REFERENCES `groups` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_group_memberships_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

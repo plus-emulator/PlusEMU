@@ -51,6 +51,7 @@ public class GroupInvitationDatabaseTests
             store.Save(1, 7, 1, 5, Now);
             store.Save(2, 7, 1, 5, Now);
             store.Save(2, 8, 1, 5, Now);
+            Assert.Equal(new[] { (2, 7), (2, 8) }, store.ForGroup(2).Select(invitation => (invitation.GroupId, invitation.UserId)));
             store.DeleteAll(7);
             Assert.Equal((0, 1), (store.Count(7), store.Count(8)));
             await Task.CompletedTask;
@@ -247,7 +248,7 @@ public class GroupInvitationDatabaseTests
             connection.Execute("SET FOREIGN_KEY_CHECKS = 0");
 
             foreach (var table in new[] { "users", "users_settings", "user_statistics", "user_ignores", "messenger_friendships", "groups", "group_memberships",
-                         "group_requests", "group_invitations", "group_forums", "group_forum_messages", "group_forum_readers" }) {
+                         "group_requests", "group_invitations", "group_forums", "group_forum_threads", "group_forum_messages", "group_forum_readers" }) {
                 connection.Execute(ExtractTable(fresh, table));
             }
 

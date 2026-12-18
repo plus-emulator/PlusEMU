@@ -106,6 +106,24 @@ public sealed class GroupRemovalServiceTests
         Assert.Equal(ServerPacketHeader.GroupDeactivatedComposer, sent[0].Header);
     }
 
+    [Fact]
+    public async Task DeleteRemovesThePendingInvitationsOfOnlineUsers()
+    {
+        var group = Group();
+        var (owner, _) = Client(7, 0);
+        var (invited, sent) = Client(12, 0);
+        var invitations = Proxy<IGroupInvitationStore>((method, _) => method switch
+        {
+            nameof(IGroupInvitationStore.ForGroup) => new[] { new GroupInvitation(3, group.Id, 12, 7, 42, DateTimeOffset.UnixEpoch) },
+            nameof(IGroupInvitationStore.Count) => 0,
+            _ => throw new NotSupportedException(method)
+        });
+
+        await Service(group, new Store(), invited, invitations: invitations).Delete(owner, group.Id);
+
+        Assert.Equal(ServerPacketHeader.GroupInvitationChangedComposer, Assert.Single(sent).Header);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -387,7 +405,8 @@ public sealed class GroupRemovalServiceTests
             HabboStats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 0, favourite, "")
         });
 
-    private static GroupRemovalService Service(Group group, Store store, GameClient online, Action? deleted = null, IAccountSessionGate? sessions = null) => new(
+    private static GroupRemovalService Service(Group group, Store store, GameClient online, Action? deleted = null, IAccountSessionGate? sessions = null,
+        IGroupInvitationStore? invitations = null) => new(
         Proxy<IGroupManager>((method, args) =>
         {
             if (method == nameof(IGroupManager.TryGetGroup)) {
@@ -410,7 +429,7 @@ public sealed class GroupRemovalServiceTests
         Proxy<IGroupInfoSnapshotService>((_, args) => new GroupInfoSnapshot(group.Id, group.Type, group.Name,
             group.Description, group.Badge, group.RoomId, "HQ", group.MemberCount, "1-1-1970", "Owner",
             false, false, group.IsMember((int)args[1]!), false, 0, true, false)),
-        store, sessions ?? new AccountSessionGate());
+        store, sessions ?? new AccountSessionGate(), _invitations: invitations);
 
     private static T Proxy<T>(Func<string, object?[], object?> invoke) where T : class
     {

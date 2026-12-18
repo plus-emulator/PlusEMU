@@ -185,7 +185,7 @@ namespace Plus.Tests
                 Assert.Equal("ReportTarget", name);
                 targets.Add(args);
 
-                return (int)args[3]! == 0 ? new ForumReportTarget(8, "Thread title") : new ForumReportTarget(9, "Message body");
+                return (int)args[3]! == 0 ? new ForumReportTarget(8, "Bob", "Thread title", 42) : new ForumReportTarget(9, "Eve", "Message body", 42);
             });
             var tickets = new List<SubmitTicketRequest>();
             var ticketService = CatalogSnapshotTestSupport.Proxy<IModeratorTicketService>((name, args) =>
@@ -201,8 +201,8 @@ namespace Plus.Tests
             await new CallForHelpFromForumMessageEvent(service).Parse(client, Incoming(10, 20, 3, 6, "rude message", "", ""));
 
             Assert.Equal(new[] { (10, 20, 0), (10, 20, 3) }, targets.Select(args => ((int)args[1]!, (int)args[2]!, (int)args[3]!)));
-            Assert.Equal(new[] { ("rude thread", 5, 8, "Thread title"), ("rude message", 6, 9, "Message body") },
-                tickets.Select(ticket => (ticket.Message, ticket.Category, ticket.ReportedUserId, Assert.Single(ticket.Chats))));
+            Assert.Equal(new[] { ("rude thread", 5, 8, "Bob", 42, "Thread title"), ("rude message", 6, 9, "Eve", 42, "Message body") },
+                tickets.Select(ticket => (ticket.Message, ticket.Category, ticket.ReportedUserId, ticket.ReportedName, ticket.ReportedRoomId, Assert.Single(ticket.Chats))));
         }
 
         [Fact]

@@ -54,14 +54,15 @@ public sealed class GroupPresentationServiceTests
         var service = Service(GroupSource(group), store);
         var (owner, ownerSent) = Client(1);
 
-        service.ShowMembers(owner, new GroupMembersRequest(group.Id, 1, "CrE", 4));
+        service.ShowMembers(owner, new GroupMembersRequest(group.Id, 1, "CrE" + new string('x', 40), 4));
 
-        Assert.Equal((group.Id, 1, 4, "cre", 14L, 14), Assert.Single(store.Calls));
+        var search = "cre" + new string('x', 27);
+        Assert.Equal((group.Id, 1, 4, search, 14L, 14), Assert.Single(store.Calls));
         var members = DecodeMembers(Assert.Single(ownerSent).Payload);
         Assert.Equal(new[] { 0, 5 }, members.Roles);
         Assert.Equal(new[] { "Nov 19, 2026", "Nov 19, 2026" }, members.Dates);
         Assert.Equal(33, members.InvitationId);
-        Assert.Equal((1, 4, "cre"), (members.Page, members.RequestType, members.Search));
+        Assert.Equal((1, 4, search), (members.Page, members.RequestType, members.Search));
     }
 
     [Fact]

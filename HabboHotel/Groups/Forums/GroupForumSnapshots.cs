@@ -22,6 +22,6 @@ namespace Plus.HabboHotel.Groups.Forums
     public sealed record ForumThreadsPage(int GroupId, int Start, ImmutableArray<ForumThreadSnapshot> Threads);
     public sealed record ForumMessagesPage(int GroupId, int ThreadId, int Start, ImmutableArray<ForumMessageSnapshot> Messages);
     public sealed record ForumThreadChange(ForumThreadSnapshot Thread, bool WasPinned, bool WasLocked);
-    public sealed record ForumReportTarget(int AuthorId, string Text);
+    public sealed record ForumReportTarget(int AuthorId, string AuthorName, string Text, int RoomId);
     public sealed record ForumPostResult(ForumThreadSnapshot Thread, ForumMessageSnapshot Message, bool NewThread);
 }

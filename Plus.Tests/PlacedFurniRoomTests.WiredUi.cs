@@ -10,6 +10,8 @@ using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Modern;
+using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Ui;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Filter;
@@ -647,6 +649,17 @@ public partial class PlacedFurniRoomTests
         }
 
         Assert.Equal(["close 951", "INPUT", "result 951 26 primary 0 ''", "CLOSED"], await UiInput(visitorClient, UiNote, 26, "primary"));
+    }
+
+    [Fact]
+    public void TheUiBoxesSkipAvatarsWithoutAClient()
+    {
+        UiRoom();
+        var avatar = new RoomUser(0, 0, 900, _room, null, TestChatEmotions.Unused, TestRewardProgress.Unused);
+        var context = new WiredRuntimeContext(_room, new(WiredEventKind.Enter), new(() => [], () => [avatar]), null!);
+
+        Assert.False(WiredUiBoxes.Execute(WiredUiRules.OpenAction, context, new WiredConfiguration(), [UiNote], [avatar]));
+        Assert.False(WiredUiBoxes.Evaluate(WiredUiRules.NotOpenCondition, context, new WiredConfiguration(), [UiNote], [avatar]));
     }
 
     // Owner and visitor in the room with the four UI furni on fresh windows and a plain furni.

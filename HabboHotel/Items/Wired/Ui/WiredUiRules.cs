@@ -28,9 +28,6 @@ public static class WiredUiRules
     // Our safety cap for keyboard inputs: a held key repeats about 10 times a second, so more than this in one second is dropped without a reply.
     public const int InputsPerSecond = 20;
 
-    // A condition with no users to check is false.
-    public const bool NoUsersMatch = false;
-
     public static readonly ImmutableArray<string> UiBoxes = [InputTrigger, ClosedTrigger, IsOpenCondition, NotOpenCondition, OpenAction, CloseAction];
 
     private static readonly FrozenDictionary<string, WiredUiWindowType> Furni = new Dictionary<string, WiredUiWindowType>

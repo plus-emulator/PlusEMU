@@ -16,29 +16,35 @@ public static class WiredUiBoxes
 
     public static bool Execute(string name, WiredRuntimeContext context, WiredConfiguration config, uint[] picks, RoomUser[] users)
     {
-        var option = config.IntParams.FirstOrDefault() == 1;
-        var people = users.Where(user => !user.IsBot).ToArray();
+        var option = config.IntParams is [1, ..];
+        var people = People(users);
 
         return name == WiredUiRules.OpenAction
             ? context.Room.GetWired().OpenUi(context, people, picks, option) : context.Room.GetWired().CloseUi(context, people, picks, option);
     }
 
-    /// <summary>Every user must match. Is Open: the quantifier over the picked windows. Not Open: the opposite of Is Open with the same quantifier.</summary>
+    /// <summary>
+    /// Every user must match, and with no users the condition is false. Is Open: the quantifier over the picked windows. Not Open: the
+    /// opposite of Is Open with the same quantifier.
+    /// </summary>
     public static bool Evaluate(string name, WiredRuntimeContext context, WiredConfiguration config, uint[] picks, RoomUser[] users)
     {
-        var people = users.Where(user => !user.IsBot).ToArray();
+        var people = People(users);
 
         if (people.Length == 0) {
-            return WiredUiRules.NoUsersMatch;
+            return false;
         }
 
-        var sameGroup = config.IntParams.ElementAtOrDefault(0) == 1;
+        var sameGroup = config.IntParams is [1, ..];
         var quantifier = config.IntParams.ElementAtOrDefault(1);
         var wired = context.Room.GetWired();
 
         return people.All(user => WiredRoomOperations.Quantify(picks.Select(furniId => wired.UiIsOpen(user.HabboId, furniId, sameGroup)), quantifier)
             == (name == WiredUiRules.IsOpenCondition));
     }
+
+    // Only users with a client can see a window.
+    private static RoomUser[] People(RoomUser[] users) => [.. users.Where(user => user.GetClient() != null)];
 
     /// <summary>The event is about a picked furni, and UI Input lists the input's full name. Null picks wait for the selectors.</summary>
     public static bool Matches(string name, WiredRuntimeEvent evt, WiredConfiguration config, uint[]? picks) =>

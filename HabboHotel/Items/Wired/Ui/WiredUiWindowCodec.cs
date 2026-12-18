@@ -1,7 +1,14 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using Plus.HabboHotel.GameClients;
 
 namespace Plus.HabboHotel.Items.Wired.Ui;
+
+/// <summary>The start of a data block: the furni, the type the client sent, the Window Group and the title.</summary>
+public readonly record struct WiredUiHeader(uint FurniId, short Type, string Group, string Title)
+{
+    public WiredUiWindow Window(WiredUiContent content) => new(FurniId, Group, Title, content);
+}
 
 /// <summary>The window data block of the UI furni configuration, save and show packets.</summary>
 public static class WiredUiWindowCodec
@@ -56,32 +63,32 @@ public static class WiredUiWindowCodec
         }
     }
 
-    /// <summary>
-    /// Reads a data block. The content is read in the layout of <paramref name="layout"/>, or of the sent type when it is null.
-    /// False when the packet does not hold that layout.
-    /// </summary>
-    public static bool TryRead(IIncomingPacket packet, WiredUiWindowType? layout, out short sentType, out WiredUiWindow window)
+    /// <summary>Reads the part of a data block that every type has. False when the packet is too short.</summary>
+    public static bool TryReadHeader(IIncomingPacket packet, out WiredUiHeader header)
     {
-        sentType = -1;
-        window = null!;
-
         try {
-            var furniId = BuildersClubItemIds.FromWire(packet.ReadUInt());
-            sentType = packet.ReadShort();
-            var group = packet.ReadString();
-            var title = packet.ReadString();
-
-            if (ReadContent(packet, layout ?? (WiredUiWindowType)sentType) is not { } content) {
-                return false;
-            }
-
-            window = new(furniId, group, title, content);
+            header = new(BuildersClubItemIds.FromWire(packet.ReadUInt()), packet.ReadShort(), packet.ReadString(), packet.ReadString());
 
             return true;
         }
         catch (Exception error) when (error is ArgumentException or IndexOutOfRangeException or EndOfStreamException) {
+            header = default;
+
             return false;
         }
+    }
+
+    /// <summary>Reads the rest of a data block in the layout of <paramref name="type"/>. False when the packet does not hold that layout.</summary>
+    public static bool TryReadContent(IIncomingPacket packet, WiredUiWindowType type, [NotNullWhen(true)] out WiredUiContent? content)
+    {
+        try {
+            content = ReadContent(packet, type);
+        }
+        catch (Exception error) when (error is ArgumentException or IndexOutOfRangeException or EndOfStreamException) {
+            content = null;
+        }
+
+        return content != null;
     }
 
     private static WiredUiContent? ReadContent(IIncomingPacket packet, WiredUiWindowType type)

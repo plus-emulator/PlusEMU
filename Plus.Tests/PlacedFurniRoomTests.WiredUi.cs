@@ -83,8 +83,11 @@ public partial class PlacedFurniRoomTests
         _client.Send(new Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired.WiredUiShowComposer(window));
         var written = Assert.Single(_client.Packets).Body;
 
-        Assert.True(WiredUiWindowCodec.TryRead(new FlashIncomingPacket { Buffer = written }, null, out var sentType, out var read));
-        Assert.Equal((short)window.Type, sentType);
+        var packet = new FlashIncomingPacket { Buffer = written };
+        Assert.True(WiredUiWindowCodec.TryReadHeader(packet, out var header));
+        Assert.Equal((short)window.Type, header.Type);
+        Assert.True(WiredUiWindowCodec.TryReadContent(packet, window.Type, out var content));
+        var read = header.Window(content);
         _client.Packets.Clear();
         _client.Send(new Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired.WiredUiShowComposer(read));
         Assert.Equal(written, Assert.Single(_client.Packets).Body);

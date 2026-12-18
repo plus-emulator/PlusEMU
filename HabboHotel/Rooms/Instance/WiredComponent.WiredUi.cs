@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Collections.Immutable;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
@@ -51,22 +50,23 @@ public partial class WiredComponent
     /// </summary>
     internal void SaveUiWindow(GameClient session, IIncomingPacket packet, Func<string, string> filter) => _engine.Mutate(() =>
     {
-        if (packet.Buffer.Length < sizeof(uint)) {
+        if (!WiredUiWindowCodec.TryReadHeader(packet, out var header)) {
             return false;
         }
 
-        var furniId = BuildersClubItemIds.FromWire(BinaryPrimitives.ReadUInt32BigEndian(packet.Buffer.Span));
+        var furniId = header.FurniId;
         var item = UiFurni(furniId);
         var result = WiredUiRules.Admission(ReferenceEquals(session.GetHabbo()?.CurrentRoom, _room) && Settings.CanModify(session), item != null);
 
         if (result == null) {
             var layout = WiredUiRules.TypeOf(item!.Definition.ItemName)!.Value;
 
-            if (!WiredUiWindowCodec.TryRead(packet, layout, out var sentType, out var window)) {
+            if (!WiredUiWindowCodec.TryReadContent(packet, layout, out var content)) {
                 return false;
             }
 
-            result = WiredUiRules.Check(layout, sentType, window, OtherCutsceneIds(furniId));
+            var window = header.Window(content);
+            result = WiredUiRules.Check(layout, header.Type, window, OtherCutsceneIds(furniId));
 
             if (result == WiredUiSaveResult.Ok) {
                 var saved = WiredUiRules.Stored(window, filter);

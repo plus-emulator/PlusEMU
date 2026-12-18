@@ -23,7 +23,6 @@ public enum WiredUiSaveResult
     GroupTooLong = 5,
     NoRights = 6,
     NotInRoom = 7,
-    EditingDisabled = 9,
     GroupInvalid = 10,
     KeysInvalid = 19,
     CutsceneIdInvalid = 23,

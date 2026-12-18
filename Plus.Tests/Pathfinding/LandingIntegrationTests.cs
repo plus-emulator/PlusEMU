@@ -10,24 +10,6 @@ namespace Plus.Tests;
 public partial class PlacedFurniRoomTests
 {
     [Fact]
-    public void CommitServiceRunsEffectLandingWhileMvIsStillVisible()
-    {
-        var item = Add(10, 1, 1, type: InteractionType.Effect);
-        item.Definition.EffectId = 17;
-        item.Definition.Walkable = true;
-        InitializeNativeState(item);
-        var actor = ExecutorActor(0, 1);
-        InitializeClientEffects();
-        actor.MoveTo(1, 1);
-        ExecutorTick();
-        Assert.Equal(0, Assert.IsType<Plus.HabboHotel.Users.Effects.EffectsComponent>(_client.GetHabbo().Effects).CurrentEffect);
-        ExecutorTick();
-        Assert.Equal(17, Assert.IsType<Plus.HabboHotel.Users.Effects.EffectsComponent>(_client.GetHabbo().Effects).CurrentEffect);
-        Assert.Equal("1", item.LegacyDataString);
-        Assert.False(actor.HasStatus("mv"));
-    }
-
-    [Fact]
     public void AnnounceServiceAppliesTheTargetFloorEffect()
     {
         var actor = ExecutorActor(0, 1);

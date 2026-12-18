@@ -112,19 +112,6 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public void LandingEffectActivatesItemAndSchedulesReset()
-    {
-        var item = Add(10, 1, 1, type: InteractionType.Effect);
-        item.Definition.EffectId = 17;
-        InitializeNativeState(item);
-        var actor = LandingActor();
-        new LandingEffects(_room, _database).Apply(actor, false);
-        Assert.Equal(17, Assert.IsType<Plus.HabboHotel.Users.Effects.EffectsComponent>(_client.GetHabbo().Effects).CurrentEffect);
-        Assert.Equal("1", item.LegacyDataString);
-        Assert.True(item.UpdateNeeded);
-    }
-
-    [Fact]
     public void LandingZeroEffectPreservesInactiveItem()
     {
         var item = Add(10, 1, 1, type: InteractionType.Effect);

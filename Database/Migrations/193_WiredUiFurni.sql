@@ -1,4 +1,5 @@
--- Habbo's Wired UI furni: two triggers, two conditions, two effects and four UI furni. Furnidata as on habbo.com.
+-- Habbo's Wired UI furni: two triggers, two conditions, two effects and five UI furni. Furnidata as on habbo.com.
+-- Habbo sells no cutscene furni, so it gets no offer.
 -- A hotel that already has the classname, or a furnidata row on the same sprite id, keeps its own row.
 -- Each catalogue with a Wired Chests page gets a Wired UI page right after it, with Habbo's offers in Habbo's order.
 -- A new offer gets Habbo's offer id, key and price. An offer id that another offer took is skipped.
@@ -14,7 +15,7 @@ CREATE TEMPORARY TABLE wired_ui_193 (
     custom_params VARCHAR(16) NULL,
     can_stand_on TINYINT NOT NULL,
     height DOUBLE NOT NULL,
-    offer_id INT NOT NULL,
+    offer_id INT NULL,
     cost_credits INT UNSIGNED NOT NULL,
     position INT NOT NULL,
     furniture_id INT UNSIGNED NULL,
@@ -30,7 +31,8 @@ INSERT INTO wired_ui_193 (item_name, sprite_id, name, interaction, custom_params
     ('wf_ui_notification', 19692, 'WIRED UI: Notification', 'wired_ui', NULL, 0, 0.25, 35670, 4, 6),
     ('wf_ui_warning', 19693, 'WIRED UI: Warning', 'wired_ui', NULL, 0, 0.25, 35671, 4, 7),
     ('wf_ui_confirmation', 19689, 'WIRED UI: Confirmation', 'wired_ui', NULL, 0, 0.25, 35667, 4, 8),
-    ('wf_ui_keyboard', 19691, 'WIRED UI: Keyboard', 'wired_ui', NULL, 0, 0.25, 35669, 8, 9);
+    ('wf_ui_keyboard', 19691, 'WIRED UI: Keyboard', 'wired_ui', NULL, 0, 0.25, 35669, 8, 9),
+    ('wf_ui_cutscene_options', 19690, 'WIRED UI: Cutscene Options', 'wired_ui', NULL, 0, 0.25, NULL, 0, 10);
 
 -- 1. Furniture
 
@@ -49,7 +51,7 @@ WHERE NOT EXISTS (
     SELECT 1 FROM furniture f
     WHERE f.item_name = w.item_name OR f.furnidata_classname = w.item_name
        OR (f.type = 's' AND f.furnidata_sprite_id = w.sprite_id))
-ORDER BY w.sprite_id;
+ORDER BY w.offer_id IS NULL, w.sprite_id;
 
 UPDATE wired_ui_193 w SET w.furniture_id = (SELECT MIN(f.id) FROM furniture f WHERE f.type = 's' AND f.item_name = w.item_name);
 
@@ -82,7 +84,7 @@ WHERE u.link = 'wired_ui';
 INSERT INTO catalog_offers (id, localization_key, cost_credits, cost_points, points_type, club_level, bulk_purchase, enabled, preview_image)
 SELECT w.offer_id, w.item_name, w.cost_credits, 0, 0, 0, 1, 1, ''
 FROM wired_ui_193 w
-WHERE w.furniture_id IS NOT NULL
+WHERE w.furniture_id IS NOT NULL AND w.offer_id IS NOT NULL
   AND EXISTS (SELECT 1 FROM catalog_pages u WHERE u.link = 'wired_ui')
   AND NOT EXISTS (SELECT 1 FROM catalog_offers o WHERE o.id = w.offer_id);
 

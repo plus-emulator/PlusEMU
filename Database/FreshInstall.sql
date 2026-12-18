@@ -105973,7 +105973,8 @@ INSERT INTO `furniture` VALUES
 (1000012630,'wf_ui_confirmation','WIRED UI: Confirmation','s',1,1,0.25,1,0,0,19689,1,1,1,1,1,'wired_ui',0,1,'0','0',0,0,0,0,1,76351,'wired',0,1,1,NULL,'WIRED UI: Confirmation','wf_ui_confirmation desc',NULL,0,NULL,1,0,0,0,1,0.25,'wired',NULL,0,1,1,19689,'wf_ui_confirmation'),
 (1000012631,'wf_ui_keyboard','WIRED UI: Keyboard','s',1,1,0.25,1,0,0,19691,1,1,1,1,1,'wired_ui',0,1,'0','0',0,0,0,0,1,76351,'wired',0,1,1,NULL,'WIRED UI: Keyboard','wf_ui_keyboard desc',NULL,0,NULL,1,0,0,0,1,0.25,'wired',NULL,0,1,1,19691,'wf_ui_keyboard'),
 (1000012632,'wf_ui_notification','WIRED UI: Notification','s',1,1,0.25,1,0,0,19692,1,1,1,1,1,'wired_ui',0,1,'0','0',0,0,0,0,1,76351,'wired',0,1,1,NULL,'WIRED UI: Notification','wf_ui_notification desc',NULL,0,NULL,1,0,0,0,1,0.25,'wired',NULL,0,1,1,19692,'wf_ui_notification'),
-(1000012633,'wf_ui_warning','WIRED UI: Warning','s',1,1,0.25,1,0,0,19693,1,1,1,1,1,'wired_ui',0,1,'0','0',0,0,0,0,1,76351,'wired',0,1,1,NULL,'WIRED UI: Warning','wf_ui_warning desc',NULL,0,NULL,1,0,0,0,1,0.25,'wired',NULL,0,1,1,19693,'wf_ui_warning');
+(1000012633,'wf_ui_warning','WIRED UI: Warning','s',1,1,0.25,1,0,0,19693,1,1,1,1,1,'wired_ui',0,1,'0','0',0,0,0,0,1,76351,'wired',0,1,1,NULL,'WIRED UI: Warning','wf_ui_warning desc',NULL,0,NULL,1,0,0,0,1,0.25,'wired',NULL,0,1,1,19693,'wf_ui_warning'),
+(1000012634,'wf_ui_cutscene_options','WIRED UI: Cutscene Options','s',1,1,0.25,1,0,0,19690,1,1,1,1,1,'wired_ui',0,1,'0','0',0,0,0,0,1,76351,'wired',0,1,1,NULL,'WIRED UI: Cutscene Options','wf_ui_cutscene_options desc',NULL,0,NULL,1,0,0,0,1,0.25,'wired',NULL,0,1,1,19690,'wf_ui_cutscene_options');
 /*!40000 ALTER TABLE `furniture` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;

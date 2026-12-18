@@ -4,7 +4,10 @@ using Xunit;
 
 namespace Plus.Tests;
 
-/// <summary>Migration 193: the Wired UI furni with their furnidata, and a Wired UI page after Wired Chests in both catalogues.</summary>
+/// <summary>
+/// Migration 193: the Wired UI furni with their furnidata, and a Wired UI page after Wired Chests in both catalogues. Habbo sells no
+/// cutscene furni, so it gets no offer.
+/// </summary>
 public sealed class WiredUiFurniMigrationTests
 {
     private const string Migration = "Database/Migrations/193_WiredUiFurni.sql";
@@ -17,7 +20,7 @@ public sealed class WiredUiFurniMigrationTests
     ];
 
     [RoomComponentDatabaseFact]
-    public void TheTenFurniGetTheirHabboFurnidataRows()
+    public void TheElevenFurniGetTheirHabboFurnidataRows()
     {
         WithCatalogue(true, connection =>
         {
@@ -36,6 +39,7 @@ public sealed class WiredUiFurniMigrationTests
                 Box("wf_trg_ui_closed", 19687, "wired_trigger", "32", "WIRED Trigger: UI Closed"),
                 Box("wf_trg_ui_input", 19688, "wired_trigger", "33", "WIRED Trigger: UI Input received"),
                 Ui("wf_ui_confirmation", 19689, "WIRED UI: Confirmation"),
+                Ui("wf_ui_cutscene_options", 19690, "WIRED UI: Cutscene Options"),
                 Ui("wf_ui_keyboard", 19691, "WIRED UI: Keyboard"),
                 Ui("wf_ui_notification", 19692, "WIRED UI: Notification"),
                 Ui("wf_ui_warning", 19693, "WIRED UI: Warning")
@@ -72,6 +76,18 @@ public sealed class WiredUiFurniMigrationTests
     }
 
     [RoomComponentDatabaseFact]
+    public void TheCutsceneFurniTakesTheIdAfterTheOtherTen()
+    {
+        WithCatalogue(true, connection =>
+        {
+            var names = connection.Query<string>("SELECT item_name FROM furniture WHERE item_name LIKE 'wf_%' ORDER BY id").ToArray();
+
+            Assert.Equal("wf_ui_cutscene_options", names[^1]);
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM catalog_offers WHERE localization_key = 'wf_ui_cutscene_options'"));
+        });
+    }
+
+    [RoomComponentDatabaseFact]
     public void ARerunChangesNothing()
     {
         WithCatalogue(true, connection =>
@@ -81,7 +97,7 @@ public sealed class WiredUiFurniMigrationTests
             connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo(Migration)));
 
             Assert.Equal(before, Snapshot(connection));
-            Assert.Equal(10, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM furniture WHERE item_name LIKE 'wf_%'"));
+            Assert.Equal(11, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM furniture WHERE item_name LIKE 'wf_%'"));
             Assert.Equal(2, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM catalog_pages WHERE link = 'wired_ui'"));
             Assert.Equal(20, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM catalog_page_offers"));
         });
@@ -92,7 +108,7 @@ public sealed class WiredUiFurniMigrationTests
     {
         WithCatalogue(false, connection =>
         {
-            Assert.Equal(10, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM furniture WHERE item_name LIKE 'wf_%'"));
+            Assert.Equal(11, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM furniture WHERE item_name LIKE 'wf_%'"));
             Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM catalog_pages WHERE link = 'wired_ui'"));
             Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM catalog_offers"));
         });

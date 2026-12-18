@@ -103,7 +103,7 @@ public partial class WiredComponent
         }
 
         if (box is IWiredConfiguredItem { Descriptor.CanonicalName: WiredUiRules.InputTrigger }) {
-            UiInputTriggerSaved();
+            PublishEnvironment();
         }
     }
 

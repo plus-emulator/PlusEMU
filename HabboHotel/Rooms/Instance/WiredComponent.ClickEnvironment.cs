@@ -33,8 +33,10 @@ public partial class WiredComponent
             return;
         }
 
+        var environment = Environment();
+
         foreach (var viewer in _fxViewers.Keys.Where(viewer => ReferenceEquals(users.GetRoomUserByVirtualId(viewer.VirtualId), viewer))) {
-            viewer.GetClient()?.Send(Environment());
+            viewer.GetClient()?.Send(environment);
         }
     }
 

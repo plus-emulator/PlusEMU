@@ -137,7 +137,7 @@ public sealed class WiredUiRoom
             Release(furniId);
         }
 
-        steps.Add(new(WiredUiStepKind.Input, furniId, window, WiredUiRules.FullName(window, input)));
+        steps.Add(new(WiredUiStepKind.Input, furniId, Input: WiredUiRules.FullName(window, input)));
         steps.Add(new(WiredUiStepKind.Result, furniId, Input: input, RequestId: requestId));
 
         if (closes) {

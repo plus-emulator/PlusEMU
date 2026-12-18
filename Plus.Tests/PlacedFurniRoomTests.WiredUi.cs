@@ -337,6 +337,8 @@ public partial class PlacedFurniRoomTests
     public async Task AUiInputTriggerSaveSendsTheEnvironmentToEveryoneInTheRoom()
     {
         var (_, _, _, visitorClient, _) = UiRoom();
+        _room.GetWired().SnapshotEnqueued(_client, [], []);
+        _room.GetWired().SnapshotEnqueued(visitorClient, [], []);
         PlaceSavedBox(UiInputTrigger, "wf_trg_ui_input", 1, 0, 0);
         visitorClient.Packets.Clear();
 

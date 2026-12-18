@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Frozen;
 using System.Collections.Immutable;
 
@@ -56,6 +57,12 @@ public static class WiredUiRules
     private static readonly FrozenSet<int> Wasd = FrozenSet.Create<int>('W', 'A', 'S', 'D');
 
     private static readonly ImmutableArray<int> DefaultKeys = [37, 38, 39, 40, 32];
+
+    private static readonly string[] OneButtonInputs = ["close", "primary"];
+    private static readonly string[] TwoButtonInputs = ["close", "primary", "secondary"];
+
+    // Window Group and cutscene ids: lower case letters, digits and underscores.
+    private static readonly SearchValues<char> NameChars = SearchValues.Create("abcdefghijklmnopqrstuvwxyz0123456789_");
 
     public static bool IsUiFurni(Item item) => item.Definition?.InteractionType == InteractionType.WiredUi && TypeOf(item.Definition.ItemName) != null;
 
@@ -143,7 +150,7 @@ public static class WiredUiRules
             ? WiredUiSaveResult.CutsceneOptionTextInvalid : WiredUiSaveResult.Ok;
     }
 
-    private static bool IsName(string text) => text.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_');
+    private static bool IsName(string text) => !text.AsSpan().ContainsAnyExcept(NameChars);
 
     // An option with an empty id answers to its 1-based position.
     private static IEnumerable<string> OptionNames(WiredUiCutscene cutscene) =>
@@ -174,9 +181,8 @@ public static class WiredUiRules
     /// <summary>The short input names a window takes, as the client sends them. A keyboard and a cutscene have no <c>close</c>.</summary>
     public static IEnumerable<string> Inputs(WiredUiWindow window) => window.Content switch
     {
-        WiredUiNotification => ["close", "primary"],
-        WiredUiWarning { Secondary: null } => ["close", "primary"],
-        WiredUiWarning or WiredUiConfirmation => ["close", "primary", "secondary"],
+        WiredUiNotification or WiredUiWarning { Secondary: null } => OneButtonInputs,
+        WiredUiWarning or WiredUiConfirmation => TwoButtonInputs,
         WiredUiKeyboard keyboard => keyboard.Keys.Where(key => !(keyboard.BindWasd && Wasd.Contains(key)))
             .Select(key => KeyNames.GetValueOrDefault(key)).OfType<string>(),
         WiredUiCutscene cutscene => OptionNames(cutscene),
@@ -210,6 +216,20 @@ public static class WiredUiRules
     }
 
     public static string[] TriggerInputs(string text) => text.Split('\t');
+
+    /// <summary>Whether a UI Input trigger text lists <paramref name="input"/>.</summary>
+    public static bool Lists(string triggerText, string input)
+    {
+        var text = triggerText.AsSpan();
+
+        foreach (var name in text.Split('\t')) {
+            if (text[name].SequenceEqual(input)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     // A guess until it is checked: the listened inputs are the union of the names of every UI Input trigger in the room.
     public static ImmutableArray<string> ListenedInputs(IEnumerable<string> triggerTexts) =>

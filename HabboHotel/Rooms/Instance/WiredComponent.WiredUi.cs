@@ -56,7 +56,7 @@ public partial class WiredComponent
 
         var furniId = header.FurniId;
         var item = UiFurni(furniId);
-        var result = WiredUiRules.Admission(ReferenceEquals(session.GetHabbo()?.CurrentRoom, _room) && Settings.CanModify(session), item != null);
+        var result = WiredUiRules.Admission(Settings.CanModify(session), item != null);
 
         if (result == null) {
             var layout = WiredUiRules.TypeOf(item!.Definition.ItemName)!.Value;
@@ -125,7 +125,7 @@ public partial class WiredComponent
 
     private void RunForUser(GameClient session, Func<RoomUser, List<WiredUiStep>> decide)
     {
-        if (!ReferenceEquals(session.GetHabbo()?.CurrentRoom, _room) || _room.GetRoomUserManager()?.GetRoomUserByHabbo(session.GetHabbo().Id) is not { } user) {
+        if (_room.GetRoomUserManager()?.GetRoomUserByHabbo(session.GetHabbo().Id) is not { } user) {
             return;
         }
 
@@ -162,10 +162,13 @@ public partial class WiredComponent
                     break;
                 case WiredUiStepKind.Closed:
                     FireUi(WiredEventKind.UiClosed, user, step.FurniId, "");
-                    var rest = steps.Skip(index + 1).ToArray();
 
-                    if (effect != null && rest.Length > 0 && _engine.ScheduleAux(effect, 0, () => RunUi(user, rest, effect))) {
-                        return true;
+                    if (effect != null && index + 1 < steps.Count) {
+                        var rest = steps.Skip(index + 1).ToArray();
+
+                        if (_engine.ScheduleAux(effect, 0, () => RunUi(user, rest, effect))) {
+                            return true;
+                        }
                     }
 
                     break;
@@ -180,22 +183,13 @@ public partial class WiredComponent
     {
         Actor = user,
         EventItem = UiFurni(furniId),
-        Code = unchecked((int)furniId),
+        SourceId = furniId,
         Message = input,
         Visits = _room.GetRoomUserManager()?.Visits ?? int.MaxValue
     });
 
     private ImmutableArray<string> ListenedUiInputs() =>
         WiredUiRules.ListenedInputs(ConfiguredBoxes(WiredUiRules.InputTrigger).Select(box => box.Configuration.Text));
-
-    private void UiInputTriggerSaved()
-    {
-        var environment = Environment();
-
-        foreach (var user in _room.GetRoomUserManager()?.GetRoomUsers() ?? []) {
-            user.GetClient()?.Send(environment);
-        }
-    }
 
     /// <summary>
     /// The key a save of a UI box is refused with, or null. Every picked furni must be a UI furni, and UI Input must list inputs of the
@@ -211,7 +205,7 @@ public partial class WiredComponent
         _engine.Mutate(() =>
         {
             if ((native.FurniSourceTypes.IsDefaultOrEmpty || native.FurniSourceTypes[0] == WiredSources.Selected)
-                && native.PrimaryItems.Any(pick => _room.GetRoomItemHandler()?.GetItem(pick.ItemId) is { } picked && UiFurni(picked.Id) == null)) {
+                && native.PrimaryItems.Any(pick => _room.GetRoomItemHandler()?.GetItem(pick.ItemId) is { } picked && (picked.IsTemporary || !WiredUiRules.IsUiFurni(picked)))) {
                 refusal = WiredUiRules.RequireUiFurniture;
             }
             else if (name == WiredUiRules.InputTrigger && !WiredUiRules.ValidTriggerInputs(native.Text, RoomUiInputs())) {

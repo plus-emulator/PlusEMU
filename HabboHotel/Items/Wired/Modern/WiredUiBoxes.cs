@@ -48,6 +48,5 @@ public static class WiredUiBoxes
 
     /// <summary>The event is about a picked furni, and UI Input lists the input's full name. Null picks wait for the selectors.</summary>
     public static bool Matches(string name, WiredRuntimeEvent evt, WiredConfiguration config, uint[]? picks) =>
-        evt.Actor != null && (picks == null || picks.Contains(unchecked((uint)evt.Code)))
-        && (name != WiredUiRules.InputTrigger || WiredUiRules.TriggerInputs(config.Text).Contains(evt.Message, StringComparer.Ordinal));
+        evt.Actor != null && (picks == null || picks.Contains(evt.SourceId)) && (name != WiredUiRules.InputTrigger || WiredUiRules.Lists(config.Text, evt.Message));
 }

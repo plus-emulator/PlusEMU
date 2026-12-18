@@ -64,7 +64,7 @@ WHERE f.type = 's';
 
 DELETE w FROM wired_item_configurations w
 JOIN context_menu_195 c ON c.item_name = w.box_name
-WHERE NOT (JSON_VALUE(w.configuration, '$.NativeCode') <=> c.custom_params);
+WHERE NOT (JSON_UNQUOTE(JSON_EXTRACT(w.configuration, '$.NativeCode')) <=> c.custom_params);
 
 -- 2. Offers
 

@@ -380,7 +380,7 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public async Task TheSeenNotificationCycle()
+    public async Task ANotificationShowsOnlyToItsUserAndTakesOneInput()
     {
         var (_, _, visitor, visitorClient, _) = UiRoom();
         Assert.Equal(0, await SaveUi(_client, UiNote, (short)0, "", "Hello", "Welcome to the room!\nSecond line here.", "Thanks"));
@@ -572,7 +572,7 @@ public partial class PlacedFurniRoomTests
         await UiStacks([UiNote], "notification.primary");
         AddSpeechBox(UiSayCheck, "wf_trg_says_something", new() { IntParams = [1, 1, 0], Text = "check" }, 0, 1, 2);
         PlaceSavedBox(UiCheck, condition, 1, 2, 1);
-        Assert.Equal("saved", await SaveUiCondition(UiCheck, condition, groupOption, quantifier, picks));
+        Assert.Equal("saved", await SaveUiCondition(UiCheck, groupOption, quantifier, picks));
         AddSpeechBox(UiCheckText, "wf_act_show_message", new() { IntParams = [0, 1, 34, -1], Text = "YES" }, 2, 1, 2);
         Say(visitor, "open");
         visitorClient.Packets.Clear();
@@ -730,7 +730,7 @@ public partial class PlacedFurniRoomTests
                 await new SaveWiredTriggerConfigEvent(service).Parse(_client, ClientPacket([(int)id, 0, "", .. pickList, 1, 100, 0, 0, 0]));
                 break;
             case "wf_cnd_ui_is_open" or "wf_cnd_ui_not_open":
-                return await SaveUiCondition(id, box, option, 0, picks);
+                return await SaveUiCondition(id, option, 0, picks);
             default:
                 await new SaveWiredEffectConfigEvent(service).Parse(_client, ClientPacket([(int)id, 1, option, "", .. pickList, 0, 1, 100, 1, 0, 0, 0]));
                 break;
@@ -739,14 +739,13 @@ public partial class PlacedFurniRoomTests
         return SaveAnswer();
     }
 
-    private async Task<string> SaveUiCondition(uint id, string box, int groupOption, int quantifier, uint[] picks)
+    private async Task<string> SaveUiCondition(uint id, int groupOption, int quantifier, uint[] picks)
     {
         var service = new WiredConfigurationService(TestWiredConfigurationStore.Instance, null!, new FakeWordFilter(),
             TestLogging.For<WiredConfigurationService>());
         _client.Packets.Clear();
         await new SaveWiredConditionConfigEvent(service).Parse(_client,
             ClientPacket([(int)id, 1, groupOption, "", picks.Length, .. picks.Select(pick => (object)(int)pick), quantifier, 1, 100, 1, 0, 0, 0]));
-        _ = box;
 
         return SaveAnswer();
     }

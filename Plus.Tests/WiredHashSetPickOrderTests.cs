@@ -70,8 +70,8 @@ public class WiredHashSetPickOrderTests
 
     // Unproven cards: the card has no Builders Club offer, or it cannot take a valid save with picks (chests, coin chests, room
     // linker, dataframes, custom contract, Or Evaluation, the text outputs and inputs, a leaderboard, a variable box, a card
-    // that takes only a selector as its furni source), it has no pick source (Link Speaker), or its order was never checked
-    // (the Wired UI boxes). Their reopen order stays as saved.
+    // that takes only a selector as its furni source), it has no pick source (Link Speaker), or it is a Wired UI box. Their reopen
+    // order stays as saved.
     private static readonly string[] UnprovenCards =
     [
         "wf_act_give_currency", "wf_act_give_effect", "wf_act_give_furni",

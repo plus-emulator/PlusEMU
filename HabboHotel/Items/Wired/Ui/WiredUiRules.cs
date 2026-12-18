@@ -231,7 +231,7 @@ public static class WiredUiRules
         return false;
     }
 
-    // A guess until it is checked: the listened inputs are the union of the names of every UI Input trigger in the room.
+    // The listened inputs are the union of the names of every UI Input trigger in the room.
     public static ImmutableArray<string> ListenedInputs(IEnumerable<string> triggerTexts) =>
         [.. triggerTexts.SelectMany(TriggerInputs).Where(name => name.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 

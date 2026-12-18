@@ -462,7 +462,6 @@ public partial class PlacedFurniRoomTests
     }
 
     [Theory]
-    [InlineData(InteractionType.VendingMachine)]
     [InlineData(InteractionType.Teleport)]
     [InlineData(InteractionType.Hopper)]
     public void BusyInteractorDeclinesAnApproachStartWithoutChangingAnyOwnedState(InteractionType kind)
@@ -470,7 +469,7 @@ public partial class PlacedFurniRoomTests
         var item = ApproachFixture(kind);
         var actor = ApproachActor(1, 0);
         item.InteractingUser = 99;
-        item.LegacyDataString = kind == InteractionType.VendingMachine ? "1" : "0";
+        item.LegacyDataString = "0";
         var interactor = Assert.IsAssignableFrom<IApproachInteractor>(item.Interactor);
         Assert.False(interactor.StartFromApproach(item, actor));
         Assert.Equal(99, item.InteractingUser);

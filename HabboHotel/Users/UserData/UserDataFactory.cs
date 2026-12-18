@@ -118,11 +118,16 @@ public class UserDataFactory : IUserDataFactory
 
     private sealed record StoredSettings(string Volume, bool WiredMenuButton, bool WiredInspectButton, bool WiredPlayTest, bool WiredWhisperDisabled, bool WiredShowAllNotifications, string WiredUiStyle, sbyte ChatFontSize, sbyte ChatMode, sbyte ChatBubbleWidth, sbyte ChatScrollSpeed, sbyte FriendOnlineIndicator, sbyte KeyboardLayout);
 
-    internal static List<int> ParseVolumes(string? volume) =>
-        (volume ?? string.Empty).Split(',').Take(4)
+    /// <summary>The system, furni and music volumes, then the wired volume only when the account has set one.</summary>
+    internal static List<int> ParseVolumes(string? volume)
+    {
+        var stored = (volume ?? string.Empty).Split(',');
+
+        return [.. stored.Take(4)
             .Select(value => int.TryParse(value, System.Globalization.NumberStyles.Integer,
                 System.Globalization.CultureInfo.InvariantCulture, out var parsed) && parsed is >= 0 and <= 100 ? parsed : 100)
-            .Concat(Enumerable.Repeat(100, 4)).Take(4).ToList();
+            .Concat(Enumerable.Repeat(100, 3)).Take(Math.Max(3, Math.Min(4, stored.Length)))];
+    }
 
     public async Task<List<Badge>> GetEquippedBadgesForUserAsync(int userId)
     {

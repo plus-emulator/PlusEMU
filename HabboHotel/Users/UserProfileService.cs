@@ -129,8 +129,9 @@ public sealed class UserProfileService(
     public async Task SetSoundVolumes(GameClient session, SoundVolumeRequest request)
     {
         var habbo = session.GetHabbo();
-        var wired = request.Wired is { } requested ? NormalizeVolume(requested) : (habbo.ClientVolume.Count > 3 ? habbo.ClientVolume[3] : 100);
-        var volumes = new[] { NormalizeVolume(request.System), NormalizeVolume(request.Furni), NormalizeVolume(request.Music), wired };
+        // A save without a wired volume keeps the stored one, or none.
+        int[] wired = request.Wired is { } requested ? [NormalizeVolume(requested)] : [.. habbo.ClientVolume.Skip(3).Take(1)];
+        int[] volumes = [NormalizeVolume(request.System), NormalizeVolume(request.Furni), NormalizeVolume(request.Music), .. wired];
         using var connection = database.Connection();
         var updated = await connection.ExecuteAsync(
             "UPDATE users_settings SET volume = @volume WHERE user_id = @userId LIMIT 1",

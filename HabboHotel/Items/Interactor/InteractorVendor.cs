@@ -39,7 +39,7 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
             return;
         }
 
-        if (!CanDispense(item) || session == null) {
+        if (!Serves(item) || session == null) {
             return;
         }
 
@@ -55,14 +55,14 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
             return;
         }
 
-        StartDispensing(itemRoom, item, user, session.GetHabbo().Id);
+        Serve(itemRoom, item, user, session.GetHabbo().Id);
     }
 
-    public bool Approaches(Item item, RoomUser user) => CanDispense(item) && !Gamemap.TilesTouching(user.X, user.Y, item.GetX, item.GetY);
+    public bool Approaches(Item item, RoomUser user) => Serves(item) && !Gamemap.TilesTouching(user.X, user.Y, item.GetX, item.GetY);
 
     public bool StartFromApproach(Item item, RoomUser user)
     {
-        if (!CanDispense(item) || user.GetClient()?.GetHabbo() is not { } habbo || item.GetRoom() is not { } room) {
+        if (!Serves(item) || user.GetClient()?.GetHabbo() is not { } habbo || item.GetRoom() is not { } room) {
             return false;
         }
 
@@ -70,13 +70,26 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
             return false;
         }
 
-        StartDispensing(room, item, user, habbo.Id);
+        Serve(room, item, user, habbo.Id);
 
         return true;
     }
 
-    private static bool CanDispense(Item item)
+    private static bool IsIdle(Item item)
         => item.LegacyDataString != "1" && item.InteractingUser == 0;
+
+    // A busy machine with a hand item still serves: the user gets the item and the running cycle does not change.
+    private static bool Serves(Item item) => IsIdle(item) || item.Definition.VendingIds.Count > 0;
+
+    private static void Serve(Room room, Item item, RoomUser user, int habboId)
+    {
+        if (IsIdle(item)) {
+            StartDispensing(room, item, user, habboId);
+        }
+        else {
+            room.GetWired().AddVendingHandOver(item, habboId);
+        }
+    }
 
     private static void StartDispensing(Room room, Item item, RoomUser user, int habboId)
     {
@@ -86,12 +99,12 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
         item.LegacyDataString = "1";
         item.UpdateState(false, false);
         room.SendObjectData(item, "1", false);
-        room.GetWired().StartVending(item);
+        room.GetWired().StartVending(item, habboId);
     }
 
-    public static void HandOver(Room room, Item item)
+    public static void HandOver(Room room, Item item, int habboId)
     {
-        if (room.GetRoomUserManager().GetRoomUserByHabbo(item.InteractingUser) is not { } user) {
+        if (room.GetRoomUserManager().GetRoomUserByHabbo(habboId) is not { } user) {
             return;
         }
 

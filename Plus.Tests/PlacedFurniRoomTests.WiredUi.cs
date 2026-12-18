@@ -635,6 +635,20 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(20, visitorClient.Packets.Count(packet => packet.Header == ServerPacketHeader.WiredUiInputResultComposer));
     }
 
+    [Fact]
+    public async Task ADialogInputIsAnsweredAfterTheKeyboardUsedTheRateCap()
+    {
+        var (_, _, visitor, visitorClient, _) = UiRoom();
+        await UiStacks([UiNote, UiKeys], "notification.primary");
+        Say(visitor, "open");
+
+        for (var request = 1; request <= 25; request++) {
+            await new WiredUiInputEvent().Parse(visitorClient, UiPacket(UiKeys, request, "key_space", ""));
+        }
+
+        Assert.Equal(["close 951", "INPUT", "result 951 26 primary 0 ''", "CLOSED"], await UiInput(visitorClient, UiNote, 26, "primary"));
+    }
+
     // Owner and visitor in the room with the four UI furni on fresh windows and a plain furni.
     private (Plus.HabboHotel.Rooms.Instance.WiredComponent Wired, RoomUser Owner, RoomUser Visitor, TestClient VisitorClient, SpeechClock Clock) UiRoom()
     {

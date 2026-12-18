@@ -99,16 +99,18 @@ public sealed class WiredUiRoom
 
     /// <summary>
     /// An input of a user. A valid button or option closes the window, then fires UI Input, answers 0 and fires UI Closed. A valid key
-    /// fires UI Input and answers 0, and the keyboard stays open. Any other input only answers 2. Inputs over the rate cap get no answer.
+    /// fires UI Input and answers 0, and the keyboard stays open. Any other input only answers 2. The rate cap counts the inputs of
+    /// keyboards and of windows that are not open, and those over it get no answer. A window that closes on input takes one valid input
+    /// per show, so its inputs are always answered.
     /// </summary>
     public List<WiredUiStep> Input(int user, uint furniId, int requestId, string input, long now)
     {
-        if (!Admit(user, now)) {
-            return [];
-        }
-
         var open = OpenWindows(user);
         var window = open.Find(candidate => candidate.FurniId == furniId);
+
+        if ((window == null || !WiredUiRules.ClosesOnInput(window)) && !Admit(user, now)) {
+            return [];
+        }
 
         if (window == null || !WiredUiRules.Accepts(window, input)) {
             return [new(WiredUiStepKind.Result, furniId, Input: input, RequestId: requestId, Result: WiredUiInputResult.Rejected)];

@@ -25,7 +25,7 @@ public static class WiredUiRules
     public const int MaxCutsceneOptions = 20;
     public const int MaxCutsceneOptionText = 120;
 
-    // Our safety cap: a held key repeats about 8 times a second, so more than this in one second is dropped without a reply.
+    // Our safety cap for keyboard inputs: a held key repeats about 10 times a second, so more than this in one second is dropped without a reply.
     public const int InputsPerSecond = 20;
 
     // A condition with no users to check is false.

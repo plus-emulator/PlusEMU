@@ -629,6 +629,7 @@ public partial class RoomUserManager
             }
 
             _room.GetGameMap().RemoveUserFromMap(user, new(user.X, user.Y));
+            EffectFurni.Leave(_room, user);
 
             try {
                 GameClient.SendBroadcast(new UserRemoveComposer(user.VirtualId), recipients);
@@ -858,6 +859,10 @@ public partial class RoomUserManager
 
         if (users.Count > 0 && hasViewer) {
             _room.SendPacket(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(users)));
+        }
+
+        foreach (var user in users) {
+            EffectFurni.AfterStatus(_room, user);
         }
     }
 
@@ -1201,28 +1206,6 @@ public partial class RoomUserManager
                     case InteractionType.Banzaitele: {
                             if (user.Statusses.ContainsKey("mv")) {
                                 _room.GetGameItemHandler().OnTeleportRoomUserEnter(user, item);
-                            }
-
-                            break;
-                        }
-                    case InteractionType.Effect: {
-                            if (user == null) {
-                                return;
-                            }
-
-                            if (!user.IsBot) {
-                                if (item == null || item.Definition == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().Effects == null) {
-                                    return;
-                                }
-
-                                if (item.Definition.EffectId == 0 && user.GetClient().GetHabbo().Effects.CurrentEffect == 0) {
-                                    return;
-                                }
-
-                                user.GetClient().GetHabbo().Effects.ApplyEffect(item.Definition.EffectId);
-                                item.LegacyDataString = "1";
-                                item.UpdateState(false, true);
-                                item.RequestUpdate(2, true);
                             }
 
                             break;

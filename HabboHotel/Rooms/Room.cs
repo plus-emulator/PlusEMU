@@ -683,6 +683,11 @@ public class Room
             session.Send(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(settledUsers)));
         }
 
+        // The avatar effects follow the first status update, just like Habbo.
+        foreach (var user in present.Where(user => !user.IsBot && !user.IsPet && user.CurrentEffect > 0)) {
+            session.Send(new AvatarEffectComposer(user.VirtualId, user.CurrentEffect));
+        }
+
         FurniVisibility.Seed(this);
         var snapshotFurniture = VisibleFloorItems.ToArray();
         var furnitureSnapshot = RoomFurnitureSnapshot.Capture(snapshotFurniture, OwnerId, OwnerName);
@@ -695,7 +700,7 @@ public class Room
 
         if (entrant != null && _userSnapshots.Capture(entrant) is { } entrantSnapshot) {
             session.Send(new UsersComposer(entrantSnapshot));
-            SendUserExtras(session, entrant, includeEffect: false);
+            SendUserExtras(session, entrant);
             // A cycle that ran during admission sent the status before the client knew the avatar.
             entrant.UpdateNeeded = true;
         }
@@ -703,7 +708,7 @@ public class Room
         _wiredComponent?.SnapshotEnqueued(session, snapshotFurniture.Concat(snapshotWalls), snapshotUsers);
     }
 
-    private static void SendUserExtras(GameClient session, RoomUser user, bool includeEffect = true)
+    private static void SendUserExtras(GameClient session, RoomUser user)
     {
         if (user.IsBot && user.BotData.DanceId > 0) {
             session.Send(new DanceComposer(user.VirtualId, user.BotData.DanceId));
@@ -718,10 +723,6 @@ public class Room
 
         if (user.CarryItemId > 0 && user.CarryTimer > 0) {
             session.Send(new CarryObjectComposer(user.VirtualId, user.CarryItemId));
-        }
-
-        if (includeEffect && !user.IsBot && !user.IsPet && user.CurrentEffect > 0) {
-            session.Send(new AvatarEffectComposer(user.VirtualId, user.CurrentEffect));
         }
     }
 

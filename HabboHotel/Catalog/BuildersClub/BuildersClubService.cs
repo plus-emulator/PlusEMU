@@ -340,7 +340,7 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
         or InteractionType.Gift or InteractionType.Teleport or InteractionType.GuildItem or InteractionType.GuildGate or InteractionType.GuildForum
         or InteractionType.Wallpaper or InteractionType.Floor or InteractionType.Landscape or InteractionType.Postit or InteractionType.Trophy
         or InteractionType.BadgeDisplay or InteractionType.Moodlight or InteractionType.Toner or InteractionType.Hopper or InteractionType.Tent
-        or InteractionType.TentSmall or InteractionType.Badge or InteractionType.Effect or InteractionType.Deal or InteractionType.Roomdeal
+        or InteractionType.TentSmall or InteractionType.Badge or InteractionType.Deal or InteractionType.Roomdeal
         or InteractionType.Bot or InteractionType.Pet or InteractionType.PetBreedingBox or InteractionType.GnomeBox or InteractionType.MonsterplantSeed
         or InteractionType.PurchasableClothing or InteractionType.HorseHairstyle or InteractionType.HorseBodyDye or InteractionType.HorseHairDye
         or InteractionType.MusicDisc or InteractionType.Jukebox or InteractionType.CameraPicture or InteractionType.Mannequin

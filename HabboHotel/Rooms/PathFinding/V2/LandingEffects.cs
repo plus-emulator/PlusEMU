@@ -83,8 +83,8 @@ public sealed class LandingEffects
                 }
 
                 return true;
-            case InteractionType.Effect:
-                return ApplyEffect(actor, item);
+            case InteractionType.Effect when item.Definition.EffectId == 0:
+                return RemoveEffect(actor, item);
             case InteractionType.Arrow:
                 return ApplyArrow(actor, item);
             default:
@@ -127,7 +127,7 @@ public sealed class LandingEffects
         effects.ApplyEffect(0);
     }
 
-    private static bool ApplyEffect(RoomUser actor, Item item)
+    private static bool RemoveEffect(RoomUser actor, Item item)
     {
         if (actor.IsBot) {
             return true;
@@ -135,11 +135,11 @@ public sealed class LandingEffects
 
         var effects = actor.GetClient()?.GetHabbo()?.Effects;
 
-        if (effects == null || item.Definition.EffectId == 0 && effects.CurrentEffect == 0) {
+        if (effects == null || effects.CurrentEffect == 0) {
             return false;
         }
 
-        effects.ApplyEffect(item.Definition.EffectId);
+        effects.ApplyEffect(0);
         item.LegacyDataString = "1";
         item.UpdateState(false, true);
         item.RequestUpdate(2, true);

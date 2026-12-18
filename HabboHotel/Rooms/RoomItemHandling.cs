@@ -10,6 +10,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Rooms.PathFinding;
 using Plus.HabboHotel.Items.Wired;
 
 using Plus.HabboHotel.Users.Inventory.Furniture;
@@ -572,6 +573,8 @@ public partial class RoomItemHandling
             item.UpdateNeeded = false;
         }
 
+        EffectFurni.PickedUp(_room, item);
+
         return RemoveRoomItemCore(item, true, announcing, pickerId);
     }
 
@@ -845,6 +848,8 @@ public partial class RoomItemHandling
         }
 
         var duplicate = false;
+        var playerMovesEffectFurni = !newItem && !onRoller && session != null && item.Definition.InteractionType == InteractionType.Effect;
+        var usersOnBefore = playerMovesEffectFurni ? EffectFurni.UsersOn(_room, item) : [];
 
         lock (map.PlacementSync) {
             duplicate = newItem && _floorItems.ContainsKey(item.Id);
@@ -1031,6 +1036,10 @@ public partial class RoomItemHandling
                 _room.SendPacket(new ObjectUpdateComposer(furnitureSnapshot));
                 _room.SendPacket(new FurnitureMetadataComposer([furnitureSnapshot]));
             }
+        }
+
+        if (playerMovesEffectFurni) {
+            EffectFurni.Moved(_room, item, usersOnBefore, EffectFurni.UsersOn(_room, item));
         }
 
         UpdateItem(item);

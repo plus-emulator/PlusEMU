@@ -111,8 +111,17 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
     private static void StartDispensing(Room room, Item item, RoomUser user, int habboId)
     {
         item.InteractingUser = habboId;
-        user.ClearMovement(true);
-        user.SetRot(Rotation.Calculate(user.X, user.Y, item.GetX, item.GetY), false);
+        var towards = Rotation.Calculate(user.X, user.Y, item.GetX, item.GetY);
+
+        // A user who stands still and faces the machine gets no status update.
+        if (user.IsWalking || user.Movement.HasIntent) {
+            user.ClearMovement(true);
+        }
+
+        if (user.RotBody != towards || user.RotHead != towards) {
+            user.SetRot(towards, false);
+        }
+
         item.LegacyDataString = "1";
         item.UpdateState(false, false);
         room.SendObjectData(item, "1", false);

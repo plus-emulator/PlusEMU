@@ -16,19 +16,21 @@ public sealed class WiredUiGetConfigurationEvent : RoomPacketEvent
     }
 }
 
-/// <summary>The window data block: the editor saves a UI furni. The hotel word filter applies to its texts.</summary>
+/// <summary>The window data block: the editor saves a UI furni. The hotel word filter applies to each line of its texts.</summary>
 public sealed class WiredUiUpdateConfigurationEvent(IWordFilterManager wordFilter) : RoomPacketEvent
 {
     public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
     {
-        room.GetWired().SaveUiWindow(session, packet, text =>
-        {
-            var filtered = wordFilter.CheckMessage(text);
-
-            return filtered == text.TrimEnd(' ') ? text : filtered;
-        });
+        room.GetWired().SaveUiWindow(session, packet, text => string.Join('\n', text.Split('\n').Select(Filter)));
 
         return Task.CompletedTask;
+    }
+
+    private string Filter(string line)
+    {
+        var filtered = wordFilter.CheckMessage(line);
+
+        return filtered == line.TrimEnd(' ') ? line : filtered;
     }
 }
 

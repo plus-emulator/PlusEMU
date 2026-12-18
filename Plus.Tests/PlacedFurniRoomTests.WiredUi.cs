@@ -231,6 +231,15 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task EachLineOfATextPassesTheWordFilter()
+    {
+        UiRoom();
+
+        Assert.Equal(0, await SaveUi(_client, UiNote, (short)0, "", "Hi", "Hello\n1234567890 there", "Ok"));
+        Assert.Equal("951 0 '' 'Hi' 'Hello\nbobba there' 'Ok'", await OpenUiEditor(UiNote));
+    }
+
+    [Fact]
     public async Task AFilteredTextShowsTheModerationNoticeBeforeTheSaveIsAnswered()
     {
         UiRoom();
@@ -952,11 +961,12 @@ public partial class PlacedFurniRoomTests
         }
     }
 
-    // Digit runs are blocked, as the hotel filter does.
+    // A digit run is blocked when it is a whole word between spaces, as the hotel filter does.
     private sealed class UiWordFilter : IWordFilterManager
     {
         public void Init() { }
-        public string CheckMessage(string message) => message.Replace("1234567890", "bobba", StringComparison.Ordinal);
+        public string CheckMessage(string message) =>
+            string.Join(' ', message.Split(' ').Select(word => word == "1234567890" ? "bobba" : word)).TrimEnd(' ');
         public bool CheckBannedWords(string message) => false;
         public bool IsFiltered(string message) => message.Contains("1234567890", StringComparison.Ordinal);
     }

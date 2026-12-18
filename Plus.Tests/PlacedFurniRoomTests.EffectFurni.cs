@@ -12,9 +12,13 @@ using Plus.HabboHotel.Catalog.BuildersClub;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.AI;
+using Plus.HabboHotel.Rooms.Instance;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Users.Inventory;
@@ -32,7 +36,6 @@ public partial class PlacedFurniRoomTests
     private const string CrossTrainer = "olympics_c16_crosstrainer";
     private const string SmileyTrampoline = "smiley_c23_trampoline1";
 
-    // Rule 1.
     [Fact]
     public async Task WalkingOntoATrampolineSendsTheStateThenTheStatusThenTheEffect()
     {
@@ -47,7 +50,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(193, actor.CurrentEffect);
     }
 
-    // Rule 1: a hand item is hidden in the same tick, before the status.
     [Fact]
     public async Task WalkingOntoATrampolineHidesTheHandItem()
     {
@@ -61,7 +63,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, actor.CarryItemId);
     }
 
-    // Rule 2: the CarryObject is always sent, with 0 when there is no hand item.
     [Fact]
     public async Task WalkingOffATrampolineSendsTheStateTheHandItemTheStatusThenNoEffect()
     {
@@ -77,7 +78,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, actor.CurrentEffect);
     }
 
-    // Rule 2 and brief item 4: the hidden hand item comes back at walk off, also after more than two minutes on the furni.
     [Fact]
     public async Task AHiddenHandItemComesBackAtWalkOffAfterTwoMinutes()
     {
@@ -96,7 +96,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(5, actor.CarryItemId);
     }
 
-    // Rule 3: a path may cross the furni, and each crossing is a walk on and a walk off.
     [Fact]
     public async Task APathAcrossATrampolineWalksOnAndOffIt()
     {
@@ -110,7 +109,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(["status 1 z 0.0"], Story(Tick()));
     }
 
-    // Rule 4: the old furni first, then the new one, then one status and one effect.
     [Fact]
     public async Task AStepFromATrampolineOntoATreadmillSwapsTheStatesAndTheEffect()
     {
@@ -128,7 +126,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, actor.CarryItemId);
     }
 
-    // Rule 4: two furni with the same effect send no AvatarEffect.
     [Fact]
     public async Task AStepBetweenTwoTrampolinesSendsNoEffect()
     {
@@ -143,7 +140,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(193, actor.CurrentEffect);
     }
 
-    // Rule 5.
     [Fact]
     public async Task StandingOnATrampolineSendsNothingAndKeepsTheBounce()
     {
@@ -159,18 +155,13 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(193, actor.CurrentEffect);
     }
 
-    // Rule 6.
     [Fact]
     public async Task ALateJoinerGetsTheBouncingStateAndTheEffectRightAfterTheFirstStatus()
     {
         var trampoline = EffectFurni(10, Trampoline, 2, 1);
         EffectActor(1, 1);
         await WalkOnto(2, 1);
-        var visitor = new TestClient();
-        visitor.SetHabbo(new Habbo { Id = 9, Username = "visitor", CurrentRoom = _room, Access = UserAccess.Empty });
-        visitor.GetHabbo().IgnoresComponent = new([]);
-        Assert.True(_room.GetRoomUserManager().AddAvatarToRoom(visitor));
-        visitor.Packets.Clear();
+        var visitor = LateJoiner();
 
         _room.SendObjects(visitor);
 
@@ -181,7 +172,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal("effect 1 193", story.ElementAtOrDefault(status + 1));
     }
 
-    // Rule 7: a double click does nothing, for the owner and for a guest.
     [Fact]
     public async Task UsingATrampolineDoesNothingForTheOwnerOrAGuest()
     {
@@ -201,7 +191,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal("1", trampoline.LegacyDataString);
     }
 
-    // Rule 8: no CarryObject, the hidden hand item is lost, and no achievement.
     [Fact]
     public async Task PickingUpATrampolineUnderAUserEndsTheEffectOnTheNextTick()
     {
@@ -223,7 +212,6 @@ public partial class PlacedFurniRoomTests
         Assert.Empty(progressed);
     }
 
-    // Rule 9: a furni placed under a user only lifts the user. A picked up furni comes back with data 0.
     [Fact]
     public async Task PlacingATrampolineUnderAUserLiftsTheUserWithoutAnEffect()
     {
@@ -243,7 +231,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, actor.CurrentEffect);
     }
 
-    // Rule 9: a walk off from a furni placed under the user sends only the status. A walk back on is a normal walk on.
     [Fact]
     public async Task WalkingOffATrampolinePlacedUnderTheUserSendsOnlyTheStatus()
     {
@@ -265,7 +252,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal([$"data {Wire(trampoline)} 1", "status 1 mv 2,1,0.8", "effect 1 193"], Story(Tick()));
     }
 
-    // Rule 10: the data and the hidden hand item go with the move, the status and the effect follow in the next tick.
     [Fact]
     public async Task MovingATrampolineUnderAUserStartsTheEffectOnTheNextTick()
     {
@@ -281,7 +267,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, actor.CarryItemId);
     }
 
-    // Rule 11: no CarryObject, the hidden hand item is lost, and no achievement.
     [Fact]
     public async Task MovingATrampolineAwayFromUnderAUserEndsTheEffectOnTheNextTick()
     {
@@ -304,7 +289,6 @@ public partial class PlacedFurniRoomTests
         Assert.Empty(progressed);
     }
 
-    // Rule 12.
     [Fact]
     public async Task RotatingATrampolineUnderAUserSendsOnlyTheObjectUpdate()
     {
@@ -320,7 +304,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(193, actor.CurrentEffect);
     }
 
-    // Rule 13: the others get the state, the CarryObject and then the UserRemove. The effect does not come back with the next entry.
     [Fact]
     public async Task LeavingTheRoomOnATrampolineResetsItForTheOthers()
     {
@@ -343,7 +326,6 @@ public partial class PlacedFurniRoomTests
         Assert.Empty(progressed);
     }
 
-    // Rule 14: the data follows the last step, not the number of users on the furni.
     [Fact]
     public async Task TheStateFollowsTheLastStepNotTheNumberOfUsers()
     {
@@ -372,24 +354,22 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, other.CurrentEffect);
     }
 
-    // Rule 15: a team effect is replaced, and at walk off the effect is 0, not the old one.
     [Fact]
     public async Task AnotherEffectIsReplacedAndDoesNotComeBack()
     {
-        EffectFurni(10, Trampoline, 2, 1);
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
         var actor = EffectActor(1, 1);
         _client.GetHabbo().Effects!.CurrentEffect = 35;
 
         await Walk(2, 1);
-        Assert.Contains("effect 1 193", Story(Tick()));
+        Assert.Equal([$"data {Wire(trampoline)} 1", "status 1 mv 2,1,0.8", "effect 1 193"], Story(Tick()));
         Tick();
         await Walk(1, 1);
 
-        Assert.Contains("effect 1 0", Story(Tick()));
+        Assert.Equal([$"data {Wire(trampoline)} 0", "carry 1 0", "status 1 mv 1,1,0.0", "effect 1 0"], Story(Tick()));
         Assert.Equal(0, actor.CurrentEffect);
     }
 
-    // Rule 16: AvatarEffectSelected with -1 or 0 gets no answer while the user is on the furni.
     [Theory]
     [InlineData(-1)]
     [InlineData(0)]
@@ -407,7 +387,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(193, actor.CurrentEffect);
     }
 
-    // Rule 17: a dance does not stop at walk on.
     [Fact]
     public async Task ADanceKeepsGoingAtWalkOn()
     {
@@ -424,7 +403,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(1, actor.DanceId);
     }
 
-    // Rule 19: the whole minutes between walk on and walk off. A stay under one minute gives nothing.
     [Theory]
     [InlineData(Trampoline, 234.5, "ACH_Trampolinist", 3)]
     [InlineData(Treadmill, 132, "ACH_Jogger", 2)]
@@ -446,7 +424,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal([(achievement, points)], progressed);
     }
 
-    // Rule 19: the other effect furni give no achievement.
     [Fact]
     public async Task ASmileyTrampolineGivesItsEffectButNoAchievement()
     {
@@ -464,11 +441,415 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public void TheBuildersClubPlacesEffectFurni()
+    public void TheBuildersClubPlacesStandingEffectFurniButNotTheOldEffectType()
     {
+        Assert.Equal(InteractionType.StandingEffect, FreshInstallFurni(Trampoline).InteractionType);
         Assert.True(BuildersClubService.CanPlace(FreshInstallFurni(Trampoline)));
-        Assert.True(BuildersClubService.CanPlace(new ItemDefinition { InteractionType = InteractionType.Effect }));
+        Assert.True(BuildersClubService.CanPlace(new ItemDefinition { InteractionType = InteractionType.StandingEffect }));
+        Assert.False(BuildersClubService.CanPlace(new ItemDefinition { InteractionType = InteractionType.Effect }));
     }
+
+    [Fact]
+    public async Task AHandItemTakenOnTheFurniIsDroppedAtWalkOff()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var actor = EffectActor(1, 1);
+        await WalkOnto(2, 1);
+        _client.Packets.Clear();
+
+        actor.CarryItem(108);
+
+        Assert.Equal(["carry 1 108"], Story(_client.Packets));
+        await Walk(1, 1);
+        Assert.Equal([$"data {Wire(trampoline)} 0", "carry 1 0", "status 1 mv 1,1,0.0", "effect 1 0"], Story(Tick()));
+        Assert.Equal(0, actor.CarryItemId);
+    }
+
+    [Fact]
+    public async Task AHandItemTakenOnTheFurniGivesWayToTheHandItemOfTheWalkOn()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var actor = EffectActor(1, 1);
+        actor.CarryItem(5);
+        await WalkOnto(2, 1);
+        _client.Packets.Clear();
+
+        actor.CarryItem(108);
+
+        Assert.Equal(["carry 1 108"], Story(_client.Packets));
+        await Walk(1, 1);
+        Assert.Equal([$"data {Wire(trampoline)} 0", "carry 1 5", "status 1 mv 1,1,0.0", "effect 1 0"], Story(Tick()));
+        Assert.Equal(5, actor.CarryItemId);
+    }
+
+    [Fact]
+    public void ALateJoinerGetsAnUnrelatedEffectBeforeTheFirstStatus()
+    {
+        EffectFurni(10, Trampoline, 2, 1);
+        EffectActor(1, 1);
+        _client.GetHabbo().Effects!.CurrentEffect = 35;
+        var visitor = LateJoiner();
+
+        _room.SendObjects(visitor);
+
+        var story = Story(visitor.Packets);
+        var effect = Array.IndexOf(story, "effect 1 35");
+        var status = Array.FindIndex(story, line => line.StartsWith("status ", StringComparison.Ordinal));
+        Assert.True(effect >= 0 && status > effect, string.Join(", ", story));
+    }
+
+    [Fact]
+    public async Task ALateJoinerGetsTheEffectOfAUserWithAPendingStatusOnlyAfterThatStatus()
+    {
+        EffectFurni(10, Trampoline, 2, 1);
+        var actor = EffectActor(1, 1);
+        await WalkOnto(2, 1);
+        var visitor = LateJoiner();
+        // The room tick has changed the user and sends the status at its end.
+        actor.UpdateNeeded = true;
+
+        _room.SendObjects(visitor);
+
+        Assert.DoesNotContain(Story(visitor.Packets), line => line.StartsWith("effect 1 ", StringComparison.Ordinal));
+        var tick = Story(Tick(visitor));
+        Assert.Equal(2, tick.Length);
+        Assert.Contains("status 1 z 0.8", tick[0].Split(" | "));
+        Assert.Equal("effect 1 193", tick[1]);
+    }
+
+    [Fact]
+    public async Task DisconnectingOnATrampolineResetsItForTheOthers()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        EffectActor(1, 1);
+        var (_, visitor) = EffectVisitor(3, 3);
+        await WalkOnto(2, 1);
+        visitor.Packets.Clear();
+
+        _room.GetRoomUserManager().RemoveUserFromRoom(_client, false);
+
+        Assert.Equal([$"data {Wire(trampoline)} 0", "carry 1 0", "leave 1"], Story(visitor.Packets));
+        Assert.Equal("0", trampoline.LegacyDataString);
+        Assert.Equal(0, _client.GetHabbo().Effects!.CurrentEffect);
+    }
+
+    [Fact]
+    public async Task LeavingTheRoomDuringTheStepOntoATrampolineResetsIt()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        EffectActor(1, 1);
+        var (_, visitor) = EffectVisitor(3, 3);
+        await Walk(2, 1);
+        Assert.Equal([$"data {Wire(trampoline)} 1", "status 1 mv 2,1,0.8", "effect 1 193"], Story(Tick()));
+        visitor.Packets.Clear();
+
+        await new GoToHotelViewEvent().Parse(_room, _client, ClientPacket());
+
+        Assert.Equal([$"data {Wire(trampoline)} 0", "carry 1 0", "leave 1"], Story(visitor.Packets));
+        Assert.Equal("0", trampoline.LegacyDataString);
+        Assert.Equal(0, _client.GetHabbo().Effects!.CurrentEffect);
+    }
+
+    [Fact]
+    public async Task LeavingTheRoomDuringTheStepOffATrampolineSendsOnlyTheRemove()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        EffectActor(1, 1);
+        var (_, visitor) = EffectVisitor(3, 3);
+        await WalkOnto(2, 1);
+        await Walk(1, 1);
+        Assert.Equal([$"data {Wire(trampoline)} 0", "carry 1 0", "status 1 mv 1,1,0.0", "effect 1 0"], Story(Tick()));
+        visitor.Packets.Clear();
+
+        await new GoToHotelViewEvent().Parse(_room, _client, ClientPacket());
+
+        Assert.Equal(["leave 1"], Story(visitor.Packets));
+        Assert.Equal("0", trampoline.LegacyDataString);
+        Assert.Equal(0, _client.GetHabbo().Effects!.CurrentEffect);
+    }
+
+    [Fact]
+    public async Task PickingUpATrampolineDuringTheStepOntoItEndsTheEffect()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var actor = EffectActor(1, 1);
+        var progressed = RecordAchievements();
+        actor.CarryItem(5);
+        await Walk(2, 1);
+        Assert.Equal([$"data {Wire(trampoline)} 1", "carry 1 0", "status 1 mv 2,1,0.8", "effect 1 193"], Story(Tick()));
+        _interactionClock.Now = _interactionClock.Now.AddMinutes(3);
+        _client.Packets.Clear();
+
+        await PickupObject().Parse(_client, ClientPacket(0, (int)trampoline.Id));
+
+        Assert.Equal([$"remove {Wire(trampoline)}", "heights"], Story(_client.Packets));
+        Assert.Equal(["status 1 z 0.0", "effect 1 0"], Story(Tick()));
+        Assert.Empty(Story(Tick()));
+        Assert.Equal(0, actor.CarryItemId);
+        Assert.Equal(0, actor.CurrentEffect);
+        Assert.Empty(progressed);
+    }
+
+    [Fact]
+    public async Task MovingATrampolineAwayDuringTheStepOntoItEndsTheEffect()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var actor = EffectActor(1, 1);
+        await Walk(2, 1);
+        Assert.Equal([$"data {Wire(trampoline)} 1", "status 1 mv 2,1,0.8", "effect 1 193"], Story(Tick()));
+        _client.Packets.Clear();
+
+        await MoveObject().Parse(_room, _client, ClientPacket((int)trampoline.Id, 3, 3, 0));
+
+        Assert.Equal([$"update {Wire(trampoline)} 1", $"data {Wire(trampoline)} 0", "heights"], Story(_client.Packets));
+        Assert.Equal(["status 1 z 0.0", "effect 1 0"], Story(Tick()));
+        Assert.Equal(0, actor.CurrentEffect);
+    }
+
+    [Fact]
+    public async Task ABotAndAPetOnATrampolineGetNoEffectAndChangeNoData()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        EffectActor(0, 0);
+        var bot = ExecutorAdditionalBot(1, 1, 5);
+        var pet = ExecutorAdditionalBot(2, 2, 6);
+        pet.BotData.AiType = BotAiType.Pet;
+        Tick();
+
+        bot.MoveTo(2, 1);
+        Assert.Equal(["status 5 mv 2,1,0.8"], Story(Tick()));
+        Assert.Equal(["status 5 z 0.8"], Story(Tick()));
+        bot.MoveTo(1, 1);
+        Assert.Equal(["status 5 mv 1,1,0.0"], Story(Tick()));
+        Tick();
+        pet.MoveTo(2, 1);
+        Assert.Equal(["status 6 mv 2,1,0.8"], Story(Tick()));
+        Assert.Equal(["status 6 z 0.8"], Story(Tick()));
+
+        Assert.Equal("0", trampoline.LegacyDataString);
+        Assert.Equal(0, bot.CurrentEffect);
+        Assert.Equal(0, pet.CurrentEffect);
+    }
+
+    [Fact]
+    public async Task AnUnrelatedEffectStaysForAUserWhoWalksPastATrampoline()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var actor = EffectActor(1, 1);
+        _client.GetHabbo().Effects!.CurrentEffect = 35;
+
+        await Walk(1, 2);
+
+        Assert.Equal(["status 1 mv 1,2,0.0"], Story(Tick()));
+        Assert.Equal(["status 1 z 0.0"], Story(Tick()));
+        Assert.Equal(35, actor.CurrentEffect);
+        Assert.Equal("0", trampoline.LegacyDataString);
+    }
+
+    [Fact]
+    public async Task AStaffTeleportOntoATrampolineIsAWalkOn()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var actor = EffectActor(1, 2);
+        actor.CarryItem(5);
+        actor.TeleportEnabled = true;
+
+        await Walk(2, 1);
+
+        Assert.Equal([$"data {Wire(trampoline)} 1", "carry 1 0", "status 1 z 0.8", "effect 1 193"], Story(Tick()));
+        Assert.Equal(0, actor.CarryItemId);
+    }
+
+    [Fact]
+    public async Task AStaffTeleportOffATrampolineIsAWalkOff()
+    {
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var actor = EffectActor(1, 1);
+        actor.CarryItem(5);
+        await WalkOnto(2, 1);
+        actor.TeleportEnabled = true;
+
+        await Walk(0, 0);
+
+        Assert.Equal([$"data {Wire(trampoline)} 0", "carry 1 5", "status 1 z 0.0", "effect 1 0"], Story(Tick()));
+        Assert.Equal(5, actor.CarryItemId);
+    }
+
+    [Fact]
+    public async Task AWiredTeleportOntoATrampolineIsAWalkOnAndTheEffectFollowsTheTeleportGlow()
+    {
+        var (wired, clock) = EffectWired();
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        await EffectWiredAction("wf_act_teleport_to", [0], trampoline, [0]);
+        var actor = EffectActor(1, 2);
+
+        Assert.Equal(
+        [
+            "effect 1 4", "", "", $"data {Wire(trampoline)} 1, status 1 z 0.0", "status 1 z 0.8", "", "", "effect 1 193", ""
+        ], FireWired(wired, clock, actor, 8));
+        Assert.Equal("1", trampoline.LegacyDataString);
+        Assert.Equal(193, actor.CurrentEffect);
+    }
+
+    [Fact]
+    public async Task AWiredTeleportOntoATrampolineHidesTheHandItem()
+    {
+        var (wired, clock) = EffectWired();
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        await EffectWiredAction("wf_act_teleport_to", [0], trampoline, [0]);
+        var actor = EffectActor(1, 2);
+        actor.CarryItem(5);
+
+        Assert.Equal($"data {Wire(trampoline)} 1, carry 1 0, status 1 z 0.0", FireWired(wired, clock, actor, 3)[3]);
+        Assert.Equal(0, actor.CarryItemId);
+    }
+
+    [Fact]
+    public async Task AWiredTeleportOffATrampolineIsAWalkOffWithTheHandItemAndTheAchievement()
+    {
+        var (wired, clock) = EffectWired();
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var pad = EffectPad(30, 3, 3);
+        await EffectWiredAction("wf_act_teleport_to", [0], pad, [0]);
+        var actor = EffectActor(1, 1);
+        var progressed = RecordAchievements();
+        actor.CarryItem(5);
+        await WalkOnto(2, 1);
+        _interactionClock.Now = _interactionClock.Now.AddMinutes(3);
+
+        Assert.Equal(
+        [
+            "effect 1 4", "", "", $"data {Wire(trampoline)} 0, carry 1 5, status 1 z 0.8", "status 1 z 0.0", "", "", "effect 1 0", ""
+        ], FireWired(wired, clock, actor, 8));
+        Assert.Equal("0", trampoline.LegacyDataString);
+        Assert.Equal(0, actor.CurrentEffect);
+        Assert.Equal(5, actor.CarryItemId);
+        Assert.Equal([("ACH_Trampolinist", 3)], progressed);
+    }
+
+    [Fact]
+    public async Task AWiredTeleportOffATrampolineDropsAHandItemTakenOnIt()
+    {
+        var (wired, clock) = EffectWired();
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        var pad = EffectPad(30, 3, 3);
+        await EffectWiredAction("wf_act_teleport_to", [0], pad, [0]);
+        var actor = EffectActor(1, 1);
+        await WalkOnto(2, 1);
+        actor.CarryItem(108);
+
+        Assert.Equal($"data {Wire(trampoline)} 0, carry 1 0, status 1 z 0.8", FireWired(wired, clock, actor, 3)[3]);
+        Assert.Equal(0, actor.CarryItemId);
+    }
+
+    [Fact]
+    public async Task AWiredUserToFurniOntoATrampolineIsAWalkOn()
+    {
+        var (wired, clock) = EffectWired();
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        await EffectWiredAction("wf_act_user_to_furni", [1], trampoline, [0]);
+        var actor = EffectActor(1, 2);
+
+        Assert.Equal([$"data {Wire(trampoline)} 1, moves", "status 1 z 0.8, effect 1 193", ""], FireWired(wired, clock, actor, 2));
+        Assert.Equal(193, actor.CurrentEffect);
+    }
+
+    [Fact]
+    public async Task AWiredMoveOfATrampolineAwayFromUnderAUserEndsTheEffect()
+    {
+        var (wired, clock) = EffectWired();
+        var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        await EffectWiredAction("wf_act_move_rotate", [9, 0], trampoline, []);
+        var actor = EffectActor(1, 1);
+        var progressed = RecordAchievements();
+        actor.CarryItem(5);
+        await WalkOnto(2, 1);
+        _interactionClock.Now = _interactionClock.Now.AddMinutes(3);
+
+        Assert.Equal([$"data {Wire(trampoline)} 0, moves", "status 1 z 0.0, effect 1 0", ""], FireWired(wired, clock, actor, 2));
+        Assert.Equal(0, actor.CarryItemId);
+        Assert.Equal(0, actor.CurrentEffect);
+
+        await Walk(1, 1);
+        Assert.Equal(["status 1 mv 1,1,0.0"], Story(Tick()));
+        Assert.Empty(progressed);
+    }
+
+    [Fact]
+    public async Task AWiredMoveOfATrampolineUnderAUserStartsTheEffect()
+    {
+        var (wired, clock) = EffectWired();
+        var trampoline = EffectFurni(10, Trampoline, 3, 2);
+        await EffectWiredAction("wf_act_furni_to_user", [], trampoline, [0]);
+        var actor = EffectActor(2, 1);
+        actor.CarryItem(5);
+
+        Assert.Equal([$"data {Wire(trampoline)} 1, carry 1 0, moves", "status 1 z 0.8, effect 1 193", ""], FireWired(wired, clock, actor, 2));
+        Assert.Equal(0, actor.CarryItemId);
+        Assert.Equal(193, actor.CurrentEffect);
+    }
+
+    private Item EffectPad(uint id, int x, int y)
+    {
+        var pad = Furni(id, InteractionType.None, WiredBoxType.None);
+        pad.Definition.Walkable = true;
+        pad.Definition.Height = 0;
+        pad.Definition.Width = pad.Definition.Length = 1;
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, pad, x, y, 0, true, false, false));
+
+        return pad;
+    }
+
+    private TestClient LateJoiner()
+    {
+        var visitor = new TestClient();
+        visitor.SetHabbo(new Habbo { Id = 9, Username = "visitor", CurrentRoom = _room, Access = UserAccess.Empty });
+        visitor.GetHabbo().IgnoresComponent = new([]);
+        Assert.True(_room.GetRoomUserManager().AddAvatarToRoom(visitor));
+        visitor.Packets.Clear();
+
+        return visitor;
+    }
+
+    // A Wired stack that fires when the user says "go". The Wired clock moves 500 ms with each room tick.
+    private (WiredComponent Wired, SpeechClock Clock) EffectWired()
+    {
+        var clock = new SpeechClock();
+        var wired = new WiredComponent(_room, TestLogging.Logger, clock, TestRoomSettings.Empty,
+            TestWiredRoomSettingsFactory.Instance, TestWiredConfigurationStore.Instance, _database,
+            TestWiredRewardService.Instance, TestBotManagementStore.Instance, TestWiredClients.Empty,
+            TestGroupManager.Empty, TestWiredDefinitions.Unused, TestWiredCommands.Unused,
+            TestWiredAccess.Unused, TestItemRuntime.Travel);
+        Set("_wiredComponent", wired);
+        var engine = typeof(WiredComponent).GetField("_engine", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(wired)!;
+        engine.GetType().GetField("_now", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(engine, new Func<long>(() => clock.GetUtcNow().ToUnixTimeMilliseconds()));
+        AddSpeechBox(50, "wf_trg_says_something", new() { IntParams = [1, 0, 0], Text = "go" }, 0, 0, 3);
+
+        return (wired, clock);
+    }
+
+    private Task EffectWiredAction(string name, int[] ints, Item target, int[] users)
+        => SlSave(WiredBoxCategory.Action, name, 0, 3, 1, ints, "", [target.Id], 0, [SlPickedSource], users);
+
+    // The packets of the firing, then those of each room tick. The flashes of the Wired boxes and the height map are left out.
+    private string[] FireWired(WiredComponent wired, SpeechClock clock, RoomUser actor, int ticks)
+    {
+        _client.Packets.Clear();
+        wired.Dispatch(new(WiredEventKind.Speech) { Actor = actor, Message = "go" });
+        wired.OnFastCycle();
+        List<string> stories = [WiredStory(_client.Packets)];
+
+        for (var tick = 0; tick < ticks; tick++) {
+            clock.Now = clock.Now.AddMilliseconds(500);
+            stories.Add(WiredStory(Tick()));
+        }
+
+        return [.. stories];
+    }
+
+    private static string WiredStory(IEnumerable<(uint Header, byte[] Body)> packets)
+        => string.Join(", ", Story(packets).Where(line => line is not ("data batch" or "heights")));
 
     private Item EffectFurni(uint id, string itemName, int x, int y)
     {
@@ -572,6 +953,8 @@ public partial class PlacedFurniRoomTests
                 return $"remove {body.ReadString()}";
             case ServerPacketHeader.HeightMapUpdateComposer:
                 return "heights";
+            case ServerPacketHeader.WiredMovementsComposer:
+                return "moves";
             case ServerPacketHeader.UserRemoveComposer:
                 return $"leave {body.ReadString()}";
             case ServerPacketHeader.UserUpdateComposer: {

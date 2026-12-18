@@ -5,7 +5,7 @@ using Xunit;
 namespace Plus.Tests;
 
 /// <summary>
-/// Migration 194: the furni whose Habbo furnidata gives effect 193, 194 or 195 become effect furni with one mode.
+/// Migration 194: the furni whose Habbo furnidata gives effect 193, 194 or 195 become standing effect furni with one mode.
 /// Placed ones start at data 0 again.
 /// </summary>
 public sealed class EffectFurniMigrationTests
@@ -27,8 +27,11 @@ public sealed class EffectFurniMigrationTests
 
         foreach (var (itemName, effectId) in EffectFurni) {
             var row = Assert.Single(rows, line => line.Contains($",'{itemName}','", StringComparison.Ordinal));
-            Assert.Contains($",'effect',0,1,'0','0',{effectId},", row);
+            Assert.Contains($",'standing_effect',0,1,'0','0',{effectId},", row);
         }
+
+        Assert.Equal(Plus.HabboHotel.Items.InteractionType.StandingEffect,
+            Plus.HabboHotel.Items.ItemDataManager.ReadInteractionType("olympics_c16_trampoline", "standing_effect"));
     }
 
     [RoomComponentDatabaseFact]
@@ -36,8 +39,8 @@ public sealed class EffectFurniMigrationTests
     {
         WithFurniture(connection =>
         {
-            Assert.Equal(EffectFurni.Select(furni => (furni.ItemName, "effect", 1, furni.EffectId)), connection.Query<(string, string, int, int)>(
-                "SELECT item_name, interaction_type, interaction_modes_count, effect_id FROM furniture WHERE interaction_type = 'effect' ORDER BY item_name"));
+            Assert.Equal(EffectFurni.Select(furni => (furni.ItemName, "standing_effect", 1, furni.EffectId)), connection.Query<(string, string, int, int)>(
+                "SELECT item_name, interaction_type, interaction_modes_count, effect_id FROM furniture WHERE interaction_type = 'standing_effect' ORDER BY item_name"));
             Assert.Equal(new[] { (1, "0"), (2, "0"), (3, "1") }, connection.Query<(int, string)>("SELECT id, extra_data FROM items ORDER BY id"));
         });
     }

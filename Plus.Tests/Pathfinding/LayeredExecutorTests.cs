@@ -276,7 +276,7 @@ public partial class PlacedFurniRoomTests
             ExecutorAdditionalBot(2, 1, 5);
         }
 
-        actor.MoveTo(2, under ? 2 : 1);
+        actor.MoveTo(under ? 2 : 3, under ? 2 : 1);
 
         for (var tick = 0; tick < (under ? 2 : 3); tick++) {
             ExecutorTick();

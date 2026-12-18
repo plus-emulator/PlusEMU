@@ -103,7 +103,7 @@ public class UserDataFactory : IUserDataFactory
                 user.ClientVolume = ParseVolumes(settings.Volume);
                 user.WiredPreferences = new WiredAccountPreferences(settings.WiredMenuButton, settings.WiredInspectButton, settings.WiredPlayTest, settings.WiredWhisperDisabled, settings.WiredShowAllNotifications, settings.WiredUiStyle);
                 user.ChatDisplay = new ChatDisplayPreferences(settings.ChatFontSize, settings.ChatMode, settings.ChatBubbleWidth, settings.ChatScrollSpeed, settings.FriendOnlineIndicator);
-                user.KeyboardLayout = settings.KeyboardLayout;
+                user.KeyboardLayout = (KeyboardLayout)settings.KeyboardLayout;
 
                 return user;
             },

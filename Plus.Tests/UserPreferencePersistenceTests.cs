@@ -334,7 +334,7 @@ public sealed class UserPreferencePersistenceTests
             var loader = new UserDataFactory(null!, database, [], null!, null!, null!, null!, TimeProvider.System, TestRoomAchievements.Unused, TestGameClientManager.Empty, TestRoomManager.Unused);
             var user = Assert.IsType<Habbo>(await loader.GetUserDataByIdAsync(7));
             Assert.Equal(new[] { 20, 50, 80 }, user.ClientVolume);
-            Assert.Equal(2, user.KeyboardLayout);
+            Assert.Equal(KeyboardLayout.Qwertz, user.KeyboardLayout);
             Assert.Equal(42u, user.HomeRoom);
             Assert.True(user.AllowMessengerInvites);
             Assert.Equal(new DateTimeOffset(2042, 1, 1, 0, 0, 0, TimeSpan.Zero), user.AccountCreatedAt);

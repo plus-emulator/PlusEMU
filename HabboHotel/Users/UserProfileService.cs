@@ -413,14 +413,13 @@ public sealed class UserProfileService(
 
     public Task SetKeyboardLayout(GameClient session, int layout)
     {
-        // Layouts are QWERTY, AZERTY and QWERTZ.
-        if (!InRange(layout, 2)) {
+        if (layout is < 0 or > byte.MaxValue || !Enum.IsDefined((KeyboardLayout)layout)) {
             return Task.CompletedTask;
         }
 
         var habbo = session.GetHabbo();
         UpdateSettings(habbo, "keyboard_layout = @layout", new { layout, userId = habbo.Id });
-        habbo.KeyboardLayout = layout;
+        habbo.KeyboardLayout = (KeyboardLayout)layout;
 
         return Task.CompletedTask;
     }

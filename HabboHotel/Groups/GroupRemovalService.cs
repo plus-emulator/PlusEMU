@@ -121,11 +121,13 @@ public sealed class GroupRemovalService(
         }
 
         if (!group.IsMember(userId)) {
+            session.Send(new GuildMemberMgmtFailedComposer(group.Id, GuildMemberMgmtFailedComposer.NotMember));
+
             return Task.CompletedTask;
         }
 
         var furnitureCount = _store.CountFurniture(userId, group.RoomId);
-        session.Send(new GroupConfirmRemoveMemberComposer(userId, furnitureCount));
+        session.Send(new GuildMemberFurniCountInHQComposer(userId, furnitureCount));
 
         return Task.CompletedTask;
     }
@@ -178,7 +180,7 @@ public sealed class GroupRemovalService(
 
                         if (user != null) {
                             currentRoom
-                                .SendPacket(new UpdateFavouriteGroupComposer(FavouriteGroupSnapshot.Capture(group, user.VirtualId)));
+                                .SendPacket(new UpdateFavouriteGroupComposer(FavouriteGroupSnapshot.Cleared(user.VirtualId)));
                         }
 
                         currentRoom
@@ -194,6 +196,8 @@ public sealed class GroupRemovalService(
 
             if (group.CreatorId == session.GetHabbo().Id || group.IsAdmin(session.GetHabbo().Id)) {
                 if (!group.IsMember(userId)) {
+                    session.Send(new GuildMemberMgmtFailedComposer(group.Id, GuildMemberMgmtFailedComposer.NotMember));
+
                     return Task.CompletedTask;
                 }
 
@@ -232,7 +236,7 @@ public sealed class GroupRemovalService(
                             var favouriteUser = habbo.CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(userId);
 
                             if (favouriteUser != null) {
-                                habbo.CurrentRoom.SendPacket(new UpdateFavouriteGroupComposer(FavouriteGroupSnapshot.Capture(null, favouriteUser.VirtualId)));
+                                habbo.CurrentRoom.SendPacket(new UpdateFavouriteGroupComposer(FavouriteGroupSnapshot.Cleared(favouriteUser.VirtualId)));
                             }
 
                             habbo.CurrentRoom.SendPacket(new RefreshFavouriteGroupComposer(userId));

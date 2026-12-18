@@ -178,7 +178,7 @@ public sealed class GroupRemovalServiceTests
             var (leaver, sent) = Client(id, 0);
             await Service(group, store, leaver).ConfirmRemove(leaver, group.Id, id);
             var body = sent.Single().Payload;
-            Assert.Equal(ServerPacketHeader.GroupConfirmRemoveMemberComposer, sent.Single().Header);
+            Assert.Equal(ServerPacketHeader.GuildMemberFurniCountInHQComposer, sent.Single().Header);
             Assert.Equal(id, BinaryPrimitives.ReadInt32BigEndian(body));
             Assert.Equal(4, BinaryPrimitives.ReadInt32BigEndian(body.AsSpan(4)));
             Assert.True(group.IsMember(id));
@@ -190,14 +190,12 @@ public sealed class GroupRemovalServiceTests
 
     [Theory]
     [InlineData(7, 7)]
-    [InlineData(99, 99)]
     [InlineData(10, 7)]
     [InlineData(10, 8)]
     [InlineData(10, 11)]
     [InlineData(99, 10)]
     [InlineData(8, 7)]
     [InlineData(8, 12)]
-    [InlineData(8, 99)]
     public async Task ConfirmRefusesTheOwnerStrangersAndEveryoneTheActorMayNotRemove(int actor, int target)
     {
         var group = Members();
@@ -207,6 +205,21 @@ public sealed class GroupRemovalServiceTests
         Assert.Empty(sent);
         Assert.Equal(0, store.Counts);
         Assert.Equal(0, store.Removes);
+    }
+
+    [Theory]
+    [InlineData(99, 99)]
+    [InlineData(8, 99)]
+    public async Task ConfirmForANonMemberSendsTheNotMemberFailure(int actor, int target)
+    {
+        var group = Members();
+        var store = new Store();
+        var (client, sent) = Client(actor, 0);
+        await Service(group, store, client).ConfirmRemove(client, group.Id, target);
+        var (header, payload) = Assert.Single(sent);
+        Assert.Equal(ServerPacketHeader.GuildMemberMgmtFailedComposer, header);
+        Assert.Equal(new byte[] { 0, 0, 0, (byte)group.Id, 0, 0, 0, 0 }, payload);
+        Assert.Equal(0, store.Counts);
     }
 
     [Theory]

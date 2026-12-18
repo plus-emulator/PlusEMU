@@ -39,13 +39,9 @@ public sealed class GroupMembershipMutationServiceTests
     {
         var settings = new RecordingSettingsService();
 
-        await new UpdateGroupSettingsEvent(settings).Parse(null!, HabbiconTestSupport.Incoming(9, 2, 1, true));
-
-        Assert.Equal(new(9, 2, 1, true), settings.Request);
-
         await new UpdateGroupSettingsEvent(settings).Parse(null!, HabbiconTestSupport.Incoming(9, 2, 1));
 
-        Assert.Equal(new(9, 2, 1, null), settings.Request);
+        Assert.Equal(new(9, 2, 1), settings.Request);
     }
 
     [Theory]
@@ -93,6 +89,24 @@ public sealed class GroupMembershipMutationServiceTests
     }
 
     [Fact]
+    public async Task ASettledRequestOrANonMemberSendsTheManagementFailure()
+    {
+        var group = Group(members: [8]);
+        var store = new RecordingStore(true);
+        var (owner, sent) = Client(7, false);
+        var service = Service(group, store, new(8, "Target", "hr-1"));
+
+        await service.Accept(owner, group.Id, 8);
+        await service.Decline(owner, group.Id, 6);
+        await service.GiveAdmin(owner, group.Id, 6);
+        await service.TakeAdmin(owner, group.Id, 6);
+
+        Assert.All(sent, packet => Assert.Equal(ServerPacketHeader.GuildMemberMgmtFailedComposer, packet.Header));
+        Assert.Equal(new[] { 2, 1, 0, 0 }, sent.Select(packet => BinaryPrimitives.ReadInt32BigEndian(packet.Payload.AsSpan(4))));
+        Assert.Empty(store.Accepts);
+    }
+
+    [Fact]
     public async Task SettingsStoreFailureLeavesRequestsAndSettingsUnpublished()
     {
         var group = Group(requests: [8]);
@@ -101,10 +115,9 @@ public sealed class GroupMembershipMutationServiceTests
         var service = new GroupSettingsService(
             Proxy<IGroupManager>((method, args) => { args[1] = group; return true; }),
             Proxy<IRoomManager>((method, args) => { args[1] = null; return false; }),
-            Proxy<IGroupInfoSnapshotService>((method, _) => throw new NotSupportedException(method)),
             new RecordingSettingsStore(false));
 
-        await service.Update(owner, new(group.Id, 2, 1, true));
+        await service.Update(owner, new(group.Id, 2, 1));
 
         Assert.Equal(GroupType.Locked, group.Type);
         Assert.True(group.HasRequest(8));
@@ -184,7 +197,6 @@ public sealed class GroupMembershipMutationServiceTests
         var mutations = new GroupMembershipMutationService(manager, rooms,
             Proxy<IGroupMemberIdentityLookup>((_, _) => new GroupMemberIdentity(8, "Target", "hr-1")), store);
         var settings = new GroupSettingsService(manager, rooms,
-            Proxy<IGroupInfoSnapshotService>((_, _) => throw new InvalidOperationException("Deleted group must not be captured")),
             Proxy<IGroupSettingsStore>((_, _) => { Interlocked.Increment(ref writes); return true; }));
 
         Task mutation;
@@ -196,7 +208,7 @@ public sealed class GroupMembershipMutationServiceTests
                 "decline" => mutations.Decline(owner, group.Id, 8),
                 "give" => mutations.GiveAdmin(owner, group.Id, 8),
                 "take" => mutations.TakeAdmin(owner, group.Id, 8),
-                _ => settings.Update(owner, new(group.Id, 2, 1, true))
+                _ => settings.Update(owner, new(group.Id, 2, 1))
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
             Assert.True(found.Wait(TimeSpan.FromSeconds(5)), "Mutation did not resolve the group");
             Volatile.Write(ref removed, true);
@@ -225,7 +237,7 @@ public sealed class GroupMembershipMutationServiceTests
 
             using (var connection = database.Connection()) {
                 connection.Execute("CREATE TABLE group_invitations(user_id INT NOT NULL, group_id INT NOT NULL, PRIMARY KEY(group_id, user_id)); INSERT INTO group_invitations VALUES(8,9)");
-                connection.Execute("CREATE TABLE group_memberships(user_id INT NOT NULL,group_id INT NOT NULL,`rank` INT NOT NULL DEFAULT 0,PRIMARY KEY(user_id,group_id)); CREATE TABLE group_requests(user_id INT NOT NULL,group_id INT NOT NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE groups(id INT PRIMARY KEY,`state` ENUM('0','1','2') NOT NULL,admindeco BOOL NOT NULL,forum_enabled BOOL NOT NULL); INSERT INTO groups VALUES(9,'1',0,0); INSERT INTO group_requests VALUES(8,9),(11,9),(12,9),(13,9),(14,10)");
+                connection.Execute("CREATE TABLE group_memberships(user_id INT NOT NULL,group_id INT NOT NULL,`rank` INT NOT NULL DEFAULT 0,joined_at DATETIME(6) NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE group_requests(user_id INT NOT NULL,group_id INT NOT NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE groups(id INT PRIMARY KEY,`state` ENUM('0','1','2') NOT NULL,admindeco BOOL NOT NULL,forum_enabled BOOL NOT NULL); INSERT INTO groups VALUES(9,'1',0,0); INSERT INTO group_requests VALUES(8,9),(11,9),(12,9),(13,9),(14,10)");
             }
 
             var store = new GroupMembershipMutationStore(database);
@@ -242,7 +254,7 @@ public sealed class GroupMembershipMutationServiceTests
             var settings = new GroupSettingsStore(database);
 
             foreach (var type in new[] { GroupType.Open, GroupType.Locked, GroupType.Private }) {
-                Assert.True(settings.Update(9, type, false, false, []));
+                Assert.True(settings.Update(9, type, false, []));
                 using var state = database.Connection();
                 var persisted = state.QuerySingle<(string Text, int DomainValue)>(
                     "SELECT CAST(`state` AS CHAR) AS Text, CAST(CAST(`state` AS CHAR) AS UNSIGNED) AS DomainValue FROM groups WHERE id=9");
@@ -250,13 +262,13 @@ public sealed class GroupMembershipMutationServiceTests
                 Assert.Equal(type, (GroupType)persisted.DomainValue);
             }
 
-            Assert.True(settings.Update(9, GroupType.Private, true, true, [11, 12]));
-            Assert.False(settings.Update(10, GroupType.Open, false, false, [14]));
+            Assert.True(settings.Update(9, GroupType.Private, true, [11, 12]));
+            Assert.False(settings.Update(10, GroupType.Open, false, [14]));
             using var rollback = database.Connection();
             Assert.Equal(0, rollback.ExecuteScalar<int>("SELECT COUNT(*) FROM group_memberships WHERE user_id=10 AND group_id=9"));
             Assert.Equal(0, rollback.ExecuteScalar<int>("SELECT COUNT(*) FROM group_requests WHERE group_id=9"));
             Assert.Equal(1, rollback.ExecuteScalar<int>("SELECT COUNT(*) FROM group_requests WHERE group_id=10 AND user_id=14"));
-            Assert.Equal((2, true, true), rollback.QuerySingle<(int, bool, bool)>("SELECT `state`,admindeco,forum_enabled FROM groups WHERE id=9"));
+            Assert.Equal((2, true, false), rollback.QuerySingle<(int, bool, bool)>("SELECT `state`,admindeco,forum_enabled FROM groups WHERE id=9"));
         }
         finally {
             server.Execute($"DROP DATABASE `{schema}`");
@@ -377,7 +389,7 @@ public sealed class GroupMembershipMutationServiceTests
 
     private sealed class RecordingSettingsStore(bool succeeds) : IGroupSettingsStore
     {
-        public bool Update(int groupId, GroupType type, bool adminOnlyDeco, bool forumEnabled, ImmutableArray<int> requestsToRemove) => succeeds;
+        public bool Update(int groupId, GroupType type, bool adminOnlyDeco, ImmutableArray<int> requestsToRemove) => succeeds;
     }
 
     private sealed class ProbeDatabase(string connectionString) : IDatabase

@@ -20,7 +20,7 @@ public sealed class GroupMembershipMutationStore(IDatabase database) : IGroupMem
         connection.Open();
         using var transaction = connection.BeginTransaction();
         var inserted = connection.Execute(
-            "INSERT INTO group_memberships (user_id, group_id, `rank`) VALUES (@userId, @groupId, 0)",
+            "INSERT INTO group_memberships (user_id, group_id, `rank`, joined_at) VALUES (@userId, @groupId, 0, UTC_TIMESTAMP(6))",
             new { userId, groupId }, transaction);
         var removed = connection.Execute(
             "DELETE FROM group_requests WHERE user_id = @userId AND group_id = @groupId LIMIT 1",

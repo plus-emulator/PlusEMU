@@ -93,10 +93,10 @@ namespace Plus.Tests
             Assert.Null(store.Threads(Admin, 10, 0, 20, Now));
             Assert.NotNull(store.Threads(Staff, 10, 0, 20, Now));
             Assert.NotNull(store.Settings(Staff, 10, new(0, 0, 0, 2), Now));
-            Assert.True(new Plus.HabboHotel.Groups.GroupSettingsStore(fixture.Database).Update(10, Plus.HabboHotel.Groups.GroupType.Open, false, false, []));
+            fixture.Connection.Execute("UPDATE `groups` SET forum_enabled=FALSE WHERE id=10");
             Assert.Null(store.Forum(Owner, 10, Now));
             Assert.Null(store.Post(Staff, 10, 0, "Disabled forum title", "Disabled forum body", Now.AddMinutes(1)));
-            Assert.True(new Plus.HabboHotel.Groups.GroupSettingsStore(fixture.Database).Update(10, Plus.HabboHotel.Groups.GroupType.Open, false, true, []));
+            fixture.Connection.Execute("UPDATE `groups` SET forum_enabled=TRUE WHERE id=10");
             Assert.Equal(3, store.Forum(Owner, 10, Now)!.Messages);
         }
 

@@ -63,8 +63,13 @@ public sealed class GroupMembershipMutationService(
 
             var actor = session.GetHabbo();
 
-            if ((actor.Id != group.CreatorId && !group.IsAdmin(actor.Id) && !actor.Access.Can(PermissionKeys.GroupAcceptAny)) ||
-                !group.HasRequest(userId)) {
+            if (actor.Id != group.CreatorId && !group.IsAdmin(actor.Id) && !actor.Access.Can(PermissionKeys.GroupAcceptAny)) {
+                return Task.CompletedTask;
+            }
+
+            if (!group.HasRequest(userId)) {
+                SendNoRequest(session, group, userId);
+
                 return Task.CompletedTask;
             }
 
@@ -99,8 +104,17 @@ public sealed class GroupMembershipMutationService(
 
             var actor = session.GetHabbo();
 
-            if ((actor.Id != group.CreatorId && !group.IsAdmin(actor.Id)) ||
-                !group.HasRequest(userId) || !store.Decline(group.Id, userId)) {
+            if (actor.Id != group.CreatorId && !group.IsAdmin(actor.Id)) {
+                return Task.CompletedTask;
+            }
+
+            if (!group.HasRequest(userId)) {
+                SendNoRequest(session, group, userId);
+
+                return Task.CompletedTask;
+            }
+
+            if (!store.Decline(group.Id, userId)) {
                 return Task.CompletedTask;
             }
 
@@ -127,7 +141,13 @@ public sealed class GroupMembershipMutationService(
 
             var actor = session.GetHabbo();
 
-            if (actor.Id != group.CreatorId || userId == group.CreatorId || !group.IsMember(userId)) {
+            if (actor.Id != group.CreatorId || userId == group.CreatorId) {
+                return Task.CompletedTask;
+            }
+
+            if (!group.IsMember(userId)) {
+                session.Send(new GuildMemberMgmtFailedComposer(group.Id, GuildMemberMgmtFailedComposer.NotMember));
+
                 return Task.CompletedTask;
             }
 
@@ -150,6 +170,11 @@ public sealed class GroupMembershipMutationService(
             return Task.CompletedTask;
         }
     }
+
+    private static void SendNoRequest(GameClient session, Group group, int userId) =>
+        session.Send(new GuildMemberMgmtFailedComposer(group.Id, group.IsMember(userId)
+            ? GuildMemberMgmtFailedComposer.AlreadyAccepted
+            : GuildMemberMgmtFailedComposer.AlreadyRejected));
 
     private void PublishController(Group group, int userId)
     {

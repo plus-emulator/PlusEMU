@@ -1,3 +1,4 @@
+using System.Drawing;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.PathFinding;
@@ -50,7 +51,9 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
         }
 
         if (!Gamemap.TilesTouching(user.X, user.Y, item.GetX, item.GetY)) {
-            user.ApproachItem(item, ActionKind);
+            if (ApproachTile(itemRoom, item, user) is { } tile) {
+                user.ApproachItem(item, ActionKind, tile);
+            }
 
             return;
         }
@@ -58,7 +61,10 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
         Serve(itemRoom, item, user, session.GetHabbo().Id);
     }
 
-    public bool Approaches(Item item, RoomUser user) => Serves(item) && !Gamemap.TilesTouching(user.X, user.Y, item.GetX, item.GetY);
+    public bool Approaches(Item item, RoomUser user) => Serves(item) && !Gamemap.TilesTouching(user.X, user.Y, item.GetX, item.GetY)
+        && item.GetRoom() is { } room && ApproachTile(room, item, user) != null;
+
+    public bool KeepsUseOnStateChange => true;
 
     public bool StartFromApproach(Item item, RoomUser user)
     {
@@ -73,6 +79,17 @@ public class InteractorVendor : IFurniInteractor, IApproachInteractor
         Serve(room, item, user, habbo.Id);
 
         return true;
+    }
+
+    // The front tile when a user can stand on it, else the free neighbour tile nearest to the user.
+    private static Point? ApproachTile(Room room, Item item, RoomUser user)
+    {
+        var map = room.GetGameMap();
+        var front = item.SquareInFront;
+
+        return map.ValidTile(front.X, front.Y) && map.SquareIsOpen(front.X, front.Y, false) && !map.SquareHasUsers(front.X, front.Y)
+            ? front
+            : map.NearestTouchingTile(item, user.X, user.Y, true);
     }
 
     private static bool IsIdle(Item item)

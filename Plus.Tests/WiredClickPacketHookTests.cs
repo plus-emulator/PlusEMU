@@ -30,6 +30,8 @@ public class WiredClickPacketHookTests
     [InlineData(-5, 10, 4294967291u, false)]
     [InlineData(-5, 20, 5u, true)]
     [InlineData(int.MinValue, 20, 2147483648u, true)]
+    [InlineData(-5, 0, 5u, true)]
+    [InlineData(int.MinValue, 0, 2147483648u, true)]
     public async Task FurnitureClickDecodesTheCompleteFrameBeforeOneDomainCall(int wireId, int category, uint itemId, bool isWall)
     {
         var service = new RecordingFurniture();
@@ -43,14 +45,14 @@ public class WiredClickPacketHookTests
         var service = new RecordingFurniture();
         var handler = new ClickFurniEvent(service);
 
-        foreach (var values in new[] { Array.Empty<int>(), new[] { 1 }, new[] { 0, 10 }, new[] { 0, 0 }, new[] { 1, 0, 9 }, new[] { -5, 0 }, new[] { int.MinValue, 0 }, new[] { 1, 10, 9 } }) {
+        foreach (var values in new[] { Array.Empty<int>(), new[] { 1 }, new[] { 0, 10 }, new[] { 0, 0 }, new[] { 1, 0, 9 }, new[] { 1, 10, 9 } }) {
             await handler.Parse(null!, null!, Packet(values));
         }
 
         Assert.Empty(service.Clicks);
     }
 
-    // The client sends [positive floor id, 0]; this is a local rule with no native 21 semantics.
+    // The client sends [floor id, 0] or [-wall id, 0].
     [Theory]
     [InlineData(5)]
     [InlineData(4096)]
@@ -270,7 +272,7 @@ public class WiredClickPacketHookTests
     [InlineData(true)]
     public async Task ABotClickFiresClickUserAndAPetClickDoesNot(bool pet)
     {
-        // Clicking the bot Robbie fires Click User.
+        // Clicking the bot Robbie fires Click User. A pet click is still answered, because the client waits for the answer to open the menu.
         var world = new World("wf_trg_click_user", [1, 1]);
         world.Target.BotData = (RoomBot)RuntimeHelpers.GetUninitializedObject(typeof(RoomBot));
         world.Target.BotData.AiType = pet ? BotAiType.Pet : BotAiType.Generic;
@@ -279,7 +281,8 @@ public class WiredClickPacketHookTests
 
         if (pet) {
             Assert.Empty(world.Capture.Events);
-            Assert.Empty(world.Packets);
+            var response = Assert.Single(world.Packets).Payload;
+            Assert.Equal((world.Target.VirtualId, true, 0), (response.ReadInt(), response.ReadBool(), response.ReadInt()));
         }
         else {
             var evt = Assert.Single(world.Capture.Events);

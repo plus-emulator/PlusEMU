@@ -1,57 +1,39 @@
-using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
+using Plus.Communication.Packets.Incoming.Rooms.Engine;
 using Plus.HabboHotel.GameClients;
-using Plus.HabboHotel.Items.Wired;
-using Plus.HabboHotel.Items.Wired.Modern.Addons;
+using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Rooms;
 
 namespace Plus.Communication.Packets.Incoming.Rooms.Furni.Wired;
 
-/// <summary>GetWiredContextMenu: int target type, int target id. Always answered, with no items when nothing applies.</summary>
-internal sealed class GetWiredContextMenuEvent : IPacketEvent
+/// <summary>A click on a wired menu item: bool user menu, int target (room index, or furni id with wall items negative), int item id.</summary>
+internal sealed class WiredContextMenuClickEvent : RoomPacketEvent
 {
-    public Task Parse(GameClient session, IIncomingPacket packet)
+    public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
     {
-        var targetType = packet.ReadInt();
-        var targetId = packet.ReadInt();
-        IReadOnlyList<WiredContextMenuEntry> items = [];
+        bool userMenu;
+        int target, itemId;
 
-        if (targetType == (int)WiredContextMenuTarget.RoomUnit && WiredContextMenuUnits.Find(session, targetId) is var (room, viewer, unit)) {
-            items = room.GetWired().ContextMenu(viewer, unit);
+        try {
+            (userMenu, target, itemId) = (packet.ReadBool(), packet.ReadInt(), packet.ReadInt());
+        }
+        catch (ArgumentException) {
+            return Task.CompletedTask;
         }
 
-        session.Send(new WiredContextMenuComposer(targetType, targetId, items));
+        if (room.GetRoomUserManager() is not { } users || users.GetRoomUserByHabbo(session.GetHabbo().Id) is not { IsBot: false } clicker) {
+            return Task.CompletedTask;
+        }
 
-        return Task.CompletedTask;
-    }
-}
+        WiredRuntimeEvent? click = userMenu
+            ? users.GetRoomUserByVirtualId(target) is { } unit ? new(WiredEventKind.ContextMenu) { Actor = clicker, TargetUser = unit } : null
+            : target != 0 && room.GetRoomItemHandler().GetItem(ClickFurniEvent.ItemId(target, target < 0)) is { } furni && furni.IsWallItem == target < 0
+                ? new(WiredEventKind.ContextMenu) { Actor = clicker, EventItem = furni } : null;
 
-/// <summary>WiredContextMenuClick: int target type, int target id, string button id.</summary>
-internal sealed class WiredContextMenuClickEvent : IPacketEvent
-{
-    public Task Parse(GameClient session, IIncomingPacket packet)
-    {
-        var targetType = packet.ReadInt();
-        var targetId = packet.ReadInt();
-        var buttonId = packet.ReadString();
-
-        if (targetType == (int)WiredContextMenuTarget.RoomUnit && WiredContextMenuUnits.Find(session, targetId) is var (room, clicker, unit)) {
-            room.GetWired().ClickContextMenu(clicker, unit, buttonId);
+        if (click != null) {
+            room.GetWired().ClickContextMenu(click, BuildersClubItemIds.FromWire(unchecked((uint)itemId)));
         }
 
         return Task.CompletedTask;
-    }
-}
-
-internal static class WiredContextMenuUnits
-{
-    /// <summary>The session's room, its own avatar and the room unit with that virtual id, or null.</summary>
-    public static (Room Room, RoomUser Viewer, RoomUser Unit)? Find(GameClient session, int virtualId)
-    {
-        if (session.GetHabbo() is not { CurrentRoom: { } room } habbo || room.GetRoomUserManager() is not { } users
-            || users.GetRoomUserByHabbo(habbo.Id) is not { } viewer || users.GetRoomUserByVirtualId(virtualId) is not { } unit) {
-            return null;
-        }
-
-        return (room, viewer, unit);
     }
 }

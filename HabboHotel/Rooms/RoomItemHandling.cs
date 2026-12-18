@@ -573,9 +573,13 @@ public partial class RoomItemHandling
             item.UpdateNeeded = false;
         }
 
+        if (!RemoveRoomItemCore(item, true, announcing, pickerId)) {
+            return false;
+        }
+
         EffectFurni.PickedUp(_room, item);
 
-        return RemoveRoomItemCore(item, true, announcing, pickerId);
+        return true;
     }
 
     /// <summary>Takes a used-up furni out of the room and deletes it, as when a pet eats the last bite of its food.</summary>
@@ -848,8 +852,8 @@ public partial class RoomItemHandling
         }
 
         var duplicate = false;
-        var playerMovesEffectFurni = !newItem && !onRoller && session != null && item.Definition.InteractionType == InteractionType.Effect;
-        var usersOnBefore = playerMovesEffectFurni ? EffectFurni.UsersOn(_room, item) : [];
+        var movesEffectFurni = !newItem && !onRoller && item.Definition.InteractionType == InteractionType.StandingEffect;
+        var usersOnBefore = movesEffectFurni ? EffectFurni.UsersOn(_room, item) : [];
 
         lock (map.PlacementSync) {
             duplicate = newItem && _floorItems.ContainsKey(item.Id);
@@ -1038,7 +1042,7 @@ public partial class RoomItemHandling
             }
         }
 
-        if (playerMovesEffectFurni) {
+        if (movesEffectFurni) {
             EffectFurni.Moved(_room, item, usersOnBefore, EffectFurni.UsersOn(_room, item));
         }
 

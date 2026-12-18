@@ -1210,6 +1210,28 @@ public partial class RoomUserManager
 
                             break;
                         }
+                    case InteractionType.Effect: {
+                            if (user == null) {
+                                return;
+                            }
+
+                            if (!user.IsBot) {
+                                if (item == null || item.Definition == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().Effects == null) {
+                                    return;
+                                }
+
+                                if (item.Definition.EffectId == 0 && user.GetClient().GetHabbo().Effects.CurrentEffect == 0) {
+                                    return;
+                                }
+
+                                user.GetClient().GetHabbo().Effects.ApplyEffect(item.Definition.EffectId);
+                                item.LegacyDataString = "1";
+                                item.UpdateState(false, true);
+                                item.RequestUpdate(2, true);
+                            }
+
+                            break;
+                        }
                     case InteractionType.Arrow: {
                             if (user.GoalX == item.GetX && user.GoalY == item.GetY) {
                                 if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null) {

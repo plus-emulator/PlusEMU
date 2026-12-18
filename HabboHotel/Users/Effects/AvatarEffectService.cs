@@ -95,8 +95,8 @@ public sealed class AvatarEffectService(TimeProvider time, IAvatarEffectStore? s
             return;
         }
 
-        if (habbo.CurrentRoom is { } room && room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } user) {
-            if (selected == 0 && EffectFurni.HoldsEffect(room, user)) {
+        if (habbo.CurrentRoom?.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } user) {
+            if (selected == 0 && EffectFurni.HoldsEffect(user)) {
                 return;
             }
 

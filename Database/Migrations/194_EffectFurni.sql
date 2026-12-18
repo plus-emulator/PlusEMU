@@ -1,6 +1,6 @@
 -- Habbo's effect furni give the avatar effect of their furnidata custom params while a player stands on them. A use does nothing.
 UPDATE furniture
-SET interaction_type = 'effect',
+SET interaction_type = 'standing_effect',
     interaction_modes_count = 1,
     effect_id = CASE item_name WHEN 'olympics_c16_treadmill' THEN 194 WHEN 'olympics_c16_crosstrainer' THEN 195 ELSE 193 END
 WHERE item_name IN ('olympics_c16_trampoline', 'olympics_c16_treadmill', 'olympics_c16_crosstrainer',

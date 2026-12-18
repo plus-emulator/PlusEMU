@@ -31,11 +31,11 @@ public class RoomUser
     /// <summary>A user forwarded by Teleport to Room glows for TicksLeft more room ticks, then wears Restore again.</summary>
     internal (int TicksLeft, int Restore)? ForwardArrivalEffect { get; set; }
 
-    /// <summary>The hand item an effect furni hides from walk on to walk off, with the ticks it had left.</summary>
-    internal (int Item, int Ticks)? HiddenHandItem { get; set; }
+    /// <summary>The effect furni the user holds from the walk on to the walk off.</summary>
+    internal EffectFurniStay? EffectFurniStay { get; set; }
 
-    /// <summary>When the user stepped onto the effect furni they stand on.</summary>
-    internal DateTimeOffset? EffectFurniSince { get; set; }
+    /// <summary>Users who entered while this user's status was pending get this user's effect after that status.</summary>
+    internal System.Collections.Concurrent.ConcurrentQueue<GameClient> EffectViewers { get; } = new();
 
     /// <summary>The effect and the achievement points an effect furni gives after the next status update of the user.</summary>
     internal int? EffectAfterStatus { get; set; }

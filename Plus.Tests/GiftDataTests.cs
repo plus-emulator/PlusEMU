@@ -24,7 +24,7 @@ public sealed class GiftDataTests
         Assert.Equal(
         [
             new("MESSAGE", "Merry Christmas"), new("EXTRA_PARAM", ""), new("PURCHASER_FIGURE", Figure), new("state", "0"),
-            new("PURCHASER_NAME", "Gemma"), new("PRODUCT_CODE", "chair")
+            new("PURCHASER_NAME", "Gemma")
         ], [.. Assert.IsType<FurnitureDataSnapshot.Map>(data).Values]);
     }
 
@@ -57,7 +57,7 @@ public sealed class GiftDataTests
 
         var map = Assert.IsType<FurnitureDataSnapshot.Map>(InventoryItemSnapshot.Capture(item).Data);
 
-        Assert.Equal(["MESSAGE", "EXTRA_PARAM", "PURCHASER_FIGURE", "state", "PURCHASER_NAME", "PRODUCT_CODE"], map.Values.Select(pair => pair.Key));
+        Assert.Equal(["MESSAGE", "EXTRA_PARAM", "PURCHASER_FIGURE", "state", "PURCHASER_NAME"], map.Values.Select(pair => pair.Key));
         Assert.Contains(new KeyValuePair<string, string>("PURCHASER_NAME", "Gemma"), map.Values);
     }
 

@@ -279,6 +279,17 @@ public sealed class CatalogGiftPurchaseServiceTests
     }
 
     [Fact]
+    public async Task AGiftStoresTheSenderNameFigureAndProductCode()
+    {
+        var context = CreateContext(itemName: "rare_dragonlamp");
+        context.Sender.Look = "hd-180-1.ch-210-66";
+
+        await context.Service.Purchase(context.SenderClient, Request(message: "hi"));
+
+        Assert.Equal("recipient\u0005hi\u00051\u000550\u00053\u00054\u00055\u0005sender\u0005hd-180-1.ch-210-66\u0005rare_dragonlamp", context.Store.PresentExtraData);
+    }
+
+    [Fact]
     public async Task GiftMessageIsCutAtTheGiftCardLimit()
     {
         var context = CreateContext();

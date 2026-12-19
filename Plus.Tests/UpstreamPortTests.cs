@@ -23,12 +23,12 @@ public class UpstreamPortTests
     [Fact]
     public void GiftStoresBoxThenRibbonAndPaintsBoth()
     {
-        var stored = GiftWrap.PresentData("bob", "hi", 4, 9, 12, boxId: 3, ribbonId: 7);
+        var stored = GiftWrap.PresentData("bob", "hi", 4, 9, 12, boxId: 3, ribbonId: 7, "alice", "hd-1", "chair");
         var fields = stored.Split((char)5);
 
         Assert.Equal(new[] { "bob", "hi", "4", "9", "12", "3", "7" }, fields);
         Assert.Equal(3007, GiftWrap.Style(stored));
-        Assert.Equal(1, GiftWrap.Style(GiftWrap.PresentData("bob", "hi", 4, 9, 12, int.MaxValue, 1)));
+        Assert.Equal(1, GiftWrap.Style(GiftWrap.PresentData("bob", "hi", 4, 9, 12, int.MaxValue, 1, "alice", "hd-1", "chair")));
         Assert.Equal(1, GiftWrap.Style("short"));
     }
 

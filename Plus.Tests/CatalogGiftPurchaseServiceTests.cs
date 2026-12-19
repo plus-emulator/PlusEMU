@@ -275,7 +275,7 @@ public sealed class CatalogGiftPurchaseServiceTests
 
         await context.Service.Purchase(context.SenderClient, Request(message: message));
 
-        Assert.Equal(GiftWrap.PresentData("recipient", stored, 1, 50, 3, 4, 5), context.Store.PresentExtraData);
+        Assert.Equal(GiftWrap.PresentData("recipient", stored, 1, 50, 3, 4, 5, "sender", "", "chair"), context.Store.PresentExtraData);
     }
 
     [Fact]
@@ -285,7 +285,7 @@ public sealed class CatalogGiftPurchaseServiceTests
 
         await context.Service.Purchase(context.SenderClient, Request(message: new string('M', 600)));
 
-        Assert.Equal(GiftWrap.PresentData("recipient", new string('M', 140), 1, 50, 3, 4, 5), context.Store.PresentExtraData);
+        Assert.Equal(GiftWrap.PresentData("recipient", new string('M', 140), 1, 50, 3, 4, 5, "sender", "", "chair"), context.Store.PresentExtraData);
     }
 
     [Fact]
@@ -296,7 +296,7 @@ public sealed class CatalogGiftPurchaseServiceTests
 
         await context.Service.Purchase(context.SenderClient, Request(message: "you badword"));
 
-        Assert.Equal(GiftWrap.PresentData("recipient", "you badword", 1, 50, 3, 4, 5), context.Store.PresentExtraData);
+        Assert.Equal(GiftWrap.PresentData("recipient", "you badword", 1, 50, 3, 4, 5, "sender", "", "chair"), context.Store.PresentExtraData);
     }
 
     [Theory]

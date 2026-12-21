@@ -126,6 +126,16 @@ public class SelfDonationTests
     }
 
     [Fact]
+    public async Task FurniWithALimitedItemInTheHotelIsRefused()
+    {
+        _limitedInHotel.Add(120);
+
+        Assert.Equal(SelfDonationResult.Failed, await Donate(Allowed(), false, FloorSprite, "", 1));
+        Assert.Empty(_given);
+        Assert.Empty(_logged);
+    }
+
+    [Fact]
     public async Task EverySuccessfulDonationWritesOneStaffLogEntry()
     {
         Assert.Equal(SelfDonationResult.Success, await Donate(Allowed(), true, PosterSprite, "12", 3));

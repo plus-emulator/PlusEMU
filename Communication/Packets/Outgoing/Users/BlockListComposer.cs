@@ -7,5 +7,12 @@ public class BlockListComposer(IReadOnlyCollection<int> blockedUsers) : IServerP
 {
     public uint MessageId => ServerPacketHeader.BlockListComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger(blockedUsers.Count);
+
+        foreach (var userId in blockedUsers) {
+            packet.WriteInteger(userId);
+        }
+    }
 }

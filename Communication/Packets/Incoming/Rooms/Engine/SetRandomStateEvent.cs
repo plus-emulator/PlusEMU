@@ -6,5 +6,12 @@ namespace Plus.Communication.Packets.Incoming.Rooms.Engine;
 
 internal sealed class SetRandomStateEvent(IFurnitureUseService furniture) : RoomPacketEvent
 {
-    public override Task Parse(Room room, GameClient session, IIncomingPacket packet) => throw new NotImplementedException();
+    public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
+    {
+        var itemId = BuildersClubItemIds.FromWire(packet.ReadUInt());
+        var parameter = packet.ReadInt();
+        furniture.Use(room, session, new(itemId, parameter));
+
+        return Task.CompletedTask;
+    }
 }

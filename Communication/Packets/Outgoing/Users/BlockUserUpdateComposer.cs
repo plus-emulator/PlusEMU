@@ -8,5 +8,9 @@ public class BlockUserUpdateComposer(BlockUpdate update, int userId) : IServerPa
 {
     public uint MessageId => ServerPacketHeader.BlockUserUpdateComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger((int)update);
+        packet.WriteInteger(userId);
+    }
 }

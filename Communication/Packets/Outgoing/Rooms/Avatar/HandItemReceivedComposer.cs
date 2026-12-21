@@ -7,5 +7,9 @@ public class HandItemReceivedComposer(int giverVirtualId, int itemId) : IServerP
 {
     public uint MessageId => ServerPacketHeader.HandItemReceivedComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger(giverVirtualId);
+        packet.WriteInteger(itemId);
+    }
 }

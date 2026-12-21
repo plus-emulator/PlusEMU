@@ -10,8 +10,7 @@ namespace Plus.HabboHotel.Items.Wired.Cinematic;
 /// <summary>
 /// The cinematic effects and Play Trax Sound. A camera operation goes only to the affected users. Move,
 /// follow, zoom, shake, speech, close speech, walk to furni and the Dizzy, Blind and Blur camera effects need the user's camera
-/// under Wired control; other operations do not. Move, follow, zoom and those three camera effects log a camera error for each user
-/// without control; the others skip that user without a log.
+/// under Wired control and skip a user without it; other operations do not.
 /// </summary>
 internal static class WiredCinematicActions
 {
@@ -34,17 +33,17 @@ internal static class WiredCinematicActions
             case WiredCinematicRules.StopCamera:
                 return Send(context, users("viewers"), StopCode, p, wired.ReleaseCamera);
             case WiredCinematicRules.CameraShake:
-                return SendControlled(context, users("viewers"), new(ShakeCode, p), false);
+                return SendControlled(context, users("viewers"), new(ShakeCode, p));
             case WiredCinematicRules.ZoomCamera:
-                return SendControlled(context, users("viewers"), new(ZoomCode, p), true);
+                return SendControlled(context, users("viewers"), new(ZoomCode, p));
             case WiredCinematicRules.CameraFx:
-                return p[0] is 2 or 3 or 9 ? SendControlled(context, users("viewers"), new(FxCode, p), true) : Send(context, users("viewers"), FxCode, p);
+                return p[0] is 2 or 3 or 9 ? SendControlled(context, users("viewers"), new(FxCode, p)) : Send(context, users("viewers"), FxCode, p);
             case WiredCinematicRules.MoveCamera:
                 return Target(p[2] == 1, furni, users) is { } target
-                    && SendControlled(context, users("viewers"), new(MoveCode, [p[0], p[1], target.X, target.Y, target.Z, target.Category, target.Id]), true);
+                    && SendControlled(context, users("viewers"), new(MoveCode, [p[0], p[1], target.X, target.Y, target.Z, target.Category, target.Id]));
             case WiredCinematicRules.FollowObject:
                 return Target(p[0] == 1, furni, users) is { } followed
-                    && SendControlled(context, users("viewers"), new(FollowCode, [followed.Category, followed.Id]), true);
+                    && SendControlled(context, users("viewers"), new(FollowCode, [followed.Category, followed.Id]));
             case WiredCinematicRules.Darkness:
                 return Darkness(context, config, furni, users);
             case WiredCinematicRules.Speech:
@@ -74,18 +73,21 @@ internal static class WiredCinematicActions
         return sent;
     }
 
-    private static bool SendControlled(WiredRuntimeContext context, IEnumerable<RoomUser> viewers, CinematicWiredOperation operation, bool logged)
+    private static bool SendControlled(WiredRuntimeContext context, RoomUser[] viewers, CinematicWiredOperation operation) =>
+        Send(context, Controlled(context, viewers), operation.Code, operation.Params);
+
+    /// <summary>The users under camera control. An affected user without it logs an error.</summary>
+    private static RoomUser[] Controlled(WiredRuntimeContext context, RoomUser[] users)
     {
         var wired = context.Room.GetWired();
-        var humans = viewers.Where(user => !user.IsBot).ToArray();
+        var humans = users.Where(user => !user.IsBot).ToArray();
+        var controlled = humans.Where(wired.IsCameraControlled).ToArray();
 
-        if (logged) {
-            foreach (var _ in humans.Where(user => !wired.IsCameraControlled(user))) {
-                wired.RecordError(WiredErrorKind.CameraNotControlled);
-            }
+        if (controlled.Length < humans.Length) {
+            wired.RecordError(WiredErrorKind.CameraNotControlled);
         }
 
-        return Send(context, humans.Where(wired.IsCameraControlled), operation.Code, operation.Params);
+        return controlled;
     }
 
     private readonly record struct CinematicObject(int Category, int Id, int X, int Y, int Z)
@@ -145,7 +147,7 @@ internal static class WiredCinematicActions
     {
         var wired = context.Room.GetWired();
         var p = config.IntParams;
-        var viewers = users("viewers").Where(viewer => !viewer.IsBot && wired.IsCameraControlled(viewer)).ToArray();
+        var viewers = Controlled(context, users("viewers"));
         var sent = false;
 
         if (viewers.Length == 0) {
@@ -187,7 +189,7 @@ internal static class WiredCinematicActions
     private static bool CloseSpeech(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users)
     {
         var wired = context.Room.GetWired();
-        var viewers = users("viewers").Where(viewer => !viewer.IsBot && wired.IsCameraControlled(viewer)).ToArray();
+        var viewers = Controlled(context, users("viewers"));
         var sent = false;
 
         foreach (var speaker in Speakers(P(config, 0) == 1, "target", furni, users)) {
@@ -206,14 +208,13 @@ internal static class WiredCinematicActions
     {
         var target = targets.Where(item => item.IsFloorItem && context.Room.GetGameMap().SquareIsOpen(item.GetX, item.GetY, false))
             .MaxBy(item => item.Id);
-        var wired = context.Room.GetWired();
         var walked = false;
 
         if (target == null) {
             return false;
         }
 
-        foreach (var user in walkers.Where(wired.IsCameraControlled)) {
+        foreach (var user in Controlled(context, walkers)) {
             user.MoveTo(target.GetX, target.GetY);
             walked = true;
         }

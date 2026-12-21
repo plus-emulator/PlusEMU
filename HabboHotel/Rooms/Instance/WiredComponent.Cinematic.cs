@@ -182,16 +182,6 @@ public partial class WiredComponent
         }
     }
 
-    internal void SendTraxSample(WiredRuntimeContext context, RoomUser listener, int sampleId) =>
-        SendAfterFlash(context, listener, new WiredPlayTraxSoundComposer(_room.Id, sampleId));
-
-    private void SendAfterFlash(WiredRuntimeContext context, RoomUser user, IServerPacket packet)
-    {
-        if (!user.IsBot && user.GetClient() is { } client) {
-            AfterFlash(() => client.Send(packet), context);
-        }
-    }
-
     /// <summary>Skip: a controlled user may skip when the box allows it, or when the user can edit Wired and is not in play test mode.</summary>
     internal void SkipCinematicCamera(GameClient session)
     {

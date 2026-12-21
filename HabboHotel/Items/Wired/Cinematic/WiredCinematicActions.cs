@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Variables;
@@ -260,7 +261,7 @@ internal static class WiredCinematicActions
         var listeners = p[5] == 1 ? users("audience") : context.Room.GetRoomUserManager().GetRoomUsers().ToArray();
 
         foreach (var listener in listeners) {
-            context.Room.GetWired().SendTraxSample(context, listener, sample);
+            listener.GetClient()?.Send(new WiredPlayTraxSoundComposer(context.Room.Id, sample));
         }
 
         return listeners.Length > 0;

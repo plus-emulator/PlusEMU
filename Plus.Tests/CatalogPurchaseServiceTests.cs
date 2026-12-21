@@ -1373,6 +1373,207 @@ public sealed class CatalogPurchaseServiceTests
         return type.IsValueType ? Activator.CreateInstance(type) : null;
     }
 
+
+    [Fact]
+    public async Task ATargetedPurchaseChargesTheGivenTotalAndClaimsBeforeDelivery()
+    {
+        var context = Context();
+        var (page, offer) = Targeted(TargetedFurni());
+        List<(IDbTransaction Transaction, int CreatesBefore)> claims = [];
+
+        var sold = await context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(45, 0, 0), (_, transaction) =>
+        {
+            claims.Add((transaction, context.Factory.Creates));
+
+            return true;
+        });
+
+        Assert.True(sold);
+        Assert.Equal(1, context.Rewards.Charges);
+        Assert.Equal(55, context.Habbo.Credits);
+        Assert.Equal((context.Rewards.Transaction, 0), Assert.Single(claims));
+        Assert.Equal(3, context.Factory.Creates);
+        Assert.Equal(3, Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.AllItems.Count());
+        Assert.Equal(3, context.Sent.Count(packet => packet.Header == ServerPacketHeader.FurniListNotificationComposer));
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.CreditBalanceComposer);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.FurniListUpdateComposer);
+    }
+
+    [Fact]
+    public async Task ATargetedPurchaseChargesItsOwnPointsType()
+    {
+        var context = Context();
+        context.Habbo.Currencies[104] = 30;
+        var (page, offer) = Targeted(TargetedFurni());
+
+        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(4, 20, 104), (_, _) => true));
+
+        Assert.Equal(96, context.Habbo.Credits);
+        Assert.Equal(10, context.Habbo.Currencies[104]);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.HabboActivityPointNotificationComposer);
+    }
+
+    [Fact]
+    public async Task ATargetedPurchaseOfAMultiItemProductDeliversItsAmountForEachOffer()
+    {
+        var context = Context();
+        var (page, offer) = Targeted(TargetedFurni(amount: 2));
+
+        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(30, 0, 0), (_, _) => true));
+
+        Assert.Equal(6, context.Factory.Creates);
+    }
+
+    [Fact]
+    public async Task ATargetedBundleIsDeliveredOnceForEachOffer()
+    {
+        var context = Context();
+        var (page, offer) = Targeted(
+            new CatalogProduct { Type = CatalogProductType.Furni, Definition = BundleDefinition(51) },
+            new CatalogProduct { Type = CatalogProductType.Furni, Definition = BundleDefinition(52) });
+
+        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => true));
+
+        Assert.Equal(4, context.Factory.Creates);
+        Assert.Equal(new[] { 51u, 51u, 52u, 52u },
+            Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.AllItems.Select(item => item.Definition.Id).Order());
+    }
+
+    [Fact]
+    public async Task AFailedClaimTakesNothing()
+    {
+        var context = Context();
+        var (page, offer) = Targeted(TargetedFurni());
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => false));
+
+        Assert.Equal(100, context.Habbo.Credits);
+        Assert.Equal(0, context.Factory.Creates);
+        Assert.Empty(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.AllItems);
+        Assert.DoesNotContain(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+    }
+
+    [Fact]
+    public async Task AFailedDeliveryTellsTheCallerNothingWasSold()
+    {
+        var context = Context(factorySucceeds: false);
+        var (page, offer) = Targeted(TargetedFurni());
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
+
+        Assert.Equal(100, context.Habbo.Credits);
+        Assert.DoesNotContain(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+    }
+
+    [Fact]
+    public async Task ATargetedOfferOfAnythingButFurniIsOnlySoldOneAtATime()
+    {
+        var context = Context();
+        var (page, offer) = Targeted(new CatalogProduct { Type = CatalogProductType.Badge, BadgeCode = "ACH_Targeted" });
+        var claims = 0;
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => ++claims > 0));
+        Assert.Equal((0, 0), (context.Rewards.Charges, claims));
+
+        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => ++claims > 0));
+        Assert.Equal((1, 1, 90), (context.Rewards.Charges, claims, context.Habbo.Credits));
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+    }
+
+    [Fact]
+    public async Task ALimitedOfferIsOnlySoldOneAtATime()
+    {
+        var context = Context();
+        var (page, offer) = Targeted(TargetedFurni());
+        offer.LimitedStack = 10;
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => true));
+
+        Assert.Equal(0, context.Rewards.Charges);
+    }
+
+    // Pets and habbicons need input that only the catalog window asks for.
+    [Theory]
+    [InlineData(CatalogProductType.Pet)]
+    [InlineData(CatalogProductType.Habbicon)]
+    public async Task PetsAndHabbiconsAreNotSoldAsTargetedOffers(CatalogProductType type)
+    {
+        var context = Context();
+        var (page, offer) = Targeted(new CatalogProduct { Type = type, PetType = 1, HabbiconId = 61 });
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
+
+        Assert.Equal(0, context.Rewards.Charges);
+        Assert.Equal(100, context.Habbo.Credits);
+    }
+
+    [Fact]
+    public async Task ATargetedPurchaseTheUserCannotPayIsRefused()
+    {
+        var context = Context();
+        var (page, offer) = Targeted(TargetedFurni());
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(101, 0, 0), (_, _) => true));
+
+        Assert.Equal(0, context.Rewards.Charges);
+    }
+
+    [Fact]
+    public async Task ADisabledCatalogSellsNoTargetedOffer()
+    {
+        var context = Context(enabled: false);
+        var (page, offer) = Targeted(TargetedFurni());
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
+
+        Assert.Equal(0, context.Rewards.Charges);
+    }
+
+    [Fact]
+    public async Task APendingShutdownSellsNoTargetedFurni()
+    {
+        var context = Context(plannedShutdown: TestPlannedShutdown.Pending);
+        var (page, offer) = Targeted(TargetedFurni());
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
+
+        Assert.Equal(0, context.Rewards.Charges);
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+    }
+
+    [Fact]
+    public async Task ATargetedPurchaseIsAskedAndToldToThePlugins()
+    {
+        var (plugins, events) = Plugins();
+        var context = OnlineForPlugins(Context(plugins: plugins), plugins, events);
+        context.Habbo.Currencies[5] = 10;
+        var (page, offer) = Targeted(TargetedFurni());
+
+        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(45, 6, 5), (_, _) => true));
+
+        Assert.Equal(["purchase 42 page 1 offer 2 chair x3 credits 45 points 6 type 5"], events.Seen);
+    }
+
+    [Fact]
+    public async Task APluginCanStopATargetedPurchaseBeforeTheClaim()
+    {
+        var (plugins, events) = PluginsThatStopPurchases();
+        var context = OnlineForPlugins(Context(plugins: plugins), plugins, events);
+        var (page, offer) = Targeted(TargetedFurni());
+        var claimed = false;
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => claimed = true));
+
+        Assert.False(claimed);
+        AssertStoppedLikeARefusedPurchase(context);
+    }
+
+    private static (CatalogPage Page, CatalogOffer Offer) Targeted(params CatalogProduct[] products) =>
+        (new CatalogPage { Id = 1, Enabled = true, Layout = "default_3x3" }, new CatalogOffer { Id = 2, LocalizationKey = "chair", CostCredits = 999, Products = products });
+
+    private static CatalogProduct TargetedFurni(int amount = 1) => new() { Type = CatalogProductType.Furni, Definition = BundleDefinition(50), Amount = amount };
+
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => now;

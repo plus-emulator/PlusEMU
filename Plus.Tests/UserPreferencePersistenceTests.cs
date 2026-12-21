@@ -13,7 +13,6 @@ using Plus.HabboHotel.Navigator;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Styles;
 using Plus.HabboHotel.Permissions;
-using Plus.HabboHotel.Users.Messenger.FriendBar;
 using Plus.Communication.Flash;
 using Plus.HabboHotel.Users;
 using Xunit;
@@ -178,10 +177,12 @@ public sealed class UserPreferencePersistenceTests
     }
 
     [Theory]
-    [InlineData(1, 1)]
-    [InlineData(0, 0)]
-    [InlineData(99, 0)]
-    public void FriendBarChangesEchoNormalizedStateAndCurrentSettings(int input, int expected)
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(7)]
+    public void UiFlagChangesKeepEveryBitAndEchoTheCurrentSettings(int flags)
     {
         var user = new Habbo
         {
@@ -194,13 +195,13 @@ public sealed class UserPreferencePersistenceTests
         var (session, sent) = HabbiconTestSupport.Client(user);
         var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!);
 
-        profiles.SetFriendBarState(session, input);
+        profiles.SetUiFlags(session, flags);
 
-        Assert.Equal(expected, FriendBarStateUtility.GetInt(user.FriendbarState));
+        Assert.Equal(flags, user.UiFlags);
         var response = Assert.Single(sent);
         Assert.Equal(ServerPacketHeader.SoundSettingsComposer, response.Header);
         var body = new FlashIncomingPacket { Buffer = response.Payload };
-        Assert.Equal((20, 30, 40, true, false, true, expected, 0, false, false, false),
+        Assert.Equal((20, 30, 40, true, false, true, flags, 0, false, false, false),
             (body.ReadInt(), body.ReadInt(), body.ReadInt(), body.ReadBool(), body.ReadBool(), body.ReadBool(),
              body.ReadInt(), body.ReadInt(), body.ReadBool(), body.ReadBool(), body.ReadBool()));
         Assert.Equal((0, false, false, ""), (body.ReadInt(), body.ReadBool(), body.ReadBool(), body.ReadString()));

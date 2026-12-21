@@ -25,8 +25,11 @@ public sealed class WiredConfigurationService(
     IWiredConfigurationStore store,
     IFigureDataManager figures,
     IWordFilterManager wordFilter,
-    ILogger<WiredConfigurationService> logger) : IWiredConfigurationService
+    ILogger<WiredConfigurationService> logger,
+    TimeProvider? clock = null) : IWiredConfigurationService
 {
+    private readonly TimeProvider? _clock = clock;
+
     internal const string WiredVariableOwnerOnly = "Only the room owner can set up a reference to another room.";
 
     public void Save(GameClient session, WiredConfigurationSaveRequest request)

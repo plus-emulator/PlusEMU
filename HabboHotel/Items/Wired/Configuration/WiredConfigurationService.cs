@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using System.Data.Common;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Plus.Communication.Packets.Outgoing.Handshake;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.Core.FigureData;
 using Plus.HabboHotel.GameClients;
@@ -28,7 +29,7 @@ public sealed class WiredConfigurationService(
     ILogger<WiredConfigurationService> logger,
     TimeProvider? clock = null) : IWiredConfigurationService
 {
-    private readonly TimeProvider? _clock = clock;
+    private readonly WiredSaveRateLimit? _rateLimit = clock is null ? null : new(clock);
 
     internal const string WiredVariableOwnerOnly = "Only the room owner can set up a reference to another room.";
 
@@ -37,6 +38,12 @@ public sealed class WiredConfigurationService(
         var habbo = session.GetHabbo();
 
         if (!habbo.InRoom || habbo.CurrentRoom is not { } room || !room.GetWired().Settings.CanModify(session)) {
+            return;
+        }
+
+        if (_rateLimit?.Refuse(session, request.Envelope) is { } noticeType) {
+            session.Send(new RateLimitedComposer(noticeType));
+
             return;
         }
 

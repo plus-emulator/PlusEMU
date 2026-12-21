@@ -6,7 +6,5 @@ public sealed class RateLimitedComposer(int messageType) : IServerPacket
 {
     public uint MessageId => ServerPacketHeader.RateLimitedComposer;
 
-    public void Compose(IOutgoingPacket packet)
-    {
-    }
+    public void Compose(IOutgoingPacket packet) => packet.WriteInteger(messageType);
 }

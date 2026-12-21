@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Reflection;
+using Plus.Communication.Flash;
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Chests;
@@ -22,13 +24,13 @@ public sealed class WiredChestGiveG2Tests
     private const int FirstChest = 100;
 
     [Fact]
-    public void GiveCurrencyPaysTheAmountFromTheChestIntoTheWalletAndShowsThePopup()
+    public void GiveCurrencyPaysTheAmountFromTheChestIntoTheVaultAndShowsThePopup()
     {
         using var world = new Scene();
         world.Coins(FirstChest, 20);
         var box = world.Box("wf_act_give_currency", Currency(mode: 0, amount: 5, show: 1), [FirstChest], "well done");
         Assert.True(box.Execute(world.Context()));
-        Assert.Equal(105, world.Habbo.Credits);
+        Assert.Equal((100, 5), (world.Habbo.Credits, world.Store.Earned(1)));
         Assert.Equal(15, world.Store.Chests[FirstChest].Coins);
         var request = Assert.Single(world.Store.Requests);
         Assert.True(request.Wired);
@@ -38,7 +40,9 @@ public sealed class WiredChestGiveG2Tests
         Assert.Empty(request.PaymentIds);
         var popup = Assert.Single(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.WiredTransactionSuccessComposer);
         Assert.Contains("well done", System.Text.Encoding.UTF8.GetString(popup.Payload));
-        Assert.Contains(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.CreditBalanceComposer);
+        var notice = Assert.Single(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.IncomeRewardNotificationComposer);
+        Assert.Equal([11], notice.Payload);
+        Assert.DoesNotContain(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.CreditBalanceComposer);
     }
 
     [Fact]
@@ -48,12 +52,12 @@ public sealed class WiredChestGiveG2Tests
         world.Coins(FirstChest, 20);
         var box = world.Box("wf_act_give_currency", Currency(0, 50, 0), [FirstChest]);
         Assert.True(box.Execute(world.Context()));
-        Assert.Equal(120, world.Habbo.Credits);
+        Assert.Equal((100, 20), (world.Habbo.Credits, world.Store.Earned(1)));
         Assert.Equal(0, world.Store.Chests[FirstChest].Coins);
         Assert.False(box.Execute(world.Context())); // Nothing left: no request, no pop-up.
         Assert.Single(world.Store.Requests);
         Assert.Single(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.WiredTransactionSuccessComposer);
-        Assert.Equal(120, world.Habbo.Credits);
+        Assert.Equal((100, 20), (world.Habbo.Credits, world.Store.Earned(1)));
     }
 
     [Fact]
@@ -64,7 +68,7 @@ public sealed class WiredChestGiveG2Tests
         world.Coins(101, 7);
         var box = world.Box("wf_act_give_currency", Currency(mode: 1, amount: 1, show: 0), [FirstChest, 101]);
         Assert.True(box.Execute(world.Context()));
-        Assert.Equal(127, world.Habbo.Credits);
+        Assert.Equal((100, 27), (world.Habbo.Credits, world.Store.Earned(1)));
         Assert.Equal(0, world.Store.Chests[FirstChest].Coins);
         Assert.Equal(0, world.Store.Chests[101].Coins);
         Assert.Equal([FirstChest, 101u], Assert.Single(world.Store.Requests).ChestIds.Select(id => (uint)id).ToArray());
@@ -75,8 +79,8 @@ public sealed class WiredChestGiveG2Tests
         Assert.False(box.Execute(world.Context(world.Actor, second.Actor)));
         Assert.Single(world.Store.Requests);
         Assert.Equal(20, world.Store.Chests[FirstChest].Coins);
-        Assert.Equal(127, world.Habbo.Credits);
-        Assert.Equal(100, second.Habbo.Credits);
+        Assert.Equal((100, 27), (world.Habbo.Credits, world.Store.Earned(1)));
+        Assert.Equal(0, world.Store.Earned(2));
     }
 
     [Fact]
@@ -87,8 +91,8 @@ public sealed class WiredChestGiveG2Tests
         var second = world.AddUser(2, 8);
         var box = world.Box("wf_act_give_currency", Currency(0, 10, 0), [FirstChest]);
         Assert.True(box.Execute(world.Context(world.Actor, second.Actor)));
-        Assert.Equal(110, world.Habbo.Credits);
-        Assert.Equal(105, second.Habbo.Credits); // The stock is read again for each user, so the second gets the rest.
+        Assert.Equal((100, 10), (world.Habbo.Credits, world.Store.Earned(1)));
+        Assert.Equal((100, 5), (second.Habbo.Credits, world.Store.Earned(2))); // The stock is read again for each user, so the second gets the rest.
         Assert.Equal(0, world.Store.Chests[FirstChest].Coins);
         Assert.Equal(15, world.Store.Requests.Sum(request => request.Reward.Sum(node => node.Amount)));
     }
@@ -113,29 +117,70 @@ public sealed class WiredChestGiveG2Tests
         var box = world.Box("wf_act_give_currency", Currency(0, 5, 0), [FirstChest]);
         Assert.False(box.Execute(world.Context()));
         Assert.Empty(world.Store.Requests);
-        Assert.Equal(100, world.Habbo.Credits);
+        Assert.Equal((100, 0), (world.Habbo.Credits, world.Store.Earned(1)));
         Assert.DoesNotContain(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.WiredTransactionSuccessComposer);
         world.Store.Chests[FirstChest].Locked = false;
         Assert.True(box.Execute(world.Context()));
-        Assert.Equal(105, world.Habbo.Credits);
+        Assert.Equal((100, 5), (world.Habbo.Credits, world.Store.Earned(1)));
         Assert.Equal(20, world.Store.Chests[101].Coins);
     }
 
     [Fact]
-    public void GiveCurrencyNeverGoesBelowOrAboveTheWalletDomain()
+    public void GiveCurrencyReachesTheVaultOfAUserWithAFullWallet()
     {
         using var world = new Scene();
         world.Coins(FirstChest, 20);
         world.Habbo.Credits = int.MaxValue - 3;
         var box = world.Box("wf_act_give_currency", Currency(0, 5, 0), [FirstChest]);
-        Assert.False(box.Execute(world.Context()));
-        Assert.Equal(int.MaxValue - 3, world.Habbo.Credits);
-        Assert.Equal(20, world.Store.Chests[FirstChest].Coins);
-        Assert.DoesNotContain(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.WiredTransactionSuccessComposer);
-        world.Habbo.Credits = 100;
         Assert.True(box.Execute(world.Context()));
-        Assert.Equal(105, world.Habbo.Credits);
-        Assert.True(world.Store.Chests.Values.All(chest => chest.Coins >= 0));
+        Assert.Equal((int.MaxValue - 3, 5), (world.Habbo.Credits, world.Store.Earned(1)));
+        Assert.Equal(15, world.Store.Chests[FirstChest].Coins);
+    }
+
+    [Theory]
+    [InlineData(IncomeRewardCategory.Games)]
+    [InlineData(IncomeRewardCategory.Agency)]
+    public void GiveCurrencyUsesTheEarningsCategoryOfTheBox(IncomeRewardCategory category)
+    {
+        using var world = new Scene();
+        world.Coins(FirstChest, 20);
+        int[] settings = [0, 5, 0, 1, 0, (int)category];
+        var box = world.Box("wf_act_give_currency", settings, [FirstChest]);
+        Assert.True(box.Execute(world.Context()));
+        Assert.Equal(category, Assert.Single(world.Store.Requests).VaultCategory);
+        var notice = Assert.Single(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.IncomeRewardNotificationComposer);
+        Assert.Equal([(byte)category], notice.Payload);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheOwnerOfAFullChestHearsAboutWhatTheyReceivedWhenOnline(bool online)
+    {
+        using var world = new Scene();
+        world.Coins(FirstChest, 20);
+        var owner = world.AddUser(2, 8);
+        world.OwnerOnline = online;
+        world.Store.Overflow = [new(2, 7, [new() { Id = 900, OwnerId = 2, Definition = new() { Id = 5, SpriteId = 10, Type = ItemType.Floor, AllowTrade = true } }])];
+
+        var result = world.Module.Move(world.Habbo.Client!, new() { RoomId = 42, UserId = 1, ChestIds = [FirstChest], Wired = true, LogType = WiredChestLogType.ContractPayment });
+
+        Assert.True(result.Succeeded);
+        Assert.DoesNotContain(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.IncomeRewardNotificationComposer);
+        Assert.Equal(online, owner.Habbo.Inventory!.Furniture.GetItem(900) != null);
+        Assert.Equal(online ? 1 : 0, owner.Packets.Count(packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.FurniListAddComposer));
+        var notices = owner.Packets.Where(packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.IncomeRewardNotificationComposer).ToArray();
+        var bubbles = owner.Packets.Where(packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.RoomNotificationComposer).ToArray();
+
+        if (!online) {
+            Assert.Empty(notices);
+            Assert.Empty(bubbles);
+
+            return;
+        }
+
+        Assert.Equal([12], Assert.Single(notices).Payload);
+        Assert.Contains("wired_chests.earnings", System.Text.Encoding.UTF8.GetString(Assert.Single(bubbles).Payload));
     }
 
     [Theory]
@@ -155,13 +200,13 @@ public sealed class WiredChestGiveG2Tests
 
         var box = world.Box("wf_act_give_currency", Currency(0, 5, 1), [FirstChest]);
         Assert.False(box.Execute(world.Context()));
-        Assert.Equal(100, world.Habbo.Credits);
+        Assert.Equal((100, 0), (world.Habbo.Credits, world.Store.Earned(1)));
         Assert.Equal(20, world.Store.Chests[FirstChest].Coins);
         Assert.DoesNotContain(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.WiredTransactionSuccessComposer);
         world.Store.Refuse = null;
         world.Store.Throw = false;
         Assert.True(box.Execute(world.Context())); // The same box pays normally afterwards: one payment, not two.
-        Assert.Equal(105, world.Habbo.Credits);
+        Assert.Equal((100, 5), (world.Habbo.Credits, world.Store.Earned(1)));
         Assert.Equal(15, world.Store.Chests[FirstChest].Coins);
     }
 
@@ -347,8 +392,8 @@ public sealed class WiredChestGiveG2Tests
         second.Habbo.TradingLockExpiresAt = world.Inner.Clock.Now.AddMinutes(1);
 
         Assert.True(box.Execute(world.Context(world.Actor, second.Actor)));
-        Assert.Equal(105, world.Habbo.Credits);
-        Assert.Equal(100, second.Habbo.Credits);
+        Assert.Equal((100, 5), (world.Habbo.Credits, world.Store.Earned(1)));
+        Assert.Equal((100, 0), (second.Habbo.Credits, world.Store.Earned(2)));
         Assert.Single(world.Store.Requests);
         var fail = Assert.Single(second.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.WiredTransactionFailComposer);
         Assert.Equal(new byte[] { 0, 0, 0, (byte)WiredChestFailure.UserCantTrade }, fail.Payload);
@@ -381,7 +426,7 @@ public sealed class WiredChestGiveG2Tests
         world.Habbo.TradingLockExpiresAt = world.Inner.Clock.Now;
 
         Assert.True(box.Execute(world.Context()));
-        Assert.Equal(105, world.Habbo.Credits);
+        Assert.Equal((100, 5), (world.Habbo.Credits, world.Store.Earned(1)));
         Assert.DoesNotContain(world.Packets, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.WiredTransactionFailComposer);
     }
 
@@ -477,6 +522,9 @@ public sealed class WiredChestGiveG2Tests
         public readonly List<InventoryItem> Received = [];
         public WiredChestFailure? Refuse;
         public bool Throw;
+        public WiredChestOverflow[] Overflow = [];
+        private readonly Dictionary<int, int> _vault = [];
+        public int Earned(int userId) => _vault.GetValueOrDefault(userId);
         public WiredChestSnapshot? Load(Item item) => Chests.TryGetValue(item.Id, out var chest)
             ? new(item.Id, owner(item.Id), 42, chest.Kind, chest.Coins, 0, new()
             {
@@ -550,7 +598,7 @@ public sealed class WiredChestGiveG2Tests
                 }
             }
 
-            var credits = (long)(request.LiveCredits ?? 0) + coinTake.Values.Sum(value => (long)value);
+            var credits = (long)(request.LiveCredits ?? 0) + (request.VaultCategory == null ? coinTake.Values.Sum(value => (long)value) : 0);
 
             if (credits is < 0 or > int.MaxValue) {
                 return WiredChestTransferResult.Refused(WiredChestFailure.ExceedsCapacity);
@@ -566,8 +614,13 @@ public sealed class WiredChestGiveG2Tests
                 Received.Add(item);
             }
 
+            if (request.VaultCategory != null) {
+                _vault[request.UserId] = Earned(request.UserId) + coinTake.Values.Sum();
+            }
+
             return new(null, (int)credits, itemTake.Select(pair => pair.Item).ToArray(), [],
-                new(request.Multiplier, 0, 0, itemTake.Count, coinTake.Values.Sum()));
+                new(request.Multiplier, 0, 0, itemTake.Count, coinTake.Values.Sum()))
+            { Overflow = Overflow };
         }
     }
 
@@ -581,11 +634,14 @@ public sealed class WiredChestGiveG2Tests
         public RoomUser Actor => Inner.Actor;
         public List<(uint Header, byte[] Payload)> Packets => Inner.Packets;
         private uint _nextItem = 1000;
+        private readonly Dictionary<int, FlashGameClient> _online = [];
+        public bool OwnerOnline { get; set; } = true;
 
         public Scene()
         {
             Store = new(_ => 1);
-            Module = new(Room, Store, Inner.Clock, Inner.Events.Add);
+            Module = new(Room, Store, Inner.Clock, Inner.Events.Add,
+                new TestGameClientManager(id => OwnerOnline ? _online.GetValueOrDefault(id) : null));
             typeof(WiredComponent).GetField("_chests", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Room.GetWired(), Module);
             Inner.Habbo.Inventory = new() { Furniture = new([], []) };
         }
@@ -621,6 +677,7 @@ public sealed class WiredChestGiveG2Tests
             var habbo = new Habbo { Id = id, Credits = 100, CurrentRoom = Room, Inventory = new() { Furniture = new([], []) } };
             var (client, packets) = HabbiconTestSupport.Client(habbo);
             habbo.Client = client;
+            _online[id] = client;
             var actor = new RoomUser(id, 1, virtualId, Room, client, TestChatEmotions.Unused, TestRewardProgress.Unused);
             ((ConcurrentDictionary<int, RoomUser>)typeof(RoomUserManager).GetField("_users", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Room.GetRoomUserManager())!).TryAdd(virtualId, actor);
 

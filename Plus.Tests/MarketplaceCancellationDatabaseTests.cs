@@ -2,6 +2,7 @@ using Dapper;
 using MySqlConnector;
 using Plus.Database;
 using Plus.HabboHotel.Catalog.Marketplace;
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Users.Inventory;
@@ -192,7 +193,8 @@ public sealed class MarketplaceCancellationDatabaseTests
         fixture.Connection.Execute("UPDATE catalog_marketplace_offers SET state='2'");
         var (client, sent) = HabbiconTestSupport.Client(new Plus.HabboHotel.Users.Habbo { Id = 7, Credits = 1000 });
 
-        new MarketplaceRedemptionService(new MarketplaceOfferStore(new MarketplaceCommitFaultDatabase(fixture.Source, false))).Redeem(client);
+        Assert.False(new IncomeRewardService(fixture.Source, new MarketplaceOfferStore(new MarketplaceCommitFaultDatabase(fixture.Source, false)))
+            .Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace));
 
         Assert.Equal(1000, client.GetHabbo().Credits);
         Assert.Empty(sent);
@@ -403,6 +405,7 @@ public sealed class MarketplaceCancellationDatabaseTests
                 VALUES(1,'1',7,77,10,'hello',3,10,100,99,'2040-01-01 00:00:00');
                 """);
             Connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/136_MarketplaceSales.sql")));
+            Connection.Execute("CREATE TABLE user_income_rewards(user_id INT,category TINYINT UNSIGNED,reward_type TINYINT UNSIGNED,amount INT,PRIMARY KEY(user_id,category,reward_type)) ENGINE=InnoDB");
             Connection.Execute("""
                 CREATE TABLE `groups`(id INT UNSIGNED PRIMARY KEY) ENGINE=InnoDB; INSERT INTO `groups` VALUES(5);
                 CREATE TABLE items_groups(id INT UNSIGNED PRIMARY KEY,group_id INT UNSIGNED NOT NULL DEFAULT 0,

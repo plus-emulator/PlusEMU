@@ -195,5 +195,6 @@ public class MarketplaceOfferWireTests
         }
 
         public int? ClaimSold(int userId, Func<int, int?> balanceAfter) => throw new NotSupportedException();
+        public long SoldCredits(int userId) => throw new NotSupportedException();
     }
 }

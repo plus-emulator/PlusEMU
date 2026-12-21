@@ -47,7 +47,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
 
         world.Fire(Enter(player));
 
-        Assert.Equal(107, player.Credits);
+        Assert.Equal((100, 7), (player.Credits, world.Earned(player)));
         Assert.Equal(43, world.Store.Chests[coins.Id].Coins);
         var run = Assert.Single(completed.Runs);
         Assert.Equal(initiate.Item.Id, run.SourceId);
@@ -106,7 +106,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
         world.Module.Confirm(player.Client, true);
         world.Flush();
 
-        Assert.Equal(104, player.Credits);
+        Assert.Equal((104, 0), (player.Credits, world.Earned(player)));
         Assert.Equal(2, world.Store.Chests[furni.Id].Items.Count);
         Assert.True(player.Owns(wrong.Id));
         Assert.Equal(new WiredChestFigures(1, 2, 0, 0, 4), Assert.Single(completed.Runs).Transaction);
@@ -166,7 +166,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
 
             world.Fire(Enter(player));
 
-            Assert.Equal(107, player.Credits);
+            Assert.Equal((100, 7), (player.Credits, world.Earned(player)));
             Assert.Single(completed.Runs);
             Assert.Empty(failed.Runs);
             Assert.NotNull(module);
@@ -193,7 +193,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
 
         world.Fire(Enter(player));
 
-        Assert.Equal(107, player.Credits);
+        Assert.Equal((100, 7), (player.Credits, world.Earned(player)));
         Assert.Empty(forContract.Runs);
         Assert.Single(forBox.Runs);
     }
@@ -218,7 +218,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
 
         world.Fire(Enter(player));
 
-        Assert.Equal(103, player.Credits);
+        Assert.Equal((100, 3), (player.Credits, world.Earned(player)));
         Assert.Equal(47, world.Store.Chests[coins.Id].Coins);
         Assert.Single(completed.Runs);
         Assert.Empty(failed.Runs);
@@ -240,7 +240,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
         var completed = WatchOutcomes(world, out var failed);
 
         world.Fire(Enter(player));
-        Assert.Equal(140, player.Credits);
+        Assert.Equal((100, 40), (player.Credits, world.Earned(player)));
         Assert.Equal(4, Assert.Single(completed.Runs).Transaction!.Multiplier);
 
         // The other user has no such variable: nothing is paid and the box reports the misconfiguration.
@@ -267,7 +267,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
             world.Fire(Enter(player));
 
             Assert.Equal(expected, Assert.Single(completed.Runs).Transaction!.Multiplier);
-            Assert.Equal(100 + expected, player.Credits);
+            Assert.Equal((100, expected), (player.Credits, world.Earned(player)));
         }
     }
 }

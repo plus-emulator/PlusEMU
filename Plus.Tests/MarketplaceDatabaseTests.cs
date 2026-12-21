@@ -6,6 +6,7 @@ using MySqlConnector;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Incoming.Marketplace;
 using Plus.HabboHotel.Catalog.Marketplace;
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
@@ -376,10 +377,10 @@ public sealed class MarketplaceDatabaseTests
         Insert(1, sprite: 100, asking: 25, total: 26, state: "2", timestamp: 1, seller: SellerId);
         Insert(2, sprite: 200, asking: 5, total: 6, state: "2", timestamp: 1, seller: SellerId);
         var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = SellerId, Username = "seller", Credits = 1000 });
-        var redeem = new MarketplaceRedemptionService(Store());
+        var vault = Vault();
 
-        redeem.Redeem(client);
-        redeem.Redeem(client);
+        Assert.True(vault.Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace));
+        Assert.False(vault.Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace));
 
         Assert.Equal(1030, client.GetHabbo().Credits);
         Assert.Equal(0, CountWhere("state = '2' AND user_id = " + SellerId));
@@ -391,7 +392,7 @@ public sealed class MarketplaceDatabaseTests
         Insert(1, sprite: 100, asking: 25, total: 26, state: "2", timestamp: 1, seller: SellerId);
         var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = SellerId, Username = "seller", Credits = 1000 });
 
-        new MarketplaceRedemptionService(Store()).Redeem(client);
+        Assert.True(Vault().Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace));
 
         Assert.Equal(1025, StoredCredits(SellerId));
     }
@@ -479,6 +480,8 @@ public sealed class MarketplaceDatabaseTests
 
     private MarketplaceOffersSnapshot Search(Manager manager, int min, int max, int mode) =>
         new MarketplaceOfferSearchService(new MySqlDatabase(_connectionString), manager, new FixedClock(Now)).Search(min, max, "", mode);
+
+    private IncomeRewardService Vault() => new(new MySqlDatabase(_connectionString), Store());
 
     private MarketplaceOfferStore Store() => new(new MySqlDatabase(_connectionString));
 

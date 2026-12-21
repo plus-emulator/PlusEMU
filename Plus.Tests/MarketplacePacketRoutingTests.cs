@@ -20,7 +20,6 @@ public class MarketplacePacketRoutingTests
         (typeof(GetOffersEvent), 1142),
         (typeof(GetOwnOffersEvent), 1307),
         (typeof(BuyOfferEvent), 1507),
-        (typeof(RedeemOfferCreditsEvent), 2467),
         (typeof(CancelOfferEvent), 469)
     ];
 
@@ -38,6 +37,10 @@ public class MarketplacePacketRoutingTests
 
         Assert.Equal(Expected.Length, registered.Count);
     }
+
+    [Fact]
+    public void SoldOffersHaveNoRequestOfTheirOwnBecauseTheVaultPaysThem() =>
+        Assert.DoesNotContain(typeof(ClientPacketHeader).GetFields(), field => field.GetRawConstantValue() is 2467u);
 
     [Fact]
     public void TheDefaultRevisionFileCarriesTheSameMarketplaceIds()

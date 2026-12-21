@@ -473,18 +473,18 @@ public partial class ModernWiredRuntimeTests
 
         await new GetWiredErrorLogsEvent(monitor).Parse(f.Room, f.Client, Request());
         var logs = Reply(alice, ServerPacketHeader.WiredErrorLogsComposer);
-        Assert.Equal(10, logs.Int());
-        var rows = Enumerable.Range(0, 10).Select(_ => (Id: logs.Int(), Name: logs.String(), Category: logs.String(), Count: logs.Int(),
+        Assert.Equal(14, logs.Int());
+        var rows = Enumerable.Range(0, 14).Select(_ => (Id: logs.Int(), Name: logs.String(), Category: logs.String(), Count: logs.Int(),
             High: logs.Int(), Low: logs.Int())).ToArray();
         logs.End();
-        Assert.Equal([1, 1, 0, 0, 0, 1, 0, 0, 1, 0], rows.Select(row => row.Count));
+        Assert.Equal([1, 1, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0], rows.Select(row => row.Count));
         Assert.All(rows.Where(row => row.Count == 0), row => Assert.Equal((-1, -1), (row.High, row.Low)));
         Assert.All(rows.Where(row => row.Count > 0), row => Assert.True(row.High == 0 && row.Low >= 0));
 
         await new ClearWiredErrorLogsEvent(monitor).Parse(f.Room, f.Client, Request());
         logs = Reply(alice, ServerPacketHeader.WiredErrorLogsComposer);
-        Assert.Equal(10, logs.Int());
-        rows = Enumerable.Range(0, 10).Select(_ => (Id: logs.Int(), Name: logs.String(), Category: logs.String(), Count: logs.Int(),
+        Assert.Equal(14, logs.Int());
+        rows = Enumerable.Range(0, 14).Select(_ => (Id: logs.Int(), Name: logs.String(), Category: logs.String(), Count: logs.Int(),
             High: logs.Int(), Low: logs.Int())).ToArray();
         logs.End();
         Assert.All(rows, row => Assert.Equal((0, -1, -1), (row.Count, row.High, row.Low)));
@@ -761,12 +761,12 @@ public partial class ModernWiredRuntimeTests
         var fields = new List<object>();
         var packet = DispatchProxy.Create<IOutgoingPacket, RecordingProxy>();
         ((RecordingProxy)(object)packet).InvokeMethod = (_, args) => { fields.Add(args![0]!); return null; };
-        // Parser order after the tracking id: receiver room index, bubble width, hideUsername.
+        // Parser order after the tracking id: receiver room index, bubble width, hideUsername, location and speech indicator.
         new WiredChatComposer(7, 3, "Hello", 252, 2, true).Compose(packet);
-        Assert.Equal(new object[] { 7, "Hello", 0, 252, 0, -1, 3, 2 }, fields);
+        Assert.Equal(new object[] { 7, "Hello", 0, 252, 0, -1, 3, 2, false, -1, -1, -1 }, fields);
         fields.Clear();
         new WiredChatComposer(7, 3, "Hello", 252, -1, false, HideUsername: true).Compose(packet);
-        Assert.Equal(new object[] { 7, "Hello", 0, 252, 0, -1, 3, -1, true }, fields);
+        Assert.Equal(new object[] { 7, "Hello", 0, 252, 0, -1, 3, -1, true, -1, -1, -1 }, fields);
         fields.Clear();
         new WiredMovementComposer(1, 10, 0, 1, 1.25, 2, 2, 3.5, 4, 4, 750).Compose(packet);
         Assert.Equal(new object[] { 1, 1, 0, 1, 2, 2, "1.25", "3.5", 10, 750, 4, false, false }, fields);

@@ -53,22 +53,22 @@ public sealed class CinematicWiredEditorTests
     // Owned ints, furni source slots, user source slots and variable slots of a fresh box.
     public static TheoryData<string, int[], int[], int[], int> Shapes => new()
     {
-        { "wf_act_cine_control_camera", [0, 0, 0, 200, 800, 0, 0, 0, 0, 0], [], [0], 0 },
-        { "wf_act_cine_stop_camera", [800, 0], [], [0], 0 },
+        { "wf_act_cine_control_camera", [0, 0, 0, 200, 800, 0, 1, 0, 0, 0], [], [0], 0 },
+        { "wf_act_cine_stop_camera", [800, 1], [], [0], 0 },
         { "wf_act_cine_camera_shake", [1000, 8], [], [0], 0 },
         { "wf_act_cine_move_camera", [800, 1, 0], [100], [0, 0], 0 },
         { "wf_act_cine_follow_object", [0], [100], [0, 0], 0 },
         { "wf_act_cine_zoom_camera", [800, 200], [], [0], 0 },
         { "wf_act_cine_camera_fx", [0, 1000, 50, 0], [], [0], 0 },
-        { "wf_act_cine_darkness", [0, 0, 80, -10, 0, 3, -10, 0, 0, 0, 0], [0, 0, 100], [0, 0, 0, 0], 2 },
-        { "wf_act_cine_speech", [1, 1, 4000, 1, 0, 1000, 0, 0, 0, -10, 0, 0], [0, 0], [0, 0, 0], 2 },
-        { "wf_act_cine_close_speech", [1], [0], [0, 0], 0 },
+        { "wf_act_cine_darkness", [0, 0, 90, -20, 0, 6, -20, 3, 2, 0, 1], [0, 0, 100], [0, 0, 0, 0], 2 },
+        { "wf_act_cine_speech", [1, 0, 3000, 1, 1, 1000, 1, 0, 1, 1, 0, 3], [100, 0], [0, 0, 0], 2 },
+        { "wf_act_cine_close_speech", [1], [100], [0, 0], 0 },
         { "wf_act_user_walk_to_furni", [], [100], [0], 0 },
         { "wf_act_move_furni_towards", [1, 1], [100, 0], [0], 0 },
         { "wf_act_set_speech_visibility", [0], [], [0], 0 },
         { "wf_act_give_user_effect", [0, 0], [100], [0], 0 },
         { "wf_act_give_user_effect_sandbox", [0], [], [0], 0 },
-        { "wf_act_play_trax_sound", [80, 0, 1, -10, 0, 0], [100, 0], [0, 0], 1 },
+        { "wf_act_play_trax_sound", [80, 0, 1, -20, 0, 0], [100, 0], [0, 0], 1 },
         { "wf_cnd_cine_camera_controlled", [], [], [0], 0 },
         { "wf_cnd_cine_no_camera_control", [], [], [0], 0 },
         { "wf_cnd_user_has_effect", [0, 0], [100], [0], 0 },
@@ -95,65 +95,130 @@ public sealed class CinematicWiredEditorTests
     [InlineData("wf_cnd_user_has_effect")]
     public void TheConditionsCountUsers(string name) => Assert.Equal(2, WiredNativeEditorProjection.Metadata(name).QuantifierType);
 
-    // Values inside the editor's ranges save; values outside them are refused.
-    public static TheoryData<string, int[], bool> Ranges => new()
+    // The furni sources each slot offers and whether a wall furni may be picked, as Habbo's editors read them.
+    public static TheoryData<string, int[], bool> Pickers => new()
     {
-        { "wf_act_cine_control_camera", [1, 1, 1, 50, 20000, 1, 1, 1, 1, 1], true },
-        { "wf_act_cine_control_camera", [1, 1, 1, 1600, 0, 1, 1, 1, 1, 1], true },
-        { "wf_act_cine_control_camera", [0, 0, 0, 49, 800, 0, 0, 0, 0, 0], false },
-        { "wf_act_cine_control_camera", [0, 0, 0, 1601, 800, 0, 0, 0, 0, 0], false },
-        { "wf_act_cine_control_camera", [0, 0, 0, 200, 20001, 0, 0, 0, 0, 0], false },
-        { "wf_act_cine_control_camera", [2, 0, 0, 200, 800, 0, 0, 0, 0, 0], false },
-        // The chat bar stays enabled only while room speech stays visible.
-        { "wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 0, 0, 0, 0], false },
-        { "wf_act_cine_stop_camera", [20000, 1], true },
-        { "wf_act_cine_stop_camera", [20001, 0], false },
-        { "wf_act_cine_camera_shake", [60000, 20], true },
-        { "wf_act_cine_camera_shake", [1000, 0], false },
-        { "wf_act_cine_camera_shake", [1000, 21], false },
-        { "wf_act_cine_camera_shake", [60001, 8], false },
-        { "wf_act_cine_move_camera", [100, 4, 1], true },
-        { "wf_act_cine_move_camera", [800, 0, 0], true },
-        { "wf_act_cine_move_camera", [99, 1, 0], false },
-        { "wf_act_cine_move_camera", [800, 5, 0], false },
-        { "wf_act_cine_zoom_camera", [0, 50], true },
-        { "wf_act_cine_zoom_camera", [800, 1700], false },
-        { "wf_act_cine_camera_fx", [9, 0, 100, 0], true },
-        { "wf_act_cine_camera_fx", [5, 60000, 0, 1], true },
-        { "wf_act_cine_camera_fx", [7, 1000, 50, 0], false },
-        { "wf_act_cine_camera_fx", [0, 0, 50, 0], false },
-        { "wf_act_cine_camera_fx", [0, 999, 50, 0], false },
-        { "wf_act_cine_camera_fx", [0, 1000, 101, 0], false },
-        { "wf_act_cine_darkness", [0, 0, 100, -10, 0, 25, -10, 3, 2, 1, 1], true },
-        { "wf_act_cine_darkness", [0, 0, 101, -10, 0, 3, -10, 0, 0, 0, 0], false },
-        { "wf_act_cine_darkness", [0, 0, 80, -10, 0, 26, -10, 0, 0, 0, 0], false },
-        { "wf_act_cine_darkness", [0, 0, 80, -10, 0, 0, -10, 0, 0, 0, 0], false },
-        { "wf_act_cine_darkness", [0, 0, 80, -10, 0, 3, -10, 4, 0, 0, 0], false },
-        { "wf_act_cine_speech", [0, 0, 1000, 0, 0, 0, 1, 0, 5, -10, 1, 31], true },
-        { "wf_act_cine_speech", [1, 1, 999, 0, 0, 1000, 0, 0, 0, -10, 0, 0], false },
-        { "wf_act_cine_speech", [1, 1, 4000, 0, 1, 60001, 0, 0, 0, -10, 0, 0], false },
-        { "wf_act_cine_speech", [1, 1, 4000, 0, 0, 1000, 0, 0, 0, -10, 2, 0], false },
-        { "wf_act_cine_speech", [1, 1, 4000, 0, 0, 1000, 0, 0, 0, -10, 0, 32], false },
-        { "wf_act_move_furni_towards", [0, 100], true },
-        { "wf_act_move_furni_towards", [1, 0], false },
-        { "wf_act_move_furni_towards", [1, 101], false },
-        { "wf_act_give_user_effect_sandbox", [int.MaxValue], true }
+        { "wf_act_cine_move_camera", [0, 100, 200, 201], false },
+        { "wf_act_cine_follow_object", [0, 100, 200, 201], true },
+        { "wf_act_cine_close_speech", [0, 100, 200, 201], true },
+        { "wf_act_user_walk_to_furni", [0, 100, 200, 201], false },
+        { "wf_act_cine_darkness", [0, 100, 101, 200, 201], true },
+        { "wf_act_cine_speech", [0, 100, 101, 200, 201], true },
+        { "wf_act_play_trax_sound", [0, 100, 101, 200, 201], false }
     };
 
     [Theory]
-    [MemberData(nameof(Ranges))]
-    public void TheEditorRangesDecideTheSave(string name, int[] ints, bool saved) =>
-        Assert.Equal(saved, WiredR102EditorSave.Save(name, ints).Accepted);
+    [MemberData(nameof(Pickers))]
+    public void EachFurniSlotOffersHabbosSources(string name, int[] sources, bool wall)
+    {
+        var metadata = WiredNativeEditorProjection.Metadata(name);
+
+        Assert.All(metadata.FurniAllowed, slot => Assert.Equal(sources, slot.ToArray()));
+        Assert.Equal(wall, metadata.AllowWall);
+    }
+
+    // Habbo stores odd values in a normal form instead of refusing the save: sent ints, then the stored ints.
+    public static TheoryData<string, int[], int[]> StoredForms => new()
+    {
+        { "wf_act_cine_control_camera", [0, 0, 0, 49, 800, 0, 1, 0, 0, 0], [0, 0, 0, 50, 800, 0, 1, 0, 0, 0] },
+        { "wf_act_cine_control_camera", [0, 0, 0, 1601, 800, 0, 1, 0, 0, 0], [0, 0, 0, 1600, 800, 0, 1, 0, 0, 0] },
+        { "wf_act_cine_control_camera", [0, 0, 0, 200, -1, 0, 1, 0, 0, 0], [0, 0, 0, 200, 0, 0, 1, 0, 0, 0] },
+        { "wf_act_cine_control_camera", [0, 0, 0, 200, 20001, 0, 1, 0, 0, 0], [0, 0, 0, 200, 20000, 0, 1, 0, 0, 0] },
+        { "wf_act_cine_control_camera", [2, 2, 2, 200, 800, 2, 2, 2, 2, 2], [1, 1, 1, 200, 800, 1, 1, 1, 1, 1] },
+        { "wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 1, 0, 0, 0], [0, 0, 0, 200, 800, 0, 1, 0, 0, 0] },
+        { "wf_act_cine_control_camera", [1, 1, 1, 300, 500, 1, 0, 1, 0, 0, 0], [0, 0, 0, 200, 800, 0, 1, 0, 0, 0] },
+        { "wf_act_cine_control_camera", [1, 1, 1, 300, 500, 1, 0, 1, 0], [0, 0, 0, 200, 800, 0, 1, 0, 0, 0] },
+        { "wf_act_cine_control_camera", [], [0, 0, 0, 200, 800, 0, 1, 0, 0, 0] },
+        { "wf_act_cine_stop_camera", [-1, 2], [0, 1] },
+        { "wf_act_cine_stop_camera", [20001, 0], [20000, 0] },
+        { "wf_act_cine_camera_shake", [-1, 0], [0, 1] },
+        { "wf_act_cine_camera_shake", [60001, 21], [60000, 20] },
+        { "wf_act_cine_move_camera", [99, 0, 2], [100, 1, 1] },
+        { "wf_act_cine_move_camera", [20001, 5, 1], [20000, 1, 1] },
+        { "wf_act_cine_move_camera", [800, 4, 1], [800, 4, 1] },
+        { "wf_act_cine_follow_object", [2], [1] },
+        { "wf_act_cine_follow_object", [], [0] },
+        { "wf_act_cine_zoom_camera", [-5, 49], [0, 50] },
+        { "wf_act_cine_zoom_camera", [20001, 1601], [20000, 1600] },
+        { "wf_act_cine_camera_fx", [7, 1000, 50, 0], [0, 1000, 50, 0] },
+        { "wf_act_cine_camera_fx", [10, 1000, 50, 0], [0, 1000, 50, 0] },
+        { "wf_act_cine_camera_fx", [-1, 1000, 50, 0], [0, 1000, 50, 0] },
+        { "wf_act_cine_camera_fx", [0, 0, 50, 0], [0, 1000, 50, 0] },
+        { "wf_act_cine_camera_fx", [1, 0, 50, 0], [1, 0, 50, 0] },
+        { "wf_act_cine_camera_fx", [0, 999, 50, 0], [0, 1000, 50, 0] },
+        { "wf_act_cine_camera_fx", [0, 60001, 101, 1], [0, 60000, 100, 1] },
+        { "wf_act_cine_camera_fx", [5, 1000, -1, 1], [5, 1000, 0, 1] },
+        { "wf_act_cine_camera_fx", [0, -5, 50, 0], [0, 1000, 50, 0] },
+        { "wf_act_cine_darkness", [0, 0, 101, -20, 0, 26, -20, 3, 2, 0, 1], [0, 0, 100, -20, 0, 25, -20, 3, 2, 0, 1] },
+        { "wf_act_cine_darkness", [0, 0, -1, -20, 0, 0, -20, 3, 2, 0, 1], [0, 0, 0, -20, 0, 1, -20, 3, 2, 0, 1] },
+        { "wf_act_cine_darkness", [2, 0, 50, -20, 0, 5, -20, 4, 3, 2, 2], [0, 0, 50, -20, 0, 5, -20, 0, 0, 0, 1] },
+        { "wf_act_cine_darkness", [1, 0, 50, -20, 0, 5, -20, 0, 0, 1, 1], [1, 0, 50, -20, 0, 5, -20, 0, 0, 1, 1] },
+        { "wf_act_cine_speech", [2, 2, 999, 2, 2, 60001, 99, 2, 5, 5, 2, 32], [1, 1, 1000, 1, 1, 60000, 0, 1, 5, 0, 0, 0] },
+        { "wf_act_cine_speech", [-1, 1, -1, -1, 1, -1, -1, 0, -1, 0, -1, -1], [1, 1, 1000, 1, 1, 0, 0, 0, -1, 0, 0, 31] },
+        { "wf_act_cine_speech", [1, 1, 60000, 0, 0, 0, 1, 0, 1, 1, 1, 31], [1, 1, 60000, 0, 0, 0, 1, 0, 1, 1, 1, 31] },
+        { "wf_act_cine_close_speech", [2], [1] },
+        { "wf_act_user_walk_to_furni", [1, 2], [] },
+        { "wf_act_play_trax_sound", [80, 0, 0, -20, 0, 0], [80, 0, 1, -20, 0, 0] },
+        { "wf_act_play_trax_sound", [80, 0, 10, -20, 0, 0], [80, 0, 9, -20, 0, 0] },
+        { "wf_act_play_trax_sound", [80], [80, 0, 1, -20, 0, 0] },
+        { "wf_trg_cine_skip_camera", [5], [] }
+    };
+
+    [Theory]
+    [MemberData(nameof(StoredForms))]
+    public void ASaveIsStoredInHabbosForm(string name, int[] sent, int[] stored)
+    {
+        var result = WiredR102EditorSave.Save(name, sent, text: name == "wf_act_cine_speech" ? "hi" : "x");
+
+        Assert.True(result.Accepted, WiredR102EditorSave.Show(result));
+        Assert.Equal(stored, result.Ints);
+        Assert.Equal(name == "wf_act_cine_speech" ? "hi" : "", result.Text);
+    }
 
     [Fact]
-    public void ASpeechSavesAtMost400CharactersOnEightLines()
+    public void ASpeechKeeps400CharactersAndRefusesANinthLine()
     {
-        int[] ints = [1, 1, 4000, 1, 0, 1000, 0, 0, 0, -10, 0, 0];
+        int[] ints = [1, 0, 3000, 1, 1, 1000, 1, 0, 1, 1, 0, 3];
+        Assert.True(WiredBoxRegistry.TryGet("wf_act_cine_speech", out var descriptor));
+        var native = WiredNativeEditorProjection.DefaultNative(descriptor) with { OwnedIntParams = [.. ints] };
 
-        Assert.True(WiredR102EditorSave.Save("wf_act_cine_speech", ints, text: new string('a', 400)).Accepted);
-        Assert.False(WiredR102EditorSave.Save("wf_act_cine_speech", ints, text: new string('a', 401)).Accepted);
-        Assert.True(WiredR102EditorSave.Save("wf_act_cine_speech", ints, text: string.Join('\n', Enumerable.Repeat("a", 8))).Accepted);
-        Assert.False(WiredR102EditorSave.Save("wf_act_cine_speech", ints, text: string.Join('\n', Enumerable.Repeat("a", 9))).Accepted);
+        Assert.Equal(new string('a', 400), WiredR102EditorSave.Save("wf_act_cine_speech", ints, text: new string('a', 401)).Text);
+        Assert.Null(WiredNativeEditorProjection.SaveRefusal(descriptor, native with { Text = string.Join('\n', Enumerable.Repeat("a", 8)) }));
+        Assert.Equal(WiredCinematicRules.TooManyNewlines,
+            WiredNativeEditorProjection.SaveRefusal(descriptor, native with { Text = string.Join('\n', Enumerable.Repeat("a", 9)) }));
+    }
+
+    [Theory]
+    [InlineData("n,n")]
+    [InlineData("")]
+    public void AnEmptyVariableSlotIsStoredAsZero(string sent)
+    {
+        var variables = sent.Length == 0 ? [] : sent.Split(',');
+        var result = WiredR102EditorSave.Save("wf_act_cine_darkness", [0, 0, 50, -20, 0, 5, -20, 0, 0, 1, 1], variables: variables);
+
+        Assert.True(result.Accepted, WiredR102EditorSave.Show(result));
+        Assert.Equal(["0", "0"], result.Variables);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void TheCameraConditionsStoreQuantifiersZeroToTwo(int quantifier)
+    {
+        Assert.True(WiredBoxRegistry.TryGet("wf_cnd_cine_camera_controlled", out var descriptor));
+        var native = WiredNativeEditorProjection.DefaultNative(descriptor) with { Quantifier = quantifier };
+
+        Assert.True(WiredNativeEditorProjection.TryCompile(1, descriptor, native, out var runtime));
+        Assert.Equal([quantifier], runtime.IntParams.ToArray());
+    }
+
+    [Fact]
+    public void TheConfigurationStatesCarryTheCameraDisabler()
+    {
+        Assert.Equal(new object[] { false, false, false, false, false, true },
+            Writes(new Plus.Communication.Packets.Outgoing.Rooms.Furni.ConfigurationItemStatesComposer(false, false, false, true)));
+        Assert.Equal(Plus.HabboHotel.Items.InteractionType.CameraDisabler, Plus.HabboHotel.Items.InteractionTypes.GetTypeFromString("camera_disable"));
     }
 
     [Fact]
@@ -175,12 +240,15 @@ public sealed class CinematicWiredEditorTests
         { "wf_cnd_not_user_has_effect", [0, 1], [100], WiredCinematicRules.RequireFxFurni },
         { "wf_act_give_user_effect_sandbox", [0], null, null },
         { "wf_act_give_user_effect_sandbox", [-1], null, WiredCinematicRules.InvalidSandboxEffect },
-        { "wf_act_play_trax_sound", [80, 0, 1, -10, 1, 0], null, null },
-        { "wf_act_play_trax_sound", [72, 0, 9, -10, 1, 0], null, null },
-        { "wf_act_play_trax_sound", [73, 0, 1, -10, 1, 0], null, WiredCinematicRules.InvalidTraxConfiguration },
-        { "wf_act_play_trax_sound", [0, 0, 1, -10, 1, 0], null, WiredCinematicRules.InvalidTraxConfiguration },
-        { "wf_act_play_trax_sound", [80, 0, 10, -10, 1, 0], null, WiredCinematicRules.InvalidTraxConfiguration },
-        { "wf_act_play_trax_sound", [80, 0, 0, -10, 1, 0], null, WiredCinematicRules.InvalidTraxConfiguration }
+        { "wf_act_play_trax_sound", [80, 0, 1, -20, 1, 0], null, null },
+        { "wf_act_play_trax_sound", [72, 0, 9, -20, 1, 0], null, null },
+        { "wf_act_play_trax_sound", [80, 0, 10, -20, 1, 0], null, null },
+        { "wf_act_play_trax_sound", [73, 0, 1, -20, 1, 0], null, WiredCinematicRules.InvalidTraxConfiguration },
+        { "wf_act_play_trax_sound", [79, 0, 1, -20, 0, 0], null, WiredCinematicRules.InvalidTraxConfiguration },
+        { "wf_act_play_trax_sound", [82, 0, 1, -20, 0, 0], null, WiredCinematicRules.InvalidTraxConfiguration },
+        { "wf_act_play_trax_sound", [0, 0, 1, -20, 1, 0], null, WiredCinematicRules.InvalidTraxConfiguration },
+        { "wf_act_play_trax_sound", [80, 0, 1, -20, 2, 0], null, WiredCinematicRules.InvalidTraxConfiguration },
+        { "wf_act_play_trax_sound", [80, 0, 1, -20, 0, 2], null, WiredCinematicRules.InvalidTraxConfiguration }
     };
 
     [Theory]

@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Plus.Tests;
 
-/// <summary>Migration 201: Habbo's furnidata rows for the cinematic boxes, the user effect boxes, Play Trax Sound and Trax packs 80 and 81.</summary>
+/// <summary>Migration 201: Habbo's furnidata rows for the cinematic boxes, the user effect boxes, Play Trax Sound, Trax packs 80 and 81 and the Camera Disabler.</summary>
 public sealed class CinematicWiredFurniMigrationTests
 {
     private const string Migration = "Database/Migrations/201_CinematicWiredFurni.sql";
@@ -12,6 +12,7 @@ public sealed class CinematicWiredFurniMigrationTests
     // item_name, sprite_id, public_name, interaction_type, custom_params, special_type, can_stand_on, is_walkable, height, furni_line, category.
     private static readonly (string, int, string, string, string?, int, int, int, double, string, string)[] Expected =
     [
+        ("conf_camera_disable", 19653, "Camera Disabler", "camera_disable", null, 1, 0, 0, 1.0, "configuration", "other"),
         ("sound_set_80", 19655, "Video Game Sounds, Vol. 1", "default", "80", 7, 0, 0, 0.2, "traxpax", "music"),
         ("sound_set_81", 19656, "Video Game Sounds, Vol. 2", "default", "81", 7, 0, 0, 0.2, "traxpax", "music"),
         Box("wf_act_cine_camera_fx", 19657, "WIRED Effect: Camera FX", "wired_effect", "75"),

@@ -82,6 +82,17 @@ public sealed class CinematicWiredEditorTests
     [InlineData("wf_cnd_cine_camera_controlled")]
     public void TheConditionsCountUsers(string name) => Assert.Equal(2, WiredNativeEditorProjection.Metadata(name).QuantifierType);
 
+    // Habbo sends isInvert true for the negative box, so its editor shows the ".neg." quantifier labels.
+    [Theory]
+    [InlineData("wf_cnd_cine_camera_controlled", false)]
+    [InlineData("wf_cnd_cine_no_camera_control", true)]
+    public void OnlyTheNegativeConditionIsInverted(string name, bool invert)
+    {
+        var metadata = WiredNativeEditorProjection.Metadata(name);
+        Assert.Equal(2, metadata.QuantifierType);
+        Assert.Equal(invert, metadata.Invert);
+    }
+
     // The furni sources each slot offers and whether a wall furni may be picked, as Habbo's editors read them.
     public static TheoryData<string, int[], bool> Pickers => new()
     {

@@ -114,9 +114,9 @@ internal static partial class WiredNativeAuxiliaryEditor
                 : null;
         }));
 
-        // No fields; the quantifier counts the users. Habbo stores quantifier 2 as well.
+        // No fields; the quantifier counts the users. Habbo stores quantifier 2 as well and inverts the negative box's labels.
         foreach (var name in new[] { WiredCinematicRules.CameraControlled, WiredCinematicRules.NoCameraControl }) {
-            yield return new(name, new(Sources([], [TargetUsers], []) with { QuantifierType = 2 }, n =>
+            yield return new(name, new(Sources([], [TargetUsers], []) with { QuantifierType = 2, Invert = name == WiredCinematicRules.NoCameraControl }, n =>
                 Shape(n, 0, 0, 1, 0) && n.Text.Length == 0 && n.Quantifier is null or (>= 0 and <= 2)
                     ? Roles(Draft(n, [n.Quantifier ?? 0]), [], [("users", n.UserSourceTypes[0])]) : null));
         }

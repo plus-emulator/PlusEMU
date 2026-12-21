@@ -1,5 +1,5 @@
--- Habbo's cinematic wired furni, the user effect boxes, Play Trax Sound and Trax packs 80 and 81, with Habbo's furnidata.
--- Habbo sells none of them, so they get no offer.
+-- Habbo's cinematic wired furni, the user effect boxes, Play Trax Sound, Trax packs 80 and 81 and the Camera Disabler, with Habbo's
+-- furnidata. They get no offer.
 -- A hotel that already has the classname, or a furnidata row on the same sprite id, keeps its own row.
 -- Idempotent: reruns end in the same state.
 
@@ -60,6 +60,22 @@ WHERE NOT EXISTS (
     WHERE f.item_name = c.item_name OR f.furnidata_classname = c.item_name
        OR (f.type = 's' AND f.furnidata_sprite_id = c.sprite_id))
 ORDER BY c.sprite_id;
+
+INSERT INTO furniture (item_name, public_name, type, width, length, stack_height, can_stack, can_sit, is_walkable, sprite_id,
+    allow_recycle, allow_trade, allow_marketplace_sell, allow_gift, allow_inventory_stack, interaction_type, interaction_modes_count,
+    vending_ids, height_adjustable, is_rare, has_furnidata, part_colors, revision, category, default_dir, xdim, ydim, name, description,
+    ad_url, excluded_dynamic, custom_params, special_type, can_stand_on, can_sit_on, can_lay_on, can_put_stuff_on, height, furni_line,
+    environment, rare, tradeable, recyclable)
+SELECT 'conf_camera_disable', 'Camera Disabler', 's', 1, 1, 1, 0, 0, 0, 19653,
+    1, 1, 1, 1, 1, 'camera_disable', 2,
+    '0', '0', 0, 1, NULL, 76351, 'other', 0, 1, 1, 'Camera Disabler', 'conf_camera_disable desc',
+    NULL, 0, NULL, 1, 0, 0, 0, 0, 1, 'configuration',
+    NULL, 0, 1, 1
+FROM DUAL
+WHERE NOT EXISTS (
+    SELECT 1 FROM furniture f
+    WHERE f.item_name = 'conf_camera_disable' OR f.furnidata_classname = 'conf_camera_disable'
+       OR (f.type = 's' AND f.furnidata_sprite_id = 19653));
 
 DROP TEMPORARY TABLE cinematic_201;
 

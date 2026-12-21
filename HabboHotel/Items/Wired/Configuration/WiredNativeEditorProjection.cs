@@ -444,11 +444,6 @@ public static class WiredNativeEditorProjection
 
         native = WithoutHotelInt(name, native);
 
-        // Set Speech Visibility acts on the speech that fires it, so it has no delay.
-        if (name == Cinematic.WiredCinematicRules.SpeechVisibility) {
-            native = native with { Delay = 0 };
-        }
-
         if (Supports(name)) {
             native = Cinematic.WiredCinematicRules.Normalize(name, native, Metadata(name));
         }

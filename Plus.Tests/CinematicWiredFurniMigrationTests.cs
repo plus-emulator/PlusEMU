@@ -25,16 +25,10 @@ public sealed class CinematicWiredFurniMigrationTests
         Box("wf_act_cine_speech", 19664, "WIRED Effect: Cinematic Speech", "wired_effect", "80"),
         Box("wf_act_cine_stop_camera", 19665, "WIRED Effect: Stop Camera Control", "wired_effect", "70"),
         Box("wf_act_cine_zoom_camera", 19666, "WIRED Effect: Zoom Camera", "wired_effect", "74"),
-        Box("wf_act_give_user_effect", 19668, "WIRED Effect: Give User Effect", "wired_effect", "83"),
-        Box("wf_act_give_user_effect_sandbox", 19669, "WIRED Effect: Give User Effect (sandbox)", "wired_effect", "84"),
-        Box("wf_act_move_furni_towards", 19671, "WIRED Effect: Move Furni Towards", "wired_effect", "81"),
         Box("wf_act_play_trax_sound", 19674, "WIRED Effect: Play Trax Sound", "wired_effect", "85"),
-        Box("wf_act_set_speech_visibility", 19676, "WIRED Effect: Set Speech Visibility", "wired_effect", "82"),
         Box("wf_act_user_walk_to_furni", 19677, "WIRED Effect: User walks to Furni", "wired_effect", "78", standOn: 0),
         Box("wf_cnd_cine_camera_controlled", 19678, "WIRED Condition: Camera is Controlled", "wired_condition", "48"),
         Box("wf_cnd_cine_no_camera_control", 19679, "WIRED Negative Condition: Camera Is Not Controlled", "wired_condition", "51"),
-        Box("wf_cnd_not_user_has_effect", 19680, "WIRED Negative Condition: User Does Not Have Effect", "wired_condition", "52"),
-        Box("wf_cnd_user_has_effect", 19683, "WIRED Condition: User Has Effect", "wired_condition", "49"),
         Box("wf_trg_cine_skip_camera", 19684, "WIRED Trigger: User Skips Camera Control", "wired_trigger", "34")
     ];
 

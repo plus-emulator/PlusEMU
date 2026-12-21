@@ -21,8 +21,7 @@ public static class WiredConditionConfiguration
         ["wf_cnd_not_match_snap"] = "wf_cnd_match_snapshot",
         ["wf_cnd_not_stuff_is"] = "wf_cnd_stuff_is",
         ["wf_cnd_not_user_count"] = "wf_cnd_user_count_in",
-        [Cinematic.WiredCinematicRules.NoCameraControl] = Cinematic.WiredCinematicRules.CameraControlled,
-        [Cinematic.WiredCinematicRules.NotUserHasEffect] = Cinematic.WiredCinematicRules.UserHasEffect
+        [Cinematic.WiredCinematicRules.NoCameraControl] = Cinematic.WiredCinematicRules.CameraControlled
     };
     public static readonly IReadOnlySet<string> PositiveNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
@@ -33,7 +32,7 @@ public static class WiredConditionConfiguration
         "wf_cnd_time_less_than", "wf_cnd_time_more_than", "wf_cnd_trggrer_on_frn", "wf_cnd_triggerer_match",
         "wf_cnd_user_count_in", "wf_cnd_user_performs_action", "wf_cnd_valid_moves", "wf_cnd_wearing_badge", "wf_cnd_wearing_effect",
         "wf_cnd_user_level", Ui.WiredUiRules.IsOpenCondition, Ui.WiredUiRules.NotOpenCondition,
-        Cinematic.WiredCinematicRules.CameraControlled, Cinematic.WiredCinematicRules.UserHasEffect
+        Cinematic.WiredCinematicRules.CameraControlled
     };
     public static bool Supports(string name) => PositiveNames.Contains(name) || NegativeNames.ContainsKey(name);
 
@@ -66,7 +65,6 @@ public static class WiredConditionConfiguration
             "wf_cnd_user_level" => [1, 1, 0],
             Ui.WiredUiRules.IsOpenCondition or Ui.WiredUiRules.NotOpenCondition => [0, 0],
             Cinematic.WiredCinematicRules.CameraControlled => [0],
-            Cinematic.WiredCinematicRules.UserHasEffect => [0, 0, 0],
             _ => throw new ArgumentException("Unknown condition.", nameof(name))
         };
 
@@ -144,15 +142,6 @@ public static class WiredConditionConfiguration
                     return false;
                 }
 
-                users["users"] = WiredSources.Trigger;
-                break;
-            case Cinematic.WiredCinematicRules.UserHasEffect:
-                // Effect id, use the effect of the picked FX furni 0/1, then the quantifier.
-                if (p.Length != 3 || p[0] < 0 || !Q(1) || !Q(2)) {
-                    return false;
-                }
-
-                furni["fx"] = WiredSources.Selected;
                 users["users"] = WiredSources.Trigger;
                 break;
             case "wf_cnd_wearing_badge":

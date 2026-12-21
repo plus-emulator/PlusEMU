@@ -1,4 +1,4 @@
--- Habbo's cinematic wired furni, the user effect boxes, Play Trax Sound, Trax packs 80 and 81 and the Camera Disabler, with Habbo's
+-- Habbo's cinematic wired furni, Play Trax Sound, Trax packs 80 and 81 and the Camera Disabler, with Habbo's
 -- furnidata. They get no offer.
 -- A hotel that already has the classname, or a furnidata row on the same sprite id, keeps its own row.
 -- Idempotent: reruns end in the same state.
@@ -32,16 +32,10 @@ INSERT INTO cinematic_201 (item_name, sprite_id, name, description, interaction,
     ('wf_act_cine_speech', 19664, 'WIRED Effect: Cinematic Speech', 'wf_act_cine_speech desc', 'wired_effect', '80', 1, 1, 0.65, 'wired', 'wired'),
     ('wf_act_cine_stop_camera', 19665, 'WIRED Effect: Stop Camera Control', 'wf_act_cine_stop_camera desc', 'wired_effect', '70', 1, 1, 0.65, 'wired', 'wired'),
     ('wf_act_cine_zoom_camera', 19666, 'WIRED Effect: Zoom Camera', 'wf_act_cine_zoom_camera desc', 'wired_effect', '74', 1, 1, 0.65, 'wired', 'wired'),
-    ('wf_act_give_user_effect', 19668, 'WIRED Effect: Give User Effect', 'wf_act_give_user_effect desc', 'wired_effect', '83', 1, 1, 0.65, 'wired', 'wired'),
-    ('wf_act_give_user_effect_sandbox', 19669, 'WIRED Effect: Give User Effect (sandbox)', 'wf_act_give_user_effect_sandbox desc', 'wired_effect', '84', 1, 1, 0.65, 'wired', 'wired'),
-    ('wf_act_move_furni_towards', 19671, 'WIRED Effect: Move Furni Towards', 'wf_act_move_furni_towards desc', 'wired_effect', '81', 1, 1, 0.65, 'wired', 'wired'),
     ('wf_act_play_trax_sound', 19674, 'WIRED Effect: Play Trax Sound', 'wf_act_play_trax_sound desc', 'wired_effect', '85', 1, 1, 0.65, 'wired', 'wired'),
-    ('wf_act_set_speech_visibility', 19676, 'WIRED Effect: Set Speech Visibility', 'wf_act_set_speech_visibility desc', 'wired_effect', '82', 1, 1, 0.65, 'wired', 'wired'),
     ('wf_act_user_walk_to_furni', 19677, 'WIRED Effect: User walks to Furni', 'wf_act_user_walk_to_furni desc', 'wired_effect', '78', 1, 0, 0.65, 'wired', 'wired'),
     ('wf_cnd_cine_camera_controlled', 19678, 'WIRED Condition: Camera is Controlled', 'wf_cnd_cine_camera_controlled desc', 'wired_condition', '48', 1, 1, 0.65, 'wired', 'wired'),
     ('wf_cnd_cine_no_camera_control', 19679, 'WIRED Negative Condition: Camera Is Not Controlled', 'wf_cnd_cine_no_camera_control desc', 'wired_condition', '51', 1, 1, 0.65, 'wired', 'wired'),
-    ('wf_cnd_not_user_has_effect', 19680, 'WIRED Negative Condition: User Does Not Have Effect', 'wf_cnd_not_user_has_effect desc', 'wired_condition', '52', 1, 1, 0.65, 'wired', 'wired'),
-    ('wf_cnd_user_has_effect', 19683, 'WIRED Condition: User Has Effect', 'wf_cnd_user_has_effect desc', 'wired_condition', '49', 1, 1, 0.65, 'wired', 'wired'),
     ('wf_trg_cine_skip_camera', 19684, 'WIRED Trigger: User Skips Camera Control', 'wf_trg_cine_skip_camera desc', 'wired_trigger', '34', 1, 1, 0.65, 'wired', 'wired');
 
 INSERT INTO furniture (item_name, public_name, type, width, length, stack_height, can_stack, can_sit, is_walkable, sprite_id,

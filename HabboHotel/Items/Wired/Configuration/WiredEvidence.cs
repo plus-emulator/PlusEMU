@@ -66,16 +66,10 @@ public static class WiredEvidenceRegistry
         [Cinematic.WiredCinematicRules.UserWalkToFurni] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/UserWalkToFurni.as", NoCatalogue),
         [Cinematic.WiredCinematicRules.Darkness] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4107.as", NoCatalogue),
         [Cinematic.WiredCinematicRules.Speech] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4381.as", NoCatalogue),
-        [Cinematic.WiredCinematicRules.MoveFurniTowards] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/class_4075.as", NoCatalogue),
-        [Cinematic.WiredCinematicRules.SpeechVisibility] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/class_4236.as", NoCatalogue),
-        [Cinematic.WiredCinematicRules.GiveUserEffect] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/class_4044.as", NoCatalogue),
-        [Cinematic.WiredCinematicRules.GiveUserEffectSandbox] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/GiveUserEffectSandbox.as", NoCatalogue),
         [Cinematic.WiredCinematicRules.PlayTraxSound] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/class_4184.as", NoCatalogue),
         [Cinematic.WiredCinematicRules.CloseSpeech] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4118.as", NoCatalogue),
         [Cinematic.WiredCinematicRules.CameraControlled] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/conditions/class_4260.as", NoCatalogue),
-        [Cinematic.WiredCinematicRules.UserHasEffect] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/conditions/class_4313.as", NoCatalogue),
         [Cinematic.WiredCinematicRules.NoCameraControl] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/conditions/class_4260.as", NoCatalogue),
-        [Cinematic.WiredCinematicRules.NotUserHasEffect] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/conditions/class_4313.as", NoCatalogue),
         [Cinematic.WiredCinematicRules.SkipCameraTrigger] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/triggerconfs/class_3968.as", NoCatalogue)
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 

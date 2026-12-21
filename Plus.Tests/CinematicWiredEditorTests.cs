@@ -27,16 +27,10 @@ public sealed class CinematicWiredEditorTests
         { "wf_act_user_walk_to_furni", WiredBoxCategory.Action, 78 },
         { "wf_act_cine_darkness", WiredBoxCategory.Action, 79 },
         { "wf_act_cine_speech", WiredBoxCategory.Action, 80 },
-        { "wf_act_move_furni_towards", WiredBoxCategory.Action, 81 },
-        { "wf_act_set_speech_visibility", WiredBoxCategory.Action, 82 },
-        { "wf_act_give_user_effect", WiredBoxCategory.Action, 83 },
-        { "wf_act_give_user_effect_sandbox", WiredBoxCategory.Action, 84 },
         { "wf_act_play_trax_sound", WiredBoxCategory.Action, 85 },
         { "wf_act_cine_close_speech", WiredBoxCategory.Action, 86 },
         { "wf_cnd_cine_camera_controlled", WiredBoxCategory.Condition, 48 },
-        { "wf_cnd_user_has_effect", WiredBoxCategory.Condition, 49 },
         { "wf_cnd_cine_no_camera_control", WiredBoxCategory.Condition, 51 },
-        { "wf_cnd_not_user_has_effect", WiredBoxCategory.Condition, 52 },
         { "wf_trg_cine_skip_camera", WiredBoxCategory.Trigger, 34 }
     };
 
@@ -64,15 +58,9 @@ public sealed class CinematicWiredEditorTests
         { "wf_act_cine_speech", [1, 0, 3000, 1, 1, 1000, 1, 0, 1, 1, 0, 3], [100, 0], [0, 0, 0], 2 },
         { "wf_act_cine_close_speech", [1], [100], [0, 0], 0 },
         { "wf_act_user_walk_to_furni", [], [100], [0], 0 },
-        { "wf_act_move_furni_towards", [1, 1], [100, 0], [0], 0 },
-        { "wf_act_set_speech_visibility", [0], [], [0], 0 },
-        { "wf_act_give_user_effect", [0, 0], [100], [0], 0 },
-        { "wf_act_give_user_effect_sandbox", [0], [], [0], 0 },
         { "wf_act_play_trax_sound", [80, 0, 1, -20, 0, 0], [100, 0], [0, 0], 1 },
         { "wf_cnd_cine_camera_controlled", [], [], [0], 0 },
         { "wf_cnd_cine_no_camera_control", [], [], [0], 0 },
-        { "wf_cnd_user_has_effect", [0, 0], [100], [0], 0 },
-        { "wf_cnd_not_user_has_effect", [0, 0], [100], [0], 0 },
         { "wf_trg_cine_skip_camera", [], [], [], 0 }
     };
 
@@ -92,7 +80,6 @@ public sealed class CinematicWiredEditorTests
 
     [Theory]
     [InlineData("wf_cnd_cine_camera_controlled")]
-    [InlineData("wf_cnd_user_has_effect")]
     public void TheConditionsCountUsers(string name) => Assert.Equal(2, WiredNativeEditorProjection.Metadata(name).QuantifierType);
 
     // The furni sources each slot offers and whether a wall furni may be picked, as Habbo's editors read them.
@@ -221,25 +208,9 @@ public sealed class CinematicWiredEditorTests
         Assert.Equal(Plus.HabboHotel.Items.InteractionType.CameraDisabler, Plus.HabboHotel.Items.InteractionTypes.GetTypeFromString("camera_disable"));
     }
 
-    [Fact]
-    public void SetSpeechVisibilityAlwaysStoresNoDelay() =>
-        Assert.Equal(0, Stored("wf_act_set_speech_visibility", [3], delay: 4).Delay);
-
     // The keys Habbo answers a refused save with.
     public static TheoryData<string, int[], int[]?, string?> Refusals => new()
     {
-        { "wf_act_set_speech_visibility", [8], null, null },
-        { "wf_act_set_speech_visibility", [9], null, WiredCinematicRules.InvalidColour },
-        { "wf_act_set_speech_visibility", [-1], null, WiredCinematicRules.InvalidColour },
-        { "wf_act_give_user_effect", [0, 0], null, null },
-        { "wf_act_give_user_effect", [218, 0], null, null },
-        { "wf_act_give_user_effect", [999, 0], null, WiredCinematicRules.InvalidEffect },
-        { "wf_act_give_user_effect", [0, 1], [100], WiredCinematicRules.RequireFxFurni },
-        { "wf_act_give_user_effect", [0, 1], [200], null },
-        { "wf_cnd_user_has_effect", [999, 0], null, WiredCinematicRules.InvalidEffect },
-        { "wf_cnd_not_user_has_effect", [0, 1], [100], WiredCinematicRules.RequireFxFurni },
-        { "wf_act_give_user_effect_sandbox", [0], null, null },
-        { "wf_act_give_user_effect_sandbox", [-1], null, WiredCinematicRules.InvalidSandboxEffect },
         { "wf_act_play_trax_sound", [80, 0, 1, -20, 1, 0], null, null },
         { "wf_act_play_trax_sound", [72, 0, 9, -20, 1, 0], null, null },
         { "wf_act_play_trax_sound", [80, 0, 10, -20, 1, 0], null, null },
@@ -264,15 +235,6 @@ public sealed class CinematicWiredEditorTests
 
         Assert.Equal(key, WiredCinematicRules.SaveRefusal(name, native));
         Assert.Equal(key, WiredNativeEditorProjection.SaveRefusal(descriptor, native));
-    }
-
-    [Fact]
-    public void AnFxFurniPickSatisfiesTheFxFurniRule()
-    {
-        Assert.True(WiredBoxRegistry.TryGet("wf_act_give_user_effect", out var descriptor));
-        var native = WiredNativeEditorProjection.DefaultNative(descriptor) with { OwnedIntParams = [0, 1], PrimaryItems = [new(5, false)] };
-
-        Assert.Null(WiredCinematicRules.SaveRefusal("wf_act_give_user_effect", native));
     }
 
     [Theory]

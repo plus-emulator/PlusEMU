@@ -14,7 +14,6 @@ public partial class WiredComponent
 
     private readonly Lock _cinematicLock = new();
     private readonly Dictionary<int, CinematicViewer> _cinematic = [];
-    private readonly Dictionary<int, SpeechVisibility> _speechVisibility = [];
     private readonly Dictionary<WiredRuntimeContext, List<(RoomUser Viewer, CinematicWiredOperation Operation)>> _pendingCinematic =
         new(ReferenceEqualityComparer.Instance);
     private int _speechIds;
@@ -27,8 +26,6 @@ public partial class WiredComponent
         public int ZoomBackMs;
         public readonly Dictionary<(int Category, int Id), int> Cards = [];
     }
-
-    private sealed record SpeechVisibility(HashSet<int> Audience, int Colour);
 
     internal bool IsCameraControlled(RoomUser user)
     {
@@ -185,30 +182,12 @@ public partial class WiredComponent
         }
     }
 
-    /// <summary>Set Speech Visibility: the speech that fired the stack goes only to these users and the speaker, with the indicator colour.</summary>
-    internal void LimitSpeech(RoomUser speaker, IEnumerable<RoomUser> audience, int colour)
-    {
-        lock (_cinematicLock) {
-            _speechVisibility[speaker.VirtualId] = new([.. audience.Select(user => user.VirtualId), speaker.VirtualId], colour);
-        }
-    }
-
-    /// <summary>The audience and colour Set Speech Visibility gave the speech the user just said, once.</summary>
-    internal (IReadOnlySet<int> Audience, int Colour)? TakeSpeechVisibility(RoomUser speaker)
-    {
-        lock (_cinematicLock) {
-            return _speechVisibility.Remove(speaker.VirtualId, out var visibility) ? (visibility.Audience, visibility.Colour) : null;
-        }
-    }
-
     private void ForgetCinematic(RoomUser user)
     {
         lock (_cinematicLock) {
             if (!user.IsBot) {
                 _cinematic.Remove(user.HabboId);
             }
-
-            _speechVisibility.Remove(user.VirtualId);
         }
     }
 

@@ -95,10 +95,8 @@ public class WiredHashSetPickOrderTests
         "wf_act_pet_move",
         "wf_act_cine_camera_fx", "wf_act_cine_camera_shake", "wf_act_cine_close_speech", "wf_act_cine_control_camera",
         "wf_act_cine_darkness", "wf_act_cine_follow_object", "wf_act_cine_move_camera", "wf_act_cine_speech",
-        "wf_act_cine_stop_camera", "wf_act_cine_zoom_camera", "wf_act_give_user_effect", "wf_act_give_user_effect_sandbox",
-        "wf_act_move_furni_towards", "wf_act_play_trax_sound", "wf_act_set_speech_visibility", "wf_act_user_walk_to_furni",
-        "wf_cnd_cine_camera_controlled", "wf_cnd_cine_no_camera_control", "wf_cnd_not_user_has_effect", "wf_cnd_user_has_effect",
-        "wf_trg_cine_skip_camera",
+        "wf_act_cine_stop_camera", "wf_act_cine_zoom_camera", "wf_act_play_trax_sound", "wf_act_user_walk_to_furni",
+        "wf_cnd_cine_camera_controlled", "wf_cnd_cine_no_camera_control", "wf_trg_cine_skip_camera",
         // Habbo has not shipped the boxes Plus added for its unreleased features, so their order is not known either.
         .. WiredBoxRegistry.All.Where(box => box.ConfigurationReference == nameof(Plus.HabboHotel.Items.Wired.UnreleasedHabboFeatures))
             .Select(box => box.CanonicalName).Order(StringComparer.Ordinal)

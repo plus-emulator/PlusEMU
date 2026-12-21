@@ -469,69 +469,6 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((3, 3), (walk.X, walk.Y));
     }
 
-    [Theory]
-    [InlineData(1, 1)]
-    [InlineData(2, 2)]
-    [InlineData(100, 2)]
-    public async Task MoveFurniTowardsStepsToTheUserAndStopsBesideIt(int tiles, int x)
-    {
-        var (_, _, visitor, _, _) = CinematicRoom();
-        var mover = _room.GetRoomItemHandler().GetItem(CineFurni2)!;
-        Stand(visitor, 3, 2);
-        await CineStack(0, "move", ("wf_act_move_furni_towards", [1, tiles], [CineFurni2]));
-
-        Say(visitor, "move");
-
-        Assert.Equal((x, 2), (mover.GetX, mover.GetY));
-    }
-
-    [Fact]
-    public async Task GiveUserEffectGivesTheChosenEffectOrTheEffectOfTheFxFurni()
-    {
-        var (_, _, visitor, _, _) = CinematicRoom();
-        var fx = Furni(1133, InteractionType.Effect, WiredBoxType.None);
-        fx.Definition.EffectId = 12;
-        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, fx, 1, 1, 0, true, false, false));
-        await CineStack(0, "give", ("wf_act_give_user_effect", [WiredCinematicRules.OfferedEffects[1], 0]));
-        await CineStack(1, "furni", ("wf_act_give_user_effect", [0, 1], [1133u]));
-        await CineStack(2, "none", ("wf_act_give_user_effect", [0, 0]));
-
-        Say(visitor, "give");
-        Assert.Equal(WiredCinematicRules.OfferedEffects[1], visitor.CurrentEffect);
-        Say(visitor, "furni");
-        Assert.Equal(12, visitor.CurrentEffect);
-        Say(visitor, "none");
-        Assert.Equal(0, visitor.CurrentEffect);
-    }
-
-    [Fact]
-    public async Task TheSandboxBoxGivesAnyEffectId()
-    {
-        var (_, _, visitor, _, _) = CinematicRoom();
-        await CineStack(0, "give", ("wf_act_give_user_effect_sandbox", [4242]));
-
-        Say(visitor, "give");
-
-        Assert.Equal(4242, visitor.CurrentEffect);
-    }
-
-    [Fact]
-    public async Task TheEffectConditionsCompareTheCurrentEffect()
-    {
-        var (_, _, visitor, visitorClient, _) = CinematicRoom();
-        var effect = WiredCinematicRules.OfferedEffects[1];
-        await ConditionStack(1, "check", "wf_cnd_user_has_effect", [effect, 0], [], "HAS");
-        await ConditionStack(2, "check", "wf_cnd_not_user_has_effect", [effect, 0], [], "LACKS");
-
-        Say(visitor, "check");
-        Assert.Equal(["LACKS"], CineMessages(visitorClient));
-
-        visitor.ApplyEffect(effect);
-        visitorClient.Packets.Clear();
-        Say(visitor, "check");
-        Assert.Equal(["HAS"], CineMessages(visitorClient));
-    }
-
     [Fact]
     public async Task PlayTraxSoundNeedsItsPackInTheRoomToSave()
     {
@@ -605,19 +542,6 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public async Task SetSpeechVisibilityShowsTheSpeechOnlyToTheChosenUsersWithTheIndicator()
-    {
-        var (_, _, visitor, visitorClient, _) = CinematicRoom();
-        await CineStack(0, "secret", ("wf_act_set_speech_visibility", [3]));
-
-        Say(visitor, "secret");
-
-        Assert.Empty(ChatTexts(_client, ServerPacketHeader.ChatComposer));
-        var chat = Assert.Single(visitorClient.Packets, packet => packet.Header == ServerPacketHeader.ChatComposer);
-        Assert.Equal(("secret", 3), ChatIndicator(chat.Body));
-    }
-
-    [Fact]
     public void NormalChatEndsWithNoLocationAndNoIndicator()
     {
         var (_, _, visitor, visitorClient, _) = CinematicRoom();
@@ -626,30 +550,6 @@ public partial class PlacedFurniRoomTests
 
         var chat = Assert.Single(visitorClient.Packets, packet => packet.Header == ServerPacketHeader.ChatComposer);
         Assert.Equal(("hello", -1), ChatIndicator(chat.Body));
-    }
-
-    [Fact]
-    public async Task TheSpeechVisibilityEditorTellsWhetherAKeywordTriggerIsInTheStack()
-    {
-        CinematicRoom();
-        await CineStack(0, "secret", ("wf_act_set_speech_visibility", [3]));
-        PlaceSavedBox(CineBox + 9, "wf_act_set_speech_visibility", 3, 0, 1);
-
-        Assert.Equal(Ints(1, 12).Append((byte)1), await EditorTail(CineBox, "wf_act_set_speech_visibility", 9));
-        Assert.Equal(Ints(1, 12).Append((byte)0), await EditorTail(CineBox + 9, "wf_act_set_speech_visibility", 9));
-    }
-
-    [Theory]
-    [InlineData("wf_act_give_user_effect")]
-    [InlineData("wf_cnd_user_has_effect")]
-    [InlineData("wf_cnd_not_user_has_effect")]
-    public async Task TheEffectEditorsListTheOfferedEffects(string name)
-    {
-        CinematicRoom();
-        PlaceSavedBox(CineBox, name, 0, 0, 1);
-        int[] expected = [1, 13, WiredCinematicRules.OfferedEffects.Length, .. WiredCinematicRules.OfferedEffects];
-
-        Assert.Equal(Ints(expected), await EditorTail(CineBox, name, expected.Length * 4));
     }
 
     // Owner and visitor in the room: the visitor stands on (1, 3), the owner on (3, 1), a plain furni on (2, 1), a second one on (0, 2)

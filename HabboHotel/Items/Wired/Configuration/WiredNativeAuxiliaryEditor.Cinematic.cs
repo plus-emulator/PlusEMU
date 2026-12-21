@@ -101,29 +101,6 @@ internal static partial class WiredNativeAuxiliaryEditor
             n => Shape(n, 0, 1, 1, 0) && n.Text.Length == 0
                 ? Roles(Draft(n, []), [("target", n.FurniSourceTypes[0])], [("users", n.UserSourceTypes[0])]) : null));
 
-        // [target is a user, tiles 1..100]: furni slot 0 moves, merged [furni 1, user 0] is the target location.
-        yield return new(WiredCinematicRules.MoveFurniTowards, new(Sources([TargetFurni, TargetFurni], [TargetUsers], [1, 1]) with
-        {
-            FurniDefaults = [WiredSources.Selected, WiredSources.Trigger]
-        }, n => Shape(n, 2, 2, 1, 0) && n.Text.Length == 0 && Flag(n.OwnedIntParams[0]) && In(n.OwnedIntParams[1], 1, 100)
-            ? Roles(Draft(n, n.OwnedIntParams), [("moving", n.FurniSourceTypes[0]), ("target", n.FurniSourceTypes[1])],
-                [("target", n.UserSourceTypes[0])])
-            : null));
-
-        // [indicator colour index]; the users who see the speech.
-        yield return new(WiredCinematicRules.SpeechVisibility, new(Sources([], [TargetUsers], [0]), n =>
-            Shape(n, 1, 0, 1, 0) && n.Text.Length == 0 && In(n.OwnedIntParams[0], 0, WiredCinematicRules.IndicatorColours.Length - 1)
-                ? Roles(Draft(n, n.OwnedIntParams), [], [("audience", n.UserSourceTypes[0])]) : null));
-
-        // [effect id, use the effect of the picked FX furni].
-        yield return new(WiredCinematicRules.GiveUserEffect, new(Sources([TargetFurni], [TargetUsers], [0, 0]) with { FurniDefaults = [WiredSources.Selected] },
-            n => Shape(n, 2, 1, 1, 0) && n.Text.Length == 0 && n.OwnedIntParams[0] >= 0 && Flag(n.OwnedIntParams[1])
-                ? Roles(Draft(n, n.OwnedIntParams), [("fx", n.FurniSourceTypes[0])], [("users", n.UserSourceTypes[0])]) : null));
-        // [effect id].
-        yield return new(WiredCinematicRules.GiveUserEffectSandbox, new(Sources([], [TargetUsers], [0]), n =>
-            Shape(n, 1, 0, 1, 0) && n.Text.Length == 0 && n.OwnedIntParams[0] >= 0
-                ? Roles(Draft(n, n.OwnedIntParams), [], [("users", n.UserSourceTypes[0])]) : null));
-
         // [pack, sample option, sample number, sample target, pack source (0 the pack, 1 the picked Trax furni), audience (0 all, 1 chosen)];
         // furni slot 0 is the Trax furni, user slot 0 the audience and merged [furni 1, user 1] the sample holder.
         yield return new(WiredCinematicRules.PlayTraxSound, new(Sources([VariableFurni, VariableFurni], [TargetUsers, TargetUsers],
@@ -142,16 +119,6 @@ internal static partial class WiredNativeAuxiliaryEditor
             yield return new(name, new(Sources([], [TargetUsers], []) with { QuantifierType = 2 }, n =>
                 Shape(n, 0, 0, 1, 0) && n.Text.Length == 0 && n.Quantifier is null or (>= 0 and <= 2)
                     ? Roles(Draft(n, [n.Quantifier ?? 0]), [], [("users", n.UserSourceTypes[0])]) : null));
-        }
-
-        // [effect id, use the effect of the picked FX furni]; the quantifier counts the users.
-        foreach (var name in new[] { WiredCinematicRules.UserHasEffect, WiredCinematicRules.NotUserHasEffect }) {
-            yield return new(name, new(Sources([TargetFurni], [TargetUsers], [0, 0]) with { FurniDefaults = [WiredSources.Selected], QuantifierType = 2 },
-                n => Shape(n, 2, 1, 1, 0) && n.Text.Length == 0 && n.OwnedIntParams[0] >= 0 && Flag(n.OwnedIntParams[1])
-                    && n.Quantifier is null or 0 or 1
-                    ? Roles(Draft(n, [n.OwnedIntParams[0], n.OwnedIntParams[1], n.Quantifier ?? 0]), [("fx", n.FurniSourceTypes[0])],
-                        [("users", n.UserSourceTypes[0])])
-                    : null));
         }
 
         yield return new(WiredCinematicRules.SkipCameraTrigger, new(Sources([], [], []), n =>

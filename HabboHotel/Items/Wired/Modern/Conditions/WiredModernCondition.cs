@@ -86,10 +86,6 @@ public sealed class WiredModernCondition : WiredModernBox
                     && (Param(config, 1) == 0 ? level < Param(config, 0) : Param(config, 1) == 1 ? level == Param(config, 0) : level > Param(config, 0)), 2);
             case Cinematic.WiredCinematicRules.CameraControlled:
                 return Quantify(context.Room.GetWired().IsCameraControlled, 0);
-            case Cinematic.WiredCinematicRules.UserHasEffect:
-                var effects = Cinematic.WiredCinematicActions.ConditionEffects(config, () => Furni(context, config, "fx"));
-
-                return Quantify(user => effects.Contains(user.CurrentEffect), 2);
             case Ui.WiredUiRules.IsOpenCondition or Ui.WiredUiRules.NotOpenCondition:
                 return WiredUiBoxes.Evaluate(name, context, config, WiredUiBoxes.Picks(config, Items), Avatars());
             case "wf_cnd_wearing_badge":

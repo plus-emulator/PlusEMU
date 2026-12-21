@@ -7,7 +7,7 @@ using Plus.HabboHotel.Rooms;
 namespace Plus.HabboHotel.Items.Wired.Cinematic;
 
 /// <summary>
-/// The cinematic effects, the user effect effects and Play Trax Sound. A camera operation goes only to the affected users. Move,
+/// The cinematic effects and Play Trax Sound. A camera operation goes only to the affected users. Move,
 /// follow, zoom, shake, speech, close speech, walk to furni and the Dizzy, Blind and Blur camera effects need the user's camera
 /// under Wired control; other operations do not. Move, follow, zoom and those three camera effects log a camera error for each user
 /// without control; the others skip that user without a log.
@@ -51,33 +51,12 @@ internal static class WiredCinematicActions
                 return CloseSpeech(context, config, furni, users);
             case WiredCinematicRules.UserWalkToFurni:
                 return WalkToFurni(context, furni("target"), users("users"));
-            case WiredCinematicRules.SpeechVisibility:
-                // Only the speech of the user who fired the stack can be limited.
-                if (context.Event is not { Kind: WiredEventKind.Speech, Actor: { } speaker }) {
-                    return false;
-                }
-
-                wired.LimitSpeech(speaker, users("audience"), p[0]);
-
-                return true;
-            case WiredCinematicRules.GiveUserEffect:
-                return GiveEffect(users("users"), p[1] == 1 ? FxEffects(furni("fx")).FirstOrDefault(-1) : p[0]);
-            case WiredCinematicRules.GiveUserEffectSandbox:
-                return GiveEffect(users("users"), p[0]);
             case WiredCinematicRules.PlayTraxSound:
                 return PlayTrax(context, config, furni, users);
             default:
                 throw new InvalidOperationException("Action has no executor.");
         }
     }
-
-    /// <summary>The effects a has-effect condition looks for: the chosen one, or those of the picked FX furni.</summary>
-    public static ImmutableArray<int> ConditionEffects(WiredConfiguration config, Func<Item[]> fx) =>
-        P(config, 1) == 1 ? FxEffects(fx()) : [P(config, 0)];
-
-    private static ImmutableArray<int> FxEffects(IEnumerable<Item> items) =>
-        [.. items.Where(item => item.Definition.InteractionType is InteractionType.Effect or InteractionType.StandingEffect or InteractionType.EffectBox
-            && item.Definition.EffectId > 0).Select(item => item.Definition.EffectId)];
 
     private static bool Send(WiredRuntimeContext context, IEnumerable<RoomUser> viewers, int code, ImmutableArray<int> values,
         Action<RoomUser>? apply = null)
@@ -216,19 +195,6 @@ internal static class WiredCinematicActions
         }
 
         return walked;
-    }
-
-    private static bool GiveEffect(RoomUser[] users, int effect)
-    {
-        if (effect < 0) {
-            return false;
-        }
-
-        foreach (var user in users) {
-            user.ApplyEffect(effect);
-        }
-
-        return users.Length > 0;
     }
 
     // [pack, sample option, sample number, sample target, pack source, audience].

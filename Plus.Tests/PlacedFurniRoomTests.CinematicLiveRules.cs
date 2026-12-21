@@ -47,6 +47,7 @@ public partial class PlacedFurniRoomTests
         var (_, _, visitor, visitorClient, _) = CinematicRoom();
         await CineStack(0, "go", ("wf_act_cine_control_camera", [allowWalk, 1, 0, 200, 800, 0, 0, 1, 0, 0]));
         Say(visitor, "go");
+
         while (visitor.Movement.Commands.Read() != null) { }
 
         await new MoveAvatarEvent(new RoomAvatarActionService(TimeProvider.System, null!, null!)).Parse(visitorClient, ClientPacket(2, 3));

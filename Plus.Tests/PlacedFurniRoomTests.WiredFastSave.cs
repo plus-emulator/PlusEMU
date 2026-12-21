@@ -143,7 +143,8 @@ public partial class PlacedFurniRoomTests
     private async Task<string> SaveAt(SpeechClock clock, WiredConfigurationService service, int atMs, uint id, int[] ints)
     {
         clock.Now = SlotStart.AddMilliseconds(atMs);
-        var name = id switch {
+        var name = id switch
+        {
             FastAction => "wf_act_cine_stop_camera",
             FastCondition => "wf_cnd_cine_camera_controlled",
             _ => "wf_trg_cine_skip_camera"

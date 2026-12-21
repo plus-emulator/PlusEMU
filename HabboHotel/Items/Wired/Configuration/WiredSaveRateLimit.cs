@@ -13,7 +13,8 @@ internal sealed class WiredSaveRateLimit(TimeProvider clock)
 
     private readonly ConditionalWeakTable<GameClient, Dictionary<WiredBoxCategory, long>> _lastSlots = new();
 
-    private static int NoticeType(WiredBoxCategory envelope) => envelope switch {
+    private static int NoticeType(WiredBoxCategory envelope) => envelope switch
+    {
         WiredBoxCategory.Trigger => 3050,
         WiredBoxCategory.Action => 3051,
         WiredBoxCategory.Condition => 3052,

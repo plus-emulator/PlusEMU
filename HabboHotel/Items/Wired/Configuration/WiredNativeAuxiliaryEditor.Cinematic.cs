@@ -104,7 +104,8 @@ internal static partial class WiredNativeAuxiliaryEditor
         // [pack, sample option, sample number, sample target, pack source (0 the pack, 1 the picked Trax furni), audience (0 all, 1 chosen)];
         // furni slot 0 is the Trax furni, user slot 0 the audience and merged [furni 1, user 1] the sample holder.
         yield return new(WiredCinematicRules.PlayTraxSound, new(Sources([VariableFurni, VariableFurni], [TargetUsers, TargetUsers],
-            [80, 0, 1, -20, 0, 0], 1) with { FurniDefaults = [WiredSources.Selected, WiredSources.Trigger] }, n =>
+            [80, 0, 1, -20, 0, 0], 1) with
+        { FurniDefaults = [WiredSources.Selected, WiredSources.Trigger] }, n =>
         {
             var p = n.OwnedIntParams;
 

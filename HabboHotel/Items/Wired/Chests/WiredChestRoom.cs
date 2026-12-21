@@ -1,5 +1,9 @@
+using Plus.Communication.Packets.Outgoing.Earnings;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
+using Plus.Communication.Packets.Outgoing.Rooms.Notifications;
+using Plus.HabboHotel.Catalog.Marketplace;
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Wired.Runtime;
@@ -65,7 +69,8 @@ public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvid
                 Reward = WiredChestContracts.Scale(contract.Reward, multiplier),
                 Wired = true,
                 Multiplier = multiplier,
-                LogType = WiredChestLogType.ContractReward
+                LogType = WiredChestLogType.ContractReward,
+                VaultCategory = (IncomeRewardCategory)contract.RewardCategory
             });
 
             if (result.Succeeded && !result.Replayed) {
@@ -348,12 +353,14 @@ public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvid
                         reserved.Add(item);
                     }
 
-                    result = store.Transfer(request with { LiveCredits = habbo.Credits });
+                    result = MarketplaceCommit.Guard(habbo, () => store.Transfer(request with { LiveCredits = habbo.Credits }),
+                        WiredChestTransferResult.Refused(WiredChestFailure.DatabaseError));
 
                     if (!result.Succeeded || result.Replayed) {
                         return result;
                     }
 
+                    var creditsChanged = habbo.Credits != result.Credits;
                     habbo.Credits = result.Credits;
 
                     foreach (var id in result.Removed) {
@@ -366,9 +373,15 @@ public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvid
                         client.Send(new FurniListAddComposer(InventoryItemSnapshot.Capture(item)));
                     }
 
-                    client.Send(new CreditBalanceComposer(habbo.Credits));
+                    if (creditsChanged) {
+                        client.Send(new CreditBalanceComposer(habbo.Credits));
+                    }
+
+                    if (request.VaultCategory is { } category && result.Figures.WithdrawalCoins > 0) {
+                        client.Send(new IncomeRewardNotificationComposer(category));
+                    }
                 }
-                catch (Exception error) when (error is System.Data.Common.DbException or System.Data.DBConcurrencyException) {
+                catch (Exception error) when (error is System.Data.Common.DbException or System.Data.DBConcurrencyException or MarketplaceOutcomeUnknownException) {
                     result = WiredChestTransferResult.Refused(WiredChestFailure.DatabaseError);
                 }
                 finally {
@@ -378,9 +391,35 @@ public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvid
                 }
             }
 
+        foreach (var overflow in result.Overflow) {
+            Deliver(overflow);
+        }
+
         RefreshChests(request.ChestIds);
 
         return result;
+    }
+
+    // Runs after the payer's locks are released, because the owner's inventory has its own lock.
+    private void Deliver(WiredChestOverflow overflow)
+    {
+        if (clients.GetClientByUserId(overflow.OwnerId) is not { } client || client.GetHabbo() is not { } owner) {
+            return;
+        }
+
+        lock (owner.InventoryMutationSync) {
+            if (owner.Inventory is { } inventory) {
+                foreach (var item in overflow.Items.Where(inventory.Furniture.AddItem)) {
+                    client.Send(new FurniListAddComposer(InventoryItemSnapshot.Capture(item)));
+                }
+            }
+        }
+
+        if (overflow.Coins > 0) {
+            client.Send(new IncomeRewardNotificationComposer(IncomeRewardCategory.WiredChest));
+        }
+
+        client.Send(new RoomNotificationComposer("wired_chests.earnings", "display", "BUBBLE"));
     }
 
     public void Upgrade(GameClient client, Item item, int count)

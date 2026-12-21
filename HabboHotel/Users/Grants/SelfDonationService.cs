@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Plus.Database;
 using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -20,11 +21,21 @@ public interface ISelfDonationService
     Task<SelfDonationResult> Donate(GameClient session, bool isWallItem, int spriteId, string posterId, int amount);
 }
 
+public interface ISelfDonationStore
+{
+    bool HasLimitedItems(uint definitionId);
+}
+
+public sealed class SelfDonationStore(IDatabase database) : ISelfDonationStore
+{
+    public bool HasLimitedItems(uint definitionId) => throw new NotImplementedException();
+}
+
 /// <summary>
 /// The wired sandbox donation tool: a user with <see cref="PermissionKeys.CatalogSelfDonation"/> gives himself furni of one type.
 /// Limited edition furni is refused, so its serial numbers stay unique. Every donation goes to the staff log.
 /// </summary>
-public sealed partial class SelfDonationService(IUserGrantService grants, IItemDataManager itemData, ICatalogManager catalog, ICommandManager commands) : ISelfDonationService
+public sealed partial class SelfDonationService(IUserGrantService grants, IItemDataManager itemData, ICatalogManager catalog, ICommandManager commands, ISelfDonationStore store) : ISelfDonationService
 {
     public const int MaxAmount = 500;
 

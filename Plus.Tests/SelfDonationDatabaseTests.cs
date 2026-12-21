@@ -185,7 +185,7 @@ public sealed class SelfDonationDatabaseTests : IDisposable
         var catalog = CatalogSnapshotTestSupport.Proxy<ICatalogManager>((name, _) => name == "get_Pages" ? pages : throw new InvalidOperationException(name));
         var commands = new CommandManager([], null!, _database, TimeProvider.System, NullLogger<CommandManager>.Instance);
 
-        return new SelfDonationService(grants, items, catalog, commands).Donate(client, isWallItem, spriteId, posterId, amount);
+        return new SelfDonationService(grants, items, catalog, commands, new SelfDonationStore(_database)).Donate(client, isWallItem, spriteId, posterId, amount);
     }
 
     private static ItemDefinition Definition(uint id, string name, int sprite, ItemType type) => new()

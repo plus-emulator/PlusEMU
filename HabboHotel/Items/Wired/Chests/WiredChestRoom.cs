@@ -10,7 +10,8 @@ using Plus.HabboHotel.Users.Inventory.Furniture;
 namespace Plus.HabboHotel.Items.Wired.Chests;
 
 // All calls enter through WiredComponent's room engine. WalletSync joins Plus's live wallet seam.
-public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvider clock, Action<WiredRuntimeEvent> publish)
+public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvider clock, Action<WiredRuntimeEvent> publish,
+    IGameClientManager clients)
 {
     private readonly Dictionary<int, Session> _sessions = [];
     private readonly Dictionary<int, uint> _viewers = [];

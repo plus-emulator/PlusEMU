@@ -50,7 +50,7 @@ public partial class WiredComponent
 
         return completed && result; // A skipped/failed pass is never retried as a second admission.
     }
-    public WiredChestRoom Chests => _chests ??= new(_room, new DatabaseWiredChestStore(_database, _definitions), _clock, evt => Dispatch(evt));
+    public WiredChestRoom Chests => _chests ??= new(_room, new DatabaseWiredChestStore(_database, _definitions), _clock, evt => Dispatch(evt), _clients);
     public void WithChests(Action<WiredChestRoom> action) => _engine.Mutate(() => { action(Chests); return true; });
     public WiredRoomSettings Settings { get; }
     private TimeZoneInfo EffectiveTimeZone => Settings.ExplicitTimeZone ?? WiredRoomSettings.DefaultTimeZone;

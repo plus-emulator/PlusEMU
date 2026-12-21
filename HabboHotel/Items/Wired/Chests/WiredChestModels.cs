@@ -1,3 +1,4 @@
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Items.Wired.Chests;
@@ -98,6 +99,8 @@ public sealed record WiredChestTransfer
     public int Order { get; init; } = 1;
     public int? LiveCredits { get; init; }
     public WiredChestLogType LogType { get; init; }
+    /// <summary>The vault row that receives withdrawn credits; null pays the wallet.</summary>
+    public IncomeRewardCategory? VaultCategory { get; init; }
 }
 
 /// <summary>A log page request. The amount is kept in 1..200 and the page is 1-based, as the hotel answers them.</summary>
@@ -115,9 +118,12 @@ public sealed record WiredChestLogRow(long Id, uint RoomId, WiredChestLogType Ty
 public sealed record WiredChestLogPage(bool ForChest, long ListId, int Total, int Page, int Amount, WiredChestLogRow[] Rows);
 
 public sealed record WiredChestFigures(int Multiplier, int DepositFurni, int DepositCoins, int WithdrawalFurni, int WithdrawalCoins);
+/// <summary>What did not fit in a full chest and went to the chest owner: credits to the vault, furni to the inventory.</summary>
+public sealed record WiredChestOverflow(int OwnerId, int Coins, InventoryItem[] Items);
 public sealed record WiredChestTransferResult(WiredChestFailure? Failure, int Credits, InventoryItem[] Received,
     uint[] Removed, WiredChestFigures Figures, bool Replayed = false)
 {
+    public IReadOnlyList<WiredChestOverflow> Overflow { get; init; } = [];
     public bool Succeeded => Failure == null;
     public static WiredChestTransferResult Refused(WiredChestFailure reason) => new(reason, 0, [], [], new(1, 0, 0, 0, 0));
 }

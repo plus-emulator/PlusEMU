@@ -33,6 +33,7 @@ public sealed class NavigatorPreferenceStoreMariaDbTests
 
         try {
             var database = new RawDatabase(new MySqlConnectionStringBuilder(serverConnection) { Database = schema, AllowUserVariables = true }.ConnectionString);
+
             using (var connection = database.Connection()) {
                 connection.Execute("CREATE TABLE users (id INT(11) NOT NULL PRIMARY KEY) ENGINE=InnoDB; INSERT INTO users VALUES (7), (8);");
                 var sql = File.ReadAllText(HabbiconPacketTests.Repo(Migration));
@@ -89,6 +90,7 @@ public sealed class NavigatorPreferenceStoreMariaDbTests
 
         try {
             var database = new RawDatabase(new MySqlConnectionStringBuilder(serverConnection) { Database = schema, AllowUserVariables = true }.ConnectionString);
+
             using (var connection = database.Connection()) {
                 connection.Execute("""
                     CREATE TABLE users (id INT(11) NOT NULL PRIMARY KEY) ENGINE=InnoDB;

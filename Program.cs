@@ -213,6 +213,9 @@ public static class Program
         return true;
     }
 
+    // Writes the one AIR build whose clients can connect, so a release can ship the matching client.
+    public static void WriteAirBuild(TextWriter output) => throw new NotImplementedException();
+
     // Writes a new 2048-bit handshake key (exponent 65537, what the AIR client uses) and prints its public modulus.
     private static int GenerateRsaKey(string[] args)
     {

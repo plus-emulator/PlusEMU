@@ -18,7 +18,7 @@ public sealed class MessengerPresentationService(IConsoleMessageStore consoleMes
 {
     private const int FriendPageSize = 500;
 
-    public Task ShowFriendList(GameClient session)
+    public async Task ShowFriendList(GameClient session)
     {
         var habbo = session.GetHabbo();
         var friends = habbo.Messenger?.Friends.Values.Select(MessengerBuddySnapshot.Capture).ToImmutableArray() ?? [];
@@ -36,7 +36,9 @@ public sealed class MessengerPresentationService(IConsoleMessageStore consoleMes
             }
         }
 
-        throw new NotImplementedException();
+        foreach (var message in await consoleMessages.TakeOffline(habbo.Id)) {
+            session.Send(new NewConsoleMessageComposer(message.SenderId, message));
+        }
     }
 
     public void ShowFriendRequests(GameClient session)

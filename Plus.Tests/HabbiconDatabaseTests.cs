@@ -531,7 +531,7 @@ public class HabbiconDatabaseTests
     [HabbiconDatabaseFact]
     public async Task FriendHabbiconReachesTheConsoleAsATypedMessageAndIsQueuedForAnOfflineFriend()
     {
-        Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/200_ConsoleMessageHistory.sql")));
+        Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/202_ConsoleMessageHistory.sql")));
         Execute("DELETE FROM chatlogs_console WHERE from_id = 910001; DELETE FROM messenger_offline_messages WHERE from_id = 910001");
         var sender = new Habbo
         {

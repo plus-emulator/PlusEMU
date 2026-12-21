@@ -142,7 +142,7 @@ public sealed class ConsoleMessageStoreDatabaseTests
         });
     }
 
-    private static string Migration => File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/200_ConsoleMessageHistory.sql"));
+    private static string Migration => File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/202_ConsoleMessageHistory.sql"));
 
     private static Task WithStore(Func<ConsoleMessageStore, MySqlConnection, MovableClock, Task> body) =>
         MessengerUtcHabiconTests.WithSchema(async connectionString =>

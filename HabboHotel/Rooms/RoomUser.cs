@@ -590,7 +590,10 @@ public class RoomUser
             return;
         }
 
-        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk)) {
+        var hidden = room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk);
+        var visibility = room.GetWired().TakeSpeechVisibility(this);
+
+        if (hidden) {
             room.GetWired().FinishSpeech();
 
             return;
@@ -606,8 +609,8 @@ public class RoomUser
 
         var gesture = _chatEmotions.GetEmotionsForText(message);
         IServerPacket Packet(int receiver) => shout
-            ? new ShoutComposer(VirtualId, message, gesture, colour, receiver)
-            : new ChatComposer(VirtualId, message, gesture, colour, receiver);
+            ? new ShoutComposer(VirtualId, message, gesture, colour, receiver, visibility?.Colour)
+            : new ChatComposer(VirtualId, message, gesture, colour, receiver, visibility?.Colour);
 
         if (habbo.TentId > 0) {
             room.SendToTent(habbo.Id, habbo.TentId, Packet);
@@ -631,6 +634,10 @@ public class RoomUser
                 }
 
                 if (room.ChatDistance > 0 && Gamemap.TileDistance(X, Y, user.X, user.Y) > room.ChatDistance) {
+                    continue;
+                }
+
+                if (visibility != null && !visibility.Value.Audience.Contains(user.VirtualId)) {
                     continue;
                 }
 

@@ -6,7 +6,7 @@ namespace Plus.Tests;
 
 public sealed class UserUiFlagsMigrationTests
 {
-    private const string Migration = "Database/Migrations/200_UserUiFlags.sql";
+    private const string Migration = "Database/Migrations/205_UserUiFlags.sql";
 
     [RoomComponentDatabaseFact]
     public void TheFriendBarColumnKeepsItsValuesAndThenHoldsEveryUiFlag()

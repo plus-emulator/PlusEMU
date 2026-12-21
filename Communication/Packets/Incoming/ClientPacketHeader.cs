@@ -259,7 +259,7 @@ public static class ClientPacketHeader
     public const uint GetRoomBannedUsersEvent = 3327;
     public const uint ReleaseTicketEvent = 3089;
     public const uint OpenPlayerProfileEvent = 3917;
-    public const uint GetSanctionStatusEvent = 65447;
+    public const uint GetSanctionStatusEvent = 3464;
     public const uint CreditFurniRedeemEvent = 656;
     public const uint DisconnectEvent = 1010;
     public const uint PickupObjectEvent = 586;
@@ -385,7 +385,7 @@ public static class ClientPacketHeader
     public const uint SaveEnforcedCategorySettingsEvent = 3823;
     public const uint RespectPetEvent = 3739;
     public const uint GetMarketplaceCanMakeOfferEvent = 2442;
-    public const uint UpdateMagicTileAdjacentEvent = 65449;
+    public const uint UpdateMagicTileAdjacentEvent = 321;
     public const uint UpdateMagicTileEvent = 1533;
     public const uint GetStickyNoteEvent = 3622;
     public const uint IgnoreUserEvent = 1042;
@@ -465,8 +465,8 @@ public static class ClientPacketHeader
     public const uint ClaimHabbiconEvent = 3961;
     public const uint FavoriteHabbiconEvent = 882;
     public const uint UnfavoriteHabbiconEvent = 1143;
-    public const uint UnseenResetCategoryEvent = 65428;
-    public const uint UnseenResetItemsEvent = 65459;
+    public const uint UnseenResetCategoryEvent = 2733;
+    public const uint UnseenResetItemsEvent = 1721;
     public const uint SendMessengerMessageEvent = 4902;
     // Camera internal IDs; wire IDs are revision-specific.
     public const uint InitCameraEvent = 526;

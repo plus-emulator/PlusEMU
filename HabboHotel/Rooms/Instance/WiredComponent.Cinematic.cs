@@ -18,9 +18,16 @@ public partial class WiredComponent
 
     private readonly Lock _cinematicLock = new();
     private readonly Dictionary<int, CinematicViewer> _cinematic = [];
-    private readonly Dictionary<WiredRuntimeContext, List<(RoomUser Viewer, CinematicWiredOperation Operation)>> _pendingCinematic =
-        new(ReferenceEqualityComparer.Instance);
+    private readonly List<(RoomUser Viewer, object Key, Action Apply)> _cinematicOffers = [];
+    private readonly List<CinematicPacket> _cinematicPackets = [];
     private int _speechIds;
+
+    private sealed class CinematicPacket(WiredRuntimeEvent @event, long delay)
+    {
+        public WiredRuntimeEvent Event { get; } = @event;
+        public long Delay { get; } = delay;
+        public List<(RoomUser Viewer, CinematicWiredOperation Operation)> Operations { get; } = [];
+    }
 
     private sealed class CinematicViewer
     {
@@ -145,39 +152,52 @@ public partial class WiredComponent
     }
 
     /// <summary>
-    /// Queues one operation for a viewer. After the flash of the stack each viewer gets one packet with its operations in the order
-    /// the effects ran.
+    /// An effect wants to do this for the viewer. When the effects that run together have made their offers, the viewer gets one random
+    /// offer per key.
+    /// </summary>
+    internal void OfferCinematic(RoomUser viewer, object key, Action apply) => _cinematicOffers.Add((viewer, key, apply));
+
+    private void SettleCinematicOffers(Random random)
+    {
+        var offers = _cinematicOffers.ToArray();
+        _cinematicOffers.Clear();
+        random.Shuffle(offers);
+
+        foreach (var (_, _, apply) in offers.DistinctBy(offer => (offer.Viewer, offer.Key))) {
+            apply();
+        }
+    }
+
+    /// <summary>
+    /// Queues one operation for a viewer. After the flash each viewer gets one packet per event and delay, with its operations in the
+    /// order they were queued.
     /// </summary>
     internal void SendCinematic(WiredRuntimeContext context, RoomUser viewer, CinematicWiredOperation operation)
     {
-        if (viewer.IsBot) {
-            return;
-        }
+        var delay = _engine.ExecutingDelay;
+        CinematicPacket started;
 
         lock (_cinematicLock) {
-            if (_pendingCinematic.TryGetValue(context, out var pending)) {
-                pending.Add((viewer, operation));
+            if (_cinematicPackets.Find(packet => ReferenceEquals(packet.Event, context.Event) && packet.Delay == delay) is { } open) {
+                open.Operations.Add((viewer, operation));
 
                 return;
             }
 
-            _pendingCinematic[context] = [(viewer, operation)];
+            started = new(context.Event, delay) { Operations = { (viewer, operation) } };
+            _cinematicPackets.Add(started);
         }
 
-        AfterFlash(() => FlushCinematic(context), context);
+        AfterFlash(() => FlushCinematic(started), context);
     }
 
-    private void FlushCinematic(WiredRuntimeContext context)
+    private void FlushCinematic(CinematicPacket packet)
     {
-        List<(RoomUser Viewer, CinematicWiredOperation Operation)>? pending;
-
         lock (_cinematicLock) {
-            if (!_pendingCinematic.Remove(context, out pending)) {
-                return;
-            }
+            _cinematicPackets.Remove(packet);
         }
 
-        foreach (var group in pending.GroupBy(entry => entry.Viewer)) {
+        foreach (var group in packet.Operations.GroupBy(entry => entry.Viewer)) {
             group.Key.GetClient()?.Send(new CinematicWiredComposer(_room.Id, [.. group.Select(entry => entry.Operation)]));
         }
     }

@@ -11,7 +11,8 @@ namespace Plus.HabboHotel.Items.Wired.Cinematic;
 /// <summary>
 /// The cinematic effects and Play Trax Sound. A camera operation goes only to the affected users. Move,
 /// follow, zoom, shake, speech, close speech, walk to furni and the Dizzy, Blind and Blur camera effects need the user's camera
-/// under Wired control and skip a user without it; other operations do not.
+/// under Wired control and skip a user without it; other operations do not. Each effect makes offers; when several effects run together,
+/// a viewer gets one offer per key.
 /// </summary>
 internal static class WiredCinematicActions
 {
@@ -29,21 +30,22 @@ internal static class WiredCinematicActions
 
         switch (name) {
             case WiredCinematicRules.ControlCamera:
-                return Send(context, users("viewers"), ControlCode, p,
+                return Offer(context, Humans(users("viewers")), ControlCode, p,
                     viewer => wired.ControlCamera(viewer, new(p[4], p[6] == 1, p[1] == 1, p[0] == 1, p[5] == 1)));
             case WiredCinematicRules.StopCamera:
-                return Send(context, users("viewers"), StopCode, p, wired.ReleaseCamera);
+                return Offer(context, Humans(users("viewers")), StopCode, p, wired.ReleaseCamera);
             case WiredCinematicRules.CameraShake:
-                return SendControlled(context, users("viewers"), new(ShakeCode, p));
+                return Offer(context, Controlled(context, users("viewers")), ShakeCode, p);
             case WiredCinematicRules.ZoomCamera:
-                return SendControlled(context, users("viewers"), new(ZoomCode, p));
+                return Offer(context, Controlled(context, users("viewers")), ZoomCode, p);
             case WiredCinematicRules.CameraFx:
-                return p[0] is 2 or 3 or 9 ? SendControlled(context, users("viewers"), new(FxCode, p)) : Send(context, users("viewers"), FxCode, p);
+                // Camera effects of different types do not compete.
+                return Offer(context, p[0] is 2 or 3 or 9 ? Controlled(context, users("viewers")) : Humans(users("viewers")), FxCode, p, key: p[0]);
             case WiredCinematicRules.MoveCamera:
-                return SendTargets(context, users("viewers"), Objects(p[2] == 1, "target", furni, users), random, MoveCode,
+                return OfferTargets(context, users("viewers"), Objects(p[2] == 1, "target", furni, users), random, MoveCode,
                     target => [p[0], p[1], target.X, target.Y, target.Z, target.Category, target.Id]);
             case WiredCinematicRules.FollowObject:
-                return SendTargets(context, users("viewers"), Objects(p[0] == 1, "target", furni, users), random, FollowCode,
+                return OfferTargets(context, users("viewers"), Objects(p[0] == 1, "target", furni, users), random, FollowCode,
                     target => [target.Category, target.Id]);
             case WiredCinematicRules.Darkness:
                 return Darkness(context, config, furni, users, random);
@@ -60,28 +62,29 @@ internal static class WiredCinematicActions
         }
     }
 
-    private static bool Send(WiredRuntimeContext context, IEnumerable<RoomUser> viewers, int code, ImmutableArray<int> values,
-        Action<RoomUser>? apply = null)
+    private static bool Offer(WiredRuntimeContext context, RoomUser[] viewers, int code, ImmutableArray<int> values, Action<RoomUser>? apply = null,
+        int key = 0)
     {
-        var sent = false;
+        var wired = context.Room.GetWired();
 
-        foreach (var viewer in viewers.Where(user => !user.IsBot)) {
-            apply?.Invoke(viewer);
-            context.Room.GetWired().SendCinematic(context, viewer, new(code, values));
-            sent = true;
+        foreach (var viewer in viewers) {
+            wired.OfferCinematic(viewer, key, () =>
+            {
+                apply?.Invoke(viewer);
+                wired.SendCinematic(context, viewer, new(code, values));
+            });
         }
 
-        return sent;
+        return viewers.Length > 0;
     }
 
-    private static bool SendControlled(WiredRuntimeContext context, RoomUser[] viewers, CinematicWiredOperation operation) =>
-        Send(context, Controlled(context, viewers), operation.Code, operation.Params);
+    private static RoomUser[] Humans(RoomUser[] users) => [.. users.Where(user => !user.IsBot)];
 
     /// <summary>The users under camera control. An affected user without it logs an error.</summary>
     private static RoomUser[] Controlled(WiredRuntimeContext context, RoomUser[] users)
     {
         var wired = context.Room.GetWired();
-        var humans = users.Where(user => !user.IsBot).ToArray();
+        var humans = Humans(users);
         var controlled = humans.Where(wired.IsCameraControlled).ToArray();
 
         if (controlled.Length < humans.Length) {
@@ -91,13 +94,13 @@ internal static class WiredCinematicActions
         return controlled;
     }
 
-    private static bool SendTargets(WiredRuntimeContext context, RoomUser[] viewers, CinematicObject[] targets, Random random, int code,
+    private static bool OfferTargets(WiredRuntimeContext context, RoomUser[] viewers, CinematicObject[] targets, Random random, int code,
         Func<CinematicObject, ImmutableArray<int>> values)
     {
         var split = Split(Controlled(context, viewers), targets, random);
 
         foreach (var (viewer, target) in split) {
-            context.Room.GetWired().SendCinematic(context, viewer, new(code, values(target)));
+            Offer(context, [viewer], code, values(target));
         }
 
         return split.Length > 0;
@@ -141,7 +144,7 @@ internal static class WiredCinematicActions
         var targets = p[0] != 0 ? [] : Objects(p[10] == 1, "target", furni, users);
         var (category, id) = targets.Length == 0 ? (WiredCinematicRules.AvatarCategory, -1) : targets[random.Next(targets.Length)].Key;
 
-        return Send(context, users("viewers"), DarknessCode,
+        return Offer(context, Humans(users("viewers")), DarknessCode,
             [p[0], (int)Math.Clamp(amount, 0, 100), (int)Math.Clamp(radius, 1, 25), p[7], p[8], p[9], category, id]);
     }
 
@@ -172,25 +175,26 @@ internal static class WiredCinematicActions
         var change = SpeechChange(context, config, random);
         var speakers = Objects(p[0] == 1, "speaker", furni, users);
         var (timeout, next) = (p[1] == 1 ? p[2] : 0, p[4] == 1 ? p[5] : -1);
-        var sent = false;
+        var viewers = Controlled(context, users("viewers"));
 
-        // Each viewer gets the cards in its own random order. A card refused for the card limit uses no speech id and logs an error.
-        foreach (var viewer in Controlled(context, users("viewers"))) {
-            random.Shuffle(speakers);
-
+        foreach (var viewer in viewers) {
             foreach (var speaker in speakers) {
-                if (wired.OpenSpeech(viewer, speaker.Key, timeout, next, change) is not { } speechId) {
-                    wired.RecordError(WiredErrorKind.CinematicSpeechLimit);
-                    continue;
-                }
+                wired.OfferCinematic(viewer, speaker.Key, () =>
+                {
+                    // A card refused for the card limit uses no speech id and logs an error.
+                    if (wired.OpenSpeech(viewer, speaker.Key, timeout, next, change) is not { } speechId) {
+                        wired.RecordError(WiredErrorKind.CinematicSpeechLimit);
 
-                wired.SendCinematic(context, viewer, new(CinematicWiredOperation.SpeechCode,
-                    [speaker.Category, speaker.Id, timeout, p[3], next, speechId, p[10]], config.Text));
-                sent = true;
+                        return;
+                    }
+
+                    wired.SendCinematic(context, viewer, new(CinematicWiredOperation.SpeechCode,
+                        [speaker.Category, speaker.Id, timeout, p[3], next, speechId, p[10]], config.Text));
+                });
             }
         }
 
-        return sent;
+        return viewers.Length * speakers.Length > 0;
     }
 
     // What the cards of one run change when they disappear, or null when they change nothing.
@@ -210,18 +214,20 @@ internal static class WiredCinematicActions
     {
         var wired = context.Room.GetWired();
         var viewers = Controlled(context, users("viewers"));
-        var sent = false;
+        var speakers = Objects(P(config, 0) == 1, "target", furni, users);
 
-        foreach (var speaker in Objects(P(config, 0) == 1, "target", furni, users)) {
-            foreach (var viewer in viewers) {
-                if (wired.CloseSpeech(viewer, speaker.Key)) {
-                    wired.SendCinematic(context, viewer, new(CloseSpeechCode, [speaker.Category, speaker.Id]));
-                    sent = true;
-                }
+        foreach (var viewer in viewers) {
+            foreach (var speaker in speakers) {
+                wired.OfferCinematic(viewer, speaker.Key, () =>
+                {
+                    if (wired.CloseSpeech(viewer, speaker.Key)) {
+                        wired.SendCinematic(context, viewer, new(CloseSpeechCode, [speaker.Category, speaker.Id]));
+                    }
+                });
             }
         }
 
-        return sent;
+        return viewers.Length * speakers.Length > 0;
     }
 
     // A user whose target stands on a blocked tile does not walk.
@@ -230,7 +236,7 @@ internal static class WiredCinematicActions
         var split = Split(Controlled(context, walkers), [.. targets.Where(item => item.IsFloorItem)], random);
 
         foreach (var (user, target) in split) {
-            user.MoveTo(target.GetX, target.GetY);
+            context.Room.GetWired().OfferCinematic(user, 0, () => user.MoveTo(target.GetX, target.GetY));
         }
 
         return split.Length > 0;

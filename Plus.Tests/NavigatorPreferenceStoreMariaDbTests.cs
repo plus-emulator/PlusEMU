@@ -9,7 +9,7 @@ namespace Plus.Tests;
 
 public sealed class NavigatorPreferenceStoreMariaDbTests
 {
-    private const string Migration = "Database/Migrations/200_NavigatorPreferences.sql";
+    private const string Migration = "Database/Migrations/201_NavigatorPreferences.sql";
     private static readonly string[] Tables =
         ["user_navigator_settings", "user_navigator_collapsed_categories", "user_navigator_view_modes", "user_navigator_saved_searches"];
 

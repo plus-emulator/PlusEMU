@@ -1,0 +1,228 @@
+using System.Reflection;
+using Plus.Communication.Packets.Incoming.Rooms.Furni.Wired;
+using Plus.HabboHotel.Items.Wired.Variables;
+using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Instance;
+using Xunit;
+
+namespace Plus.Tests;
+
+// When a cinematic speech card disappears, the Speech box changes a user variable of the viewer, but only for the reasons its mask
+// lists: 1 Next, 2 timeout, 4 replaced, 8 closed by Wired, 16 the speaker left.
+public partial class PlacedFurniRoomTests
+{
+    private const uint CineScore = 1150, CineBonus = 1151;
+    private const int CineNext = 1, CineTimeout = 2, CineReplaced = 4, CineClosed = 8, CineSpeakerLeft = 16;
+
+    [Fact]
+    public async Task CinematicSpeechNextWithTheNextBitChangesTheViewersVariable()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineNext));
+        Say(visitor, "talk");
+
+        await Complete(visitorClient, 1, 0);
+
+        Assert.Equal(15, Score(wired, visitor));
+        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechATimeoutWithoutTheTimeoutBitChangesNothing()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineNext));
+        Say(visitor, "talk");
+
+        await Complete(visitorClient, 1, 1);
+
+        Assert.Equal(10, Score(wired, visitor));
+        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechAReplacedCardWithTheReplaceBitChangesTheVariableOnce()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineReplaced));
+        Say(visitor, "talk");
+        Assert.Equal(10, Score(wired, visitor));
+
+        Say(visitor, "talk");
+        Assert.Equal(15, Score(wired, visitor));
+        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
+
+        await Complete(visitorClient, 1, 0);
+        await Complete(visitorClient, 2, 0);
+        Assert.Equal(15, Score(wired, visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechClosedByCloseSpeechWithTheClosedBitChangesTheVariable()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineClosed));
+        Say(visitor, "talk");
+
+        Say(visitor, "close");
+        await Complete(visitorClient, 1, 0);
+
+        Assert.Equal(15, Score(wired, visitor));
+        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechClosedByStopCameraCountsAsClosedByWired()
+    {
+        var (wired, visitor, _) = await CineScoreRoom(CineSpeech(CineClosed));
+        Say(visitor, "talk");
+
+        Say(visitor, "stop");
+
+        Assert.Equal(15, Score(wired, visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechClosedBySkipCountsAsClosedByWired()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineClosed));
+        Say(visitor, "talk");
+
+        await new SkipCinematicCameraEvent().Parse(visitorClient, ClientPacket());
+
+        Assert.Equal(15, Score(wired, visitor));
+        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechAMissingSpeakerWithTheSpeakerLeftBitChangesTheVariable()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineSpeakerLeft | CineTimeout));
+        Say(visitor, "talk");
+
+        await Complete(visitorClient, 1, 2);
+
+        Assert.Equal(15, Score(wired, visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechASecondCompletionOfTheSameCardChangesNothing()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineNext));
+        Say(visitor, "talk");
+
+        await Complete(visitorClient, 1, 0);
+        await Complete(visitorClient, 1, 0);
+
+        Assert.Equal(15, Score(wired, visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechACompletionFromAnotherUserChangesNothing()
+    {
+        var (wired, visitor, _) = await CineScoreRoom(CineSpeech(CineNext));
+        Say(visitor, "talk");
+
+        await Complete(_client, 1, 0);
+
+        Assert.Equal(10, Score(wired, visitor));
+        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechAVariableOperandIsReadWhenTheCardOpens()
+    {
+        int[] speech = [1, 1, 4000, 1, 1, 1000, 1, 1, 5, 1, 0, CineNext];
+        var (wired, visitor, visitorClient) = await CineScoreRoom(speech, $"user:{CineBonus}");
+        Say(visitor, "talk");
+        SetUserVariable(wired, visitor, CineBonus, 100);
+
+        await Complete(visitorClient, 1, 0);
+
+        Assert.Equal(17, Score(wired, visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechWithoutAVariableToChangeACompletionChangesNothing()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineNext), variable: "0");
+        Say(visitor, "talk");
+
+        await Complete(visitorClient, 1, 0);
+
+        Assert.Equal(10, Score(wired, visitor));
+        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+    }
+
+    [Fact]
+    public async Task CinematicSpeechAViewerWithoutTheVariableGetsNone()
+    {
+        var (wired, visitor, visitorClient) = await CineScoreRoom(CineSpeech(CineNext));
+        RemoveUserVariable(wired, visitor, CineScore);
+        Say(visitor, "talk");
+
+        await Complete(visitorClient, 1, 0);
+
+        Assert.Null(ReadUserVariable(wired, visitor, CineScore));
+    }
+
+    // Speaker is the triggering user, timeout and Next on, the score gets "+ 5" when the card disappears for a reason of the mask.
+    private static int[] CineSpeech(int mask) => [1, 1, 4000, 1, 1, 1000, 1, 0, 5, 1, 0, mask];
+
+    // The visitor's camera is controlled and the visitor has score 10 and bonus 7. "talk" opens a Speech card of the visitor for the visitor,
+    // "close" closes it with Close Speech and "stop" runs Stop Camera.
+    private async Task<(WiredComponent Wired, RoomUser Visitor, TestClient VisitorClient)> CineScoreRoom(int[] speech, string operand = "0",
+        string variable = "user:1150")
+    {
+        var (wired, _, visitor, visitorClient, _) = CinematicRoom();
+        await CineStack(0, "go", ("wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 1, 1, 0, 0]));
+        await CineStack(2, "close", ("wf_act_cine_close_speech", [1]));
+        await CineStack(3, "stop", ("wf_act_cine_stop_camera", [400, 1]));
+        var module = new WiredVariableModule(RoomId, new CineScoreDirectory(), new MemoryWiredVariableStore(), TimeProvider.System);
+        typeof(WiredRoomVariables).GetField("<Module>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(wired.Variables, module);
+        AddSpeechBox(CineSay + 1, "wf_trg_says_something", new() { IntParams = [1, 0, 0], Text = "talk" }, 0, 1, 0);
+        AddVariableBox(CineBox + 5, "wf_act_cine_speech", speech, [variable, operand], 1, 1, 0);
+        SetUserVariable(wired, visitor, CineScore, 10);
+        SetUserVariable(wired, visitor, CineBonus, 7);
+        Say(visitor, "go");
+        ClearPackets(visitorClient);
+
+        return (wired, visitor, visitorClient);
+    }
+
+    private static Task Complete(TestClient client, int speechId, int reason) =>
+        new CompleteCinematicSpeechEvent().Parse(client, ClientPacket((int)RoomId, speechId, reason));
+
+    private static long? Score(WiredComponent wired, RoomUser user) => ReadUserVariable(wired, user, CineScore);
+
+    private static long? ReadUserVariable(WiredComponent wired, RoomUser user, uint id)
+    {
+        var (reference, holder, frame) = UserVariable(wired, user, id);
+
+        return wired.Variables.Module.Read(reference, holder, frame)?.Value;
+    }
+
+    private static void SetUserVariable(WiredComponent wired, RoomUser user, uint id, long value)
+    {
+        var (reference, holder, frame) = UserVariable(wired, user, id);
+        Assert.True(wired.Variables.Module.Mutate(reference, holder, WiredVariableMutation.Replace, value, frame));
+    }
+
+    private static void RemoveUserVariable(WiredComponent wired, RoomUser user, uint id)
+    {
+        var (reference, holder, frame) = UserVariable(wired, user, id);
+        Assert.True(wired.Variables.Module.Mutate(reference, holder, WiredVariableMutation.Remove, 0, frame));
+    }
+
+    private static (WiredVariableReference, WiredVariableHolder, WiredVariableFrame) UserVariable(WiredComponent wired, RoomUser user, uint id)
+    {
+        Assert.True(wired.Variables.Module.TryResolveCatalogId($"user:{id}", WiredVariableTarget.User, out var reference));
+        var holder = WiredVariableRuntimeFrames.UserHolder(user);
+
+        return (reference, holder, new(RoomId, [holder]));
+    }
+
+    private sealed class CineScoreDirectory : IWiredVariableDirectory
+    {
+        public uint? GetRoomOwner(uint roomId) => 7;
+        public WiredVariableDefinition? Find(uint id) => id is CineScore or CineBonus
+            ? new(id, RoomId, 7, id == CineScore ? "score" : "bonus", WiredVariableTarget.User, WiredVariableAvailability.RoomActive, true) : null;
+    }
+}

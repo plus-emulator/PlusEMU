@@ -143,6 +143,8 @@ public sealed class CinematicWiredEditorTests
         { "wf_act_cine_speech", [2, 2, 999, 2, 2, 60001, 99, 2, 5, 5, 2, 32], [1, 1, 1000, 1, 1, 60000, 0, 1, 5, 0, 0, 0] },
         { "wf_act_cine_speech", [-1, 1, -1, -1, 1, -1, -1, 0, -1, 0, -1, -1], [1, 1, 1000, 1, 1, 0, 0, 0, -1, 0, 0, 31] },
         { "wf_act_cine_speech", [1, 1, 60000, 0, 0, 0, 1, 0, 1, 1, 1, 31], [1, 1, 60000, 0, 0, 0, 1, 0, 1, 1, 1, 31] },
+        { "wf_act_cine_speech", [1, 0, 3000, 1, 1, 1000, 41, 0, 1, 1, 0, 3], [1, 0, 3000, 1, 1, 1000, 41, 0, 1, 1, 0, 3] },
+        { "wf_act_cine_speech", [1, 0, 3000, 1, 1, 1000, 7, 0, 1, 1, 0, 3], [1, 0, 3000, 1, 1, 1000, 0, 0, 1, 1, 0, 3] },
         { "wf_act_cine_close_speech", [2], [1] },
         { "wf_act_user_walk_to_furni", [1, 2], [] },
         { "wf_act_play_trax_sound", [80, 0, 0, -20, 0, 0], [80, 0, 1, -20, 0, 0] },
@@ -178,6 +180,7 @@ public sealed class CinematicWiredEditorTests
     [Theory]
     [InlineData("n,n")]
     [InlineData("")]
+    [InlineData("nosuchvar,n")]
     public void AnEmptyVariableSlotIsStoredAsZero(string sent)
     {
         var variables = sent.Length == 0 ? [] : sent.Split(',');

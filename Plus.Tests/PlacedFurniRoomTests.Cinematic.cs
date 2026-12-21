@@ -626,7 +626,7 @@ public partial class PlacedFurniRoomTests
     }
 
     // The editor save envelope with the box's default sources and empty variable slots. Picks go to the first furni slot.
-    private async Task<string> SaveCine(uint id, string name, int[] ints, string text = "", uint[]? picks = null)
+    private async Task<string> SaveCine(uint id, string name, int[] ints, string text = "", uint[]? picks = null, int[]? users = null)
     {
         Assert.True(WiredBoxRegistry.TryGet(name, out var descriptor));
         var defaults = WiredNativeEditorProjection.DefaultNative(descriptor);
@@ -636,7 +636,7 @@ public partial class PlacedFurniRoomTests
             (int)id, ints.Length, .. ints.Cast<object>(), text, picks.Length, .. picks.Select(pick => (object)(int)pick),
             .. descriptor.Category == WiredBoxCategory.Trigger ? Array.Empty<object>() : [0],
             defaults.FurniSourceTypes.Length, .. defaults.FurniSourceTypes.Select((type, slot) => (object)(slot == 0 && picks.Length > 0 ? 100 : type)),
-            defaults.UserSourceTypes.Length, .. defaults.UserSourceTypes.Select(type => (object)type),
+            (users ?? [.. defaults.UserSourceTypes]).Length, .. (users ?? [.. defaults.UserSourceTypes]).Select(type => (object)type),
             defaults.VariableIds.Length, .. defaults.VariableIds.Select(_ => (object)WiredVariableAbsent.WireId),
             0
         ];

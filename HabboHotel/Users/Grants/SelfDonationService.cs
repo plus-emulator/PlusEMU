@@ -1,6 +1,8 @@
+using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Permissions;
+using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Users.Grants;
@@ -14,15 +16,15 @@ public enum SelfDonationResult
 
 public interface ISelfDonationService
 {
-    Task<SelfDonationResult> Donate(GameClient session, bool isWallItem, int spriteId, int amount);
+    Task<SelfDonationResult> Donate(GameClient session, bool isWallItem, int spriteId, string posterId, int amount);
 }
 
 /// <summary>The wired sandbox donation tool: a user with <see cref="PermissionKeys.CatalogSelfDonation"/> gives himself furni of one type.</summary>
-public sealed class SelfDonationService(IUserGrantService grants, IItemDataManager itemData) : ISelfDonationService
+public sealed class SelfDonationService(IUserGrantService grants, IItemDataManager itemData, ICatalogManager catalog, ICommandManager commands) : ISelfDonationService
 {
     public const int MaxAmount = 500;
 
-    public async Task<SelfDonationResult> Donate(GameClient session, bool isWallItem, int spriteId, int amount)
+    public async Task<SelfDonationResult> Donate(GameClient session, bool isWallItem, int spriteId, string posterId, int amount)
     {
         var habbo = session.GetHabbo();
 

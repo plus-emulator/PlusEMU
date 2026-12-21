@@ -72,7 +72,7 @@ public class SelfDonationTests
         (bool, int, int)? asked = null;
         var donations = CatalogSnapshotTestSupport.Proxy<ISelfDonationService>((_, args) =>
         {
-            asked = ((bool)args[1]!, (int)args[2]!, (int)args[3]!);
+            asked = ((bool)args[1]!, (int)args[2]!, (int)args[4]!);
 
             return Task.FromResult(SelfDonationResult.NotAllowed);
         });
@@ -115,7 +115,7 @@ public class SelfDonationTests
             return Task.FromResult(_outcome);
         });
 
-        return new SelfDonationService(grants, itemData).Donate(client, isWallItem, spriteId, amount);
+        return new SelfDonationService(grants, itemData, null!, null!).Donate(client, isWallItem, spriteId, "", amount);
     }
 
     private static GameClient Allowed() => Client([PermissionKeys.CatalogSelfDonation]);

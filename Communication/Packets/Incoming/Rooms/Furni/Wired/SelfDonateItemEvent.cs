@@ -10,10 +10,10 @@ internal class SelfDonateItemEvent(ISelfDonationService donations) : IPacketEven
     {
         var isWallItem = packet.ReadBool();
         var spriteId = packet.ReadInt();
-        packet.ReadString();
+        var posterId = packet.ReadString();
         var amount = packet.ReadInt();
         packet.ReadString();
 
-        session.Send(new SelfDonationResultComposer(await donations.Donate(session, isWallItem, spriteId, amount)));
+        session.Send(new SelfDonationResultComposer(await donations.Donate(session, isWallItem, spriteId, posterId, amount)));
     }
 }

@@ -136,7 +136,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
             return GrantOutcome.Fail(GrantOutcome.UserNotFound);
         }
 
-        var created = items.CreateMultipleItems(definition!, userId, "", amount);
+        var created = items.CreateMultipleItems(definition!, userId, extraData, amount);
 
         // The items are stored; an online user whose inventory is not loaded picks them up from storage later.
         // So a failure to show them does not undo the gift.

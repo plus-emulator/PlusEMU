@@ -176,6 +176,7 @@ public static class ClientPacketHeader
 
     public const uint RemoveMyRightsEvent = 878;
     public const uint GiveHandItemEvent = 3458;
+    public const uint PassCarryItemToPetEvent = 3825;
     public const uint GoToHotelViewEvent = 1454;
     public const uint GetRoomFilterListEvent = 2828;
     public const uint GetPromoArticlesEvent = 2420;
@@ -530,6 +531,8 @@ public static class ClientPacketHeader
     public const uint GetWiredContractContentsEvent = 2361;
     public const uint UpdateWiredContractEvent = 1639;
     public const uint WiredContextMenuClickEvent = 1390;
+    // Wired tools sandbox donation.
+    public const uint SelfDonateItemEvent = 3403;
     // Wired monitor. The monitor tab sends both requests together.
     public const uint GetWiredRoomStatsEvent = 283;
     public const uint GetWiredErrorLogsEvent = 47;

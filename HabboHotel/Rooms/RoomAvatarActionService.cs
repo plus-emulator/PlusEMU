@@ -14,6 +14,7 @@ public interface IRoomAvatarActionService
 {
     void Move(GameClient session, int x, int y);
     void GiveHandItem(Room room, GameClient session, int userId);
+    void GiveHandItemToPet(Room room, GameClient session, int petId);
     void PerformAction(Room room, GameClient session, int action);
     void Dance(Room room, GameClient session, int danceId);
     void SetPosture(GameClient session, int posture);
@@ -99,6 +100,8 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
         actor.CarryItem(0);
         target.DanceId = 0;
     }
+
+    public void GiveHandItemToPet(Room room, GameClient session, int petId) => throw new NotImplementedException();
 
     private sealed record ExpressionRule(WiredAvatarAction? Wired = null, TimeSpan? CountsFor = null, bool ClubOnly = false);
 

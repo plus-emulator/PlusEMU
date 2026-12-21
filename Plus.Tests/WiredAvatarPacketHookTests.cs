@@ -515,6 +515,7 @@ public partial class WiredAvatarPacketHookTests
         public int HandTarget;
         public void Move(GameClient session, int x, int y) => MoveTarget = (x, y);
         public void GiveHandItem(Room room, GameClient session, int userId) => HandTarget = userId;
+        public void GiveHandItemToPet(Room room, GameClient session, int petId) => throw new NotSupportedException();
         public void PerformAction(Room room, GameClient session, int action) => Action = action;
         public void Dance(Room room, GameClient session, int danceId) => DanceId = danceId;
         public void SetPosture(GameClient session, int posture) => Posture = posture;

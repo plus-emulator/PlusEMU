@@ -69,6 +69,7 @@ public static class ServerPacketHeader
     public const uint SleepComposer = 20;
     public const uint DanceComposer = 2076;
     public const uint CarryObjectComposer = 1991;
+    public const uint HandItemReceivedComposer = 3103;
     public const uint AvatarEffectComposer = 278;
 
     // Room Chat
@@ -345,6 +346,8 @@ public static class ServerPacketHeader
     public const uint InstantMessageErrorComposer = 3165;
     public const uint GnomeBoxComposer = 976;
     public const uint IgnoreStatusComposer = 1568;
+    public const uint BlockListComposer = 2627;
+    public const uint BlockUserUpdateComposer = 618;
     public const uint PetInformationComposer = 549;
     public const uint NavigatorSearchResultSetComposer = 10;
     public const uint ConcurrentUsersGoalProgressComposer = 1079;

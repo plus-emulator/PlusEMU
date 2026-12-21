@@ -273,6 +273,7 @@ public static class ClientPacketHeader
     public const uint GetRelationshipsEvent = 1727;
     public const uint SetMessengerInviteStatusEvent = 805;
     public const uint UseFurnitureEvent = 1968;
+    public const uint SetRandomStateEvent = 779;
     public const uint GetUserFlatCatsEvent = 2414;
     public const uint AssignRightsEvent = 498;
     public const uint GetRoomBannedUsersEvent = 3327;
@@ -408,6 +409,9 @@ public static class ClientPacketHeader
     public const uint UpdateMagicTileEvent = 1533;
     public const uint GetStickyNoteEvent = 3622;
     public const uint IgnoreUserEvent = 1042;
+    public const uint BlockListInitEvent = 1458;
+    public const uint BlockUserEvent = 990;
+    public const uint UnblockUserEvent = 3280;
     public const uint BanUserEvent = 1450;
     public const uint UpdateForumSettingsEvent = 3205;
     public const uint GetRoomRightsEvent = 1701;

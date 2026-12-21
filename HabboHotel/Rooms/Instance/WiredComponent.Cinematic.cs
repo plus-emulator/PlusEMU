@@ -28,7 +28,16 @@ public partial class WiredComponent
         public readonly Dictionary<(int Category, int Id), SpeechCard> Cards = [];
     }
 
-    private sealed record SpeechCard(int SpeechId, CinematicSpeechChange? Change);
+    // The timeout is 0 and the Next delay -1 when the box does not offer them.
+    private sealed record SpeechCard(int SpeechId, long OpenedAt, int TimeoutMs, int NextMs, CinematicSpeechChange? Change)
+    {
+        public bool Accepts(int reason, long now) => reason switch
+        {
+            0 => NextMs >= 0 && now - OpenedAt >= NextMs,
+            1 => TimeoutMs > 0 && now - OpenedAt >= TimeoutMs,
+            _ => true
+        };
+    }
 
     internal bool IsCameraControlled(RoomUser user)
     {
@@ -87,7 +96,7 @@ public partial class WiredComponent
     /// Opens or replaces the card of a speaker for a viewer and returns its new speech id. Null when the viewer already has the most
     /// cards open; a replace is always allowed.
     /// </summary>
-    internal int? OpenSpeech(RoomUser viewer, (int Category, int Id) speaker, CinematicSpeechChange? change = null)
+    internal int? OpenSpeech(RoomUser viewer, (int Category, int Id) speaker, int timeoutMs, int nextMs, CinematicSpeechChange? change)
     {
         SpeechCard? replaced;
         int speechId;
@@ -100,7 +109,7 @@ public partial class WiredComponent
             }
 
             speechId = ++_speechIds;
-            cards[speaker] = new(speechId, change);
+            cards[speaker] = new(speechId, _engine.NowMilliseconds, timeoutMs, nextMs, change);
         }
 
         ChangeOnSpeechEnd(viewer, replaced is null ? [] : [replaced], SpeechReplaced);
@@ -108,7 +117,8 @@ public partial class WiredComponent
         return speechId;
     }
 
-    internal void CloseSpeech(RoomUser viewer, (int Category, int Id) speaker)
+    /// <summary>Closes the viewer's card of the speaker. False when the viewer has none.</summary>
+    internal bool CloseSpeech(RoomUser viewer, (int Category, int Id) speaker)
     {
         SpeechCard? closed = null;
 
@@ -118,7 +128,13 @@ public partial class WiredComponent
             }
         }
 
-        ChangeOnSpeechEnd(viewer, closed is null ? [] : [closed], SpeechClosed);
+        if (closed is null) {
+            return false;
+        }
+
+        ChangeOnSpeechEnd(viewer, [closed], SpeechClosed);
+
+        return true;
     }
 
     internal int OpenCinematicSpeeches(RoomUser user)
@@ -184,7 +200,6 @@ public partial class WiredComponent
         }
 
         int zoomBack;
-        SpeechCard[] cards;
 
         lock (_cinematicLock) {
             if (!_cinematic.TryGetValue(habbo.Id, out var viewer) || viewer.Control is not { } control
@@ -193,46 +208,54 @@ public partial class WiredComponent
             }
 
             zoomBack = control.ZoomBackMs;
-            cards = [.. viewer.Cards.Values];
             _cinematic.Remove(habbo.Id);
         }
 
         session.Send(new CinematicWiredComposer(_room.Id, [new(WiredCinematicActions.StopCode, [zoomBack, 0])]));
-        // A skip closes the cards like Stop Camera, before the skip trigger fires.
-        WithRoomOwner(true, () => _engine.Mutate(() =>
+        // Unlike Stop Camera, a skip closes the cards without changing their variables.
+        WithRoomOwner(true, () => _engine.Mutate(() => _engine.DispatchAtOnce(new(WiredEventKind.CameraSkip)
         {
-            ChangeOnSpeechEnd(user, cards, SpeechClosed);
-
-            return _engine.DispatchAtOnce(new(WiredEventKind.CameraSkip)
-            {
-                Actor = user,
-                Visits = _room.GetRoomUserManager()?.Visits ?? int.MaxValue
-            });
-        }));
+            Actor = user,
+            Visits = _room.GetRoomUserManager()?.Visits ?? int.MaxValue
+        })));
         FlushSpeechOutput();
     }
 
-    /// <summary>A viewer's card closed: 0 Next, 1 timeout, 2 the speaker is gone. Only the viewer's own open speech counts, once.</summary>
+    /// <summary>
+    /// A viewer's card closed: 0 Next, 1 timeout, 2 the speaker is gone. Only the viewer's own open speech counts, once. Next and the timeout
+    /// need their time to have passed. A speaker who is still here closes the card without a change.
+    /// </summary>
     internal void CompleteCinematicSpeech(GameClient session, uint roomId, int speechId, int reason)
     {
         if (roomId != _room.Id || reason is < 0 or > 2 || session.GetHabbo() is not { } habbo) {
             return;
         }
 
-        SpeechCard? completed = null;
+        (int Category, int Id) speaker;
+        SpeechCard card;
 
         lock (_cinematicLock) {
-            if (_cinematic.TryGetValue(habbo.Id, out var viewer)
-                && viewer.Cards.FirstOrDefault(card => card.Value.SpeechId == speechId) is { Value.SpeechId: > 0 } card) {
-                viewer.Cards.Remove(card.Key);
-                completed = card.Value;
+            if (!_cinematic.TryGetValue(habbo.Id, out var viewer)) {
+                return;
             }
+
+            (speaker, card) = viewer.Cards.FirstOrDefault(open => open.Value.SpeechId == speechId);
+
+            if (card is null || !card.Accepts(reason, _engine.NowMilliseconds)) {
+                return;
+            }
+
+            viewer.Cards.Remove(speaker);
         }
 
-        if (completed is not null && _room.GetRoomUserManager()?.GetRoomUserByHabbo(habbo.Id) is { } user) {
-            ChangeOnSpeechEnd(user, [completed], reason switch { 0 => SpeechNext, 1 => SpeechTimeout, _ => SpeechSpeakerLeft });
+        if ((reason != 2 || !IsInRoom(speaker)) && _room.GetRoomUserManager()?.GetRoomUserByHabbo(habbo.Id) is { } user) {
+            ChangeOnSpeechEnd(user, [card], reason switch { 0 => SpeechNext, 1 => SpeechTimeout, _ => SpeechSpeakerLeft });
         }
     }
+
+    private bool IsInRoom((int Category, int Id) speaker) => speaker.Category == WiredCinematicRules.AvatarCategory
+        ? _room.GetRoomUserManager()?.GetRoomUserByVirtualId(speaker.Id) != null
+        : _room.GetRoomItemHandler().GetItem(unchecked((uint)speaker.Id)) != null;
 
     /// <summary>Changes the user variable of the viewer for each card whose mask lists the reason. Never call it while holding the cinematic lock.</summary>
     private void ChangeOnSpeechEnd(RoomUser viewer, IEnumerable<SpeechCard> cards, int reason)
@@ -260,9 +283,10 @@ public partial class WiredComponent
 
             foreach (var change in changes) {
                 // Like Change Variable Value, the change never gives the viewer a variable it does not hold.
-                if (Variables.Module.TryResolveCatalogId(change.VariableId, WiredVariableTarget.User, out var reference)) {
+                if (Variables.Module.TryResolveCatalogId(change.VariableId, WiredVariableTarget.User, out var reference)
+                    && change.Operand() is { } operand) {
                     Variables.Module.Change(reference, holder, WiredVariableMutation.Set,
-                        current => WiredVariableArithmetic.Apply(change.Operator, current, change.Operand), frame, notifyUnchanged: true);
+                        current => WiredVariableArithmetic.Apply(change.Operator, current, operand), frame, notifyUnchanged: true);
                 }
             }
 
@@ -290,7 +314,7 @@ public partial class WiredComponent
 }
 
 /// <summary>
-/// What a Speech card changes when it disappears: the viewer's user variable, the operator, the operand read when the card opened,
-/// and the mask of the reasons that count.
+/// What a Speech card changes when it disappears: the viewer's user variable, the operator, the operand read at that moment (null when
+/// its variable has no holder), and the mask of the reasons that count.
 /// </summary>
-internal sealed record CinematicSpeechChange(string VariableId, int Operator, long Operand, int Mask);
+internal sealed record CinematicSpeechChange(string VariableId, int Operator, Func<long?> Operand, int Mask);

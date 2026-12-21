@@ -168,27 +168,23 @@ internal static class WiredCinematicActions
     {
         var wired = context.Room.GetWired();
         var p = config.IntParams;
-        var viewers = Controlled(context, users("viewers"));
-        var sent = false;
-
-        if (viewers.Length == 0) {
-            return false;
-        }
-
         var change = SpeechChange(context, config, random);
         var speakers = Objects(p[0] == 1, "speaker", furni, users);
-        random.Shuffle(speakers);
+        var (timeout, next) = (p[1] == 1 ? p[2] : 0, p[4] == 1 ? p[5] : -1);
+        var sent = false;
 
-        // Each card gets its own speech id; a card refused for the card limit uses none and logs an error.
-        foreach (var speaker in speakers) {
-            foreach (var viewer in viewers) {
-                if (wired.OpenSpeech(viewer, speaker.Key, change) is not { } speechId) {
+        // Each viewer gets the cards in its own random order. A card refused for the card limit uses no speech id and logs an error.
+        foreach (var viewer in Controlled(context, users("viewers"))) {
+            random.Shuffle(speakers);
+
+            foreach (var speaker in speakers) {
+                if (wired.OpenSpeech(viewer, speaker.Key, timeout, next, change) is not { } speechId) {
                     wired.RecordError(WiredErrorKind.CinematicSpeechLimit);
                     continue;
                 }
 
                 wired.SendCinematic(context, viewer, new(CinematicWiredOperation.SpeechCode,
-                    [speaker.Category, speaker.Id, p[1] == 1 ? p[2] : 0, p[3], p[4] == 1 ? p[5] : -1, speechId, p[10]], config.Text));
+                    [speaker.Category, speaker.Id, timeout, p[3], next, speechId, p[10]], config.Text));
                 sent = true;
             }
         }
@@ -196,18 +192,17 @@ internal static class WiredCinematicActions
         return sent;
     }
 
-    // What the cards of one run change when they disappear, or null when they change nothing. The operand is read when the card opens.
+    // What the cards of one run change when they disappear, or null when they change nothing.
     private static CinematicSpeechChange? SpeechChange(WiredRuntimeContext context, WiredConfiguration config, Random random)
     {
         var p = config.IntParams;
 
         if (config.VariableIds.Length == 0 || WiredVariableAbsent.Is(config.VariableIds[0]) || P(config, 11) == 0
-            || !WiredVariableArithmetic.IsSupported(P(config, 6))
-            || Amount(context, config, 1, "operand", p[7], p[8], p[9], random) is not { } operand) {
+            || !WiredVariableArithmetic.IsSupported(P(config, 6))) {
             return null;
         }
 
-        return new(config.VariableIds[0], p[6], operand, p[11]);
+        return new(config.VariableIds[0], p[6], () => Amount(context, config, 1, "operand", p[7], p[8], p[9], random), p[11]);
     }
 
     private static bool CloseSpeech(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users)
@@ -218,9 +213,10 @@ internal static class WiredCinematicActions
 
         foreach (var speaker in Objects(P(config, 0) == 1, "target", furni, users)) {
             foreach (var viewer in viewers) {
-                wired.CloseSpeech(viewer, speaker.Key);
-                wired.SendCinematic(context, viewer, new(CloseSpeechCode, [speaker.Category, speaker.Id]));
-                sent = true;
+                if (wired.CloseSpeech(viewer, speaker.Key)) {
+                    wired.SendCinematic(context, viewer, new(CloseSpeechCode, [speaker.Category, speaker.Id]));
+                    sent = true;
+                }
             }
         }
 

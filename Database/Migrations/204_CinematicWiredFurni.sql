@@ -2,7 +2,7 @@
 -- furnidata, offer ids, prices and places in both catalogues.
 -- A hotel that already has the classname, or a furnidata row on the same sprite id, keeps its own row.
 -- Each catalogue gets a Cinematic Wired page right after Wired UI, or last in the Wired section when it has no Wired UI page.
--- New Additions, Wired Effects and Configuration Items get the offers Habbo lists there. The Trax packs are not sold to Builders Club.
+-- New Additions, Wired Effects, Extras and Configuration Items get the offers Habbo lists there. The Trax packs are not sold to Builders Club.
 -- An offer goes after the same offer as on Habbo, or last when the page does not have that offer. Offers already on a page stay in
 -- their order. A page the hotel does not have is skipped, and so is an offer id that another offer took.
 -- Idempotent: reruns end in the same state.
@@ -134,7 +134,7 @@ INSERT INTO cinematic_links_204 (page_link, offer_id, after_offer) VALUES
     ('wired_new', 35665, 35632), ('wired_new', 35659, 35632), ('wired_new', 35660, 35632), ('wired_new', 35650, 35632),
     ('wired_new', 35645, 35632), ('wired_new', 35670, 35632), ('wired_new', 35671, 35632), ('wired_new', 35667, 35632),
     ('wired_effects', 35652, 9116), ('wired_effects', 35655, 28197), ('wired_effects', 35651, 28197), ('configitems', 35632, 35246),
-    ('configitems', 35631, 0);
+    ('configitems', 35631, 0), ('wired_extras', 35633, 35253), ('wired_extras', 35634, 35253);
 
 CREATE TEMPORARY TABLE cinematic_places_204 (
     page_id INT NOT NULL,

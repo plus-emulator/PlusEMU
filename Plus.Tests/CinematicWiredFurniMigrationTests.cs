@@ -7,7 +7,7 @@ namespace Plus.Tests;
 
 /// <summary>
 /// Migration 204: Habbo's furnidata rows for the cinematic boxes, Play Trax Sound, Trax packs 80 and 81 and the Camera Disabler, and their
-/// places in both catalogues: the Cinematic Wired page, New Additions, Wired Effects and Configuration Items.
+/// places in both catalogues: the Cinematic Wired page, New Additions, Wired Effects, Extras and Configuration Items.
 /// </summary>
 public sealed class CinematicWiredFurniMigrationTests
 {
@@ -90,6 +90,8 @@ public sealed class CinematicWiredFurniMigrationTests
             Assert.Equal([.. NewAdditions.Except(TraxPacks), 35257], Page(connection, "BUILDERS_CLUB", "wired_new"));
             Assert.Equal([9120, 9116, 35652, 13132, 28197, 35655, 35651, 34242], Page(connection, "NORMAL", "wired_effects"));
             Assert.Equal([28805, 28804, 35246, 35632, 35631], Page(connection, "NORMAL", "configitems"));
+            Assert.Equal([28113, 35253, 35633, 35634], Page(connection, "NORMAL", "wired_extras"));
+            Assert.Equal([28113, 35253], Page(connection, "BUILDERS_CLUB", "wired_extras"));
         }, Catalogue);
     }
 
@@ -136,7 +138,7 @@ public sealed class CinematicWiredFurniMigrationTests
                 "SELECT caption, position FROM catalog_pages WHERE link = 'wired_cine' AND catalog_mode = 'NORMAL'"));
             Assert.Equal([28805, 28804, 35246, 35632, 35631], Page(connection, "NORMAL", "configitems"));
             Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM catalog_offers WHERE id IN @TraxPacks", new { TraxPacks }));
-        }, Catalogue + "SET FOREIGN_KEY_CHECKS = 1; DELETE FROM catalog_pages WHERE id IN (10, 11, 12);");
+        }, Catalogue + "SET FOREIGN_KEY_CHECKS = 1; DELETE FROM catalog_pages WHERE id IN (10, 11, 12, 14);");
     }
 
     [RoomComponentDatabaseFact]
@@ -180,8 +182,32 @@ public sealed class CinematicWiredFurniMigrationTests
             Assert.Equal(35631, Page(connection, mode, "configitems")[^1]);
         }
 
-        Assert.Equal(["wired_new"], connection.Query<string>("SELECT DISTINCT p.link FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id " +
-            "WHERE po.offer_id IN @TraxPacks", new { TraxPacks }));
+        Assert.Equal([35253, .. TraxPacks], Page(connection, "NORMAL", "wired_extras")[^3..]);
+        Assert.Equal(HabboPlaces().Order(), connection.Query<(int, string, string)>(
+            "SELECT po.offer_id, p.catalog_mode, p.link FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE po.offer_id IN @ids",
+            new { ids = CinematicOffers.Concat(OtherOffers).Select(offer => offer.Id) }).Order());
+    }
+
+    // Every page Habbo lists each new offer on.
+    private static IEnumerable<(int Offer, string Mode, string Link)> HabboPlaces()
+    {
+        foreach (var mode in new[] { "NORMAL", "BUILDERS_CLUB" }) {
+            foreach (var offer in CinematicPage) {
+                yield return (offer, mode, "wired_cine");
+                yield return (offer, mode, "wired_new");
+            }
+
+            yield return (35652, mode, "wired_new");
+            yield return (35652, mode, "wired_effects");
+            yield return (35655, mode, "wired_effects");
+            yield return (35631, mode, "wired_new");
+            yield return (35631, mode, "configitems");
+        }
+
+        foreach (var pack in TraxPacks) {
+            yield return (pack, "NORMAL", "wired_new");
+            yield return (pack, "NORMAL", "wired_extras");
+        }
     }
 
     private static int After(int[] page, int offer) => page[Array.IndexOf(page, offer) + 1];
@@ -211,14 +237,16 @@ public sealed class CinematicWiredFurniMigrationTests
             (35660, 'wf_cnd_ui_not_open', 4), (35650, 'wf_act_open_ui', 6), (35645, 'wf_act_close_ui', 6), (35670, 'wf_ui_notification', 4),
             (35671, 'wf_ui_warning', 4), (35667, 'wf_ui_confirmation', 4), (35257, 'wf_trg_room_initializes', 5), (9120, 'wf_act_toggle_state', 4),
             (9116, 'wf_act_show_message', 4), (13132, 'wf_act_toggle_to_rnd', 7), (28197, 'wf_act_unfreeze', 7), (34242, 'wf_act_click_conf', 8),
-            (28805, 'conf_queue_speed', 7), (28804, 'conf_wired_disable', 7), (35246, 'conf_chooser_disable', 5);
+            (28805, 'conf_queue_speed', 7), (28804, 'conf_wired_disable', 7), (35246, 'conf_chooser_disable', 5),
+            (28113, 'wf_antenna2', 3), (35253, 'wf_label', 3);
         INSERT INTO catalog_page_offers (page_id, offer_id, position)
         SELECT p.id, v.offer_id, v.position FROM catalog_pages p JOIN (
             SELECT 'wired_new' AS link, 35672 AS offer_id, 0 AS position UNION ALL SELECT 'wired_new', 35663, 1 UNION ALL SELECT 'wired_new', 35651, 2
             UNION ALL SELECT 'wired_new', 35632, 3 UNION ALL SELECT 'wired_new', 35257, 4
             UNION ALL SELECT 'wired_effects', 9120, 0 UNION ALL SELECT 'wired_effects', 9116, 1 UNION ALL SELECT 'wired_effects', 13132, 2
             UNION ALL SELECT 'wired_effects', 28197, 3 UNION ALL SELECT 'wired_effects', 34242, 4
-            UNION ALL SELECT 'configitems', 28805, 0 UNION ALL SELECT 'configitems', 28804, 1 UNION ALL SELECT 'configitems', 35246, 2) v ON v.link = p.link;
+            UNION ALL SELECT 'configitems', 28805, 0 UNION ALL SELECT 'configitems', 28804, 1 UNION ALL SELECT 'configitems', 35246, 2
+            UNION ALL SELECT 'wired_extras', 28113, 0 UNION ALL SELECT 'wired_extras', 35253, 1) v ON v.link = p.link;
 
         """;
 

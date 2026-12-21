@@ -35,3 +35,13 @@ CREATE TABLE IF NOT EXISTS `user_navigator_saved_searches` (
   KEY `user_id` (`user_id`),
   CONSTRAINT `fk_user_navigator_saved_searches_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Copies the saved searches of the older `user_saved_searches` table once. The older table stays for a rollback.
+SET @migration_200 = IF((SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_saved_searches') = 1,
+    'INSERT INTO `user_navigator_saved_searches` (`user_id`, `search_code`, `filter`)
+     SELECT s.`user_id`, LEFT(s.`search_code`, 64), LEFT(s.`filter`, 128) FROM `user_saved_searches` s
+     WHERE s.`search_code` <> \'\' AND NOT EXISTS (SELECT 1 FROM `user_navigator_saved_searches` n
+         WHERE n.`user_id` = s.`user_id` AND n.`search_code` = LEFT(s.`search_code`, 64) AND n.`filter` = LEFT(s.`filter`, 128))
+     ORDER BY s.`id`',
+    'DO 0');
+EXECUTE IMMEDIATE @migration_200;

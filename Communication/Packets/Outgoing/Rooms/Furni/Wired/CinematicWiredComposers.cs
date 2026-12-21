@@ -8,7 +8,24 @@ public sealed class CinematicWiredComposer(uint roomId, IReadOnlyList<CinematicW
 {
     public uint MessageId => ServerPacketHeader.CinematicWiredComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger((int)roomId);
+        packet.WriteInteger(operations.Count);
+
+        foreach (var operation in operations) {
+            packet.WriteInteger(operation.Code);
+            packet.WriteInteger(operation.Params.Length);
+
+            foreach (var value in operation.Params) {
+                packet.WriteInteger(value);
+            }
+
+            if (operation.Code == CinematicWiredOperation.SpeechCode) {
+                packet.WriteString(operation.Text ?? "");
+            }
+        }
+    }
 }
 
 /// <summary>[room id, sample id]: the client plays one Trax sample once.</summary>
@@ -16,5 +33,9 @@ public sealed class WiredPlayTraxSoundComposer(uint roomId, int sampleId) : ISer
 {
     public uint MessageId => ServerPacketHeader.WiredPlayTraxSoundComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger((int)roomId);
+        packet.WriteInteger(sampleId);
+    }
 }

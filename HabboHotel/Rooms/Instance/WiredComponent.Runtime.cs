@@ -145,6 +145,7 @@ public partial class WiredComponent
     {
         _chests?.Leave(actor);
         WiredTemporaryEffects.For(_room).Forget(actor);
+        ForgetCinematic(actor);
         _engine.ActorLeaving(actor);
         WiredAvatarState.For(_room).Thaw(actor);
         WiredAvatarState.For(_room).Forget(actor);

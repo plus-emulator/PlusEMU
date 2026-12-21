@@ -1,6 +1,7 @@
 using Plus.HabboHotel.Permissions;
 using System.Collections.Immutable;
 using System.Globalization;
+using System.Drawing;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Rooms.Chat;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
@@ -41,7 +42,8 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
         "wf_act_join_team", "wf_act_leave_team", "wf_act_give_score", "wf_act_give_score_tm", "wf_act_kick_user", "wf_act_mute_triggerer", "wf_act_teleport_to_room", "wf_act_give_reward"
     };
     public static bool Supports(string name) => WiredTemporaryFurnitureActions.Supports(name) || WiredMovementActions.Names.Contains(name) || OtherNames.Contains(name) || WiredBotActions.Names.Contains(name)
-        || WiredOctoberActions.Names.Contains(name) || WiredGroupActions.Names.Contains(name) || name is Ui.WiredUiRules.OpenAction or Ui.WiredUiRules.CloseAction;
+        || WiredOctoberActions.Names.Contains(name) || WiredGroupActions.Names.Contains(name) || name is Ui.WiredUiRules.OpenAction or Ui.WiredUiRules.CloseAction
+        || Cinematic.WiredCinematicRules.IsAction(name);
     public bool IsNegative => Descriptor.CanonicalName is "wf_act_neg_call_stacks" or "wf_act_neg_send_signal" or "wf_act_neg_log";
 
     public WiredModernAction(Room room, Item item, WiredBoxDescriptor descriptor, WiredCounterController clocks,
@@ -410,6 +412,16 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
             return WiredUiBoxes.Execute(name, context, config, WiredUiBoxes.Picks(config, () => Furni(context, native, "items")), Users(context, native, "users"));
         }
 
+        if (name == Cinematic.WiredCinematicRules.MoveFurniTowards) {
+            return MoveTowards(context, config);
+        }
+
+        if (Cinematic.WiredCinematicRules.IsAction(name)) {
+            var native = config;
+
+            return Cinematic.WiredCinematicActions.Execute(name, context, config, slot => Furni(context, native, slot), slot => Users(context, native, slot));
+        }
+
         if (WiredTemporaryFurnitureActions.Supports(name)) {
             return WiredTemporaryFurnitureActions.Execute(name, Item, context, config, _definitions);
         }
@@ -703,7 +715,7 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
                         if (Move(candidate.X, candidate.Y)) {
                             if (!flee) {
                                 _directions.RememberChaseStep(item, Enumerable.Range(0, 4).Select(index => index * 2)
-                                    .First(heading => Rotation.Offset(heading) == new System.Drawing.Point(candidate.X - fromX, candidate.Y - fromY)));
+                                    .First(heading => Rotation.Offset(heading) == new Point(candidate.X - fromX, candidate.Y - fromY)));
                             }
 
                             return true;
@@ -944,6 +956,45 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
         6 => 5,
         _ => throw new ArgumentOutOfRangeException(nameof(choice))
     };
+
+    // Move Furni Towards: each furni steps up to the saved number of tiles towards the first target, and stops beside it or when blocked.
+    private bool MoveTowards(WiredRuntimeContext context, WiredConfiguration config)
+    {
+        var target = Param(config, 0) == 1
+            ? Users(context, config, "target").FirstOrDefault() is { } user ? new Point(user.X, user.Y) : (Point?)null
+            : Furni(context, config, "target").FirstOrDefault(item => item.IsFloorItem) is { } item ? new Point(item.GetX, item.GetY) : null;
+
+        if (target is not { } goal) {
+            return false;
+        }
+
+        var movers = Furni(context, config, "moving").Where(item => item.IsFloorItem).ToArray();
+        var carry = WiredRoomMovement.CapturePassengers(context, movers);
+        var moved = false;
+
+        foreach (var mover in movers) {
+            for (var step = 0; step < Param(config, 1); step++) {
+                var (dx, dy) = (goal.X - mover.GetX, goal.Y - mover.GetY);
+
+                if (Math.Max(Math.Abs(dx), Math.Abs(dy)) <= 1) {
+                    break;
+                }
+
+                Point[] candidates = [new(mover.GetX + Math.Sign(dx), mover.GetY + Math.Sign(dy)),
+                    Math.Abs(dx) >= Math.Abs(dy) ? new(mover.GetX + Math.Sign(dx), mover.GetY) : new(mover.GetX, mover.GetY + Math.Sign(dy)),
+                    Math.Abs(dx) >= Math.Abs(dy) ? new(mover.GetX, mover.GetY + Math.Sign(dy)) : new(mover.GetX + Math.Sign(dx), mover.GetY)];
+
+                if (!candidates.Distinct().Where(point => point != new Point(mover.GetX, mover.GetY))
+                        .Any(point => _movement.MoveFurniture(context, mover, point.X, point.Y, mover.Rotation, null, passengers: carry))) {
+                    break;
+                }
+
+                moved = true;
+            }
+        }
+
+        return moved;
+    }
 
     private bool Teleport(WiredRuntimeContext context, RoomUser user, Item target, bool fast) => WiredActionVerbs.Teleport(context, _movement, user, target, fast);
 

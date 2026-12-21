@@ -79,6 +79,39 @@ public sealed class NavigatorPreferenceStoreMariaDbTests
         }
     }
 
+    [FoundationSchemaDatabaseFact]
+    public void TheMigrationCopiesTheOlderSavedSearchesOnce()
+    {
+        var serverConnection = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;
+        var schema = "navigator_preference_tests_" + Guid.NewGuid().ToString("N");
+        using var server = new MySqlConnection(serverConnection);
+        server.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+        try {
+            var database = new RawDatabase(new MySqlConnectionStringBuilder(serverConnection) { Database = schema, AllowUserVariables = true }.ConnectionString);
+            using (var connection = database.Connection()) {
+                connection.Execute("""
+                    CREATE TABLE users (id INT(11) NOT NULL PRIMARY KEY) ENGINE=InnoDB;
+                    INSERT INTO users VALUES (7), (8);
+                    CREATE TABLE user_saved_searches (id INT(11) NOT NULL AUTO_INCREMENT PRIMARY KEY, user_id INT(11) NOT NULL,
+                        filter VARCHAR(65) NOT NULL DEFAULT '', search_code VARCHAR(65) NOT NULL DEFAULT '');
+                    INSERT INTO user_saved_searches (user_id, filter, search_code) VALUES (7, 'cafe', 'hotel_view'), (8, '', 'popular'), (7, 'none', '');
+                    """);
+                var sql = File.ReadAllText(HabbiconPacketTests.Repo(Migration));
+                connection.Execute(sql);
+                connection.Execute(sql);
+            }
+
+            var store = new NavigatorPreferenceStore(database);
+
+            Assert.Equal(new[] { ("hotel_view", "cafe") }, store.GetSavedSearches(7).Select(search => (search.SearchCode, search.Filter)));
+            Assert.Equal(new[] { ("popular", "") }, store.GetSavedSearches(8).Select(search => (search.SearchCode, search.Filter)));
+        }
+        finally {
+            server.Execute($"DROP DATABASE IF EXISTS `{schema}`");
+        }
+    }
+
     private sealed class RawDatabase(string connectionString) : IDatabase
     {
         public IDbConnection Connection() => new MySqlConnection(connectionString);

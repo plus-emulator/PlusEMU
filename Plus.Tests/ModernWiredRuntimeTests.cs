@@ -492,6 +492,30 @@ public partial class ModernWiredRuntimeTests
     }
 
     [Fact]
+    public async Task ErrorRowsAreOnlySentBesideTheRoomStatistics()
+    {
+        using var f = new TeleportFixture();
+        f.Room.OwnerId = f.Habbo.Id;
+        f.Room.OwnerName = "Alice";
+        f.Room.Type = "private";
+        f.Room.UsersWithRights = [];
+        var clock = new ManualMonotonicClock();
+        var monitor = new WiredMonitorService(new WiredRequestGateService(clock));
+        var alice = Capture(f.Client);
+
+        await new GetWiredErrorLogsEvent(monitor).Parse(f.Room, f.Client, Request());
+        Assert.Empty(alice);
+
+        await new GetWiredRoomStatsEvent(monitor).Parse(f.Room, f.Client, Request());
+        await new GetWiredErrorLogsEvent(monitor).Parse(f.Room, f.Client, Request());
+        Assert.Equal([ServerPacketHeader.WiredRoomStatsComposer, ServerPacketHeader.WiredErrorLogsComposer], alice.Select(packet => packet.Header));
+
+        clock.Advance(1000);
+        await new GetWiredErrorLogsEvent(monitor).Parse(f.Room, f.Client, Request());
+        Assert.Equal(2, alice.Count);
+    }
+
+    [Fact]
     public async Task MonitorAndLogGatesUseTheInjectedMonotonicClockAndStayIndependent()
     {
         using var f = new TeleportFixture();

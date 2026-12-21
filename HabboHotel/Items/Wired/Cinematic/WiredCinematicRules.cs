@@ -33,6 +33,7 @@ public static class WiredCinematicRules
     public const string RequireFxFurni = "wiredfurni.error.user_effect.require_fx_furni";
     public const string InvalidSandboxEffect = "wiredfurni.error.user_effect.invalid_sandbox_effect";
     public const string InvalidTraxConfiguration = "wiredfurni.error.trax_sound.invalid_configuration";
+    public const string TooManyNewlines = "wiredfurni.error.too_many_newlines";
     public const string TraxPackNotInRoom = "wiredfurni.error.trax_sound.pack_not_in_room";
 
     /// <summary>The object categories of a cinematic operation: floor furni, wall furni and avatars (users, bots and pets by room index).</summary>

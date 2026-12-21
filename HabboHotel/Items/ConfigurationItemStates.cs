@@ -19,6 +19,7 @@ public static class ConfigurationItemStates
     public static bool HandItemBlocked(Room room, Item? except = null) => IsOn(room, InteractionType.HandItemBlocker, except);
     public static bool WiredDisabled(Room room) => IsOn(room, InteractionType.WiredDisabler, null);
     public static bool PetMovementDisabled(Room room) => IsOn(room, InteractionType.PetMovementDisabler, null);
+    public static bool CameraDisabled(Room room, Item? except = null) => false;
     public const int DefaultRollerStepMilliseconds = 2000;
     public static Item? RollerSpeedController(Room room) => room.GetRoomItemHandler()?
         .FindFloor(item => item.Definition.InteractionType == InteractionType.RollerSpeedController);

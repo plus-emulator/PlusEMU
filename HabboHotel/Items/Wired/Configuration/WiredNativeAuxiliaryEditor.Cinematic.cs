@@ -89,7 +89,7 @@ internal static partial class WiredNativeAuxiliaryEditor
             var p = n.OwnedIntParams;
 
             return Shape(n, 12, 2, 3, 2) && SpeechText(n.Text) && Flags(p, 0, 1, 3, 4, 10) && In(p[2], 1000, 60000) && In(p[5], 0, 60000)
-                && In(p[6], 0, 20) && ValueOrVariable(p[7], p[9]) && In(p[11], 0, 31) && TryTarget(p[9], out var operand)
+                && Wired.Variables.WiredVariableArithmetic.IsSupported(p[6]) && ValueOrVariable(p[7], p[9]) && In(p[11], 0, 31) && TryTarget(p[9], out var operand)
                 ? Roles(Draft(n, [p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], operand, p[10], p[11]], n.Text),
                     [("speaker", n.FurniSourceTypes[0]), ("operand", n.FurniSourceTypes[1])],
                     [("viewers", n.UserSourceTypes[0]), ("speaker", n.UserSourceTypes[1]), ("operand", n.UserSourceTypes[2])])

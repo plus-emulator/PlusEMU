@@ -128,7 +128,8 @@ public static class WiredCinematicRules
                     Pick(v[7], 0, 3, 0), Pick(v[8], 0, 2, 0), Pick(v[9], 0, 1, 0), B(v[10])];
                 break;
             case Speech:
-                v = [B(v[0]), B(v[1]), Math.Clamp(v[2], 1000, 60000), B(v[3]), B(v[4]), Math.Clamp(v[5], 0, 60000), Pick(v[6], 0, 20, 0), B(v[7]),
+                v = [B(v[0]), B(v[1]), Math.Clamp(v[2], 1000, 60000), B(v[3]), B(v[4]), Math.Clamp(v[5], 0, 60000),
+                    Variables.WiredVariableArithmetic.IsSupported(v[6]) ? v[6] : 0, B(v[7]),
                     v[8], Target(v[9]), v[10] == 1 ? 1 : 0, v[11] & 31];
                 break;
             case PlayTraxSound:
@@ -139,8 +140,10 @@ public static class WiredCinematicRules
         var text = name == Speech ? native.Text.Length > MaxSpeechText ? native.Text[..MaxSpeechText] : native.Text : "";
         var slots = metadata.VariableDefaults.IsDefault ? 0 : metadata.VariableDefaults.Length;
         var ids = native.VariableIds.IsDefault ? [] : native.VariableIds;
+        // An empty slot or an id that names no variable is stored as "0".
         ImmutableArray<string> variables = [.. Enumerable.Range(0, slots).Select(slot =>
-            slot < ids.Length && !Variables.WiredVariableAbsent.Is(ids[slot]) ? ids[slot] : Variables.WiredVariableAbsent.WireId)];
+            slot < ids.Length && !Variables.WiredVariableAbsent.Is(ids[slot]) && Variables.WiredVariableDescription.TryParseCatalogId(ids[slot], out _, out _)
+                ? ids[slot] : Variables.WiredVariableAbsent.WireId)];
 
         return native with { OwnedIntParams = [.. v], Text = text, VariableIds = variables };
     }

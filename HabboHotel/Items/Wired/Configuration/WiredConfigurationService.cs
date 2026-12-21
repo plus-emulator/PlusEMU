@@ -169,6 +169,11 @@ public sealed class WiredConfigurationService(
             var sources = WiredSourceRules.Check(descriptor, native, WiredNativeEditorProjection.Metadata(descriptor.CanonicalName));
 
             if (sources.Dropped) {
+                // A cinematic box answers a source Habbo does not know with an error report.
+                if (Cinematic.WiredCinematicRules.IsBox(descriptor.CanonicalName)) {
+                    room.GetWired().ReportRefusedSave(session);
+                }
+
                 return;
             }
 

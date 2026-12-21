@@ -152,14 +152,15 @@ public partial class PlacedFurniRoomTests
     {
         var (_, _, visitor, visitorClient, _) = CinematicRoom();
         await CineStack(0, "go", ("wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 0, 1, 0, 0]));
-        await CineStack(1, "move", ("wf_act_cine_move_camera", [500, 1, 1], []), ("wf_act_cine_follow_object", [1], []));
+        await CineStack(1, "move", ("wf_act_cine_move_camera", [500, 1, 1], []));
+        await CineStack(2, "follow", ("wf_act_cine_follow_object", [1], []));
         Say(visitor, "go");
         visitorClient.Packets.Clear();
 
         Say(visitor, "move");
+        Say(visitor, "follow");
 
-        // Effects of one stack run in a random order.
-        Assert.Equal([$"72 500,1,1000,3000,0,100,{visitor.VirtualId}", $"73 100,{visitor.VirtualId}"], CinematicOps(visitorClient).Order());
+        Assert.Equal([$"72 500,1,1000,3000,0,100,{visitor.VirtualId}", $"73 100,{visitor.VirtualId}"], CinematicOps(visitorClient));
     }
 
     [Fact]
@@ -191,13 +192,13 @@ public partial class PlacedFurniRoomTests
     public async Task DarknessSendsItsSpotlightTarget()
     {
         var (_, _, visitor, visitorClient, _) = CinematicRoom();
-        await CineStack(0, "dark", ("wf_act_cine_darkness", [0, 0, 80, -10, 0, 3, -10, 3, 0, 0, 1]),
-            ("wf_act_cine_darkness", [1, 0, 80, -10, 0, 3, -10, 0, 0, 1, 0]));
+        await CineStack(0, "dark", ("wf_act_cine_darkness", [0, 0, 80, -10, 0, 3, -10, 3, 0, 0, 1]));
+        await CineStack(1, "off", ("wf_act_cine_darkness", [1, 0, 80, -10, 0, 3, -10, 0, 0, 1, 0]));
 
         Say(visitor, "dark");
+        Say(visitor, "off");
 
-        // Effects of one stack run in a random order.
-        Assert.Equal([$"79 0,80,3,3,0,0,100,{visitor.VirtualId}", "79 1,80,3,0,0,1,100,-1"], CinematicOps(visitorClient).Order());
+        Assert.Equal([$"79 0,80,3,3,0,0,100,{visitor.VirtualId}", "79 1,80,3,0,0,1,100,-1"], CinematicOps(visitorClient));
     }
 
     [Fact]

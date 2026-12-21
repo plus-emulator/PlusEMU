@@ -472,6 +472,10 @@ public sealed class UserGrantDatabaseTests : IDisposable
         _clients.RegisterClient(client, User, "rcon_grant_user");
         Assert.Equal(GrantOutcome.Ok, (await Service().UpdateSettings(User, Payload(new { friendBarState = 0 }))).Code);
         Assert.Equal(6, live.UiFlags);
+        live.UiFlags = 7;
+        Assert.Equal(GrantOutcome.Ok, (await Service().UpdateSettings(User, Payload(new { homeRoom = 0 }))).Code);
+        Assert.Equal(7, live.UiFlags);
+        live.UiFlags = 6;
         live.Save();
         _clients.UnregisterClient(client, User, "rcon_grant_user");
         (await LoadFromDatabase()).Save();

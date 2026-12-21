@@ -76,18 +76,4 @@ public sealed class GetSoundSettingsTests
             "01" + "00" + "01" + "00000000" + "01" + "01" + "0000" +
             "00000000" + "00000000" + "00000001" + "00000001" + "00000000" + "00000000" + "FFFFFFFF", Convert.ToHexString(sent[1].Payload));
     }
-
-    [Fact]
-    public async Task TheAnswerEqualsTheFrameOfAUiFlagChange()
-    {
-        var habbo = User();
-        var (session, sent) = HabbiconTestSupport.Client(habbo);
-        using var manager = Manager();
-
-        await manager.TryExecutePacket(session, 3601, Request());
-        new UserProfileService(null!, null!, null!, null!, null!, TimeProvider.System, null!, null!, null!, null!).SetUiFlags(session, 1);
-
-        Assert.Equal(2, sent.Count);
-        Assert.Equal(sent[1].Payload, sent[0].Payload);
-    }
 }

@@ -14,7 +14,7 @@ public interface INavigatorSearchService
 }
 
 public sealed class NavigatorSearchService(INavigatorManager navigator, INavigatorSearchStore store, IRoomManager rooms, IGroupManager groups,
-    IRoomDataLoader roomData) : INavigatorSearchService
+    IRoomDataLoader roomData, INavigatorPreferenceStore preferences) : INavigatorSearchService
 {
     private const string QueryBlock = "query";
     private const int QueryLimit = 12;

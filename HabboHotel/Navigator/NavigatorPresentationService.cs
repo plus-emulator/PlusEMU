@@ -14,9 +14,10 @@ public interface INavigatorPresentationService
     void ShowUserFlatCategories(GameClient session);
     void ShowEventCategories(GameClient session);
     void FindFriends(GameClient session);
+    void ShowCategoriesWithUserCount(GameClient session);
 }
 
-public sealed class NavigatorPresentationService(INavigatorManager navigator, IRoomManager rooms) : INavigatorPresentationService
+public sealed class NavigatorPresentationService(INavigatorManager navigator, IRoomManager rooms, INavigatorPreferenceStore preferences) : INavigatorPresentationService
 {
     public void FindFriends(GameClient session)
     {
@@ -33,8 +34,8 @@ public sealed class NavigatorPresentationService(INavigatorManager navigator, IR
         var searchCodes = navigator.TopLevelItems.Select(item => item.SearchCode).ToImmutableArray();
         session.Send(new NavigatorMetaDataParserComposer(searchCodes));
         session.Send(new NavigatorLiftedRoomsComposer());
-        session.Send(new NavigatorCollapsedCategoriesComposer());
-        session.Send(new NavigatorPreferencesComposer());
+        session.Send(new NavigatorCollapsedCategoriesComposer(ImmutableArray<string>.Empty));
+        session.Send(new NavigatorPreferencesComposer(NavigatorWindowPreferences.Default));
     }
 
     public void ShowUserFlatCategories(GameClient session)
@@ -43,6 +44,8 @@ public sealed class NavigatorPresentationService(INavigatorManager navigator, IR
         var rows = navigator.FlatCategories.Select(category => NavigatorCategoryRow.CaptureForUser(category, permissions)).ToImmutableArray();
         session.Send(new UserFlatCatsComposer(rows));
     }
+
+    public void ShowCategoriesWithUserCount(GameClient session) => throw new NotImplementedException();
 
     public void ShowEventCategories(GameClient session)
     {

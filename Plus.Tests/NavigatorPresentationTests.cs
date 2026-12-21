@@ -36,7 +36,7 @@ public class NavigatorPresentationTests
     }
 
     [Fact]
-    public void InitializeSendsMetadataThenLiftedThenCollapsedThenPreferences()
+    public void InitializeSendsMetadataThenLiftedThenCollapsedThenSavedSearchesThenPreferences()
     {
         var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7 });
 
@@ -47,6 +47,7 @@ public class NavigatorPresentationTests
             ServerPacketHeader.NavigatorMetaDataParserComposer,
             ServerPacketHeader.NavigatorLiftedRoomsComposer,
             ServerPacketHeader.NavigatorCollapsedCategoriesComposer,
+            ServerPacketHeader.NavigatorSavedSearchesComposer,
             ServerPacketHeader.NavigatorPreferencesComposer,
         }, sent.Select(packet => packet.Header));
         var metadata = new FlashIncomingPacket { Buffer = sent[0].Payload };

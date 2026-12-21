@@ -3039,6 +3039,33 @@ CREATE TABLE `talents_sub_levels` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `targeted_offers`
+--
+
+DROP TABLE IF EXISTS `targeted_offers`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `targeted_offers` (
+  `id` int(11) unsigned NOT NULL AUTO_INCREMENT,
+  `identifier` varchar(64) NOT NULL DEFAULT '',
+  `catalog_offer_id` int(11) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '',
+  `description` text NOT NULL,
+  `image_url` varchar(255) NOT NULL DEFAULT '',
+  `icon_url` varchar(255) NOT NULL DEFAULT '',
+  `price_credits` int(11) NOT NULL DEFAULT 0,
+  `price_points` int(11) NOT NULL DEFAULT 0,
+  `points_type` int(11) NOT NULL DEFAULT 0,
+  `purchase_limit` int(11) NOT NULL DEFAULT 1,
+  `expires_at` datetime DEFAULT NULL,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`id`),
+  KEY `catalog_offer_id` (`catalog_offer_id`),
+  CONSTRAINT `fk_targeted_offers_catalog_offer_id` FOREIGN KEY (`catalog_offer_id`) REFERENCES `catalog_offers` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `user_access_tokens`
 --
 
@@ -3816,6 +3843,25 @@ CREATE TABLE `user_talent_rewards` (
   `level` int(11) NOT NULL,
   PRIMARY KEY (`user_id`,`type`,`level`),
   CONSTRAINT `fk_user_talent_rewards_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `user_targeted_offers`
+--
+
+DROP TABLE IF EXISTS `user_targeted_offers`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_targeted_offers` (
+  `user_id` int(11) NOT NULL,
+  `offer_id` int(11) unsigned NOT NULL,
+  `tracking_state` int(11) NOT NULL DEFAULT 0,
+  `purchased` int(11) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`user_id`,`offer_id`),
+  KEY `offer_id` (`offer_id`),
+  CONSTRAINT `fk_user_targeted_offers_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_user_targeted_offers_offer_id` FOREIGN KEY (`offer_id`) REFERENCES `targeted_offers` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 

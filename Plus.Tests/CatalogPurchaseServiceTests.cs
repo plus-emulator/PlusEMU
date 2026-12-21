@@ -898,6 +898,8 @@ public sealed class CatalogPurchaseServiceTests
 
             return Task.CompletedTask;
         }
+        public Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+            Func<IDbConnection, IDbTransaction, bool> claim) => throw new NotSupportedException();
     }
 
     private sealed class Settings(bool enabled) : ISettingsManager

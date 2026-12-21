@@ -35,10 +35,22 @@ namespace Plus.HabboHotel.Catalog;
 
 public sealed record CatalogPurchaseRequest(int PageId, int OfferId, string ExtraData, int Amount);
 
+/// <summary>Credits and activity points of one points type.</summary>
+public sealed record CatalogPrice(int Credits, int Points, int PointsType)
+{
+    /// <summary>The price of count items, or null when it does not fit.</summary>
+    public CatalogPrice? Times(int count) => throw new NotImplementedException();
+}
+
 [Singleton]
 public interface ICatalogPurchaseService
 {
     Task Purchase(GameClient session, CatalogPurchaseRequest request);
+
+    /// <summary>Sells the offer amount times for the total price. The claim runs in the charge transaction before delivery,
+    /// and a failed claim takes nothing. True only when the products were delivered.</summary>
+    Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+        Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool> claim);
 }
 
 public sealed class CatalogPurchaseService : ICatalogPurchaseService
@@ -453,6 +465,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         session.Send(new FurniListUpdateComposer());
         _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, amount, totalCreditsCost, totalPointsCost, offer.PointsType));
     }
+
+    public Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+        Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool> claim) => throw new NotImplementedException();
 
     // The plugins are asked after the hotel's own checks and before any currency is taken. A stopped purchase ends the buy dialog like a refused one.
     private bool MayBuy(GameClient session, int pageId, int offerId, string offerName, int amount)

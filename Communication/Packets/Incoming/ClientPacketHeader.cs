@@ -57,6 +57,11 @@ public static class ClientPacketHeader
     public const uint PurchaseFromCatalogEvent = 2929;
     public const uint PurchaseFromCatalogAsGiftEvent = 2607;
     public const uint GetBundleDiscountRulesetEvent = 171;
+    public const uint GetNextTargetedOfferEvent = 196;
+    public const uint GetTargetedOfferEvent = 1490;
+    public const uint PurchaseTargetedOfferEvent = 2951;
+    public const uint SetTargetedOfferStateEvent = 3685;
+    public const uint ShopTargetedOfferViewedEvent = 1648;
 
     // Polls
     public const uint PollStartEvent = 2649;

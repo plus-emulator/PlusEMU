@@ -15,7 +15,6 @@ using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Rooms.Chat.Styles;
-using Plus.HabboHotel.Users.Messenger.FriendBar;
 using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.Utilities;
@@ -436,14 +435,12 @@ public sealed class UserProfileService(
         }
     }
 
-    public void SetFriendBarState(GameClient session, int state)
+    public void SetUiFlags(GameClient session, int flags)
     {
         var habbo = session.GetHabbo();
-        habbo.FriendbarState = FriendBarStateUtility.GetEnum(state);
+        habbo.UiFlags = flags;
         session.Send(SoundSettingsComposer.For(habbo));
     }
-
-    public void SetUiFlags(GameClient session, int flags) => throw new NotImplementedException();
 
     public Task SetWiredPreferences(GameClient session, WiredAccountPreferences preferences)
     {

@@ -14,7 +14,6 @@ using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Badges;
 using Plus.HabboHotel.Users.Inventory.Badges;
-using Plus.HabboHotel.Users.Messenger.FriendBar;
 using Bundle = Plus.HabboHotel.Users.Grants.GrantBundle;
 
 namespace Plus.HabboHotel.Users.Grants;
@@ -255,7 +254,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
                     }
 
                     habbo.HomeRoom = homeRoom;
-                    habbo.FriendbarState = FriendBarStateUtility.GetEnum(friendBarState);
+                    habbo.UiFlags = friendBarState == 1 ? habbo.UiFlags | Habbo.FriendBarUiFlag : habbo.UiFlags & ~Habbo.FriendBarUiFlag;
 
                     if (settings.HomeRoom != null) {
                         client.Send(new NavigatorSettingsComposer(GlobalHomeRoom.For(homeRoom, settingsManager)));

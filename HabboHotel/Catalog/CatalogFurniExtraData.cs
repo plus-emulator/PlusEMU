@@ -41,8 +41,8 @@ public sealed class CatalogFurniExtraData : ICatalogFurniExtraData
         _logger = logger;
     }
 
-    // Bought furniture of any other type starts with an empty string.
-    public static bool HasPurchaseData(InteractionType type) => type is InteractionType.GuildItem or InteractionType.GuildGate
+    // A poster takes its poster id from the offer. Bought furniture of any other type starts with an empty string.
+    public static bool HasPurchaseData(ItemDefinition definition) => definition.IsPoster || definition.InteractionType is InteractionType.GuildItem or InteractionType.GuildGate
         or InteractionType.GuildForum or InteractionType.Floor or InteractionType.Wallpaper or InteractionType.Landscape
         or InteractionType.Recolorable or InteractionType.Postit or InteractionType.Moodlight or InteractionType.Trophy
         or InteractionType.Mannequin or InteractionType.BadgeDisplay or InteractionType.StandingEffect;
@@ -51,8 +51,12 @@ public sealed class CatalogFurniExtraData : ICatalogFurniExtraData
     {
         var definition = product.Definition!;
 
-        if (!HasPurchaseData(definition.InteractionType)) {
+        if (!HasPurchaseData(definition)) {
             return "";
+        }
+
+        if (definition.IsPoster) {
+            return product.ExtraParam;
         }
 
         switch (definition.InteractionType) {

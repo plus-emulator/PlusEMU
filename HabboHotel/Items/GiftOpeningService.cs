@@ -100,7 +100,7 @@ public sealed class GiftOpeningService(IGiftStore store, IItemDataManager items,
                 return Task.CompletedTask;
             }
 
-            var extraData = CatalogFurniExtraData.HasPurchaseData(definition.InteractionType) ? content.ExtraData : "";
+            var extraData = CatalogFurniExtraData.HasPurchaseData(definition) ? content.ExtraData : "";
 
             Item replacement;
 

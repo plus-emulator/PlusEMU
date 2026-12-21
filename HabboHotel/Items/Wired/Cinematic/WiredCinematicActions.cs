@@ -3,6 +3,7 @@ using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Variables;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Instance;
 
 namespace Plus.HabboHotel.Items.Wired.Cinematic;
 
@@ -28,7 +29,8 @@ internal static class WiredCinematicActions
 
         switch (name) {
             case WiredCinematicRules.ControlCamera:
-                return Send(context, users("viewers"), ControlCode, p, viewer => wired.ControlCamera(viewer, p[4], p[6] == 1, p[1] == 1));
+                return Send(context, users("viewers"), ControlCode, p,
+                    viewer => wired.ControlCamera(viewer, new(p[4], p[6] == 1, p[1] == 1, p[0] == 1, p[5] == 1)));
             case WiredCinematicRules.StopCamera:
                 return Send(context, users("viewers"), StopCode, p, wired.ReleaseCamera);
             case WiredCinematicRules.CameraShake:
@@ -91,9 +93,10 @@ internal static class WiredCinematicActions
         public (int, int) Key => (Category, Id);
     }
 
+    // A box with one target and several picks uses the furni with the highest id, or the user with the highest room index.
     private static CinematicObject? Target(bool user, Func<string, Item[]> furni, Func<string, RoomUser[]> users) =>
-        user ? users("target").FirstOrDefault() is { } avatar ? Of(avatar) : null
-            : furni("target").FirstOrDefault() is { } item ? Of(item) : null;
+        user ? users("target").MaxBy(avatar => avatar.VirtualId) is { } avatar ? Of(avatar) : null
+            : furni("target").MaxBy(item => item.Id) is { } item ? Of(item) : null;
 
     private static CinematicObject Of(RoomUser user) =>
         new(WiredCinematicRules.AvatarCategory, user.VirtualId, user.X * 1000, user.Y * 1000, (int)Math.Round(user.Z * 1000));
@@ -108,9 +111,7 @@ internal static class WiredCinematicActions
         var p = config.IntParams;
         var amount = Math.Clamp(Amount(context, config, 0, "darkness", p[1], p[2], p[3]), 0, 100);
         var radius = Math.Clamp(Amount(context, config, 1, "radius", p[4], p[5], p[6]), 1, 25);
-        // Of several picked furni, the spotlight follows the one with the highest id.
-        var target = p[0] != 0 ? null : p[10] == 1 ? Target(true, furni, users)
-            : furni("target").MaxBy(item => item.Id) is { } item ? Of(item) : null;
+        var target = p[0] != 0 ? null : Target(p[10] == 1, furni, users);
 
         return Send(context, users("viewers"), DarknessCode, [p[0], (int)amount, (int)radius, p[7], p[8], p[9], target?.Category ?? 0, target?.Id ?? -1]);
     }
@@ -131,6 +132,14 @@ internal static class WiredCinematicActions
     private static CinematicObject[] Speakers(bool user, string role, Func<string, Item[]> furni, Func<string, RoomUser[]> users) =>
         user ? [.. users(role).Select(Of)] : [.. furni(role).Select(Of)];
 
+    // Several speakers of one box open their cards in a random order.
+    private static CinematicObject[] Shuffled(CinematicObject[] speakers)
+    {
+        Random.Shared.Shuffle(speakers);
+
+        return speakers;
+    }
+
     // [speaker is a user, timeout on, timeout ms, reveal, Next on, Next ms, operator, operand option, number, target, right side, mask].
     private static bool Speech(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users)
     {
@@ -143,10 +152,12 @@ internal static class WiredCinematicActions
             return false;
         }
 
+        var change = SpeechChange(context, config);
+
         // Each card gets its own speech id; a card refused for the card limit uses none and logs an error.
-        foreach (var speaker in Speakers(p[0] == 1, "speaker", furni, users)) {
+        foreach (var speaker in Shuffled(Speakers(p[0] == 1, "speaker", furni, users))) {
             foreach (var viewer in viewers) {
-                if (wired.OpenSpeech(viewer, speaker.Key) is not { } speechId) {
+                if (wired.OpenSpeech(viewer, speaker.Key, change) is not { } speechId) {
                     wired.RecordError(WiredErrorKind.CinematicSpeechLimit);
                     continue;
                 }
@@ -158,6 +169,19 @@ internal static class WiredCinematicActions
         }
 
         return sent;
+    }
+
+    // What the cards of one run change when they disappear, or null when they change nothing. The operand is read when the card opens.
+    private static CinematicSpeechChange? SpeechChange(WiredRuntimeContext context, WiredConfiguration config)
+    {
+        var p = config.IntParams;
+
+        if (config.VariableIds.Length == 0 || WiredVariableAbsent.Is(config.VariableIds[0]) || P(config, 11) == 0
+            || !WiredVariableArithmetic.IsSupported(P(config, 6))) {
+            return null;
+        }
+
+        return new(config.VariableIds[0], p[6], Amount(context, config, 1, "operand", p[7], p[8], p[9]), p[11]);
     }
 
     private static bool CloseSpeech(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users)
@@ -177,19 +201,19 @@ internal static class WiredCinematicActions
         return sent;
     }
 
-    // Each controlled user walks to one of the picked floor furni. A furni on a tile nobody can stand on is never a target.
+    // Each controlled user walks to the picked floor furni with the highest id. A furni on a tile nobody can stand on is never a target.
     private static bool WalkToFurni(WiredRuntimeContext context, Item[] targets, RoomUser[] walkers)
     {
-        var floor = targets.Where(item => item.IsFloorItem && context.Room.GetGameMap().SquareIsOpen(item.GetX, item.GetY, false)).ToArray();
+        var target = targets.Where(item => item.IsFloorItem && context.Room.GetGameMap().SquareIsOpen(item.GetX, item.GetY, false))
+            .MaxBy(item => item.Id);
         var wired = context.Room.GetWired();
         var walked = false;
 
-        if (floor.Length == 0) {
+        if (target == null) {
             return false;
         }
 
         foreach (var user in walkers.Where(wired.IsCameraControlled)) {
-            var target = floor[Random.Shared.Next(floor.Length)];
             user.MoveTo(target.GetX, target.GetY);
             walked = true;
         }

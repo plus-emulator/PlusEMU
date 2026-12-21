@@ -3,6 +3,7 @@ using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired.Cinematic;
 using Plus.HabboHotel.Items.Wired.Runtime;
+using Plus.HabboHotel.Items.Wired.Variables;
 
 namespace Plus.HabboHotel.Rooms.Instance;
 
@@ -12,6 +13,9 @@ public partial class WiredComponent
     // A viewer has at most this many speech cards open.
     private const int MaxSpeechCards = 20;
 
+    // The reasons a speech card disappears, as bits of the Speech box's mask.
+    private const int SpeechNext = 1, SpeechTimeout = 2, SpeechReplaced = 4, SpeechClosed = 8, SpeechSpeakerLeft = 16;
+
     private readonly Lock _cinematicLock = new();
     private readonly Dictionary<int, CinematicViewer> _cinematic = [];
     private readonly Dictionary<WiredRuntimeContext, List<(RoomUser Viewer, CinematicWiredOperation Operation)>> _pendingCinematic =
@@ -20,71 +24,101 @@ public partial class WiredComponent
 
     private sealed class CinematicViewer
     {
-        public bool Controlled;
-        public bool AllowSkip;
-        public bool ChatBar;
-        public int ZoomBackMs;
-        public readonly Dictionary<(int Category, int Id), int> Cards = [];
+        public CinematicControl? Control;
+        public readonly Dictionary<(int Category, int Id), SpeechCard> Cards = [];
     }
+
+    private sealed record SpeechCard(int SpeechId, CinematicSpeechChange? Change);
 
     internal bool IsCameraControlled(RoomUser user)
     {
         lock (_cinematicLock) {
-            return !user.IsBot && _cinematic.TryGetValue(user.HabboId, out var viewer) && viewer.Controlled;
+            return Control(user) != null;
         }
     }
 
-    internal void ControlCamera(RoomUser user, CinematicControl control) =>
-        ControlCamera(user, control.ZoomBackMs, control.AllowSkip, control.ChatBar);
-
-    internal void ControlCamera(RoomUser user, int zoomBackMs, bool allowSkip, bool chatBar)
+    internal void ControlCamera(RoomUser user, CinematicControl control)
     {
         lock (_cinematicLock) {
-            var viewer = Viewer(user.HabboId);
-            (viewer.Controlled, viewer.AllowSkip, viewer.ZoomBackMs, viewer.ChatBar) = (true, allowSkip, zoomBackMs, chatBar);
+            Viewer(user.HabboId).Control = control;
         }
     }
 
-    /// <summary>While Wired controls the camera without the chat bar, the room ignores the user's chat.</summary>
+    /// <summary>While Wired controls the camera without the chat bar, the room ignores the user's chat and whispers.</summary>
     internal bool ChatBlockedByCamera(RoomUser user)
     {
         lock (_cinematicLock) {
-            return !user.IsBot && _cinematic.TryGetValue(user.HabboId, out var viewer) && viewer.Controlled && !viewer.ChatBar;
+            return Control(user) is { ChatBar: false };
         }
     }
+
+    /// <summary>While Wired controls the camera without "allow walking", the room ignores the user's own walk requests.</summary>
+    internal bool WalkBlockedByCamera(RoomUser user)
+    {
+        lock (_cinematicLock) {
+            return Control(user) is { AllowWalk: false };
+        }
+    }
+
+    /// <summary>While Wired controls the camera without "allow interacting with furniture", the user cannot use furni.</summary>
+    internal bool FurniUseBlockedByCamera(RoomUser user)
+    {
+        lock (_cinematicLock) {
+            return Control(user) is { AllowFurniUse: false };
+        }
+    }
+
+    private CinematicControl? Control(RoomUser user) =>
+        !user.IsBot && _cinematic.TryGetValue(user.HabboId, out var viewer) ? viewer.Control : null;
 
     /// <summary>Ends the control and closes the speech cards of the user.</summary>
     internal void ReleaseCamera(RoomUser user)
     {
+        CinematicViewer? released;
+
         lock (_cinematicLock) {
-            _cinematic.Remove(user.HabboId);
+            _cinematic.Remove(user.HabboId, out released);
         }
+
+        ChangeOnSpeechEnd(user, released?.Cards.Values.ToArray() ?? [], SpeechClosed);
     }
 
     /// <summary>
     /// Opens or replaces the card of a speaker for a viewer and returns its new speech id. Null when the viewer already has the most
     /// cards open; a replace is always allowed.
     /// </summary>
-    internal int? OpenSpeech(RoomUser viewer, (int Category, int Id) speaker)
+    internal int? OpenSpeech(RoomUser viewer, (int Category, int Id) speaker, CinematicSpeechChange? change = null)
     {
+        SpeechCard? replaced;
+        int speechId;
+
         lock (_cinematicLock) {
             var cards = Viewer(viewer.HabboId).Cards;
 
-            if (!cards.ContainsKey(speaker) && cards.Count >= MaxSpeechCards) {
+            if (!cards.TryGetValue(speaker, out replaced) && cards.Count >= MaxSpeechCards) {
                 return null;
             }
 
-            return cards[speaker] = ++_speechIds;
+            speechId = ++_speechIds;
+            cards[speaker] = new(speechId, change);
         }
+
+        ChangeOnSpeechEnd(viewer, replaced is null ? [] : [replaced], SpeechReplaced);
+
+        return speechId;
     }
 
     internal void CloseSpeech(RoomUser viewer, (int Category, int Id) speaker)
     {
+        SpeechCard? closed = null;
+
         lock (_cinematicLock) {
             if (_cinematic.TryGetValue(viewer.HabboId, out var state)) {
-                state.Cards.Remove(speaker);
+                state.Cards.Remove(speaker, out closed);
             }
         }
+
+        ChangeOnSpeechEnd(viewer, closed is null ? [] : [closed], SpeechClosed);
     }
 
     internal int OpenCinematicSpeeches(RoomUser user)
@@ -150,38 +184,89 @@ public partial class WiredComponent
         }
 
         int zoomBack;
+        SpeechCard[] cards;
 
         lock (_cinematicLock) {
-            if (!_cinematic.TryGetValue(habbo.Id, out var viewer) || !viewer.Controlled
-                || !viewer.AllowSkip && (!Settings.CanModify(session) || habbo.WiredPreferences.PlayTestMode)) {
+            if (!_cinematic.TryGetValue(habbo.Id, out var viewer) || viewer.Control is not { } control
+                || !control.AllowSkip && (!Settings.CanModify(session) || habbo.WiredPreferences.PlayTestMode)) {
                 return;
             }
 
-            zoomBack = viewer.ZoomBackMs;
+            zoomBack = control.ZoomBackMs;
+            cards = [.. viewer.Cards.Values];
             _cinematic.Remove(habbo.Id);
         }
 
         session.Send(new CinematicWiredComposer(_room.Id, [new(WiredCinematicActions.StopCode, [zoomBack, 0])]));
-        WithRoomOwner(true, () => _engine.Mutate(() => _engine.DispatchAtOnce(new(WiredEventKind.CameraSkip)
+        // A skip closes the cards like Stop Camera, before the skip trigger fires.
+        WithRoomOwner(true, () => _engine.Mutate(() =>
         {
-            Actor = user,
-            Visits = _room.GetRoomUserManager()?.Visits ?? int.MaxValue
-        })));
+            ChangeOnSpeechEnd(user, cards, SpeechClosed);
+
+            return _engine.DispatchAtOnce(new(WiredEventKind.CameraSkip)
+            {
+                Actor = user,
+                Visits = _room.GetRoomUserManager()?.Visits ?? int.MaxValue
+            });
+        }));
         FlushSpeechOutput();
     }
 
-    /// <summary>A viewer's card closed: 0 Next, 1 timeout, 2 cancel. Only the viewer's own open speech counts.</summary>
+    /// <summary>A viewer's card closed: 0 Next, 1 timeout, 2 the speaker is gone. Only the viewer's own open speech counts, once.</summary>
     internal void CompleteCinematicSpeech(GameClient session, uint roomId, int speechId, int reason)
     {
         if (roomId != _room.Id || reason is < 0 or > 2 || session.GetHabbo() is not { } habbo) {
             return;
         }
 
+        SpeechCard? completed = null;
+
         lock (_cinematicLock) {
             if (_cinematic.TryGetValue(habbo.Id, out var viewer)
-                && viewer.Cards.FirstOrDefault(card => card.Value == speechId) is { Value: > 0 } card) {
+                && viewer.Cards.FirstOrDefault(card => card.Value.SpeechId == speechId) is { Value.SpeechId: > 0 } card) {
                 viewer.Cards.Remove(card.Key);
+                completed = card.Value;
             }
+        }
+
+        if (completed is not null && _room.GetRoomUserManager()?.GetRoomUserByHabbo(habbo.Id) is { } user) {
+            ChangeOnSpeechEnd(user, [completed], reason switch { 0 => SpeechNext, 1 => SpeechTimeout, _ => SpeechSpeakerLeft });
+        }
+    }
+
+    /// <summary>Changes the user variable of the viewer for each card whose mask lists the reason. Never call it while holding the cinematic lock.</summary>
+    private void ChangeOnSpeechEnd(RoomUser viewer, IEnumerable<SpeechCard> cards, int reason)
+    {
+        var changes = cards.Select(card => card.Change).OfType<CinematicSpeechChange>()
+            .Where(change => (change.Mask & reason) != 0).ToArray();
+
+        if (changes.Length == 0) {
+            return;
+        }
+
+        // Inside a Wired run the change joins the running pass, so the run's own publication is not flushed early.
+        if (_engine.CurrentThreadOwnsPass) {
+            Change();
+
+            return;
+        }
+
+        WithRoomOwner(true, () => _engine.Mutate(Change));
+
+        bool Change()
+        {
+            var holder = WiredVariableRuntimeFrames.UserHolder(viewer);
+            var frame = new WiredVariableFrame(_room.Id, [holder]);
+
+            foreach (var change in changes) {
+                // Like Change Variable Value, the change never gives the viewer a variable it does not hold.
+                if (Variables.Module.TryResolveCatalogId(change.VariableId, WiredVariableTarget.User, out var reference)) {
+                    Variables.Module.Change(reference, holder, WiredVariableMutation.Set,
+                        current => WiredVariableArithmetic.Apply(change.Operator, current, change.Operand), frame, notifyUnchanged: true);
+                }
+            }
+
+            return true;
         }
     }
 
@@ -203,3 +288,9 @@ public partial class WiredComponent
         return viewer;
     }
 }
+
+/// <summary>
+/// What a Speech card changes when it disappears: the viewer's user variable, the operator, the operand read when the card opened,
+/// and the mask of the reasons that count.
+/// </summary>
+internal sealed record CinematicSpeechChange(string VariableId, int Operator, long Operand, int Mask);

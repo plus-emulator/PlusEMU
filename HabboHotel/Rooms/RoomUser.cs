@@ -590,6 +590,10 @@ public class RoomUser
             return;
         }
 
+        if (room.GetWired().ChatBlockedByCamera(this)) {
+            return;
+        }
+
         var hidden = room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk);
         var visibility = room.GetWired().TakeSpeechVisibility(this);
 

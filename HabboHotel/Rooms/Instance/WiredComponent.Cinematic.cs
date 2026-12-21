@@ -15,12 +15,15 @@ public partial class WiredComponent
     private readonly Lock _cinematicLock = new();
     private readonly Dictionary<int, CinematicViewer> _cinematic = [];
     private readonly Dictionary<int, SpeechVisibility> _speechVisibility = [];
+    private readonly Dictionary<WiredRuntimeContext, List<(RoomUser Viewer, CinematicWiredOperation Operation)>> _pendingCinematic =
+        new(ReferenceEqualityComparer.Instance);
     private int _speechIds;
 
     private sealed class CinematicViewer
     {
         public bool Controlled;
         public bool AllowSkip;
+        public bool ChatBar;
         public int ZoomBackMs;
         public readonly Dictionary<(int Category, int Id), int> Cards = [];
     }
@@ -34,11 +37,19 @@ public partial class WiredComponent
         }
     }
 
-    internal void ControlCamera(RoomUser user, int zoomBackMs, bool allowSkip)
+    internal void ControlCamera(RoomUser user, int zoomBackMs, bool allowSkip, bool chatBar)
     {
         lock (_cinematicLock) {
             var viewer = Viewer(user.HabboId);
-            (viewer.Controlled, viewer.AllowSkip, viewer.ZoomBackMs) = (true, allowSkip, zoomBackMs);
+            (viewer.Controlled, viewer.AllowSkip, viewer.ZoomBackMs, viewer.ChatBar) = (true, allowSkip, zoomBackMs, chatBar);
+        }
+    }
+
+    /// <summary>While Wired controls the camera without the chat bar, the room ignores the user's chat.</summary>
+    internal bool ChatBlockedByCamera(RoomUser user)
+    {
+        lock (_cinematicLock) {
+            return !user.IsBot && _cinematic.TryGetValue(user.HabboId, out var viewer) && viewer.Controlled && !viewer.ChatBar;
         }
     }
 
@@ -50,21 +61,20 @@ public partial class WiredComponent
         }
     }
 
-    internal int NextSpeechId() => Interlocked.Increment(ref _speechIds);
-
-    /// <summary>Opens or replaces the card of a speaker for a viewer. False when the viewer already has the most cards open.</summary>
-    internal bool OpenSpeech(RoomUser viewer, (int Category, int Id) speaker, int speechId)
+    /// <summary>
+    /// Opens or replaces the card of a speaker for a viewer and returns its new speech id. Null when the viewer already has the most
+    /// cards open; a replace is always allowed.
+    /// </summary>
+    internal int? OpenSpeech(RoomUser viewer, (int Category, int Id) speaker)
     {
         lock (_cinematicLock) {
             var cards = Viewer(viewer.HabboId).Cards;
 
             if (!cards.ContainsKey(speaker) && cards.Count >= MaxSpeechCards) {
-                return false;
+                return null;
             }
 
-            cards[speaker] = speechId;
-
-            return true;
+            return cards[speaker] = ++_speechIds;
         }
     }
 
@@ -84,9 +94,43 @@ public partial class WiredComponent
         }
     }
 
-    /// <summary>Sends one operation to a viewer, after the flash of the stack like other stack output.</summary>
-    internal void SendCinematic(WiredRuntimeContext context, RoomUser viewer, CinematicWiredOperation operation) =>
-        SendAfterFlash(context, viewer, new CinematicWiredComposer(_room.Id, [operation]));
+    /// <summary>
+    /// Queues one operation for a viewer. After the flash of the stack each viewer gets one packet with its operations in the order
+    /// the effects ran.
+    /// </summary>
+    internal void SendCinematic(WiredRuntimeContext context, RoomUser viewer, CinematicWiredOperation operation)
+    {
+        if (viewer.IsBot) {
+            return;
+        }
+
+        lock (_cinematicLock) {
+            if (_pendingCinematic.TryGetValue(context, out var pending)) {
+                pending.Add((viewer, operation));
+
+                return;
+            }
+
+            _pendingCinematic[context] = [(viewer, operation)];
+        }
+
+        AfterFlash(() => FlushCinematic(context), context);
+    }
+
+    private void FlushCinematic(WiredRuntimeContext context)
+    {
+        List<(RoomUser Viewer, CinematicWiredOperation Operation)>? pending;
+
+        lock (_cinematicLock) {
+            if (!_pendingCinematic.Remove(context, out pending)) {
+                return;
+            }
+        }
+
+        foreach (var group in pending.GroupBy(entry => entry.Viewer)) {
+            group.Key.GetClient()?.Send(new CinematicWiredComposer(_room.Id, [.. group.Select(entry => entry.Operation)]));
+        }
+    }
 
     internal void SendTraxSample(WiredRuntimeContext context, RoomUser listener, int sampleId) =>
         SendAfterFlash(context, listener, new WiredPlayTraxSoundComposer(_room.Id, sampleId));

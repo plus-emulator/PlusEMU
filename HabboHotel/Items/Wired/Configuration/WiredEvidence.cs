@@ -55,7 +55,28 @@ public static class WiredEvidenceRegistry
         ["wf_xtra_var_web_api"] = new(WiredEvidenceLevel.AirSourceOnly, Addons + "VariablesWebApiAddon.as", OctoberCards),
         ["wf_xtra_link_speaker"] = new(WiredEvidenceLevel.AirSourceOnly, Addons + "class_4123.as", OctoberCards),
         ["wf_var_dailytask"] = new(WiredEvidenceLevel.AirSourceOnly, Variables + "DailyTaskVariable.as", OctoberCards),
-        ["wf_var_pointer"] = new(WiredEvidenceLevel.AirSourceOnly, Variables + "PointerVariable.as", OctoberCards)
+        ["wf_var_pointer"] = new(WiredEvidenceLevel.AirSourceOnly, Variables + "PointerVariable.as", OctoberCards),
+        [Cinematic.WiredCinematicRules.StopCamera] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4197.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.CameraShake] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4352.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.MoveCamera] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4227.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.FollowObject] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/CameraFollowsObject.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.ZoomCamera] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4079.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.CameraFx] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4057.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.ControlCamera] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4374.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.UserWalkToFurni] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/UserWalkToFurni.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.Darkness] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4107.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.Speech] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4381.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.MoveFurniTowards] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/class_4075.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.SpeechVisibility] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/class_4236.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.GiveUserEffect] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/class_4044.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.GiveUserEffectSandbox] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/GiveUserEffectSandbox.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.PlayTraxSound] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/class_4184.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.CloseSpeech] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/actiontypes/cinematic/class_4118.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.CameraControlled] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/conditions/class_4260.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.UserHasEffect] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/conditions/class_4313.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.NoCameraControl] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/conditions/class_4260.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.NotUserHasEffect] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/conditions/class_4313.as", NoCatalogue),
+        [Cinematic.WiredCinematicRules.SkipCameraTrigger] = new(WiredEvidenceLevel.AirSourceOnly, "wired_setup/triggerconfs/class_3968.as", NoCatalogue)
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     private const string BotCards = "Editor observed on hhus (r62-batch-02); runtime behaviour not yet observed on official Habbo.";

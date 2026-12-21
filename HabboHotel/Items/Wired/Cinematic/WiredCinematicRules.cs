@@ -52,15 +52,49 @@ public static class WiredCinematicRules
 
     public static bool IsCondition(string name) => Conditions.Contains(name);
 
-    /// <summary>The effects the Give User Effect editor and the has-effect conditions offer, besides 0 (none).</summary>
-    public static ImmutableArray<int> OfferedEffects => throw new NotImplementedException();
+    public static bool IsBox(string name) => IsAction(name) || IsCondition(name) || name == SkipCameraTrigger;
+
+    /// <summary>The effects the Give User Effect editor and the has-effect conditions offer. 0 is "None".</summary>
+    public static readonly ImmutableArray<int> OfferedEffects = [0, 218, 12, 11, 53, 163];
 
     /// <summary>The Trax sample of a pack and a sample index 1 to 9, or 0 for a pack or index Habbo does not have.</summary>
-    public static int TraxSampleId(int pack, int index) => throw new NotImplementedException();
+    public static int TraxSampleId(int pack, int index) => index is < 1 or > 9 ? 0 : pack switch
+    {
+        >= 1 and <= 72 => (pack - 1) * 9 + index,
+        80 => 736 + index,
+        81 => 745 + index,
+        _ => 0
+    };
 
     /// <summary>True for a Trax pack the editor offers: 1 to 72, 80 and 81.</summary>
-    public static bool IsTraxPack(int pack) => throw new NotImplementedException();
+    public static bool IsTraxPack(int pack) => pack is >= 1 and <= 72 or 80 or 81;
+
+    /// <summary>The pack of a Trax pack furni (sound_set_&lt;pack&gt;), or 0.</summary>
+    public static int TraxPackOf(string itemName) =>
+        itemName.StartsWith("sound_set_", StringComparison.Ordinal) && int.TryParse(itemName.AsSpan(10), out var pack) && IsTraxPack(pack) ? pack : 0;
 
     /// <summary>The Habbo error key a save is refused with, or null.</summary>
-    public static string? SaveRefusal(string name, WiredNativeEditorConfiguration native) => throw new NotImplementedException();
+    public static string? SaveRefusal(string name, WiredNativeEditorConfiguration native)
+    {
+        var p = native.OwnedIntParams;
+
+        switch (name) {
+            case SpeechVisibility when p.Length == 1:
+                return p[0] >= 0 && p[0] < IndicatorColours.Length ? null : InvalidColour;
+            case GiveUserEffect or UserHasEffect or NotUserHasEffect when p.Length == 2:
+                if (p[1] == 1) {
+                    var picked = native.FurniSourceTypes.IsDefaultOrEmpty || native.FurniSourceTypes[0] == WiredSources.Selected;
+
+                    return picked && native.PrimaryItems.IsDefaultOrEmpty ? RequireFxFurni : null;
+                }
+
+                return OfferedEffects.Contains(p[0]) ? null : InvalidEffect;
+            case GiveUserEffectSandbox when p.Length == 1:
+                return p[0] >= 0 ? null : InvalidSandboxEffect;
+            case PlayTraxSound when p.Length == 6:
+                return IsTraxPack(p[0]) && (p[1] == 1 || p[2] is >= 1 and <= 9) ? null : InvalidTraxConfiguration;
+            default:
+                return null;
+        }
+    }
 }

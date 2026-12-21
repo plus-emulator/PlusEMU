@@ -153,6 +153,8 @@ public static class WiredLegacyProtocol
 
     private const int UiInputOptionsContext = 10;
     private const int ContextMenuOptionsContext = 11;
+    private const int SpeechVisibilityContext = 12;
+    private const int UserEffectsContext = 13;
 
     public static void Write(IOutgoingPacket packet, uint itemId, int spriteId, WiredBoxDescriptor descriptor,
         WiredConfiguration configuration, int furniLimit, IReadOnlyList<int> blockedItems,
@@ -161,7 +163,7 @@ public static class WiredLegacyProtocol
         Plus.HabboHotel.Items.Wired.Runtime.WiredTextPlaceholders? textPlaceholders = null,
         Plus.HabboHotel.Items.Wired.Leaderboard.WiredLeaderboardContext? leaderboard = null, ImmutableArray<int> contextSources = default,
         Plus.HabboHotel.Items.Wired.Variables.WiredVariableBoxContext? variableBox = null, IReadOnlyList<Modern.Addons.WiredContextMenuOption>? contextMenuOptions = null,
-        IReadOnlyList<string>? uiInputOptions = null)
+        IReadOnlyList<string>? uiInputOptions = null, bool? hasKeywordTrigger = null, IReadOnlyList<int>? userEffects = null)
     {
         editor ??= configuration.Origin?.Native;
 
@@ -219,7 +221,8 @@ public static class WiredLegacyProtocol
         // One context entry (type 0, the room's variable catalog) carries its hash; the client synchronizes the catalog by it.
         // Zero is the "unknown, request it" hint and is also what a failed capture sends. Cards without pickers carry no context.
         packet.WriteInteger((catalogHash is null ? 0 : 1) + (sharedVariables is null ? 0 : 1) + (textPlaceholders is null ? 0 : 1)
-            + (leaderboard is null ? 0 : 1) + (variableBox is null ? 0 : 1) + (contextMenuOptions is null ? 0 : 1) + (uiInputOptions is null ? 0 : 1));
+            + (leaderboard is null ? 0 : 1) + (variableBox is null ? 0 : 1) + (contextMenuOptions is null ? 0 : 1) + (uiInputOptions is null ? 0 : 1)
+            + (hasKeywordTrigger is null ? 0 : 1) + (userEffects is null ? 0 : 1));
 
         if (catalogHash is { } hash) {
             packet.WriteInteger(0);
@@ -311,6 +314,18 @@ public static class WiredLegacyProtocol
                 packet.WriteString(option.ButtonId);
                 packet.WriteBoolean(option.UserMenu);
             }
+        }
+
+        // Context 12 (Set Speech Visibility): whether the stack has a User Says Keyword trigger.
+        if (hasKeywordTrigger is { } keyword) {
+            packet.WriteInteger(SpeechVisibilityContext);
+            packet.WriteBoolean(keyword);
+        }
+
+        // Context 13 (the user effect boxes): the effect ids the dropdown offers.
+        if (userEffects is not null) {
+            packet.WriteInteger(UserEffectsContext);
+            WriteInts(packet, userEffects);
         }
 
         WriteInts(packet, WiredNativeEditorProjection.FrameDefaults(descriptor.CanonicalName, metadata));

@@ -30,6 +30,12 @@ public sealed record WiredEditorSnapshot(
     /// <summary>Editor context 10 of UI Input: the room's input names; null for every other form.</summary>
     public ImmutableArray<string>? UiInputOptions { get; init; }
 
+    /// <summary>Editor context 12 of Set Speech Visibility: whether the stack has a User Says Keyword trigger; null for every other form.</summary>
+    public bool? HasKeywordTrigger { get; init; }
+
+    /// <summary>Editor context 13 of the user effect boxes: the offered effect ids; null for every other form.</summary>
+    public IReadOnlyList<int>? UserEffects { get; init; }
+
     /// <summary>The user sources the stack's trigger adds to every user slot (10 under Bot Reaches User, 11 under Click User).</summary>
     public ImmutableArray<int> TriggerContextSources { get; init; } = [];
 
@@ -67,7 +73,11 @@ public sealed record WiredEditorSnapshot(
             TriggerContextSources = TriggerContext(box),
             ContextMenuOptions = box.Descriptor.CanonicalName == Modern.Addons.WiredContextMenuRule.Trigger
                 ? box.Instance.GetWired().ContextMenuOptions() : null,
-            UiInputOptions = box.Descriptor.CanonicalName == Ui.WiredUiRules.InputTrigger ? box.Instance.GetWired().UiInputOptions() : null
+            UiInputOptions = box.Descriptor.CanonicalName == Ui.WiredUiRules.InputTrigger ? box.Instance.GetWired().UiInputOptions() : null,
+            HasKeywordTrigger = box.Descriptor.CanonicalName == Cinematic.WiredCinematicRules.SpeechVisibility
+                ? StackBoxNames(box).Contains("wf_trg_says_something") : null,
+            UserEffects = box.Descriptor.CanonicalName is Cinematic.WiredCinematicRules.GiveUserEffect or Cinematic.WiredCinematicRules.UserHasEffect
+                or Cinematic.WiredCinematicRules.NotUserHasEffect ? Cinematic.WiredCinematicRules.OfferedEffects : null
         };
     }
 

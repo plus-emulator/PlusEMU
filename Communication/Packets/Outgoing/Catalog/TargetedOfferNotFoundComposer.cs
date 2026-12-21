@@ -6,5 +6,5 @@ public sealed class TargetedOfferNotFoundComposer : IServerPacket
 {
     public uint MessageId => ServerPacketHeader.TargetedOfferNotFoundComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet) { }
 }

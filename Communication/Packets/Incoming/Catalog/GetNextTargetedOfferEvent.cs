@@ -5,5 +5,10 @@ namespace Plus.Communication.Packets.Incoming.Catalog;
 
 public sealed class GetNextTargetedOfferEvent(ITargetedOfferService offers) : IPacketEvent
 {
-    public Task Parse(GameClient session, IIncomingPacket packet) => throw new NotImplementedException();
+    public Task Parse(GameClient session, IIncomingPacket packet)
+    {
+        offers.SendNext(session);
+
+        return Task.CompletedTask;
+    }
 }

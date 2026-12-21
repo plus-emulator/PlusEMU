@@ -39,7 +39,15 @@ public sealed record CatalogPurchaseRequest(int PageId, int OfferId, string Extr
 public sealed record CatalogPrice(int Credits, int Points, int PointsType)
 {
     /// <summary>The price of count items, or null when it does not fit.</summary>
-    public CatalogPrice? Times(int count) => throw new NotImplementedException();
+    public CatalogPrice? Times(int count)
+    {
+        var credits = (long)Credits * count;
+        var points = (long)Points * count;
+
+        return credits is >= int.MinValue and <= int.MaxValue && points is >= int.MinValue and <= int.MaxValue
+            ? new((int)credits, (int)points, PointsType)
+            : null;
+    }
 }
 
 [Singleton]
@@ -118,9 +126,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
     }
     public async Task Purchase(GameClient session, CatalogPurchaseRequest request)
     {
-        if (_settingsManager.TryGetValue("catalog.enabled") != "1") {
-            session.SendNotification("The hotel managers have disabled the catalogue");
-
+        if (!CatalogOpen(session)) {
             return;
         }
 
@@ -155,10 +161,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
             return;
         }
 
-        if (_plannedShutdown?.IsPending == true && offer.Products.Any(bought => bought.Type is CatalogProductType.Furni
-                or CatalogProductType.BuildersClub or CatalogProductType.BuildersClubAddon)) {
-            session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
-
+        if (ClosedForShutdown(session, offer)) {
             return;
         }
 
@@ -191,41 +194,61 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
             return;
         }
 
-        // Bought products are delivered into the loaded inventory; without it nothing is charged.
-        if (session.GetHabbo().Inventory is not { } inventory) {
-            return;
-        }
-
         if (amount < 1 || amount > 100 || !ItemUtility.CanSelectAmount(offer)) {
             amount = 1;
         }
 
-        var amountPurchase = product.Amount > 1 ? product.Amount : amount;
-        var paidAmount = amount - amount / 6;
-        var totalCredits = (long)offer.CostCredits * paidAmount;
-        var totalPoints = (long)offer.CostPoints * paidAmount;
-
-        if (session.GetHabbo().Credits < totalCredits || session.GetHabbo().Currencies[offer.PointsType] < totalPoints) {
+        if (new CatalogPrice(offer.CostCredits, offer.CostPoints, offer.PointsType).Times(amount - amount / 6) is not { } total) {
             return;
         }
 
-        var totalCreditsCost = (int)totalCredits;
-        var totalPointsCost = (int)totalPoints;
+        await Deliver(session, pageId, offer, amount, extraData, total, null, utcNow);
+    }
 
+    public async Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+        Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool> claim)
+    {
+        if (!CatalogOpen(session) || ClosedForShutdown(session, offer)) {
+            return false;
+        }
+
+        // Pets and habbicons need input that only the catalog window asks for. Only furni without serials can be bought more than once at a time.
+        if (offer.Product.Type is CatalogProductType.Pet or CatalogProductType.Habbicon || amount < 1
+            || amount > 1 && (offer.Product.Type != CatalogProductType.Furni || offer.IsLimited)) {
+            return false;
+        }
+
+        return await Deliver(session, page.Id, offer, amount, "", total, claim, _clock.GetUtcNow());
+    }
+
+    private async Task<bool> Deliver(GameClient session, int pageId, CatalogOffer offer, int amount, string extraData, CatalogPrice total,
+        Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool>? claim, DateTimeOffset utcNow)
+    {
+        // Bought products are delivered into the loaded inventory; without it nothing is charged.
+        if (session.GetHabbo().Inventory is not { } inventory) {
+            return false;
+        }
+
+        if (session.GetHabbo().Credits < total.Credits || session.GetHabbo().Currencies[total.PointsType] < total.Points) {
+            return false;
+        }
+
+        var offerId = offer.Id;
+        var product = offer.Product;
         var limitedEditionSells = 0u;
         var limitedEditionStack = 0u;
 
         switch (product.Type) {
             case CatalogProductType.Furni when !offer.IsBundle:
                 if (_furniExtraData.Read(session, product, extraData, utcNow) is not { } furniExtraData) {
-                    return;
+                    return false;
                 }
 
                 extraData = furniExtraData;
                 break;
             case CatalogProductType.Pet:
                 if (!PetUtility.TryReadPurchase(extraData, out var petName, out _, out _) || _wordFilter.IsFiltered(petName)) {
-                    return;
+                    return false;
                 }
 
                 break;
@@ -233,7 +256,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 if (inventory.Badges.HasBadge(product.BadgeCode)) {
                     session.Send(new PurchaseErrorComposer(PurchaseError.Rejected));
 
-                    return;
+                    return false;
                 }
 
                 extraData = "";
@@ -259,7 +282,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 return false;
             }
 
-            if (!_clubRewards.Charge(session.GetHabbo(), totalCreditsCost, totalPointsCost, offer.PointsType, (connection, transaction) =>
+            if (!_clubRewards.Charge(session.GetHabbo(), total.Credits, total.Points, total.PointsType, (connection, transaction) =>
             {
                 if (!offer.CanPurchase(session.GetHabbo())) {
                     return false;
@@ -274,6 +297,10 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                     limitedEditionSells = (uint)serial;
                     limitedEditionStack = offer.LimitedStack;
+                }
+
+                if (claim?.Invoke(connection, transaction) == false) {
+                    return false;
                 }
 
                 return deliver?.Invoke(connection, transaction) ?? true;
@@ -292,12 +319,12 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 offer.LimitedSells = Math.Max(offer.LimitedSells, limitedEditionSells);
             }
 
-            if (totalCreditsCost > 0) {
+            if (total.Credits > 0) {
                 session.Send(new CreditBalanceComposer(session.GetHabbo().Credits));
             }
 
-            if (totalPointsCost > 0) {
-                session.Send(new HabboActivityPointNotificationComposer(session.GetHabbo().Currencies[offer.PointsType], -totalPointsCost, offer.PointsType));
+            if (total.Points > 0) {
+                session.Send(new HabboActivityPointNotificationComposer(session.GetHabbo().Currencies[total.PointsType], -total.Points, total.PointsType));
             }
 
             return true;
@@ -311,12 +338,13 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                         {
                             generatedGenericItems = offer.IsBundle
                                 ? offer.Products.Where(bundled => bundled.Type == CatalogProductType.Furni)
-                                    .SelectMany(bundled => FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), bundled.Definition!, "", bundled.Amount, 0, 0)).ToList()
-                                : FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), product.Definition!, extraData, amountPurchase, limitedEditionSells, limitedEditionStack);
+                                    .SelectMany(bundled => FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), bundled.Definition!, "", bundled.Amount * amount, 0, 0)).ToList()
+                                : FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), product.Definition!, extraData,
+                                    Math.Max(product.Amount, 1) * amount, limitedEditionSells, limitedEditionStack);
 
                             return generatedGenericItems.Count > 0;
                         })) {
-                        return;
+                        return false;
                     }
 
                     foreach (var purchasedItem in generatedGenericItems) {
@@ -337,7 +365,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                     // Effects are loaded at login; without them the bought effect could not be delivered, so nothing is charged.
                     if (habbo.Effects is not { } effects) {
-                        return;
+                        return false;
                     }
 
                     var owned = effects.GetEffectNullable(product.EffectId);
@@ -354,7 +382,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                             return true;
                         })) {
-                        return;
+                        return false;
                     }
 
                     if (created != null) {
@@ -371,7 +399,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     if (!_catalogManager.TryGetBot((uint)product.BotPresetId, out var botPreset)) {
                         session.SendNotification("Oops! There was an error whilst purchasing this bot. It seems that there is no bot data for the bot!");
 
-                        return;
+                        return false;
                     }
 
                     Bot? bot = null;
@@ -382,7 +410,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                             return true;
                         })) {
-                        return;
+                        return false;
                     }
 
                     inventory.Bots.AddBot(bot!);
@@ -399,11 +427,11 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     if (_buildersClub is not { } buildersClub || !buildersClub.CanBuy(habbo, product)) {
                         session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
 
-                        return;
+                        return false;
                     }
 
                     if (!ChargePurchase((connection, transaction) => buildersClub.Deliver(connection, transaction, habbo, product))) {
-                        return;
+                        return false;
                     }
 
                     buildersClub.SendStatus(session);
@@ -411,7 +439,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 }
             case CatalogProductType.Badge: {
                     if (!ChargePurchase((connection, transaction) => _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), product.BadgeCode))) {
-                        return;
+                        return false;
                     }
 
                     _badgeManager.PublishBadge(session.GetHabbo(), product.BadgeCode);
@@ -420,7 +448,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 }
             case CatalogProductType.Pet: {
                     if (!PetUtility.TryReadPurchase(extraData, out var petName, out var race, out var color)) {
-                        return;
+                        return false;
                     }
 
                     Plus.HabboHotel.Rooms.AI.Pet? pet = null;
@@ -431,7 +459,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                             session.SendNotification("Oops! There was an error whilst purchasing this pet.");
                         }
 
-                        return;
+                        return false;
                     }
 
                     inventory.Pets.AddPet(pet!);
@@ -463,11 +491,33 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
         session.Send(new PurchaseOKComposer(CatalogPurchaseConfirmation.Capture(offer)));
         session.Send(new FurniListUpdateComposer());
-        _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, amount, totalCreditsCost, totalPointsCost, offer.PointsType));
+        _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, amount, total.Credits, total.Points, total.PointsType));
+
+        return true;
     }
 
-    public Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
-        Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool> claim) => throw new NotImplementedException();
+    private bool CatalogOpen(GameClient session)
+    {
+        if (_settingsManager.TryGetValue("catalog.enabled") == "1") {
+            return true;
+        }
+
+        session.SendNotification("The hotel managers have disabled the catalogue");
+
+        return false;
+    }
+
+    private bool ClosedForShutdown(GameClient session, CatalogOffer offer)
+    {
+        if (_plannedShutdown?.IsPending != true || !offer.Products.Any(bought => bought.Type is CatalogProductType.Furni
+                or CatalogProductType.BuildersClub or CatalogProductType.BuildersClubAddon)) {
+            return false;
+        }
+
+        session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
+
+        return true;
+    }
 
     // The plugins are asked after the hotel's own checks and before any currency is taken. A stopped purchase ends the buy dialog like a refused one.
     private bool MayBuy(GameClient session, int pageId, int offerId, string offerName, int amount)

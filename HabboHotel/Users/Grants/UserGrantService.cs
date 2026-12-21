@@ -247,20 +247,23 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
             // The logout save writes these from memory under WalletSync, so memory and row change together under it.
             lock (habbo.WalletSync) {
                 if (!habbo.WalletClosed) {
-                    var (error, homeRoom, friendBarState) = store.UpdateSettings(userId, settings.HomeRoom, settings.FriendBarState);
+                    var (error, homeRoom, _) = store.UpdateSettings(userId, settings.HomeRoom, settings.FriendBarState);
 
                     if (error != null) {
                         return GrantOutcome.Fail(error);
                     }
 
                     habbo.HomeRoom = homeRoom;
-                    habbo.UiFlags = friendBarState == 1 ? habbo.UiFlags | Habbo.FriendBarUiFlag : habbo.UiFlags & ~Habbo.FriendBarUiFlag;
+
+                    if (settings.FriendBarState != null) {
+                        habbo.UiFlags = settings.FriendBarState == 1 ? habbo.UiFlags | Habbo.FriendBarUiFlag : habbo.UiFlags & ~Habbo.FriendBarUiFlag;
+                    }
 
                     if (settings.HomeRoom != null) {
                         client.Send(new NavigatorSettingsComposer(GlobalHomeRoom.For(homeRoom, settingsManager)));
                     }
 
-                    return GrantOutcome.Success(new { userId, homeRoom, friendBarState, online = true });
+                    return GrantOutcome.Success(new { userId, homeRoom, friendBarState = habbo.UiFlags & Habbo.FriendBarUiFlag, online = true });
                 }
             }
         }

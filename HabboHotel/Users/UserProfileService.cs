@@ -2,7 +2,6 @@ using System.Data;
 using Dapper;
 using Plus.Communication.Packets.Outgoing.Handshake;
 using Plus.Communication.Packets.Outgoing.Moderation;
-using Plus.Communication.Packets.Outgoing.Sound;
 using Plus.Communication.Packets.Outgoing.Rooms.Avatar;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Core.FigureData;
@@ -437,9 +436,7 @@ public sealed class UserProfileService(
 
     public void SetUiFlags(GameClient session, int flags)
     {
-        var habbo = session.GetHabbo();
-        habbo.UiFlags = flags;
-        session.Send(SoundSettingsComposer.For(habbo));
+        session.GetHabbo().UiFlags = flags & int.MaxValue;
     }
 
     public Task SetWiredPreferences(GameClient session, WiredAccountPreferences preferences)

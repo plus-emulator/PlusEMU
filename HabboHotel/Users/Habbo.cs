@@ -164,6 +164,8 @@ public class Habbo
 
     public FriendBarState FriendbarState { get; set; }
 
+    public int UiFlags { get; set; }
+
     public int TimeAfk { get; set; }
 
     public bool DisableForcedEffects { get; set; }

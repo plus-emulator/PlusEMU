@@ -48,7 +48,7 @@ public interface IUserProfileService
     Task SetChatSize(GameClient session, int chatSize);
     Task SetOnlineIndicatorPreference(GameClient session, int preference);
     Task SetKeyboardLayout(GameClient session, int layout);
-    void SetFriendBarState(GameClient session, int state);
+    void SetUiFlags(GameClient session, int flags);
     Task SetWiredPreferences(GameClient session, WiredAccountPreferences preferences);
 }
 
@@ -442,6 +442,8 @@ public sealed class UserProfileService(
         habbo.FriendbarState = FriendBarStateUtility.GetEnum(state);
         session.Send(SoundSettingsComposer.For(habbo));
     }
+
+    public void SetUiFlags(GameClient session, int flags) => throw new NotImplementedException();
 
     public Task SetWiredPreferences(GameClient session, WiredAccountPreferences preferences)
     {

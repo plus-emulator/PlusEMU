@@ -92,6 +92,38 @@ public partial class PlacedFurniRoomTests
         }
     }
 
+    [Theory]
+    [InlineData(WiredBoxCategory.Selector, new byte[] { 0x00, 0x00, 0x0B, 0xF2 })]
+    [InlineData(WiredBoxCategory.Addon, new byte[] { 0x00, 0x00, 0x0B, 0xEF })]
+    [InlineData(WiredBoxCategory.Variable, new byte[] { 0x00, 0x00, 0x0B, 0xF3 })]
+    public void SelectorAddonAndVariableSavesHaveTheSameSlotRule(WiredBoxCategory envelope, byte[] notice)
+    {
+        var (clock, service) = FastSaveRoom();
+
+        Assert.Empty(EnvelopeSaveAt(clock, service, 20, envelope));
+        Assert.Empty(EnvelopeSaveAt(clock, service, 25, WiredBoxCategory.Action));
+
+        var refused = Assert.Single(EnvelopeSaveAt(clock, service, 180, envelope));
+        Assert.Equal(ServerPacketHeader.RateLimitedComposer, refused.Header);
+        Assert.Equal(notice, refused.Body);
+
+        Assert.Empty(EnvelopeSaveAt(clock, service, 200, envelope));
+    }
+
+    [Fact]
+    public void EverySaveTypeHasItsOwnSlot()
+    {
+        var (clock, service) = FastSaveRoom();
+
+        foreach (var envelope in Enum.GetValues<WiredBoxCategory>()) {
+            Assert.Empty(EnvelopeSaveAt(clock, service, 10, envelope));
+        }
+
+        foreach (var envelope in Enum.GetValues<WiredBoxCategory>()) {
+            Assert.Contains(EnvelopeSaveAt(clock, service, 20, envelope), packet => packet.Header == ServerPacketHeader.RateLimitedComposer);
+        }
+    }
+
     private const uint FastAction = CineBox;
     private const uint FastCondition = CineBox + 1;
     private const uint FastTrigger = CineBox + 2;
@@ -119,6 +151,16 @@ public partial class PlacedFurniRoomTests
         var answer = await SaveCine(id, name, ints, service: service);
 
         return answer == "dropped" && _client.Packets.Any(packet => packet.Header == ServerPacketHeader.RateLimitedComposer) ? "refused" : answer;
+    }
+
+    // A save of a missing box stores nothing and sends nothing, so only the limit can answer it.
+    private IReadOnlyList<(uint Header, byte[] Body)> EnvelopeSaveAt(SpeechClock clock, WiredConfigurationService service, int atMs, WiredBoxCategory envelope)
+    {
+        clock.Now = SlotStart.AddMilliseconds(atMs);
+        _client.Packets.Clear();
+        service.Save(_client, new(CineBox + 99, envelope, new()));
+
+        return _client.Packets.Select(packet => (packet.Header, packet.Body)).ToArray();
     }
 
     private int[] StoredInts(uint id)

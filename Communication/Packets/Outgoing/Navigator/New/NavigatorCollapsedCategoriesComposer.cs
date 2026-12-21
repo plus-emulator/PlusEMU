@@ -7,5 +7,12 @@ public class NavigatorCollapsedCategoriesComposer(ImmutableArray<string> searchC
 {
     public uint MessageId => ServerPacketHeader.NavigatorCollapsedCategoriesComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger(searchCodes.Length);
+
+        foreach (var searchCode in searchCodes) {
+            packet.WriteString(searchCode);
+        }
+    }
 }

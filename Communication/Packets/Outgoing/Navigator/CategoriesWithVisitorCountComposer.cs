@@ -8,5 +8,14 @@ public sealed class CategoriesWithVisitorCountComposer(ImmutableArray<NavigatorC
 {
     public uint MessageId => ServerPacketHeader.CategoriesWithVisitorCountComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger(counts.Length);
+
+        foreach (var count in counts) {
+            packet.WriteInteger(count.CategoryId);
+            packet.WriteInteger(count.UsersNow);
+            packet.WriteInteger(count.UsersMax);
+        }
+    }
 }

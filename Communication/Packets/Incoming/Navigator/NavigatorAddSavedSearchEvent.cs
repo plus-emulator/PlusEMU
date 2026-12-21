@@ -5,5 +5,10 @@ namespace Plus.Communication.Packets.Incoming.Navigator;
 
 internal sealed class NavigatorAddSavedSearchEvent(INavigatorPreferenceService preferences) : IPacketEvent
 {
-    public Task Parse(GameClient session, IIncomingPacket packet) => throw new NotImplementedException();
+    public Task Parse(GameClient session, IIncomingPacket packet)
+    {
+        preferences.AddSavedSearch(session, packet.ReadString(), packet.ReadString());
+
+        return Task.CompletedTask;
+    }
 }

@@ -7,5 +7,13 @@ public class NavigatorPreferencesComposer(NavigatorWindowPreferences window) : I
 {
     public uint MessageId => ServerPacketHeader.NavigatorPreferencesComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger(window.X);
+        packet.WriteInteger(window.Y);
+        packet.WriteInteger(window.Width);
+        packet.WriteInteger(window.Height);
+        packet.WriteBoolean(window.LeftPaneHidden);
+        packet.WriteInteger(window.ResultsMode);
+    }
 }

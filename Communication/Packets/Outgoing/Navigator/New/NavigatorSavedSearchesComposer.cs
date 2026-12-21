@@ -8,5 +8,15 @@ public sealed class NavigatorSavedSearchesComposer(ImmutableArray<NavigatorSaved
 {
     public uint MessageId => ServerPacketHeader.NavigatorSavedSearchesComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteInteger(searches.Length);
+
+        foreach (var search in searches) {
+            packet.WriteInteger(search.Id);
+            packet.WriteString(search.SearchCode);
+            packet.WriteString(search.Filter);
+            packet.WriteString("");
+        }
+    }
 }

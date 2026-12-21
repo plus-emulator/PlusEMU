@@ -6,6 +6,7 @@ using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Quests.DailyTasks;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Subscriptions;
+using Plus.HabboHotel.Users;
 using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
@@ -83,8 +84,7 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
             return;
         }
 
-        if ((Math.Abs(actor.X - target.X) >= 3 || Math.Abs(actor.Y - target.Y) >= 3)
-            && !habbo.Access.Can(PermissionKeys.ModerationTool)) {
+        if (!InHandReach(habbo, actor, target)) {
             return;
         }
 
@@ -101,7 +101,35 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
         target.DanceId = 0;
     }
 
-    public void GiveHandItemToPet(Room room, GameClient session, int petId) => throw new NotImplementedException();
+    public void GiveHandItemToPet(Room room, GameClient session, int petId)
+    {
+        var habbo = session.GetHabbo();
+
+        if (!ReferenceEquals(habbo.CurrentRoom, room)) {
+            return;
+        }
+
+        var users = room.GetRoomUserManager();
+        var actor = users.GetRoomUserByHabbo(habbo.Id);
+
+        if (actor == null || !users.TryGetPet(petId, out var pet)) {
+            return;
+        }
+
+        if (!InHandReach(habbo, actor, pet)) {
+            return;
+        }
+
+        if (actor.CarryItemId <= 0 || actor.CarryTimer <= 0) {
+            return;
+        }
+
+        // A pet cannot hold a hand item, so it only leaves the giver's hand.
+        actor.CarryItem(0);
+    }
+
+    private static bool InHandReach(Habbo habbo, RoomUser actor, RoomUser target) =>
+        (Math.Abs(actor.X - target.X) < 3 && Math.Abs(actor.Y - target.Y) < 3) || habbo.Access.Can(PermissionKeys.ModerationTool);
 
     private sealed record ExpressionRule(WiredAvatarAction? Wired = null, TimeSpan? CountsFor = null, bool ClubOnly = false);
 

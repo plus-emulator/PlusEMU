@@ -49,7 +49,7 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public async Task CameraOnlyOperationsNeedTheCameraControlAndZoomLogsTheMissingControl()
+    public async Task CameraOnlyOperationsNeedTheCameraControl()
     {
         var (wired, _, visitor, visitorClient, _) = CinematicRoom();
         await CineStack(0, "shake", ("wf_act_cine_camera_shake", [1000, 8]), ("wf_act_cine_zoom_camera", [300, 400]));
@@ -67,7 +67,7 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public async Task CameraFxWorksWithoutControlExceptDizzyBlindAndBlurWhichLogTheMissingControl()
+    public async Task CameraFxWorksWithoutControlExceptDizzyBlindAndBlur()
     {
         var (wired, _, visitor, visitorClient, _) = CinematicRoom();
         await CineStack(0, "fx", ("wf_act_cine_camera_fx", [0, 1000, 50, 0]), ("wf_act_cine_camera_fx", [2, 0, 60, 0]),
@@ -76,24 +76,7 @@ public partial class PlacedFurniRoomTests
         Say(visitor, "fx");
 
         Assert.Equal(["75 0,1000,50,0", "75 5,2000,90,1"], CinematicOps(visitorClient).Order());
-        Assert.Equal(3, ErrorCount(wired, "CAMERA_NOT_CONTROLLED"));
-    }
-
-    [Fact]
-    public async Task MoveAndFollowLogTheMissingControlButShakeSpeechAndCloseSpeechDoNot()
-    {
-        var (wired, _, visitor, visitorClient, _) = CinematicRoom();
-        await CineStack(0, "move", ("wf_act_cine_move_camera", [800, 1, 0], [CineFurni]), ("wf_act_cine_follow_object", [0], [CineFurni]));
-        await CineStack(1, "quiet", ("wf_act_cine_camera_shake", [1000, 8]), ("wf_act_cine_close_speech", [1]));
-        await CineStack(2, "talk", ("wf_act_cine_speech", [1, 0, 3000, 1, 1, 1000, 1, 0, 1, 1, 0, 3], "Hi"));
-
-        Say(visitor, "quiet");
-        Say(visitor, "talk");
-        Assert.Equal(0, ErrorCount(wired, "CAMERA_NOT_CONTROLLED"));
-
-        Say(visitor, "move");
-        Assert.Equal(2, ErrorCount(wired, "CAMERA_NOT_CONTROLLED"));
-        Assert.Empty(CinematicOps(visitorClient));
+        Assert.Equal(1, ErrorCount(wired, "CAMERA_NOT_CONTROLLED"));
     }
 
     [Fact]
@@ -169,14 +152,15 @@ public partial class PlacedFurniRoomTests
     {
         var (_, _, visitor, visitorClient, _) = CinematicRoom();
         await CineStack(0, "go", ("wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 0, 1, 0, 0]));
-        await CineStack(1, "move", ("wf_act_cine_move_camera", [500, 1, 1], []), ("wf_act_cine_follow_object", [1], []));
+        await CineStack(1, "move", ("wf_act_cine_move_camera", [500, 1, 1], []));
+        await CineStack(2, "follow", ("wf_act_cine_follow_object", [1], []));
         Say(visitor, "go");
         visitorClient.Packets.Clear();
 
         Say(visitor, "move");
+        Say(visitor, "follow");
 
-        // Effects of one stack run in a random order.
-        Assert.Equal([$"72 500,1,1000,3000,0,100,{visitor.VirtualId}", $"73 100,{visitor.VirtualId}"], CinematicOps(visitorClient).Order());
+        Assert.Equal([$"72 500,1,1000,3000,0,100,{visitor.VirtualId}", $"73 100,{visitor.VirtualId}"], CinematicOps(visitorClient));
     }
 
     [Fact]
@@ -201,33 +185,20 @@ public partial class PlacedFurniRoomTests
 
         Say(visitor, "dark");
 
-        Assert.Equal(["79 0,60,4,1,2,1,0,-1"], CinematicOps(visitorClient));
-    }
-
-    [Theory]
-    [InlineData(CineFurni, CineFurni2)]
-    [InlineData(CineFurni2, CineFurni)]
-    public async Task DarknessShinesOnThePickedFurniWithTheHighestId(uint first, uint second)
-    {
-        var (_, _, visitor, visitorClient, _) = CinematicRoom();
-        await CineStack(0, "dark", ("wf_act_cine_darkness", [0, 0, 80, -20, 0, 3, -20, 3, 0, 0, 0], [first, second]));
-
-        Say(visitor, "dark");
-
-        Assert.Equal([$"79 0,80,3,3,0,0,10,{CineFurni2}"], CinematicOps(visitorClient));
+        Assert.Equal(["79 0,60,4,1,2,1,100,-1"], CinematicOps(visitorClient));
     }
 
     [Fact]
     public async Task DarknessSendsItsSpotlightTarget()
     {
         var (_, _, visitor, visitorClient, _) = CinematicRoom();
-        await CineStack(0, "dark", ("wf_act_cine_darkness", [0, 0, 80, -10, 0, 3, -10, 3, 0, 0, 1]),
-            ("wf_act_cine_darkness", [1, 0, 80, -10, 0, 3, -10, 0, 0, 1, 0]));
+        await CineStack(0, "dark", ("wf_act_cine_darkness", [0, 0, 80, -10, 0, 3, -10, 3, 0, 0, 1]));
+        await CineStack(1, "off", ("wf_act_cine_darkness", [1, 0, 80, -10, 0, 3, -10, 0, 0, 1, 0]));
 
         Say(visitor, "dark");
+        Say(visitor, "off");
 
-        // Effects of one stack run in a random order.
-        Assert.Equal([$"79 0,80,3,3,0,0,100,{visitor.VirtualId}", "79 1,80,3,0,0,1,0,-1"], CinematicOps(visitorClient).Order());
+        Assert.Equal([$"79 0,80,3,3,0,0,100,{visitor.VirtualId}", "79 1,80,3,0,0,1,100,-1"], CinematicOps(visitorClient));
     }
 
     [Fact]
@@ -303,7 +274,9 @@ public partial class PlacedFurniRoomTests
         var (_, _, visitor, visitorClient, _) = CinematicRoom();
         await CineStack(0, "go", ("wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 0, 1, 0, 0]));
         await CineStack(1, "close", ("wf_act_cine_close_speech", [0], [CineFurni]));
+        await CineStack(2, "card", ("wf_act_cine_speech", [0, 0, 4000, 0, 1, 1500, 0, 0, 0, -10, 1, 0], "Look", [CineFurni]));
         Say(visitor, "go");
+        Say(visitor, "card");
         visitorClient.Packets.Clear();
 
         Say(visitor, "close");
@@ -314,11 +287,12 @@ public partial class PlacedFurniRoomTests
     [Fact]
     public async Task ACompletedSpeechIsAcceptedOnlyFromItsViewer()
     {
-        var (wired, _, visitor, visitorClient, _) = CinematicRoom();
+        var (wired, _, visitor, visitorClient, clock) = CinematicRoom();
         await CineStack(0, "go", ("wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 0, 1, 0, 0]));
-        await CineStack(1, "talk", ("wf_act_cine_speech", [1, 1, 4000, 1, 0, 1000, 0, 0, 0, -10, 0, 0], "Hello"));
+        await CineStack(1, "talk", ("wf_act_cine_speech", [1, 1, 4000, 1, 1, 1000, 0, 0, 0, -10, 0, 0], "Hello"));
         Say(visitor, "go");
         Say(visitor, "talk");
+        clock.Now = clock.Now.AddMilliseconds(1000);
 
         Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
         await new CompleteCinematicSpeechEvent().Parse(_client, ClientPacket((int)RoomId, 1, 0));
@@ -438,19 +412,6 @@ public partial class PlacedFurniRoomTests
         _room.GetRoomUserManager().RemoveUserFromRoom(visitorClient, true, false);
 
         Assert.False(wired.IsCameraControlled(visitor));
-    }
-
-    [Fact]
-    public async Task AUserDoesNotWalkToAFurniNobodyCanStandOn()
-    {
-        var (_, _, visitor, _, _) = CinematicRoom();
-        await CineStack(0, "go", ("wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 1, 1, 0, 0]));
-        await CineStack(1, "walk", ("wf_act_user_walk_to_furni", [], [CineFurni]));
-        Say(visitor, "go");
-
-        Say(visitor, "walk");
-
-        Assert.Null(visitor.Movement.Commands.Read());
     }
 
     [Fact]
@@ -626,7 +587,8 @@ public partial class PlacedFurniRoomTests
     }
 
     // The editor save envelope with the box's default sources and empty variable slots. Picks go to the first furni slot.
-    private async Task<string> SaveCine(uint id, string name, int[] ints, string text = "", uint[]? picks = null, int[]? users = null)
+    private async Task<string> SaveCine(uint id, string name, int[] ints, string text = "", uint[]? picks = null, int[]? users = null,
+        WiredConfigurationService? service = null)
     {
         Assert.True(WiredBoxRegistry.TryGet(name, out var descriptor));
         var defaults = WiredNativeEditorProjection.DefaultNative(descriptor);
@@ -640,7 +602,7 @@ public partial class PlacedFurniRoomTests
             defaults.VariableIds.Length, .. defaults.VariableIds.Select(_ => (object)WiredVariableAbsent.WireId),
             0
         ];
-        var service = new WiredConfigurationService(TestWiredConfigurationStore.Instance, null!, new FakeWordFilter(),
+        service ??= new WiredConfigurationService(TestWiredConfigurationStore.Instance, null!, new FakeWordFilter(),
             TestLogging.For<WiredConfigurationService>());
         _client.Packets.Clear();
 

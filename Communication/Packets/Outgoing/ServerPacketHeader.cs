@@ -16,6 +16,7 @@ public static class ServerPacketHeader
     public const uint GamePlayerValueComposer = 2658;
     public const uint GenericErrorComposer = 1425;
     public const uint ErrorReportComposer = 2708;
+    public const uint RateLimitedComposer = 75;
     public const uint DisconnectReasonComposer = 4000;
     public const uint SetUniqueIdComposer = 65511;
     public const uint AvailabilityStatusComposer = 1696;

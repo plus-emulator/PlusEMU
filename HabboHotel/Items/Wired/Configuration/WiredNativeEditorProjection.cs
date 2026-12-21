@@ -449,6 +449,10 @@ public static class WiredNativeEditorProjection
             native = native with { Delay = 0 };
         }
 
+        if (Supports(name)) {
+            native = Cinematic.WiredCinematicRules.Normalize(name, native, Metadata(name));
+        }
+
         // These boxes store a save in a normal form instead of refusing most odd values.
         if (Supports(name)) {
             native = WiredEditorStoreRules.PadVariables(name, native, Metadata(name));

@@ -33,8 +33,12 @@ public static class WiredCinematicRules
     public const string RequireFxFurni = "wiredfurni.error.user_effect.require_fx_furni";
     public const string InvalidSandboxEffect = "wiredfurni.error.user_effect.invalid_sandbox_effect";
     public const string InvalidTraxConfiguration = "wiredfurni.error.trax_sound.invalid_configuration";
-    public const string TooManyNewlines = "wiredfurni.error.too_many_newlines";
     public const string TraxPackNotInRoom = "wiredfurni.error.trax_sound.pack_not_in_room";
+    public const string TooManyNewlines = "wiredfurni.error.too_many_newlines";
+
+    /// <summary>A speech text keeps at most this many characters and lines.</summary>
+    public const int MaxSpeechText = 400;
+    public const int MaxSpeechLines = 8;
 
     /// <summary>The object categories of a cinematic operation: floor furni, wall furni and avatars (users, bots and pets by room index).</summary>
     public const int FloorFurniCategory = 10;
@@ -93,9 +97,79 @@ public static class WiredCinematicRules
             case GiveUserEffectSandbox when p.Length == 1:
                 return p[0] >= 0 ? null : InvalidSandboxEffect;
             case PlayTraxSound when p.Length == 6:
-                return IsTraxPack(p[0]) && (p[1] == 1 || p[2] is >= 1 and <= 9) ? null : InvalidTraxConfiguration;
+                return IsTraxPack(p[0]) && p[4] is 0 or 1 && p[5] is 0 or 1 ? null : InvalidTraxConfiguration;
+            case Speech:
+                return native.Text.Count(c => c == '\n') >= MaxSpeechLines ? TooManyNewlines : null;
             default:
                 return null;
         }
+    }
+
+    // The boxes Habbo stores in a normal form: odd values are clamped or reset, a wrong int count gives the defaults and a text the
+    // box does not read is dropped.
+    private static readonly ImmutableHashSet<string> Normalized = [ControlCamera, StopCamera, CameraShake, MoveCamera, FollowObject, ZoomCamera,
+        CameraFx, Darkness, Speech, CloseSpeech, UserWalkToFurni, PlayTraxSound, CameraControlled, NoCameraControl, SkipCameraTrigger];
+
+    /// <summary>True for a camera effect type that may stay active (duration 0): Poison, Dizzy, Low health and Blur.</summary>
+    public static bool FxCanStay(int type) => type is 1 or 2 or 6 or 9;
+
+    /// <summary>The save in the form Habbo stores it.</summary>
+    public static WiredNativeEditorConfiguration Normalize(string name, WiredNativeEditorConfiguration native, WiredNativeEditorMetadata metadata)
+    {
+        if (!Normalized.Contains(name)) {
+            return native;
+        }
+
+        var defaults = metadata.OwnedDefaults;
+        int[] v = native.OwnedIntParams.IsDefault || native.OwnedIntParams.Length != defaults.Length ? [.. defaults] : [.. native.OwnedIntParams];
+        static int B(int value) => value != 0 ? 1 : 0;
+        static int Pick(int value, int low, int high, int fallback) => value >= low && value <= high ? value : fallback;
+        static int Target(int value) => value is 0 or 1 or -10 or -20 ? value : 0;
+
+        switch (name) {
+            case ControlCamera:
+                v = [B(v[0]), B(v[1]), B(v[2]), Math.Clamp(v[3], 50, 1600), Math.Clamp(v[4], 0, 20000), B(v[5]), B(v[6]), B(v[7]), B(v[8]), B(v[9])];
+                // The chat bar stays enabled only while the speech cards stay.
+                v[1] = v[7] == 1 ? v[1] : 0;
+                break;
+            case StopCamera:
+                v = [Math.Clamp(v[0], 0, 20000), B(v[1])];
+                break;
+            case CameraShake:
+                v = [Math.Clamp(v[0], 0, 60000), Math.Clamp(v[1], 1, 20)];
+                break;
+            case MoveCamera:
+                v = [Math.Clamp(v[0], 100, 20000), Pick(v[1], 1, 4, 1), B(v[2])];
+                break;
+            case FollowObject or CloseSpeech:
+                v = [B(v[0])];
+                break;
+            case ZoomCamera:
+                v = [Math.Clamp(v[0], 0, 20000), Math.Clamp(v[1], 50, 1600)];
+                break;
+            case CameraFx:
+                var type = v[0] is >= 0 and <= 9 and not 7 ? v[0] : 0;
+                v = [type, v[1] == 0 && FxCanStay(type) ? 0 : Math.Clamp(v[1], 1000, 60000), Math.Clamp(v[2], 0, 100), B(v[3])];
+                break;
+            case Darkness:
+                v = [Pick(v[0], 0, 1, 0), B(v[1]), Math.Clamp(v[2], 0, 100), Target(v[3]), B(v[4]), Math.Clamp(v[5], 1, 25), Target(v[6]),
+                    Pick(v[7], 0, 3, 0), Pick(v[8], 0, 2, 0), Pick(v[9], 0, 1, 0), B(v[10])];
+                break;
+            case Speech:
+                v = [B(v[0]), B(v[1]), Math.Clamp(v[2], 1000, 60000), B(v[3]), B(v[4]), Math.Clamp(v[5], 0, 60000), Pick(v[6], 0, 20, 0), B(v[7]),
+                    v[8], Target(v[9]), v[10] == 1 ? 1 : 0, v[11] & 31];
+                break;
+            case PlayTraxSound:
+                v = [v[0], B(v[1]), Math.Clamp(v[2], 1, 9), Target(v[3]), v[4], v[5]];
+                break;
+        }
+
+        var text = name == Speech ? native.Text.Length > MaxSpeechText ? native.Text[..MaxSpeechText] : native.Text : "";
+        var slots = metadata.VariableDefaults.IsDefault ? 0 : metadata.VariableDefaults.Length;
+        var ids = native.VariableIds.IsDefault ? [] : native.VariableIds;
+        ImmutableArray<string> variables = [.. Enumerable.Range(0, slots).Select(slot =>
+            slot < ids.Length && !Variables.WiredVariableAbsent.Is(ids[slot]) ? ids[slot] : Variables.WiredVariableAbsent.WireId)];
+
+        return native with { OwnedIntParams = [.. v], Text = text, VariableIds = variables };
     }
 }

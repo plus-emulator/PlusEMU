@@ -140,7 +140,7 @@ public static class WiredConditionConfiguration
                 users["users"] = WiredSources.Trigger;
                 break;
             case Cinematic.WiredCinematicRules.CameraControlled:
-                if (p.Length != 1 || !Q(0)) {
+                if (p.Length != 1 || !Range(0, 0, 2)) {
                     return false;
                 }
 

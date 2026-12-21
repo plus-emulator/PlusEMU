@@ -17,25 +17,29 @@ internal static partial class WiredNativeAuxiliaryEditor
         new(Sources([], [TargetUsers], defaults), n => Shape(n, defaults.Length, 0, 1, 0) && n.Text.Length == 0 && valid(n.OwnedIntParams)
             ? Roles(Draft(n, n.OwnedIntParams), [], [("viewers", n.UserSourceTypes[0])]) : null);
 
-    // A camera target, a speaker or a spotlight: [furni 0, user 1], with the affected users in user slot 0.
-    private static Spec ViewersAndObject(ImmutableArray<int> defaults, int furniDefault, Func<ImmutableArray<int>, bool> valid) =>
-        new(Sources([TargetFurni], [TargetUsers, TargetUsers], defaults) with { FurniDefaults = [furniDefault] }, n =>
+    // The boxes with a variable picker also offer the furni snapshot source.
+    private static readonly ImmutableArray<int> VariableFurni = [0, 100, 101, 200, 201];
+
+    // A camera target, a speaker or a spotlight: [furni 0, user 1], with the affected users in user slot 0. A wall furni may be the
+    // object of all but Move Camera.
+    private static Spec ViewersAndObject(ImmutableArray<int> defaults, bool wall, Func<ImmutableArray<int>, bool> valid) =>
+        new(Sources([TargetFurni], [TargetUsers, TargetUsers], defaults) with { FurniDefaults = [WiredSources.Selected], AllowWall = wall }, n =>
             Shape(n, defaults.Length, 1, 2, 0) && n.Text.Length == 0 && valid(n.OwnedIntParams)
                 ? Roles(Draft(n, n.OwnedIntParams), [("target", n.FurniSourceTypes[0])],
                     [("viewers", n.UserSourceTypes[0]), ("target", n.UserSourceTypes[1])])
                 : null);
 
-    private static bool FxDuration(int type, int duration) => duration == 0 ? type is 1 or 2 or 6 or 9 : In(duration, 1000, 60000);
+    private static bool FxDuration(int type, int duration) => duration == 0 ? WiredCinematicRules.FxCanStay(type) : In(duration, 1000, 60000);
 
     private static bool SpeechText(string text) => text.Length <= WiredNativeEditorProjection.ShowMessageMaxCharacters && text.Count(c => c == '\n') < 8;
 
     private static IEnumerable<KeyValuePair<string, Spec>> CinematicBoxes()
     {
         // [allow walking, chat bar, allow zoom, zoom x100, zoom ms, furni use, allow skip, keep speech, click users, click furni].
-        yield return new(WiredCinematicRules.ControlCamera, Viewers([0, 0, 0, 200, 800, 0, 0, 0, 0, 0], p =>
+        yield return new(WiredCinematicRules.ControlCamera, Viewers([0, 0, 0, 200, 800, 0, 1, 0, 0, 0], p =>
             Flags(p, 0, 1, 2, 5, 6, 7, 8, 9) && In(p[3], 50, 1600) && In(p[4], 0, 20000) && (p[1] == 0 || p[7] == 1)));
         // [zoom back ms, stop the effects that need no control].
-        yield return new(WiredCinematicRules.StopCamera, Viewers([800, 0], p => In(p[0], 0, 20000) && Flag(p[1])));
+        yield return new(WiredCinematicRules.StopCamera, Viewers([800, 1], p => In(p[0], 0, 20000) && Flag(p[1])));
         // [duration ms, strength px].
         yield return new(WiredCinematicRules.CameraShake, Viewers([1000, 8], p => In(p[0], 0, 60000) && In(p[1], 1, 20)));
         // [duration ms, zoom x100].
@@ -44,17 +48,21 @@ internal static partial class WiredNativeAuxiliaryEditor
         yield return new(WiredCinematicRules.CameraFx, Viewers([0, 1000, 50, 0], p =>
             p[0] is >= 0 and <= 9 and not 7 && FxDuration(p[0], p[1]) && In(p[2], 0, 100) && Flag(p[3])));
         // [duration ms, easing (0 linear, 1 to 4), target is a user].
-        yield return new(WiredCinematicRules.MoveCamera, ViewersAndObject([800, 1, 0], WiredSources.Selected, p =>
+        yield return new(WiredCinematicRules.MoveCamera, ViewersAndObject([800, 1, 0], false, p =>
             In(p[0], 100, 20000) && In(p[1], 0, 4) && Flag(p[2])));
         // [target is a user].
-        yield return new(WiredCinematicRules.FollowObject, ViewersAndObject([0], WiredSources.Selected, p => Flag(p[0])));
+        yield return new(WiredCinematicRules.FollowObject, ViewersAndObject([0], true, p => Flag(p[0])));
         // [speaker is a user].
-        yield return new(WiredCinematicRules.CloseSpeech, ViewersAndObject([1], WiredSources.Trigger, p => Flag(p[0])));
+        yield return new(WiredCinematicRules.CloseSpeech, ViewersAndObject([1], true, p => Flag(p[0])));
 
         // [action, darkness option, number, target, radius option, number, target, shape, edge, transition, spotlight is a user];
         // merged pickers [furni 0, user 1] darkness holder, [furni 1, user 2] radius holder, [furni 2, user 3] spotlight.
-        yield return new(WiredCinematicRules.Darkness, new(Sources([TargetFurni, TargetFurni, TargetFurni],
-            [TargetUsers, TargetUsers, TargetUsers, TargetUsers], [0, 0, 80, -10, 0, 3, -10, 0, 0, 0, 0], 2) with { FurniDefaults = [0, 0, 100] }, n =>
+        yield return new(WiredCinematicRules.Darkness, new(Sources([VariableFurni, VariableFurni, VariableFurni],
+            [TargetUsers, TargetUsers, TargetUsers, TargetUsers], [0, 0, 90, -20, 0, 6, -20, 3, 2, 0, 1], 2) with
+        {
+            FurniDefaults = [0, 0, 100],
+            AllowWall = true
+        }, n =>
         {
             var p = n.OwnedIntParams;
 
@@ -71,8 +79,12 @@ internal static partial class WiredNativeAuxiliaryEditor
         // [speaker is a user, timeout on, timeout ms, reveal, Next on, Next ms, operator, operand option, number, target, right side,
         // completion mask]; the text; variables [user variable to change, operand variable]. Merged pickers [furni 0, user 1] speakers
         // and [furni 1, user 2] operand holder; user slot 0 is the affected users.
-        yield return new(WiredCinematicRules.Speech, new(Sources([TargetFurni, TargetFurni], [TargetUsers, TargetUsers, TargetUsers],
-            [1, 1, 4000, 1, 0, 1000, 0, 0, 0, -10, 0, 0], 2), n =>
+        yield return new(WiredCinematicRules.Speech, new(Sources([VariableFurni, VariableFurni], [TargetUsers, TargetUsers, TargetUsers],
+            [1, 0, 3000, 1, 1, 1000, 1, 0, 1, 1, 0, 3], 2) with
+        {
+            FurniDefaults = [WiredSources.Selected, WiredSources.Trigger],
+            AllowWall = true
+        }, n =>
         {
             var p = n.OwnedIntParams;
 
@@ -114,8 +126,8 @@ internal static partial class WiredNativeAuxiliaryEditor
 
         // [pack, sample option, sample number, sample target, pack source (0 the pack, 1 the picked Trax furni), audience (0 all, 1 chosen)];
         // furni slot 0 is the Trax furni, user slot 0 the audience and merged [furni 1, user 1] the sample holder.
-        yield return new(WiredCinematicRules.PlayTraxSound, new(Sources([TargetFurni, TargetFurni], [TargetUsers, TargetUsers],
-            [80, 0, 1, -10, 0, 0], 1) with { FurniDefaults = [WiredSources.Selected, WiredSources.Trigger] }, n =>
+        yield return new(WiredCinematicRules.PlayTraxSound, new(Sources([VariableFurni, VariableFurni], [TargetUsers, TargetUsers],
+            [80, 0, 1, -20, 0, 0], 1) with { FurniDefaults = [WiredSources.Selected, WiredSources.Trigger] }, n =>
         {
             var p = n.OwnedIntParams;
 
@@ -125,10 +137,10 @@ internal static partial class WiredNativeAuxiliaryEditor
                 : null;
         }));
 
-        // No fields; the quantifier counts the users.
+        // No fields; the quantifier counts the users. Habbo stores quantifier 2 as well.
         foreach (var name in new[] { WiredCinematicRules.CameraControlled, WiredCinematicRules.NoCameraControl }) {
             yield return new(name, new(Sources([], [TargetUsers], []) with { QuantifierType = 2 }, n =>
-                Shape(n, 0, 0, 1, 0) && n.Text.Length == 0 && n.Quantifier is null or 0 or 1
+                Shape(n, 0, 0, 1, 0) && n.Text.Length == 0 && n.Quantifier is null or (>= 0 and <= 2)
                     ? Roles(Draft(n, [n.Quantifier ?? 0]), [], [("users", n.UserSourceTypes[0])]) : null));
         }
 

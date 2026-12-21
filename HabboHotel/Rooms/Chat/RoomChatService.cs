@@ -20,7 +20,7 @@ namespace Plus.HabboHotel.Rooms.Chat;
 
 public interface IRoomChatService
 {
-    Task Chat(GameClient session, string message, int colour);
+    Task Chat(GameClient session, string message, int colour, int trackingId = -1);
     Task Shout(GameClient session, string message, int colour);
     Task Whisper(GameClient session, string parameters, int colour);
 }
@@ -44,7 +44,7 @@ public sealed class RoomChatService(
     // `users.username` holds 125 characters, so a longer whisper target matches nobody.
     private const int MaxUsernameLength = 125;
 
-    public Task Chat(GameClient session, string message, int colour) => PublicChat(session, message, colour, false);
+    public Task Chat(GameClient session, string message, int colour, int trackingId = -1) => PublicChat(session, message, colour, false);
 
     public Task Shout(GameClient session, string message, int colour) => PublicChat(session, message, colour, true);
 

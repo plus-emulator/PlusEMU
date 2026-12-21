@@ -34,6 +34,9 @@ public partial class WiredComponent
         }
     }
 
+    internal void ControlCamera(RoomUser user, CinematicControl control) =>
+        ControlCamera(user, control.ZoomBackMs, control.AllowSkip, control.ChatBar);
+
     internal void ControlCamera(RoomUser user, int zoomBackMs, bool allowSkip, bool chatBar)
     {
         lock (_cinematicLock) {

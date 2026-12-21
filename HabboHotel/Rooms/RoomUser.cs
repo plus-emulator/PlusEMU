@@ -580,7 +580,7 @@ public class RoomUser
         return false;
     }
 
-    public void OnChat(int colour, string message, bool shout)
+    public void OnChat(int colour, string message, bool shout, int trackingId = -1)
     {
         var room = GetRoom();
         var client = GetClient();

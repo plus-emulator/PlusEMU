@@ -1130,7 +1130,7 @@ public sealed class RoomChatServiceTests
         public (string Message, int Colour) ChatRequest { get; private set; }
         public (string Message, int Colour) ShoutRequest { get; private set; }
         public (string Parameters, int Colour) WhisperRequest { get; private set; }
-        public Task Chat(GameClient session, string message, int colour)
+        public Task Chat(GameClient session, string message, int colour, int trackingId = -1)
         {
             ChatRequest = (message, colour);
 

@@ -414,7 +414,8 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
         if (Cinematic.WiredCinematicRules.IsAction(name)) {
             var native = config;
 
-            return Cinematic.WiredCinematicActions.Execute(name, context, config, slot => Furni(context, native, slot), slot => Users(context, native, slot));
+            return Cinematic.WiredCinematicActions.Execute(name, context, config, slot => Furni(context, native, slot), slot => Users(context, native, slot),
+                _random ?? Random.Shared);
         }
 
         if (WiredTemporaryFurnitureActions.Supports(name)) {

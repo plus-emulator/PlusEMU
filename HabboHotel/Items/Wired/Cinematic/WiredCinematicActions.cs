@@ -21,7 +21,7 @@ internal static class WiredCinematicActions
     private static int P(WiredConfiguration config, int index) => config.IntParams.Length > index ? config.IntParams[index] : 0;
 
     public static bool Execute(string name, WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni,
-        Func<string, RoomUser[]> users)
+        Func<string, RoomUser[]> users, Random random)
     {
         var wired = context.Room.GetWired();
         var p = config.IntParams;
@@ -39,21 +39,21 @@ internal static class WiredCinematicActions
             case WiredCinematicRules.CameraFx:
                 return p[0] is 2 or 3 or 9 ? SendControlled(context, users("viewers"), new(FxCode, p)) : Send(context, users("viewers"), FxCode, p);
             case WiredCinematicRules.MoveCamera:
-                return Target(p[2] == 1, furni, users) is { } target
-                    && SendControlled(context, users("viewers"), new(MoveCode, [p[0], p[1], target.X, target.Y, target.Z, target.Category, target.Id]));
+                return SendTargets(context, users("viewers"), Objects(p[2] == 1, "target", furni, users), random, MoveCode,
+                    target => [p[0], p[1], target.X, target.Y, target.Z, target.Category, target.Id]);
             case WiredCinematicRules.FollowObject:
-                return Target(p[0] == 1, furni, users) is { } followed
-                    && SendControlled(context, users("viewers"), new(FollowCode, [followed.Category, followed.Id]));
+                return SendTargets(context, users("viewers"), Objects(p[0] == 1, "target", furni, users), random, FollowCode,
+                    target => [target.Category, target.Id]);
             case WiredCinematicRules.Darkness:
-                return Darkness(context, config, furni, users);
+                return Darkness(context, config, furni, users, random);
             case WiredCinematicRules.Speech:
-                return Speech(context, config, furni, users);
+                return Speech(context, config, furni, users, random);
             case WiredCinematicRules.CloseSpeech:
                 return CloseSpeech(context, config, furni, users);
             case WiredCinematicRules.UserWalkToFurni:
-                return WalkToFurni(context, furni("target"), users("users"));
+                return WalkToFurni(context, furni("target"), users("users"), random);
             case WiredCinematicRules.PlayTraxSound:
-                return PlayTrax(context, config, furni, users);
+                return PlayTrax(context, config, furni, users, random);
             default:
                 throw new InvalidOperationException("Action has no executor.");
         }
@@ -90,15 +90,33 @@ internal static class WiredCinematicActions
         return controlled;
     }
 
+    private static bool SendTargets(WiredRuntimeContext context, RoomUser[] viewers, CinematicObject[] targets, Random random, int code,
+        Func<CinematicObject, ImmutableArray<int>> values)
+    {
+        var split = Split(Controlled(context, viewers), targets, random);
+
+        foreach (var (viewer, target) in split) {
+            context.Room.GetWired().SendCinematic(context, viewer, new(code, values(target)));
+        }
+
+        return split.Length > 0;
+    }
+
+    // Each user gets another random target while there are enough targets.
+    private static (RoomUser User, T Target)[] Split<T>(RoomUser[] users, T[] targets, Random random)
+    {
+        random.Shuffle(targets);
+
+        return targets.Length == 0 ? [] : [.. users.Select((user, index) => (user, targets[index % targets.Length]))];
+    }
+
     private readonly record struct CinematicObject(int Category, int Id, int X, int Y, int Z)
     {
         public (int, int) Key => (Category, Id);
     }
 
-    // A box with one target and several picks uses the furni with the highest id, or the user with the highest room index.
-    private static CinematicObject? Target(bool user, Func<string, Item[]> furni, Func<string, RoomUser[]> users) =>
-        user ? users("target").MaxBy(avatar => avatar.VirtualId) is { } avatar ? Of(avatar) : null
-            : furni("target").MaxBy(item => item.Id) is { } item ? Of(item) : null;
+    private static CinematicObject[] Objects(bool user, string role, Func<string, Item[]> furni, Func<string, RoomUser[]> users) =>
+        user ? [.. users(role).Select(Of)] : [.. furni(role).Select(Of)];
 
     private static CinematicObject Of(RoomUser user) =>
         new(WiredCinematicRules.AvatarCategory, user.VirtualId, user.X * 1000, user.Y * 1000, (int)Math.Round(user.Z * 1000));
@@ -107,43 +125,46 @@ internal static class WiredCinematicActions
         new(item.IsWallItem ? WiredCinematicRules.WallFurniCategory : WiredCinematicRules.FloorFurniCategory, unchecked((int)item.Id),
             item.GetX * 1000, item.GetY * 1000, (int)Math.Round(item.GetZ * 1000));
 
-    // [action, darkness option, number, target, radius option, number, target, shape, edge, transition, spotlight is a user].
-    private static bool Darkness(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users)
+    // [action, darkness option, number, target, radius option, number, target, shape, edge, transition, spotlight is a user]. All viewers
+    // get the same random spotlight.
+    private static bool Darkness(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users,
+        Random random)
     {
         var p = config.IntParams;
-        var amount = Math.Clamp(Amount(context, config, 0, "darkness", p[1], p[2], p[3]), 0, 100);
-        var radius = Math.Clamp(Amount(context, config, 1, "radius", p[4], p[5], p[6]), 1, 25);
-        var target = p[0] != 0 ? null : Target(p[10] == 1, furni, users);
 
-        return Send(context, users("viewers"), DarknessCode, [p[0], (int)amount, (int)radius, p[7], p[8], p[9], target?.Category ?? 0, target?.Id ?? -1]);
+        if (Amount(context, config, 0, "darkness", p[1], p[2], p[3], random) is not { } amount
+            || Amount(context, config, 1, "radius", p[4], p[5], p[6], random) is not { } radius) {
+            return false;
+        }
+
+        var targets = p[0] != 0 ? [] : Objects(p[10] == 1, "target", furni, users);
+        var (category, id) = targets.Length == 0 ? (WiredCinematicRules.AvatarCategory, -1) : targets[random.Next(targets.Length)].Key;
+
+        return Send(context, users("viewers"), DarknessCode,
+            [p[0], (int)Math.Clamp(amount, 0, 100), (int)Math.Clamp(radius, 1, 25), p[7], p[8], p[9], category, id]);
     }
 
-    /// <summary>A literal, or the variable of the slot read on its holder. A variable that cannot be read falls back to the literal.</summary>
-    private static long Amount(WiredRuntimeContext context, WiredConfiguration config, int slot, string role, int option, int literal, int target)
+    /// <summary>A literal, or the variable of the slot read on a random holder. Null when no holder has the variable.</summary>
+    private static long? Amount(WiredRuntimeContext context, WiredConfiguration config, int slot, string role, int option, int literal, int target,
+        Random random)
     {
-        if (option == 0 || config.VariableIds.Length <= slot || WiredVariableAbsent.Is(config.VariableIds[slot])) {
+        if (option == 0) {
             return literal;
+        }
+
+        if (config.VariableIds.Length <= slot) {
+            return null;
         }
 
         using var queries = new WiredVariableQueries(context.Room.GetWired().Variables.Module, WiredVariableRuntimeFrames.Create(context, context.VariableFrame));
 
         return queries.ReadOperand((WiredVariableTarget)target, config.VariableIds[slot], config.UserSources.GetValueOrDefault(role),
-            config.FurniSources.GetValueOrDefault(role), config) ?? literal;
-    }
-
-    private static CinematicObject[] Speakers(bool user, string role, Func<string, Item[]> furni, Func<string, RoomUser[]> users) =>
-        user ? [.. users(role).Select(Of)] : [.. furni(role).Select(Of)];
-
-    // Several speakers of one box open their cards in a random order.
-    private static CinematicObject[] Shuffled(CinematicObject[] speakers)
-    {
-        Random.Shared.Shuffle(speakers);
-
-        return speakers;
+            config.FurniSources.GetValueOrDefault(role), config, random);
     }
 
     // [speaker is a user, timeout on, timeout ms, reveal, Next on, Next ms, operator, operand option, number, target, right side, mask].
-    private static bool Speech(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users)
+    private static bool Speech(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users,
+        Random random)
     {
         var wired = context.Room.GetWired();
         var p = config.IntParams;
@@ -154,10 +175,12 @@ internal static class WiredCinematicActions
             return false;
         }
 
-        var change = SpeechChange(context, config);
+        var change = SpeechChange(context, config, random);
+        var speakers = Objects(p[0] == 1, "speaker", furni, users);
+        random.Shuffle(speakers);
 
         // Each card gets its own speech id; a card refused for the card limit uses none and logs an error.
-        foreach (var speaker in Shuffled(Speakers(p[0] == 1, "speaker", furni, users))) {
+        foreach (var speaker in speakers) {
             foreach (var viewer in viewers) {
                 if (wired.OpenSpeech(viewer, speaker.Key, change) is not { } speechId) {
                     wired.RecordError(WiredErrorKind.CinematicSpeechLimit);
@@ -174,16 +197,17 @@ internal static class WiredCinematicActions
     }
 
     // What the cards of one run change when they disappear, or null when they change nothing. The operand is read when the card opens.
-    private static CinematicSpeechChange? SpeechChange(WiredRuntimeContext context, WiredConfiguration config)
+    private static CinematicSpeechChange? SpeechChange(WiredRuntimeContext context, WiredConfiguration config, Random random)
     {
         var p = config.IntParams;
 
         if (config.VariableIds.Length == 0 || WiredVariableAbsent.Is(config.VariableIds[0]) || P(config, 11) == 0
-            || !WiredVariableArithmetic.IsSupported(P(config, 6))) {
+            || !WiredVariableArithmetic.IsSupported(P(config, 6))
+            || Amount(context, config, 1, "operand", p[7], p[8], p[9], random) is not { } operand) {
             return null;
         }
 
-        return new(config.VariableIds[0], p[6], Amount(context, config, 1, "operand", p[7], p[8], p[9]), p[11]);
+        return new(config.VariableIds[0], p[6], operand, p[11]);
     }
 
     private static bool CloseSpeech(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users)
@@ -192,7 +216,7 @@ internal static class WiredCinematicActions
         var viewers = Controlled(context, users("viewers"));
         var sent = false;
 
-        foreach (var speaker in Speakers(P(config, 0) == 1, "target", furni, users)) {
+        foreach (var speaker in Objects(P(config, 0) == 1, "target", furni, users)) {
             foreach (var viewer in viewers) {
                 wired.CloseSpeech(viewer, speaker.Key);
                 wired.SendCinematic(context, viewer, new(CloseSpeechCode, [speaker.Category, speaker.Id]));
@@ -203,40 +227,40 @@ internal static class WiredCinematicActions
         return sent;
     }
 
-    // Each controlled user walks to the picked floor furni with the highest id. A furni on a tile nobody can stand on is never a target.
-    private static bool WalkToFurni(WiredRuntimeContext context, Item[] targets, RoomUser[] walkers)
+    // A user whose target stands on a blocked tile does not walk.
+    private static bool WalkToFurni(WiredRuntimeContext context, Item[] targets, RoomUser[] walkers, Random random)
     {
-        var target = targets.Where(item => item.IsFloorItem && context.Room.GetGameMap().SquareIsOpen(item.GetX, item.GetY, false))
-            .MaxBy(item => item.Id);
-        var walked = false;
+        var split = Split(Controlled(context, walkers), [.. targets.Where(item => item.IsFloorItem)], random);
 
-        if (target == null) {
-            return false;
-        }
-
-        foreach (var user in Controlled(context, walkers)) {
+        foreach (var (user, target) in split) {
             user.MoveTo(target.GetX, target.GetY);
-            walked = true;
         }
 
-        return walked;
+        return split.Length > 0;
     }
 
     // [pack, sample option, sample number, sample target, pack source, audience].
-    private static bool PlayTrax(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users)
+    private static bool PlayTrax(WiredRuntimeContext context, WiredConfiguration config, Func<string, Item[]> furni, Func<string, RoomUser[]> users,
+        Random random)
     {
         var p = config.IntParams;
-        var pack = p[4] == 1
-            ? furni("pack").Select(item => WiredCinematicRules.TraxPackOf(item.Definition.ItemName)).FirstOrDefault(found => found > 0)
-            : HasTraxPack(context.Room, p[0]) ? p[0] : 0;
-        var sample = WiredCinematicRules.TraxSampleId(pack, (int)Math.Clamp(Amount(context, config, 0, "sample", p[1], p[2], p[3]), 1, 9));
+        int[] packs = p[4] == 1 ? [.. furni("pack").Select(item => WiredCinematicRules.TraxPackOf(item.Definition.ItemName)).Where(pack => pack > 0)]
+            : HasTraxPack(context.Room, p[0]) ? [p[0]] : [];
 
-        if (sample == 0) {
-            context.Room.GetWired().RecordError(WiredErrorKind.TraxPackNotInRoom);
+        if (packs.Length == 0) {
+            if (p[4] == 0) {
+                context.Room.GetWired().RecordError(WiredErrorKind.TraxPackNotInRoom);
+            }
 
             return false;
         }
 
+        // Only samples 1 to 9 exist; a variable with another value plays nothing.
+        if (Amount(context, config, 0, "sample", p[1], p[2], p[3], random) is not { } index || index is < 1 or > 9) {
+            return false;
+        }
+
+        var sample = WiredCinematicRules.TraxSampleId(packs[random.Next(packs.Length)], (int)index);
         var listeners = p[5] == 1 ? users("audience") : context.Room.GetRoomUserManager().GetRoomUsers().ToArray();
 
         foreach (var listener in listeners) {

@@ -149,6 +149,26 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
+    public async Task ABoughtPosterStartsWithTheOfferPosterId()
+    {
+        var context = Context(itemName: "poster", itemType: ItemType.Wall, extraParam: "12");
+
+        await context.Service.Purchase(context.Client, new(1, 2, "999", 1));
+
+        Assert.Equal("12", Assert.Single(context.Factory.ExtraData));
+    }
+
+    [Fact]
+    public async Task OtherBoughtWallItemsIgnoreTheOfferParam()
+    {
+        var context = Context(itemName: "shelf", itemType: ItemType.Wall, extraParam: "12");
+
+        await context.Service.Purchase(context.Client, new(1, 2, "999", 1));
+
+        Assert.Equal("", Assert.Single(context.Factory.ExtraData));
+    }
+
+    [Fact]
     public async Task ABoughtStandingEffectFurniStartsInStateZero()
     {
         var context = Context(interaction: InteractionType.StandingEffect);
@@ -678,7 +698,7 @@ public sealed class CatalogPurchaseServiceTests
         bool factorySucceeds = true, bool club = false, bool bot = false, bool botPreset = true,
         bool botStoreFails = false, int points = 0, int pointsType = 0, bool effect = false,
         InteractionType interaction = InteractionType.None, string extraParam = "", IGroupManager? groups = null, IGroupForumStore? forums = null,
-        string itemName = "chair", CatalogProduct? product = null, Plus.HabboHotel.Catalog.BuildersClub.IBuildersClubService? buildersClub = null,
+        string itemName = "chair", ItemType itemType = ItemType.Floor, CatalogProduct? product = null, Plus.HabboHotel.Catalog.BuildersClub.IBuildersClubService? buildersClub = null,
         IReadOnlyList<CatalogProduct>? products = null, RecordingMembership? memberships = null, IPlannedShutdown? plannedShutdown = null,
         IBadgeManager? badges = null, IAvatarEffectStore? effects = null, IHabbiconService? habbicons = null,
         IHabbiconAchievementService? habbiconAchievements = null, IAchievementManager? achievements = null, IGamePlugins? plugins = null, int clubCredits = 0,
@@ -689,7 +709,7 @@ public sealed class CatalogPurchaseServiceTests
             Id = 50,
             ItemName = itemName,
             ProductType = bot ? "r" : "s",
-            Type = ItemType.Floor,
+            Type = itemType,
             InteractionType = interaction
         };
         var offer = new CatalogOffer

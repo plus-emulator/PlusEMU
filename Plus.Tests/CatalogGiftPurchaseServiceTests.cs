@@ -202,6 +202,17 @@ public sealed class CatalogGiftPurchaseServiceTests
         Assert.Equal("", context.Store.ContentExtraData);
     }
 
+    [Fact]
+    public async Task AGiftedPosterCarriesTheOfferPosterId()
+    {
+        var context = CreateContext(itemName: "poster", itemType: ItemType.Wall, extraParam: "12");
+
+        await context.Service.Purchase(context.SenderClient, Request(extraData: "999"));
+
+        Assert.Equal(1, context.Store.Creates);
+        Assert.Equal("12", context.Store.ContentExtraData);
+    }
+
     [Theory]
     [InlineData("0,133,255", "0,133,255")]
     [InlineData("1,2,3", "255,255,255")]
@@ -654,14 +665,15 @@ public sealed class CatalogGiftPurchaseServiceTests
     private static Context CreateContext(bool enabled = true, bool missingRecipient = false,
         bool recipientIsSender = false, bool recipientAllowsGifts = true, bool storeFails = false, string attachedBadge = "",
         bool club = false, IPlannedShutdown? plannedShutdown = null, InteractionType contentType = InteractionType.None,
-        string itemName = "chair", IGamePlugins? plugins = null, int costCredits = 10, int costPoints = 0)
+        string itemName = "chair", IGamePlugins? plugins = null, int costCredits = 10, int costPoints = 0,
+        ItemType itemType = ItemType.Floor, string extraParam = "")
     {
         var content = new ItemDefinition
         {
             Id = 50,
             ItemName = itemName,
             ProductType = "s",
-            Type = ItemType.Floor,
+            Type = itemType,
             InteractionType = contentType,
             AllowGift = true
         };
@@ -681,7 +693,7 @@ public sealed class CatalogGiftPurchaseServiceTests
             PointsType = Plus.HabboHotel.Users.ActivityPointType.Diamonds,
             LocalizationKey = "chair",
             Products = string.IsNullOrEmpty(attachedBadge)
-                ? [new CatalogProduct { Type = CatalogProductType.Furni, Definition = content }]
+                ? [new CatalogProduct { Type = CatalogProductType.Furni, Definition = content, ExtraParam = extraParam }]
                 : [new CatalogProduct { Type = CatalogProductType.Badge, BadgeCode = attachedBadge }, new CatalogProduct { Type = CatalogProductType.Furni, Definition = content }]
         };
         var page = new CatalogPage { Id = 1, Enabled = true, Layout = club ? "club_buy" : "default_3x3" };

@@ -193,6 +193,21 @@ public sealed class GiftOpeningServiceTests
         Assert.Equal(stored, delivered.ExtraData.Serialize());
     }
 
+    [Fact]
+    public async Task AGiftedPosterOpensWithItsPosterId()
+    {
+        var (_, client, _, gift) = Context();
+        var store = new Store { Content = new(200, "12") };
+        var definition = Definition(200, InteractionType.None);
+        definition.ItemName = "poster";
+
+        await Service(store, definition).OpenAsync(client, gift.Id);
+
+        Assert.Equal("12", store.OpenedExtraData);
+        var delivered = Assert.IsType<InventoryItem>(Assert.IsType<InventoryComponent>(client.GetHabbo().Inventory).Furniture.GetItem(gift.Id));
+        Assert.Equal("12", delivered.ExtraData.Serialize());
+    }
+
     private sealed class FailingPlacement : IRoomItemStore
     {
         public int Attempts { get; private set; }

@@ -91,7 +91,6 @@ public sealed class GameLobbyPresentationTests
     private sealed class RecordingService : IGameLobbyService
     {
         public int GameId { get; private set; }
-        public void ShowGames(GameClient session) { }
         public void JoinQueue(GameClient session, int gameId) => GameId = gameId;
     }
 }

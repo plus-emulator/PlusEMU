@@ -177,7 +177,6 @@ public class TelevisionPresentationTests
         public void ShowPlaylist(GameClient session, int itemId) => Shown.Add(itemId);
         public void ShowNextVideo(GameClient session, int itemId) => Next.Add(itemId);
         public List<int> Next { get; } = new();
-        public void ShowVideoInformation(GameClient session, int itemId, string videoId) { }
     }
 
     private sealed class FakeTelevisions : ITelevisionManager

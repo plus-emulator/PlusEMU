@@ -7,5 +7,9 @@ public sealed class IncomeRewardClaimResponseComposer(byte category, bool result
 {
     public uint MessageId => ServerPacketHeader.IncomeRewardClaimResponseComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet)
+    {
+        packet.WriteByte(category);
+        packet.WriteBoolean(result);
+    }
 }

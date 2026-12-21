@@ -7,5 +7,5 @@ public sealed class IncomeRewardNotificationComposer(IncomeRewardCategory catego
 {
     public uint MessageId => ServerPacketHeader.IncomeRewardNotificationComposer;
 
-    public void Compose(IOutgoingPacket packet) => throw new NotImplementedException();
+    public void Compose(IOutgoingPacket packet) => packet.WriteByte((byte)category);
 }

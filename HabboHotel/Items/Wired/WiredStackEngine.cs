@@ -555,7 +555,18 @@ internal sealed partial class WiredStackEngine
         ["wf_act_give_var"] = ["wf_act_toggle_state", "wf_act_move_rotate", "wf_act_user_to_furni", "wf_act_furni_to_user"],
         ["wf_act_change_var_val"] = ["wf_act_toggle_state", "wf_act_move_rotate", "wf_act_user_to_furni", "wf_act_furni_to_user"],
         // A User To Furni sends its WiredMovements after the state update of a Toggle State and the ObjectUpdate of a Move and Rotate of the same firing, whatever the box order.
-        ["wf_act_user_to_furni"] = ["wf_act_toggle_state", "wf_act_move_rotate"]
+        ["wf_act_user_to_furni"] = ["wf_act_toggle_state", "wf_act_move_rotate"],
+        // Every other cinematic effect of the firing runs after Control User Camera, so the control is on before they need it.
+        [Cinematic.WiredCinematicRules.StopCamera] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.CameraShake] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.MoveCamera] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.FollowObject] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.ZoomCamera] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.CameraFx] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.Darkness] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.Speech] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.CloseSpeech] = [Cinematic.WiredCinematicRules.ControlCamera],
+        [Cinematic.WiredCinematicRules.UserWalkToFurni] = [Cinematic.WiredCinematicRules.ControlCamera]
     };
 
     private const string AdjustClockDecrease = "wf_act_adjust_clock:decrease";

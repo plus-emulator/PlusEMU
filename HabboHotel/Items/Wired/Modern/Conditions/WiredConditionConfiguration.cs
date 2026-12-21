@@ -39,11 +39,6 @@ public static class WiredConditionConfiguration
 
     public static WiredConfiguration Defaults(string name)
     {
-        // The cinematic and user effect conditions only exist as native editor records; a fresh box opens on the compiled native defaults.
-        if (Cinematic.WiredCinematicRules.IsCondition(name)) {
-            return new();
-        }
-
         var positive = NegativeNames.GetValueOrDefault(name, name);
         ImmutableArray<int> parameters = positive switch
         {
@@ -70,6 +65,8 @@ public static class WiredConditionConfiguration
             "wf_cnd_match_date" => [127, 0, 1, 31, 4095, 0, 0, 0],
             "wf_cnd_user_level" => [1, 1, 0],
             Ui.WiredUiRules.IsOpenCondition or Ui.WiredUiRules.NotOpenCondition => [0, 0],
+            Cinematic.WiredCinematicRules.CameraControlled => [0],
+            Cinematic.WiredCinematicRules.UserHasEffect => [0, 0, 0],
             _ => throw new ArgumentException("Unknown condition.", nameof(name))
         };
 
@@ -140,6 +137,22 @@ public static class WiredConditionConfiguration
                 }
 
                 furni["items"] = WiredSources.Selected;
+                users["users"] = WiredSources.Trigger;
+                break;
+            case Cinematic.WiredCinematicRules.CameraControlled:
+                if (p.Length != 1 || !Q(0)) {
+                    return false;
+                }
+
+                users["users"] = WiredSources.Trigger;
+                break;
+            case Cinematic.WiredCinematicRules.UserHasEffect:
+                // Effect id, use the effect of the picked FX furni 0/1, then the quantifier.
+                if (p.Length != 3 || p[0] < 0 || !Q(1) || !Q(2)) {
+                    return false;
+                }
+
+                furni["fx"] = WiredSources.Selected;
                 users["users"] = WiredSources.Trigger;
                 break;
             case "wf_cnd_wearing_badge":

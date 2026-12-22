@@ -39,7 +39,8 @@ public interface IGroupInvitationService
     /// <summary>Invites a user who is not a member and shows it when the user is online. Inviter 0 is Wired.</summary>
     GroupInvitationResult Invite(Group group, int userId, int inviterId, string inviterName, uint roomId);
 
-    bool IsInvited(int groupId, int userId);
+    /// <summary>The users of the list with an open invitation to the group.</summary>
+    IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds);
 
     void InviteFriend(GameClient session, int groupId, int userId);
     void InviteRoomUser(GameClient session, int userId);
@@ -84,7 +85,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         return GroupInvitationResult.Ok;
     }
 
-    public bool IsInvited(int groupId, int userId) => store.Find(groupId, userId) != null;
+    public IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds) => store.Invited(groupId, userIds);
 
     public void InviteFriend(GameClient session, int groupId, int userId)
     {
@@ -93,8 +94,8 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
             result = !invitee.Exists ? GroupInvitationResult.Unavailable
-                : !invitee.Friend ? GroupInvitationResult.FriendsOnly
                 : invitee.Blocked ? GroupInvitationResult.Blocked
+                : !invitee.Friend ? GroupInvitationResult.FriendsOnly
                 : invitee.Mode == Nobody || invitee.Mode == FriendsWithRelationship && !invitee.HasRelationship ? GroupInvitationResult.SettingsRefused
                 : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, 0);
         }

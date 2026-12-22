@@ -597,6 +597,48 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, hotel.VisitorStats.FavouriteGroupId);
     }
 
+    [Fact]
+    public async Task AKickOfAUserWhoIsNoMemberAnswersOnlyTheManager()
+    {
+        var hotel = GroupHotel();
+        _client.Packets.Clear();
+
+        await new RemoveGroupMemberEvent(hotel.Removal).Parse(_client, ClientPacket(OwnGroup, 8));
+
+        Assert.Equal([ServerPacketHeader.UnknownGroupComposer, ServerPacketHeader.RefreshFavouriteGroupComposer, ServerPacketHeader.GroupDetailsChangedComposer],
+            Headers(_client));
+        Assert.Empty(hotel.VisitorClient.Packets);
+    }
+
+    [Fact]
+    public void AWiredRunLooksUpTheOpenInvitationsOfAllUsersOnce()
+    {
+        var hotel = GroupHotel();
+        hotel.Invitations[(OtherGroup, 8)] = new(1, OtherGroup, 8, 0, RoomId, DateTimeOffset.UnixEpoch);
+
+        Assert.True(hotel.Wired.Invite(OtherGroup, [hotel.Owner, hotel.Visitor], _room));
+
+        Assert.Equal(1, hotel.InvitationStore.Lookups);
+        Assert.Equal([7, 8], hotel.Invitations.Keys.Select(key => key.UserId).Order());
+    }
+
+    [Fact]
+    public void TheInviteLimitForgetsUsersAfterAMinute()
+    {
+        GroupHotel();
+        var wired = _room.GetWired();
+        var kept = (System.Collections.IDictionary)typeof(Plus.HabboHotel.Rooms.Instance.WiredComponent)
+            .GetField("_groupInvitations", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(wired)!;
+
+        wired.AllowGroupInvitation(1);
+        AdvanceGroupClock(30);
+        wired.AllowGroupInvitation(2);
+        AdvanceGroupClock(30);
+        wired.AllowGroupInvitation(3);
+
+        Assert.Equal([2, 3], kept.Keys.Cast<int>().Order());
+    }
+
     private static uint[] Headers(TestClient client) => [.. client.Packets.Select(packet => packet.Header)];
 
     // A box of the room owner.
@@ -748,7 +790,7 @@ public partial class PlacedFurniRoomTests
                 return false;
             });
             var events = new GroupMembershipEvents(clients);
-            var store = new GroupWiredInvitationStore(Invitations);
+            var store = InvitationStore = new GroupWiredInvitationStore(Invitations);
             var gate = new AccountSessionGate();
             Participation = new GroupParticipationService(manager, snapshots, clients, new GroupWiredJoinStore(Invitations), gate, new TestGroupLimits(), store, events);
             Mutation = new GroupMembershipMutationService(manager, rooms,
@@ -768,6 +810,7 @@ public partial class PlacedFurniRoomTests
             Wired = new WiredGroupMembership(manager, InvitationService, Removal);
         }
 
+        public GroupWiredInvitationStore InvitationStore { get; }
         public IGroupManager Manager { get; }
         public RoomUser Owner { get; }
         public RoomUser Visitor { get; }
@@ -814,6 +857,15 @@ public partial class PlacedFurniRoomTests
         public GroupInvitation? Find(int invitationId) => rows.Values.FirstOrDefault(invitation => invitation.Id == invitationId);
 
         public GroupInvitation? Find(int groupId, int userId) => rows.GetValueOrDefault((groupId, userId));
+
+        public int Lookups { get; private set; }
+
+        public IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds)
+        {
+            Lookups++;
+
+            return userIds.Where(userId => rows.ContainsKey((groupId, userId))).ToHashSet();
+        }
 
         public IReadOnlyList<GroupInvitation> ForGroup(int groupId) => throw new NotSupportedException();
 

@@ -55,10 +55,12 @@ public class GroupInvitationTests
         hotel.InviteFriend(owner, 8);
         hotel.Store.Target = new(true, true, false, true, 0, 0);
         hotel.InviteFriend(owner, 8);
+        hotel.Store.Target = new(true, false, false, true, 0, 0);
+        hotel.InviteFriend(owner, 8);
         hotel.InviteFriend(owner, OwnerId);
 
         Assert.Equal((GroupId, 8, 16), Sent(Assert.Single(strangerSent)));
-        Assert.Equal(new[] { 13, 11, 11, 15, 9 }, ownerSent.Select(packet => Sent(packet).Result));
+        Assert.Equal(new[] { 13, 11, 11, 15, 15, 9 }, ownerSent.Select(packet => Sent(packet).Result));
         Assert.Empty(hotel.Store.Rows);
     }
 
@@ -427,6 +429,8 @@ public class GroupInvitationTests
         }
 
         public GroupInvitation? Find(int invitationId) => Rows.GetValueOrDefault(invitationId);
+
+        public IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds) => throw new NotSupportedException();
 
         public GroupInvitation? Find(int groupId, int userId) =>
             Rows.Values.FirstOrDefault(invitation => invitation.GroupId == groupId && invitation.UserId == userId);

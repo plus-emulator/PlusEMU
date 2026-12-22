@@ -16,6 +16,10 @@ public interface IGroupInvitationStore
     int? Save(int groupId, int userId, int inviterId, uint roomId, DateTimeOffset createdAt);
     GroupInvitation? Find(int invitationId);
     GroupInvitation? Find(int groupId, int userId);
+
+    /// <summary>The users of the list with an open invitation to the group.</summary>
+    IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds);
+
     IReadOnlyList<GroupInvitation> ForGroup(int groupId);
     bool Delete(int invitationId);
     void DeleteAll(int userId);
@@ -55,6 +59,17 @@ public sealed class GroupInvitationStore(IDatabase database) : IGroupInvitationS
 
         return connection.QuerySingleOrDefault<InvitationRow>("SELECT " + Columns + " FROM group_invitations WHERE group_id = @groupId AND user_id = @userId",
             new { groupId, userId })?.ToInvitation();
+    }
+
+    public IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds)
+    {
+        if (userIds.Count == 0) {
+            return new HashSet<int>();
+        }
+
+        using var connection = database.Connection();
+
+        return connection.Query<int>("SELECT user_id FROM group_invitations WHERE group_id = @groupId AND user_id IN @userIds", new { groupId, userIds }).ToHashSet();
     }
 
     public IReadOnlyList<GroupInvitation> ForGroup(int groupId)

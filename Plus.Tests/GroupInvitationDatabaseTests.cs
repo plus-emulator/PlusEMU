@@ -52,6 +52,8 @@ public class GroupInvitationDatabaseTests
             store.Save(2, 7, 1, 5, Now);
             store.Save(2, 8, 1, 5, Now);
             Assert.Equal(new[] { (2, 7), (2, 8) }, store.ForGroup(2).Select(invitation => (invitation.GroupId, invitation.UserId)));
+            Assert.Equal([7, 8], store.Invited(2, [1, 7, 8]).Order());
+            Assert.Empty(store.Invited(2, []));
             store.DeleteAll(7);
             Assert.Equal((0, 1), (store.Count(7), store.Count(8)));
             await Task.CompletedTask;

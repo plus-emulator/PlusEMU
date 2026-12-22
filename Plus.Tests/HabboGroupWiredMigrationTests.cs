@@ -159,13 +159,49 @@ public sealed class HabboGroupWiredMigrationTests
     }
 
     [RoomComponentDatabaseFact]
-    public void AHotelWithoutTheOldOffersGetsHabbos()
+    public void ABoxWithoutAnOfferGetsNone()
     {
-        WithHotel("DELETE FROM catalog_offers WHERE id >= 1900000000", connection =>
+        WithHotel("DELETE FROM catalog_offers WHERE id IN (1900000389, 1900000391)", connection =>
         {
-            Assert.Equal([(Invite, "wf_act_invite_group", 7, 100u), (Remove, "wf_act_remove_group", 7, 101u), (Trigger, "wf_trg_group_membership", 5, 102u)],
-                Offers(connection));
+            Assert.Equal([(Remove, "wf_act_remove_group", 7, 101u)], Offers(connection));
+            Assert.Equal([Remove, 20], Page(connection, "NORMAL", "wired_new"));
+            Assert.Equal([28108, 26581, 35255], Page(connection, "NORMAL", "wired_triggers"));
+            Assert.Equal([16064, Remove, 35250, 32842], Page(connection, "NORMAL", "wired_effects"));
+        });
+    }
+
+    [RoomComponentDatabaseFact]
+    public void AnOfferTakenOffEveryPageOfACatalogueStaysOffItsPages()
+    {
+        WithHotel("DELETE FROM catalog_page_offers WHERE offer_id >= 1900000000 AND page_id <= 3", connection =>
+        {
+            Assert.Equal([20], Page(connection, "NORMAL", "wired_new"));
+            Assert.Equal([28108, 26581, 35255], Page(connection, "NORMAL", "wired_triggers"));
+            Assert.Equal([16064, 35250, 32842], Page(connection, "NORMAL", "wired_effects"));
+            Assert.Equal([Trigger, Invite, Remove, 20], Page(connection, "BUILDERS_CLUB", "wired_new"));
+            Assert.Equal([16064, Invite, Remove, 35250, 32842], Page(connection, "BUILDERS_CLUB", "wired_effects"));
+        });
+    }
+
+    [RoomComponentDatabaseFact]
+    public void AnOfferThatPlayersCannotFindDoesNotComeToNewAdditions()
+    {
+        WithHotel("UPDATE catalog_pages SET visible = 0 WHERE id = 2; UPDATE catalog_pages SET required_permission = 'staff' WHERE id = 3", connection =>
+        {
+            Assert.Equal([20], Page(connection, "NORMAL", "wired_new"));
+            Assert.Equal([28108, Trigger, 26581, 35255], Page(connection, "NORMAL", "wired_triggers"));
             Assert.Equal([16064, Invite, Remove, 35250, 32842], Page(connection, "NORMAL", "wired_effects"));
+        });
+    }
+
+    [RoomComponentDatabaseFact]
+    public void AnOfferTheHotelMovedToItsOwnPageStaysOffTheWiredPage()
+    {
+        WithHotel("UPDATE catalog_page_offers SET page_id = 9 WHERE page_id = 2 AND offer_id = 1900000391", connection =>
+        {
+            Assert.Equal([Trigger], Page(connection, "NORMAL", "own_page"));
+            Assert.Equal([28108, 26581, 35255], Page(connection, "NORMAL", "wired_triggers"));
+            Assert.Equal([Trigger, Invite, Remove, 20], Page(connection, "NORMAL", "wired_new"));
         });
     }
 

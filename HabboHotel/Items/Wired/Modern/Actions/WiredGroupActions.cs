@@ -33,12 +33,16 @@ public static class WiredGroupActions
             return false;
         }
 
+        var targets = users.Where(user => !user.IsBot).ToArray();
+
+        if (name.Equals(Invite, StringComparison.OrdinalIgnoreCase)) {
+            return groups.Invite(groupId, targets, context.Room);
+        }
+
         var changed = false;
 
-        foreach (var user in users.Where(user => !user.IsBot)) {
-            changed |= name.Equals(Invite, StringComparison.OrdinalIgnoreCase)
-                ? groups.Invite(groupId, user, context.Room)
-                : groups.Remove(groupId, user, P(config, 1) == 1);
+        foreach (var target in targets) {
+            changed |= groups.Remove(groupId, target, P(config, 1) == 1);
         }
 
         return changed;

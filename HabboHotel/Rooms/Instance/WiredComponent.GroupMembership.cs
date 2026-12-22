@@ -11,7 +11,7 @@ public partial class WiredComponent
     private const int GroupInvitationLimit = 10;
     private const long GroupInvitationWindowMs = 60000;
 
-    // Per user the last tries to invite him, at most as many as the limit.
+    // Per user the last tries to invite him, at most as many as the limit. A new user drops the users without a try in the window.
     private readonly Dictionary<int, Queue<long>> _groupInvitations = [];
 
     /// <summary>What the group boxes may do with groups; null when the room runs without the group services.</summary>
@@ -34,6 +34,12 @@ public partial class WiredComponent
 
         lock (_groupInvitations) {
             if (!_groupInvitations.TryGetValue(userId, out var tries)) {
+                foreach (var (known, last) in _groupInvitations) {
+                    if (now - last.Last() >= GroupInvitationWindowMs) {
+                        _groupInvitations.Remove(known);
+                    }
+                }
+
                 _groupInvitations[userId] = tries = new(GroupInvitationLimit);
             }
 

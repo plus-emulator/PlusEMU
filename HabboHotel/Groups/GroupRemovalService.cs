@@ -149,17 +149,18 @@ public sealed class GroupRemovalService(
                 return Task.CompletedTask;
             }
 
+            // A user who is no member hears nothing of a kick; the manager gets the normal answer.
             var leaves = userId == session.GetHabbo().Id;
-            var target = leaves ? session : _clients.GetClientByUserId(userId);
-            var stats = target?.GetHabbo().HabboStats;
             var isMember = group.IsMember(userId);
+            var target = leaves ? session : isMember ? _clients.GetClientByUserId(userId) : null;
+            var stats = target?.GetHabbo().HabboStats;
 
             // Leaving also clears a favourite, which needs the loaded statistics to know about it.
             if (leaves && stats == null) {
                 return Task.CompletedTask;
             }
 
-            if (!_store.RemoveMember(group.Id, userId, isMember, !leaves || stats?.FavouriteGroupId == group.Id)) {
+            if (!_store.RemoveMember(group.Id, userId, isMember, leaves ? stats?.FavouriteGroupId == group.Id : isMember)) {
                 return Task.CompletedTask;
             }
 

@@ -157,9 +157,9 @@ public sealed class FreshInstallCatalogTests
 
             await hotel.Start();
 
-            // Only Wired Effects and Leaderboards are still open.
+            // Only Wired Effects and Leaderboards are still open, so the group trigger does not come to New Additions either.
             int[] sold = [35250, 35252, 35251, 35263];
-            Assert.Equal([.. NewAdditions, .. MessageOffers.Concat(OctoberOffers).Except(sold)], hotel.Page("NORMAL", "wired_new"));
+            Assert.Equal([.. NewAdditions.Except([35664]), .. MessageOffers.Concat(OctoberOffers).Except(sold)], hotel.Page("NORMAL", "wired_new"));
         });
     }
 

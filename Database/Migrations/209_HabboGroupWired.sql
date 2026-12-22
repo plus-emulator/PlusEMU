@@ -3,7 +3,8 @@
 -- When the hotel already has its own furnidata row for a classname, that row stays and ours shows the same furni.
 -- When another furni of the hotel uses Habbo's sprite id, the box keeps its old one.
 -- The offers keep their price and their pages. An offer id that another offer took is skipped, and the box keeps its old offer id.
--- An offer the hotel moved on a Wired page stays there. The others go to Habbo's places, and New Additions gets the three first.
+-- An offer the hotel moved on a Wired page stays there. The others go to Habbo's places on the pages that have them.
+-- New Additions gets the boxes that players already find in the same catalogue. An offer the hotel took off sale stays off sale.
 -- A trigger that waited for a group from the list without one never fired. It gets group 0, which matches no group.
 -- Idempotent: reruns end in the same state.
 
@@ -17,7 +18,6 @@ CREATE TEMPORARY TABLE group_boxes_209 (
     name VARCHAR(56) NOT NULL,
     code INT NOT NULL,
     habbo_offer INT NOT NULL,
-    cost_credits INT UNSIGNED NOT NULL,
     page_link VARCHAR(128) NOT NULL,
     after_offer INT NOT NULL COMMENT 'the offer before the box on Habbo',
     old_neighbour VARCHAR(100) NOT NULL COMMENT 'the offer before the old place',
@@ -25,12 +25,12 @@ CREATE TEMPORARY TABLE group_boxes_209 (
     furniture_id INT UNSIGNED NULL,
     offer_id INT NULL
 ) ENGINE=MEMORY;
-INSERT INTO group_boxes_209 (seq, old_name, item_name, sprite_id, name, code, habbo_offer, cost_credits, page_link, after_offer, old_neighbour) VALUES
-    (1, 'wf_trg_group_membership', 'wf_trg_group_membership', 19686, 'WIRED Trigger: Group membership changed', 31, 35664, 5,
+INSERT INTO group_boxes_209 (seq, old_name, item_name, sprite_id, name, code, habbo_offer, page_link, after_offer, old_neighbour) VALUES
+    (1, 'wf_trg_group_membership', 'wf_trg_group_membership', 19686, 'WIRED Trigger: Group membership changed', 31, 35664,
         'wired_triggers', 28108, 'wf_trg_receive_dataframe'),
-    (2, 'wf_act_invite_to_group', 'wf_act_invite_group', 19670, 'WIRED Effect: Invite to group', 65, 35648, 7,
+    (2, 'wf_act_invite_to_group', 'wf_act_invite_group', 19670, 'WIRED Effect: Invite to group', 65, 35648,
         'wired_effects', 16064, 'wf_act_neg_log'),
-    (3, 'wf_act_remove_from_group', 'wf_act_remove_group', 19675, 'WIRED Effect: Remove from group', 66, 35653, 7,
+    (3, 'wf_act_remove_from_group', 'wf_act_remove_group', 19675, 'WIRED Effect: Remove from group', 66, 35653,
         'wired_effects', 16064, 'wf_act_neg_log');
 
 -- 1. Furniture
@@ -107,51 +107,56 @@ UPDATE catalog_promotions p JOIN group_boxes_209 b ON b.offer_id = p.offer_id SE
 UPDATE catalog_offers o JOIN group_boxes_209 b ON b.offer_id = o.id SET o.id = b.habbo_offer WHERE o.id <> b.habbo_offer;
 UPDATE group_boxes_209 SET offer_id = habbo_offer WHERE offer_id IS NOT NULL;
 
-INSERT INTO catalog_offers (id, localization_key, cost_credits)
-SELECT b.habbo_offer, b.item_name, b.cost_credits
-FROM group_boxes_209 b
-WHERE b.offer_id IS NULL AND b.furniture_id IS NOT NULL
-  AND EXISTS (SELECT 1 FROM catalog_pages p WHERE p.link IN ('wired_new', b.page_link))
-  AND NOT EXISTS (SELECT 1 FROM catalog_offers o WHERE o.id = b.habbo_offer);
+-- 5. Places
 
-INSERT INTO catalog_offer_products (offer_id, position, product_type, furniture_id, amount, extra_param)
-SELECT b.habbo_offer, 0, 'furni', b.furniture_id, 1, ''
-FROM group_boxes_209 b
-JOIN catalog_offers o ON o.id = b.habbo_offer AND o.localization_key = b.item_name
-WHERE b.offer_id IS NULL AND NOT EXISTS (SELECT 1 FROM catalog_offer_products op WHERE op.offer_id = o.id);
-
-UPDATE group_boxes_209 b
-JOIN catalog_offers o ON o.id = b.habbo_offer AND o.localization_key = b.item_name
-JOIN catalog_offer_products op ON op.offer_id = o.id AND op.furniture_id = b.furniture_id
-SET b.offer_id = o.id
-WHERE b.offer_id IS NULL;
-
--- 5. Places. A box that still stands at its old place leaves it first.
-
-DELETE po FROM catalog_page_offers po
-JOIN catalog_pages p ON p.id = po.page_id
-JOIN group_boxes_209 b ON b.offer_id = po.offer_id AND b.page_link = p.link
-JOIN (
-    SELECT x.page_id, x.offer_id, LAG(o.localization_key) OVER page_order AS first_before, LAG(o.localization_key, 2) OVER page_order AS second_before
-    FROM catalog_page_offers x JOIN catalog_offers o ON o.id = x.offer_id
-    WINDOW page_order AS (PARTITION BY x.page_id ORDER BY x.position, x.offer_id)) placed ON placed.page_id = po.page_id AND placed.offer_id = po.offer_id
-WHERE placed.first_before = b.old_neighbour OR placed.first_before = 'wf_act_invite_group' AND placed.second_before = b.old_neighbour;
+-- The pages every player can find. A disabled parent page is only a heading, but a hidden or restricted one hides the pages below it.
+CREATE TEMPORARY TABLE open_pages_209 (id INT NOT NULL PRIMARY KEY, catalog_mode VARCHAR(16) NOT NULL) ENGINE=MEMORY;
+INSERT INTO open_pages_209 (id, catalog_mode)
+WITH RECURSIVE tree (id, catalog_mode, enabled) AS (
+    SELECT id, catalog_mode, enabled FROM catalog_pages
+    WHERE parent_id IS NULL AND visible = 1 AND required_club_level = 0 AND COALESCE(required_permission, '') = ''
+    UNION ALL
+    SELECT c.id, c.catalog_mode, c.enabled FROM catalog_pages c JOIN tree t ON t.id = c.parent_id
+    WHERE c.visible = 1 AND c.required_club_level = 0 AND COALESCE(c.required_permission, '') = ''
+)
+SELECT id, catalog_mode FROM tree WHERE enabled = 1;
 
 CREATE TEMPORARY TABLE group_places_209 (
     page_id INT NOT NULL,
     offer_id INT NOT NULL,
     seq INT NOT NULL,
-    after_position INT NOT NULL,
+    after_offer INT NULL COMMENT 'NULL is first on the page',
+    after_position INT NOT NULL DEFAULT -1,
     PRIMARY KEY (page_id, offer_id)
 ) ENGINE=MEMORY;
-INSERT INTO group_places_209 (page_id, offer_id, seq, after_position)
-SELECT p.id, b.offer_id, b.seq, IF(p.link = 'wired_new', -1, COALESCE(
-    (SELECT a.position FROM catalog_page_offers a WHERE a.page_id = p.id AND a.offer_id = b.after_offer),
-    (SELECT MAX(m.position) FROM catalog_page_offers m WHERE m.page_id = p.id), -1))
+INSERT INTO group_places_209 (page_id, offer_id, seq)
+SELECT p.id, b.offer_id, b.seq
 FROM group_boxes_209 b
-JOIN catalog_pages p ON p.link IN ('wired_new', b.page_link)
-WHERE b.offer_id IS NOT NULL
-  AND NOT EXISTS (SELECT 1 FROM catalog_page_offers po WHERE po.page_id = p.id AND po.offer_id = b.offer_id);
+JOIN catalog_pages p ON p.link = 'wired_new'
+WHERE NOT EXISTS (SELECT 1 FROM catalog_page_offers po WHERE po.page_id = p.id AND po.offer_id = b.offer_id)
+  AND EXISTS (
+      SELECT 1 FROM catalog_page_offers po JOIN open_pages_209 o ON o.id = po.page_id
+      WHERE po.offer_id = b.offer_id AND o.catalog_mode = p.catalog_mode);
+
+DROP TEMPORARY TABLE open_pages_209;
+
+-- A box that still stands at its old place leaves it first.
+INSERT INTO group_places_209 (page_id, offer_id, seq, after_offer)
+SELECT placed.page_id, placed.offer_id, b.seq, b.after_offer
+FROM (
+    SELECT x.page_id, x.offer_id, LAG(o.localization_key) OVER page_order AS first_before, LAG(o.localization_key, 2) OVER page_order AS second_before
+    FROM catalog_page_offers x JOIN catalog_offers o ON o.id = x.offer_id
+    WINDOW page_order AS (PARTITION BY x.page_id ORDER BY x.position, x.offer_id)) placed
+JOIN group_boxes_209 b ON b.offer_id = placed.offer_id
+JOIN catalog_pages p ON p.id = placed.page_id AND p.link = b.page_link
+WHERE placed.first_before = b.old_neighbour OR placed.first_before = 'wf_act_invite_group' AND placed.second_before = b.old_neighbour;
+
+DELETE po FROM catalog_page_offers po JOIN group_places_209 l ON l.page_id = po.page_id AND l.offer_id = po.offer_id;
+
+UPDATE group_places_209 l SET l.after_position = COALESCE(
+    (SELECT a.position FROM catalog_page_offers a WHERE a.page_id = l.page_id AND a.offer_id = l.after_offer),
+    (SELECT MAX(m.position) FROM catalog_page_offers m WHERE m.page_id = l.page_id), -1)
+WHERE l.after_offer IS NOT NULL;
 
 UPDATE catalog_page_offers po
 JOIN (

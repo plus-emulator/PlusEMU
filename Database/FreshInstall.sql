@@ -110879,7 +110879,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('203_IncomeRewards.sql','6d2408b005c1c3f27b3a3d2d2dc392ea5b30a6eb4abd91249b984d41173b28ad','fresh_install',UTC_TIMESTAMP(6)),
 ('204_CinematicWiredFurni.sql','275cbc3f655d6aecb3dd0e142ad3392219c17ffe833aaa886bacd00fdb022237','fresh_install',UTC_TIMESTAMP(6)),
 ('205_UserUiFlags.sql','223b5de737444d0565ab0f42e30747e626548b0bff00b9e69b9a329051b5662c','fresh_install',UTC_TIMESTAMP(6)),
-('206_CatalogOrderLikeHabbo.sql','6e897e8c7089350fdee1d675ab7a4b843d4c07ce24c2482e44ebae1bbb76e5d6','fresh_install',UTC_TIMESTAMP(6)),
+('206_CatalogOrderLikeHabbo.sql','ef7eaef588bf005b6e5f16e1c03b78a65fd782d254df4ddce8a214f619bd3259','fresh_install',UTC_TIMESTAMP(6)),
 ('207_CreditFurniValues.sql','ec827d5910306c06698079c74de8c7862cb667cf1ef56a74e4c7e62251ec59ee','fresh_install',UTC_TIMESTAMP(6)),
 ('21_UseUtcRoomPromotionTimes.sql','df6f1e7b1f4e74326ef6ca893d4f33535f51f60c2a0971ad24bf67405cc31035','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),

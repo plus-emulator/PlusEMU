@@ -21,7 +21,20 @@ INSERT INTO old_additions_206 (offer_key) VALUES
     ('wf_xtra_var_leaderboard'), ('wf_label'), ('wf_xtra_varfx_hp'), ('wf_xtra_varfx_prog'), ('wf_xtra_varfx_status'), ('wf_xtra_varfx_levelling'),
     ('wf_xtra_varfx_number'), ('wf_xtra_varfx_boss');
 
--- An offer only leaves when the page still has these offers in our order and the offer is also on another page of the same catalogue.
+-- The pages every player can find. A disabled parent page is only a heading, but a hidden or restricted one hides the pages below it.
+CREATE TEMPORARY TABLE open_pages_206 (id INT NOT NULL PRIMARY KEY) ENGINE=MEMORY;
+INSERT INTO open_pages_206 (id)
+WITH RECURSIVE tree (id, enabled) AS (
+    SELECT id, enabled FROM catalog_pages
+    WHERE parent_id IS NULL AND visible = 1 AND required_club_level = 0 AND COALESCE(required_permission, '') = ''
+    UNION ALL
+    SELECT c.id, c.enabled FROM catalog_pages c JOIN tree t ON t.id = c.parent_id
+    WHERE c.visible = 1 AND c.required_club_level = 0 AND COALESCE(c.required_permission, '') = ''
+)
+SELECT id FROM tree WHERE enabled = 1;
+
+-- An offer only leaves when the page still has all these offers in our order (the two Web API offers are not in the Builders Club
+-- catalogue) and an open page of the same catalogue sells it too.
 CREATE TEMPORARY TABLE leaving_206 (page_id INT NOT NULL, offer_id INT NOT NULL, PRIMARY KEY (page_id, offer_id)) ENGINE=MEMORY;
 INSERT INTO leaving_206 (page_id, offer_id)
 SELECT po.page_id, po.offer_id
@@ -32,13 +45,16 @@ FROM (
     JOIN old_additions_206 a ON a.offer_key = o.localization_key
     WHERE p.link = 'wired_new'
     GROUP BY p.id, p.catalog_mode
-    HAVING GROUP_CONCAT(a.seq ORDER BY x.position, x.offer_id) = GROUP_CONCAT(a.seq ORDER BY a.seq)) page
+    HAVING COUNT(*) = IF(p.catalog_mode = 'NORMAL', 23, 21)
+        AND GROUP_CONCAT(a.seq ORDER BY x.position, x.offer_id) = GROUP_CONCAT(a.seq ORDER BY a.seq)) page
 JOIN catalog_page_offers po ON po.page_id = page.id
 JOIN catalog_offers o ON o.id = po.offer_id
 JOIN old_additions_206 a ON a.offer_key = o.localization_key
 WHERE EXISTS (
-    SELECT 1 FROM catalog_page_offers other JOIN catalog_pages q ON q.id = other.page_id
-    WHERE other.offer_id = po.offer_id AND other.page_id <> po.page_id AND q.catalog_mode = page.catalog_mode AND q.enabled = 1);
+    SELECT 1 FROM catalog_page_offers other
+    JOIN catalog_pages q ON q.id = other.page_id AND q.catalog_mode = page.catalog_mode
+    JOIN open_pages_206 open_page ON open_page.id = q.id
+    WHERE other.offer_id = po.offer_id AND other.page_id <> po.page_id);
 
 -- Some new hotels got the two context menu offers behind the Wired UI offers.
 UPDATE catalog_page_offers po
@@ -57,15 +73,20 @@ JOIN (
 SET po.position = r.place;
 
 DROP TEMPORARY TABLE leaving_206;
+DROP TEMPORARY TABLE open_pages_206;
 DROP TEMPORARY TABLE old_additions_206;
 
--- 2. Wired Add-Ons
+-- 2. Wired Add-Ons, when the same catalogue already sells the Context Menu Item
 
 INSERT INTO catalog_page_offers (page_id, offer_id, position)
 SELECT p.id, o.id, (SELECT COALESCE(MAX(po.position), -1) + 1 FROM catalog_page_offers po WHERE po.page_id = p.id)
 FROM catalog_pages p
 JOIN catalog_offers o ON o.id = 35672 AND o.localization_key = 'wf_xtra_context_menu_item'
-WHERE p.link = 'wired_addons' AND NOT EXISTS (SELECT 1 FROM catalog_page_offers po WHERE po.page_id = p.id AND po.offer_id = o.id);
+WHERE p.link = 'wired_addons'
+  AND NOT EXISTS (SELECT 1 FROM catalog_page_offers po WHERE po.page_id = p.id AND po.offer_id = o.id)
+  AND EXISTS (
+      SELECT 1 FROM catalog_page_offers po JOIN catalog_pages q ON q.id = po.page_id
+      WHERE po.offer_id = o.id AND q.catalog_mode = p.catalog_mode);
 
 -- 3. Offers on other pages. An empty catalogue means both.
 
@@ -110,37 +131,7 @@ SET po.position = r.new_position;
 
 DROP TEMPORARY TABLE offer_places_206;
 
--- 4. Staff pages. The offers move up by a number of places, and those past the end go first. The hash covers the offer keys in the old
--- order, so a block the hotel changed stays the same.
-
-CREATE TEMPORARY TABLE staff_blocks_206 (
-    caption VARCHAR(128) NOT NULL,
-    first_position INT NOT NULL,
-    size INT NOT NULL,
-    moved INT NOT NULL,
-    keys_hash CHAR(32) NOT NULL
-) ENGINE=MEMORY;
-INSERT INTO staff_blocks_206 (caption, first_position, size, moved, keys_hash) VALUES
-    ('Nft2026', 190, 41, 40, 'cd0484baf55c60c9a80f125845af8a3a'),
-    ('Nft2026', 190, 44, 40, '796ea17ac6f18422d33f4306c218e15d'),
-    ('Nftmint', 460, 38, 21, 'aec861acab1b7e008128fa9a51781e68');
-
-UPDATE catalog_page_offers po
-JOIN (
-    SELECT p.id AS page_id, b.first_position, b.size, b.moved
-    FROM staff_blocks_206 b
-    JOIN catalog_pages p ON p.caption = b.caption AND p.link IS NULL AND p.catalog_mode = 'NORMAL'
-    JOIN catalog_pages parent ON parent.id = p.parent_id AND parent.caption = 'Other'
-    JOIN catalog_page_offers x ON x.page_id = p.id AND x.position >= b.first_position AND x.position < b.first_position + b.size
-    JOIN catalog_offers o ON o.id = x.offer_id
-    GROUP BY p.id, b.first_position, b.size, b.moved, b.keys_hash
-    HAVING MD5(GROUP_CONCAT(o.localization_key ORDER BY x.position, x.offer_id)) = b.keys_hash) r
-    ON r.page_id = po.page_id AND po.position >= r.first_position AND po.position < r.first_position + r.size
-SET po.position = r.first_position + MOD(po.position - r.first_position + r.moved, r.size);
-
-DROP TEMPORARY TABLE staff_blocks_206;
-
--- 5. Pages. A page without a link is named by its caption.
+-- 4. Pages
 
 CREATE TEMPORARY TABLE page_places_206 (
     catalog_mode VARCHAR(16) NOT NULL,
@@ -163,12 +154,6 @@ INSERT INTO page_places_206 (catalog_mode, parent, page, old_position, new_posit
     ('NORMAL', '2020_roombundles', 'xmas23cocoabundle', 4, 0), ('NORMAL', '2020_roombundles', 'xmas23cocoabundle2', 5, 1),
     ('NORMAL', 'pets_info', 'pet_pigeon_white', 0, 1), ('NORMAL', 'pets_info', 'pet_pigeon_black', 1, 2),
     ('NORMAL', 'pets_info', 'pet_bunnyblack', 2, 3), ('NORMAL', 'pets_info', 'candyland15_obbah', 3, 0),
-    ('NORMAL', 'staff', 'xmas26r2', 33, 36), ('NORMAL', 'staff', 'xmas16common', 34, 37), ('NORMAL', 'staff', 'xmas16common2', 35, 38),
-    ('NORMAL', 'staff', 'nov26_weaponcase', 36, 33), ('NORMAL', 'staff', 'nov26r2', 38, 35),
-    ('NORMAL', 'Other', 'Credit_furni', 110, 111), ('NORMAL', 'Other', 'Crystal', 110, 111), ('NORMAL', 'Other', 'Habbo_club_gifts', 110, 111),
-    ('NORMAL', 'Other', 'Hygge', 110, 111), ('NORMAL', 'Other', 'Newyear_2027', 110, 111), ('NORMAL', 'Other', 'Nft2027', 110, 111),
-    ('NORMAL', 'Other', 'Nftmerch', 110, 111), ('NORMAL', 'Other', 'Configuration', 111, 110), ('NORMAL', 'Other', 'Drago', 111, 110),
-    ('NORMAL', 'Other', 'Newbie', 111, 110), ('NORMAL', 'Other', 'Xmas2026', 111, 110),
     ('NORMAL', 'habbo_club_desktop', 'bchc_boxes', 1, 5), ('NORMAL', 'habbo_club_desktop', 'builders_club_frontpage', 2, 1),
     ('NORMAL', 'habbo_club_desktop', 'builders_club_membership', 3, 2), ('NORMAL', 'habbo_club_desktop', 'loyalty_bc', 4, 3),
     ('NORMAL', 'habbo_club_desktop', 'builders_upgrades', 5, 4);
@@ -178,8 +163,8 @@ JOIN (
     SELECT c.id, l.new_position,
         COUNT(*) OVER (PARTITION BY parent.id) AS listed, COUNT(c.id) OVER (PARTITION BY parent.id) AS unchanged
     FROM page_places_206 l
-    JOIN catalog_pages parent ON COALESCE(parent.link, parent.caption) = l.parent AND parent.catalog_mode = l.catalog_mode
-    LEFT JOIN catalog_pages c ON c.parent_id = parent.id AND COALESCE(c.link, c.caption) = l.page AND c.position = l.old_position) r
+    JOIN catalog_pages parent ON parent.link = l.parent AND parent.catalog_mode = l.catalog_mode
+    LEFT JOIN catalog_pages c ON c.parent_id = parent.id AND c.link = l.page AND c.position = l.old_position) r
     ON r.id = p.id AND r.listed = r.unchanged
 SET p.position = r.new_position;
 

@@ -23,7 +23,7 @@ public class ClubMembershipService(IDatabase database, IAccessControl permission
         && habbo.Credits >= offer.Credits
         && (offer.Points == 0 || ActivityPointType.IsValid(offer.PointsType) && habbo.Currencies[offer.PointsType] >= offer.Points);
 
-    public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null)
+    public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null, int wrappingCredits = 0)
     {
         if (offer.Days <= 0 || offer.Days > 36500 || offer.Credits < 0 || offer.Points < 0 || recipientId.HasValue && !offer.Giftable) {
             return null;

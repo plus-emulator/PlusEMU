@@ -313,7 +313,7 @@ public sealed class ClubCatalogServiceTests
         public int Purchases { get; private set; }
         public DateTimeOffset? GetExpiry(int userId) => null;
 
-        public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null)
+        public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null, int wrappingCredits = 0)
         {
             Purchases++;
 

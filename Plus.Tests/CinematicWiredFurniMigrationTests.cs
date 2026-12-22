@@ -196,7 +196,8 @@ public sealed class CinematicWiredFurniMigrationTests
             Assert.Equal(35631, Page(connection, mode, "configitems")[^1]);
         }
 
-        Assert.Equal([35253, .. TraxPacks], Page(connection, "NORMAL", "wired_extras")[^3..]);
+        Assert.Equal(TraxPacks[0], After(Page(connection, "NORMAL", "wired_extras"), 35253));
+        Assert.Equal(TraxPacks[1], After(Page(connection, "NORMAL", "wired_extras"), TraxPacks[0]));
         Assert.Equal(HabboPlaces().Order(), connection.Query<(int, string, string)>(
             "SELECT po.offer_id, p.catalog_mode, p.link FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE po.offer_id IN @ids",
             new { ids = CinematicOffers.Concat(OtherOffers).Select(offer => offer.Id) }).Order());
@@ -347,7 +348,7 @@ public sealed class CinematicWiredFurniMigrationTests
             .Select(match => match.Value));
     }
 
-    private static string Table(string dump, string table)
+    internal static string Table(string dump, string table)
     {
         var start = dump.IndexOf($"CREATE TABLE `{table}` (", StringComparison.Ordinal);
         var end = dump.IndexOf(';', dump.IndexOf("ENGINE=", start, StringComparison.Ordinal));

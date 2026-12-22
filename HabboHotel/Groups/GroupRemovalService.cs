@@ -13,6 +13,10 @@ namespace Plus.HabboHotel.Groups;
 public interface IGroupRemovalService
 {
     Task Delete(GameClient session, int groupId);
+
+    /// <summary>Deletes a group of any owner and size. The caller checks the staff member's rights.</summary>
+    bool DeleteByStaff(GameClient session, int groupId);
+
     Task ConfirmRemove(GameClient session, int groupId, int userId);
     Task Remove(GameClient session, int groupId, int userId);
 }
@@ -22,7 +26,6 @@ public sealed class GroupRemovalService(
     IRoomManager _roomManager,
     ISettingsManager _settingsManager,
     IGameClientManager _clients,
-    IGroupInfoSnapshotService _groupInfo,
     IGroupRemovalStore _store,
     IAccountSessionGate _sessions,
     IGroupMembershipEvents? _membership = null,
@@ -42,27 +45,38 @@ public sealed class GroupRemovalService(
             return Task.CompletedTask;
         }
 
+        if (group.MemberCount >= Convert.ToInt32(_settingsManager.TryGetValue("group.delete.member.limit")) &&
+            !session.GetHabbo().Access.Can(PermissionKeys.GroupDeleteLimitOverride)) {
+            session.SendNotification(
+                $"Oops, your group exceeds the maximum amount of members ({Convert.ToInt32(_settingsManager.TryGetValue("group.delete.member.limit"))}) a group can exceed before being eligible for deletion. Seek assistance from a staff member.");
+
+            return Task.CompletedTask;
+        }
+
+        if (DeleteGroup(session, group)) {
+            session.SendNotification("You have successfully deleted your group.");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public bool DeleteByStaff(GameClient session, int groupId) => _groupManager.TryGetGroup(groupId, out var group) && DeleteGroup(session, group);
+
+    private bool DeleteGroup(GameClient session, Group group)
+    {
         List<int> memberIds;
         IReadOnlyList<GroupInvitation> invitations;
 
         lock (group) {
             if (!_groupManager.TryGetGroup(group.Id, out var current) || !ReferenceEquals(current, group)) {
-                return Task.CompletedTask;
-            }
-
-            if (group.MemberCount >= Convert.ToInt32(_settingsManager.TryGetValue("group.delete.member.limit")) &&
-                !session.GetHabbo().Access.Can(PermissionKeys.GroupDeleteLimitOverride)) {
-                session.SendNotification(
-                    $"Oops, your group exceeds the maximum amount of members ({Convert.ToInt32(_settingsManager.TryGetValue("group.delete.member.limit"))}) a group can exceed before being eligible for deletion. Seek assistance from a staff member.");
-
-                return Task.CompletedTask;
+                return false;
             }
 
             memberIds = group.GetAllMembers.Append(session.GetHabbo().Id).Distinct().ToList();
             invitations = _invitations?.ForGroup(group.Id) ?? [];
 
             if (!_store.Delete(group.Id)) {
-                return Task.CompletedTask;
+                return false;
             }
 
             _roomManager.TryGetRoom(group.RoomId, out var room);
@@ -99,42 +113,16 @@ public sealed class GroupRemovalService(
             _clients.GetClientByUserId(invitation.UserId)?.Send(GroupInvitationChangedComposer.Removed(invitation.Id, group.Id, _invitations!.Count(invitation.UserId)));
         }
 
-        session.SendNotification("You have successfully deleted your group.");
-
-        return Task.CompletedTask;
+        return true;
     }
 
     public Task ConfirmRemove(GameClient session, int groupId, int userId)
     {
-        if (!_groupManager.TryGetGroup(groupId, out var group)) {
+        if (!_groupManager.TryGetGroup(groupId, out var group) || !MayRemove(session, group, userId)) {
             return Task.CompletedTask;
         }
 
-        if (userId == group.CreatorId) {
-            return Task.CompletedTask;
-        }
-
-        var actorId = session.GetHabbo().Id;
-
-        // leaving is the member's own to ask about (Remove allows it too); removing someone else takes the owner, or an admin for a non admin
-        if (actorId != userId) {
-            if (actorId != group.CreatorId && !group.IsAdmin(actorId)) {
-                return Task.CompletedTask;
-            }
-
-            if (group.IsAdmin(userId) && actorId != group.CreatorId) {
-                return Task.CompletedTask;
-            }
-        }
-
-        if (!group.IsMember(userId)) {
-            session.Send(new GuildMemberMgmtFailedComposer(group.Id, GuildMemberMgmtFailedComposer.NotMember));
-
-            return Task.CompletedTask;
-        }
-
-        var furnitureCount = _store.CountFurniture(userId, group.RoomId);
-        session.Send(new GuildMemberFurniCountInHQComposer(userId, furnitureCount));
+        session.Send(new GuildMemberFurniCountInHQComposer(userId, _store.CountFurniture(userId, group.RoomId)));
 
         return Task.CompletedTask;
     }
@@ -152,114 +140,64 @@ public sealed class GroupRemovalService(
                 return Task.CompletedTask;
             }
 
-            if (userId == group.CreatorId) {
-                return Task.CompletedTask;
-            }
-
-            if (userId == session.GetHabbo().Id) {
-                // Leaving also clears a favourite, which needs the loaded statistics to know about it.
-                if (session.GetHabbo().HabboStats is not { } stats) {
-                    return Task.CompletedTask;
-                }
-
-                if (!_store.RemoveMember(group.Id, userId, group.IsMember(userId),
-                        stats.FavouriteGroupId == groupId)) {
-                    return Task.CompletedTask;
-                }
-
-                if (group.IsMember(userId)) {
-                    group.DeleteMember(userId);
-                    _membership?.Changed(group.Id, userId, false);
-                }
-
-                if (_roomManager.TryGetRoom(group.RoomId, out var homeRoom)) {
-                    homeRoom.GetRoomUserManager().RefreshControllerRights(session);
-                }
-
-                session.Send(new GroupInfoComposer(_groupInfo.Capture(group, session.GetHabbo().Id)));
-
-                if (stats.FavouriteGroupId == groupId) {
-                    stats.FavouriteGroupId = 0;
-
-                    if (session.GetHabbo().InRoom && session.GetHabbo().CurrentRoom is { } currentRoom) {
-                        var user = currentRoom.GetRoomUserManager()
-                            .GetRoomUserByHabbo(session.GetHabbo().Id);
-
-                        if (user != null) {
-                            currentRoom
-                                .SendPacket(new UpdateFavouriteGroupComposer(FavouriteGroupSnapshot.Cleared(user.VirtualId)));
-                        }
-
-                        currentRoom
-                            .SendPacket(new RefreshFavouriteGroupComposer(session.GetHabbo().Id));
-                    }
-                    else {
-                        session.Send(new RefreshFavouriteGroupComposer(session.GetHabbo().Id));
-                    }
-                }
-
-                return Task.CompletedTask;
-            }
-
-            if (group.CreatorId == session.GetHabbo().Id || group.IsAdmin(session.GetHabbo().Id)) {
-                if (!group.IsMember(userId)) {
-                    session.Send(new GuildMemberMgmtFailedComposer(group.Id, GuildMemberMgmtFailedComposer.NotMember));
-
-                    return Task.CompletedTask;
-                }
-
-                if (group.IsAdmin(userId) && group.CreatorId != session.GetHabbo().Id) {
+            if (!MayRemove(session, group, userId)) {
+                if (userId != group.CreatorId && group.IsAdmin(userId) && group.IsAdmin(session.GetHabbo().Id)) {
                     session.SendNotification(
                         "Sorry, only group creators can remove other administrators from the group.");
-
-                    return Task.CompletedTask;
                 }
 
-                if (!_store.RemoveMember(group.Id, userId, true, true)) {
-                    return Task.CompletedTask;
+                return Task.CompletedTask;
+            }
+
+            // A user who is no member hears nothing of a kick; the manager gets the normal answer.
+            var leaves = userId == session.GetHabbo().Id;
+            var isMember = group.IsMember(userId);
+            var target = leaves ? session : isMember ? _clients.GetClientByUserId(userId) : null;
+            var stats = target?.GetHabbo().HabboStats;
+
+            // Leaving also clears a favourite, which needs the loaded statistics to know about it.
+            if (leaves && stats == null) {
+                return Task.CompletedTask;
+            }
+
+            if (!_store.RemoveMember(group.Id, userId, isMember, leaves ? stats?.FavouriteGroupId == group.Id : isMember)) {
+                return Task.CompletedTask;
+            }
+
+            group.DeleteMember(userId);
+
+            if (target != null && stats?.FavouriteGroupId == group.Id) {
+                stats.FavouriteGroupId = 0;
+
+                if (target.GetHabbo().CurrentRoom is { } room && room.GetRoomUserManager().GetRoomUserByHabbo(userId) is { } user) {
+                    room.SendPacket(new UpdateFavouriteGroupComposer(FavouriteGroupSnapshot.Cleared(user.VirtualId)));
                 }
+            }
 
-                if (group.IsMember(userId)) {
-                    group.DeleteMember(userId);
-                    _membership?.Changed(group.Id, userId, false);
-                }
+            foreach (var client in new[] { session, target }.OfType<GameClient>().Distinct()) {
+                client.Send(new UnknownGroupComposer(group.Id, userId));
+                client.Send(new RefreshFavouriteGroupComposer(userId));
+                client.Send(new GroupDetailsChangedComposer(group.Id));
+            }
 
-                if (_roomManager.TryGetRoom(group.RoomId, out var room)) {
-                    if (room.GetRoomUserManager().GetRoomUserByHabbo(userId)?.GetClient() is { } removed) {
-                        room.GetRoomUserManager().RefreshControllerRights(removed);
-                    }
-                }
+            if (target?.GetHabbo().CurrentRoom is { } home && home.Id == group.RoomId) {
+                home.GetRoomUserManager().RefreshControllerRights(target);
+            }
 
-                var removedClient = _clients.GetClientByUserId(userId);
-
-                if (removedClient != null) {
-                    var habbo = removedClient.GetHabbo();
-                    var stats = habbo.HabboStats;
-
-                    if (stats != null && stats.FavouriteGroupId == groupId) {
-                        stats.FavouriteGroupId = 0;
-
-                        if (habbo.CurrentRoom != null) {
-                            var favouriteUser = habbo.CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(userId);
-
-                            if (favouriteUser != null) {
-                                habbo.CurrentRoom.SendPacket(new UpdateFavouriteGroupComposer(FavouriteGroupSnapshot.Cleared(favouriteUser.VirtualId)));
-                            }
-
-                            habbo.CurrentRoom.SendPacket(new RefreshFavouriteGroupComposer(userId));
-                        }
-                        else {
-                            removedClient.Send(new RefreshFavouriteGroupComposer(userId));
-                        }
-                    }
-
-                    removedClient.Send(new GroupInfoComposer(_groupInfo.Capture(group, removedClient.GetHabbo().Id)));
-                }
-
-                session.Send(new UnknownGroupComposer(group.Id, userId));
+            if (isMember) {
+                _membership?.Changed(group.Id, userId, false);
             }
 
             return Task.CompletedTask;
         }
+    }
+
+    // Leaving is the member's own to do; removing someone else takes the owner, or an admin for a non admin. The owner stays.
+    private static bool MayRemove(GameClient session, Group group, int userId)
+    {
+        var actorId = session.GetHabbo().Id;
+
+        return userId != group.CreatorId
+            && (actorId == userId || actorId == group.CreatorId || group.IsAdmin(actorId) && !group.IsAdmin(userId));
     }
 }

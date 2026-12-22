@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 
 namespace Plus.HabboHotel.Items.Wired.Configuration;
 
@@ -71,7 +72,11 @@ internal static class WiredEditorStoreRules
         // their own store rule (see WiredSelectorStoreRules).
         { "wf_slc_users_with_var", new(VariableSlots: true) },
         // A pointer has one variable slot, its accessor; two variables get the count key.
-        { "wf_var_pointer", new(VariableSlots: true) }
+        { "wf_var_pointer", new(VariableSlots: true) },
+        // The group effects have no text. The trigger's text is a group id of any kind, also of a group that does not exist.
+        { WiredGroupActions.Invite, new(draft => draft.Text = "", VariableSlots: true) },
+        { WiredGroupActions.Remove, new(RemoveFromGroup, VariableSlots: true) },
+        { WiredGroupActions.MembershipTrigger, new(GroupMembership, VariableSlots: true) }
     }.ToFrozenDictionary();
 
     // The action codes the hotel keeps: the ones the client offers, the unoffered 9 and the client expression 67.
@@ -150,6 +155,19 @@ internal static class WiredEditorStoreRules
     {
         draft.Ints[0] = draft.Ints[0] == 0 ? 0 : 1;
         draft.Text = "";
+    }
+
+    // Any value but 0 cancels the invitation.
+    private static void RemoveFromGroup(WiredStoreDraft draft)
+    {
+        draft.Ints[1] = draft.Ints[1] == 0 ? 0 : 1;
+        draft.Text = "";
+    }
+
+    private static void GroupMembership(WiredStoreDraft draft)
+    {
+        draft.Ints[0] = Math.Clamp(draft.Ints[0], WiredGroupActions.Joined, WiredGroupActions.Left);
+        draft.Text = WiredSelectorStoreRules.GroupText(draft.Text);
     }
 
     // The message is cut at 200 characters and a tab or a line feed in it is stored as a
@@ -347,12 +365,14 @@ internal static class WiredEditorStoreRules
         return delimiter.Length == 0 ? PlaceholderKey + "delimiter_empty" : delimiter.Length > 5 ? PlaceholderKey + "delimiter_length" : null;
     }
 
+    /// <summary>The save names more variables than the box has slots. The hotel checks this before the sources.</summary>
+    public static bool HasExtraVariable(string name, WiredNativeEditorConfiguration native, WiredNativeEditorMetadata metadata) =>
+        Rules.GetValueOrDefault(name) is { VariableSlots: true } && !native.VariableIds.IsDefault && native.VariableIds.Length > metadata.VariableDefaults.Length;
+
     /// <summary>The key of a source the hotel refuses with its own wording, or null.</summary>
     public static string? SourceRefusal(string name, WiredNativeEditorConfiguration native, WiredNativeEditorMetadata metadata)
     {
-        var rule = Rules.GetValueOrDefault(name);
-
-        if (rule is { VariableSlots: true } && !native.VariableIds.IsDefault && native.VariableIds.Length > metadata.VariableDefaults.Length) {
+        if (HasExtraVariable(name, native, metadata)) {
             return VariableCountKey;
         }
 

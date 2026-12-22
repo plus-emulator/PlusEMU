@@ -192,6 +192,7 @@ public sealed class RoomRightsServiceTests
     {
         public bool Fail { get; init; }
         public List<(uint RoomId, int UserId)> Assignments { get; } = [];
+        public IReadOnlySet<uint> RoomsWithRights(int ownerId) => throw new NotSupportedException();
         public void Assign(uint roomId, int userId)
         {
             if (Fail) {
@@ -236,6 +237,7 @@ public sealed class RoomRightsServiceTests
 
     private sealed class RecordingRights : IRoomRightsService
     {
+        public void Clear(Room room) => throw new NotSupportedException();
         public Plus.HabboHotel.GameClients.GameClient? Session;
         public void Show(Plus.HabboHotel.GameClients.GameClient session) => Session = session;
         public void Assign(Room room, Plus.HabboHotel.GameClients.GameClient session, int userId) => throw new NotSupportedException();

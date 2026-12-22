@@ -58,7 +58,9 @@ public class GroupInfoSnapshotTests : IDisposable
                 foreach (var newWindow in new[] { false, true }) {
                     foreach (var forum in new[] { false, true }) {
                         foreach (var adminOnly in new[] { 0, 1 }) {
-                            var snapshot = service.Capture(NewGroup(type, forum, adminOnly), viewer);
+                            var group = NewGroup(type, forum, adminOnly);
+                            group.AllowPrivateInvitations = true;
+                            var snapshot = service.Capture(group, viewer);
                             lines.Add($"t{type} v{viewer} w{newWindow} f{forum} a{adminOnly}: {Writes(snapshot, newWindow)}");
                         }
                     }
@@ -69,6 +71,19 @@ public class GroupInfoSnapshotTests : IDisposable
         var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join("\n", lines) + "\n")));
         Assert.Equal(120, lines.Count);
         Assert.Equal(BaselineSha256, digest);
+    }
+
+    [Theory]
+    [InlineData(0, false, false)]
+    [InlineData(1, false, false)]
+    [InlineData(2, false, true)]
+    [InlineData(2, true, false)]
+    public void OnlyTheOwnerInvitesToAPrivateGroupUntilTheSettingAllowsAdmins(int type, bool allowed, bool ownerOnly)
+    {
+        var group = NewGroup(type, forum: false, adminOnly: 0);
+        group.AllowPrivateInvitations = allowed;
+
+        Assert.EndsWith($"Int32:50000|Boolean:{ownerOnly}", Writes(Service(_clients, _ => null).Capture(group, 4), false));
     }
 
     [Fact]

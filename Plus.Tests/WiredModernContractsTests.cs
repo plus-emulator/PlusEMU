@@ -23,17 +23,14 @@ public class WiredModernContractsTests
     [Fact]
     public void RegistrySeparatesEngineCategoriesFromVoltEditorCodesAndCapabilities()
     {
-        // Boxes Plus added for unreleased Habbo features come on top of the Habbo boxes.
-        int Unreleased(WiredBoxCategory? category = null) => WiredBoxRegistry.All.Count(box =>
-            box.ConfigurationReference == nameof(Plus.HabboHotel.Items.Wired.UnreleasedHabboFeatures) && (category == null || box.Category == category));
-        Assert.Equal(228 + Unreleased(), WiredBoxRegistry.All.Count);
+        Assert.Equal(231, WiredBoxRegistry.All.Count);
         var categories = WiredBoxRegistry.All.GroupBy(box => box.Category).ToDictionary(group => group.Key, group => group.Count());
-        Assert.Equal(34 + Unreleased(WiredBoxCategory.Trigger), categories[WiredBoxCategory.Trigger]);
-        Assert.Equal(77 + Unreleased(WiredBoxCategory.Action), categories[WiredBoxCategory.Action]);
-        Assert.Equal(49 + Unreleased(WiredBoxCategory.Condition), categories[WiredBoxCategory.Condition]);
-        Assert.Equal(20 + Unreleased(WiredBoxCategory.Selector), categories[WiredBoxCategory.Selector]);
-        Assert.Equal(38 + Unreleased(WiredBoxCategory.Addon), categories[WiredBoxCategory.Addon]);
-        Assert.Equal(10 + Unreleased(WiredBoxCategory.Variable), categories[WiredBoxCategory.Variable]);
+        Assert.Equal(35, categories[WiredBoxCategory.Trigger]);
+        Assert.Equal(79, categories[WiredBoxCategory.Action]);
+        Assert.Equal(49, categories[WiredBoxCategory.Condition]);
+        Assert.Equal(20, categories[WiredBoxCategory.Selector]);
+        Assert.Equal(38, categories[WiredBoxCategory.Addon]);
+        Assert.Equal(10, categories[WiredBoxCategory.Variable]);
         Assert.All(WiredBoxRegistry.All, box => Assert.Equal(WiredBoxSupport.DescriptorOnly, box.Support));
         Assert.True(WiredBoxRegistry.TryGet("wf_act_send_signal", out var signal));
         Assert.Equal(30, signal.EditorCode);

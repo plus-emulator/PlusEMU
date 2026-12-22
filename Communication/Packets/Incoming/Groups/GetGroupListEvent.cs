@@ -7,7 +7,8 @@ internal sealed class GetGroupListEvent(IGroupPresentationService presentation) 
 {
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
-        presentation.ShowGroupList(session, new(packet.ReadInt(), packet.ReadInt(), packet.ReadInt(), packet.ReadInt(), packet.ReadString()));
+        presentation.ShowGroupList(session, new(packet.ReadInt(), packet.ReadInt(), packet.ReadInt(), packet.ReadInt(), packet.ReadString(),
+            packet.HasDataRemaining() ? packet.ReadInt() : null));
 
         return Task.CompletedTask;
     }

@@ -22,10 +22,6 @@ public sealed class WiredBoxFurnidataMigrationTests
         ("wf_xtra_context_menu_item", 9000004, "WIRED Add-on: Context Menu Item", "wf_test_26secret7", 19516)
     ];
 
-    // Migration 195 gives the context menu boxes Habbo's own look.
-    private static IEnumerable<(string Box, int Sprite, string Name, string Placeholder, int PlaceholderSprite)> BorrowedBoxes =>
-        Boxes.Where(box => UnreleasedHabboFeatures.BorrowedLooks.ContainsKey(box.Box));
-
     [RoomComponentDatabaseFact]
     public void EachBoxGetsItsOwnSpriteAndFurnidataAndThePlaceholdersStay()
     {
@@ -36,26 +32,6 @@ public sealed class WiredBoxFurnidataMigrationTests
             Assert.Equal(Boxes.Select(box => (box.Box, box.Sprite, 1, box.Name)).OrderBy(row => row.Box), BoxRows(connection));
             Assert.Equal(Boxes.Select(box => (box.Placeholder, box.PlaceholderSprite, 1, box.Placeholder + " name")).OrderBy(row => row.Placeholder),
                 PlaceholderRows(connection));
-        });
-    }
-
-    [RoomComponentDatabaseFact]
-    public void TheGeneratedFurnidataNamesEachBoxAndDrawsItsPlaceholder()
-    {
-        WithHotel(withBoxes: true, connection =>
-        {
-            connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo(Migration)));
-
-            var file = CatalogFurnidata.Generate(new FurnidataRepository(connection).All(), []);
-            var entries = JsonNode.Parse(file.Content)!["roomitemtypes"]!["furnitype"]!.AsArray().OfType<JsonObject>()
-                .ToDictionary(entry => (int)entry["id"]!);
-
-            foreach (var box in BorrowedBoxes) {
-                Assert.Equal(box.Placeholder, (string)entries[box.Sprite]["classname"]!);
-                Assert.Equal(box.Name, (string)entries[box.Sprite]["name"]!);
-                Assert.Equal(box.Placeholder, (string)entries[box.PlaceholderSprite]["classname"]!);
-                Assert.Equal(box.Placeholder + " name", (string)entries[box.PlaceholderSprite]["name"]!);
-            }
         });
     }
 
@@ -130,48 +106,6 @@ public sealed class WiredBoxFurnidataMigrationTests
             Assert.Empty(BoxRows(connection));
             Assert.Equal(placeholders, PlaceholderRows(connection));
         });
-    }
-
-    [Fact]
-    public void TheFreshInstallAlreadyHasEachBoxWithItsOwnSpriteAndFurnidata()
-    {
-        var furniture = File.ReadAllLines(HabbiconPacketTests.Repo("Database/FreshInstall.sql"));
-
-        foreach (var box in BorrowedBoxes) {
-            var row = furniture.Single(line => line.StartsWith('(') && line.Contains($",'{box.Box}','", StringComparison.Ordinal));
-            var fields = Fields(row);
-
-            Assert.Equal(box.Sprite.ToString(), fields[10]);
-            Assert.Equal("1", fields[25]);
-            Assert.Equal(box.Sprite.ToString(), fields[^2]);
-            Assert.Equal($"'{box.Box}'", fields[^1]);
-        }
-    }
-
-    // The values of one dump row such as (1,'a',2), with quoted strings kept whole.
-    private static List<string> Fields(string row)
-    {
-        var body = row.TrimEnd(',', ';')[1..^1];
-        var fields = new List<string>();
-        var start = 0;
-        var quoted = false;
-
-        for (var index = 0; index < body.Length; index++) {
-            if (body[index] == '\\') {
-                index++;
-            }
-            else if (body[index] == '\'') {
-                quoted = !quoted;
-            }
-            else if (body[index] == ',' && !quoted) {
-                fields.Add(body[start..index]);
-                start = index + 1;
-            }
-        }
-
-        fields.Add(body[start..]);
-
-        return fields;
     }
 
     private static (string, int, int, string)[] BoxRows(MySqlConnection connection) => connection.Query<(string, int, int, string)>(

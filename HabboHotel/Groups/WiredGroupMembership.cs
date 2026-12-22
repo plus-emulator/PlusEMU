@@ -1,41 +1,50 @@
-using Plus.HabboHotel.Items.Wired;
+using System.Collections.Immutable;
 using Plus.HabboHotel.Rooms;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
 
+public readonly record struct WiredOwnedGroup(int Id, string Name);
+
 /// <summary>What the group wired boxes may do with groups.</summary>
 [Singleton]
 public interface IWiredGroupMembership
 {
-    /// <summary>The error a box save gets for this group, or null. Group 0 is the inactive box.</summary>
-    string? SaveRefusal(int editorId, int groupId, bool mustOwn);
+    ImmutableArray<WiredOwnedGroup> OwnedBy(int userId);
 
-    bool Invite(int groupId, RoomUser target, uint roomId);
+    bool Owns(int userId, int groupId);
+
+    bool Invite(int groupId, IReadOnlyCollection<RoomUser> targets, Room room);
 
     bool Remove(int groupId, RoomUser target, bool cancelInvitation);
 }
 
 public sealed class WiredGroupMembership(IGroupManager groups, IGroupInvitationService invitations, IGroupRemovalService removal) : IWiredGroupMembership
 {
-    public string? SaveRefusal(int editorId, int groupId, bool mustOwn)
+    public ImmutableArray<WiredOwnedGroup> OwnedBy(int userId) =>
+        [.. groups.GetGroupsForUser(userId).Where(group => group.CreatorId == userId).Select(group => new WiredOwnedGroup(group.Id, group.Name))];
+
+    public bool Owns(int userId, int groupId) => groups.TryGetGroup(groupId, out var group) && group.CreatorId == userId;
+
+    // Inviter 0 shows the invitation as sent by Wired. Only a try that could send one counts for the room's limit.
+    public bool Invite(int groupId, IReadOnlyCollection<RoomUser> targets, Room room)
     {
-        if (groupId == 0) {
-            return null;
-        }
-
         if (!groups.TryGetGroup(groupId, out var group)) {
-            return UnreleasedHabboFeatures.GroupNotFoundError;
+            return false;
         }
 
-        return mustOwn && group.CreatorId != editorId ? UnreleasedHabboFeatures.GroupNotOwnedError : null;
+        var users = targets.Select(target => target.HabboId).Where(userId => !group.IsMember(userId)).ToArray();
+        var invited = invitations.Invited(groupId, users);
+        var sent = false;
+
+        foreach (var userId in users.Where(userId => !invited.Contains(userId) && room.GetWired().AllowGroupInvitation(userId))) {
+            sent |= invitations.Invite(group, userId, 0, string.Empty, room.Id) == GroupInvitationResult.Ok;
+        }
+
+        return sent;
     }
 
-    // Inviter 0 shows the invitation as sent by Wired.
-    public bool Invite(int groupId, RoomUser target, uint roomId) =>
-        groups.TryGetGroup(groupId, out var group) && invitations.Invite(group, target.HabboId, 0, string.Empty, roomId) == GroupInvitationResult.Ok;
-
-    // The member leaves as with the leave button, so the client gets the packets of a normal leave.
+    // A removed member or admin gets what a kicked member gets, and nobody gets the answer of a kick. The owner stays.
     public bool Remove(int groupId, RoomUser target, bool cancelInvitation)
     {
         if (!groups.TryGetGroup(groupId, out var group)) {

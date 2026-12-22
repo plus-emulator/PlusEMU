@@ -82,6 +82,20 @@ public sealed class GroupManagementSnapshotTests
         Assert.Empty(deniedSent);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheManagementPacketEndsWithTheInvitationSetting(bool allowed)
+    {
+        var group = GroupFixture(creatorId: 1);
+        group.AllowPrivateInvitations = allowed;
+        var (creator, sent) = HabbiconTestSupport.Client(new Habbo { Id = 1 });
+
+        new GroupManagementSnapshotService(GroupManager(group), new MissingRoomLoader()).Send(creator, group.Id);
+
+        Assert.Equal(allowed ? 1 : 0, Assert.Single(sent).Payload[^1]);
+    }
+
     [Fact]
     public void ManagedBadgePartsAreSentWithEditorIds()
     {

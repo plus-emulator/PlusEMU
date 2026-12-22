@@ -52,6 +52,8 @@ public class GroupInvitationDatabaseTests
             store.Save(2, 7, 1, 5, Now);
             store.Save(2, 8, 1, 5, Now);
             Assert.Equal(new[] { (2, 7), (2, 8) }, store.ForGroup(2).Select(invitation => (invitation.GroupId, invitation.UserId)));
+            Assert.Equal([7, 8], store.Invited(2, [1, 7, 8]).Order());
+            Assert.Empty(store.Invited(2, []));
             store.DeleteAll(7);
             Assert.Equal((0, 1), (store.Count(7), store.Count(8)));
             await Task.CompletedTask;
@@ -150,6 +152,36 @@ public class GroupInvitationDatabaseTests
             var entry = Assert.Single(invites.Entries);
             Assert.Equal((2, invitation, 1, "owner"), (entry.Group.Id, entry.InvitationId, entry.InviterId, entry.InviterName));
             Assert.Equal((1, 0, 42u), (entry.Group.MemberCount, entry.Group.Role, entry.Group.RoomId));
+            await Task.CompletedTask;
+        });
+    }
+
+    [GroupParticipationDatabaseFact]
+    public async Task TheViewersOwnListsAreSorted()
+    {
+        await WithSchema(async (connection, store) =>
+        {
+            var lists = new GroupListStore(Database(connection));
+            connection.Execute("UPDATE group_memberships SET joined_at = @at WHERE user_id = 1 AND group_id = 2", new { at = Now.AddDays(-9).UtcDateTime });
+            connection.Execute("UPDATE group_memberships SET joined_at = @at WHERE user_id = 1 AND group_id = 1", new { at = Now.AddDays(-1).UtcDateTime });
+            connection.Execute("INSERT INTO group_memberships (user_id, group_id, joined_at) VALUES (7, 3, @at), (8, 3, @at)", new { at = Now.UtcDateTime });
+            var sorted = Enumerable.Range(0, 6).Select(order => Ids(lists.List(1, GroupListRequest.Own, "", 0, 100, Now, order)));
+
+            // One, Two and Three have 2, 1 and 3 members.
+            Assert.Equal([[1, 3, 2], [2, 3, 1], [2, 3, 1], [1, 3, 2], [3, 1, 2], [2, 1, 3]], sorted);
+            Assert.Equal([1, 3, 2], Ids(lists.List(1, GroupListRequest.All, "", 0, 100, Now, 0)));
+            Assert.Equal([1, 2, 3], Ids(lists.List(1, GroupListRequest.Own, "", 0, 100, Now)));
+            Assert.Equal([3, 2, 1], Ids(lists.List(1, GroupListRequest.New, "", 0, 100, Now, 0)));
+            await Task.CompletedTask;
+        });
+    }
+
+    [GroupParticipationDatabaseFact]
+    public async Task ANewGroupDoesNotLetAdminsInviteWhileItIsPrivate()
+    {
+        await WithSchema(async (connection, _) =>
+        {
+            Assert.Equal(0, connection.QuerySingle<int>("SELECT allow_private_invitations FROM `groups` WHERE id = 1"));
             await Task.CompletedTask;
         });
     }

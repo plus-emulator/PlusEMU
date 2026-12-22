@@ -40,6 +40,6 @@ public sealed class ManageGroupComposer(GroupManagementSnapshot data) : IServerP
 
         packet.WriteString(data.Badge);
         packet.WriteInteger(data.MemberCount);
-        packet.WriteByte(0);
+        packet.WriteBoolean(data.AllowPrivateInvitations);
     }
 }

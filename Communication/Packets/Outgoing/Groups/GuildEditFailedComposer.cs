@@ -7,6 +7,7 @@ public sealed class GuildEditFailedComposer(int reason) : IServerPacket
     public const int RoomTaken = 0;
     public const int InvalidName = 1;
     public const int ClubRequired = 2;
+    public const int MembershipLimit = 3;
 
     public uint MessageId => ServerPacketHeader.GuildEditFailedComposer;
 

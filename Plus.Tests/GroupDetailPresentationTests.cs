@@ -113,5 +113,5 @@ public sealed class GroupDetailPresentationTests
         CatalogSnapshotTestSupport.Proxy<IGroupInfoSnapshotService>((_, _) => new GroupInfoSnapshot(
             group!.Id, group.Type, group.Name, group.Description, group.Badge, group.RoomId, "HQ", 0,
             "1-1-1970", "Owner", true, false, false, false, 0, true, false)),
-        TimeProvider.System);
+        null!, TimeProvider.System);
 }

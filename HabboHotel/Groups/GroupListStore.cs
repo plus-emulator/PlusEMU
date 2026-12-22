@@ -6,7 +6,8 @@ using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
 
-public sealed record GroupListRequest(int RequestId, int ListType, int ChunkIndex, int PageSize, string Query)
+/// <param name="SortOrder">Null when the client does not send it.</param>
+public sealed record GroupListRequest(int RequestId, int ListType, int ChunkIndex, int PageSize, string Query, int? SortOrder = null)
 {
     public const int All = 0;
     public const int Own = 1;
@@ -26,8 +27,11 @@ public sealed record GroupListPage(int Total, ImmutableArray<GroupListEntry> Ent
 [Singleton]
 public interface IGroupListStore
 {
-    /// <summary>One page of a groups overview list. The name search is "contains" and not case-sensitive.</summary>
-    GroupListPage List(int viewerId, int listType, string query, int offset, int limit, DateTimeOffset now);
+    /// <summary>
+    /// One page of a groups overview list. The name search is "contains" and not case-sensitive. The sort order counts for the viewer's
+    /// own lists only: 0 name A-Z, 1 name Z-A, 2 oldest join, 3 newest join, 4 most members, 5 fewest members.
+    /// </summary>
+    GroupListPage List(int viewerId, int listType, string query, int offset, int limit, DateTimeOffset now, int? sortOrder = null);
 }
 
 public sealed class GroupListStore(IDatabase database) : IGroupListStore
@@ -41,7 +45,7 @@ public sealed class GroupListStore(IDatabase database) : IGroupListStore
 
     private const string From = " FROM `groups` g LEFT JOIN group_memberships vm ON vm.group_id = g.id AND vm.user_id = @viewerId";
 
-    public GroupListPage List(int viewerId, int listType, string query, int offset, int limit, DateTimeOffset now)
+    public GroupListPage List(int viewerId, int listType, string query, int offset, int limit, DateTimeOffset now, int? sortOrder = null)
     {
         var (extra, join, where, order) = listType switch
         {
@@ -54,6 +58,20 @@ public sealed class GroupListStore(IDatabase database) : IGroupListStore
                 "", "TRUE", "TrendingScore DESC, g.id"),
             _ => (", g.created AS CreatedAt", "", "TRUE", "g.id DESC")
         };
+
+        if (listType is GroupListRequest.All or GroupListRequest.Own or GroupListRequest.Admin) {
+            order = sortOrder switch
+            {
+                0 => "g.name, ",
+                1 => "g.name DESC, ",
+                2 => "vm.joined_at, ",
+                3 => "vm.joined_at DESC, ",
+                4 => "MemberCount DESC, ",
+                5 => "MemberCount, ",
+                _ => ""
+            } + order;
+        }
+
         var discover = listType is GroupListRequest.Trending or GroupListRequest.New;
 
         if (discover) {

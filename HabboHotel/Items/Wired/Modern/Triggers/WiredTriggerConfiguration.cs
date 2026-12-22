@@ -35,7 +35,7 @@ public static class WiredTriggerConfiguration
         ["wf_trg_room_initializes"] = WiredEventKind.RoomInitialized,
         ["wf_trg_receive_message"] = WiredEventKind.LinkMessage,
         ["wf_trg_receive_dataframe"] = WiredEventKind.LinkDataframe,
-        [UnreleasedHabboFeatures.GroupMembershipTrigger] = WiredEventKind.GroupMembership,
+        [Actions.WiredGroupActions.MembershipTrigger] = WiredEventKind.GroupMembership,
         [Addons.WiredContextMenuRule.Trigger] = WiredEventKind.ContextMenu,
         [Ui.WiredUiRules.InputTrigger] = WiredEventKind.UiInput,
         [Ui.WiredUiRules.ClosedTrigger] = WiredEventKind.UiClosed,
@@ -201,7 +201,7 @@ public static class WiredTriggerConfiguration
             case "wf_trg_room_initializes":
             case "wf_trg_receive_message":
             case "wf_trg_receive_dataframe":
-            case UnreleasedHabboFeatures.GroupMembershipTrigger:
+            case Actions.WiredGroupActions.MembershipTrigger:
             case Addons.WiredContextMenuRule.Trigger:
             case Ui.WiredUiRules.InputTrigger:
             case Ui.WiredUiRules.ClosedTrigger:

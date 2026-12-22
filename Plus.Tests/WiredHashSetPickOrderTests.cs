@@ -97,9 +97,7 @@ public class WiredHashSetPickOrderTests
         "wf_act_cine_darkness", "wf_act_cine_follow_object", "wf_act_cine_move_camera", "wf_act_cine_speech",
         "wf_act_cine_stop_camera", "wf_act_cine_zoom_camera", "wf_act_play_trax_sound", "wf_act_user_walk_to_furni",
         "wf_cnd_cine_camera_controlled", "wf_cnd_cine_no_camera_control", "wf_trg_cine_skip_camera",
-        // Habbo has not shipped the boxes Plus added for its unreleased features, so their order is not known either.
-        .. WiredBoxRegistry.All.Where(box => box.ConfigurationReference == nameof(Plus.HabboHotel.Items.Wired.UnreleasedHabboFeatures))
-            .Select(box => box.CanonicalName).Order(StringComparer.Ordinal)
+        "wf_act_invite_group", "wf_act_remove_group", "wf_trg_group_membership"
     ];
 
     public static TheoryData<string> ProvenCardNames => new(ProvenCards);

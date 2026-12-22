@@ -9,6 +9,7 @@ public enum GroupJoinOutcome
     Inserted,
     AlreadyPresent,
     LimitReached,
+    GroupFull,
     Refused
 }
 
@@ -17,6 +18,7 @@ public interface IGroupParticipationStore
 {
     GroupJoinOutcome Join(int userId, int groupId, bool request, int membershipLimit);
     bool SaveFavourite(int userId, int groupId);
+    int CountMemberships(int userId);
 }
 
 // Every write runs under the account row lock, so joins and favourite writes for one user serialize across groups.
@@ -32,11 +34,7 @@ public sealed class GroupParticipationStore(IDatabase database) : IGroupParticip
             return GroupJoinOutcome.Refused;
         }
 
-        var memberships = connection.ExecuteScalar<int>(
-            "SELECT COUNT(*) FROM group_memberships AS m INNER JOIN `groups` AS g ON m.group_id = g.id WHERE m.user_id = @userId",
-            new { userId }, transaction);
-
-        if (memberships >= membershipLimit) {
+        if (CountMemberships(connection, userId, transaction) >= membershipLimit) {
             return GroupJoinOutcome.LimitReached;
         }
 
@@ -48,6 +46,17 @@ public sealed class GroupParticipationStore(IDatabase database) : IGroupParticip
 
         return outcome;
     }
+
+    public int CountMemberships(int userId)
+    {
+        using var connection = database.Connection();
+
+        return CountMemberships(connection, userId);
+    }
+
+    internal static int CountMemberships(System.Data.IDbConnection connection, int userId, System.Data.IDbTransaction? transaction = null) =>
+        connection.ExecuteScalar<int>("SELECT COUNT(*) FROM group_memberships AS m INNER JOIN `groups` AS g ON m.group_id = g.id WHERE m.user_id = @userId",
+            new { userId }, transaction);
 
     public bool SaveFavourite(int userId, int groupId)
     {

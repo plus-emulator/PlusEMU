@@ -129,9 +129,8 @@ public sealed class FreshInstallCatalogTests
             hotel.Execute("UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = -1 " +
                           "WHERE (p.link, po.offer_id) IN (('wired_new', 35253), ('wired_triggers', 9115), ('configitems', 28804)); " +
                           "UPDATE catalog_pages SET position = -1 WHERE link = 'xmas16old'; " +
-                          "UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = -1 WHERE p.caption = 'Nft2026' AND po.position = 200; " +
                           "DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.link = 'wired_extras' AND po.offer_id = 35254");
-            string[] changed = ["|wired_new|", "|wired_triggers|", "|configitems|", "|2020_hotnow|", "|Nft2026|", "|wired_extras|"];
+            string[] changed = ["|wired_new|", "|wired_triggers|", "|configitems|", "|2020_hotnow|", "|wired_extras|"];
             var own = hotel.Places().Where(place => changed.Any(place.Contains)).ToArray();
 
             await hotel.Start();
@@ -141,17 +140,65 @@ public sealed class FreshInstallCatalogTests
     }
 
     [SchemaMigrationDatabaseFact]
-    public async Task AnOfferThatIsOnNoOtherPageStaysOnNewAdditions()
+    public async Task AnOfferThatAPlayerCannotFindElsewhereStaysOnNewAdditions()
     {
-        await WithNewHotel(async hotel =>
+        await WithUpgradedHotel(async hotel =>
         {
-            hotel.RestoreUpgradedOrder();
-            hotel.Execute("DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.link = 'wired_extras' AND po.offer_id = 35254");
-            hotel.ForgetMigrationsFrom(OrderMigration);
+            hotel.Execute("UPDATE catalog_pages SET visible = 0 WHERE link IN ('wired_extras', 'wired_variables_parent'); " +
+                          "UPDATE catalog_pages SET enabled = 0 WHERE link = 'configitems'; " +
+                          "UPDATE catalog_pages SET required_club_level = 1 WHERE link = 'wired_triggers'; " +
+                          "DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.link = 'wired_effects' AND po.offer_id = 35249");
 
             await hotel.Start();
 
-            Assert.Equal([.. NewAdditions, 35254], hotel.Page("NORMAL", "wired_new"));
+            // Only Wired Effects and Leaderboards are still open.
+            int[] sold = [35250, 35252, 35251, 35263];
+            Assert.Equal([.. NewAdditions, .. MessageOffers.Concat(OctoberOffers).Except(sold)], hotel.Page("NORMAL", "wired_new"));
+        });
+    }
+
+    [SchemaMigrationDatabaseFact]
+    public async Task AnOfferThatIsOnlyOnAStaffPageElsewhereStaysOnNewAdditions()
+    {
+        await WithUpgradedHotel(async hotel =>
+        {
+            hotel.Execute("UPDATE catalog_pages SET required_permission = 'catalog.pages.administrator' WHERE link IN ('wired_extras', 'wired_variables_parent')");
+
+            await hotel.Start();
+
+            // Wired Extras is a staff page itself, the variable pages are below one.
+            Assert.Equal([.. NewAdditions, 35254, 35261, 35264, 35262, 35259, .. WebApiOffers, 35253, 34996, 34999, 35000, 34997, 34998, 34995],
+                hotel.Page("NORMAL", "wired_new"));
+        });
+    }
+
+    [SchemaMigrationDatabaseFact]
+    public async Task ANewAdditionsPageTheHotelTrimmedStaysTheSame()
+    {
+        await WithUpgradedHotel(async hotel =>
+        {
+            hotel.Execute("DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id " +
+                          "WHERE p.link = 'wired_new' AND p.catalog_mode = 'NORMAL' AND po.offer_id = 35253");
+            var own = hotel.Page("NORMAL", "wired_new");
+
+            await hotel.Start();
+
+            Assert.Equal(own, hotel.Page("NORMAL", "wired_new"));
+            Assert.Equal(NewAdditions.Except(TraxPacks), hotel.Page("BUILDERS_CLUB", "wired_new"));
+        });
+    }
+
+    [SchemaMigrationDatabaseFact]
+    public async Task AContextMenuItemThatTheHotelTookOffSaleStaysOffSale()
+    {
+        await WithUpgradedHotel(async hotel =>
+        {
+            hotel.Execute("DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.catalog_mode = 'NORMAL' AND po.offer_id = 35672");
+
+            await hotel.Start();
+
+            Assert.Equal(WiredAddOns[..^1], hotel.Page("NORMAL", "wired_addons"));
+            Assert.Equal(WiredAddOns, hotel.Page("BUILDERS_CLUB", "wired_addons"));
         });
     }
 
@@ -198,6 +245,15 @@ public sealed class FreshInstallCatalogTests
         Assert.Equal(HotNowPages, hotel.Children("NORMAL", "2020_hotnow", HotNowPages));
         Assert.Equal(["xmas26furni", "xmas24old", "xmas16old"], hotel.Children("BUILDERS_CLUB", "2020_hotnow", ["xmas26furni", "xmas24old", "xmas16old"]));
     }
+
+    // A hotel that has every migration before 206.
+    private static Task WithUpgradedHotel(Func<Hotel, Task> body) => WithNewHotel(hotel =>
+    {
+        hotel.RestoreUpgradedOrder();
+        hotel.ForgetMigrationsFrom(OrderMigration);
+
+        return body(hotel);
+    });
 
     private static async Task WithNewHotel(Func<Hotel, Task> body)
     {
@@ -299,10 +355,6 @@ public sealed class FreshInstallCatalogTests
             OrderPages("NORMAL", "2020_roombundles",
                 ["anc_jungle_bundle2", "anc_jungle_bundle", "apr18army", "apr18army2", "xmas23cocoabundle", "xmas23cocoabundle2"]);
             OrderPages("NORMAL", "pets_info", ["pet_pigeon_white", "pet_pigeon_black", "pet_bunnyblack", "candyland15_obbah"]);
-            connection.Execute("UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = IF(po.position < 230, po.position + 4, po.position - 40) " +
-                               "WHERE p.caption = 'Nft2026' AND po.position BETWEEN 190 AND 233");
-            connection.Execute("UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = IF(po.position < 481, po.position + 17, po.position - 21) " +
-                               "WHERE p.caption = 'Nftmint' AND po.position BETWEEN 460 AND 497");
 
             RemoveOffers([.. CinematicOffers, 35652, .. TraxPacks, 35631, .. MessageOffers, .. release == FreshRelease.ContextMenu ? PetOffers : []], "wired_cine");
             TakeOffPages(PetOffers);

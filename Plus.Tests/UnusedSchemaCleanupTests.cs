@@ -53,8 +53,8 @@ public sealed class UnusedSchemaCleanupTests
 
             Assert.True(await migrator.Run(MigrationMode.Startup));
 
-            Assert.Equal(scripts.Select(script => (script.Id, "fresh_install")).Order(),
-                root.Query<(string, string)>($"SELECT migration, source FROM `{schema}`.schema_migrations").Order());
+            Assert.Equal(scripts.Select(script => (script.Id, script.Checksum, "fresh_install")).Order(),
+                root.Query<(string, string, string)>($"SELECT migration, checksum, source FROM `{schema}`.schema_migrations").Order());
         }
         finally {
             root.Execute($"DROP DATABASE `{schema}`");

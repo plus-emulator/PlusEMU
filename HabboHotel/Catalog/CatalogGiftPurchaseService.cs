@@ -10,6 +10,7 @@ using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Catalog.Utilities;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users.Inventory.Furniture;
@@ -244,7 +245,8 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
 
             var giftMessage = _furniExtraData.ReadText(session, request.Message.Replace(Convert.ToChar(5), ' '), MaxMessageLength, allowBreaks: false);
             var extra_data = GiftWrap.PresentData(giftUser, giftMessage, sender.Id, definition.Id, spriteId, boxId, ribbonId, sender.Username, sender.Look, definition.ItemName,
-                senderIsStaff: sender.Access.Roles.Any(role => role.IsStaff));
+                senderIsStaff: sender.Access.Roles.Any(role => role.IsStaff),
+                senderIsHidden: !request.ShowUsername && sender.Access.Can(PermissionKeys.CatalogGiftStaff));
 
             if (_furniExtraData.Read(session, item.Product, data, utcNow) is not { } itemExtraData) {
                 return Reject(session, "extra data {ExtraData} is not valid for offer {OfferId}", data, itemId);

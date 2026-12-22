@@ -176,7 +176,16 @@ public static class WiredNativeContractEditor
     public static void Contents(WiredChestRoom module, Room room, GameClient client, uint id)
     {
         if (Find(room, client, id, false) is { } item && module.Store.LoadContract(item) is { } contract) {
-            client.Send(new WiredContractContentsComposer(contract with { Id = item.Id, Kind = WiredChestFurniture.ContractKind(item.Definition) }));
+            var kind = WiredChestFurniture.ContractKind(item.Definition);
+
+            // The AIR editor opens only when every rule list of its kind is present.
+            client.Send(new WiredContractContentsComposer(contract with
+            {
+                Id = item.Id,
+                Kind = kind,
+                Payment = kind == WiredContractKind.Reward ? null : contract.Payment ?? [],
+                Reward = kind == WiredContractKind.Payment ? null : contract.Reward ?? []
+            }));
         }
     }
 

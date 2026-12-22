@@ -287,6 +287,27 @@ public class ClubMembershipDatabaseTests : IDisposable
         Assert.Null(_memberships.Purchase(_habbo, Month));
     }
     [ClubDatabaseFact]
+    public void TheWrappingOfAGiftedMembershipIsChargedAndCountedWithTheOffer()
+    {
+        Sql("INSERT INTO users (id, username, auth_ticket, credits) VALUES (957003, 'club_test_friend', '', 0); " +
+            "INSERT INTO catalog_club_offers (id, enabled, name, days, credits, giftable) VALUES (957102, 1, 'TEST_HC_GIFT', 31, 100, 1)");
+        var gift = new ClubOffer { Id = 957102, Days = 31, Credits = 100, Giftable = true };
+        Assert.NotNull(_memberships.Purchase(_habbo, Month));
+        _habbo.Access = _access.Resolve(User);
+
+        Assert.NotNull(_memberships.Purchase(_habbo, gift, 957003, wrappingCredits: 1));
+
+        Assert.Equal(799, _habbo.Credits);
+        Assert.Equal(799, Scalar("SELECT credits FROM users WHERE id = 957001"));
+        Assert.Equal(101, Scalar("SELECT SUM(credits) FROM club_credit_spending WHERE user_id = 957001"));
+
+        Sql("UPDATE users SET credits = 100 WHERE id = 957001");
+        _habbo.Credits = 100;
+        Assert.Null(_memberships.Purchase(_habbo, gift, 957003, wrappingCredits: 1));
+        Assert.Equal((100, 100L), (_habbo.Credits, Scalar("SELECT credits FROM users WHERE id = 957001")));
+    }
+
+    [ClubDatabaseFact]
     public async Task TwoBuyersCanGiftClubToTheSameMemberAtOnce()
     {
         Sql("INSERT INTO users (id, username, auth_ticket, credits) VALUES (957002, 'club_test_buyer', '', 1000), (957003, 'club_test_friend', '', 0); " +

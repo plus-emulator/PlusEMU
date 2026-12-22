@@ -1336,7 +1336,7 @@ public sealed class CatalogPurchaseServiceTests
         /// <summary>True for a hotel that refuses the purchase, as the real service does when the player cannot pay.</summary>
         public bool Refuses { get; set; }
         public DateTimeOffset? GetExpiry(int userId) => null;
-        public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null)
+        public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null, int wrappingCredits = 0)
         {
             if (Refuses) {
                 return null;

@@ -138,7 +138,7 @@ public sealed class CatalogGiftPurchaseServiceTests
         var context = CreateContext(club: club, plannedShutdown: TestPlannedShutdown.Pending);
 
         await new PurchaseFromCatalogAsGiftEvent(context.Service).Parse(context.SenderClient,
-            HabbiconTestSupport.Incoming(1, 2, "", "recipient", "hello", 3, 4, 5, true));
+            HabbiconTestSupport.Incoming(1, 2, "", "recipient", "hello", FreeBox, 0, 0, true));
 
         var refusal = Assert.Single(context.SenderPackets);
         Assert.Equal(ServerPacketHeader.PurchaseErrorComposer, refusal.Header);
@@ -159,7 +159,7 @@ public sealed class CatalogGiftPurchaseServiceTests
         var context = CreateContext(club: club, plannedShutdown: TestPlannedShutdown.None);
 
         await new PurchaseFromCatalogAsGiftEvent(context.Service).Parse(context.SenderClient,
-            HabbiconTestSupport.Incoming(1, 2, "", "recipient", "hello", 3, 4, 5, true));
+            HabbiconTestSupport.Incoming(1, 2, "", "recipient", "hello", FreeBox, 0, 0, true));
 
         Assert.Equal(90, context.Sender.Credits);
         Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
@@ -275,7 +275,7 @@ public sealed class CatalogGiftPurchaseServiceTests
 
         await context.Service.Purchase(context.SenderClient, Request(message: message));
 
-        Assert.Equal(GiftWrap.PresentData("recipient", stored, 1, 50, 3, 4, 5, "sender", "", "chair"), context.Store.PresentExtraData);
+        Assert.Equal(GiftWrap.PresentData("recipient", stored, 1, 50, FreeBox, 0, 0, "sender", "", "chair"), context.Store.PresentExtraData);
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public sealed class CatalogGiftPurchaseServiceTests
 
         await context.Service.Purchase(context.SenderClient, Request(message: "hi"));
 
-        Assert.Equal("recipient\u0005hi\u00051\u000550\u00053\u00054\u00055\u0005sender\u0005hd-180-1.ch-210-66\u0005rare_dragonlamp", context.Store.PresentExtraData);
+        Assert.Equal("recipient\u0005hi\u00051\u000550\u0005187\u00050\u00050\u0005sender\u0005hd-180-1.ch-210-66\u0005rare_dragonlamp", context.Store.PresentExtraData);
     }
 
     [Fact]
@@ -296,7 +296,7 @@ public sealed class CatalogGiftPurchaseServiceTests
 
         await context.Service.Purchase(context.SenderClient, Request(message: new string('M', 600)));
 
-        Assert.Equal(GiftWrap.PresentData("recipient", new string('M', 140), 1, 50, 3, 4, 5, "sender", "", "chair"), context.Store.PresentExtraData);
+        Assert.Equal(GiftWrap.PresentData("recipient", new string('M', 140), 1, 50, FreeBox, 0, 0, "sender", "", "chair"), context.Store.PresentExtraData);
     }
 
     [Fact]
@@ -307,12 +307,12 @@ public sealed class CatalogGiftPurchaseServiceTests
 
         await context.Service.Purchase(context.SenderClient, Request(message: "you badword"));
 
-        Assert.Equal(GiftWrap.PresentData("recipient", "you badword", 1, 50, 3, 4, 5, "sender", "", "chair"), context.Store.PresentExtraData);
+        Assert.Equal(GiftWrap.PresentData("recipient", "you badword", 1, 50, FreeBox, 0, 0, "sender", "", "chair"), context.Store.PresentExtraData);
     }
 
     [Theory]
-    [InlineData(false, "purchase 1 page 1 offer 2 chair x1 credits 10 points 0 type 0")]
-    [InlineData(true, "purchase 1 page 1 offer 2 HC_31 x1 credits 10 points 0 type 0")]
+    [InlineData(false, "purchase 1 page 1 offer 2 chair x1 credits 10 points 0 type 5")]
+    [InlineData(true, "purchase 1 page 1 offer 2 HC_31 x1 credits 10 points 0 type 5")]
     public async Task AGiftIsToldToThePluginsAsThePurchaseOfTheBuyer(bool club, string purchase)
     {
         var events = new RecordingPluginEvents();
@@ -382,7 +382,7 @@ public sealed class CatalogGiftPurchaseServiceTests
         await context.Service.Purchase(context.SenderClient, Request());
 
         Assert.Empty(events.Seen);
-        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+        Assert.Equal((true, false, 5), MissingBalance(context));
     }
 
     [Fact]
@@ -400,16 +400,212 @@ public sealed class CatalogGiftPurchaseServiceTests
 
         Assert.Empty(events.Seen);
         Assert.Equal(0, context.Memberships.Purchases);
-        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+        Assert.Equal((true, false, 5), MissingBalance(context));
     }
 
-    private static CatalogGiftPurchaseRequest Request(string recipient = "recipient", string extraData = "", string message = "hello") =>
-        new(1, 2, extraData, recipient, message, 3, 4, 5, true);
+    [Fact]
+    public void TheGiftWindowGetsEveryBoxAndTheWrappingPrice()
+    {
+        var packet = new HabbiconTestSupport.RecordingPacket();
+
+        new Plus.Communication.Packets.Outgoing.Catalog.GiftWrappingConfigurationComposer().Compose(packet);
+
+        object[] expected =
+        [
+            true, 1,
+            10, 3372, 3373, 3374, 3375, 3376, 3377, 3378, 3379, 3380, 3381,
+            8, 0, 1, 2, 3, 4, 5, 6, 8,
+            11, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+            7, 187, 188, 189, 190, 191, 192, 193
+        ];
+        Assert.Equal(expected, packet.Writes);
+    }
+
+    [Theory]
+    [InlineData(false, 187)]
+    [InlineData(false, 193)]
+    [InlineData(true, 187)]
+    public async Task TheDefaultBoxIsFree(bool club, int spriteId)
+    {
+        var context = CreateContext(club: club);
+        context.Sender.Credits = 10;
+
+        await context.Service.Purchase(context.SenderClient, Request(spriteId: spriteId));
+
+        Assert.Equal(0, context.Sender.Credits);
+        Assert.Equal("0.0", SentCredits(context));
+        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+    }
+
+    [Theory]
+    [InlineData(false, 3372, 0, 0)]
+    [InlineData(false, 3381, 8, 10)]
+    [InlineData(true, 3372, 0, 0)]
+    public async Task AChosenBoxCostsTheWrappingPriceOnTopOfTheOffer(bool club, int spriteId, int boxId, int ribbonId)
+    {
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        var context = CreateContext(club: club, plugins: plugins);
+        context.Sender.Credits = 11;
+        plugins.PlayerLoggedIn(context.Sender);
+        events.Forget();
+
+        await context.Service.Purchase(context.SenderClient, Request(spriteId: spriteId, boxId: boxId, ribbonId: ribbonId));
+
+        Assert.Equal(0, context.Sender.Credits);
+        Assert.Equal("0.0", SentCredits(context));
+        Assert.Equal(1, context.Rewards.Charges + context.Memberships.Purchases);
+        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+        Assert.Contains("credits 11 points 0", Assert.Single(events.Seen));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OneCreditShortOfTheWrappingPriceIsRefusedAsNotEnoughCredits(bool club)
+    {
+        var context = CreateContext(club: club);
+        context.Sender.Credits = 10;
+
+        await context.Service.Purchase(context.SenderClient, PaidRequest());
+
+        Assert.Equal((true, false, 5), MissingBalance(context));
+        Assert.Equal(10, context.Sender.Credits);
+        Assert.Equal((0, 0, 0), (context.Rewards.Charges, context.Store.Creates, context.Memberships.Purchases));
+        Assert.Null(context.Sender.LastGiftPurchasedAt);
+    }
+
+    [Theory]
+    [InlineData(false, 10)]
+    [InlineData(true, 0)]
+    public async Task AnOfferForDiamondsStillPaysTheWrappingInCredits(bool club, int costCredits)
+    {
+        var context = CreateContext(club: club, costCredits: costCredits, costPoints: 25);
+        context.Sender.Credits = costCredits + 1;
+
+        await context.Service.Purchase(context.SenderClient, PaidRequest());
+
+        Assert.Equal((0, 75), (context.Sender.Credits, context.Sender.Diamonds));
+        Assert.Equal("0.0", SentCredits(context));
+        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.HabboActivityPointNotificationComposer);
+    }
+
+    [Theory]
+    [InlineData(false, 10)]
+    [InlineData(true, 0)]
+    public async Task AnOfferForDiamondsInAChosenBoxNeedsTheWrappingCredit(bool club, int costCredits)
+    {
+        var context = CreateContext(club: club, costCredits: costCredits, costPoints: 25);
+        context.Sender.Credits = costCredits;
+
+        await context.Service.Purchase(context.SenderClient, PaidRequest());
+
+        Assert.Equal((true, false, 5), MissingBalance(context));
+        Assert.Equal((costCredits, 100), (context.Sender.Credits, context.Sender.Diamonds));
+    }
+
+    [Fact]
+    public async Task AFurniOfferThatCostsOnlyDiamondsCannotBeAGift()
+    {
+        var context = CreateContext(costCredits: 0, costPoints: 25);
+
+        await context.Service.Purchase(context.SenderClient, PaidRequest());
+
+        Assert.Equal(ServerPacketHeader.PurchaseErrorComposer, Assert.Single(context.SenderPackets).Header);
+        Assert.Equal((100, 100), (context.Sender.Credits, context.Sender.Diamonds));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingDiamondsAreNamedInTheRefusal(bool club)
+    {
+        var context = CreateContext(club: club, costPoints: 101);
+
+        await context.Service.Purchase(context.SenderClient, Request());
+
+        Assert.Equal((false, true, 5), MissingBalance(context));
+        Assert.Equal((100, 100), (context.Sender.Credits, context.Sender.Diamonds));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheWrappingPriceCannotOverflowTheHighestOfferPrice(bool club)
+    {
+        var context = CreateContext(club: club, costCredits: int.MaxValue);
+        context.Sender.Credits = int.MaxValue;
+
+        await context.Service.Purchase(context.SenderClient, PaidRequest());
+
+        Assert.Equal((true, false, 5), MissingBalance(context));
+        Assert.Equal(int.MaxValue, context.Sender.Credits);
+    }
+
+    [Theory]
+    [InlineData(187, 4, 0)]
+    [InlineData(187, 0, 5)]
+    [InlineData(194, 0, 0)]
+    [InlineData(3, 0, 0)]
+    [InlineData(3372, 7, 0)]
+    [InlineData(3372, 9, 0)]
+    [InlineData(3372, -1, 0)]
+    [InlineData(3372, 0, 11)]
+    [InlineData(3372, 0, -1)]
+    public async Task AWrappingTheGiftWindowDoesNotOfferIsRefused(int spriteId, int boxId, int ribbonId)
+    {
+        foreach (var club in new[] { false, true }) {
+            var context = CreateContext(club: club);
+
+            await context.Service.Purchase(context.SenderClient, Request(spriteId: spriteId, boxId: boxId, ribbonId: ribbonId));
+
+            Assert.Equal(ServerPacketHeader.PurchaseErrorComposer, Assert.Single(context.SenderPackets).Header);
+            Assert.Equal(100, context.Sender.Credits);
+            Assert.Equal((0, 0, 0), (context.Rewards.Charges, context.Store.Creates, context.Memberships.Purchases));
+        }
+    }
+
+    [Fact]
+    public async Task TheOfferAndTheWrappingAreOneCharge()
+    {
+        var context = CreateContext(costPoints: 25);
+
+        await context.Service.Purchase(context.SenderClient, PaidRequest());
+
+        Assert.Equal(1, context.Rewards.Charges);
+        Assert.Equal((11, 25), context.Rewards.Charged);
+    }
+
+    private const int FreeBox = 187;
+    private const int PaidBox = 3372;
+
+    private static CatalogGiftPurchaseRequest Request(string recipient = "recipient", string extraData = "", string message = "hello",
+        int spriteId = FreeBox, int boxId = 0, int ribbonId = 0) =>
+        new(1, 2, extraData, recipient, message, spriteId, boxId, ribbonId, true);
+
+    private static CatalogGiftPurchaseRequest PaidRequest() => Request(spriteId: PaidBox, boxId: 4, ribbonId: 5);
+
+    private static (bool Credits, bool Points, int Type) MissingBalance(Context context)
+    {
+        var refusal = Assert.Single(context.SenderPackets);
+        Assert.Equal(ServerPacketHeader.PresentDeliverErrorComposer, refusal.Header);
+        var packet = new Plus.Communication.Flash.FlashIncomingPacket { Buffer = refusal.Payload };
+
+        return (packet.ReadBool(), packet.ReadBool(), packet.ReadInt());
+    }
+
+    private static string SentCredits(Context context)
+    {
+        var balance = Assert.Single(context.SenderPackets, packet => packet.Header == ServerPacketHeader.CreditBalanceComposer);
+
+        return new Plus.Communication.Flash.FlashIncomingPacket { Buffer = balance.Payload }.ReadString();
+    }
 
     private static Context CreateContext(bool enabled = true, bool missingRecipient = false,
         bool recipientIsSender = false, bool recipientAllowsGifts = true, bool storeFails = false, string attachedBadge = "",
         bool club = false, IPlannedShutdown? plannedShutdown = null, InteractionType contentType = InteractionType.None,
-        string itemName = "chair", IGamePlugins? plugins = null)
+        string itemName = "chair", IGamePlugins? plugins = null, int costCredits = 10, int costPoints = 0)
     {
         var content = new ItemDefinition
         {
@@ -431,7 +627,9 @@ public sealed class CatalogGiftPurchaseServiceTests
         var offer = new CatalogOffer
         {
             Id = 2,
-            CostCredits = 10,
+            CostCredits = costCredits,
+            CostPoints = costPoints,
+            PointsType = Plus.HabboHotel.Users.ActivityPointType.Diamonds,
             LocalizationKey = "chair",
             Products = string.IsNullOrEmpty(attachedBadge)
                 ? [new CatalogProduct { Type = CatalogProductType.Furni, Definition = content }]
@@ -441,10 +639,10 @@ public sealed class CatalogGiftPurchaseServiceTests
         page.Offers.Add(2, offer);
         var catalog = Proxy<ICatalogManager, CatalogProxy>();
         ((CatalogProxy)(object)catalog).Page = page;
-        ((CatalogProxy)(object)catalog).ClubOffer = new ClubOffer { Id = 2, Name = "HC_31", Days = 31, Credits = 10, Giftable = true };
+        ((CatalogProxy)(object)catalog).ClubOffer = new ClubOffer { Id = 2, Name = "HC_31", Days = 31, Credits = costCredits, Points = costPoints, PointsType = Plus.HabboHotel.Users.ActivityPointType.Diamonds, Giftable = true };
         var items = Proxy<IItemDataManager, ItemDataProxy>();
         var itemProxy = (ItemDataProxy)(object)items;
-        itemProxy.Gifts = new Dictionary<int, uint> { [3] = present.Id };
+        itemProxy.Gifts = Enumerable.Range(187, 7).Concat(Enumerable.Range(3372, 10)).Append(3).ToDictionary(sprite => sprite, _ => present.Id);
         itemProxy.Items = new Dictionary<uint, ItemDefinition> { [present.Id] = present };
 
         var sender = Habbo(1, "sender");
@@ -581,10 +779,12 @@ public sealed class CatalogGiftPurchaseServiceTests
     private sealed class Rewards : IClubRewards
     {
         public int Charges { get; private set; }
+        public (int Credits, int Points) Charged { get; private set; }
         public bool Charge(Habbo habbo, int credits, int points = 0, int pointsType = 0,
             Func<IDbConnection, IDbTransaction, bool>? deliver = null, bool kickbackEligible = true)
         {
             Charges++;
+            Charged = (credits, points);
             var oldCredits = habbo.Credits;
 
             try {
@@ -615,14 +815,15 @@ public sealed class CatalogGiftPurchaseServiceTests
         /// <summary>True for a hotel that refuses the purchase, as the real service does when the buyer cannot pay.</summary>
         public bool Refuses { get; set; }
         public DateTimeOffset? GetExpiry(int userId) => null;
-        public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null)
+        public DateTimeOffset? Purchase(Habbo habbo, ClubOffer offer, int? recipientId = null, int wrappingCredits = 0)
         {
             if (Refuses) {
                 return null;
             }
 
             Purchases++;
-            habbo.Credits -= offer.Credits;
+            habbo.Credits -= offer.Credits + wrappingCredits;
+            habbo.Currencies[offer.PointsType] -= offer.Points;
 
             return new DateTimeOffset(2040, 3, 5, 4, 5, 6, TimeSpan.Zero);
         }

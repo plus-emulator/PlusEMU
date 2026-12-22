@@ -95,6 +95,21 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
         return Task.CompletedTask;
     }
 
+    // Like Habbo, the refusal names credits before activity points.
+    private static bool CanPay(GameClient session, long credits, int points, int pointsType)
+    {
+        var habbo = session.GetHabbo();
+        var missingCredits = habbo.Credits < credits;
+
+        if (!missingCredits && (points <= 0 || habbo.Currencies[pointsType] >= points)) {
+            return true;
+        }
+
+        session.Send(new PresentDeliverErrorComposer(missingCredits, !missingCredits, pointsType));
+
+        return false;
+    }
+
     public Task Purchase(GameClient session, CatalogGiftPurchaseRequest request)
     {
         var utcNow = _clock.GetUtcNow();
@@ -124,13 +139,26 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             return Reject(session, "catalogue page {PageId} is not available to the user", pageId);
         }
 
+        if (GiftWrapping.PriceOf(spriteId, boxId, ribbonId) is not { } wrappingCredits) {
+            return Reject(session, "gift wrapping {SpriteId} with box {BoxId} and ribbon {RibbonId} is not offered", spriteId, boxId, ribbonId);
+        }
+
         if (page.Layout is "club_buy" or "vip_buy" or "loyalty_vip_buy") {
             var receiver = _gameClientManager.GetClientByUsername(giftUser)?.GetHabbo();
 
             if (receiver == null || receiver.Id == session.GetHabbo().Id || !receiver.AllowGifts ||
-                !_catalogManager.TryGetClubOffer(itemId, out var offer) || !offer.Giftable ||
-                !ClubMembershipService.WouldSell(session.GetHabbo(), offer, gift: true) || _plugins?.Purchasing(session.GetHabbo(), pageId, offer.Id, offer.Name, 1) == false ||
-                _clubMemberships.Purchase(session.GetHabbo(), offer, receiver.Id) == null) {
+                !_catalogManager.TryGetClubOffer(itemId, out var offer) || !offer.Giftable) {
+                session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
+
+                return Task.CompletedTask;
+            }
+
+            if (!CanPay(session, (long)offer.Credits + wrappingCredits, offer.Points, offer.PointsType)) {
+                return Task.CompletedTask;
+            }
+
+            if (!ClubMembershipService.WouldSell(session.GetHabbo(), offer, gift: true) || _plugins?.Purchasing(session.GetHabbo(), pageId, offer.Id, offer.Name, 1) == false ||
+                _clubMemberships.Purchase(session.GetHabbo(), offer, receiver.Id, wrappingCredits) == null) {
                 session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
 
                 return Task.CompletedTask;
@@ -143,7 +171,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             }
 
             session.Send(new PurchaseOKComposer());
-            _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offer.Id, offer.Name, 1, offer.Credits, offer.Points, offer.PointsType));
+            _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offer.Id, offer.Name, 1, offer.Credits + wrappingCredits, offer.Points, offer.PointsType));
 
             return Task.CompletedTask;
         }
@@ -172,17 +200,11 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             return Reject(session, "gift wrapper sprite {SpriteId} is not a configured gift box", spriteId);
         }
 
-        if (session.GetHabbo().Credits < item.CostCredits) {
-            session.Send(new PresentDeliverErrorComposer(true, false));
-
+        if (!CanPay(session, (long)item.CostCredits + wrappingCredits, item.CostPoints, item.PointsType)) {
             return Task.CompletedTask;
         }
 
-        if (session.GetHabbo().Currencies[item.PointsType] < item.CostPoints) {
-            session.Send(new PresentDeliverErrorComposer(false, true));
-
-            return Task.CompletedTask;
-        }
+        var totalCredits = item.CostCredits + wrappingCredits;
 
         var habbo = _gameClientManager.GetClientByUsername(giftUser)?.GetHabbo();
 
@@ -234,7 +256,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
 
             Plus.HabboHotel.Users.Inventory.Furniture.InventoryItem? giveItem = null;
 
-            if (!_clubRewards.Charge(session.GetHabbo(), item.CostCredits, item.CostPoints, item.PointsType, (connection, transaction) =>
+            if (!_clubRewards.Charge(session.GetHabbo(), totalCredits, item.CostPoints, item.PointsType, (connection, transaction) =>
             {
                 if (!item.CanPurchase(session.GetHabbo())) {
                     return false;
@@ -275,7 +297,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
 
             session.Send(new PurchaseOKComposer(CatalogPurchaseConfirmation.Capture(item, new CatalogProduct { Type = CatalogProductType.Furni, Definition = presentData })));
 
-            if (item.CostCredits > 0) {
+            if (totalCredits > 0) {
                 session.Send(new CreditBalanceComposer(session.GetHabbo().Credits));
             }
 
@@ -284,7 +306,7 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             }
 
             sender.LastGiftPurchasedAt = utcNow;
-            _plugins?.PurchaseCompleted(sender, new(pageId, item.Id, item.LocalizationKey, 1, item.CostCredits, item.CostPoints, item.PointsType));
+            _plugins?.PurchaseCompleted(sender, new(pageId, item.Id, item.LocalizationKey, 1, totalCredits, item.CostPoints, item.PointsType));
 
             return Task.CompletedTask;
         }

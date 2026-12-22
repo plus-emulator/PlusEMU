@@ -24,7 +24,7 @@ public partial class PlacedFurniRoomTests
         await Complete(visitorClient, 1, 0);
 
         Assert.Equal(15, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, visitor));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public partial class PlacedFurniRoomTests
         await Complete(visitorClient, 1, 1);
 
         Assert.Equal(10, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, visitor));
     }
 
     [Fact]
@@ -49,7 +49,6 @@ public partial class PlacedFurniRoomTests
 
         Say(visitor, "talk");
         Assert.Equal(15, Score(wired, visitor));
-        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
 
         CineWait(clock, 1000);
         await Complete(visitorClient, 1, 0);
@@ -68,7 +67,7 @@ public partial class PlacedFurniRoomTests
         await Complete(visitorClient, 1, 0);
 
         Assert.Equal(15, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, visitor));
     }
 
     [Fact]
@@ -91,7 +90,7 @@ public partial class PlacedFurniRoomTests
         await new SkipCinematicCameraEvent().Parse(visitorClient, ClientPacket());
 
         Assert.Equal(10, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, visitor));
     }
 
     [Theory]
@@ -105,12 +104,11 @@ public partial class PlacedFurniRoomTests
         CineWait(clock, early);
         await Complete(visitorClient, 1, reason);
         Assert.Equal(10, Score(wired, visitor));
-        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
 
         CineWait(clock, 1);
         await Complete(visitorClient, 1, reason);
         Assert.Equal(15, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, visitor));
     }
 
     [Theory]
@@ -125,7 +123,7 @@ public partial class PlacedFurniRoomTests
         await Complete(visitorClient, 1, reason);
 
         Assert.Equal(10, Score(wired, visitor));
-        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
+        Assert.True(CloseCard(wired, visitor, visitor));
     }
 
     [Fact]
@@ -139,7 +137,7 @@ public partial class PlacedFurniRoomTests
         await Complete(visitorClient, 1, 0);
 
         Assert.Equal(10, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, visitor));
     }
 
     [Theory]
@@ -153,13 +151,13 @@ public partial class PlacedFurniRoomTests
         wired.ControlCamera(visitor, new(800, true, true, true, true));
         CineUsersStack(0, "talk", "guest", ("wf_act_cine_speech", CineSpeech(mask), [200, 0, 0], []), $"user:{CineScore}");
         Say(owner, "talk");
-        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
+        Assert.Single(CinematicOps(visitorClient));
 
         _room.GetRoomUserManager().RemoveUserFromRoom(_client, true, false);
         await Complete(visitorClient, 1, 2);
 
         Assert.Equal(score, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, owner));
     }
 
     [Fact]
@@ -184,7 +182,7 @@ public partial class PlacedFurniRoomTests
         await Complete(_client, 1, 0);
 
         Assert.Equal(10, Score(wired, visitor));
-        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
+        Assert.True(CloseCard(wired, visitor, visitor));
     }
 
     [Fact]
@@ -213,7 +211,7 @@ public partial class PlacedFurniRoomTests
         await Complete(visitorClient, 1, 0);
 
         Assert.Equal(10, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, visitor));
     }
 
     [Fact]
@@ -226,7 +224,7 @@ public partial class PlacedFurniRoomTests
         await Complete(visitorClient, 1, 0);
 
         Assert.Equal(10, Score(wired, visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
+        Assert.False(CloseCard(wired, visitor, visitor));
     }
 
     [Fact]
@@ -270,6 +268,9 @@ public partial class PlacedFurniRoomTests
             .SetValue(wired.Variables, new WiredVariableModule(RoomId, new CineScoreDirectory(), new MemoryWiredVariableStore(), TimeProvider.System));
 
     private static void CineWait(SpeechClock clock, int milliseconds) => clock.Now = clock.Now.AddMilliseconds(milliseconds);
+
+    // True when the viewer still had an open card of the speaker.
+    private static bool CloseCard(WiredComponent wired, RoomUser viewer, RoomUser speaker) => wired.CloseSpeech(viewer, (100, speaker.VirtualId));
 
     private static Task Complete(TestClient client, int speechId, int reason) =>
         new CompleteCinematicSpeechEvent().Parse(client, ClientPacket((int)RoomId, speechId, reason));

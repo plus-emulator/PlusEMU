@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
@@ -17,7 +18,8 @@ public partial class WiredComponent
     private const int SpeechNext = 1, SpeechTimeout = 2, SpeechReplaced = 4, SpeechClosed = 8, SpeechSpeakerLeft = 16;
 
     private readonly Lock _cinematicLock = new();
-    private readonly Dictionary<int, CinematicViewer> _cinematic = [];
+    // Keyed by the visit, so nothing given while a user leaves is there when the user comes back.
+    private readonly ConditionalWeakTable<RoomUser, CinematicViewer> _cinematic = new();
     private readonly List<(RoomUser Viewer, object Key, Action Apply)> _cinematicOffers = [];
     private readonly List<CinematicPacket> _cinematicPackets = [];
     private int _speechIds;
@@ -56,7 +58,7 @@ public partial class WiredComponent
     internal void ControlCamera(RoomUser user, CinematicControl control)
     {
         lock (_cinematicLock) {
-            Viewer(user.HabboId).Control = control;
+            _cinematic.GetOrCreateValue(user).Control = control;
         }
     }
 
@@ -85,7 +87,7 @@ public partial class WiredComponent
     }
 
     private CinematicControl? Control(RoomUser user) =>
-        !user.IsBot && _cinematic.TryGetValue(user.HabboId, out var viewer) ? viewer.Control : null;
+        _cinematic.TryGetValue(user, out var viewer) ? viewer.Control : null;
 
     /// <summary>Ends the control and closes the speech cards of the user.</summary>
     internal void ReleaseCamera(RoomUser user)
@@ -93,7 +95,7 @@ public partial class WiredComponent
         CinematicViewer? released;
 
         lock (_cinematicLock) {
-            _cinematic.Remove(user.HabboId, out released);
+            _cinematic.Remove(user, out released);
         }
 
         ChangeOnSpeechEnd(user, released?.Cards.Values.ToArray() ?? [], SpeechClosed);
@@ -109,7 +111,7 @@ public partial class WiredComponent
         int speechId;
 
         lock (_cinematicLock) {
-            var cards = Viewer(viewer.HabboId).Cards;
+            var cards = _cinematic.GetOrCreateValue(viewer).Cards;
 
             if (!cards.TryGetValue(speaker, out replaced) && cards.Count >= MaxSpeechCards) {
                 return null;
@@ -130,7 +132,7 @@ public partial class WiredComponent
         SpeechCard? closed = null;
 
         lock (_cinematicLock) {
-            if (_cinematic.TryGetValue(viewer.HabboId, out var state)) {
+            if (_cinematic.TryGetValue(viewer, out var state)) {
                 state.Cards.Remove(speaker, out closed);
             }
         }
@@ -142,13 +144,6 @@ public partial class WiredComponent
         ChangeOnSpeechEnd(viewer, [closed], SpeechClosed);
 
         return true;
-    }
-
-    internal int OpenCinematicSpeeches(RoomUser user)
-    {
-        lock (_cinematicLock) {
-            return _cinematic.TryGetValue(user.HabboId, out var viewer) ? viewer.Cards.Count : 0;
-        }
     }
 
     /// <summary>
@@ -212,13 +207,13 @@ public partial class WiredComponent
         int zoomBack;
 
         lock (_cinematicLock) {
-            if (!_cinematic.TryGetValue(habbo.Id, out var viewer) || viewer.Control is not { } control
+            if (!_cinematic.TryGetValue(user, out var viewer) || viewer.Control is not { } control
                 || !control.AllowSkip && (!Settings.CanModify(session) || habbo.WiredPreferences.PlayTestMode)) {
                 return;
             }
 
             zoomBack = control.ZoomBackMs;
-            _cinematic.Remove(habbo.Id);
+            _cinematic.Remove(user);
         }
 
         session.Send(new CinematicWiredComposer(_room.Id, [new(WiredCinematicActions.StopCode, [zoomBack, 0])]));
@@ -237,7 +232,8 @@ public partial class WiredComponent
     /// </summary>
     internal void CompleteCinematicSpeech(GameClient session, uint roomId, int speechId, int reason)
     {
-        if (roomId != _room.Id || reason is < 0 or > 2 || session.GetHabbo() is not { } habbo) {
+        if (roomId != _room.Id || reason is < 0 or > 2 || session.GetHabbo() is not { } habbo
+            || _room.GetRoomUserManager()?.GetRoomUserByHabbo(habbo.Id) is not { } user) {
             return;
         }
 
@@ -245,7 +241,7 @@ public partial class WiredComponent
         SpeechCard card;
 
         lock (_cinematicLock) {
-            if (!_cinematic.TryGetValue(habbo.Id, out var viewer)) {
+            if (!_cinematic.TryGetValue(user, out var viewer)) {
                 return;
             }
 
@@ -258,7 +254,7 @@ public partial class WiredComponent
             viewer.Cards.Remove(speaker);
         }
 
-        if ((reason != 2 || !IsInRoom(speaker)) && _room.GetRoomUserManager()?.GetRoomUserByHabbo(habbo.Id) is { } user) {
+        if (reason != 2 || !IsInRoom(speaker)) {
             ChangeOnSpeechEnd(user, [card], reason switch { 0 => SpeechNext, 1 => SpeechTimeout, _ => SpeechSpeakerLeft });
         }
     }
@@ -307,19 +303,8 @@ public partial class WiredComponent
     private void ForgetCinematic(RoomUser user)
     {
         lock (_cinematicLock) {
-            if (!user.IsBot) {
-                _cinematic.Remove(user.HabboId);
-            }
+            _cinematic.Remove(user);
         }
-    }
-
-    private CinematicViewer Viewer(int habboId)
-    {
-        if (!_cinematic.TryGetValue(habboId, out var viewer)) {
-            _cinematic[habboId] = viewer = new();
-        }
-
-        return viewer;
     }
 }
 

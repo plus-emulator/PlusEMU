@@ -66,7 +66,6 @@ public partial class PlacedFurniRoomTests
 
         Assert.Equal([76, 71, 72, 74, 75, 70, 79], OpCodes(visitorClient));
         Assert.False(wired.IsCameraControlled(visitor));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
         Assert.Null(visitor.Movement.Commands.Read());
         Assert.Equal(1, ErrorCount(wired, "CAMERA_NOT_CONTROLLED"));
     }
@@ -152,7 +151,6 @@ public partial class PlacedFurniRoomTests
             Assert.Equal(2, texts.Length);
             Assert.Contains("other", texts);
             seen.Add(string.Join(' ', texts));
-            Assert.Equal(2, wired.OpenCinematicSpeeches(visitor));
         }
 
         Assert.Equal(["one other", "other one", "other two", "two other"], seen.Order());

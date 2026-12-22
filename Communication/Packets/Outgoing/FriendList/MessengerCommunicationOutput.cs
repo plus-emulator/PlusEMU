@@ -20,4 +20,7 @@ public sealed class MessengerCommunicationOutput : IMessengerCommunicationOutput
         session.Send(new ConsoleMessageHistoryComposer(chatId, messages));
 
     public void Habbicons(GameClient session, HabbiconSnapshot habbicons) => session.Send(new UserHabbiconsComposer(habbicons));
+
+    public void FriendRequestRefused(GameClient session, FriendRequestError error) =>
+        session.Send(new MessengerErrorComposer(0, error == FriendRequestError.BlockedBySender ? 8 : 7));
 }

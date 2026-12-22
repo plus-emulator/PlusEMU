@@ -11,6 +11,11 @@ public interface ITargetChatCommand : ICommandBase
     bool MustBeInSameRoom { get; }
 
     /// <summary>
+    /// A player uses the command on another player, so a user who is blocked by the target cannot use it.
+    /// </summary>
+    bool IsPlayerContact => false;
+
+    /// <summary>
     /// Execute the command.
     /// </summary>
     /// <param name="session"><see cref="GameClient"/> session executing the command.</param>

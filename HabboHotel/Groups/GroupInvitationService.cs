@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Plus.Communication.Packets.Outgoing.Groups;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
@@ -51,6 +52,9 @@ public interface IGroupInvitationService
     /// <summary>Deletes the pending invitation of the user, if there is one.</summary>
     bool Cancel(int groupId, int userId);
 
+    /// <summary>Deletes the pending invitations that one of the two users sent to the other.</summary>
+    void CancelBetween(int userId, int otherId);
+
     void SendCount(GameClient session);
     void ShowSettings(GameClient session);
     void SaveSettings(GameClient session, int mode);
@@ -94,7 +98,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
             result = !invitee.Exists ? GroupInvitationResult.Unavailable
-                : invitee.Blocked ? GroupInvitationResult.Blocked
+                : BlockPolicy.RefusesGroupInvitation(session.GetHabbo(), userId) ? GroupInvitationResult.Blocked
                 : !invitee.Friend ? GroupInvitationResult.FriendsOnly
                 : invitee.Mode == Nobody || invitee.Mode == FriendsWithRelationship && !invitee.HasRelationship ? GroupInvitationResult.SettingsRefused
                 : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, 0);
@@ -117,7 +121,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
             result = !invitee.Exists ? GroupInvitationResult.Unavailable
-                : invitee.Blocked ? GroupInvitationResult.Blocked
+                : BlockPolicy.RefusesGroupInvitation(session.GetHabbo(), userId) ? GroupInvitationResult.Blocked
                 : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, room.Id);
         }
 
@@ -198,7 +202,19 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
 
     public bool Cancel(int groupId, int userId)
     {
-        if (store.Find(groupId, userId) is not { } invitation || !store.Delete(invitation.Id)) {
+        return store.Find(groupId, userId) is { } invitation && Remove(invitation);
+    }
+
+    public void CancelBetween(int userId, int otherId)
+    {
+        foreach (var invitation in store.Between(userId, otherId)) {
+            Remove(invitation);
+        }
+    }
+
+    private bool Remove(GroupInvitation invitation)
+    {
+        if (!store.Delete(invitation.Id)) {
             return false;
         }
 

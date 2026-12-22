@@ -295,6 +295,7 @@ public sealed class TradeConfirmationServiceTests
         public void Confirm(GameClient session) => calls.Add("Confirm");
         public void Modify(GameClient session) => calls.Add("Modify");
         public void Cancel(GameClient session) => calls.Add("Cancel");
+        public void CancelWith(GameClient session, int partnerId) => calls.Add($"CancelWith {partnerId}");
         public void CancelConfirmation(GameClient session) => calls.Add("CancelConfirmation");
         public void OfferItem(GameClient session, uint itemId) => calls.Add("OfferItem");
         public void OfferItems(GameClient session, IReadOnlyList<uint> itemIds) => calls.Add("OfferItems");
@@ -341,6 +342,50 @@ public sealed class TradeConfirmationServiceTests
         public DateTimeOffset Set(int userId, TimeSpan duration) => throw new NotSupportedException();
         public void Clear(int userId) => throw new NotSupportedException();
         public bool IsLocked(Habbo habbo) => false;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABlockInEitherDirectionStopsATradeBeforeItOpens(bool byStarter)
+    {
+        using var f = new TradeFixture();
+        var alice = f.Join(1, 11);
+        var bob = f.Join(2, 22);
+        f.Room.TradeSettings = 2;
+        alice.Habbo.Blocks = byStarter ? new([2], []) : new([], [2]);
+
+        f.Trades.Start(alice.Session, 22);
+
+        var (header, payload) = Assert.Single(alice.Packets);
+        Assert.Equal(ServerPacketHeader.TradingErrorComposer, header);
+        var packet = new FlashIncomingPacket { Buffer = payload };
+        Assert.Equal((4, "user2"), (packet.ReadInt(), packet.ReadString()));
+        Assert.Empty(bob.Packets);
+        Assert.False(alice.RoomUser.IsTrading);
+
+        alice.Habbo.Blocks = Plus.HabboHotel.Users.Blocks.PlayerBlocks.None;
+        f.Trades.Start(alice.Session, 22);
+        Assert.True(alice.RoomUser.IsTrading);
+    }
+
+    [Fact]
+    public void CancelWithEndsOnlyTheTradeWithThatPartner()
+    {
+        using var f = new TradeFixture();
+        var alice = f.Join(1, 11);
+        var bob = f.Join(2, 22);
+        f.Trades.CancelWith(alice.Session, 2);
+        f.Start(alice, bob);
+
+        f.Trades.CancelWith(alice.Session, 3);
+        Assert.Empty(alice.Packets);
+
+        f.Trades.CancelWith(alice.Session, 2);
+        Assert.Equal(ServerPacketHeader.TradingClosedComposer, Assert.Single(alice.Packets).Header);
+        Assert.Equal(ServerPacketHeader.TradingClosedComposer, Assert.Single(bob.Packets).Header);
+        Assert.False(alice.RoomUser.IsTrading);
+        Assert.False(bob.RoomUser.IsTrading);
     }
 
     internal sealed class TradeFixture : IDisposable

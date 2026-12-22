@@ -54,6 +54,9 @@ public class GroupInvitationDatabaseTests
             Assert.Equal(new[] { (2, 7), (2, 8) }, store.ForGroup(2).Select(invitation => (invitation.GroupId, invitation.UserId)));
             Assert.Equal([7, 8], store.Invited(2, [1, 7, 8]).Order());
             Assert.Empty(store.Invited(2, []));
+            store.Save(3, 1, 7, 5, Now);
+            Assert.Equal(new[] { (1, 7), (2, 7), (3, 1) }, store.Between(1, 7).Select(invitation => (invitation.GroupId, invitation.UserId)));
+            Assert.Empty(store.Between(7, 8));
             store.DeleteAll(7);
             Assert.Equal((0, 1), (store.Count(7), store.Count(8)));
             await Task.CompletedTask;
@@ -61,19 +64,18 @@ public class GroupInvitationDatabaseTests
     }
 
     [GroupParticipationDatabaseFact]
-    public async Task InviteeReadsFriendshipBlocksSettingAndMemberships()
+    public async Task InviteeReadsFriendshipSettingAndMemberships()
     {
         await WithSchema(async (connection, store) =>
         {
-            Assert.Equal(new GroupInvitee(true, false, false, false, 0, 1), store.Invitee(7, 1));
-            Assert.Equal(new GroupInvitee(false, false, false, false, 0, 0), store.Invitee(99, 1));
+            Assert.Equal(new GroupInvitee(true, false, false, 0, 1), store.Invitee(7, 1));
+            Assert.Equal(new GroupInvitee(false, false, false, 0, 0), store.Invitee(99, 1));
 
             connection.Execute("INSERT INTO messenger_friendships (user_one_id, user_two_id, relationship) VALUES (7, 1, 2)");
-            connection.Execute("INSERT INTO user_ignores (user_id, ignore_id) VALUES (1, 7)");
             Assert.True(store.SaveMode(7, 1));
             Assert.True(store.SaveMode(7, 1));
 
-            Assert.Equal(new GroupInvitee(true, true, true, true, 1, 1), store.Invitee(7, 1));
+            Assert.Equal(new GroupInvitee(true, true, true, 1, 1), store.Invitee(7, 1));
             Assert.Equal(1, store.Mode(7));
             await Task.CompletedTask;
         });

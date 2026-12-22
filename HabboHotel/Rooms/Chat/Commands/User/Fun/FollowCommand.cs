@@ -14,6 +14,7 @@ internal class FollowCommand : ITargetChatCommand
     public string Description => "Want to visit a specific user? Use this command!";
 
     public bool MustBeInSameRoom => false;
+    public bool IsPlayerContact => true;
 
     public FollowCommand(IGameClientManager gameClientManager)
     {

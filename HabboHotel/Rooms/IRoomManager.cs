@@ -22,7 +22,7 @@ public interface IRoomManager
     List<Room> GetPromotedRooms(int categoryId, int amount = 50);
     List<Room> GetGroupRooms(int amount = 50);
     List<Room> GetRoomsByIds(List<uint> ids, int amount = 50);
-    Room? TryGetRandomLoadedRoom();
+    Room? TryGetRandomLoadedRoom(IReadOnlySet<int> hiddenOwners);
     bool TryGetRoom(uint roomId, [NotNullWhen(true)] out Room? room);
 
     RoomData? CreateRoom(GameClient session, string name, string description, int category, int maxVisitors, int tradeSettings, RoomModel model, string wallpaper = "0.0", string floor = "0.0",

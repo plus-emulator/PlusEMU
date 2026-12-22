@@ -14,6 +14,7 @@ using Plus.HabboHotel.Rooms.Chat.Emotions;
 using Plus.HabboHotel.Rooms.Games.Freeze;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.PathFinding;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.Utilities;
 using Plus.Plugins;
 
@@ -465,7 +466,7 @@ public class RoomUser
     internal void FallAsleep(Room room)
     {
         IsAsleep = true;
-        room.SendPacket(new SleepComposer(VirtualId, true));
+        room.SendPacketFrom(this, new SleepComposer(VirtualId, true));
         room.Plugins?.PlayerIdleChanged(this, room, true);
     }
 
@@ -478,7 +479,7 @@ public class RoomUser
         }
 
         IsAsleep = false;
-        room.SendPacket(new SleepComposer(VirtualId, false));
+        room.SendPacketFrom(this, new SleepComposer(VirtualId, false));
         room.Plugins?.PlayerIdleChanged(this, room, false);
         room.GetWired().Dispatch(new(WiredEventKind.AvatarAction) { Actor = this, Action = (int)WiredAvatarAction.Awake });
     }
@@ -614,7 +615,7 @@ public class RoomUser
             : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId);
 
         if (habbo.TentId > 0) {
-            room.SendToTent(habbo.Id, habbo.TentId, Packet);
+            room.SendToTent(this, habbo.TentId, Packet);
             var toNotify = room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts);
 
             if (toNotify.Count > 0) {
@@ -630,7 +631,8 @@ public class RoomUser
         }
         else {
             foreach (var user in room.GetRoomUserManager().GetRoomUsers().ToList()) {
-                if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().IgnoresComponent.IsIgnored(habbo.Id)) {
+                if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().IgnoresComponent.IsIgnored(habbo.Id)
+                    || BlockPolicy.HidesActions(this, user)) {
                     continue;
                 }
 
@@ -772,7 +774,7 @@ public class RoomUser
             CarryTimer = 0;
         }
 
-        room.SendPacket(new CarryObjectComposer(VirtualId, item));
+        room.SendPacketFrom(this, new CarryObjectComposer(VirtualId, item));
         var client = GetClient();
 
         if (item > 0 && item != previous && !IsBot && client != null) {

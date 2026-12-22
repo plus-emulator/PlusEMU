@@ -68,7 +68,7 @@ public sealed class RoomHabbiconService(IHabbiconService habbicons, IRewardTrack
 
         habbo.LastHabbiconTriggeredAt = now;
         user.UnIdle();
-        room.SendPacket(new RoomUseHabbiconComposer(user.VirtualId, id));
+        room.SendPacketFrom(user, new RoomUseHabbiconComposer(user.VirtualId, id));
         session.Send(new UserHabbiconsComposer(snapshot));
         achievements?.Used(session);
         rewards.Progress(session, RewardTrackActions.UseHabbicon);

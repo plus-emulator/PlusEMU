@@ -13,6 +13,7 @@ using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Rooms.Chat.Logs;
 using Plus.HabboHotel.Rooms.Chat.Styles;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.Plugins;
 using Plus.Utilities;
 
@@ -319,7 +320,8 @@ public sealed class RoomChatService(
         session.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, user.VirtualId));
 
         if (recipient.UserId != user.UserId
-            && recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) != true) {
+            && recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) != true
+            && !BlockPolicy.HidesActions(user, recipient)) {
             recipientClient.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
         }
 

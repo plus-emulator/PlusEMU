@@ -70,6 +70,36 @@ public sealed class CatalogGiftPurchaseServiceTests
         Assert.Empty(Assert.IsType<InventoryComponent>(privateRecipient.Recipient.Inventory).Furniture.AllItems);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ABlockedSenderIsRefusedFurniAndClubGiftsWithoutCharge(bool club)
+    {
+        var context = CreateContext(club: club);
+        context.Sender.Blocks = new([], [context.Recipient.Id]);
+
+        await context.Service.Purchase(context.SenderClient, Request());
+
+        var refusal = Assert.Single(context.SenderPackets);
+        Assert.Equal(ServerPacketHeader.PurchaseErrorComposer, refusal.Header);
+        Assert.Equal(13, new Plus.Communication.Flash.FlashIncomingPacket { Buffer = refusal.Payload }.ReadInt());
+        Assert.Equal((0, 0, 0, 100), (context.Rewards.Charges, context.Memberships.Purchases, context.Store.Creates, context.Sender.Credits));
+        Assert.Empty(context.RecipientPackets);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheBlockerCanStillSendAGift(bool club)
+    {
+        var context = CreateContext(club: club);
+        context.Sender.Blocks = new([context.Recipient.Id], []);
+
+        await context.Service.Purchase(context.SenderClient, Request());
+
+        Assert.Contains(context.SenderPackets, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+    }
+
     [Fact]
     public async Task InsufficientBalanceAndExactThrottleBoundaryDoNotPersist()
     {

@@ -15,6 +15,7 @@ public interface IMessengerCommunicationOutput
     void ConsoleMessage(GameClient session, int chatId, ConsoleMessage message, int confirmationId);
     void ConsoleHistory(GameClient session, int chatId, IReadOnlyList<ConsoleMessage> messages);
     void Habbicons(GameClient session, HabbiconSnapshot habbicons);
+    void FriendRequestRefused(GameClient session, FriendRequestError error);
 }
 
 public interface IMessengerCommunicationService
@@ -164,6 +165,10 @@ public sealed class MessengerCommunicationService(
 
         // Accepting is decided under the account holds, so only a newly stored outgoing request earns the reward.
         var outcome = await friends.SendRequestAsync(session.GetHabbo(), userId);
+
+        if (outcome.Error is FriendRequestError.BlockedByReceiver or FriendRequestError.BlockedBySender) {
+            output.FriendRequestRefused(session, outcome.Error.Value);
+        }
 
         if (outcome.Error != null) {
             return;

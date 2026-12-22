@@ -4,6 +4,7 @@ using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.AI.MonsterPlants;
+using Plus.HabboHotel.Users.Blocks;
 
 namespace Plus.HabboHotel.Rooms.AI;
 
@@ -45,7 +46,7 @@ public sealed class PetRespectService(IAchievementManager achievements, IQuestMa
             var targetClient = targetUser?.GetClient();
             var target = targetClient?.GetHabbo();
 
-            if (targetUser == null || target == null || target.HabboStats == null
+            if (targetUser == null || target == null || target.HabboStats == null || BlockPolicy.RefusesRespect(habbo, target.Id)
                 || !ReferenceEquals(target.CurrentRoom, room)) {
                 return;
             }
@@ -69,7 +70,7 @@ public sealed class PetRespectService(IAchievementManager achievements, IQuestMa
                 room.SendPacket(new RespectPetNotificationComposer(targetUser.VirtualId, target.Id, target.Username, "FFFFFF"));
             }
 
-            room.SendPacket(new CarryObjectComposer(actor.VirtualId, actor.CarryItemId));
+            room.SendPacketFrom(actor, new CarryObjectComposer(actor.VirtualId, actor.CarryItemId));
 
             return;
         }
@@ -87,7 +88,7 @@ public sealed class PetRespectService(IAchievementManager achievements, IQuestMa
         pet.UpdateNeeded = true;
         PetVocals.Say(pet, PetVocal.Scratched);
         rewards.Progress(session, RewardTrackActions.PetRespect);
-        room.SendPacket(new CarryObjectComposer(actor.VirtualId, actor.CarryItemId));
+        room.SendPacketFrom(actor, new CarryObjectComposer(actor.VirtualId, actor.CarryItemId));
     }
 
     /// <summary>Treating a plant uses no daily respect point: it refills a living plant's wellbeing and counts as respect.</summary>

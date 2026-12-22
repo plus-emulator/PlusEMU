@@ -90,10 +90,10 @@ internal static class EffectFurni
 
         if (item.LegacyDataString == "1") {
             SetState(room, item, "0");
-            room.SendPacket(new CarryObjectComposer(user.VirtualId, user.CarryItemId));
+            room.SendPacketFrom(user, new CarryObjectComposer(user.VirtualId, user.CarryItemId));
         }
         else if (handChanged) {
-            room.SendPacket(new CarryObjectComposer(user.VirtualId, user.CarryItemId));
+            room.SendPacketFrom(user, new CarryObjectComposer(user.VirtualId, user.CarryItemId));
         }
 
         EndEffect(room, user, item);
@@ -161,7 +161,7 @@ internal static class EffectFurni
 
             if (stay.Furni.LegacyDataString == "1") {
                 SetState(room, stay.Furni, "0");
-                room.SendPacket(new CarryObjectComposer(user.VirtualId, 0));
+                room.SendPacketFrom(user, new CarryObjectComposer(user.VirtualId, 0));
             }
 
             if (user.GetClient()?.GetHabbo()?.Effects is { } effects && effects.CurrentEffect == stay.Furni.Definition.EffectId) {

@@ -131,7 +131,7 @@ public sealed class CameraService : ICameraService, IDisposable
                 return;
             }
 
-            var scene = JsonSerializer.SerializeToElement(CameraSnapshotBuilder.Capture(room), Json);
+            var scene = JsonSerializer.SerializeToElement(CameraSnapshotBuilder.Capture(room, session.GetHabbo()), Json);
 
             _ = Task.Run(async () =>
             {
@@ -302,7 +302,7 @@ public sealed class CameraService : ICameraService, IDisposable
                 return;
             }
 
-            var scene = capturing ? JsonSerializer.SerializeToElement(CameraSnapshotBuilder.Capture(room), Json) : draft!.Scene;
+            var scene = capturing ? JsonSerializer.SerializeToElement(CameraSnapshotBuilder.Capture(room, session.GetHabbo()), Json) : draft!.Scene;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(generation.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
             var image = await _renderer.Render(scene, viewport, effects, zoom, level, deadline.Token);

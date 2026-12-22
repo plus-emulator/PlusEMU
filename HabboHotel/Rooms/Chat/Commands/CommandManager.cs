@@ -8,6 +8,7 @@ using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired;
 using Microsoft.Extensions.Logging;
+using Plus.HabboHotel.Users.Blocks;
 
 namespace Plus.HabboHotel.Rooms.Chat.Commands;
 
@@ -112,6 +113,12 @@ public class CommandManager : ICommandManager
 
                     if (targetChatCommand.MustBeInSameRoom && session.GetHabbo().CurrentRoom != target.GetHabbo().CurrentRoom) {
                         session.SendWhisper($"You must be in the same room as {username} to execute this command.");
+
+                        return true;
+                    }
+
+                    if (targetChatCommand.IsPlayerContact && BlockPolicy.RefusesContact(session.GetHabbo(), target.GetHabbo().Id)) {
+                        session.SendWhisper($"You can't do that to {target.GetHabbo().Username}.");
 
                         return true;
                     }

@@ -13,6 +13,7 @@ internal class SuperPushCommand : ITargetChatCommand
 
     public string Description => "Superpush another user. (Pushes them 3 squares away)";
     public bool MustBeInSameRoom => true;
+    public bool IsPlayerContact => true;
 
     public Task Execute(GameClient session, Room room, Habbo target, string[] parameters)
     {
@@ -107,7 +108,7 @@ internal class SuperPushCommand : ITargetChatCommand
                 targetUser.MoveTo(targetUser.X, targetUser.Y + 3);
             }
 
-            room.SendChat(receiver => new ChatComposer(thisUser.VirtualId, $"*super pushes {target.Username}*", 0, thisUser.LastBubble, receiver));
+            room.SendChatFrom(thisUser, receiver => new ChatComposer(thisUser.VirtualId, $"*super pushes {target.Username}*", 0, thisUser.LastBubble, receiver));
         }
         else {
             session.SendWhisper($"Oops, {target.Username} is not close enough!");

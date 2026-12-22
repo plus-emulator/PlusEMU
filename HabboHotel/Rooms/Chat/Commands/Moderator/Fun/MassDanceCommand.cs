@@ -43,7 +43,7 @@ internal class MassDanceCommand : IChatCommand
                 }
 
                 u.DanceId = danceId;
-                room.SendPacket(new DanceComposer(u.VirtualId, danceId));
+                room.SendPacketFrom(u, new DanceComposer(u.VirtualId, danceId));
             }
         }
     }

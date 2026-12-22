@@ -7,6 +7,7 @@ using Plus.HabboHotel.Quests.DailyTasks;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
@@ -80,7 +81,7 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
         var actor = users.GetRoomUserByHabbo(habbo.Id);
         var target = users.GetRoomUserByHabbo(userId);
 
-        if (actor == null || target == null) {
+        if (actor == null || target == null || BlockPolicy.RefusesContact(habbo, target.HabboId)) {
             return;
         }
 
@@ -164,11 +165,11 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
 
         if (user.DanceId > 0) {
             user.DanceId = 0;
-            room.SendPacket(new DanceComposer(user.VirtualId, 0));
+            room.SendPacketFrom(user, new DanceComposer(user.VirtualId, 0));
         }
 
         user.UnIdle(atRoomTick: true);
-        room.SendPacket(new ActionComposer(user.VirtualId, action));
+        room.SendPacketFrom(user, new ActionComposer(user.VirtualId, action));
 
         if (action == 5) {
             user.WakePending = false;
@@ -217,7 +218,7 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
 
         var previousDance = user.DanceId;
         user.DanceId = danceId;
-        room.SendPacket(new DanceComposer(user.VirtualId, danceId));
+        room.SendPacketFrom(user, new DanceComposer(user.VirtualId, danceId));
 
         if (danceId > 0) {
             room.GetWired().Dispatch(new(WiredEventKind.AvatarAction)
@@ -285,7 +286,7 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
             return;
         }
 
-        room.SendPacket(new UserTypingComposer(user.VirtualId, typing));
+        room.SendPacketFrom(user, new UserTypingComposer(user.VirtualId, typing));
     }
 
     public void ApplySign(Room room, GameClient session, int signId)

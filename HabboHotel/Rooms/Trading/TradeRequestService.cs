@@ -4,6 +4,7 @@ using Plus.Core;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Rooms.Trading;
@@ -15,6 +16,9 @@ public interface ITradeRequestService
     void Confirm(GameClient session);
     void Modify(GameClient session);
     void Cancel(GameClient session);
+
+    /// <summary>Ends the open trade with this partner, if there is one.</summary>
+    void CancelWith(GameClient session, int partnerId);
     void CancelConfirmation(GameClient session);
     void OfferItem(GameClient session, uint itemId);
     void OfferItems(GameClient session, IReadOnlyList<uint> itemIds);
@@ -98,7 +102,7 @@ public sealed class TradeRequestService(ITradingLockService tradingLocks, IPlann
 
         var target = targetUser.GetClient()?.GetHabbo();
 
-        if (target == null || !target.AllowTradingRequests) {
+        if (target == null || !target.AllowTradingRequests || BlockPolicy.RefusesTrade(session.GetHabbo(), target.Id)) {
             session.Send(new TradingErrorComposer(TradingError.PartnerUnavailable, targetUser.GetUsername()));
 
             return;
@@ -225,6 +229,19 @@ public sealed class TradeRequestService(ITradingLockService tradingLocks, IPlann
             }
 
             trade.EndTrade(habbo.Id);
+        }
+    }
+
+    public void CancelWith(GameClient session, int partnerId)
+    {
+        if (!TryGetRoomUser(session, out var room, out var roomUser, out var habbo) || !room.GetTrading().TryGetTrade(roomUser.TradeId, out var trade)) {
+            return;
+        }
+
+        lock (trade.Sync) {
+            if (TryGetTradeUser(trade, roomUser, out _) && trade.Users.Any(user => user.RoomUser.UserId == partnerId)) {
+                trade.EndTrade(habbo.Id);
+            }
         }
     }
 

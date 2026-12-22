@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users.Blocks;
 
 namespace Plus.HabboHotel.Navigator;
 
@@ -23,7 +24,7 @@ public sealed class NavigatorSearchService(INavigatorManager navigator, INavigat
     public NavigatorSearchSnapshot Search(GameClient session, string category, string query)
     {
         if (!string.IsNullOrEmpty(query)) {
-            return new(category, query, ApplyViewModes(session, SearchText(category == QueryBlock, NavigatorQuery.Parse(query))));
+            return new(category, query, ApplyViewModes(session, SearchText(session, category == QueryBlock, NavigatorQuery.Parse(query))));
         }
 
         IReadOnlyCollection<SearchResultList> categories = navigator.GetCategoriessForSearch(category);
@@ -49,7 +50,7 @@ public sealed class NavigatorSearchService(INavigatorManager navigator, INavigat
         return blocks.Select(block => viewModes.TryGetValue(block.CategoryIdentifier, out var mode) ? block with { ViewMode = mode } : block).ToImmutableArray();
     }
 
-    private ImmutableArray<NavigatorResultBlock> SearchText(bool expanded, NavigatorQuery query)
+    private ImmutableArray<NavigatorResultBlock> SearchText(GameClient session, bool expanded, NavigatorQuery query)
     {
         // Room names and tags are at most 100 characters (`rooms.caption`, `rooms.tags`).
         if (query.Text.Length is 0 or > 100) {
@@ -57,7 +58,7 @@ public sealed class NavigatorSearchService(INavigatorManager navigator, INavigat
         }
 
         var limit = expanded ? ExpandedLimit : QueryLimit;
-        var found = Resolve(store.Search(query, limit + 1)).DistinctBy(room => room.Id).ToList();
+        var found = Resolve(store.Search(query, limit + 1, BlockPolicy.OwnersHiddenFrom(session.GetHabbo()))).DistinctBy(room => room.Id).ToList();
 
         if (found.Count == 0) {
             return [];
@@ -70,6 +71,7 @@ public sealed class NavigatorSearchService(INavigatorManager navigator, INavigat
 
     private NavigatorResultBlock PrepareBlock(GameClient session, SearchResultList result, int goBack, int limit)
     {
+        var hiddenOwners = BlockPolicy.OwnersHiddenFrom(session.GetHabbo());
         IEnumerable<RoomData> selected = result.CategoryType switch
         {
             NavigatorCategoryType.Featured => Resolve(navigator.FeaturedRooms.Select(room => (uint)room.RoomId)),
@@ -86,7 +88,7 @@ public sealed class NavigatorSearchService(INavigatorManager navigator, INavigat
             NavigatorCategoryType.PromotionCategory => rooms.GetPromotedRooms(result.OrderId, limit).Select(room => room.Data),
             _ => []
         };
-        var snapshots = selected.DistinctBy(room => room.Id).Select(room => RoomAppender.Capture(room, navigator)).ToImmutableArray();
+        var snapshots = selected.Where(room => !hiddenOwners.Contains(room.OwnerId)).DistinctBy(room => room.Id).Select(room => RoomAppender.Capture(room, navigator)).ToImmutableArray();
         var action = NavigatorSearchAllowanceUtility.GetIntegerValue(result.SearchAllowance);
 
         return new(result.CategoryIdentifier, result.PublicName, action != 0 ? goBack : action,

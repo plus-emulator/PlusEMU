@@ -313,6 +313,7 @@ public sealed class MessengerCommunicationServiceTests
         public void ConsoleMessage(GameClient session, int chatId, ConsoleMessage message, int confirmationId) => Calls.Add($"console {chatId} {message.Id} {confirmationId}");
         public void ConsoleHistory(GameClient session, int chatId, IReadOnlyList<ConsoleMessage> messages) => Calls.Add($"history {chatId} {messages.Count}");
         public void Habbicons(GameClient session, Plus.HabboHotel.Habbicons.HabbiconSnapshot habbicons) => Calls.Add("habbicons");
+        public void FriendRequestRefused(GameClient session, FriendRequestError error) => Calls.Add($"refused {error}");
     }
 
     private sealed class FakeLoader
@@ -425,6 +426,7 @@ public sealed class MessengerCommunicationServiceTests
                 return new(null);
             }
             public Task RemoveFriendsAsync(Habbo habbo, IReadOnlyList<int> friendIds) => throw new NotSupportedException();
+            public Task SeverAsync(Habbo habbo, int otherId) => throw new NotSupportedException();
         }
 
         private IMessengerDataLoader LoaderProxy()

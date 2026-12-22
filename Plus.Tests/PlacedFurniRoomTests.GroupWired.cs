@@ -924,13 +924,15 @@ public partial class PlacedFurniRoomTests
 
         public IReadOnlyList<GroupInvitation> ForGroup(int groupId) => throw new NotSupportedException();
 
+        public IReadOnlyList<GroupInvitation> Between(int userId, int otherId) => throw new NotSupportedException();
+
         public bool Delete(int invitationId) => Find(invitationId) is { } invitation && rows.Remove((invitation.GroupId, invitation.UserId));
 
         public void DeleteAll(int userId) => throw new NotSupportedException();
 
         public int Count(int userId) => rows.Values.Count(invitation => invitation.UserId == userId);
 
-        public GroupInvitee Invitee(int userId, int inviterId) => new(true, false, false, false, 2, 0);
+        public GroupInvitee Invitee(int userId, int inviterId) => new(true, false, false, 2, 0);
 
         public int Mode(int userId) => throw new NotSupportedException();
 

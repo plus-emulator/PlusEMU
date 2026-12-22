@@ -1,5 +1,11 @@
+using Plus.Communication.Packets;
+using Plus.Communication.Packets.Outgoing.Rooms.Session;
 using Plus.Communication.Packets.Outgoing.Users;
+using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Groups;
+using Plus.HabboHotel.Rooms.Trading;
+using Plus.HabboHotel.Users.Authentication;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Users.Blocks;
@@ -18,23 +24,72 @@ public interface IPlayerBlockService
     Task Unblock(GameClient session, int userId);
 }
 
-public sealed class PlayerBlockService(IPlayerBlockStore store) : IPlayerBlockService
+public sealed class PlayerBlockService(IPlayerBlockStore store, IAccountSessionGate accounts, IGameClientManager clients, IMessengerFriendMutationService friends,
+    IMessengerPresentationService messenger, IGroupInvitationService invitations, ITradeRequestService trades) : IPlayerBlockService
 {
-    public async Task SendBlockList(GameClient session) =>
-        session.Send(new BlockListComposer(await store.GetBlocked(session.GetHabbo().Id)));
-
-    public Task Block(GameClient session, int userId) => Change(session, userId, BlockUpdate.Blocked);
-
-    public Task Unblock(GameClient session, int userId) => Change(session, userId, BlockUpdate.Unblocked);
-
-    private async Task Change(GameClient session, int userId, BlockUpdate update)
+    public Task SendBlockList(GameClient session)
     {
-        var habboId = session.GetHabbo().Id;
+        session.Send(new BlockListComposer([.. session.GetHabbo().Blocks.Blocked.Order()]));
 
-        if (userId == habboId || !await store.SetBlocked(habboId, userId, update == BlockUpdate.Blocked)) {
+        return Task.CompletedTask;
+    }
+
+    public async Task Block(GameClient session, int userId)
+    {
+        var habbo = session.GetHabbo();
+
+        if (!await Change(session, userId, BlockUpdate.Blocked)) {
             return;
         }
 
+        var target = clients.GetClientByUserId(userId);
+        var listsToRefresh = new[] { (Client: session, OtherId: userId), (Client: target, OtherId: habbo.Id) }
+            .Where(side => side.Client?.GetHabbo()?.Messenger?.Requests.ContainsKey(side.OtherId) == true).ToList();
+        await friends.SeverAsync(habbo, userId);
+        listsToRefresh.ForEach(side => messenger.ShowFriendRequests(side.Client!));
+        invitations.CancelBetween(habbo.Id, userId);
+        trades.CancelWith(session, userId);
+
+        if (target?.GetHabbo()?.CurrentRoom is not { } room) {
+            return;
+        }
+
+        if (room.OwnerId == habbo.Id && BlockPolicy.RefusesRoom(target.GetHabbo(), habbo.Id)) {
+            target.Send(new CantConnectComposer(RoomConnectionError.BlockedByOwner));
+            room.GetRoomUserManager().RemoveUserFromRoom(target, true);
+        }
+        else {
+            room.RefreshActionsBetween(habbo.Id, userId);
+        }
+    }
+
+    public async Task Unblock(GameClient session, int userId)
+    {
+        if (await Change(session, userId, BlockUpdate.Unblocked)) {
+            session.GetHabbo().CurrentRoom?.RefreshActionsBetween(session.GetHabbo().Id, userId);
+        }
+    }
+
+    // A login holds the gate from loading its blocks until its session is registered, so it cannot miss this change.
+    private async Task<bool> Change(GameClient session, int userId, BlockUpdate update)
+    {
+        var habbo = session.GetHabbo();
+        var blocked = update == BlockUpdate.Blocked;
+
+        if (userId == habbo.Id) {
+            return false;
+        }
+
+        using var held = await accounts.EnterManyAsync([habbo.Id, userId]);
+
+        if (!await store.SetBlocked(habbo.Id, userId, blocked)) {
+            return false;
+        }
+
+        habbo.Blocks.SetBlocked(userId, blocked);
+        clients.GetClientByUserId(userId)?.GetHabbo()?.Blocks.SetBlockedBy(habbo.Id, blocked);
         session.Send(new BlockUserUpdateComposer(update, userId));
+
+        return true;
     }
 }

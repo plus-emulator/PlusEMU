@@ -13,6 +13,7 @@ internal class PushCommand : ITargetChatCommand
 
     public string Description => "Push another user.";
     public bool MustBeInSameRoom => true;
+    public bool IsPlayerContact => true;
 
     public Task Execute(GameClient session, Room room, Habbo target, string[] parameters)
     {
@@ -91,7 +92,7 @@ internal class PushCommand : ITargetChatCommand
                 targetUser.MoveTo(targetUser.X, targetUser.Y + 1);
             }
 
-            room.SendChat(receiver => new ChatComposer(thisUser.VirtualId, $"*pushes {target.Username}*", 0, thisUser.LastBubble, receiver));
+            room.SendChatFrom(thisUser, receiver => new ChatComposer(thisUser.VirtualId, $"*pushes {target.Username}*", 0, thisUser.LastBubble, receiver));
         }
         else {
             session.SendWhisper($"Oops, {target.Username} is not close enough!");

@@ -1,6 +1,7 @@
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.HabboHotel.Users.Messenger;
 
 namespace Plus.HabboHotel.Friends;
@@ -19,6 +20,9 @@ public interface IMessengerFriendMutationService
     Task DeclineAllRequestsAsync(Habbo habbo);
     Task<FriendRequestOutcome> SendRequestAsync(Habbo habbo, int toId);
     Task RemoveFriendsAsync(Habbo habbo, IReadOnlyList<int> friendIds);
+
+    /// <summary>Ends the friendship and drops the open requests between the two users.</summary>
+    Task SeverAsync(Habbo habbo, int otherId);
 }
 
 public sealed class MessengerFriendMutationService(IMessengerDataLoader messengerData, IAccountSessionGate sessionGate, IGameClientManager clients) : IMessengerFriendMutationService
@@ -78,6 +82,10 @@ public sealed class MessengerFriendMutationService(IMessengerDataLoader messenge
             throw new InvalidOperationException("The user has no loaded messenger to send a friend request from.");
         }
 
+        if (BlockPolicy.RefusesFriendRequest(habbo, toId) is { } refusal) {
+            return new(refusal);
+        }
+
         if (messenger.Requests.ContainsKey(toId)) {
             return new(await AcceptRequestAsync(habbo, toId), Accepted: true);
         }
@@ -88,7 +96,11 @@ public sealed class MessengerFriendMutationService(IMessengerDataLoader messenge
 
         using var accounts = await sessionGate.EnterManyAsync([habbo.Id, toId]);
 
-        // Revalidate under the hold: an incoming request may have arrived after the checks above.
+        // Revalidate under the hold: a block or an incoming request may have arrived after the checks above.
+        if (BlockPolicy.RefusesFriendRequest(habbo, toId) is { } lateRefusal) {
+            return new(lateRefusal);
+        }
+
         if (messenger.Requests.ContainsKey(toId)) {
             return new(await AcceptLockedAsync(habbo, messenger, toId), Accepted: true);
         }
@@ -118,20 +130,38 @@ public sealed class MessengerFriendMutationService(IMessengerDataLoader messenge
             }
 
             using var accounts = await sessionGate.EnterManyAsync([habbo.Id, friendId]);
-            // Everything the publication needs is read once, under the hold.
-            var friend = messenger.GetFriend(friendId);
-            var other = clients.GetClientByUserId(friendId)?.GetHabbo();
+            await RemoveFriendLockedAsync(habbo, messenger, friendId);
+        }
+    }
 
-            if (friend == null || await messengerData.DeleteFriendship(habbo.Id, friendId) == 0) {
-                continue;
-            }
+    public async Task SeverAsync(Habbo habbo, int otherId)
+    {
+        using var accounts = await sessionGate.EnterManyAsync([habbo.Id, otherId]);
+        await messengerData.DeleteFriendRequest(habbo.Id, otherId);
+        await messengerData.DeleteFriendRequest(otherId, habbo.Id);
+        habbo.Messenger?.ForgetRequests(otherId);
+        clients.GetClientByUserId(otherId)?.GetHabbo()?.Messenger?.ForgetRequests(habbo.Id);
 
-            messenger.RemoveFriend(friend);
+        if (habbo.Messenger is { } messenger) {
+            await RemoveFriendLockedAsync(habbo, messenger, otherId);
+        }
+    }
 
-            // The other side only mirrors the committed removal if their messenger is loaded.
-            if (other?.Messenger is { } otherMessenger && otherMessenger.GetFriend(habbo.Id) is { } otherBuddy) {
-                otherMessenger.RemoveFriend(otherBuddy);
-            }
+    // Caller holds both accounts. Everything the publication needs is read once, under the hold.
+    private async Task RemoveFriendLockedAsync(Habbo habbo, HabboMessenger messenger, int friendId)
+    {
+        var friend = messenger.GetFriend(friendId);
+        var other = clients.GetClientByUserId(friendId)?.GetHabbo();
+
+        if (friend == null || await messengerData.DeleteFriendship(habbo.Id, friendId) == 0) {
+            return;
+        }
+
+        messenger.RemoveFriend(friend);
+
+        // The other side only mirrors the committed removal if their messenger is loaded.
+        if (other?.Messenger is { } otherMessenger && otherMessenger.GetFriend(habbo.Id) is { } otherBuddy) {
+            otherMessenger.RemoveFriend(otherBuddy);
         }
     }
 

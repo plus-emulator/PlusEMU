@@ -3126,6 +3126,23 @@ CREATE TABLE `user_badges` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `user_blocks`
+--
+
+DROP TABLE IF EXISTS `user_blocks`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_blocks` (
+  `user_id` int(11) NOT NULL,
+  `blocked_id` int(11) NOT NULL,
+  PRIMARY KEY (`user_id`,`blocked_id`),
+  KEY `blocked_id` (`blocked_id`),
+  CONSTRAINT `fk_user_blocks_blocked_id` FOREIGN KEY (`blocked_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_user_blocks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `user_builders_club`
 --
 
@@ -110951,6 +110968,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('21_UseUtcRoomPromotionTimes.sql','df6f1e7b1f4e74326ef6ca893d4f33535f51f60c2a0971ad24bf67405cc31035','fresh_install',UTC_TIMESTAMP(6)),
 ('210_GroupPrivateInvitations.sql','7b10cafa7fbb200256dc08dd306cf561747633af30654421a30cece85f6a11c7','fresh_install',UTC_TIMESTAMP(6)),
 ('211_TargetedOffers.sql','626348bd75045dc265fe2ee3e6c0450ec8851708bd9e7ea0271268a3ca7104a0','fresh_install',UTC_TIMESTAMP(6)),
+('212_UserBlocks.sql','f7754f85040c652f013c51240311fa3c524fb061854c4e65089d6b64f89fda8d','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

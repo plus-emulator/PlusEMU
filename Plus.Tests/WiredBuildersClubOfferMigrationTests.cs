@@ -89,8 +89,8 @@ public sealed class WiredBuildersClubOfferMigrationTests
 
         var normal = PageId(fresh, "wired_new", "NORMAL");
         var builders = PageId(fresh, "wired_new", "BUILDERS_CLUB");
-        (int Offer, int Position)[] normalOrder = [(35257, 33), (35252, 34), (35251, 35), (35264, 36), (35262, 37), (35259, 38), (35246, 41), (35263, 42), (35253, 43)];
-        (int Offer, int Position)[] builderOrder = [(35257, 31), (35252, 32), (35251, 33), (35264, 34), (35262, 35), (35259, 36), (35246, 37), (35263, 38), (35253, 39)];
+        (int Offer, int Position)[] normalOrder = [(35257, 39), (35252, 40), (35251, 41), (35264, 42), (35262, 43), (35259, 44), (35246, 47), (35263, 48), (35253, 49)];
+        (int Offer, int Position)[] builderOrder = [(35257, 37), (35252, 38), (35251, 39), (35264, 40), (35262, 41), (35259, 42), (35246, 43), (35263, 44), (35253, 45)];
 
         foreach (var (offer, position) in normalOrder) {
             Assert.Contains($"({normal},{offer},{position})", fresh);

@@ -110,6 +110,20 @@ public partial class PlacedFurniRoomTests
         }
     }
 
+    [Theory]
+    [InlineData("wf_act_remove_group", new[] { OwnGroup, 0 }, "")]
+    [InlineData("wf_trg_group_membership", new[] { 0 }, "9")]
+    public async Task AGroupBoxKeepsAFurniPick(string box, int[] ints, string text)
+    {
+        GroupHotel();
+        PlaceSavedBox(GroupSpeech, box, 1, 1, 0);
+        PlaceSavedBox(GroupMessage, "wf_act_show_message", 1, 1, 1);
+
+        Assert.Equal("saved", await SaveGroupBox(GroupSpeech, ints, text, users: box == "wf_trg_group_membership" ? [] : [0], picks: [(int)GroupMessage]));
+
+        Assert.Equal(GroupMessage, Assert.Single(StoredGroupBox(GroupSpeech).PrimaryItems).ItemId);
+    }
+
     [Fact]
     public async Task AGroupEffectReportsAnUnknownUserSource()
     {
@@ -385,13 +399,15 @@ public partial class PlacedFurniRoomTests
     }
 
     // The raw save of a group box: UpdateAction with its delay, UpdateTrigger without one.
-    private async Task<string> SaveGroupBox(uint id, int[] ints, string text = "", int delay = 0, int[]? furni = null, int[]? users = null, string[]? variables = null)
+    private async Task<string> SaveGroupBox(uint id, int[] ints, string text = "", int delay = 0, int[]? furni = null, int[]? users = null, string[]? variables = null,
+        int[]? picks = null)
     {
+        picks ??= [];
         furni ??= [];
         users ??= [0];
         variables ??= [];
         var trigger = ((IWiredConfiguredItem)GetBox(id)).Descriptor.Category == WiredBoxCategory.Trigger;
-        object[] body = [(int)id, ints.Length, .. ints, text, 0, .. trigger ? Array.Empty<object>() : [delay], furni.Length, .. furni, users.Length, .. users,
+        object[] body = [(int)id, ints.Length, .. ints, text, picks.Length, .. picks, .. trigger ? Array.Empty<object>() : [delay], furni.Length, .. furni, users.Length, .. users,
             variables.Length, .. variables, 0];
         _client.Packets.Clear();
         IPacketEvent save = trigger ? new SaveWiredTriggerConfigEvent(GroupSaveService()) : new SaveWiredEffectConfigEvent(GroupSaveService());

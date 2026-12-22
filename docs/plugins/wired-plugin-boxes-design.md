@@ -247,7 +247,7 @@ The engine's own budget (`MaxExecutionsPerPass`, `WiredEngineLimits.cs:11`) coun
 
 **Fields of a described form.** Each field maps onto one part of the stored box: an int slot (number, check box, choice list), the one text, the picked furni (with a largest count, and wall furni allowed or not), the user source, the furni source, the delay (effects only).
 
-**Reserved code range.** For each of the three code spaces (trigger, action, condition): 20000 to 29999. Built-in codes use 0 to 64 and 9000 to 9001 (`UnreleasedHabboFeatures.cs:19-38`); add-on codes use 1000 to 2003 and are a separate space. The emulator gives the next free number when a box with way 2 or 3 registers for the first time, and stores it in `plugin_registrations`. A number is never given twice while its row exists.
+**Reserved code range.** For each of the three code spaces (trigger, action, condition): 20000 to 29999. Built-in codes use 0 to 86; add-on codes use 1000 to 2004 and are a separate space. The emulator gives the next free number when a box with way 2 or 3 registers for the first time, and stores it in `plugin_registrations`. A number is never given twice while its row exists.
 
 **The editor list.** The emulator sends it after login, also when it is empty, with the list of active plugins (spec section 16). An entry: kind, code, plugin id, box name, way, fields or component name. Volt looks in the list when the editor packet holds a code it does not know.
 

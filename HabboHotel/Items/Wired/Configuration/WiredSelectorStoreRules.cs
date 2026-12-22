@@ -130,7 +130,10 @@ internal static class WiredSelectorStoreRules
     private static void Group(WiredStoreDraft draft)
     {
         draft.Ints.Clear();
-        draft.Text = long.TryParse(draft.Text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var group)
-            ? group.ToString(CultureInfo.InvariantCulture) : "";
+        draft.Text = GroupText(draft.Text);
     }
+
+    /// <summary>A group id as a plain number, or empty for a text that is not a number.</summary>
+    public static string GroupText(string text) => long.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var group)
+        ? group.ToString(CultureInfo.InvariantCulture) : "";
 }

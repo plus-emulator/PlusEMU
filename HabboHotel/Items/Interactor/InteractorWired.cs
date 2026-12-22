@@ -46,7 +46,7 @@ public class InteractorWired : IFurniInteractor
 
         try {
             session.Send(new WiredConfiguredConfigComposer(WiredEditorSnapshot.Capture(configured, itemRoom.OwnerId == session.GetHabbo()?.Id,
-                itemRoom.GetWired().Settings.CanModify(session))));
+                itemRoom.GetWired().Settings.CanModify(session), session.GetHabbo()?.Id ?? 0)));
         }
         catch (InvalidDataException) {
             session.Send(new WiredValidationErrorComposer("The saved settings cannot be represented by this native editor."));

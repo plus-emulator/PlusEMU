@@ -1,15 +1,18 @@
-using Plus.HabboHotel.Items.Wired;
+using System.Collections.Immutable;
 using Plus.HabboHotel.Rooms;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
 
+public readonly record struct WiredOwnedGroup(int Id, string Name);
+
 /// <summary>What the group wired boxes may do with groups.</summary>
 [Singleton]
 public interface IWiredGroupMembership
 {
-    /// <summary>The error a box save gets for this group, or null. Group 0 is the inactive box.</summary>
-    string? SaveRefusal(int editorId, int groupId, bool mustOwn);
+    ImmutableArray<WiredOwnedGroup> OwnedBy(int userId);
+
+    bool Owns(int userId, int groupId);
 
     bool Invite(int groupId, RoomUser target, uint roomId);
 
@@ -18,18 +21,10 @@ public interface IWiredGroupMembership
 
 public sealed class WiredGroupMembership(IGroupManager groups, IGroupInvitationService invitations, IGroupRemovalService removal) : IWiredGroupMembership
 {
-    public string? SaveRefusal(int editorId, int groupId, bool mustOwn)
-    {
-        if (groupId == 0) {
-            return null;
-        }
+    public ImmutableArray<WiredOwnedGroup> OwnedBy(int userId) =>
+        [.. groups.GetGroupsForUser(userId).Where(group => group.CreatorId == userId).Select(group => new WiredOwnedGroup(group.Id, group.Name))];
 
-        if (!groups.TryGetGroup(groupId, out var group)) {
-            return UnreleasedHabboFeatures.GroupNotFoundError;
-        }
-
-        return mustOwn && group.CreatorId != editorId ? UnreleasedHabboFeatures.GroupNotOwnedError : null;
-    }
+    public bool Owns(int userId, int groupId) => groups.TryGetGroup(groupId, out var group) && group.CreatorId == userId;
 
     // Inviter 0 shows the invitation as sent by Wired.
     public bool Invite(int groupId, RoomUser target, uint roomId) =>

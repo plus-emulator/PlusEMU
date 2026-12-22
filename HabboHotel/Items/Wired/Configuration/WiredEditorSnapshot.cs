@@ -30,12 +30,16 @@ public sealed record WiredEditorSnapshot(
     /// <summary>Editor context 10 of UI Input: the room's input names; null for every other form.</summary>
     public ImmutableArray<string>? UiInputOptions { get; init; }
 
+    /// <summary>Editor context 9 of the group effects: the groups the editor owns; null for every other form.</summary>
+    public ImmutableArray<Plus.HabboHotel.Groups.WiredOwnedGroup>? OwnedGroups { get; init; }
+
     /// <summary>The user sources the stack's trigger adds to every user slot (10 under Bot Reaches User, 11 under Click User).</summary>
     public ImmutableArray<int> TriggerContextSources { get; init; } = [];
 
     /// <param name="sharedVariablesVisible">False for an editor who may not set a reference up: the list of the owner's other rooms stays empty.</param>
     /// <param name="webApiKeysVisible">False for a viewer who may not modify: the Web API add-on opens without its keys.</param>
-    public static WiredEditorSnapshot Capture(IWiredConfiguredItem box, bool sharedVariablesVisible = true, bool webApiKeysVisible = true)
+    /// <param name="editorId">The user who opens the box.</param>
+    public static WiredEditorSnapshot Capture(IWiredConfiguredItem box, bool sharedVariablesVisible = true, bool webApiKeysVisible = true, int editorId = 0)
     {
         var configuration = box.Configuration;
 
@@ -67,7 +71,9 @@ public sealed record WiredEditorSnapshot(
             TriggerContextSources = TriggerContext(box),
             ContextMenuOptions = box.Descriptor.CanonicalName == Modern.Addons.WiredContextMenuRule.Trigger
                 ? box.Instance.GetWired().ContextMenuOptions() : null,
-            UiInputOptions = box.Descriptor.CanonicalName == Ui.WiredUiRules.InputTrigger ? box.Instance.GetWired().UiInputOptions() : null
+            UiInputOptions = box.Descriptor.CanonicalName == Ui.WiredUiRules.InputTrigger ? box.Instance.GetWired().UiInputOptions() : null,
+            OwnedGroups = WiredGroupActions.Names.Contains(box.Descriptor.CanonicalName)
+                ? box.Instance.GetWired().GroupMembership?.OwnedBy(editorId) ?? [] : null
         };
     }
 

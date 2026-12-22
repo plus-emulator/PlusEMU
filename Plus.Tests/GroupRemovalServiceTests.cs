@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Immutable;
 using System.Data;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Dapper;
 using MySqlConnector;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -17,6 +18,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Chat.Commands.Administrator;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
 using Xunit;
@@ -122,6 +124,33 @@ public sealed class GroupRemovalServiceTests
         await Service(group, new Store(), invited, invitations: invitations).Delete(owner, group.Id);
 
         Assert.Equal(ServerPacketHeader.GroupInvitationChangedComposer, Assert.Single(sent).Header);
+    }
+
+    [Theory]
+    [InlineData(8, ServerPacketHeader.GroupDeactivatedComposer)]
+    [InlineData(12, ServerPacketHeader.GroupInvitationChangedComposer)]
+    public void TheDeleteCommandOfAStaffMemberTellsMembersAndInvitedUsers(int userId, uint header)
+    {
+        var group = Group();
+        var room = (Room)RuntimeHelpers.GetUninitializedObject(typeof(Room));
+        room.Group = group;
+        var (staff, staffSent) = Client(1, 0);
+        staff.GetHabbo().CurrentRoom = room;
+        var (online, sent) = Client(userId, 0);
+        var deleted = false;
+        var invitations = Proxy<IGroupInvitationStore>((method, _) => method switch
+        {
+            nameof(IGroupInvitationStore.ForGroup) => new[] { new GroupInvitation(3, group.Id, 12, 7, 42, DateTimeOffset.UnixEpoch) },
+            nameof(IGroupInvitationStore.Count) => 0,
+            _ => throw new NotSupportedException(method)
+        });
+
+        new DeleteGroupCommand(Service(group, new Store(), online, () => deleted = true, invitations: invitations),
+            Proxy<IAccessControl>((_, _) => true)).Execute(staff, room, new string[0]);
+
+        Assert.True(deleted);
+        Assert.Equal(header, Assert.Single(sent).Header);
+        Assert.Single(staffSent);
     }
 
     [Theory]
@@ -531,6 +560,7 @@ public sealed class GroupRemovalServiceTests
 
             return Task.CompletedTask;
         }
+        public bool DeleteByStaff(GameClient session, int groupId) => throw new NotSupportedException();
         public Task ConfirmRemove(GameClient session, int groupId, int userId)
         {
             Calls.Add(("confirm", groupId, userId));

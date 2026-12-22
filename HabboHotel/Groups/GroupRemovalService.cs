@@ -13,6 +13,10 @@ namespace Plus.HabboHotel.Groups;
 public interface IGroupRemovalService
 {
     Task Delete(GameClient session, int groupId);
+
+    /// <summary>Deletes a group of any owner and size. The caller checks the staff member's rights.</summary>
+    bool DeleteByStaff(GameClient session, int groupId);
+
     Task ConfirmRemove(GameClient session, int groupId, int userId);
     Task Remove(GameClient session, int groupId, int userId);
 }
@@ -42,27 +46,38 @@ public sealed class GroupRemovalService(
             return Task.CompletedTask;
         }
 
+        if (group.MemberCount >= Convert.ToInt32(_settingsManager.TryGetValue("group.delete.member.limit")) &&
+            !session.GetHabbo().Access.Can(PermissionKeys.GroupDeleteLimitOverride)) {
+            session.SendNotification(
+                $"Oops, your group exceeds the maximum amount of members ({Convert.ToInt32(_settingsManager.TryGetValue("group.delete.member.limit"))}) a group can exceed before being eligible for deletion. Seek assistance from a staff member.");
+
+            return Task.CompletedTask;
+        }
+
+        if (DeleteGroup(session, group)) {
+            session.SendNotification("You have successfully deleted your group.");
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public bool DeleteByStaff(GameClient session, int groupId) => _groupManager.TryGetGroup(groupId, out var group) && DeleteGroup(session, group);
+
+    private bool DeleteGroup(GameClient session, Group group)
+    {
         List<int> memberIds;
         IReadOnlyList<GroupInvitation> invitations;
 
         lock (group) {
             if (!_groupManager.TryGetGroup(group.Id, out var current) || !ReferenceEquals(current, group)) {
-                return Task.CompletedTask;
-            }
-
-            if (group.MemberCount >= Convert.ToInt32(_settingsManager.TryGetValue("group.delete.member.limit")) &&
-                !session.GetHabbo().Access.Can(PermissionKeys.GroupDeleteLimitOverride)) {
-                session.SendNotification(
-                    $"Oops, your group exceeds the maximum amount of members ({Convert.ToInt32(_settingsManager.TryGetValue("group.delete.member.limit"))}) a group can exceed before being eligible for deletion. Seek assistance from a staff member.");
-
-                return Task.CompletedTask;
+                return false;
             }
 
             memberIds = group.GetAllMembers.Append(session.GetHabbo().Id).Distinct().ToList();
             invitations = _invitations?.ForGroup(group.Id) ?? [];
 
             if (!_store.Delete(group.Id)) {
-                return Task.CompletedTask;
+                return false;
             }
 
             _roomManager.TryGetRoom(group.RoomId, out var room);
@@ -99,9 +114,7 @@ public sealed class GroupRemovalService(
             _clients.GetClientByUserId(invitation.UserId)?.Send(GroupInvitationChangedComposer.Removed(invitation.Id, group.Id, _invitations!.Count(invitation.UserId)));
         }
 
-        session.SendNotification("You have successfully deleted your group.");
-
-        return Task.CompletedTask;
+        return true;
     }
 
     public Task ConfirmRemove(GameClient session, int groupId, int userId)

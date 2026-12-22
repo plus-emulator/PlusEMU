@@ -5,9 +5,10 @@ namespace Plus.HabboHotel.Items;
 internal static class GiftWrap
 {
     public static string PresentData(string user, string message, int senderId, uint definitionId, int spriteId, int boxId, int ribbonId,
-        string senderName, string senderFigure, string productCode, bool senderIsStaff = false)
+        string senderName, string senderFigure, string productCode, bool senderIsStaff = false, bool senderIsHidden = false)
         => string.Join(((char)5).ToString(), user, message, senderId.ToString(CultureInfo.InvariantCulture), definitionId.ToString(CultureInfo.InvariantCulture), spriteId.ToString(CultureInfo.InvariantCulture), boxId.ToString(CultureInfo.InvariantCulture), ribbonId.ToString(CultureInfo.InvariantCulture), senderName, senderFigure, productCode)
-            + (senderIsStaff ? $"{(char)5}1" : "");
+            + (senderIsStaff ? $"{(char)5}1" : senderIsHidden ? $"{(char)5}" : "")
+            + (senderIsHidden ? $"{(char)5}1" : "");
 
     public static int Style(string legacy)
     {

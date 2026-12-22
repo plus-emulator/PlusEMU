@@ -302,6 +302,32 @@ public sealed class CatalogGiftPurchaseServiceTests
         Assert.EndsWith($"\u0005{ending}", context.Store.PresentExtraData);
     }
 
+    [Theory]
+    [InlineData(true, false, "\u0005\u00051")]
+    [InlineData(true, true, "")]
+    [InlineData(false, false, "")]
+    public async Task OnlyABuyerWithTheGiftPermissionCanHideTheSender(bool mayHide, bool showsSender, string ending)
+    {
+        var context = CreateContext();
+        context.Sender.Access = UserAccess.Create([], mayHide ? [new(PermissionKeys.CatalogGiftStaff, false)] : []);
+
+        await context.Service.Purchase(context.SenderClient, Request(message: "hi", showUsername: showsSender));
+
+        Assert.Equal("recipient\u0005hi\u00051\u000550\u0005187\u00050\u00050\u0005sender\u0005\u0005chair" + ending, context.Store.PresentExtraData);
+    }
+
+    [Fact]
+    public async Task AHiddenGiftFromAStaffRoleStaysTrusted()
+    {
+        var context = CreateContext();
+        context.Sender.Access = UserAccess.Create([new(new(1, "role", "Role", 0, 1, "", true, [], new Dictionary<string, int>()))],
+            [new(PermissionKeys.CatalogGiftStaff, false)]);
+
+        await context.Service.Purchase(context.SenderClient, Request(showUsername: false));
+
+        Assert.EndsWith("\u0005chair\u00051\u00051", context.Store.PresentExtraData);
+    }
+
     [Fact]
     public async Task ThePurchaseTextCannotMakeAGiftTrusted()
     {
@@ -604,8 +630,8 @@ public sealed class CatalogGiftPurchaseServiceTests
     private const int PaidBox = 3372;
 
     private static CatalogGiftPurchaseRequest Request(string recipient = "recipient", string extraData = "", string message = "hello",
-        int spriteId = FreeBox, int boxId = 0, int ribbonId = 0) =>
-        new(1, 2, extraData, recipient, message, spriteId, boxId, ribbonId, true);
+        int spriteId = FreeBox, int boxId = 0, int ribbonId = 0, bool showUsername = true) =>
+        new(1, 2, extraData, recipient, message, spriteId, boxId, ribbonId, showUsername);
 
     private static CatalogGiftPurchaseRequest PaidRequest() => Request(spriteId: PaidBox, boxId: 4, ribbonId: 5);
 

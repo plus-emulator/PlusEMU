@@ -32,7 +32,7 @@ public sealed class WiredGroupMembership(IGroupManager groups, IGroupInvitationS
         && room.GetWired().AllowGroupInvitation(target.HabboId)
         && invitations.Invite(group, target.HabboId, 0, string.Empty, room.Id) == GroupInvitationResult.Ok;
 
-    // The member leaves as with the leave button, so the client gets the packets of a normal leave.
+    // A removed member or admin gets what a kicked member gets, and nobody gets the answer of a kick. The owner stays.
     public bool Remove(int groupId, RoomUser target, bool cancelInvitation)
     {
         if (!groups.TryGetGroup(groupId, out var group)) {

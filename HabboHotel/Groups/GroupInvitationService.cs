@@ -23,7 +23,6 @@ public enum GroupInvitationResult
     MembershipLimit = 5,
     Invalid = 7,
     AlreadyMember = 9,
-    RoomUnavailable = 10,
     SettingsRefused = 11,
     AlreadyInvited = 12,
     FriendsOnly = 13,
@@ -105,24 +104,20 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
     // The room's own group, and the room exception: the invitee's setting does not apply.
     public void InviteRoomUser(GameClient session, int userId)
     {
-        var room = session.GetHabbo().CurrentRoom;
-
-        if (room != null && room.GetRoomUserManager().GetRoomUserByHabbo(userId) == null) {
+        if (session.GetHabbo().CurrentRoom is not { Group.Id: var groupId } room || room.GetRoomUserManager().GetRoomUserByHabbo(userId) == null) {
             session.Send(new GroupInvitationSentComposer(0, userId, GroupInvitationResult.Unavailable));
 
             return;
         }
 
-        var groupId = room?.Group?.Id ?? 0;
-        Group? group = null;
-        var result = groupId == 0 ? GroupInvitationResult.RoomUnavailable : Check(session, groupId, userId, out group);
+        var result = Check(session, groupId, userId, out var group);
 
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
             result = !invitee.Exists ? GroupInvitationResult.Unavailable
                 : invitee.Blocked ? GroupInvitationResult.Blocked
                 : invitee.Memberships >= GroupParticipationService.MaxGroupsPerUser ? GroupInvitationResult.MembershipLimit
-                : Send(session, group!, userId, room!.Id);
+                : Send(session, group!, userId, room.Id);
         }
 
         session.Send(new GroupInvitationSentComposer(groupId, userId, result));

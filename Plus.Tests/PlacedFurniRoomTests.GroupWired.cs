@@ -341,6 +341,35 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(invitationKept, hotel.Invitations.ContainsKey((OwnGroup, 8)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARemovedUserGetsThePacketsOfAKick(bool admin)
+    {
+        var hotel = GroupHotel();
+        hotel.Groups[OwnGroup].PublishJoin(8);
+        hotel.VisitorStats.FavouriteGroupId = OwnGroup;
+
+        if (admin) {
+            hotel.Groups[OwnGroup].MakeAdmin(8);
+        }
+
+        await SaveGroupEffect("wf_act_remove_group", OwnGroup, cancel: 0);
+        hotel.VisitorClient.Packets.Clear();
+        _client.Packets.Clear();
+
+        Say(hotel.Visitor, "go");
+
+        uint[] kick =
+        [
+            ServerPacketHeader.UpdateFavouriteGroupComposer, ServerPacketHeader.UnknownGroupComposer, ServerPacketHeader.RefreshFavouriteGroupComposer,
+            ServerPacketHeader.GroupDetailsChangedComposer
+        ];
+        Assert.False(hotel.Groups[OwnGroup].IsMember(8));
+        Assert.Equal(kick, Headers(hotel.VisitorClient).Intersect(kick));
+        Assert.Equal(kick[..1], Headers(_client).Intersect(kick));
+    }
+
     [Fact]
     public async Task RemoveFromGroupNeverRemovesTheOwnerButStillCancelsAnInvitationOfANonMember()
     {
@@ -372,6 +401,21 @@ public partial class PlacedFurniRoomTests
 
         Assert.True(hotel.Groups[OwnGroup].IsMember(8));
         Assert.Equal(fires, GroupMessages(hotel.VisitorClient).Contains("changed"));
+    }
+
+    [Fact]
+    public async Task TwoMatchingTriggersOnOneTileRunTheirStackOnce()
+    {
+        var hotel = GroupHotel();
+        _room.Group = hotel.Groups[OwnGroup];
+        await SaveMembershipTrigger("9", 0);
+        PlaceGroupBox(WiredLeaveBox, "wf_trg_group_membership", 1, 1, 2);
+        Assert.Equal("saved", await SaveGroupBox(WiredLeaveBox, [0], "", users: []));
+
+        await new JoinGroupEvent(hotel.Participation).Parse(hotel.VisitorClient, ClientPacket(OwnGroup));
+        RunGroupCycle();
+
+        Assert.Single(GroupMessages(hotel.VisitorClient), "changed");
     }
 
     [Fact]
@@ -463,17 +507,20 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((1, 1, OwnGroup, 0), (first.Int(), first.Int(), first.Int(), first.Int()));
     }
 
-    [Fact]
-    public async Task InvitingAUserWhoIsNotInTheRoomIsUnavailable()
+    [Theory]
+    [InlineData(true, 99, 0, 1)]
+    [InlineData(false, 8, 0, 1)]
+    [InlineData(true, 8, OwnGroup, 0)]
+    public async Task ARoomInvitationNeedsTheUserInAGroupRoom(bool groupRoom, int userId, int groupId, int result)
     {
         var hotel = GroupHotel();
-        _room.Group = hotel.Groups[OwnGroup];
+        _room.Group = groupRoom ? hotel.Groups[OwnGroup] : null;
         _client.Packets.Clear();
 
-        await new InviteRoomUserToGroupEvent(hotel.InvitationService).Parse(_client, ClientPacket(99));
+        await new InviteRoomUserToGroupEvent(hotel.InvitationService).Parse(_client, ClientPacket(userId));
 
         var sent = new GroupWireReader(Assert.Single(_client.Packets).Body);
-        Assert.Equal((0, 99, 1), (sent.Int(), sent.Int(), sent.Int()));
+        Assert.Equal((groupId, userId, result), (sent.Int(), sent.Int(), sent.Int()));
     }
 
     [Fact]
@@ -745,7 +792,7 @@ public partial class PlacedFurniRoomTests
 
         public int Count(int userId) => rows.Values.Count(invitation => invitation.UserId == userId);
 
-        public GroupInvitee Invitee(int userId, int inviterId) => throw new NotSupportedException();
+        public GroupInvitee Invitee(int userId, int inviterId) => new(true, false, false, false, 2, 0);
 
         public int Mode(int userId) => throw new NotSupportedException();
 

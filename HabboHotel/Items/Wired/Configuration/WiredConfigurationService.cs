@@ -27,9 +27,9 @@ public sealed class WiredConfigurationService(
     IFigureDataManager figures,
     IWordFilterManager wordFilter,
     ILogger<WiredConfigurationService> logger,
-    TimeProvider? clock = null) : IWiredConfigurationService
+    TimeProvider clock) : IWiredConfigurationService
 {
-    private readonly WiredSaveRateLimit? _rateLimit = clock is null ? null : new(clock);
+    private readonly WiredSaveRateLimit _rateLimit = new(clock);
 
     internal const string WiredVariableOwnerOnly = "Only the room owner can set up a reference to another room.";
 
@@ -41,8 +41,8 @@ public sealed class WiredConfigurationService(
             return;
         }
 
-        if (_rateLimit?.Refuse(session, request.Envelope) is { } noticeType) {
-            session.Send(new RateLimitedComposer(noticeType));
+        if (_rateLimit.Refuse(session, request.Envelope)) {
+            session.Send(new RateLimitedComposer(SaveMessage(request.Envelope)));
 
             return;
         }
@@ -182,7 +182,7 @@ public sealed class WiredConfigurationService(
             if (sources.Dropped) {
                 // A cinematic box answers a source Habbo does not know with an error report.
                 if (Cinematic.WiredCinematicRules.IsBox(descriptor.CanonicalName)) {
-                    room.GetWired().ReportRefusedSave(session);
+                    session.Send(new ErrorReportComposer(SaveMessage(request.Envelope), 1, clock.GetUtcNow()));
                 }
 
                 return;
@@ -288,6 +288,18 @@ public sealed class WiredConfigurationService(
             session.Send(new WiredValidationErrorComposer("Unable to save these Wired settings."));
         }
     }
+
+    /// <summary>The number Habbo names a save message with in its refusals.</summary>
+    private static int SaveMessage(WiredBoxCategory envelope) => envelope switch
+    {
+        WiredBoxCategory.Trigger => 3050,
+        WiredBoxCategory.Action => 3051,
+        WiredBoxCategory.Condition => 3052,
+        WiredBoxCategory.Addon => 3055,
+        WiredBoxCategory.Selector => 3058,
+        WiredBoxCategory.Variable => 3059,
+        _ => throw new ArgumentOutOfRangeException(nameof(envelope), envelope, null)
+    };
 
     // The group effects take a group the editor owns; the membership trigger takes any group that exists. Group 0 is the inactive box.
     private static string? GroupRefusal(Rooms.Room room, int editorId, string name, WiredNativeEditorConfiguration native)

@@ -112,7 +112,7 @@ public partial class PlacedFurniRoomTests
         CinematicRoom();
         PlaceSavedBox(CineBox, "wf_act_cine_speech", 0, 0, 1);
         var filter = Proxy<Plus.HabboHotel.Rooms.Chat.Filter.IWordFilterManager>((_, arguments) => ((string)arguments![0]!).Replace("secret", "bobba"));
-        var service = new WiredConfigurationService(TestWiredConfigurationStore.Instance, null!, filter, TestLogging.For<WiredConfigurationService>());
+        var service = new WiredConfigurationService(TestWiredConfigurationStore.Instance, null!, filter, TestLogging.For<WiredConfigurationService>(), new EverySaveInItsOwnSlot());
 
         Assert.Equal("saved", await SaveCine(CineBox, "wf_act_cine_speech", [1, 0, 3000, 1, 1, 1000, 1, 0, 1, 1, 0, 3], "a secret\nplan", service: service));
 

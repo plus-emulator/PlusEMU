@@ -1953,7 +1953,7 @@ public partial class ModernWiredRuntimeTests
             picks ??= [];
             object[] body = [100, owned.Length, .. owned.Cast<object>(), "", picks.Length, .. picks.Cast<object>(), delay, 1, source, 0, 0, 0, .. suffix ?? []];
 
-            return new SaveWiredEffectConfigEvent(new WiredConfigurationService(Store, null!, null!, TestLogging.For<WiredConfigurationService>())).Parse(Client, Request(body));
+            return new SaveWiredEffectConfigEvent(new WiredConfigurationService(Store, null!, null!, TestLogging.For<WiredConfigurationService>(), new EverySaveInItsOwnSlot())).Parse(Client, Request(body));
         }
         public MovementOracleReply Open()
         {
@@ -2059,7 +2059,7 @@ public partial class ModernWiredRuntimeTests
         }
 
         f.Client.Packets.Clear();
-        await new SaveWiredEffectConfigEvent(new WiredConfigurationService(f.Store, null!, null!, TestLogging.For<WiredConfigurationService>()))
+        await new SaveWiredEffectConfigEvent(new WiredConfigurationService(f.Store, null!, null!, TestLogging.For<WiredConfigurationService>(), new EverySaveInItsOwnSlot()))
             .Parse(f.Client, Request(values));
         Assert.Same(saved, f.Action.Configuration);
         Assert.Equal(row, f.Store.Rows[100]);
@@ -2077,7 +2077,7 @@ public partial class ModernWiredRuntimeTests
         var filter = new ReplacingFilter("56-20261013", "bobba");
         object[] body = [100, 3, 0, 202, -1, "wiredprobe-username-sol-r56-20261013 B<$(clickprobeuser)>E", 0, 0, 0, 1, 0, 0, 0];
         f.Client.Packets.Clear();
-        await new SaveWiredEffectConfigEvent(new WiredConfigurationService(f.Store, null!, filter, TestLogging.For<WiredConfigurationService>()))
+        await new SaveWiredEffectConfigEvent(new WiredConfigurationService(f.Store, null!, filter, TestLogging.For<WiredConfigurationService>(), new EverySaveInItsOwnSlot()))
             .Parse(f.Client, Request(body));
         Assert.Contains(f.Client.Packets, packet => packet.Header == ServerPacketHeader.HideWiredConfigComposer);
         Assert.Equal("wiredprobe-username-sol-rbobba B<$(clickprobeuser)>E", f.Action.Configuration.Text);
@@ -2091,7 +2091,7 @@ public partial class ModernWiredRuntimeTests
         var filter = new ReplacingFilter("badword", "bobba");
         object[] body = [100, 3, 0, -1, 0, "badword\tbadword " + new string('a', 500), 0, 0, 0, 1, 100, 0, 0];
         f.Client.Packets.Clear();
-        await new SaveWiredEffectConfigEvent(new WiredConfigurationService(f.Store, null!, filter, TestLogging.For<WiredConfigurationService>()))
+        await new SaveWiredEffectConfigEvent(new WiredConfigurationService(f.Store, null!, filter, TestLogging.For<WiredConfigurationService>(), new EverySaveInItsOwnSlot()))
             .Parse(f.Client, Request(body));
         Assert.Equal("badword\t" + ("bobba " + new string('a', 500))[..400], Assert.Single(f.Store.Saves).Text);
     }
@@ -2103,7 +2103,7 @@ public partial class ModernWiredRuntimeTests
         var filter = new ReplacingFilter("badword", "bobba");
         object[] body = [100, 3, 0, -1, 0, "badword\t", 0, 0, 0, 1, 100, 0, 0];
         f.Client.Packets.Clear();
-        await new SaveWiredEffectConfigEvent(new WiredConfigurationService(f.Store, null!, filter, TestLogging.For<WiredConfigurationService>()))
+        await new SaveWiredEffectConfigEvent(new WiredConfigurationService(f.Store, null!, filter, TestLogging.For<WiredConfigurationService>(), new EverySaveInItsOwnSlot()))
             .Parse(f.Client, Request(body));
         Assert.Equal("\tbobba", Assert.Single(f.Store.Saves).Text);
     }

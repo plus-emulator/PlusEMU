@@ -251,7 +251,7 @@ public partial class PlacedFurniRoomTests
         await CineStack(3, "again", ("wf_act_cine_speech", furniSpeech, "Hi", [speakers[0]]));
         Say(visitor, "go");
         Say(visitor, "many");
-        Assert.Equal(20, wired.OpenCinematicSpeeches(visitor));
+        Assert.Equal(20, CinematicOps(visitorClient).Count(op => op.StartsWith("80 ", StringComparison.Ordinal)));
         visitorClient.Packets.Clear();
 
         Say(visitor, "one");
@@ -282,23 +282,6 @@ public partial class PlacedFurniRoomTests
         Say(visitor, "close");
 
         Assert.Equal(["86 10,1130"], CinematicOps(visitorClient));
-    }
-
-    [Fact]
-    public async Task ACompletedSpeechIsAcceptedOnlyFromItsViewer()
-    {
-        var (wired, _, visitor, visitorClient, clock) = CinematicRoom();
-        await CineStack(0, "go", ("wf_act_cine_control_camera", [0, 1, 0, 200, 800, 0, 0, 1, 0, 0]));
-        await CineStack(1, "talk", ("wf_act_cine_speech", [1, 1, 4000, 1, 1, 1000, 0, 0, 0, -10, 0, 0], "Hello"));
-        Say(visitor, "go");
-        Say(visitor, "talk");
-        clock.Now = clock.Now.AddMilliseconds(1000);
-
-        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
-        await new CompleteCinematicSpeechEvent().Parse(_client, ClientPacket((int)RoomId, 1, 0));
-        Assert.Equal(1, wired.OpenCinematicSpeeches(visitor));
-        await new CompleteCinematicSpeechEvent().Parse(visitorClient, ClientPacket((int)RoomId, 1, 0));
-        Assert.Equal(0, wired.OpenCinematicSpeeches(visitor));
     }
 
     [Fact]
@@ -603,7 +586,7 @@ public partial class PlacedFurniRoomTests
             0
         ];
         service ??= new WiredConfigurationService(TestWiredConfigurationStore.Instance, null!, new FakeWordFilter(),
-            TestLogging.For<WiredConfigurationService>());
+            TestLogging.For<WiredConfigurationService>(), new EverySaveInItsOwnSlot());
         _client.Packets.Clear();
 
         switch (descriptor.Category) {

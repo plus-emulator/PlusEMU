@@ -36,7 +36,7 @@ public class ClubMembershipService(IDatabase database, IAccessControl permission
                 return null;
             }
 
-            var credits = (long)habbo.Credits - offer.Credits;
+            var credits = (long)habbo.Credits - offer.Credits - wrappingCredits;
             var points = offer.Points > 0 && ActivityPointType.IsValid(offer.PointsType) ? (long)habbo.Currencies[offer.PointsType] - offer.Points : 0;
 
             if (offer.Points > 0 && !ActivityPointType.IsValid(offer.PointsType) || credits < 0 || points < 0) {
@@ -54,7 +54,7 @@ public class ClubMembershipService(IDatabase database, IAccessControl permission
             }
 
             offer = storedOffer;
-            credits = (long)habbo.Credits - offer.Credits;
+            credits = (long)habbo.Credits - offer.Credits - wrappingCredits;
             points = offer.Points > 0 && ActivityPointType.IsValid(offer.PointsType) ? (long)habbo.Currencies[offer.PointsType] - offer.Points : 0;
 
             if (credits < 0 || points < 0 || offer.Points > 0 && !ActivityPointType.IsValid(offer.PointsType)) {
@@ -84,9 +84,9 @@ public class ClubMembershipService(IDatabase database, IAccessControl permission
             }
 
             // HC purchase itself is spending only if the purchaser was already a member.
-            ClubRewards.RecordSpending(connection, transaction, habbo.Id, offer.Credits, now, habbo.Access.Membership.Active(now));
+            ClubRewards.RecordSpending(connection, transaction, habbo.Id, offer.Credits + wrappingCredits, now, habbo.Access.Membership.Active(now));
             connection.Execute("INSERT INTO acl_audit_log (actor_id, action, target_type, target_id, payload) VALUES (@actor, 'club.purchase', 'user', @userId, @payload)",
-                new { actor = habbo.Id, userId, payload = JsonSerializer.Serialize(new { offer.Id, offer.Days, expiry = expiry.Value.ToUnixTimeSeconds(), offer.Credits, offer.Points, offer.PointsType }) }, transaction);
+                new { actor = habbo.Id, userId, payload = JsonSerializer.Serialize(new { offer.Id, offer.Days, expiry = expiry.Value.ToUnixTimeSeconds(), Credits = offer.Credits + wrappingCredits, offer.Points, offer.PointsType }) }, transaction);
             transaction.Commit();
             habbo.Credits = (int)credits;
 

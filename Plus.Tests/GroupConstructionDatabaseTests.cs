@@ -26,16 +26,17 @@ public sealed class GroupConstructionDatabaseTests
                     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL, `desc` VARCHAR(255) NOT NULL,
                     badge VARCHAR(50) NOT NULL, owner_id INT UNSIGNED NOT NULL, created DECIMAL(20,6) NULL,
                     room_id INT UNSIGNED NOT NULL, state ENUM('0','1','2') NOT NULL DEFAULT '0', colour1 INT NOT NULL,
-                    colour2 INT NOT NULL, admindeco INT NOT NULL DEFAULT 0, forum_enabled BOOL NOT NULL DEFAULT FALSE);
+                    colour2 INT NOT NULL, admindeco INT NOT NULL DEFAULT 0, forum_enabled BOOL NOT NULL DEFAULT FALSE,
+                    allow_private_invitations BOOL NOT NULL DEFAULT FALSE);
                 CREATE TABLE group_memberships (
                     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, group_id INT UNSIGNED NOT NULL,
                     user_id INT UNSIGNED NOT NULL, `rank` BOOL NOT NULL DEFAULT FALSE, joined_at DATETIME(6) NULL);
                 CREATE TABLE group_requests (group_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL);
                 CREATE TABLE rooms (id INT UNSIGNED PRIMARY KEY, owner INT UNSIGNED NOT NULL, group_id INT NOT NULL DEFAULT 0);
                 INSERT INTO `groups` VALUES
-                    (10, 'open', 'description', 'badge', 20, 0, 41, '0', 3, 4, 1, TRUE),
-                    (11, 'locked', 'description', 'badge', 20, NULL, 41, '1', 3, 4, 1, FALSE),
-                    (12, 'private', 'description', 'badge', 20, 2200000000.123456, 41, '2', 3, 4, 1, FALSE);
+                    (10, 'open', 'description', 'badge', 20, 0, 41, '0', 3, 4, 1, TRUE, FALSE),
+                    (11, 'locked', 'description', 'badge', 20, NULL, 41, '1', 3, 4, 1, FALSE, FALSE),
+                    (12, 'private', 'description', 'badge', 20, 2200000000.123456, 41, '2', 3, 4, 1, FALSE, TRUE);
                 INSERT INTO group_memberships (group_id, user_id, `rank`) VALUES
                     (10, 30, FALSE), (10, 20, TRUE), (10, 10, FALSE);
                 INSERT INTO group_requests VALUES (10, 40), (10, 30), (10, 25);

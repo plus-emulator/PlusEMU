@@ -25,7 +25,8 @@ public sealed record GroupInfoSnapshot(
     int PendingRequests,
     bool AdminOnlyDecoOpen,
     bool ForumEnabled,
-    bool ViewerFavourite = false);
+    bool ViewerFavourite = false,
+    bool OwnerOnlyInvitations = false);
 
 public interface IGroupInfoSnapshotService
 {
@@ -59,7 +60,8 @@ public sealed class GroupInfoSnapshotService(IGameClientManager clientManager, I
             viewerIsCreator || viewerIsAdmin ? group.RequestCount : 0,
             group.AdminOnlyDeco == 0,
             group.ForumEnabled,
-            clientManager.GetClientByUserId(viewerId)?.GetHabbo()?.HabboStats?.FavouriteGroupId == group.Id);
+            clientManager.GetClientByUserId(viewerId)?.GetHabbo()?.HabboStats?.FavouriteGroupId == group.Id,
+            group is { Type: GroupType.Private, AllowPrivateInvitations: false });
     }
 
     private string ResolveUsername(int userId)

@@ -6,7 +6,8 @@ using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
 
-public readonly record struct GroupSettingsRequest(int GroupId, int Type, int FurniOptions);
+/// <param name="AllowPrivateInvitations">Null when the client does not send it: the saved value stays.</param>
+public readonly record struct GroupSettingsRequest(int GroupId, int Type, int FurniOptions, bool? AllowPrivateInvitations = null);
 
 [Singleton]
 public interface IGroupSettingsService
@@ -41,11 +42,14 @@ public sealed class GroupSettingsService(
                 ? ImmutableArray<int>.Empty
                 : group.GetRequests.ToImmutableArray();
 
-            if (!store.Update(group.Id, type, request.FurniOptions == 1, requests)) {
+            var allowPrivateInvitations = request.AllowPrivateInvitations ?? group.AllowPrivateInvitations;
+
+            if (!store.Update(group.Id, type, request.FurniOptions == 1, allowPrivateInvitations, requests)) {
                 return Task.CompletedTask;
             }
 
             group.Type = type;
+            group.AllowPrivateInvitations = allowPrivateInvitations;
 
             foreach (var userId in requests) {
                 group.HandleRequest(userId, false);

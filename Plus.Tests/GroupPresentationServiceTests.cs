@@ -32,6 +32,18 @@ public sealed class GroupPresentationServiceTests
     }
 
     [Fact]
+    public async Task TheGroupListRequestTakesASortOrderWhenTheClientSendsOne()
+    {
+        var presentation = new RecordingPresentationService();
+
+        await new GetGroupListEvent(presentation).Parse(null!, HabbiconTestSupport.Incoming(3, 1, 0, 100, "crew"));
+        Assert.Equal(new GroupListRequest(3, 1, 0, 100, "crew"), presentation.ListRequest);
+
+        await new GetGroupListEvent(presentation).Parse(null!, HabbiconTestSupport.Incoming(4, 1, 0, 100, "crew", 5));
+        Assert.Equal(new GroupListRequest(4, 1, 0, 100, "crew", 5), presentation.ListRequest);
+    }
+
+    [Fact]
     public void MissingGroupDoesNotPublish()
     {
         var (client, sent) = Client(1);
@@ -292,7 +304,9 @@ public sealed class GroupPresentationServiceTests
         public void ShowInfo(GameClient session, int groupId, bool newWindow) => throw new NotSupportedException();
         public void ShowFurnitureSettings(GameClient session, uint itemId, int groupId) => throw new NotSupportedException();
         public void ShowCatalogFurnitureConfiguration(GameClient session) => throw new NotSupportedException();
-        public void ShowGroupList(GameClient session, GroupListRequest request) => throw new NotSupportedException();
+        public GroupListRequest? ListRequest { get; private set; }
+
+        public void ShowGroupList(GameClient session, GroupListRequest request) => ListRequest = request;
     }
 
     private sealed class PacketReader(byte[] payload)

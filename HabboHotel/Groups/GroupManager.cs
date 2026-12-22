@@ -117,12 +117,13 @@ public class GroupManager : IGroupManager, IStartable
             }
 
             using var connection = _database.Connection();
-            var row = connection.QuerySingleOrDefault<GroupRow>("SELECT id,name,`desc` AS Description,badge,room_id AS RoomId,owner_id AS OwnerId,created AS CreatedAt,CAST(CAST(state AS CHAR) AS UNSIGNED) AS State,colour1,colour2,admindeco AS AdminDeco,forum_enabled AS ForumEnabled FROM `groups` WHERE id=@id LIMIT 1", new { id });
+            var row = connection.QuerySingleOrDefault<GroupRow>("SELECT id,name,`desc` AS Description,badge,room_id AS RoomId,owner_id AS OwnerId,created AS CreatedAt,CAST(CAST(state AS CHAR) AS UNSIGNED) AS State,colour1,colour2,admindeco AS AdminDeco,forum_enabled AS ForumEnabled,allow_private_invitations AS AllowPrivateInvitations FROM `groups` WHERE id=@id LIMIT 1", new { id });
 
             if (row != null) {
                 group = new(row.Id, row.Name, row.Description, row.Badge, row.RoomId, row.OwnerId,
                     row.CreatedAt, row.State, row.Colour1, row.Colour2, row.AdminDeco, row.ForumEnabled,
-                    _memberships.Load(row.Id));
+                    _memberships.Load(row.Id))
+                { AllowPrivateInvitations = row.AllowPrivateInvitations };
                 _groups.TryAdd(group.Id, group);
 
                 return true;
@@ -250,5 +251,6 @@ public class GroupManager : IGroupManager, IStartable
         public int Colour2 { get; set; }
         public int AdminDeco { get; set; }
         public bool ForumEnabled { get; set; }
+        public bool AllowPrivateInvitations { get; set; }
     }
 }

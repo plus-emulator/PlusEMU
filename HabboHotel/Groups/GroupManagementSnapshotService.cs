@@ -10,7 +10,7 @@ public readonly record struct GroupBadgePiece(int Symbol, int Colour, int Positi
 public sealed record GroupManagementSnapshot(
     bool HasRoom, uint RoomId, string RoomName, int GroupId, string Name, string Description,
     int Colour1, int Colour2, int Type, int AdminOnlyDeco, ImmutableArray<GroupBadgePiece> BadgePieces,
-    string Badge, int MemberCount, bool ForumEnabled);
+    string Badge, int MemberCount, bool ForumEnabled, bool AllowPrivateInvitations = false);
 
 public interface IGroupManagementSnapshotService
 {
@@ -39,7 +39,8 @@ public sealed class GroupManagementSnapshotService(IGroupManager groups, IRoomDa
         var snapshot = new GroupManagementSnapshot(
             group.RoomId != 0, group.RoomId, roomName, group.Id, group.Name, group.Description,
             group.Colour1, group.Colour2, group.Type switch { GroupType.Open => 0, GroupType.Locked => 1, _ => 2 },
-            group.AdminOnlyDeco, groups.BadgePartIds.ToEditorIds(pieces), group.Badge, group.MemberCount, group.ForumEnabled);
+            group.AdminOnlyDeco, groups.BadgePartIds.ToEditorIds(pieces), group.Badge, group.MemberCount, group.ForumEnabled,
+            group.AllowPrivateInvitations);
         session.Send(new ManageGroupComposer(snapshot));
     }
 

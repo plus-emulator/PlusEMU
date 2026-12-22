@@ -38,6 +38,6 @@ public class GroupInfoComposer : IServerPacket
         packet.WriteInteger(_info.PendingRequests); // Pending users
         packet.WriteBoolean(_info.ForumEnabled); //HabboTalk.
         packet.WriteInteger(50000);
-        packet.WriteBoolean(false);
+        packet.WriteBoolean(_info.OwnerOnlyInvitations);
     }
 }

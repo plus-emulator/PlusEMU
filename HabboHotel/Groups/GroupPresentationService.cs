@@ -135,7 +135,7 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
             return;
         }
 
-        var page = lists.List(session.GetHabbo().Id, request.ListType, query, (int)offset, request.PageSize, time.GetUtcNow());
+        var page = lists.List(session.GetHabbo().Id, request.ListType, query, (int)offset, request.PageSize, time.GetUtcNow(), request.SortOrder);
         session.Send(new GroupListResultComposer(request, 0, query, page));
     }
 

@@ -58,7 +58,7 @@ public class GroupManagementTests : IDisposable
     }
 
     [Fact]
-    public void SettingsPacketIncludesHomeroomAndEndsWithAByteAfterTheMemberCount()
+    public void SettingsPacketIncludesHomeroomAndEndsWithTheInvitationSetting()
     {
         var group = NewGroup(hasForum: true);
         var packet = new HabbiconTestSupport.RecordingPacket();
@@ -92,7 +92,7 @@ public class GroupManagementTests : IDisposable
 
         Assert.Equal(group.Badge, reader.ReadString());
         Assert.Equal(group.MemberCount, reader.ReadInt());
-        Assert.Equal((byte)0, reader.ReadByte());
+        Assert.False(reader.ReadBool());
         Assert.True(reader.End);
     }
 
@@ -547,7 +547,6 @@ public class GroupManagementTests : IDisposable
         public int ReadInt() => (int)values[_index++];
         public string ReadString() => (string)values[_index++];
         public bool ReadBool() => (bool)values[_index++];
-        public byte ReadByte() => (byte)values[_index++];
     }
 
     private sealed class BodyReader(byte[] body)

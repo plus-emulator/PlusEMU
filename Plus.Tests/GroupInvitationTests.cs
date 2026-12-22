@@ -62,6 +62,21 @@ public class GroupInvitationTests
         Assert.Empty(hotel.Store.Rows);
     }
 
+    [Theory]
+    [InlineData(false, 16)]
+    [InlineData(true, 0)]
+    public void AnAdminInvitesToAPrivateGroupOnlyWhenTheSettingAllowsIt(bool allowed, int result)
+    {
+        var hotel = new Hotel(GroupType.Private);
+        hotel.Group.MakeAdmin(5);
+        hotel.Group.AllowPrivateInvitations = allowed;
+        var (admin, sent) = hotel.Online(5);
+
+        hotel.InviteFriend(admin, 8);
+
+        Assert.Equal((GroupId, 8, result), Sent(Assert.Single(sent)));
+    }
+
     [Fact]
     public void ASecondInviteToTheSameUserIsAlreadyInvited()
     {

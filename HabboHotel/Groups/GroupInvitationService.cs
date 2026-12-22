@@ -216,7 +216,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
             return GroupInvitationResult.NoPermission;
         }
 
-        if (group.Type == GroupType.Private && group.CreatorId != actorId) {
+        if (group is { Type: GroupType.Private, AllowPrivateInvitations: false } && group.CreatorId != actorId) {
             return GroupInvitationResult.PrivateGroup;
         }
 

@@ -54,6 +54,9 @@ public class Group
     public bool ForumEnabled { get; set; }
     public GroupType Type { get; set; }
 
+    /// <summary>Admins may invite while the group is private.</summary>
+    public bool AllowPrivateInvitations { get; set; }
+
     public List<int> GetMembers => _members.ToList();
 
     public List<int> GetRequests => _requests.ToList();

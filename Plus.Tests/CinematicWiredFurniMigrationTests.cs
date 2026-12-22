@@ -129,6 +129,20 @@ public sealed class CinematicWiredFurniMigrationTests
     }
 
     [RoomComponentDatabaseFact]
+    public void AHotelsOwnOfferOnAnOlderHabboIdIsNotPutOnThePages()
+    {
+        WithFurniture(connection =>
+        {
+            Assert.Equal([.. NewAdditions.Except([35669, 35671]), 35257], Page(connection, "NORMAL", "wired_new"));
+            Assert.Equal([28805, 28804, 35246, 35631], Page(connection, "NORMAL", "configitems"));
+            Assert.Equal(("own_offer", 8), connection.QuerySingle<(string, int)>("SELECT localization_key, cost_credits FROM catalog_offers WHERE id = 35669"));
+        }, Catalogue + """
+           UPDATE catalog_offers SET localization_key = 'own_offer' WHERE id IN (35669, 35632);
+           UPDATE catalog_offer_products SET furniture_id = 5000 WHERE offer_id = 35671;
+           """);
+    }
+
+    [RoomComponentDatabaseFact]
     public void AHotelWithoutAPageGetsTheRest()
     {
         WithFurniture(connection =>
@@ -239,6 +253,11 @@ public sealed class CinematicWiredFurniMigrationTests
             (9116, 'wf_act_show_message', 4), (13132, 'wf_act_toggle_to_rnd', 7), (28197, 'wf_act_unfreeze', 7), (34242, 'wf_act_click_conf', 8),
             (28805, 'conf_queue_speed', 7), (28804, 'conf_wired_disable', 7), (35246, 'conf_chooser_disable', 5),
             (28113, 'wf_antenna2', 3), (35253, 'wf_label', 3);
+        INSERT INTO furniture (item_name, sprite_id, interaction_type)
+        SELECT localization_key, id, 'default' FROM catalog_offers
+        WHERE id IN (35632, 35645, 35650, 35651, 35659, 35660, 35665, 35666, 35667, 35669, 35670, 35671);
+        INSERT INTO catalog_offer_products (offer_id, position, product_type, furniture_id, amount, extra_param)
+        SELECT sprite_id, 0, 'furni', id, 1, '' FROM furniture WHERE interaction_type = 'default';
         INSERT INTO catalog_page_offers (page_id, offer_id, position)
         SELECT p.id, v.offer_id, v.position FROM catalog_pages p JOIN (
             SELECT 'wired_new' AS link, 35672 AS offer_id, 0 AS position UNION ALL SELECT 'wired_new', 35663, 1 UNION ALL SELECT 'wired_new', 35651, 2

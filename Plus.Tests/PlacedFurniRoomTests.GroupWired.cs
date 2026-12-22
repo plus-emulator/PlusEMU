@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
+using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming.Groups;
 using Plus.Communication.Packets.Incoming.Rooms.Furni.Wired;
 using Plus.Communication.Packets.Outgoing;
@@ -8,6 +9,7 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.Cache;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Groups;
+using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Rooms;
@@ -23,35 +25,36 @@ public partial class PlacedFurniRoomTests
 {
     private const uint GroupSpeech = 951, GroupBoxId = 952, GroupMessage = 953, WiredLeaveSpeech = 954, WiredLeaveBox = 955;
     private const int OwnGroup = 9, OtherGroup = 10;
+    private const string NotOwned = "wiredfurni.error.group_not_owned";
 
     [Fact]
-    public void GroupBoxesUseTheCodesOfTheUnreleasedFeatureTable()
+    public void GroupBoxesUseHabbosCodesAndDefaults()
     {
-        Assert.Equal((9000, 9001, 9000), (UnreleasedHabboFeatures.InviteToGroupCode, UnreleasedHabboFeatures.RemoveFromGroupCode,
-            UnreleasedHabboFeatures.GroupMembershipTriggerCode));
-
         foreach (var (name, category, code, defaults) in new[]
                  {
-                     ("wf_act_invite_to_group", WiredBoxCategory.Action, 9000, new[] { 0 }),
-                     ("wf_act_remove_from_group", WiredBoxCategory.Action, 9001, new[] { 0, 1 }),
-                     ("wf_trg_group_membership", WiredBoxCategory.Trigger, 9000, new[] { 0, 0, 0 })
+                     ("wf_act_invite_group", WiredBoxCategory.Action, 65, new[] { 0 }),
+                     ("wf_act_remove_group", WiredBoxCategory.Action, 66, new[] { 0, 0 }),
+                     ("wf_trg_group_membership", WiredBoxCategory.Trigger, 31, new[] { 0 })
                  }) {
             Assert.True(WiredBoxRegistry.TryGet(name, out var descriptor), name);
             Assert.Equal((category, code), (descriptor.Category, descriptor.EditorCode));
             Assert.True(WiredNativeEditorProjection.Supports(name));
             Assert.Equal(defaults, WiredNativeEditorProjection.DefaultNative(descriptor).OwnedIntParams.ToArray());
+            Assert.Equal("", WiredNativeEditorProjection.DefaultNative(descriptor).Text);
             Assert.NotNull(WiredNativeEditorProjection.DefaultRuntime(1, descriptor));
         }
     }
 
     [Theory]
-    [InlineData("wf_act_invite_to_group", OwnGroup, "saved")]
-    [InlineData("wf_act_invite_to_group", 0, "saved")]
-    [InlineData("wf_act_invite_to_group", OtherGroup, UnreleasedHabboFeatures.GroupNotOwnedError)]
-    [InlineData("wf_act_invite_to_group", 77, UnreleasedHabboFeatures.GroupNotFoundError)]
-    [InlineData("wf_act_remove_from_group", OwnGroup, "saved")]
-    [InlineData("wf_act_remove_from_group", OtherGroup, UnreleasedHabboFeatures.GroupNotOwnedError)]
-    [InlineData("wf_act_remove_from_group", 77, UnreleasedHabboFeatures.GroupNotFoundError)]
+    [InlineData("wf_act_invite_group", OwnGroup, "saved")]
+    [InlineData("wf_act_invite_group", 0, NotOwned)]
+    [InlineData("wf_act_invite_group", -1, NotOwned)]
+    [InlineData("wf_act_invite_group", OtherGroup, NotOwned)]
+    [InlineData("wf_act_invite_group", 77, NotOwned)]
+    [InlineData("wf_act_remove_group", OwnGroup, "saved")]
+    [InlineData("wf_act_remove_group", 0, NotOwned)]
+    [InlineData("wf_act_remove_group", OtherGroup, NotOwned)]
+    [InlineData("wf_act_remove_group", 77, NotOwned)]
     public async Task AGroupEffectSavesOnlyAGroupTheEditorOwns(string box, int groupId, string answer)
     {
         GroupHotel();
@@ -59,35 +62,164 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(answer, await SaveGroupEffect(box, groupId));
     }
 
+    [Fact]
+    public async Task ARefusedGroupKeepsTheSavedSettings()
+    {
+        GroupHotel();
+        await SaveGroupEffect("wf_act_invite_group", OwnGroup);
+
+        Assert.Equal(NotOwned, await SaveGroupBox(GroupBoxId, [OtherGroup]));
+
+        Assert.Equal(new[] { OwnGroup }, StoredGroupBox(GroupBoxId).OwnedIntParams.ToArray());
+    }
+
     [Theory]
-    [InlineData(1, OtherGroup, "saved")]
-    [InlineData(1, OwnGroup, "saved")]
-    [InlineData(0, 0, "saved")]
-    [InlineData(1, 77, UnreleasedHabboFeatures.GroupNotFoundError)]
-    public async Task TheMembershipTriggerSavesAnyExistingGroup(int mode, int groupId, string answer)
+    [InlineData("wf_act_invite_group", new int[0], NotOwned, null)]
+    [InlineData("wf_act_invite_group", new[] { OwnGroup, 7 }, "saved", new[] { OwnGroup })]
+    [InlineData("wf_act_remove_group", new[] { OwnGroup }, "saved", new[] { OwnGroup, 0 })]
+    [InlineData("wf_act_remove_group", new[] { OwnGroup, 2 }, "saved", new[] { OwnGroup, 1 })]
+    [InlineData("wf_act_remove_group", new[] { OwnGroup, -1 }, "saved", new[] { OwnGroup, 1 })]
+    [InlineData("wf_act_remove_group", new[] { OwnGroup, 1, 9 }, "saved", new[] { OwnGroup, 1 })]
+    public async Task AGroupEffectStoresItsIntsLikeHabbo(string box, int[] ints, string answer, int[]? stored)
+    {
+        GroupHotel();
+        PlaceSavedBox(GroupBoxId, box, 1, 1, 1);
+
+        Assert.Equal(answer, await SaveGroupBox(GroupBoxId, ints, "hello"));
+
+        if (stored != null) {
+            Assert.Equal((string.Join(',', stored), ""), (string.Join(',', StoredGroupBox(GroupBoxId).OwnedIntParams), StoredGroupBox(GroupBoxId).Text));
+        }
+    }
+
+    [Theory]
+    [InlineData(OtherGroup, 121, new int[0], new[] { 0 }, "", "wiredfurni.error.invalid_delay")]
+    [InlineData(OwnGroup, 120, new int[0], new int[0], "", "saved")]
+    [InlineData(OtherGroup, 0, new int[0], new[] { 200, 0 }, "", "wiredfurni.error.invalid_user_source_count")]
+    [InlineData(OtherGroup, 0, new[] { 100 }, new[] { 0 }, "", "wiredfurni.error.invalid_furni_source_count")]
+    [InlineData(OwnGroup, 0, new[] { 100 }, new[] { 0 }, "0", "wiredfurni.error.invalid_variable_count")]
+    public async Task AGroupEffectChecksDelayAndSourcesBeforeTheGroup(int groupId, int delay, int[] furni, int[] users, string variable, string answer)
+    {
+        GroupHotel();
+        PlaceSavedBox(GroupBoxId, "wf_act_remove_group", 1, 1, 1);
+
+        Assert.Equal(answer, await SaveGroupBox(GroupBoxId, [groupId, 0], delay: delay, furni: furni, users: users, variables: variable.Length == 0 ? [] : [variable]));
+
+        if (answer == "saved") {
+            Assert.Equal(new[] { 0 }, StoredGroupBox(GroupBoxId).UserSourceTypes.ToArray());
+        }
+    }
+
+    [Fact]
+    public async Task AGroupEffectReportsAnUnknownUserSource()
+    {
+        GroupHotel();
+        PlaceSavedBox(GroupBoxId, "wf_act_invite_group", 1, 1, 1);
+
+        await SaveGroupBox(GroupBoxId, [OwnGroup], users: [5]);
+
+        var report = new GroupWireReader(Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.ErrorReportComposer).Body);
+        Assert.Equal((3051, 1), (report.Int(), report.Int()));
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("9", "9")]
+    [InlineData("10", "10")]
+    [InlineData("77", "77")]
+    [InlineData("0", "0")]
+    [InlineData("-1", "-1")]
+    [InlineData("+631490", "631490")]
+    [InlineData("0631490", "631490")]
+    [InlineData("2147483648", "2147483648")]
+    [InlineData("abc", "")]
+    [InlineData(" 631490 ", "")]
+    [InlineData("631490.0", "")]
+    [InlineData("12345678901234567890", "")]
+    public async Task TheMembershipTriggerSavesAnyGroupAsAPlainNumber(string text, string stored)
     {
         GroupHotel();
 
-        Assert.Equal(answer, await SaveMembershipTrigger(mode, groupId, 0));
+        Assert.Equal("saved", await SaveMembershipTrigger(text, 1));
+
+        Assert.Equal((stored, "1"), (StoredGroupBox(GroupSpeech).Text, string.Join(',', StoredGroupBox(GroupSpeech).OwnedIntParams)));
+    }
+
+    [Theory]
+    [InlineData(new int[0], 0)]
+    [InlineData(new[] { 2 }, 1)]
+    [InlineData(new[] { 99 }, 1)]
+    [InlineData(new[] { -1 }, 0)]
+    [InlineData(new[] { 1, 5 }, 1)]
+    public async Task TheMembershipTriggerKeepsOneChangeOfZeroOrOne(int[] ints, int stored)
+    {
+        GroupHotel();
+        PlaceSavedBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
+
+        Assert.Equal("saved", await SaveGroupBox(GroupSpeech, ints, "9", users: []));
+
+        Assert.Equal(new[] { stored }, StoredGroupBox(GroupSpeech).OwnedIntParams.ToArray());
     }
 
     [Fact]
     public async Task SavedGroupBoxesLoadBackFromTheirStoredRows()
     {
         GroupHotel();
-        await SaveGroupEffect("wf_act_remove_from_group", OwnGroup, cancel: 0);
-        var stored = (IWiredConfiguredItem)GetBox(GroupBoxId);
+        await SaveGroupEffect("wf_act_remove_group", OwnGroup, cancel: 0);
 
-        var row = WiredConfigurationStore.DecodeRow(GroupBoxId, "wf_act_remove_from_group", JsonSerializer.Serialize(stored.Configuration.Origin!.Native));
+        var row = WiredConfigurationStore.DecodeRow(GroupBoxId, "wf_act_remove_group", JsonSerializer.Serialize(StoredGroupBox(GroupBoxId)));
 
         Assert.Equal(new[] { OwnGroup, 0 }, Assert.IsType<WiredConfiguration>(row).IntParams.ToArray());
+    }
+
+    [Fact]
+    public void ARowWithoutAGroupStillLoads()
+    {
+        Assert.True(WiredBoxRegistry.TryGet("wf_act_invite_group", out var descriptor));
+        var json = JsonSerializer.Serialize(WiredNativeEditorProjection.DefaultNative(descriptor));
+
+        Assert.Equal(new[] { 0 }, Assert.IsType<WiredConfiguration>(WiredConfigurationStore.DecodeRow(1, "wf_act_invite_group", json)).IntParams.ToArray());
+    }
+
+    [Theory]
+    [InlineData("wf_act_invite_group", true)]
+    [InlineData("wf_act_invite_group", false)]
+    [InlineData("wf_act_remove_group", true)]
+    public void AGroupEffectOpensWithTheGroupsTheEditorOwns(string box, bool owns)
+    {
+        var hotel = GroupHotel();
+        PlaceSavedBox(GroupBoxId, box, 1, 1, 1);
+
+        if (!owns) {
+            hotel.Groups.Remove(OwnGroup);
+        }
+
+        var opened = OpenGroupBox(GroupBoxId, ServerPacketHeader.WiredEffectConfigComposer);
+
+        // One context: block 9 with its groups, then the default ints.
+        byte[] groups = owns ? [0, 0, 0, 1, 0, 0, 0, OwnGroup, 0, 4, .. "Crew"u8] : [0, 0, 0, 0];
+        byte[] defaults = box == "wf_act_remove_group" ? [0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0] : [0, 0, 0, 1, 0, 0, 0, 0];
+        byte[] tail = [0, 0, 0, 1, 0, 0, 0, 9, .. groups, .. defaults];
+        Assert.Equal(tail, opened[^tail.Length..]);
+    }
+
+    [Fact]
+    public void TheMembershipTriggerOpensWithoutAContext()
+    {
+        GroupHotel();
+        PlaceSavedBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
+
+        var opened = OpenGroupBox(GroupSpeech, ServerPacketHeader.WiredTriggeRconfigComposer);
+
+        // No context, then the one default int.
+        Assert.Equal(new byte[] { 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 }, opened[^12..]);
     }
 
     [Fact]
     public async Task InviteToGroupInvitesTheTriggeringUserAndShowsTheInvitation()
     {
         var hotel = GroupHotel();
-        await SaveGroupEffect("wf_act_invite_to_group", OwnGroup);
+        await SaveGroupEffect("wf_act_invite_group", OwnGroup);
 
         Say(hotel.Visitor, "go");
 
@@ -100,15 +232,16 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public async Task InviteToGroupSkipsAMemberAndAnInactiveBox()
+    public async Task InviteToGroupSkipsAMemberAndABoxThatWasNeverSaved()
     {
         var hotel = GroupHotel();
         hotel.Groups[OwnGroup].PublishJoin(8);
-        await SaveGroupEffect("wf_act_invite_to_group", OwnGroup);
+        await SaveGroupEffect("wf_act_invite_group", OwnGroup);
 
         Say(hotel.Visitor, "go");
         hotel.Groups[OwnGroup].DeleteMember(8);
-        Assert.Equal("saved", await SaveGroupEffectOn(GroupBoxId, "wf_act_invite_to_group", 0, 1));
+        _room.GetWired().TryRemove(GroupBoxId);
+        PlaceSavedBox(GroupBoxId, "wf_act_invite_group", 1, 1, 1);
         Say(hotel.Visitor, "go");
 
         Assert.DoesNotContain(hotel.VisitorClient.Packets, packet => packet.Header == ServerPacketHeader.GroupInvitationChangedComposer);
@@ -123,7 +256,7 @@ public partial class PlacedFurniRoomTests
         var hotel = GroupHotel();
         hotel.Groups[OwnGroup].PublishJoin(8);
         hotel.Invitations[(OwnGroup, 8)] = new(1, OwnGroup, 8, 7, RoomId, DateTimeOffset.UnixEpoch);
-        await SaveGroupEffect("wf_act_remove_from_group", OwnGroup, cancel);
+        await SaveGroupEffect("wf_act_remove_group", OwnGroup, cancel);
 
         Say(hotel.Visitor, "go");
 
@@ -138,7 +271,7 @@ public partial class PlacedFurniRoomTests
     {
         var hotel = GroupHotel();
         hotel.Invitations[(OwnGroup, 8)] = new(1, OwnGroup, 8, 7, RoomId, DateTimeOffset.UnixEpoch);
-        await SaveGroupEffect("wf_act_remove_from_group", OwnGroup);
+        await SaveGroupEffect("wf_act_remove_group", OwnGroup);
 
         Say(hotel.Owner, "go");
         Say(hotel.Visitor, "go");
@@ -148,15 +281,16 @@ public partial class PlacedFurniRoomTests
     }
 
     [Theory]
-    [InlineData(1, OwnGroup, 0, true)]
-    [InlineData(1, OtherGroup, 0, false)]
-    [InlineData(1, OwnGroup, 1, false)]
-    [InlineData(0, 0, 0, true)]
-    public async Task TheMembershipTriggerFiresWhenTheUserJoinsTheMatchingGroup(int mode, int groupId, int change, bool fires)
+    [InlineData("9", 0, true)]
+    [InlineData("10", 0, false)]
+    [InlineData("9", 1, false)]
+    [InlineData("", 0, true)]
+    [InlineData("0", 0, false)]
+    public async Task TheMembershipTriggerFiresWhenTheUserJoinsTheMatchingGroup(string group, int change, bool fires)
     {
         var hotel = GroupHotel();
         _room.Group = hotel.Groups[OwnGroup];
-        await SaveMembershipTrigger(mode, groupId, change);
+        await SaveMembershipTrigger(group, change);
 
         await new JoinGroupEvent(hotel.Participation).Parse(hotel.VisitorClient, ClientPacket(OwnGroup));
         RunGroupCycle();
@@ -169,7 +303,7 @@ public partial class PlacedFurniRoomTests
     public async Task TheMembershipTriggerFiresOnAnAcceptedRequestAndAnAcceptedInvitation()
     {
         var hotel = GroupHotel(GroupType.Locked);
-        await SaveMembershipTrigger(1, OwnGroup, 0);
+        await SaveMembershipTrigger("9", 0);
 
         await new JoinGroupEvent(hotel.Participation).Parse(hotel.VisitorClient, ClientPacket(OwnGroup));
         RunGroupCycle();
@@ -192,7 +326,7 @@ public partial class PlacedFurniRoomTests
     public async Task TheMembershipTriggerFiresWhenTheUserLeavesIsKickedOrIsRemovedByWired()
     {
         var hotel = GroupHotel();
-        await SaveMembershipTrigger(1, OwnGroup, 1);
+        await SaveMembershipTrigger("9", 1);
 
         hotel.Groups[OwnGroup].PublishJoin(8);
         await new RemoveGroupMemberEvent(hotel.Removal).Parse(hotel.VisitorClient, ClientPacket(OwnGroup, 8));
@@ -207,9 +341,9 @@ public partial class PlacedFurniRoomTests
 
         hotel.Groups[OwnGroup].PublishJoin(8);
         hotel.VisitorClient.Packets.Clear();
-        PlaceSavedBox(WiredLeaveBox, "wf_act_remove_from_group", 2, 2, 1);
+        PlaceSavedBox(WiredLeaveBox, "wf_act_remove_group", 2, 2, 1);
         AddSpeechBox(WiredLeaveSpeech, "wf_trg_says_something", new() { IntParams = [1, 1, 0], Text = "go" }, 0, 2, 2);
-        Assert.Equal("saved", await SaveGroupEffectOn(WiredLeaveBox, "wf_act_remove_from_group", OwnGroup, 1));
+        Assert.Equal("saved", await SaveGroupEffectOn(WiredLeaveBox, "wf_act_remove_group", OwnGroup, 1));
         Say(hotel.Visitor, "go");
         RunGroupCycle();
         Assert.False(hotel.Groups[OwnGroup].IsMember(8));
@@ -239,23 +373,41 @@ public partial class PlacedFurniRoomTests
         return await SaveGroupEffectOn(GroupBoxId, box, groupId, cancel);
     }
 
-    private async Task<string> SaveGroupEffectOn(uint id, string box, int groupId, int cancel)
+    private Task<string> SaveGroupEffectOn(uint id, string box, int groupId, int cancel) =>
+        SaveGroupBox(id, box == "wf_act_remove_group" ? [groupId, cancel] : [groupId]);
+
+    private Task<string> SaveMembershipTrigger(string group, int change)
     {
-        object[] ints = box == "wf_act_remove_from_group" ? [2, groupId, cancel] : [1, groupId];
+        PlaceSavedBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
+        AddSpeechBox(GroupMessage, "wf_act_show_message", new() { IntParams = [0, 1, 34, -1], Text = "changed" }, 1);
+
+        return SaveGroupBox(GroupSpeech, [change], group, users: []);
+    }
+
+    // The raw save of a group box: UpdateAction with its delay, UpdateTrigger without one.
+    private async Task<string> SaveGroupBox(uint id, int[] ints, string text = "", int delay = 0, int[]? furni = null, int[]? users = null, string[]? variables = null)
+    {
+        furni ??= [];
+        users ??= [0];
+        variables ??= [];
+        var trigger = ((IWiredConfiguredItem)GetBox(id)).Descriptor.Category == WiredBoxCategory.Trigger;
+        object[] body = [(int)id, ints.Length, .. ints, text, 0, .. trigger ? Array.Empty<object>() : [delay], furni.Length, .. furni, users.Length, .. users,
+            variables.Length, .. variables, 0];
         _client.Packets.Clear();
-        await new SaveWiredEffectConfigEvent(GroupSaveService()).Parse(_client, ClientPacket([(int)id, .. ints, "", 0, 0, 0, 1, 0, 0, 0]));
+        IPacketEvent save = trigger ? new SaveWiredTriggerConfigEvent(GroupSaveService()) : new SaveWiredEffectConfigEvent(GroupSaveService());
+        await save.Parse(_client, ClientPacket(body));
 
         return SaveAnswer();
     }
 
-    private async Task<string> SaveMembershipTrigger(int mode, int groupId, int change)
-    {
-        PlaceSavedBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
-        AddSpeechBox(GroupMessage, "wf_act_show_message", new() { IntParams = [0, 1, 34, -1], Text = "changed" }, 1);
-        _client.Packets.Clear();
-        await new SaveWiredTriggerConfigEvent(GroupSaveService()).Parse(_client, ClientPacket((int)GroupSpeech, 3, mode, groupId, change, "", 0, 0, 0, 0, 0));
+    private WiredNativeEditorConfiguration StoredGroupBox(uint id) => ((IWiredConfiguredItem)GetBox(id)).Configuration.Origin!.Native;
 
-        return SaveAnswer();
+    private byte[] OpenGroupBox(uint id, uint header)
+    {
+        _client.Packets.Clear();
+        new InteractorWired().OnTrigger(_client, GetBox(id).Item, 0, true);
+
+        return Assert.Single(_client.Packets, packet => packet.Header == header).Body;
     }
 
     private static WiredConfigurationService GroupSaveService() =>
@@ -302,7 +454,7 @@ public partial class PlacedFurniRoomTests
 
                         return found;
                     case "GetGroupsForUser":
-                        return new List<Group>();
+                        return Groups.Values.Where(member => member.CreatorId == (int)args[0]! || member.IsMember((int)args[0]!)).ToList();
                     case "GetColourCode":
                         return "";
                     default:

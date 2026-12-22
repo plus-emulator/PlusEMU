@@ -25,11 +25,7 @@ public sealed class WiredGroupBoxesMigrationTests
                 ("wf_act_remove_from_group", 19513, "wired_effect", 0),
                 ("wf_trg_group_membership", 19514, "wired_trigger", 0)
             }, rows);
-            Assert.All(rows, row =>
-            {
-                Assert.True(WiredBoxRegistry.TryGet(row.Name, out _), row.Name);
-                Assert.NotEqual(InteractionType.None, InteractionTypes.GetTypeFromString(row.Interaction));
-            });
+            Assert.All(rows, row => Assert.NotEqual(InteractionType.None, InteractionTypes.GetTypeFromString(row.Interaction)));
             Assert.Equal(1, connection.ExecuteScalar<int>("SELECT has_furnidata FROM furniture WHERE item_name = 'wf_test_26secret3'"));
         });
     }

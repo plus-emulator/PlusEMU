@@ -195,6 +195,18 @@ public sealed class TargetedOfferServiceTests
         Assert.Empty(context.Purchases.Calls);
     }
 
+    [Theory]
+    [InlineData(999, 1)]
+    [InlineData(1000, 0)]
+    public async Task OnePurchaseSellsAtMostWhatTheClientLetsAUserType(int amount, int sold)
+    {
+        var context = Context([Winter() with { PurchaseLimit = 5000, Price = new(1, 0, 0) }], [CatalogOffer(30, "chair_offer")]);
+
+        await context.Service.Purchase(context.Client, 3, amount);
+
+        Assert.Equal(sold, context.Purchases.Calls.Count);
+    }
+
     [Fact]
     public async Task AnOfferThatIsNotAvailableIsNotSold()
     {

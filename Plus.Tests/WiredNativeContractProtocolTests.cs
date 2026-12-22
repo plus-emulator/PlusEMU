@@ -162,6 +162,25 @@ public sealed class WiredNativeContractProtocolTests
         Assert.Empty(world.Store.Requests); // Editing never transfers inventory or currency.
     }
 
+    [Theory]
+    [InlineData(WiredContractKind.Payment, true, false)]
+    [InlineData(WiredContractKind.Trade, true, true)]
+    [InlineData(WiredContractKind.Reward, false, true)]
+    public async Task AContractThatWasNeverSavedOpensWithEmptyRules(WiredContractKind kind, bool payment, bool reward)
+    {
+        using var world = World();
+        var owner = world.AddPlayer();
+        var item = world.AddContract(kind, new() { Kind = kind });
+
+        await Fetch(world, owner, item.Id);
+
+        var contents = Decode(Assert.Single(owner.Packets).Payload);
+        Assert.Equal(payment, contents.Payment is []);
+        Assert.Equal(reward, contents.Reward is []);
+        Assert.Equal(!payment, contents.Payment == null);
+        Assert.Equal(!reward, contents.Reward == null);
+    }
+
     [Fact]
     public async Task UnauthorizedVisitorCannotOpenReadOrWriteContract()
     {

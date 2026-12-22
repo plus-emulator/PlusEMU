@@ -611,7 +611,7 @@ public class RoomUser
         var gesture = _chatEmotions.GetEmotionsForText(message);
         IServerPacket Packet(int receiver) => shout
             ? new ShoutComposer(VirtualId, message, gesture, colour, receiver)
-            : new ChatComposer(VirtualId, message, gesture, colour, receiver, trackingId);
+            : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId);
 
         if (habbo.TentId > 0) {
             room.SendToTent(habbo.Id, habbo.TentId, Packet);

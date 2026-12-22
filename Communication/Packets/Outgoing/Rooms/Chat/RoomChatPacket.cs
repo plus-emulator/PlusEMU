@@ -4,9 +4,9 @@ namespace Plus.Communication.Packets.Outgoing.Rooms.Chat;
 
 /// <summary>
 /// Chat, shout and whisper share one parser: user id, text, gesture, style, links, tracking id, the receiver room index, the bubble
-/// width, hideUsername, the location and the speech indicator colour. A public chat echoes the tracking id its speaker's client sent;
-/// everything else sends -1. The receiver is the viewing client's own room index, and the width, the location and the indicator are -1
-/// without an override.
+/// width, hideUsername, the location and the speech indicator colour. A public chat echoes the tracking id its speaker's client sent
+/// to the speaker only; everything else sends -1. The receiver is the viewing client's own room index, and the width, the location
+/// and the indicator are -1 without an override.
 /// </summary>
 internal static class RoomChatPacket
 {

@@ -12,7 +12,7 @@ public class ChatComposer : IServerPacket
     private readonly int _trackingId;
     public uint MessageId => ServerPacketHeader.ChatComposer;
 
-    /// <param name="trackingId">The tracking id the speaker's client sent with the chat, or -1.</param>
+    /// <param name="trackingId">The tracking id the speaker's client sent with the chat, for the speaker only. -1 for everyone else.</param>
     public ChatComposer(int virtualId, string message, int emotion, int colour, int receiverVirtualId, int trackingId = RoomChatPacket.NoTrackingId)
     {
         _virtualId = virtualId;

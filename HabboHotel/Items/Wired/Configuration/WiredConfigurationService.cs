@@ -120,7 +120,7 @@ public sealed class WiredConfigurationService(
             // Cinematic Speech and the reward pop-up text of the two give-from-chest boxes are word-filtered once at save, like Show Message.
             if (descriptor.CanonicalName is "wf_act_show_message" or "wf_act_give_currency" or "wf_act_give_furni"
                 or Cinematic.WiredCinematicRules.Speech) {
-                native = native with { Text = FilterMessageText(native.Text) };
+                native = native with { Text = string.Join('\n', native.Text.Split('\n').Select(FilterMessageText)) };
             }
 
             // Bot talk is "bot TAB message". Only the message is filtered, so a bot name that holds a filtered word still matches its bot.

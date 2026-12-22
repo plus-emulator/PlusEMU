@@ -648,7 +648,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         var (width, length) = quarter ? (definition.Length, definition.Width) : (definition.Width, definition.Length);
 
         return new((int)item.Id, (int)definition.Id, definition.ItemName ?? "", definition.InteractionName ?? "", item.GetX, item.GetY, width, length, item.GetZ,
-            item.Rotation, item.LegacyDataString, item.OwnerId <= int.MaxValue ? (int)item.OwnerId : 0);
+            item.Rotation, definition.InteractionType == InteractionType.Gift ? "" : item.LegacyDataString, item.OwnerId <= int.MaxValue ? (int)item.OwnerId : 0);
     }
 
     private void End(Presence presence)

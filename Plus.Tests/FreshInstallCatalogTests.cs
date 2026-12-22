@@ -8,16 +8,18 @@ using Xunit;
 namespace Plus.Tests;
 
 /// <summary>
-/// A new hotel gets the same catalogue as an upgraded one. Migration 206 repairs the New Additions page of hotels whose first start
-/// ran the older catalogue migrations over an already finished FreshInstall.sql.
+/// A new hotel and an upgraded hotel get the same catalogue, in Habbo's order. Migration 206 repairs the order on hotels whose first start
+/// ran older migrations over a newer FreshInstall.sql. Migration 207 gives six credit furni their value.
 /// </summary>
 public sealed class FreshInstallCatalogTests
 {
-    private const string OrderMigration = "206_WiredNewAdditionsOrder.sql";
+    private const int OrderMigration = 206;
+    private const int ContextMenuItem = 35672;
+    private const int GroupMembershipTrigger = 1900000391;
 
     private static readonly int[] TraxPacks = [35633, 35634];
     private static readonly int[] PetOffers = [35651, 35632];
-    private static readonly int[] ContextMenuOffers = [35672, 35663];
+    private static readonly int[] ContextMenuOffers = [ContextMenuItem, 35663];
     private static readonly int[] WiredUiOffers = [35666, 35665, 35659, 35660, 35650, 35645, 35670, 35671, 35667];
     private static readonly int[] CinematicOffers =
         [35638, 35643, 35641, 35640, 35644, 35639, 35635, 35636, 35642, 35637, 35656, 35657, 35662, 35668, 35655];
@@ -26,11 +28,23 @@ public sealed class FreshInstallCatalogTests
     // Sold in the normal catalogue only: the Web API box and its deal.
     private static readonly int[] WebApiOffers = [1900000350, 35273];
 
+    // Habbo took the message and the October offers off New Additions.
     private static readonly int[] OctoberOffers =
         [35257, 35252, 35251, 35264, 35262, 35259, .. WebApiOffers, 35246, 35263, 35253, 34996, 34999, 35000, 34997, 34998, 34995];
 
-    private static readonly int[] NewAdditions =
-        [35652, .. TraxPacks, .. CinematicOffers, 35631, 35669, .. ContextMenuOffers, .. PetOffers, .. WiredUiOffers, .. MessageOffers, .. OctoberOffers];
+    // The pages as Habbo lists them.
+    private static readonly int[] NewAdditions = [35652, .. TraxPacks, .. CinematicOffers, 35631, 35669, .. ContextMenuOffers, .. PetOffers, .. WiredUiOffers];
+    private static readonly int[] WiredTriggers =
+    [
+        9138, 9113, 9110, 9103, 28109, 9118, 29886, 28107, 31820, 28808, 9106, 28195, 12506, 27634, 35663, 12514, 28108, 26581, 9115, 9137, 9108, 35257,
+        35256, 35255
+    ];
+    private static readonly int[] WiredAddOns = [28116, 28114, 28104, 28106, 28198, 29906, 34243, 34244, 9104, 9105, 26129, 29899, 33989, ContextMenuItem];
+    private static readonly int[] ConfigurationItems = [28803, 29681, 28805, 28806, 35246, 35632, 28804, 35631];
+    private static readonly int[] DucketFurni = [35029, 35027, 35028, 35026, 35444, 35443, 35451, 35450];
+    private static readonly int[] DucketDiamonds = [35300, 35301, 35302, 35303, 35513, 35510, 35512, 35511];
+    private static readonly string[] ClubPages = ["hc_membership", "builders_club_frontpage", "loyalty_bc", "builders_upgrades", "bchc_boxes"];
+    private static readonly string[] HotNowPages = ["xmas26themepark", "xmas26furni", "xmas26sc", "xmas16old", "hween26sc"];
 
     private enum FreshRelease
     {
@@ -46,9 +60,10 @@ public sealed class FreshInstallCatalogTests
         await WithNewHotel(async hotel =>
         {
             Assert.Empty(hotel.Applied());
-            AssertWiredOrder(hotel);
+            AssertHabboOrder(hotel);
             var fresh = hotel.Places();
 
+            hotel.RestoreUpgradedOrder();
             hotel.RemoveOffers([.. ContextMenuOffers, .. PetOffers, .. WiredUiOffers, 35669, .. CinematicOffers, 35652, .. TraxPacks, 35631],
                 "wired_ui", "wired_cine");
             hotel.ForgetMigrationsFrom(193);
@@ -56,16 +71,19 @@ public sealed class FreshInstallCatalogTests
             await hotel.Start();
 
             Assert.Equal(fresh, hotel.Places());
+            hotel.ForgetMigrationsFrom(OrderMigration);
+            await hotel.Start();
+            Assert.Equal(fresh, hotel.Places());
         });
     }
 
     [SchemaMigrationDatabaseFact]
-    public Task AHotelInstalledFreshWithTheContextMenuOffersGetsTheRightOrder() => AMixedPageGetsTheRightOrder(FreshRelease.ContextMenu);
+    public Task AHotelInstalledFreshWithTheContextMenuOffersGetsTheRightOrder() => AMixedHotelGetsTheRightOrder(FreshRelease.ContextMenu);
 
     [SchemaMigrationDatabaseFact]
-    public Task AHotelInstalledFreshWithThePetOffersGetsTheRightOrder() => AMixedPageGetsTheRightOrder(FreshRelease.PetMovement);
+    public Task AHotelInstalledFreshWithThePetOffersGetsTheRightOrder() => AMixedHotelGetsTheRightOrder(FreshRelease.PetMovement);
 
-    private static async Task AMixedPageGetsTheRightOrder(FreshRelease release)
+    private static async Task AMixedHotelGetsTheRightOrder(FreshRelease release)
     {
         await WithNewHotel(async hotel =>
         {
@@ -73,55 +91,112 @@ public sealed class FreshInstallCatalogTests
 
             await hotel.InstallFreshLike(release);
             Assert.NotEmpty(hotel.SharedPositions());
+            Assert.Equal(["hween26sc", "xmas26themepark", "xmas26furni", "xmas26sc", "xmas16old"], hotel.Children("NORMAL", "2020_hotnow", HotNowPages));
             await hotel.Start();
 
-            AssertWiredOrder(hotel);
-            // These hotels also sell the Context Menu Item on Wired Add-Ons. It stays there.
-            Assert.Equal(fresh, hotel.Places().Where(place => !(place.Contains("|wired_addons|") && place.EndsWith("|35672|wf_xtra_context_menu_item"))));
+            AssertHabboOrder(hotel);
+            Assert.Equal(fresh, hotel.Places());
         });
     }
 
     [SchemaMigrationDatabaseFact]
-    public async Task AHotelsOwnOfferKeepsItsPlaceOnAMixedPage()
+    public async Task AHotelsOwnOfferAndPageKeepTheirPlaces()
     {
         await WithNewHotel(async hotel =>
         {
             await hotel.InstallFreshLike(FreshRelease.PetMovement);
             hotel.Execute("INSERT INTO catalog_offers (id, localization_key, cost_credits) VALUES (2100000077, 'own_first', 1), (2100000078, 'own_last', 1); " +
-                          "INSERT INTO catalog_page_offers (page_id, offer_id, position) SELECT id, 2100000077, -1 FROM catalog_pages WHERE link = 'wired_new'; " +
-                          "INSERT INTO catalog_page_offers (page_id, offer_id, position) SELECT id, 2100000078, 99 FROM catalog_pages WHERE link = 'wired_new'; " +
-                          "DELETE FROM catalog_offers WHERE id = 35253");
+                          "INSERT INTO catalog_page_offers (page_id, offer_id, position) SELECT id, 2100000077, -1 FROM catalog_pages WHERE link IN ('wired_new', 'wired_triggers'); " +
+                          "INSERT INTO catalog_page_offers (page_id, offer_id, position) SELECT id, 2100000078, 99 FROM catalog_pages WHERE link IN ('wired_new', 'wired_triggers'); " +
+                          "INSERT INTO catalog_pages (parent_id, caption, position, link, layout, catalog_mode) " +
+                          "SELECT id, 'Own', -1, 'own_page', 'default_3x3', 'NORMAL' FROM catalog_pages WHERE link = '2020_hotnow' AND catalog_mode = 'NORMAL'");
 
             await hotel.Start();
 
-            Assert.Equal([2100000077, .. NewAdditions.Except([35253]), 2100000078], hotel.Page("NORMAL", "wired_new"));
+            Assert.Equal([2100000077, .. NewAdditions, 2100000078], hotel.Page("NORMAL", "wired_new"));
+            Assert.Equal([2100000077, .. WiredTriggers, GroupMembershipTrigger, 2100000078], hotel.Page("NORMAL", "wired_triggers"));
+            Assert.Equal(["own_page", .. HotNowPages], hotel.Children("NORMAL", "2020_hotnow", ["own_page", .. HotNowPages]));
             Assert.Empty(hotel.SharedPositions());
         });
     }
 
     [SchemaMigrationDatabaseFact]
-    public async Task APageTheHotelOrderedItselfStaysTheSame()
+    public async Task WhatTheHotelOrderedItselfStaysTheSame()
     {
         await WithNewHotel(async hotel =>
         {
             await hotel.InstallFreshLike(FreshRelease.PetMovement);
             hotel.Execute("UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = -1 " +
-                          "WHERE p.link = 'wired_new' AND p.catalog_mode = 'NORMAL' AND po.offer_id = 35253; " +
-                          "UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = po.offer_id " +
-                          "WHERE p.link = 'wired_new' AND p.catalog_mode = 'BUILDERS_CLUB'");
-            var own = hotel.Places();
+                          "WHERE (p.link, po.offer_id) IN (('wired_new', 35253), ('wired_triggers', 9115), ('configitems', 28804)); " +
+                          "UPDATE catalog_pages SET position = -1 WHERE link = 'xmas16old'; " +
+                          "UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = -1 WHERE p.caption = 'Nft2026' AND po.position = 200; " +
+                          "DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.link = 'wired_extras' AND po.offer_id = 35254");
+            string[] changed = ["|wired_new|", "|wired_triggers|", "|configitems|", "|2020_hotnow|", "|Nft2026|", "|wired_extras|"];
+            var own = hotel.Places().Where(place => changed.Any(place.Contains)).ToArray();
 
             await hotel.Start();
 
-            Assert.Equal(own, hotel.Places());
+            Assert.Equal(own, hotel.Places().Where(place => changed.Any(place.Contains)));
         });
     }
 
-    private static void AssertWiredOrder(Hotel hotel)
+    [SchemaMigrationDatabaseFact]
+    public async Task AnOfferThatIsOnNoOtherPageStaysOnNewAdditions()
+    {
+        await WithNewHotel(async hotel =>
+        {
+            hotel.RestoreUpgradedOrder();
+            hotel.Execute("DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.link = 'wired_extras' AND po.offer_id = 35254");
+            hotel.ForgetMigrationsFrom(OrderMigration);
+
+            await hotel.Start();
+
+            Assert.Equal([.. NewAdditions, 35254], hotel.Page("NORMAL", "wired_new"));
+        });
+    }
+
+    [SchemaMigrationDatabaseFact]
+    public async Task CreditFurniGetTheirValueUnlessTheHotelSellsThemForLess()
+    {
+        await WithNewHotel(async hotel =>
+        {
+            Assert.Equal([("CF_250_butterfly", 250), ("CF_250_gradedcard", 250), ("CF_350_bottlecooler", 350), ("CF_350_gun", 350),
+                ("CF_500_grandfatherclock", 500), ("CF_750_liquidgold", 750)], hotel.CreditFurni());
+            hotel.Execute("UPDATE furniture SET behaviour_data = IF(item_name = 'CF_350_gun', 5, 0) " +
+                          "WHERE item_name IN ('CF_250_butterfly', 'CF_250_gradedcard', 'CF_350_bottlecooler', 'CF_350_gun', 'CF_500_grandfatherclock', 'CF_750_liquidgold'); " +
+                          "INSERT INTO catalog_offers (id, localization_key, cost_credits) VALUES (2100000077, 'cheap', 499), (2100000078, 'two', 499), (2100000079, 'fair', 750); " +
+                          "INSERT INTO catalog_offer_products (offer_id, position, product_type, furniture_id, amount, extra_param) " +
+                          "SELECT 2100000077, 0, 'furni', id, 1, '' FROM furniture WHERE item_name = 'CF_500_grandfatherclock' " +
+                          "UNION ALL SELECT 2100000078, 0, 'furni', id, 2, '' FROM furniture WHERE item_name = 'CF_250_gradedcard' " +
+                          "UNION ALL SELECT 2100000079, 0, 'furni', id, 1, '' FROM furniture WHERE item_name = 'CF_750_liquidgold'; " +
+                          "INSERT INTO catalog_page_offers (page_id, offer_id, position) SELECT p.id, o.id, 99 FROM catalog_pages p JOIN catalog_offers o " +
+                          "WHERE p.link = 'credit_exchange' AND p.catalog_mode = 'NORMAL' AND o.id BETWEEN 2100000077 AND 2100000079");
+            hotel.ForgetMigrationsFrom(OrderMigration);
+
+            await hotel.Start();
+
+            Assert.Equal([("CF_250_butterfly", 250), ("CF_250_gradedcard", 0), ("CF_350_bottlecooler", 350), ("CF_350_gun", 5),
+                ("CF_500_grandfatherclock", 0), ("CF_750_liquidgold", 750)], hotel.CreditFurni());
+        });
+    }
+
+    private static void AssertHabboOrder(Hotel hotel)
     {
         Assert.Empty(hotel.SharedPositions());
         Assert.Equal(NewAdditions, hotel.Page("NORMAL", "wired_new"));
-        Assert.Equal(NewAdditions.Except([.. TraxPacks, .. WebApiOffers]), hotel.Page("BUILDERS_CLUB", "wired_new"));
+        Assert.Equal(NewAdditions.Except(TraxPacks), hotel.Page("BUILDERS_CLUB", "wired_new"));
+
+        foreach (var mode in new[] { "NORMAL", "BUILDERS_CLUB" }) {
+            Assert.Equal([.. WiredTriggers, GroupMembershipTrigger], hotel.Page(mode, "wired_triggers"));
+            Assert.Equal(WiredAddOns, hotel.Page(mode, "wired_addons"));
+            Assert.Equal(ConfigurationItems, hotel.Page(mode, "configitems"));
+        }
+
+        Assert.Equal(DucketFurni, hotel.Page("NORMAL", "ducket_furni").Take(DucketFurni.Length));
+        Assert.Equal(DucketDiamonds, hotel.Page("NORMAL", "ducket_diamonds").Take(DucketDiamonds.Length));
+        Assert.Equal(ClubPages, hotel.Children("NORMAL", "habbo_club_desktop", ClubPages));
+        Assert.Equal(HotNowPages, hotel.Children("NORMAL", "2020_hotnow", HotNowPages));
+        Assert.Equal(["xmas26furni", "xmas24old", "xmas16old"], hotel.Children("BUILDERS_CLUB", "2020_hotnow", ["xmas26furni", "xmas24old", "xmas16old"]));
     }
 
     private static async Task WithNewHotel(Func<Hotel, Task> body)
@@ -158,6 +233,14 @@ public sealed class FreshInstallCatalogTests
             "SELECT po.offer_id FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.catalog_mode = @mode AND p.link = @link " +
             "ORDER BY po.position, po.offer_id", new { mode, link }).ToArray();
 
+        public string[] Children(string mode, string parent, string[] links) => connection.Query<string>(
+            "SELECT p.link FROM catalog_pages p JOIN catalog_pages parent ON parent.id = p.parent_id " +
+            "WHERE parent.catalog_mode = @mode AND parent.link = @parent AND p.link IN @links ORDER BY p.position, p.id", new { mode, parent, links }).ToArray();
+
+        public (string, int)[] CreditFurni() => connection.Query<(string, int)>("SELECT item_name, behaviour_data FROM furniture " +
+            "WHERE item_name IN ('CF_250_butterfly', 'CF_250_gradedcard', 'CF_350_bottlecooler', 'CF_350_gun', 'CF_500_grandfatherclock', 'CF_750_liquidgold') " +
+            "ORDER BY item_name").ToArray();
+
         public string[] SharedPositions() => connection.Query<string>(
             "SELECT CONCAT_WS(' ', p.catalog_mode, p.link, po.position) FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id " +
             "LEFT JOIN catalog_pages parent ON parent.id = p.parent_id WHERE parent.link = 'wired2' OR p.link = 'configitems' " +
@@ -183,9 +266,44 @@ public sealed class FreshInstallCatalogTests
             }
         }
 
+        // The order an upgraded hotel has before migration 206.
+        public void RestoreUpgradedOrder()
+        {
+            TakeOffPage("wired_addons", ContextMenuItem);
+            Order("wired_triggers", [.. WiredTriggers.Except([35663]), GroupMembershipTrigger, 35663]);
+            Order("configitems", [28805, 28803, 28806, 28804, 29681, 35246, 35632, 35631]);
+            Order("ducket_furni", [.. DucketFurni[4..], .. DucketFurni[..4]]);
+            Order("ducket_diamonds", [.. DucketDiamonds[4..], .. DucketDiamonds[..4]]);
+            OrderPages("NORMAL", "habbo_club_desktop",
+                ["hc_membership", "bchc_boxes", "builders_club_frontpage", "builders_club_membership", "loyalty_bc", "builders_upgrades"]);
+
+            foreach (var offer in MessageOffers.Concat(OctoberOffers)) {
+                connection.Execute("INSERT INTO catalog_page_offers (page_id, offer_id, position) " +
+                                   "SELECT p.id, @offer, (SELECT MAX(x.position) + 1 FROM catalog_page_offers x WHERE x.page_id = p.id) FROM catalog_pages p " +
+                                   "WHERE p.link = 'wired_new' AND (p.catalog_mode = 'NORMAL' OR @offer NOT IN @WebApiOffers)", new { offer, WebApiOffers });
+            }
+        }
+
         // The state these releases left: their FreshInstall.sql had the newest offers but no migration list, so migrations 98 and up ran again.
         public Task InstallFreshLike(FreshRelease release)
         {
+            RestoreUpgradedOrder();
+            Order("ducket_furni", DucketFurni);
+            Order("ducket_diamonds", DucketDiamonds);
+            OrderPages("NORMAL", "2020_hotnow",
+            [
+                "nov26gamefurni", "nov26clothcrackb", "nov26furni", "nov26craft", "nov26crackb", "xmas12_mysterybox", "hween26sc", "xmas26themepark",
+                "xmas26furni", "xmas26sc", "xmas16old"
+            ]);
+            OrderPages("BUILDERS_CLUB", "2020_hotnow", ["nov26gamefurni", "nov26furni", "xmas26furni", "xmas24old", "xmas16old"]);
+            OrderPages("NORMAL", "2020_roombundles",
+                ["anc_jungle_bundle2", "anc_jungle_bundle", "apr18army", "apr18army2", "xmas23cocoabundle", "xmas23cocoabundle2"]);
+            OrderPages("NORMAL", "pets_info", ["pet_pigeon_white", "pet_pigeon_black", "pet_bunnyblack", "candyland15_obbah"]);
+            connection.Execute("UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = IF(po.position < 230, po.position + 4, po.position - 40) " +
+                               "WHERE p.caption = 'Nft2026' AND po.position BETWEEN 190 AND 233");
+            connection.Execute("UPDATE catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id SET po.position = IF(po.position < 481, po.position + 17, po.position - 21) " +
+                               "WHERE p.caption = 'Nftmint' AND po.position BETWEEN 460 AND 497");
+
             RemoveOffers([.. CinematicOffers, 35652, .. TraxPacks, 35631, .. MessageOffers, .. release == FreshRelease.ContextMenu ? PetOffers : []], "wired_cine");
             TakeOffPages(PetOffers);
             var page = release == FreshRelease.ContextMenu ? [.. ContextMenuOffers, .. OctoberOffers] : (int[])[.. ContextMenuOffers, .. PetOffers, .. OctoberOffers];
@@ -195,8 +313,29 @@ public sealed class FreshInstallCatalogTests
                 page.Select((offer, position) => new { offer, position, WebApiOffers }));
             ForgetMigrationsFrom(98);
 
-            return Start(_scripts.Where(script => script.Id != OrderMigration).ToList());
+            return Start(_scripts.Where(script => MigrationScripts.Number(script.Id) < OrderMigration).ToList());
         }
+
+        // The listed offers or pages take the places they have now, in the given order.
+        private void Order(string link, int[] offers)
+        {
+            foreach (var page in connection.Query<int>("SELECT id FROM catalog_pages WHERE link = @link", new { link }).ToArray()) {
+                var positions = connection.Query<int>("SELECT position FROM catalog_page_offers WHERE page_id = @page AND offer_id IN @offers ORDER BY position", new { page, offers });
+                connection.Execute("UPDATE catalog_page_offers SET position = @position WHERE page_id = @page AND offer_id = @offer",
+                    positions.Zip(offers, (position, offer) => new { position, page, offer }));
+            }
+        }
+
+        private void OrderPages(string mode, string parent, string[] links)
+        {
+            var id = connection.QuerySingle<int>("SELECT id FROM catalog_pages WHERE link = @parent AND catalog_mode = @mode", new { mode, parent });
+            var positions = connection.Query<int>("SELECT position FROM catalog_pages WHERE parent_id = @id AND link IN @links ORDER BY position", new { id, links });
+            connection.Execute("UPDATE catalog_pages SET position = @position WHERE parent_id = @id AND link = @link",
+                positions.Zip(links, (position, link) => new { position, id, link }));
+        }
+
+        private void TakeOffPage(string link, int offer) => connection.Execute(
+            "DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.link = @link AND po.offer_id = @offer", new { link, offer });
 
         private void TakeOffPages(int[] offers)
         {

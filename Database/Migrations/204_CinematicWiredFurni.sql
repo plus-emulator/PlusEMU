@@ -5,6 +5,7 @@
 -- New Additions, Wired Effects, Extras and Configuration Items get the offers Habbo lists there. The Trax packs are not sold to Builders Club.
 -- An offer goes after the same offer as on Habbo, or last when the page does not have that offer. Offers already on a page stay in
 -- their order. A page the hotel does not have is skipped, and so is an offer id that another offer took.
+-- The older Wired UI and pet offers get their new places only when the hotel has them.
 -- Idempotent: reruns end in the same state.
 
 START TRANSACTION;
@@ -160,7 +161,7 @@ CREATE TEMPORARY TABLE cinematic_offers_204 (
     offer_id INT NOT NULL PRIMARY KEY,
     item_name VARCHAR(70) NOT NULL,
     localization_key VARCHAR(100) NOT NULL,
-    cost_credits INT UNSIGNED NOT NULL,
+    cost_credits INT UNSIGNED NULL COMMENT 'NULL for an older offer, which is never added here',
     furniture_id INT UNSIGNED NULL
 ) ENGINE=MEMORY;
 INSERT INTO cinematic_offers_204 (offer_id, item_name, localization_key, cost_credits) VALUES
@@ -182,14 +183,26 @@ INSERT INTO cinematic_offers_204 (offer_id, item_name, localization_key, cost_cr
     (35656, 'wf_cnd_cine_camera_controlled', 'wf_cnd_cine_camera_controlled', 5),
     (35657, 'wf_cnd_cine_no_camera_control', 'wf_cnd_cine_no_camera_control', 5),
     (35662, 'wf_trg_cine_skip_camera', 'wf_trg_cine_skip_camera', 5),
-    (35668, 'wf_ui_cutscene_options', 'wf_ui_cutscene_options', 6);
+    (35668, 'wf_ui_cutscene_options', 'wf_ui_cutscene_options', 6),
+    (35632, 'conf_pet_movement_disable', 'conf_pet_movement_disable', NULL),
+    (35645, 'wf_act_close_ui', 'wf_act_close_ui', NULL),
+    (35650, 'wf_act_open_ui', 'wf_act_open_ui', NULL),
+    (35651, 'wf_act_pet_move', 'wf_act_pet_move', NULL),
+    (35659, 'wf_cnd_ui_is_open', 'wf_cnd_ui_is_open', NULL),
+    (35660, 'wf_cnd_ui_not_open', 'wf_cnd_ui_not_open', NULL),
+    (35665, 'wf_trg_ui_closed', 'wf_trg_ui_closed', NULL),
+    (35666, 'wf_trg_ui_input', 'wf_trg_ui_input', NULL),
+    (35667, 'wf_ui_confirmation', 'wf_ui_confirmation', NULL),
+    (35669, 'wf_ui_keyboard', 'wf_ui_keyboard', NULL),
+    (35670, 'wf_ui_notification', 'wf_ui_notification', NULL),
+    (35671, 'wf_ui_warning', 'wf_ui_warning', NULL);
 
 UPDATE cinematic_offers_204 c SET c.furniture_id = (SELECT MIN(f.id) FROM furniture f WHERE f.type = 's' AND f.item_name = c.item_name);
 
 INSERT INTO catalog_offers (id, localization_key, cost_credits, cost_points, points_type, club_level, bulk_purchase, enabled, preview_image)
 SELECT c.offer_id, c.localization_key, c.cost_credits, 0, 0, 0, 1, 1, ''
 FROM cinematic_offers_204 c
-WHERE c.furniture_id IS NOT NULL
+WHERE c.furniture_id IS NOT NULL AND c.cost_credits IS NOT NULL
   AND EXISTS (SELECT 1 FROM cinematic_places_204 l WHERE l.offer_id = c.offer_id)
   AND NOT EXISTS (SELECT 1 FROM catalog_offers o WHERE o.id = c.offer_id);
 
@@ -207,8 +220,6 @@ WHERE c.furniture_id IS NULL OR o.id IS NULL
    OR EXISTS (
        SELECT 1 FROM catalog_offer_products op
        WHERE op.offer_id = c.offer_id AND (op.product_type <> 'furni' OR NOT op.furniture_id <=> c.furniture_id));
-
-DELETE l FROM cinematic_places_204 l LEFT JOIN catalog_offers o ON o.id = l.offer_id WHERE o.id IS NULL;
 
 DROP TEMPORARY TABLE cinematic_offers_204;
 

@@ -57,7 +57,9 @@ public sealed class WrappedGiftStateTests
     {
         WiredConfiguration Configuration() => new()
         {
-            IntParams = [1, 0, 0, 0, 100], SelectedItems = [snapshotOf], Snapshots = [new(snapshotOf, 5, 0, 0, 0, 0, "1")]
+            IntParams = [1, 0, 0, 0, 100],
+            SelectedItems = [snapshotOf],
+            Snapshots = [new(snapshotOf, 5, 0, 0, 0, 0, "1")]
         };
         var gift = Furni(InteractionType.Gift, GiftText);
         var other = Furni(InteractionType.None, "0");
@@ -88,7 +90,8 @@ public sealed class WrappedGiftStateTests
                 target.LegacyDataString = state;
 
                 return true;
-            } : null);
+            }
+    : null);
 
     private static InteractorGenericSwitch Switch() => new(TestItemRuntime.Quests, TestItemRuntime.Rewards);
 

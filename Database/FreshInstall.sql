@@ -110950,6 +110950,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('209_HabboGroupWired.sql','9c8a2a5424e4b501db0b5c25bbf62d1b97e324746bdad25a9674716dfcb7ece3','fresh_install',UTC_TIMESTAMP(6)),
 ('21_UseUtcRoomPromotionTimes.sql','df6f1e7b1f4e74326ef6ca893d4f33535f51f60c2a0971ad24bf67405cc31035','fresh_install',UTC_TIMESTAMP(6)),
 ('210_GroupPrivateInvitations.sql','7b10cafa7fbb200256dc08dd306cf561747633af30654421a30cece85f6a11c7','fresh_install',UTC_TIMESTAMP(6)),
+('211_TargetedOffers.sql','11ae838b045c4eec673eef32a5e32807bbb7837b6ec8fadb9e0987b8a2426768','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

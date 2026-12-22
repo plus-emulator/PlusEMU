@@ -289,6 +289,29 @@ public sealed class CatalogGiftPurchaseServiceTests
         Assert.Equal("recipient\u0005hi\u00051\u000550\u0005187\u00050\u00050\u0005sender\u0005hd-180-1.ch-210-66\u0005rare_dragonlamp", context.Store.PresentExtraData);
     }
 
+    [Theory]
+    [InlineData(true, "chair\u00051")]
+    [InlineData(false, "chair")]
+    public async Task OnlyAGiftFromAStaffRoleIsStoredAsTrusted(bool isStaff, string ending)
+    {
+        var context = CreateContext();
+        context.Sender.Access = UserAccess.Create([new(new(1, "role", "Role", 0, 1, "", isStaff, [], new Dictionary<string, int>()))]);
+
+        await context.Service.Purchase(context.SenderClient, Request(message: "hi"));
+
+        Assert.EndsWith($"\u0005{ending}", context.Store.PresentExtraData);
+    }
+
+    [Fact]
+    public async Task ThePurchaseTextCannotMakeAGiftTrusted()
+    {
+        var context = CreateContext();
+
+        await context.Service.Purchase(context.SenderClient, Request(message: "hi\u00051\u00051\u00051\u00051\u00051\u0005x\u0005x\u0005x\u00051"));
+
+        Assert.Equal(10, context.Store.PresentExtraData!.Split('\u0005').Length);
+    }
+
     [Fact]
     public async Task GiftMessageIsCutAtTheGiftCardLimit()
     {

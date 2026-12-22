@@ -243,7 +243,8 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
             }
 
             var giftMessage = _furniExtraData.ReadText(session, request.Message.Replace(Convert.ToChar(5), ' '), MaxMessageLength, allowBreaks: false);
-            var extra_data = GiftWrap.PresentData(giftUser, giftMessage, sender.Id, definition.Id, spriteId, boxId, ribbonId, sender.Username, sender.Look, definition.ItemName);
+            var extra_data = GiftWrap.PresentData(giftUser, giftMessage, sender.Id, definition.Id, spriteId, boxId, ribbonId, sender.Username, sender.Look, definition.ItemName,
+                senderIsStaff: sender.Access.Roles.Any(role => role.IsStaff));
 
             if (_furniExtraData.Read(session, item.Product, data, utcNow) is not { } itemExtraData) {
                 return Reject(session, "extra data {ExtraData} is not valid for offer {OfferId}", data, itemId);

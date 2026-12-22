@@ -40,15 +40,24 @@ public static class WiredCinematicRules
 
     public static readonly ImmutableArray<string> Conditions = [CameraControlled, NoCameraControl];
 
-    // Without Execute in Order the cinematic effects of one event run in this order. The types on one line compete for a viewer.
-    private static readonly string[][] RunOrder =
-    [
-        [ControlCamera], [CameraShake], [MoveCamera, FollowObject], [ZoomCamera], [CameraFx], [StopCamera], [Darkness], [Speech], [CloseSpeech],
-        [UserWalkToFurni]
-    ];
-
-    /// <summary>The place of a cinematic effect in the run order, or null for any other effect.</summary>
-    public static int? RunOrderOf(string name) => Array.FindIndex(RunOrder, types => types.Contains(name)) is var place and >= 0 ? place : null;
+    /// <summary>
+    /// The place of a cinematic effect among the effects of one event that run without Execute in Order, or null for any other effect.
+    /// Types with the same place compete for a viewer.
+    /// </summary>
+    public static int? RunOrderOf(string name) => name switch
+    {
+        ControlCamera => 0,
+        CameraShake => 1,
+        MoveCamera or FollowObject => 2,
+        ZoomCamera => 3,
+        CameraFx => 4,
+        StopCamera => 5,
+        Darkness => 6,
+        Speech => 7,
+        CloseSpeech => 8,
+        UserWalkToFurni => 9,
+        _ => null
+    };
 
     public static bool IsAction(string name) => Actions.Contains(name);
 

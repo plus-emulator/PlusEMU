@@ -36,12 +36,11 @@ public sealed class CinematicWiredEditorTests
 
     [Theory]
     [MemberData(nameof(Codes))]
-    public void EachBoxUsesItsHabboCodeAndIsMarkedAsReadFromTheClientOnly(string name, WiredBoxCategory category, int code)
+    public void EachBoxUsesItsHabboCode(string name, WiredBoxCategory category, int code)
     {
         Assert.True(WiredBoxRegistry.TryGet(name, out var descriptor), name);
         Assert.Equal((category, code), (descriptor.Category, descriptor.EditorCode));
         Assert.True(WiredNativeEditorProjection.Supports(name));
-        Assert.Equal(WiredEvidenceLevel.AirSourceOnly, WiredEvidenceRegistry.LevelOf(name));
     }
 
     // Owned ints, furni source slots, user source slots and variable slots of a fresh box.

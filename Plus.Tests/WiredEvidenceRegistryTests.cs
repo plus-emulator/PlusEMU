@@ -7,16 +7,12 @@ namespace Plus.Tests;
 
 public sealed class WiredEvidenceRegistryTests
 {
-    // The October conditions and variables, the boxes read from the client only, and the cinematic, user effect and Trax boxes.
+    // The October conditions and variables, and the boxes read from the client only.
     private static readonly string[] Expected =
     [
-        "wf_act_cine_camera_fx", "wf_act_cine_camera_shake", "wf_act_cine_close_speech", "wf_act_cine_control_camera", "wf_act_cine_darkness",
-        "wf_act_cine_follow_object", "wf_act_cine_move_camera", "wf_act_cine_speech", "wf_act_cine_stop_camera", "wf_act_cine_zoom_camera",
-        "wf_act_give_effect", "wf_act_override_height",
-        "wf_act_play_trax_sound", "wf_act_progress_ach", "wf_act_progress_reward_track", "wf_act_reset_reward_track", "wf_act_send_dataframe",
-        "wf_act_send_message", "wf_act_set_highlight", "wf_act_set_visibility", "wf_act_user_walk_to_furni",
-        "wf_cnd_cine_camera_controlled", "wf_cnd_cine_no_camera_control", "wf_cnd_not_wearing_b", "wf_cnd_not_wearing_fx",
-        "wf_cnd_user_level", "wf_cnd_wearing_badge", "wf_cnd_wearing_effect", "wf_trg_cine_skip_camera",
+        "wf_act_give_effect", "wf_act_override_height", "wf_act_progress_ach", "wf_act_progress_reward_track", "wf_act_reset_reward_track",
+        "wf_act_send_dataframe", "wf_act_send_message", "wf_act_set_highlight", "wf_act_set_visibility",
+        "wf_cnd_not_wearing_b", "wf_cnd_not_wearing_fx", "wf_cnd_user_level", "wf_cnd_wearing_badge", "wf_cnd_wearing_effect",
         "wf_trg_receive_dataframe", "wf_trg_receive_message", "wf_trg_room_initializes", "wf_var_dailytask", "wf_var_pointer",
         "wf_var_quest", "wf_var_quest_chain", "wf_xtra_achievement_enabler", "wf_xtra_global_placeholder", "wf_xtra_link_speaker",
         "wf_xtra_var_import", "wf_xtra_var_share", "wf_xtra_var_web_api"

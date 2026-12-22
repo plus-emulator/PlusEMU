@@ -118,6 +118,7 @@ public static class ServerPacketHeader
     // Room Settings
     public const uint RoomSettingsDataComposer = 1438;
     public const uint RoomSettingsSavedComposer = 2383;
+    public const uint RoomChatSettingsComposer = 3186;
     public const uint RoomSettingsSaveErrorComposer = 3986;
     public const uint FlatControllerRemovedComposer = 3375;
     public const uint FlatControllerAddedComposer = 1370;

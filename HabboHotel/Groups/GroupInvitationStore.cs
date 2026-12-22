@@ -145,10 +145,7 @@ public sealed class GroupInvitationStore(IDatabase database) : IGroupInvitationS
             return GroupJoinOutcome.AlreadyPresent;
         }
 
-        var memberships = connection.ExecuteScalar<int>(
-            "SELECT COUNT(*) FROM group_memberships AS m INNER JOIN `groups` AS g ON m.group_id = g.id WHERE m.user_id = @userId", key, transaction);
-
-        if (memberships >= membershipLimit) {
+        if (GroupParticipationStore.CountMemberships(connection, userId, transaction) >= membershipLimit) {
             return GroupJoinOutcome.LimitReached;
         }
 

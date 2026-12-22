@@ -40,6 +40,8 @@ public sealed class GroupPurchaseService(
     IWordFilterManager wordFilter,
     ISettingsManager settings,
     IAccountSessionGate accounts,
+    IGroupLimits limits,
+    IGroupParticipationStore participation,
     ILogger<GroupPurchaseService> logger) : IGroupPurchaseService
 {
     private const string FailureMessage =
@@ -67,6 +69,12 @@ public sealed class GroupPurchaseService(
 
             if (string.IsNullOrWhiteSpace(prepared.Name)) {
                 session.Send(new GuildEditFailedComposer(GuildEditFailedComposer.InvalidName));
+
+                return;
+            }
+
+            if (participation.CountMemberships(habbo.Id) >= limits.For(habbo.Id).Groups) {
+                session.Send(new GuildEditFailedComposer(GuildEditFailedComposer.MembershipLimit));
 
                 return;
             }

@@ -63,7 +63,7 @@ public class GroupParticipationTests
         var store = new FakeParticipationStore();
         var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 8, Username = "Bob", Look = "hr-1" });
 
-        await new GroupParticipationService(manager, Snapshots(), Clients(new()), store, new AccountSessionGate()).Join(client, group.Id);
+        await new GroupParticipationService(manager, Snapshots(), Clients(new()), store, new AccountSessionGate(), new TestGroupLimits()).Join(client, group.Id);
 
         Assert.Empty(store.Joins);
         Assert.False(group.IsMember(8));
@@ -109,7 +109,7 @@ public class GroupParticipationTests
 
             return gate.Enter((int)args[0]!);
         });
-        var service = new GroupParticipationService(Manager(directory, null), Snapshots(), Clients(new()), store, accounts);
+        var service = new GroupParticipationService(Manager(directory, null), Snapshots(), Clients(new()), store, accounts, new TestGroupLimits());
 
         var firstRequest = Task.Run(() => service.SetFavourite(clientA, first.Id));
         Task? secondRequest = null;
@@ -171,7 +171,7 @@ public class GroupParticipationTests
                 return true;
             }), TestGameClientManager.Empty);
         var participation = new GroupParticipationService(Manager(group, null), snapshots,
-            Clients(new()), new FakeParticipationStore(), new AccountSessionGate());
+            Clients(new()), new FakeParticipationStore(), new AccountSessionGate(), new TestGroupLimits());
         var (member, _) = HabbiconTestSupport.Client(new Habbo { Id = 8, Username = "Bob" });
         var (owner, _) = HabbiconTestSupport.Client(new Habbo { Id = 7, Username = "Owner" });
         var join = Task.Run(() => participation.Join(member, group.Id));
@@ -207,7 +207,7 @@ public class GroupParticipationTests
         var store = new FakeParticipationStore();
         var manager = Manager(directory, null, () => firstLookup.Set());
         var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 8, Username = "Bob", Look = "hr-1" });
-        var service = new GroupParticipationService(manager, Snapshots(), Clients(new()), store, new AccountSessionGate());
+        var service = new GroupParticipationService(manager, Snapshots(), Clients(new()), store, new AccountSessionGate(), new TestGroupLimits());
 
         // The deletion holds the group lock while it removes the group, as the removal path does.
         Task join;
@@ -240,35 +240,45 @@ public class GroupParticipationTests
         Assert.Empty(sent);
     }
 
-    [Fact]
-    public async Task LocalLimitSendsOnlyTheJoinFailureAndNeverReachesTheStore()
-    {
-        var group = NewGroup();
-        var store = new FakeParticipationStore();
-        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 8, Username = "Bob", Look = "hr-1" });
-
-        await Service(store, group, memberships: Enumerable.Repeat(group, 1500).ToList()).Join(client, group.Id);
-
-        Assert.Empty(store.Joins);
-        var (header, payload) = Assert.Single(sent);
-        Assert.Equal(ServerPacketHeader.HabboGroupJoinFailedComposer, header);
-        Assert.Equal(new byte[] { 0, 0, 0, 1 }, payload);
-        Assert.False(group.IsMember(8));
-    }
-
-    [Fact]
-    public async Task StoreLimitSendsOnlyTheJoinFailureAndPublishesNothing()
+    [Theory]
+    [InlineData(false, 4)]
+    [InlineData(true, 1)]
+    public async Task TheGroupLimitSendsOnlyTheJoinFailureAndPublishesNothing(bool club, byte reason)
     {
         var group = NewGroup();
         var store = new FakeParticipationStore { OnJoin = (_, _, _, _) => GroupJoinOutcome.LimitReached };
         var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 8, Username = "Bob", Look = "hr-1" });
+        var limits = new TestGroupLimits { Limit = new(club ? 400 : 50, club) };
+
+        await new GroupParticipationService(Manager(group, null), Snapshots(), Clients(new()), store, new AccountSessionGate(), limits).Join(client, group.Id);
+
+        Assert.Equal(limits.Limit.Groups, Assert.Single(store.Joins)[3]);
+        var (header, payload) = Assert.Single(sent);
+        Assert.Equal(ServerPacketHeader.HabboGroupJoinFailedComposer, header);
+        Assert.Equal(new byte[] { 0, 0, 0, reason }, payload);
+        Assert.False(group.IsMember(8));
+    }
+
+    [Theory]
+    [InlineData(GroupType.Open, 49999, true)]
+    [InlineData(GroupType.Open, 50000, false)]
+    [InlineData(GroupType.Locked, 50000, false)]
+    public async Task AGroupTakesFiftyThousandMembers(GroupType type, int members, bool joins)
+    {
+        var group = new Group(9, "Crew", "desc", "b01014s02024", 42, 7, null, (int)type, 3, 4, 0, false, new([.. Enumerable.Range(1000, members)], [], []));
+        var store = new FakeParticipationStore();
+        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 8, Username = "Bob", Look = "hr-1" });
 
         await Service(store, group).Join(client, group.Id);
 
-        var (header, payload) = Assert.Single(sent);
-        Assert.Equal(ServerPacketHeader.HabboGroupJoinFailedComposer, header);
-        Assert.Equal(new byte[] { 0, 0, 0, 1 }, payload);
-        Assert.False(group.IsMember(8));
+        Assert.Equal(joins, group.IsMember(8));
+
+        if (!joins) {
+            Assert.Empty(store.Joins);
+            var (header, payload) = Assert.Single(sent);
+            Assert.Equal(ServerPacketHeader.HabboGroupJoinFailedComposer, header);
+            Assert.Equal(new byte[] { 0, 0, 0, 0 }, payload);
+        }
     }
 
     [Fact]
@@ -284,7 +294,7 @@ public class GroupParticipationTests
             {
                 sawRequestAtCommit = group.HasRequest(userId);
                 Assert.True(request);
-                Assert.Equal(1500, limit);
+                Assert.Equal(50, limit);
 
                 return GroupJoinOutcome.Inserted;
             },
@@ -564,7 +574,7 @@ public class GroupParticipationTests
     }
 
     private static GroupParticipationService Service(FakeParticipationStore store, Group group, List<Group>? memberships = null, List<GameClient>? clients = null) =>
-        new(Manager(group, memberships), Snapshots(), Clients(clients ?? new()), store, new AccountSessionGate());
+        new(Manager(group, memberships), Snapshots(), Clients(clients ?? new()), store, new AccountSessionGate(), new TestGroupLimits());
 
     private static HabboStats Stats(int favourite = 0) =>
         new(0, 0, 0, 0, 0, 0, 0, 0, favourite, "");
@@ -650,6 +660,7 @@ public class GroupParticipationTests
 
     private sealed class FakeParticipationStore : IGroupParticipationStore
     {
+        public int CountMemberships(int userId) => throw new NotSupportedException();
         public Func<int, int, bool, int, GroupJoinOutcome> OnJoin { get; init; } = (_, _, _, _) => GroupJoinOutcome.Inserted;
         public Func<int, int, bool> OnFavourite { get; init; } = (_, _) => true;
         public List<object[]> Joins { get; } = new();

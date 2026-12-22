@@ -10,6 +10,7 @@ public class Group
     // The sizes of `groups.name` and `groups.desc`.
     public const int MaxNameLength = 50;
     public const int MaxDescriptionLength = 255;
+    public const int MaxMembers = 50000;
 
     private static readonly GroupAppearance EmptyAppearance = new("", 0, 0);
     private volatile GroupAppearance? _appearance;
@@ -77,6 +78,8 @@ public class Group
     }
 
     public int MemberCount => _members.Count + _administrators.Count;
+
+    public bool IsFull => MemberCount >= MaxMembers;
 
     public int RequestCount => _requests.Count;
 

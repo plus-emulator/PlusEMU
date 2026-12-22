@@ -7,7 +7,7 @@ namespace Plus.HabboHotel.Groups;
 [Singleton]
 public interface IGroupMembershipMutationStore
 {
-    bool Accept(int groupId, int userId);
+    GroupJoinOutcome Accept(int groupId, int userId, int membershipLimit);
     bool Decline(int groupId, int userId);
     bool SetAdmin(int groupId, int userId, bool isAdmin);
     DateTimeOffset? JoinedAt(int groupId, int userId);
@@ -15,11 +15,21 @@ public interface IGroupMembershipMutationStore
 
 public sealed class GroupMembershipMutationStore(IDatabase database) : IGroupMembershipMutationStore
 {
-    public bool Accept(int groupId, int userId)
+    // Locks the account and group rows in the same order as a normal join, so both paths count memberships under one lock.
+    public GroupJoinOutcome Accept(int groupId, int userId, int membershipLimit)
     {
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
+
+        if (!GroupParticipationStore.LockAccount(connection, transaction, userId) || GroupParticipationStore.LockGroup(connection, transaction, groupId) is null) {
+            return GroupJoinOutcome.Refused;
+        }
+
+        if (GroupParticipationStore.CountMemberships(connection, userId, transaction) >= membershipLimit) {
+            return GroupJoinOutcome.LimitReached;
+        }
+
         var inserted = connection.Execute(
             "INSERT INTO group_memberships (user_id, group_id, `rank`, joined_at) VALUES (@userId, @groupId, 0, UTC_TIMESTAMP(6))",
             new { userId, groupId }, transaction);
@@ -28,12 +38,12 @@ public sealed class GroupMembershipMutationStore(IDatabase database) : IGroupMem
             new { userId, groupId }, transaction);
 
         if (inserted != 1 || removed != 1) {
-            return false;
+            return GroupJoinOutcome.Refused;
         }
 
         transaction.Commit();
 
-        return true;
+        return GroupJoinOutcome.Inserted;
     }
 
     public bool SetAdmin(int groupId, int userId, bool isAdmin)

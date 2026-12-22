@@ -405,6 +405,15 @@ public partial class RoomUserManager
         session.Send(new RaidProtectionCapabilityComposer(_room.RoomId, level >= 3));
     }
 
+    public void RefreshAllControllerRights()
+    {
+        foreach (var user in GetRoomUsers().ToList()) {
+            if (user.GetClient() is { } client) {
+                RefreshControllerRights(client);
+            }
+        }
+    }
+
     // The entrant's controller level and Wired permissions follow the room's labels, then YouAreOwner for the owner.
     public void SendEntryRights(GameClient session)
     {

@@ -551,6 +551,32 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(OwnGroup, hotel.VisitorStats.FavouriteGroupId);
     }
 
+    [Fact]
+    public async Task ANewNameOrDescriptionReloadsTheHomeRoomForEverybody()
+    {
+        var hotel = GroupHotel();
+        _room.ExtraFlood = 2;
+        _client.Packets.Clear();
+        var service = new GroupAppearanceService(hotel.Manager, new FakeWordFilter(), Proxy<IGroupAppearanceStore>((_, _) => true),
+            Proxy<IRoomManager>((_, args) =>
+            {
+                args[1] = _room;
+
+                return (uint)args[0]! == hotel.Groups[OwnGroup].RoomId;
+            }));
+
+        await service.UpdateIdentity(_client, new(OwnGroup, "Crew 2", "new"));
+
+        uint[] reload =
+        [
+            ServerPacketHeader.RoomInfoUpdatedComposer, ServerPacketHeader.RoomVisualizationSettingsComposer, ServerPacketHeader.RoomChatSettingsComposer, ServerPacketHeader.WiredPermissionsComposer,
+            ServerPacketHeader.RaidProtectionCapabilityComposer
+        ];
+        Assert.Equal(reload, Headers(_client));
+        Assert.Equal(reload, Headers(hotel.VisitorClient));
+        Assert.Equal(new byte[] { 0, 0, 0, 2 }, _client.Packets[2].Body);
+    }
+
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
@@ -707,6 +733,7 @@ public partial class PlacedFurniRoomTests
                         throw new NotSupportedException(method);
                 }
             });
+            Manager = manager;
             var snapshots = Proxy<IGroupInfoSnapshotService>((_, args) =>
             {
                 var group = (Group)args[0]!;
@@ -723,10 +750,11 @@ public partial class PlacedFurniRoomTests
             var events = new GroupMembershipEvents(clients);
             var store = new GroupWiredInvitationStore(Invitations);
             var gate = new AccountSessionGate();
-            Participation = new GroupParticipationService(manager, snapshots, clients, new GroupWiredJoinStore(Invitations), gate, store, events);
+            Participation = new GroupParticipationService(manager, snapshots, clients, new GroupWiredJoinStore(Invitations), gate, new TestGroupLimits(), store, events);
             Mutation = new GroupMembershipMutationService(manager, rooms,
                 Proxy<IGroupMemberIdentityLookup>((_, args) => new GroupMemberIdentity((int)args[0]!, "guest", "hr-1")),
-                Proxy<IGroupMembershipMutationStore>((method, _) => method == nameof(IGroupMembershipMutationStore.JoinedAt) ? null : true), clients, Participation, new GroupInvitationService(store, Participation, manager, clients, TimeProvider.System));
+                Proxy<IGroupMembershipMutationStore>((method, _) => method == nameof(IGroupMembershipMutationStore.JoinedAt) ? null : GroupJoinOutcome.Inserted), clients, Participation, new TestGroupLimits(),
+                new GroupInvitationService(store, Participation, manager, clients, new TestGroupLimits(), TimeProvider.System));
             Removal = new GroupRemovalService(manager, rooms, Proxy<ISettingsManager>((_, _) => "0"), clients,
                 Proxy<IGroupRemovalStore>((method, args) =>
                 {
@@ -736,10 +764,11 @@ public partial class PlacedFurniRoomTests
 
                     return true;
                 }), gate, events);
-            InvitationService = new GroupInvitationService(store, Participation, manager, clients, TimeProvider.System);
+            InvitationService = new GroupInvitationService(store, Participation, manager, clients, new TestGroupLimits(), TimeProvider.System);
             Wired = new WiredGroupMembership(manager, InvitationService, Removal);
         }
 
+        public IGroupManager Manager { get; }
         public RoomUser Owner { get; }
         public RoomUser Visitor { get; }
         public TestClient VisitorClient { get; }
@@ -759,6 +788,8 @@ public partial class PlacedFurniRoomTests
 
     private sealed class GroupWiredJoinStore(Dictionary<(int GroupId, int UserId), GroupInvitation> invitations) : IGroupParticipationStore
     {
+        public int CountMemberships(int userId) => throw new NotSupportedException();
+
         public GroupJoinOutcome Join(int userId, int groupId, bool request, int membershipLimit)
         {
             if (!request) {

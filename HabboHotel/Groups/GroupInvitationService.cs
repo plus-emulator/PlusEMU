@@ -20,7 +20,9 @@ public enum GroupInvitationResult
     Unavailable = 1,
     GroupUnavailable = 2,
     NoPermission = 3,
+    GroupFull = 4,
     MembershipLimit = 5,
+    ClubRequired = 6,
     Invalid = 7,
     AlreadyMember = 9,
     SettingsRefused = 11,
@@ -54,7 +56,7 @@ public interface IGroupInvitationService
 }
 
 public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupParticipationService participation, IGroupManager groups,
-    IGameClientManager clients, TimeProvider time) : IGroupInvitationService
+    IGameClientManager clients, IGroupLimits limits, TimeProvider time) : IGroupInvitationService
 {
     private const int FriendsWithRelationship = 1;
     private const int Nobody = 2;
@@ -94,8 +96,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
                 : !invitee.Friend ? GroupInvitationResult.FriendsOnly
                 : invitee.Blocked ? GroupInvitationResult.Blocked
                 : invitee.Mode == Nobody || invitee.Mode == FriendsWithRelationship && !invitee.HasRelationship ? GroupInvitationResult.SettingsRefused
-                : invitee.Memberships >= GroupParticipationService.MaxGroupsPerUser ? GroupInvitationResult.MembershipLimit
-                : Send(session, group!, userId, 0);
+                : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, 0);
         }
 
         session.Send(new GroupInvitationSentComposer(groupId, userId, result));
@@ -116,8 +117,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
             result = !invitee.Exists ? GroupInvitationResult.Unavailable
                 : invitee.Blocked ? GroupInvitationResult.Blocked
-                : invitee.Memberships >= GroupParticipationService.MaxGroupsPerUser ? GroupInvitationResult.MembershipLimit
-                : Send(session, group!, userId, room.Id);
+                : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, room.Id);
         }
 
         session.Send(new GroupInvitationSentComposer(groupId, userId, result));
@@ -166,11 +166,12 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         var result = outcome switch
         {
             GroupJoinOutcome.AlreadyPresent => GroupInvitationResult.AlreadyMember,
-            GroupJoinOutcome.LimitReached => GroupInvitationResult.MembershipLimit,
+            GroupJoinOutcome.GroupFull => GroupInvitationResult.GroupFull,
+            GroupJoinOutcome.LimitReached => LimitResult(limits.For(userId)),
             _ => GroupInvitationResult.Unavailable
         };
-        session.Send(new GroupInvitationActionResultComposer(invitationId, group.Id, action, result, result == GroupInvitationResult.MembershipLimit,
-            store.Count(userId), null));
+        session.Send(new GroupInvitationActionResultComposer(invitationId, group.Id, action, result,
+            outcome is GroupJoinOutcome.GroupFull or GroupJoinOutcome.LimitReached, store.Count(userId), null));
     }
 
     public void RejectAll(GameClient session)
@@ -237,24 +238,38 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         return userId == actorId || group.IsMember(userId) ? GroupInvitationResult.AlreadyMember : GroupInvitationResult.Ok;
     }
 
+    private GroupInvitationResult? LimitRefusal(Group group, int userId, GroupInvitee invitee)
+    {
+        if (group.IsFull) {
+            return GroupInvitationResult.GroupFull;
+        }
+
+        var limit = limits.For(userId);
+
+        return invitee.Memberships >= limit.Groups ? LimitResult(limit) : null;
+    }
+
+    private static GroupInvitationResult LimitResult(GroupMembershipLimit limit) =>
+        limit.Club ? GroupInvitationResult.MembershipLimit : GroupInvitationResult.ClubRequired;
+
     private GroupInvitationResult Send(GameClient session, Group group, int userId, uint roomId) =>
         AllowInvite(session) ? Invite(group, userId, session.GetHabbo().Id, session.GetHabbo().Username, roomId) : GroupInvitationResult.TooMany;
 
     private void SendRemoved(GroupInvitation invitation) =>
         clients.GetClientByUserId(invitation.UserId)?.Send(GroupInvitationChangedComposer.Removed(invitation.Id, invitation.GroupId, store.Count(invitation.UserId)));
 
-    // At most 5 manual invitations per inviter in 30 seconds.
+    // At most 100 manual invitations per inviter in two minutes.
     private bool AllowInvite(GameClient session)
     {
         var sent = _recent.GetOrCreateValue(session);
         var now = time.GetUtcNow();
 
         lock (sent) {
-            while (sent.TryPeek(out var oldest) && oldest <= now.AddSeconds(-30)) {
+            while (sent.TryPeek(out var oldest) && oldest <= now.AddSeconds(-120)) {
                 sent.Dequeue();
             }
 
-            if (sent.Count >= 5) {
+            if (sent.Count >= 100) {
                 return false;
             }
 

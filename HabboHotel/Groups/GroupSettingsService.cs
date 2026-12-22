@@ -65,22 +65,11 @@ public sealed class GroupSettingsService(
                 }
             }
 
-            PublishRoomRights(group);
+            if (rooms.TryGetRoom(group.RoomId, out var room)) {
+                room.GetRoomUserManager().RefreshAllControllerRights();
+            }
 
             return Task.CompletedTask;
-        }
-    }
-
-    private void PublishRoomRights(Group group)
-    {
-        if (!rooms.TryGetRoom(group.RoomId, out var room)) {
-            return;
-        }
-
-        foreach (var user in room.GetRoomUserManager().GetRoomUsers().ToList()) {
-            if (user.GetClient() is { } client) {
-                room.GetRoomUserManager().RefreshControllerRights(client);
-            }
         }
     }
 }

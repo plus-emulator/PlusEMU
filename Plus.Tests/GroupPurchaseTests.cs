@@ -30,6 +30,7 @@ public class GroupPurchaseTests
     private string? _createdBadge;
     private bool _createSucceeds = true;
     private bool _creationThrows;
+    private int _memberships;
     private string _cost = "150";
     private Func<string, string> _filter = text => text;
     private string _expectedName = "test";
@@ -75,7 +76,8 @@ public class GroupPurchaseTests
         var filter = Proxy<IWordFilterManager>((_, args) => _filter((string)args[0]!));
         var settings = Proxy<ISettingsManager>((_, _) => _cost);
         _handler = new PurchaseGroupEvent(new GroupPurchaseService(
-            groups, roomLoader, filter, settings, new AccountSessionGate(),
+            groups, roomLoader, filter, settings, new AccountSessionGate(), new TestGroupLimits(),
+            Proxy<IGroupParticipationStore>((method, _) => method == nameof(IGroupParticipationStore.CountMemberships) ? _memberships : throw new NotSupportedException(method)),
             TestLogging.For<GroupPurchaseService>()));
     }
 
@@ -160,6 +162,21 @@ public class GroupPurchaseTests
         Assert.Equal(1000, _client.GetHabbo().Credits);
         Assert.Null(_createdBadge);
         Assert.Equal(new[] { ServerPacketHeader.GuildEditFailedComposer }, _client.Sent);
+    }
+
+    [Fact]
+    public async Task AUserAtHisGroupLimitCreatesNoGroup()
+    {
+        _memberships = 50;
+        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7, Credits = 1000, Access = _client.GetHabbo().Access });
+
+        await _handler.Parse(client, PurchasePacket(3, 1));
+
+        Assert.Equal(1000, client.GetHabbo().Credits);
+        Assert.Null(_createdBadge);
+        var (header, body) = Assert.Single(sent);
+        Assert.Equal(ServerPacketHeader.GuildEditFailedComposer, header);
+        Assert.Equal(3, BinaryPrimitives.ReadInt32BigEndian(body));
     }
 
     [Fact]

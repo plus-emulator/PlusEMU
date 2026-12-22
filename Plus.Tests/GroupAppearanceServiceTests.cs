@@ -46,7 +46,7 @@ public sealed class GroupAppearanceServiceTests
         var service = new GroupAppearanceService(
             Proxy<IGroupManager>((method, args) => { order.Add("lookup"); args[1] = null; return false; }),
             new RecordingFilter(value => { order.Add("filter:" + value); return "filtered-" + value; }),
-            new RecordingStore());
+            new RecordingStore(), NoRooms());
         var (client, sent) = Client(7);
 
         await service.UpdateIdentity(client, new(9, "name", "description"));
@@ -212,6 +212,8 @@ public sealed class GroupAppearanceServiceTests
         }
     }
 
+    private static IRoomManager NoRooms() => Proxy<IRoomManager>((_, args) => { args[1] = null; return false; });
+
     private static GroupAppearanceService Service(Group group, RecordingStore store, Func<string, string>? filter = null) => new(
         Proxy<IGroupManager>((method, args) =>
         {
@@ -224,7 +226,7 @@ public sealed class GroupAppearanceServiceTests
             return true;
         }),
         new RecordingFilter(filter ?? (value => value)),
-        store);
+        store, NoRooms());
 
     private static Group Group() => new(9, "Crew", "description", "b05114s06114", 42, 7,
         DateTimeOffset.UnixEpoch, 0, 3, 4, 0, false, new([], [], []));

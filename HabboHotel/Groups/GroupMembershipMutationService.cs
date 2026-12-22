@@ -50,6 +50,7 @@ public sealed class GroupMembershipMutationService(
     IGroupMembershipMutationStore store,
     IGameClientManager clients,
     IGroupParticipationService participation,
+    IGroupLimits limits,
     IGroupInvitationService? invitations = null) : IGroupMembershipMutationService
 {
     public Task Accept(GameClient session, int groupId, int userId)
@@ -75,9 +76,25 @@ public sealed class GroupMembershipMutationService(
                 return Task.CompletedTask;
             }
 
-            var identity = identities.Find(userId);
+            if (group.IsFull) {
+                session.Send(new HabboGroupJoinFailedComposer(HabboGroupJoinFailedComposer.Full));
 
-            if (!store.Accept(group.Id, userId)) {
+                return Task.CompletedTask;
+            }
+
+            var identity = identities.Find(userId);
+            var limit = limits.For(userId);
+            var outcome = store.Accept(group.Id, userId, limit.Groups);
+
+            if (outcome == GroupJoinOutcome.LimitReached) {
+                session.Send(new HabboGroupJoinFailedComposer(limit.Club
+                    ? HabboGroupJoinFailedComposer.MemberMembershipLimit
+                    : HabboGroupJoinFailedComposer.MemberClubRequired));
+
+                return Task.CompletedTask;
+            }
+
+            if (outcome != GroupJoinOutcome.Inserted) {
                 return Task.CompletedTask;
             }
 

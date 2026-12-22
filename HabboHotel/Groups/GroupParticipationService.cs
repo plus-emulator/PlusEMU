@@ -26,9 +26,8 @@ public interface IGroupParticipationService
 // Lock order is account gate, then group lock, then the database rows. Each operation holds the gate until its packets are sent,
 // so two requests from one account publish in the same order their writes commit.
 public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSnapshotService groupInfo, IGameClientManager clients,
-    IGroupParticipationStore store, IAccountSessionGate accounts, IGroupInvitationStore? invitations = null, IGroupMembershipEvents? membership = null) : IGroupParticipationService
+    IGroupParticipationStore store, IAccountSessionGate accounts, IGroupLimits limits, IGroupInvitationStore? invitations = null, IGroupMembershipEvents? membership = null) : IGroupParticipationService
 {
-    public const int MaxGroupsPerUser = 1500;
 
     public Task Join(GameClient session, int groupId)
     {
@@ -57,14 +56,19 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 return Task.CompletedTask;
             }
 
-            // The store repeats the limit under the account row lock, so concurrent joins across groups cannot exceed it.
+            if (group.IsFull) {
+                session.Send(new HabboGroupJoinFailedComposer(HabboGroupJoinFailedComposer.Full));
+
+                return Task.CompletedTask;
+            }
+
+            // The store checks the limit under the account row lock, so concurrent joins across groups cannot exceed it.
             var invitation = invitations?.Find(group.Id, habbo.Id);
-            var outcome = groups.GetGroupsForUser(habbo.Id).Count >= MaxGroupsPerUser
-                ? GroupJoinOutcome.LimitReached
-                : store.Join(habbo.Id, group.Id, group.Type == GroupType.Locked, MaxGroupsPerUser);
+            var limit = limits.For(habbo.Id);
+            var outcome = store.Join(habbo.Id, group.Id, group.Type == GroupType.Locked, limit.Groups);
 
             if (outcome == GroupJoinOutcome.LimitReached) {
-                session.Send(new HabboGroupJoinFailedComposer(HabboGroupJoinFailedComposer.MembershipLimit));
+                session.Send(new HabboGroupJoinFailedComposer(limit.Club ? HabboGroupJoinFailedComposer.MembershipLimit : HabboGroupJoinFailedComposer.ClubRequired));
 
                 return Task.CompletedTask;
             }
@@ -110,9 +114,9 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 return Task.FromResult(GroupJoinOutcome.Refused);
             }
 
-            var outcome = !found.IsMember(habbo.Id) && groups.GetGroupsForUser(habbo.Id).Count >= MaxGroupsPerUser
-                ? GroupJoinOutcome.LimitReached
-                : invitations.Accept(habbo.Id, found.Id, MaxGroupsPerUser);
+            var outcome = found.IsFull && !found.IsMember(habbo.Id)
+                ? GroupJoinOutcome.GroupFull
+                : invitations.Accept(habbo.Id, found.Id, limits.For(habbo.Id).Groups);
 
             if (outcome == GroupJoinOutcome.Inserted) {
                 found.HandleRequest(habbo.Id, true);

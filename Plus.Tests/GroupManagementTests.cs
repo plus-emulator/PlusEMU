@@ -453,12 +453,12 @@ public class GroupManagementTests : IDisposable
             Proxy<IGroupMemberIdentityLookup>((method, args) => method == nameof(IGroupMemberIdentityLookup.Find) && identities && _clients.TryGetValue((int)args[0]!, out var client)
                 ? new GroupMemberIdentity(client.GetHabbo().Id, client.GetHabbo().Username, client.GetHabbo().Look)
                 : null),
-            new SuccessfulMutationStore(), TestGameClientManager.Empty, null!);
+            new SuccessfulMutationStore(), TestGameClientManager.Empty, null!, new TestGroupLimits());
 
     private IGroupAppearanceService Appearance(Group group) => new GroupAppearanceService(
         GroupSource(group),
         Proxy<IWordFilterManager>((method, args) => method == nameof(IWordFilterManager.CheckMessage) ? args[0] : throw new InvalidOperationException(method)),
-        new GroupAppearanceStore(_database));
+        new GroupAppearanceStore(_database), Proxy<IRoomManager>((_, args) => { args[1] = null; return false; }));
 
     private static FlashIncomingPacket Packet(params object[] values)
     {
@@ -516,7 +516,7 @@ public class GroupManagementTests : IDisposable
 
     private sealed class SuccessfulMutationStore : IGroupMembershipMutationStore
     {
-        public bool Accept(int groupId, int userId) => true;
+        public GroupJoinOutcome Accept(int groupId, int userId, int membershipLimit) => GroupJoinOutcome.Inserted;
         public bool Decline(int groupId, int userId) => true;
         public bool SetAdmin(int groupId, int userId, bool isAdmin) => true;
         public DateTimeOffset? JoinedAt(int groupId, int userId) => null;

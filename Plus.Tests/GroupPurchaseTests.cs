@@ -78,6 +78,7 @@ public class GroupPurchaseTests
         _handler = new PurchaseGroupEvent(new GroupPurchaseService(
             groups, roomLoader, filter, settings, new AccountSessionGate(), new TestGroupLimits(),
             Proxy<IGroupParticipationStore>((method, _) => method == nameof(IGroupParticipationStore.CountMemberships) ? _memberships : throw new NotSupportedException(method)),
+            Proxy<IRoomManager>((method, _) => method == nameof(IRoomManager.TryGetRoom) ? false : throw new NotSupportedException(method)), null!,
             TestLogging.For<GroupPurchaseService>()));
     }
 

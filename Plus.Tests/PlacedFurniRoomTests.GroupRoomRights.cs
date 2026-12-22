@@ -1,8 +1,13 @@
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
+using Plus.Core.Settings;
 using Plus.HabboHotel.Cache;
 using Plus.HabboHotel.Groups;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Chat.Filter;
+using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Authentication;
 using Xunit;
 
 namespace Plus.Tests;
@@ -89,6 +94,45 @@ public partial class PlacedFurniRoomTests
                 client.Packets.Where(packet => !IsControllerPacket(packet)).Select(packet => packet.Header));
             Assert.Equal(admin, RaidProtection(client));
         }
+    }
+
+    [Fact]
+    public async Task ANewGroupTakesTheRoomRightsAwayInTheLoadedRoom()
+    {
+        _client.GetHabbo().Access = UserAccess.Create([], [new(PermissionKeys.ClubAccess, false)]);
+        _room.UsersWithRights = [8, 9];
+        var holder = new TestClient();
+        var user = Admit(holder, 8, "holder");
+        var visitor = new TestClient();
+        visitor.SetHabbo(new Habbo { Id = 10, Username = "visitor", CurrentRoom = _room, Access = UserAccess.Empty, IgnoresComponent = new([]) });
+        Assert.True(_room.GetRoomUserManager().AddAvatarToRoom(visitor));
+        holder.Packets.Clear();
+        visitor.Packets.Clear();
+        var purchases = new GroupPurchaseService(
+            Proxy<IGroupManager>((method, args) =>
+            {
+                if (method == "get_BadgePartIds") {
+                    return GroupBadgeTestIds.Habbo;
+                }
+
+                args[7] = GroupWithAdmins();
+
+                return true;
+            }),
+            Proxy<IRoomDataLoader>((_, args) => (args[1] = _room.Data) != null),
+            Proxy<IWordFilterManager>((_, args) => args[0]), Proxy<ISettingsManager>((_, _) => "0"), new AccountSessionGate(), new TestGroupLimits(),
+            Proxy<IGroupParticipationStore>((_, _) => 0), Proxy<IRoomManager>((_, args) => (args[1] = _room) != null),
+            new RoomRightsService(null!, null!, null!), TestLogging.For<GroupPurchaseService>());
+
+        await purchases.Purchase(_client, new("name", "", _room.Id, 1, 1, [new(1, 1, 4)]));
+
+        Assert.NotNull(_room.Group);
+        Assert.Empty(_room.UsersWithRights);
+        Assert.Equal([ServerPacketHeader.YouAreNotControllerComposer, ServerPacketHeader.WiredPermissionsComposer, ServerPacketHeader.RaidProtectionCapabilityComposer],
+            holder.Packets.Select(packet => packet.Header));
+        Assert.False(RaidProtection(holder));
+        Assert.False(user.Statusses.ContainsKey("flatctrl"));
+        Assert.Empty(visitor.Packets);
     }
 
     private static bool IsControllerPacket((uint Header, byte[] Body) packet) =>

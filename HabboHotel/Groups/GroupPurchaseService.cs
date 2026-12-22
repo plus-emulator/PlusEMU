@@ -42,6 +42,8 @@ public sealed class GroupPurchaseService(
     IAccountSessionGate accounts,
     IGroupLimits limits,
     IGroupParticipationStore participation,
+    IRoomManager loadedRooms,
+    IRoomRightsService rights,
     ILogger<GroupPurchaseService> logger) : IGroupPurchaseService
 {
     private const string FailureMessage =
@@ -115,6 +117,10 @@ public sealed class GroupPurchaseService(
             }
 
             session.Send(new NewGroupInfoComposer(room.Id, group.Id));
+        }
+
+        if (loadedRooms.TryGetRoom(request.RoomId, out var home)) {
+            rights.Clear(home);
         }
     }
 

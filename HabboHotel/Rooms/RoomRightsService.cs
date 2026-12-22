@@ -15,6 +15,9 @@ public interface IRoomRightsService
     void Remove(Room room, GameClient session, IReadOnlyList<int> userIds);
     void RemoveAll(Room room, GameClient session);
     void RemoveOwn(Room room, GameClient session);
+
+    /// <summary>Empties the rights list of a loaded room whose stored rights are already deleted.</summary>
+    void Clear(Room room);
 }
 
 public interface IRoomRightsStore
@@ -177,6 +180,16 @@ public sealed class RoomRightsService(IRoomRightsStore store, ILanguageManager l
         store.Remove(room.Id, [userId]);
         room.UsersWithRights.Remove(userId);
         RefreshRights(room, userId);
+    }
+
+    public void Clear(Room room)
+    {
+        var holders = room.UsersWithRights.ToArray();
+        room.UsersWithRights.Clear();
+
+        foreach (var userId in holders) {
+            RefreshRights(room, userId);
+        }
     }
 
     private static void RefreshRights(Room room, int userId)

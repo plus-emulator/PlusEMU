@@ -30,6 +30,8 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
     : ITargetedOfferService
 {
     private const int LastTrackingState = 6;
+    // The client's quantity field takes no more than this.
+    private const int MaxAmount = 999;
 
     public void SendNext(GameClient session)
     {
@@ -55,8 +57,8 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
         var habbo = session.GetHabbo();
         var now = clock.GetUtcNow();
 
-        if (Sellable(habbo, now).FirstOrDefault(found => found.Offer.Id == offerId) is not { } sale || amount < 1 || amount > sale.Offer.Remaining
-            || sale.Offer.Price.Times(amount) is not { } total) {
+        if (Sellable(habbo, now).FirstOrDefault(found => found.Offer.Id == offerId) is not { } sale || amount is < 1 or > MaxAmount
+            || amount > sale.Offer.Remaining || sale.Offer.Price.Times(amount) is not { } total) {
             return;
         }
 

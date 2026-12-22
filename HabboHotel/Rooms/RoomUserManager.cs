@@ -386,6 +386,7 @@ public partial class RoomUserManager
         }
 
         var level = ControllerLevel(session);
+        var previous = user.Statusses.TryGetValue("flatctrl", out var sent) && int.TryParse(sent, out var sentLevel) ? sentLevel : 0;
         user.RemoveStatus("flatctrl");
         user.RemoveStatus("flatctrl 1");
         user.RemoveStatus("flatctrl 3");
@@ -395,8 +396,13 @@ public partial class RoomUserManager
         }
 
         user.UpdateNeeded = true;
-        session.Send(new YouAreControllerComposer(_room.Id, level));
+
+        if (level != previous) {
+            session.Send(level > 0 ? new YouAreControllerComposer(_room.Id, level) : new YouAreNotControllerComposer(_room.Id));
+        }
+
         _room.GetWired()?.SendPermissions(session);
+        session.Send(new RaidProtectionCapabilityComposer(_room.RoomId, level >= 3));
     }
 
     // The entrant's controller level and Wired permissions follow the room's labels, then YouAreOwner for the owner.

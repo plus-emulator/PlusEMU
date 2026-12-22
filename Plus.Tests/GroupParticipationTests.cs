@@ -169,7 +169,7 @@ public class GroupParticipationTests
                 Assert.True(group.HasRequest(8));
 
                 return true;
-            }));
+            }), TestGameClientManager.Empty);
         var participation = new GroupParticipationService(Manager(group, null), snapshots,
             Clients(new()), new FakeParticipationStore(), new AccountSessionGate());
         var (member, _) = HabbiconTestSupport.Client(new Habbo { Id = 8, Username = "Bob" });
@@ -632,7 +632,8 @@ public class GroupParticipationTests
 
             return Task.CompletedTask;
         }
-        public Task<GroupJoinOutcome> AcceptInvitation(GameClient session, int groupId) => Task.FromResult(GroupJoinOutcome.Refused);
+        public Task<GroupJoinOutcome> AcceptInvitation(GameClient session, int groupId, Action<Group> joined) => Task.FromResult(GroupJoinOutcome.Refused);
+        public void PublishApproval(GameClient member, Group group) => throw new NotSupportedException();
         public Task SetFavourite(GameClient session, int groupId)
         {
             Favourites.Add(new object[] { groupId });

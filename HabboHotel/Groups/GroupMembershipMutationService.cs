@@ -48,7 +48,8 @@ public sealed class GroupMembershipMutationService(
     IRoomManager rooms,
     IGroupMemberIdentityLookup identities,
     IGroupMembershipMutationStore store,
-    IGroupMembershipEvents? membership = null,
+    IGameClientManager clients,
+    IGroupParticipationService participation,
     IGroupInvitationService? invitations = null) : IGroupMembershipMutationService
 {
     public Task Accept(GameClient session, int groupId, int userId)
@@ -81,9 +82,13 @@ public sealed class GroupMembershipMutationService(
             }
 
             group.HandleRequest(userId, true);
-            PublishController(group, userId);
             SendMemberUpdate(session, group, userId, 2, identity);
-            membership?.Changed(group.Id, userId, true);
+
+            if (clients.GetClientByUserId(userId) is { } member) {
+                participation.PublishApproval(member, group);
+                session.Send(new RefreshFavouriteGroupComposer(userId));
+            }
+
             invitations?.Cancel(group.Id, userId);
 
             return Task.CompletedTask;
@@ -110,17 +115,14 @@ public sealed class GroupMembershipMutationService(
                 return Task.CompletedTask;
             }
 
-            if (!group.HasRequest(userId)) {
-                SendNoRequest(session, group, userId);
+            if (group.HasRequest(userId)) {
+                if (!store.Decline(group.Id, userId)) {
+                    return Task.CompletedTask;
+                }
 
-                return Task.CompletedTask;
+                group.HandleRequest(userId, false);
             }
 
-            if (!store.Decline(group.Id, userId)) {
-                return Task.CompletedTask;
-            }
-
-            group.HandleRequest(userId, false);
             session.Send(new UnknownGroupComposer(group.Id, userId));
 
             return Task.CompletedTask;

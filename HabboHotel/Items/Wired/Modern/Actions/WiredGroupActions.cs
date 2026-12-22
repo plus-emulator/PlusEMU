@@ -14,8 +14,13 @@ public static class WiredGroupActions
     public const int Joined = 0;
     public const int Left = 1;
     public const string NotOwnedKey = "wiredfurni.error.group_not_owned";
+    public const string OwnerOnlyKey = "wiredfurni.error.owner_only";
 
     public static readonly IReadOnlySet<string> Names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Invite, Remove };
+
+    /// <summary>Only the owner of a group effect reads and changes it.</summary>
+    public static bool IsClosedTo(IWiredItem box, int userId) => box is IWiredConfiguredItem configured && Names.Contains(configured.Descriptor.CanonicalName)
+        && box.Item.UserId != userId;
 
     private static int P(WiredConfiguration config, int index) => config.IntParams.Length > index ? config.IntParams[index] : 0;
 
@@ -32,7 +37,7 @@ public static class WiredGroupActions
 
         foreach (var user in users.Where(user => !user.IsBot)) {
             changed |= name.Equals(Invite, StringComparison.OrdinalIgnoreCase)
-                ? groups.Invite(groupId, user, context.Room.Id)
+                ? groups.Invite(groupId, user, context.Room)
                 : groups.Remove(groupId, user, P(config, 1) == 1);
         }
 

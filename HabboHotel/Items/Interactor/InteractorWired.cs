@@ -2,6 +2,7 @@ using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Settings;
 
 namespace Plus.HabboHotel.Items.Interactor;
@@ -40,6 +41,12 @@ public class InteractorWired : IFurniInteractor
 
         if (box is not IWiredConfiguredItem configured) {
             session.Send(new WiredValidationErrorComposer("This box has no supported native editor conversion."));
+
+            return;
+        }
+
+        if (WiredGroupActions.IsClosedTo(box, session.GetHabbo()?.Id ?? 0)) {
+            session.Send(new WiredValidationErrorComposer(WiredGroupActions.OwnerOnlyKey));
 
             return;
         }

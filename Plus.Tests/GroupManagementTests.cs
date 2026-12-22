@@ -32,7 +32,7 @@ public class GroupManagementTests : IDisposable
         new(groups, rooms, settings ?? Proxy<ISettingsManager>((_, _) => "50"),
             Proxy<IGameClientManager>((method, args) => method == "GetClientByUserId"
                 ? _clients.GetValueOrDefault((int)args[0]!) : throw new InvalidOperationException(method)),
-            GroupInfo(), new GroupRemovalStore(_database), new AccountSessionGate());
+            new GroupRemovalStore(_database), new AccountSessionGate());
 
     private readonly FieldInfo _gameField = typeof(PlusEnvironment).GetField("_game", BindingFlags.Static | BindingFlags.NonPublic)!;
     private readonly FieldInfo _databaseField = typeof(PlusEnvironment).GetField("_database", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -148,7 +148,7 @@ public class GroupManagementTests : IDisposable
 
             return false;
         });
-        var settings = new GroupSettingsService(GroupSource(group), rooms, new GroupSettingsStore(_database));
+        var settings = new GroupSettingsService(GroupSource(group), rooms, new GroupSettingsStore(_database), TestGameClientManager.Empty);
         await new UpdateGroupSettingsEvent(settings).Parse(client, Packet(group.Id, 1, 0, true));
 
         Assert.Equal(GroupType.Locked, group.Type);
@@ -277,6 +277,7 @@ public class GroupManagementTests : IDisposable
         var manager = new RoomUserManager(room, TestRoomUserStore.Instance, TimeProvider.System, new TestRewardProgress(), TestChatEmotions.Unused, TestBotAiFactory.Inert, TestGameClientManager.Empty, TestItemRuntime.Travel, TestItemRuntime.Settings);
         typeof(Room).GetField("_roomUserManager", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(room, manager);
         var roomUser = new RoomUser(8, group.RoomId, 3, room, targetClient, TestChatEmotions.Unused, TestRewardProgress.Unused);
+        roomUser.SetStatus("flatctrl", "3");
         roomUser.SetStatus("flatctrl 1", "");
         roomUser.SetStatus("flatctrl 3", "");
         var users = (ConcurrentDictionary<int, RoomUser>)typeof(RoomUserManager)
@@ -300,12 +301,12 @@ public class GroupManagementTests : IDisposable
         Assert.DoesNotContain("flatctrl 1", roomUser.Statusses.Keys);
         Assert.DoesNotContain("flatctrl 3", roomUser.Statusses.Keys);
         var targetHeaders = targetSent.Select(item => item.Header).ToList();
-        Assert.Contains(ServerPacketHeader.YouAreControllerComposer, targetHeaders);
+        Assert.Contains(ServerPacketHeader.YouAreNotControllerComposer, targetHeaders);
         var favouriteUpdate = targetSent.Single(item => item.Header == ServerPacketHeader.UpdateFavouriteGroupComposer).Payload;
         Assert.Equal(roomUser.VirtualId, BinaryPrimitives.ReadInt32BigEndian(favouriteUpdate));
         Assert.Equal(-1, BinaryPrimitives.ReadInt32BigEndian(favouriteUpdate.AsSpan(4)));
         Assert.Contains(ServerPacketHeader.RefreshFavouriteGroupComposer, targetHeaders);
-        Assert.Contains(ServerPacketHeader.GroupInfoComposer, targetHeaders);
+        Assert.Contains(ServerPacketHeader.GroupDetailsChangedComposer, targetHeaders);
         var refresh = sent.Single(item => item.Header == ServerPacketHeader.UnknownGroupComposer).Payload;
         Assert.Equal(group.Id, BinaryPrimitives.ReadInt32BigEndian(refresh));
         Assert.Equal(8, BinaryPrimitives.ReadInt32BigEndian(refresh.AsSpan(4)));
@@ -378,7 +379,7 @@ public class GroupManagementTests : IDisposable
         Assert.False(group.IsMember(11));
         Assert.False(group.IsAdmin(11));
         Assert.Contains("DELETE FROM `group_memberships`", string.Join("\n", _database.Statements));
-        Assert.Contains(ServerPacketHeader.GroupInfoComposer, sent.Select(item => item.Header));
+        Assert.Contains(ServerPacketHeader.GroupDetailsChangedComposer, sent.Select(item => item.Header));
     }
 
     [Fact]
@@ -452,26 +453,7 @@ public class GroupManagementTests : IDisposable
             Proxy<IGroupMemberIdentityLookup>((method, args) => method == nameof(IGroupMemberIdentityLookup.Find) && identities && _clients.TryGetValue((int)args[0]!, out var client)
                 ? new GroupMemberIdentity(client.GetHabbo().Id, client.GetHabbo().Username, client.GetHabbo().Look)
                 : null),
-            new SuccessfulMutationStore());
-
-    private IGroupInfoSnapshotService GroupInfo()
-    {
-        var clients = Proxy<IGameClientManager>((method, args) =>
-            method == "GetClientByUserId" ? _clients.GetValueOrDefault((int)args[0]!) : throw new InvalidOperationException(method));
-        var cache = Proxy<ICacheManager>((method, _) => method == "GenerateUser" ? null : throw new InvalidOperationException(method));
-
-        return new GroupInfoSnapshotService(clients, cache, _database,
-            Proxy<IRoomDataLoader>((method, args) =>
-            {
-                Assert.Equal(nameof(IRoomDataLoader.TryGetData), method);
-                var data = (RoomData)RuntimeHelpers.GetUninitializedObject(typeof(RoomData));
-                data.Id = (uint)args[0]!;
-                data.Name = "HQ";
-                args[1] = data;
-
-                return true;
-            }));
-    }
+            new SuccessfulMutationStore(), TestGameClientManager.Empty, null!);
 
     private IGroupAppearanceService Appearance(Group group) => new GroupAppearanceService(
         GroupSource(group),

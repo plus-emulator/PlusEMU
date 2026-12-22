@@ -61,7 +61,7 @@ public sealed class GroupInfoSnapshotService(IGameClientManager clientManager, I
             group.AdminOnlyDeco == 0,
             group.ForumEnabled,
             clientManager.GetClientByUserId(viewerId)?.GetHabbo()?.HabboStats?.FavouriteGroupId == group.Id,
-            group is { Type: GroupType.Private, AllowPrivateInvitations: false });
+            group.OwnerOnlyInvitations);
     }
 
     private string ResolveUsername(int userId)

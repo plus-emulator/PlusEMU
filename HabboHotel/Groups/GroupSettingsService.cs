@@ -1,5 +1,5 @@
 using System.Collections.Immutable;
-using Plus.Communication.Packets.Outgoing.Rooms.Permissions;
+using Plus.Communication.Packets.Outgoing.Groups;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.Utilities.DependencyInjection;
@@ -18,7 +18,8 @@ public interface IGroupSettingsService
 public sealed class GroupSettingsService(
     IGroupManager groups,
     IRoomManager rooms,
-    IGroupSettingsStore store) : IGroupSettingsService
+    IGroupSettingsStore store,
+    IGameClientManager clients) : IGroupSettingsService
 {
     public Task Update(GameClient session, GroupSettingsRequest request)
     {
@@ -48,6 +49,7 @@ public sealed class GroupSettingsService(
                 return Task.CompletedTask;
             }
 
+            var ownerOnlyInvitations = group.OwnerOnlyInvitations;
             group.Type = type;
             group.AllowPrivateInvitations = allowPrivateInvitations;
 
@@ -56,6 +58,13 @@ public sealed class GroupSettingsService(
             }
 
             group.AdminOnlyDeco = request.FurniOptions;
+
+            if (group.OwnerOnlyInvitations != ownerOnlyInvitations) {
+                foreach (var admin in group.GetAdministrators.Append(group.CreatorId).Distinct()) {
+                    clients.GetClientByUserId(admin)?.Send(new GroupDetailsChangedComposer(group.Id));
+                }
+            }
+
             PublishRoomRights(group);
 
             return Task.CompletedTask;
@@ -69,10 +78,6 @@ public sealed class GroupSettingsService(
         }
 
         foreach (var user in room.GetRoomUserManager().GetRoomUsers().ToList()) {
-            if (room.OwnerId == user.UserId || group.IsAdmin(user.UserId) || !group.IsMember(user.UserId)) {
-                continue;
-            }
-
             if (user.GetClient() is { } client) {
                 room.GetRoomUserManager().RefreshControllerRights(client);
             }

@@ -38,6 +38,8 @@ public interface IGroupInvitationService
     /// <summary>Invites a user who is not a member and shows it when the user is online. Inviter 0 is Wired.</summary>
     GroupInvitationResult Invite(Group group, int userId, int inviterId, string inviterName, uint roomId);
 
+    bool IsInvited(int groupId, int userId);
+
     void InviteFriend(GameClient session, int groupId, int userId);
     void InviteRoomUser(GameClient session, int userId);
     Task Respond(GameClient session, int invitationId, int answer);
@@ -80,6 +82,8 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
 
         return GroupInvitationResult.Ok;
     }
+
+    public bool IsInvited(int groupId, int userId) => store.Find(groupId, userId) != null;
 
     public void InviteFriend(GameClient session, int groupId, int userId)
     {
@@ -148,15 +152,21 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
             return;
         }
 
-        var result = await participation.AcceptInvitation(session, group.Id) switch
+        var outcome = await participation.AcceptInvitation(session, group.Id, joined => session.Send(new GroupInvitationActionResultComposer(invitationId,
+            joined.Id, action, GroupInvitationResult.Ok, false, store.Count(userId), GroupSummary.Capture(joined, userId))));
+
+        if (outcome == GroupJoinOutcome.Inserted) {
+            return;
+        }
+
+        var result = outcome switch
         {
-            GroupJoinOutcome.Inserted => GroupInvitationResult.Ok,
             GroupJoinOutcome.AlreadyPresent => GroupInvitationResult.AlreadyMember,
             GroupJoinOutcome.LimitReached => GroupInvitationResult.MembershipLimit,
             _ => GroupInvitationResult.Unavailable
         };
         session.Send(new GroupInvitationActionResultComposer(invitationId, group.Id, action, result, result == GroupInvitationResult.MembershipLimit,
-            store.Count(userId), result == GroupInvitationResult.Ok ? GroupSummary.Capture(group, userId) : null));
+            store.Count(userId), null));
     }
 
     public void RejectAll(GameClient session)
@@ -212,12 +222,12 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
             return GroupInvitationResult.GroupUnavailable;
         }
 
-        if (group.CreatorId != actorId && !group.IsAdmin(actorId)) {
-            return GroupInvitationResult.NoPermission;
+        if (group.OwnerOnlyInvitations && group.CreatorId != actorId) {
+            return GroupInvitationResult.PrivateGroup;
         }
 
-        if (group is { Type: GroupType.Private, AllowPrivateInvitations: false } && group.CreatorId != actorId) {
-            return GroupInvitationResult.PrivateGroup;
+        if (group.CreatorId != actorId && !group.IsAdmin(actorId)) {
+            return GroupInvitationResult.NoPermission;
         }
 
         return userId == actorId || group.IsMember(userId) ? GroupInvitationResult.AlreadyMember : GroupInvitationResult.Ok;

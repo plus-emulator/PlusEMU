@@ -194,7 +194,7 @@ public sealed class GroupRemovalServiceTests
         Assert.False(group.IsMember(8));
         Assert.False(group.IsAdmin(8));
         Assert.Equal(0, Assert.IsType<HabboStats>(target.GetHabbo().HabboStats).FavouriteGroupId);
-        Assert.Equal(new[] { ServerPacketHeader.GroupInfoComposer, ServerPacketHeader.RefreshFavouriteGroupComposer }, sent.Select(p => p.Header));
+        Assert.Equal(new[] { ServerPacketHeader.UnknownGroupComposer, ServerPacketHeader.RefreshFavouriteGroupComposer, ServerPacketHeader.GroupDetailsChangedComposer }, sent.Select(p => p.Header));
     }
 
     [Fact]
@@ -257,16 +257,15 @@ public sealed class GroupRemovalServiceTests
     [Theory]
     [InlineData(99, 99)]
     [InlineData(8, 99)]
-    public async Task ConfirmForANonMemberSendsTheNotMemberFailure(int actor, int target)
+    public async Task ConfirmForANonMemberSendsTheFurniCount(int actor, int target)
     {
         var group = Members();
         var store = new Store();
         var (client, sent) = Client(actor, 0);
         await Service(group, store, client).ConfirmRemove(client, group.Id, target);
         var (header, payload) = Assert.Single(sent);
-        Assert.Equal(ServerPacketHeader.GuildMemberMgmtFailedComposer, header);
-        Assert.Equal(new byte[] { 0, 0, 0, (byte)group.Id, 0, 0, 0, 0 }, payload);
-        Assert.Equal(0, store.Counts);
+        Assert.Equal(ServerPacketHeader.GuildMemberFurniCountInHQComposer, header);
+        Assert.Equal(new byte[] { 0, 0, 0, (byte)target, 0, 0, 0, 4 }, payload);
     }
 
     [Theory]
@@ -455,9 +454,6 @@ public sealed class GroupRemovalServiceTests
         Proxy<IRoomManager>((method, args) => { args[1] = null; return false; }),
         Proxy<ISettingsManager>((_, _) => "50"),
         Proxy<IGameClientManager>((_, args) => (int)args[0]! == online.GetHabbo().Id ? online : null),
-        Proxy<IGroupInfoSnapshotService>((_, args) => new GroupInfoSnapshot(group.Id, group.Type, group.Name,
-            group.Description, group.Badge, group.RoomId, "HQ", group.MemberCount, "1-1-1970", "Owner",
-            false, false, group.IsMember((int)args[1]!), false, 0, true, false)),
         store, sessions ?? new AccountSessionGate(), _invitations: invitations);
 
     private static T Proxy<T>(Func<string, object?[], object?> invoke) where T : class

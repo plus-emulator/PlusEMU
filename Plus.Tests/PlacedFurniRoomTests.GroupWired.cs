@@ -26,6 +26,8 @@ public partial class PlacedFurniRoomTests
     private const uint GroupSpeech = 951, GroupBoxId = 952, GroupMessage = 953, WiredLeaveSpeech = 954, WiredLeaveBox = 955;
     private const int OwnGroup = 9, OtherGroup = 10;
     private const string NotOwned = "wiredfurni.error.group_not_owned";
+    private const string OwnerOnly = "wiredfurni.error.owner_only";
+    private SpeechClock? _groupClock;
 
     [Fact]
     public void GroupBoxesUseHabbosCodesAndDefaults()
@@ -83,7 +85,7 @@ public partial class PlacedFurniRoomTests
     public async Task AGroupEffectStoresItsIntsLikeHabbo(string box, int[] ints, string answer, int[]? stored)
     {
         GroupHotel();
-        PlaceSavedBox(GroupBoxId, box, 1, 1, 1);
+        PlaceGroupBox(GroupBoxId, box, 1, 1, 1);
 
         Assert.Equal(answer, await SaveGroupBox(GroupBoxId, ints, "hello"));
 
@@ -101,7 +103,7 @@ public partial class PlacedFurniRoomTests
     public async Task AGroupEffectChecksDelayAndSourcesBeforeTheGroup(int groupId, int delay, int[] furni, int[] users, string variable, string answer)
     {
         GroupHotel();
-        PlaceSavedBox(GroupBoxId, "wf_act_remove_group", 1, 1, 1);
+        PlaceGroupBox(GroupBoxId, "wf_act_remove_group", 1, 1, 1);
 
         Assert.Equal(answer, await SaveGroupBox(GroupBoxId, [groupId, 0], delay: delay, furni: furni, users: users, variables: variable.Length == 0 ? [] : [variable]));
 
@@ -116,8 +118,8 @@ public partial class PlacedFurniRoomTests
     public async Task AGroupBoxKeepsAFurniPick(string box, int[] ints, string text)
     {
         GroupHotel();
-        PlaceSavedBox(GroupSpeech, box, 1, 1, 0);
-        PlaceSavedBox(GroupMessage, "wf_act_show_message", 1, 1, 1);
+        PlaceGroupBox(GroupSpeech, box, 1, 1, 0);
+        PlaceGroupBox(GroupMessage, "wf_act_show_message", 1, 1, 1);
 
         Assert.Equal("saved", await SaveGroupBox(GroupSpeech, ints, text, users: box == "wf_trg_group_membership" ? [] : [0], picks: [(int)GroupMessage]));
 
@@ -128,12 +130,29 @@ public partial class PlacedFurniRoomTests
     public async Task AGroupEffectReportsAnUnknownUserSource()
     {
         GroupHotel();
-        PlaceSavedBox(GroupBoxId, "wf_act_invite_group", 1, 1, 1);
+        PlaceGroupBox(GroupBoxId, "wf_act_invite_group", 1, 1, 1);
 
         await SaveGroupBox(GroupBoxId, [OwnGroup], users: [5]);
 
         var report = new GroupWireReader(Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.ErrorReportComposer).Body);
         Assert.Equal((3051, 1), (report.Int(), report.Int()));
+    }
+
+    [Theory]
+    [InlineData("wf_act_invite_group", new[] { OwnGroup }, OwnerOnly)]
+    [InlineData("wf_act_remove_group", new[] { 0, 0 }, OwnerOnly)]
+    [InlineData("wf_trg_group_membership", new[] { 0 }, "saved")]
+    public async Task OnlyTheOwnerOfAGroupEffectReadsAndChangesIt(string box, int[] ints, string answer)
+    {
+        GroupHotel();
+        PlaceGroupBox(GroupBoxId, box, 1, 1, 1);
+        GetBox(GroupBoxId).Item.UserId = 8;
+        _client.Packets.Clear();
+
+        new InteractorWired().OnTrigger(_client, GetBox(GroupBoxId).Item, 0, true);
+
+        Assert.Equal(answer == OwnerOnly ? OwnerOnly : "dropped", SaveAnswer());
+        Assert.Equal(answer, await SaveGroupBox(GroupBoxId, ints, users: box == "wf_trg_group_membership" ? [] : [0]));
     }
 
     [Theory]
@@ -168,7 +187,7 @@ public partial class PlacedFurniRoomTests
     public async Task TheMembershipTriggerKeepsOneChangeOfZeroOrOne(int[] ints, int stored)
     {
         GroupHotel();
-        PlaceSavedBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
+        PlaceGroupBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
 
         Assert.Equal("saved", await SaveGroupBox(GroupSpeech, ints, "9", users: []));
 
@@ -202,7 +221,7 @@ public partial class PlacedFurniRoomTests
     public void AGroupEffectOpensWithTheGroupsTheEditorOwns(string box, bool owns)
     {
         var hotel = GroupHotel();
-        PlaceSavedBox(GroupBoxId, box, 1, 1, 1);
+        PlaceGroupBox(GroupBoxId, box, 1, 1, 1);
 
         if (!owns) {
             hotel.Groups.Remove(OwnGroup);
@@ -221,7 +240,7 @@ public partial class PlacedFurniRoomTests
     public void TheMembershipTriggerOpensWithoutAContext()
     {
         GroupHotel();
-        PlaceSavedBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
+        PlaceGroupBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
 
         var opened = OpenGroupBox(GroupSpeech, ServerPacketHeader.WiredTriggeRconfigComposer);
 
@@ -255,11 +274,53 @@ public partial class PlacedFurniRoomTests
         Say(hotel.Visitor, "go");
         hotel.Groups[OwnGroup].DeleteMember(8);
         _room.GetWired().TryRemove(GroupBoxId);
-        PlaceSavedBox(GroupBoxId, "wf_act_invite_group", 1, 1, 1);
+        PlaceGroupBox(GroupBoxId, "wf_act_invite_group", 1, 1, 1);
         Say(hotel.Visitor, "go");
 
         Assert.DoesNotContain(hotel.VisitorClient.Packets, packet => packet.Header == ServerPacketHeader.GroupInvitationChangedComposer);
         Assert.Empty(hotel.Invitations);
+    }
+
+    [Fact]
+    public async Task ARoomInvitesTheSameUserTenTimesInSixtySeconds()
+    {
+        var hotel = GroupHotel();
+        await SaveGroupEffect("wf_act_invite_group", OwnGroup);
+        _client.Packets.Clear();
+
+        int Tries(int count, int seconds, bool answer = true)
+        {
+            var shown = hotel.VisitorClient.Packets.Count(packet => packet.Header == ServerPacketHeader.GroupInvitationChangedComposer);
+
+            for (var index = 0; index < count; index++) {
+                Say(hotel.Visitor, "go");
+                AdvanceGroupClock(seconds);
+
+                if (answer) {
+                    hotel.Invitations.Clear();
+                }
+            }
+
+            return hotel.VisitorClient.Packets.Count(packet => packet.Header == ServerPacketHeader.GroupInvitationChangedComposer) - shown;
+        }
+
+        // A try while an invitation is open does not count.
+        Assert.Equal(1, Tries(5, 0, answer: false));
+        hotel.Invitations.Clear();
+        Assert.Equal(9, Tries(9, 4));
+        Assert.DoesNotContain(_client.Packets, IsLimitDialog);
+
+        // The refused tries count too: 4 more within the minute, with a dialog and a monitor row at most every 20 seconds.
+        Assert.Equal(0, Tries(4, 5));
+        Assert.Single(_client.Packets, IsLimitDialog);
+        Assert.DoesNotContain(hotel.VisitorClient.Packets, IsLimitDialog);
+        Assert.Equal((9, "GROUP_INVITATION_LIMIT", 1), LimitRow());
+        Assert.Equal(0, Tries(1, 0));
+        Assert.Equal(2, _client.Packets.Count(IsLimitDialog));
+        Assert.Equal((9, "GROUP_INVITATION_LIMIT", 2), LimitRow());
+
+        AdvanceGroupClock(60);
+        Assert.Equal(1, Tries(1, 0));
     }
 
     [Theory]
@@ -276,7 +337,7 @@ public partial class PlacedFurniRoomTests
 
         Assert.False(hotel.Groups[OwnGroup].IsMember(8));
         Assert.Equal(new object[] { OwnGroup, 8 }, Assert.Single(hotel.Removals));
-        Assert.Contains(hotel.VisitorClient.Packets, packet => packet.Header == ServerPacketHeader.GroupInfoComposer);
+        Assert.Contains(hotel.VisitorClient.Packets, packet => packet.Header == ServerPacketHeader.GroupDetailsChangedComposer);
         Assert.Equal(invitationKept, hotel.Invitations.ContainsKey((OwnGroup, 8)));
     }
 
@@ -355,13 +416,100 @@ public partial class PlacedFurniRoomTests
 
         hotel.Groups[OwnGroup].PublishJoin(8);
         hotel.VisitorClient.Packets.Clear();
-        PlaceSavedBox(WiredLeaveBox, "wf_act_remove_group", 2, 2, 1);
+        PlaceGroupBox(WiredLeaveBox, "wf_act_remove_group", 2, 2, 1);
         AddSpeechBox(WiredLeaveSpeech, "wf_trg_says_something", new() { IntParams = [1, 1, 0], Text = "go" }, 0, 2, 2);
         Assert.Equal("saved", await SaveGroupEffectOn(WiredLeaveBox, "wf_act_remove_group", OwnGroup, 1));
         Say(hotel.Visitor, "go");
         RunGroupCycle();
         Assert.False(hotel.Groups[OwnGroup].IsMember(8));
         Assert.Single(GroupMessages(hotel.VisitorClient), "changed");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(OtherGroup)]
+    public async Task JoiningSendsTheMembershipsAndMakesTheFirstGroupTheFavourite(int favourite)
+    {
+        var hotel = GroupHotel();
+        hotel.VisitorStats.FavouriteGroupId = favourite;
+        _client.Packets.Clear();
+
+        await new JoinGroupEvent(hotel.Participation).Parse(hotel.VisitorClient, ClientPacket(OwnGroup));
+
+        uint[] shown = favourite == 0 ? [ServerPacketHeader.HabboGroupBadgesComposer, ServerPacketHeader.UpdateFavouriteGroupComposer] : [];
+        Assert.Equal([ServerPacketHeader.GroupFurniConfigComposer, ServerPacketHeader.GroupInfoComposer, .. shown, ServerPacketHeader.RefreshFavouriteGroupComposer],
+            Headers(hotel.VisitorClient));
+        Assert.Equal(shown, Headers(_client));
+        Assert.Equal(favourite == 0 ? OwnGroup : favourite, hotel.VisitorStats.FavouriteGroupId);
+    }
+
+    [Fact]
+    public async Task AcceptingAnInvitationAnswersFirstAndLeavesTheFavouriteAlone()
+    {
+        var hotel = GroupHotel();
+        hotel.Invitations[(OwnGroup, 8)] = new(1, OwnGroup, 8, 0, RoomId, DateTimeOffset.UnixEpoch);
+
+        await new RespondToGroupInvitationEvent(hotel.InvitationService).Parse(hotel.VisitorClient, ClientPacket(1, 0));
+
+        Assert.Equal([ServerPacketHeader.GroupInvitationActionResultComposer, ServerPacketHeader.GroupFurniConfigComposer], Headers(hotel.VisitorClient));
+        Assert.Equal(0, hotel.VisitorStats.FavouriteGroupId);
+    }
+
+    [Fact]
+    public async Task AnApprovedRequestReachesTheNewMemberAndTheRoom()
+    {
+        var hotel = GroupHotel(GroupType.Locked);
+        await new JoinGroupEvent(hotel.Participation).Parse(hotel.VisitorClient, ClientPacket(OwnGroup));
+        hotel.VisitorClient.Packets.Clear();
+        _client.Packets.Clear();
+
+        await new AcceptGroupMembershipEvent(hotel.Mutation).Parse(_client, ClientPacket(OwnGroup, 8));
+
+        uint[] shown = [ServerPacketHeader.HabboGroupBadgesComposer, ServerPacketHeader.UpdateFavouriteGroupComposer];
+        Assert.Equal([.. shown, ServerPacketHeader.GroupFurniConfigComposer], Headers(hotel.VisitorClient));
+        Assert.Equal([ServerPacketHeader.GroupMemberUpdatedComposer, .. shown, ServerPacketHeader.RefreshFavouriteGroupComposer], Headers(_client));
+        Assert.Equal(OwnGroup, hotel.VisitorStats.FavouriteGroupId);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task LeavingAndAKickClearTheFavouriteForTheRoomAndTellBothSides(bool favourite, bool kick)
+    {
+        var hotel = GroupHotel();
+        hotel.Groups[OwnGroup].PublishJoin(8);
+        hotel.VisitorStats.FavouriteGroupId = favourite ? OwnGroup : 0;
+        _client.Packets.Clear();
+
+        await new RemoveGroupMemberEvent(hotel.Removal).Parse(kick ? _client : hotel.VisitorClient, ClientPacket(OwnGroup, 8));
+
+        uint[] cleared = favourite ? [ServerPacketHeader.UpdateFavouriteGroupComposer] : [];
+        uint[] left = [ServerPacketHeader.UnknownGroupComposer, ServerPacketHeader.RefreshFavouriteGroupComposer, ServerPacketHeader.GroupDetailsChangedComposer];
+        Assert.Equal([.. cleared, .. left], Headers(hotel.VisitorClient));
+        Assert.Equal([.. cleared, .. kick ? left : []], Headers(_client));
+        Assert.Equal(0, hotel.VisitorStats.FavouriteGroupId);
+    }
+
+    private static uint[] Headers(TestClient client) => [.. client.Packets.Select(packet => packet.Header)];
+
+    // A box of the room owner.
+    private void PlaceGroupBox(uint id, string name, int x, int y, double height)
+    {
+        PlaceSavedBox(id, name, x, y, height);
+        GetBox(id).Item.UserId = 7;
+    }
+
+    private void AdvanceGroupClock(int seconds) => _groupClock!.Now = _groupClock.Now.AddSeconds(seconds);
+
+    private static bool IsLimitDialog((uint Header, byte[] Body) packet) => packet.Header == ServerPacketHeader.RoomNotificationComposer
+        && Encoding.UTF8.GetString(packet.Body).Contains("${room.error.wired.group_invitation_limit}", StringComparison.Ordinal);
+
+    private (int, string, int) LimitRow()
+    {
+        var row = Assert.Single(_room.GetWired().ReadErrors(), row => row.ErrorId == 9);
+
+        return (row.ErrorId, row.ErrorName, row.ThrowCount);
     }
 
     private void RunGroupCycle()
@@ -381,7 +529,7 @@ public partial class PlacedFurniRoomTests
 
     private async Task<string> SaveGroupEffect(string box, int groupId, int cancel = 1)
     {
-        PlaceSavedBox(GroupBoxId, box, 1, 1, 1);
+        PlaceGroupBox(GroupBoxId, box, 1, 1, 1);
         AddSpeechBox(GroupSpeech, "wf_trg_says_something", new() { IntParams = [1, 1, 0], Text = "go" }, 0);
 
         return await SaveGroupEffectOn(GroupBoxId, box, groupId, cancel);
@@ -392,7 +540,7 @@ public partial class PlacedFurniRoomTests
 
     private Task<string> SaveMembershipTrigger(string group, int change)
     {
-        PlaceSavedBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
+        PlaceGroupBox(GroupSpeech, "wf_trg_group_membership", 1, 1, 0);
         AddSpeechBox(GroupMessage, "wf_act_show_message", new() { IntParams = [0, 1, 34, -1], Text = "changed" }, 1);
 
         return SaveGroupBox(GroupSpeech, [change], group, users: []);
@@ -438,8 +586,10 @@ public partial class PlacedFurniRoomTests
 
     private GroupWiredHotel GroupHotel(GroupType type = GroupType.Open)
     {
-        var (_, owner, visitor, visitorClient, _) = PrepareTwoUsers();
+        var (_, owner, visitor, visitorClient, clock) = PrepareTwoUsers();
+        _groupClock = clock;
         visitorClient.GetHabbo().HabboStats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 0, 0, "");
+        visitorClient.Packets.Clear();
         var hotel = new GroupWiredHotel(owner, visitor, visitorClient, _client, type);
         _room.GetWired().GroupMembership = hotel.Wired;
 
@@ -496,8 +646,8 @@ public partial class PlacedFurniRoomTests
             Participation = new GroupParticipationService(manager, snapshots, clients, new GroupWiredJoinStore(), gate, store, events);
             Mutation = new GroupMembershipMutationService(manager, rooms,
                 Proxy<IGroupMemberIdentityLookup>((_, args) => new GroupMemberIdentity((int)args[0]!, "guest", "hr-1")),
-                Proxy<IGroupMembershipMutationStore>((method, _) => method == nameof(IGroupMembershipMutationStore.JoinedAt) ? null : true), events);
-            Removal = new GroupRemovalService(manager, rooms, Proxy<ISettingsManager>((_, _) => "0"), clients, snapshots,
+                Proxy<IGroupMembershipMutationStore>((method, _) => method == nameof(IGroupMembershipMutationStore.JoinedAt) ? null : true), clients, Participation);
+            Removal = new GroupRemovalService(manager, rooms, Proxy<ISettingsManager>((_, _) => "0"), clients,
                 Proxy<IGroupRemovalStore>((method, args) =>
                 {
                     if (method == nameof(IGroupRemovalStore.RemoveMember)) {
@@ -513,6 +663,7 @@ public partial class PlacedFurniRoomTests
         public RoomUser Owner { get; }
         public RoomUser Visitor { get; }
         public TestClient VisitorClient { get; }
+        public HabboStats VisitorStats => VisitorClient.GetHabbo().HabboStats!;
         public Dictionary<int, Group> Groups { get; } = new();
         public Dictionary<(int GroupId, int UserId), GroupInvitation> Invitations { get; } = new();
         public List<object[]> Removals { get; } = new();

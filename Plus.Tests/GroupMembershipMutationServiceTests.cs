@@ -60,7 +60,7 @@ public sealed class GroupMembershipMutationServiceTests
         var (owner, _) = Client(group.CreatorId, false);
         var service = new GroupSettingsService(Proxy<IGroupManager>((_, args) => { args[1] = group; return true; }),
             Proxy<IRoomManager>((_, args) => { args[1] = null; return false; }),
-            Proxy<IGroupSettingsStore>((_, args) => { written = (bool)args[3]!; return true; }));
+            Proxy<IGroupSettingsStore>((_, args) => { written = (bool)args[3]!; return true; }), TestGameClientManager.Empty);
 
         await service.Update(owner, new(group.Id, 2, 1, sent));
 
@@ -139,13 +139,16 @@ public sealed class GroupMembershipMutationServiceTests
         var service = Service(group, store, new(8, "Target", "hr-1"));
 
         await service.Accept(owner, group.Id, 8);
-        await service.Decline(owner, group.Id, 6);
         await service.GiveAdmin(owner, group.Id, 6);
         await service.TakeAdmin(owner, group.Id, 6);
 
         Assert.All(sent, packet => Assert.Equal(ServerPacketHeader.GuildMemberMgmtFailedComposer, packet.Header));
-        Assert.Equal(new[] { 2, 1, 0, 0 }, sent.Select(packet => BinaryPrimitives.ReadInt32BigEndian(packet.Payload.AsSpan(4))));
+        Assert.Equal(new[] { 2, 0, 0 }, sent.Select(packet => BinaryPrimitives.ReadInt32BigEndian(packet.Payload.AsSpan(4))));
         Assert.Empty(store.Accepts);
+
+        await service.Decline(owner, group.Id, 6);
+
+        Assert.Equal(ServerPacketHeader.UnknownGroupComposer, sent[^1].Header);
     }
 
     [Fact]
@@ -157,7 +160,7 @@ public sealed class GroupMembershipMutationServiceTests
         var service = new GroupSettingsService(
             Proxy<IGroupManager>((method, args) => { args[1] = group; return true; }),
             Proxy<IRoomManager>((method, args) => { args[1] = null; return false; }),
-            new RecordingSettingsStore(false));
+            new RecordingSettingsStore(false), TestGameClientManager.Empty);
 
         await service.Update(owner, new(group.Id, 2, 1));
 
@@ -250,9 +253,9 @@ public sealed class GroupMembershipMutationServiceTests
             return true;
         });
         var mutations = new GroupMembershipMutationService(manager, rooms,
-            Proxy<IGroupMemberIdentityLookup>((_, _) => new GroupMemberIdentity(8, "Target", "hr-1")), store);
+            Proxy<IGroupMemberIdentityLookup>((_, _) => new GroupMemberIdentity(8, "Target", "hr-1")), store, TestGameClientManager.Empty, null!);
         var settings = new GroupSettingsService(manager, rooms,
-            Proxy<IGroupSettingsStore>((_, _) => { Interlocked.Increment(ref writes); return true; }));
+            Proxy<IGroupSettingsStore>((_, _) => { Interlocked.Increment(ref writes); return true; }), TestGameClientManager.Empty);
 
         Task mutation;
 
@@ -354,7 +357,9 @@ public sealed class GroupMembershipMutationServiceTests
         }),
         Proxy<IGroupMemberIdentityLookup>((method, _) => method == nameof(IGroupMemberIdentityLookup.Find) ? identity : throw new NotSupportedException(method)),
         store,
-        invitations: invitations);
+        TestGameClientManager.Empty,
+        null!,
+        invitations);
 
     private static Group Group(int[]? members = null, int[]? administrators = null, int[]? requests = null) => new(
         9, "Crew", "", "b01014s02024", 42, 7, null, 0, 1, 1, 0, false,

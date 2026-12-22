@@ -57,7 +57,7 @@ public class GroupInvitationTests
         hotel.InviteFriend(owner, 8);
         hotel.InviteFriend(owner, OwnerId);
 
-        Assert.Equal((GroupId, 8, 3), Sent(Assert.Single(strangerSent)));
+        Assert.Equal((GroupId, 8, 16), Sent(Assert.Single(strangerSent)));
         Assert.Equal(new[] { 13, 11, 11, 15, 9 }, ownerSent.Select(packet => Sent(packet).Result));
         Assert.Empty(hotel.Store.Rows);
     }
@@ -133,7 +133,7 @@ public class GroupInvitationTests
 
         Assert.True(hotel.Group.IsMember(8));
         Assert.Empty(hotel.Store.Rows);
-        var (header, payload) = sent[^1];
+        var (header, payload) = sent[0];
         Assert.Equal(ServerPacketHeader.GroupInvitationActionResultComposer, header);
         var result = new PayloadReader(payload);
         Assert.Equal((id, GroupId, 0, 0), (result.Int(), result.Int(), result.Int(), result.Int()));

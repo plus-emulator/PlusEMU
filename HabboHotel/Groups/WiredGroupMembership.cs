@@ -14,7 +14,7 @@ public interface IWiredGroupMembership
 
     bool Owns(int userId, int groupId);
 
-    bool Invite(int groupId, RoomUser target, uint roomId);
+    bool Invite(int groupId, RoomUser target, Room room);
 
     bool Remove(int groupId, RoomUser target, bool cancelInvitation);
 }
@@ -26,9 +26,11 @@ public sealed class WiredGroupMembership(IGroupManager groups, IGroupInvitationS
 
     public bool Owns(int userId, int groupId) => groups.TryGetGroup(groupId, out var group) && group.CreatorId == userId;
 
-    // Inviter 0 shows the invitation as sent by Wired.
-    public bool Invite(int groupId, RoomUser target, uint roomId) =>
-        groups.TryGetGroup(groupId, out var group) && invitations.Invite(group, target.HabboId, 0, string.Empty, roomId) == GroupInvitationResult.Ok;
+    // Inviter 0 shows the invitation as sent by Wired. Only a try that could send one counts for the room's limit.
+    public bool Invite(int groupId, RoomUser target, Room room) =>
+        groups.TryGetGroup(groupId, out var group) && !group.IsMember(target.HabboId) && !invitations.IsInvited(groupId, target.HabboId)
+        && room.GetWired().AllowGroupInvitation(target.HabboId)
+        && invitations.Invite(group, target.HabboId, 0, string.Empty, room.Id) == GroupInvitationResult.Ok;
 
     // The member leaves as with the leave button, so the client gets the packets of a normal leave.
     public bool Remove(int groupId, RoomUser target, bool cancelInvitation)

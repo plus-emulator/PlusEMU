@@ -567,6 +567,7 @@ public partial class PlacedFurniRoomTests
 
             return (uint)args[0]! == RoomId;
         })));
+        _room.GetRoomUserManager().GetRoomUserByHabbo(7)!.SetStatus("flatctrl", "4");
         ClearPackets();
 
         Assert.Equal(CallStatus.Ok, (await bridge.SetRoomOwnerAsync(new(42, 8))).Status);

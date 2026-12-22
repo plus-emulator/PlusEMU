@@ -57,6 +57,8 @@ public class Group
     /// <summary>Admins may invite while the group is private.</summary>
     public bool AllowPrivateInvitations { get; set; }
 
+    public bool OwnerOnlyInvitations => Type == GroupType.Private && !AllowPrivateInvitations;
+
     public List<int> GetMembers => _members.ToList();
 
     public List<int> GetRequests => _requests.ToList();

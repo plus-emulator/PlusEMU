@@ -98,6 +98,12 @@ public sealed class WiredConfigurationService(
             }
 
 
+            if (WiredGroupActions.IsClosedTo(box, habbo.Id)) {
+                session.Send(new WiredValidationErrorComposer(WiredGroupActions.OwnerOnlyKey));
+
+                return;
+            }
+
             if (descriptor.CanonicalName == Modern.Addons.WiredContextMenuRule.Addon && Modern.Addons.WiredContextMenuRule.Refusal(requested,
                     room.GetWired().Variables.TryCaptureNativeCatalog(out var menuCatalog) && menuCatalog is not null ? menuCatalog.Variables : []) is { } menuKey) {
                 session.Send(new WiredValidationErrorComposer(menuKey));

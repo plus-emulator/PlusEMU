@@ -145,10 +145,10 @@ public partial class PlacedFurniRoomTests
 
     private static int ControllerLevelSentTo(TestClient client)
     {
-        var controller = Assert.Single(client.Packets, packet => packet.Header == ServerPacketHeader.YouAreControllerComposer);
+        var controller = Assert.Single(client.Packets, packet => packet.Header is ServerPacketHeader.YouAreControllerComposer or ServerPacketHeader.YouAreNotControllerComposer);
         var body = new FlashIncomingPacket { Buffer = controller.Body };
         Assert.Equal(RoomId, body.ReadUInt());
-        var level = body.ReadInt();
+        var level = controller.Header == ServerPacketHeader.YouAreControllerComposer ? body.ReadInt() : 0;
         Assert.False(body.HasDataRemaining());
 
         return level;

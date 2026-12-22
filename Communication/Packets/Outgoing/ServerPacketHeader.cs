@@ -231,6 +231,7 @@ public static class ServerPacketHeader
     public const uint GroupMemberUpdatedComposer = 1444;
     public const uint GuildMemberFurniCountInHQComposer = 1047;
     public const uint GroupDeactivatedComposer = 155;
+    public const uint GroupDetailsChangedComposer = 621;
     public const uint RefreshFavouriteGroupComposer = 1304;
     public const uint HabboGroupJoinFailedComposer = 929;
     public const uint GuildEditFailedComposer = 2250;

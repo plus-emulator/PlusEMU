@@ -14,7 +14,7 @@ internal static class MessengerBuddyWire
         message.WriteBoolean(buddy.Online);
         message.WriteBoolean(buddy.ShowInRoom);
         message.WriteString(buddy.Look);
-        message.WriteInteger(0); // categoryid
+        message.WriteInteger(buddy.CategoryId);
         message.WriteString(buddy.Motto);
         message.WriteString(string.Empty); // Facebook username
         message.WriteString(string.Empty);

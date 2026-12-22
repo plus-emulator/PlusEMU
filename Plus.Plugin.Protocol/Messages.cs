@@ -1300,6 +1300,70 @@ internal readonly record struct CommandList(CommandRow[] Commands) : IWireBody<C
     public static CommandList Read(ref WireReader reader) => new(WireCodec.ReadList<CommandRow>(ref reader, 12));
 }
 
+internal readonly record struct FriendQuery(int PlayerId, int OtherId) : IWireBody<FriendQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        writer.WriteInt32(OtherId);
+    }
+
+    public static FriendQuery Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct FriendAnswer(bool IsFriend) : IWireBody<FriendAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteBool(IsFriend);
+    }
+
+    public static FriendAnswer Read(ref WireReader reader) => new(reader.ReadBool());
+}
+
+internal readonly record struct FriendCategoryRow(int Id, string Name) : IWireBody<FriendCategoryRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteString(Name);
+    }
+
+    public static FriendCategoryRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct FriendPlacement(int FriendId, int CategoryId) : IWireBody<FriendPlacement>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(FriendId);
+        writer.WriteInt32(CategoryId);
+    }
+
+    public static FriendPlacement Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct FriendCategoryList(int PlayerId, FriendCategoryRow[] Categories, FriendPlacement[] Friends) : IWireBody<FriendCategoryList>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(PlayerId);
+        WireCodec.WriteList(writer, Categories);
+        WireCodec.WriteList(writer, Friends);
+    }
+
+    public static FriendCategoryList Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            WireCodec.ReadList<FriendCategoryRow>(ref reader, 8),
+            WireCodec.ReadList<FriendPlacement>(ref reader, 8));
+}
+
 internal readonly record struct ProfileQuery(int[] Ids, string Name) : IWireBody<ProfileQuery>
 {
     public void Write(WireWriter writer)

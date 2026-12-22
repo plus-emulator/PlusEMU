@@ -7,7 +7,7 @@ The most used commands, names and rules on one page. Each line links to the page
 | What | Command |
 |---|---|
 | Make the packages (until they are on NuGet.org) | `scripts/pack-plugin-packages.sh ~/plus-packages` |
-| Install the template | `dotnet new install ~/plus-packages/Plus.Plugin.Templates.1.6.0.nupkg` |
+| Install the template | `dotnet new install ~/plus-packages/Plus.Plugin.Templates.1.7.0.nupkg` |
 | Make a plugin | `dotnet new plus-plugin -n Greeter` |
 | Build, with the [build checks](build-checks.md) as errors | `dotnet build -warnaserror` |
 | Test in the [fake hotel](testing.md) | `dotnet test` |
@@ -49,6 +49,7 @@ The three version fields have different names on purpose: each one names the con
 | Give a reward once | `IPlayerActions` with a `OnceKey` | [Giving and taking](rewards.md) |
 | Fill a room with avatars without an account | `await rooms.AddTemporaryAvatarsAsync(roomId, avatars)` | [The rooms API](rooms.md#temporary-avatars) |
 | Show an effect on an avatar in its room | `await players.Actions.ShowEffectAsync(player, effectId)`, 0 takes it off | [Giving and taking](rewards.md#show-an-effect-in-the-room) |
+| Check a friendship, show friend categories | `await player.IsFriendAsync(other)`, `await player.ShowFriendCategoriesAsync(categories)` | [Friends](friends.md) |
 | Read the time | `TimeProvider` | [How plugin code runs](how-code-runs.md#the-time) |
 | Work again and again | `[Schedule("hh:mm:ss")]` and `IScheduledJob` | [Scheduled jobs](scheduled-jobs.md) |
 | Talk with the client part | `[Message]` records, `IClientMessages`, `IMessageHandler<T>`, `IRequest<TAnswer>` and `IRequestHandler<TRequest, TAnswer>` | [Messages to the client part](client-messages.md) |

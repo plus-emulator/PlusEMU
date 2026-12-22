@@ -39,6 +39,8 @@ public sealed class RoomCommand(IRooms rooms, IFurniDirectory furni) : ICommand
                 "def" => Show(await furni.FindAsync(Number(words[1]))),
                 "defname" => Show(await furni.FindAsync(words[1])),
                 "commands" => await ShowCommands(context.Player),
+                "friend" => await context.Player.IsFriendAsync(Player(words[1])) ? "yes" : "no",
+                "cats" => await Done(context.Player.ShowFriendCategoriesAsync(new(Categories(words[1]), Placements(words[2])))),
                 "crowd" => Show(await rooms.AddTemporaryAvatarsAsync(Room(words[1]), [.. Enumerable.Range(1, Number(words[2])).Select(n => Avatar(words, n))],
                     words.Count > 5 ? new Tile(Number(words[4]), Number(words[5])) : null, words.Count > 6 ? Number(words[6]) : 0)),
                 "uncrowd" => (await rooms.RemoveTemporaryAvatarsAsync(Room(words[1]), words.Count > 2 ? [.. words.Skip(2).Select(word => new AvatarId(Number(word)))] : null)).ToString(),
@@ -71,6 +73,19 @@ public sealed class RoomCommand(IRooms rooms, IFurniDirectory furni) : ICommand
         "horsebot" => new($"Bot{n}") { Kind = TemporaryAvatarKind.Bot, OnHorse = true },
         _ => new($"Player{n}"),
     };
+
+    /// <summary>"id=name" pairs split by commas, "#count" for that many categories named by their id, or "-" for none.</summary>
+    private static FriendCategory[] Categories(string word) => word switch
+    {
+        "-" => [],
+        _ when word.StartsWith('#') => [.. Enumerable.Range(1, Number(word[1..])).Select(id => new FriendCategory(id, $"C{id}"))],
+        _ => [.. word.Split(',').Select(pair => pair.Split('=')).Select(pair => new FriendCategory(Number(pair[0]), pair[1]))],
+    };
+
+    /// <summary>"friend=category" pairs split by commas, or "-" for none.</summary>
+    private static Dictionary<PlayerId, int> Placements(string word) => word == "-"
+        ? []
+        : word.Split(',').Select(pair => pair.Split('=')).ToDictionary(pair => Player(pair[0]), pair => Number(pair[1]));
 
     private static string Show(IReadOnlyList<AvatarId> avatars) => "ids " + string.Join(",", avatars.Select(avatar => avatar.Value));
 

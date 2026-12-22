@@ -14,7 +14,7 @@ namespace Plus.Plugin.Testing;
 /// </summary>
 public sealed partial class FakeHotel : IAsyncDisposable
 {
-    private const string HostSdk = "1.6";
+    private const string HostSdk = "1.7";
     private const int LongestRconAnswer = 32_000;
     private const string HookCallError = "A hook cannot make calls, because the game waits for its answer. Use IPluginQueue.Post for work that makes calls.";
     private const int LargestFromClient = 8 * 1024;
@@ -186,6 +186,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
         }
 
         player.IsOnline = false;
+        player.ForgetFriendCategories();
         Ready.Remove(player.Id);
         Publish(new PlayerLoggedOut(player));
         Post("save player data", () =>

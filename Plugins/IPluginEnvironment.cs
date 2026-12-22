@@ -84,6 +84,12 @@ internal interface IPluginEnvironment
     /// <summary>The chat commands that a player who is online may use, sorted by name. A player who is not online has none.</summary>
     IReadOnlyList<CommandRow> CommandsOf(int playerId) => [];
 
+    /// <summary>True when the other player is on the friend list of a player who is online. False for a player who is not online.</summary>
+    bool IsFriend(int playerId, int otherId) => false;
+
+    /// <summary>Shows the friend list of a player who is online in these categories until the player logs out. The plugin manager checked the rows.</summary>
+    CallOutcome ShowFriendCategories(int playerId, IReadOnlyList<FriendCategoryRow> categories, IReadOnlyList<FriendPlacement> friends) => CallStatus.NotFound;
+
     /// <summary>Makes the plugin's own permission keys known to the hotel, so the owner can give them to ranks.</summary>
     void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) { }
 

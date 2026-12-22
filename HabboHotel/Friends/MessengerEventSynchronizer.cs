@@ -28,6 +28,7 @@ internal class MessengerEventSynchronizer : IAuthenticationTask
         messenger.FriendsUpdated += (_, args) => OnFriendsUpdated(habbo, args);
         messenger.RoomInviteReceived += (_, args) => OnRoomInviteReceived(habbo, args);
         messenger.StatusUpdated += (_, _) => OnStatusUpdated(habbo);
+        messenger.CategoriesShown += (_, args) => OnCategoriesShown(habbo, args);
         NotifyOnlineStatus(habbo);
 
         return Task.CompletedTask;
@@ -53,14 +54,20 @@ internal class MessengerEventSynchronizer : IAuthenticationTask
 
     private void OnRoomInviteReceived(Habbo habbo, MessengerMessageEventArgs args) => habbo.Client?.Send(new RoomInviteComposer(args.Friend.Id, args.Message));
 
-    private void OnFriendsUpdated(Habbo habbo, MessengerBuddiesModifiedEventArgs args)
-    {
-        habbo.Client?.Send(new FriendListUpdateComposer(args.Changes.Select(change => MessengerBuddyModification.Capture(change.Key, change.Value)).ToList()));
-    }
+    private static void OnFriendsUpdated(Habbo habbo, MessengerBuddiesModifiedEventArgs args) =>
+        SendFriendListUpdate(habbo, args.Changes.Select(change => (change.Key, change.Value)));
 
-    private void OnFriendUpdated(Habbo habbo, MessengerBuddyModifiedEventArgs args)
+    private static void OnFriendUpdated(Habbo habbo, MessengerBuddyModifiedEventArgs args) =>
+        SendFriendListUpdate(habbo, [(args.Buddy, args.BuddyModificationType)]);
+
+    private static void OnCategoriesShown(Habbo habbo, MessengerCategoriesShownEventArgs args) =>
+        SendFriendListUpdate(habbo, args.Moved.Select(buddy => (buddy, BuddyModificationType.Updated)));
+
+    // Every update carries the categories, because the client replaces its category list with the one in the update.
+    private static void SendFriendListUpdate(Habbo habbo, IEnumerable<(MessengerBuddy Buddy, BuddyModificationType Type)> changes)
     {
-        habbo.Client?.Send(new FriendListUpdateComposer([MessengerBuddyModification.Capture(args.Buddy, args.BuddyModificationType)]));
+        var categories = habbo.Messenger?.Categories ?? MessengerCategories.None;
+        habbo.Client?.Send(new FriendListUpdateComposer(changes.Select(change => MessengerBuddyModification.Capture(change.Buddy, change.Type, categories.CategoryOf(change.Buddy.Id))).ToList(), categories));
     }
 
     private void OnFriendStatusUpdated(Habbo habbo, FriendStatusUpdatedEventArgs args) => habbo.Client?.Send(new FriendNotificationComposer(args.Friend.Id, args.EventType, args.Value));

@@ -21,8 +21,9 @@ public sealed class MessengerPresentationService(IConsoleMessageStore consoleMes
     public async Task ShowFriendList(GameClient session)
     {
         var habbo = session.GetHabbo();
-        var friends = habbo.Messenger?.Friends.Values.Select(MessengerBuddySnapshot.Capture).ToImmutableArray() ?? [];
-        session.Send(new MessengerInitComposer(ClubLimits.For(habbo.Access, "friends", settings)));
+        var categories = habbo.Messenger?.Categories ?? MessengerCategories.None;
+        var friends = habbo.Messenger?.Friends.Values.Select(friend => MessengerBuddySnapshot.Capture(friend, categories.CategoryOf(friend.Id))).ToImmutableArray() ?? [];
+        session.Send(new MessengerInitComposer(ClubLimits.For(habbo.Access, "friends", settings), categories));
 
         if (friends.IsEmpty) {
             session.Send(new BuddyListComposer(ImmutableArray<MessengerBuddySnapshot>.Empty, 1, 0));

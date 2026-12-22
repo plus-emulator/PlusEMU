@@ -12,6 +12,7 @@ public sealed class FakePlayer : IPlayer
     private readonly FakeHotel _hotel;
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _numbers = new(StringComparer.Ordinal);
+    private readonly HashSet<PlayerId> _friends = [];
 
     internal FakePlayer(FakeHotel hotel, PlayerId id, string name)
     {
@@ -69,6 +70,48 @@ public sealed class FakePlayer : IPlayer
     /// <summary>The effect that the avatar shows in its room. 0 is none. It goes back to 0 when the player leaves the room.</summary>
     public int ShownEffect { get; internal set; }
     public List<Sanction> Sanctions { get; } = [];
+
+    /// <summary>The friends of the player. <see cref="Befriend"/> adds a friendship on both sides.</summary>
+    public IReadOnlyCollection<PlayerId> Friends => _friends;
+
+    /// <summary>The friend categories that the friend list of the player shows. Friends who are not friends of the player are left out.</summary>
+    public FriendCategories ShownFriendCategories { get; private set; } = FriendCategories.None;
+
+    /// <summary>Makes the two players friends of each other.</summary>
+    public FakePlayer Befriend(FakePlayer other)
+    {
+        _friends.Add(other.Id);
+        other._friends.Add(Id);
+
+        return this;
+    }
+
+    public async ValueTask<bool> IsFriendAsync(PlayerId other)
+    {
+        await _hotel.CallAsync(this, online: false);
+
+        return IsOnline && _friends.Contains(other);
+    }
+
+    public async ValueTask ShowFriendCategoriesAsync(FriendCategories categories)
+    {
+        await _hotel.CallAsync(this, online: true);
+        ArgumentNullException.ThrowIfNull(categories);
+        var ids = categories.Categories.Select(category => category.Id).ToHashSet();
+
+        if (categories.Categories.Count > FriendCategories.MostCategories
+            || categories.Categories.Any(category => category.Id < 1 || (category.Name ?? "").Trim().Length == 0 || category.Name!.Length > FriendCategories.LongestName)
+            || ids.Count != categories.Categories.Count
+            || categories.Friends.Values.Any(id => id != 0 && !ids.Contains(id))) {
+            throw new PluginCallException(CallError.Invalid,
+                $"At most {FriendCategories.MostCategories} categories, each with its own id from 1 up and a name of 1 to {FriendCategories.LongestName} characters, and every friend in one of them or in 0.");
+        }
+
+        ShownFriendCategories = new([.. categories.Categories],
+            categories.Friends.Where(friend => _friends.Contains(friend.Key) && friend.Value != 0).ToDictionary(friend => friend.Key, friend => friend.Value));
+    }
+
+    internal void ForgetFriendCategories() => ShownFriendCategories = FriendCategories.None;
 
     /// <summary>Gives the player's rank a permission key.</summary>
     public FakePlayer Grant(string permissionKey)

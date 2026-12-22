@@ -1,8 +1,9 @@
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users.Messenger;
 
 namespace Plus.Communication.Packets.Outgoing.FriendList;
 
-public class MessengerInitComposer(int limit) : IServerPacket
+public class MessengerInitComposer(int limit, MessengerCategories? categories = null) : IServerPacket
 {
     public uint MessageId => ServerPacketHeader.MessengerInitComposer;
     public void Compose(IOutgoingPacket packet)
@@ -10,6 +11,6 @@ public class MessengerInitComposer(int limit) : IServerPacket
         packet.WriteInteger(limit);
         packet.WriteInteger(limit);
         packet.WriteInteger(limit);
-        packet.WriteInteger(0); // friend categories
+        MessengerCategoryWire.Write(packet, categories ?? MessengerCategories.None);
     }
 }

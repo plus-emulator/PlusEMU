@@ -86,7 +86,7 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
         Trigger(room, session, item, -1, room.CheckRights(session));
     }
 
-    private static bool FurniUseBlockedByCamera(Room room, GameClient session) =>
+    internal static bool FurniUseBlockedByCamera(Room room, GameClient session) =>
         room.GetRoomUserManager()?.GetRoomUserByHabbo(session.GetHabbo().Id) is { } user && room.GetWired().FurniUseBlockedByCamera(user);
 
     public void UseWall(Room room, GameClient session, FurnitureUseRequest request)
@@ -176,7 +176,7 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
 
     private static Item? FindPermanent(Room room, GameClient session, uint itemId)
     {
-        if (!ReferenceEquals(session.GetHabbo().CurrentRoom, room)) {
+        if (!ReferenceEquals(session.GetHabbo().CurrentRoom, room) || FurniUseBlockedByCamera(room, session)) {
             return null;
         }
 

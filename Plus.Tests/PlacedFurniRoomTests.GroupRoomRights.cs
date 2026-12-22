@@ -36,6 +36,69 @@ public partial class PlacedFurniRoomTests
         }
     }
 
+    [Theory]
+    [InlineData("nobody", false, null, false)]
+    [InlineData("rights", false, 1, false)]
+    [InlineData("member", false, null, false)]
+    [InlineData("member", true, 2, false)]
+    [InlineData("admin", false, 3, true)]
+    [InlineData("owner", false, 4, true)]
+    public void RoomEntryAndARefreshFollowOneRule(string role, bool membersDecorate, int? level, bool raidProtection)
+    {
+        var group = GroupWithAdmins(role == "admin" ? [8] : []);
+        group.AdminOnlyDeco = membersDecorate ? 0 : 1;
+        _room.Group = group;
+        _room.UsersWithRights = role == "rights" ? [8] : [];
+
+        if (role == "member") {
+            group.PublishJoin(8);
+        }
+
+        var client = role == "owner" ? _client : new TestClient();
+        Admit(client, role == "owner" ? 7 : 8, role == "owner" ? null : "guest");
+        var manager = _room.GetRoomUserManager();
+        manager.SendRaidProtection(client);
+
+        Assert.Equal(level is { } sent ? [(uint)sent] : [], client.Packets.Where(IsControllerPacket).Select(ControllerLevel));
+        Assert.Equal(raidProtection, RaidProtection(client));
+
+        client.Packets.Clear();
+        manager.RefreshControllerRights(client);
+
+        Assert.DoesNotContain(client.Packets, IsControllerPacket);
+        Assert.Equal(raidProtection, RaidProtection(client));
+    }
+
+    [Theory]
+    [InlineData(false, 1, 0)]
+    [InlineData(true, null, null)]
+    public void GivingAndTakingRoomRightsSendsOnlyAChangedLevel(bool admin, int? given, int? taken)
+    {
+        _room.Group = GroupWithAdmins(admin ? [8] : []);
+        _room.UsersWithRights = [];
+        var client = new TestClient();
+        Admit(client, 8, "guest");
+        var rights = new RoomRightsService(Proxy<IRoomRightsStore>((_, _) => null), null!, Proxy<ICacheManager>((_, _) => null));
+
+        foreach (var (level, change) in new (int?, Action)[] { (given, () => rights.Assign(_room, _client, 8)), (taken, () => rights.Remove(_room, _client, [8])) }) {
+            client.Packets.Clear();
+            change();
+
+            Assert.Equal(level is { } sent ? [(uint)sent] : [], client.Packets.Where(IsControllerPacket).Select(ControllerLevel));
+            Assert.Equal([ServerPacketHeader.WiredPermissionsComposer, ServerPacketHeader.RaidProtectionCapabilityComposer],
+                client.Packets.Where(packet => !IsControllerPacket(packet)).Select(packet => packet.Header));
+            Assert.Equal(admin, RaidProtection(client));
+        }
+    }
+
+    private static bool IsControllerPacket((uint Header, byte[] Body) packet) =>
+        packet.Header is ServerPacketHeader.YouAreControllerComposer or ServerPacketHeader.YouAreNotControllerComposer;
+
+    private static uint ControllerLevel((uint Header, byte[] Body) packet) => packet.Header == ServerPacketHeader.YouAreControllerComposer ? packet.Body[^1] : 0u;
+
+    private static bool RaidProtection(TestClient client) =>
+        Assert.Single(client.Packets, packet => packet.Header == ServerPacketHeader.RaidProtectionCapabilityComposer).Body[^1] == 1;
+
     [Fact]
     public void RevocationRemovesGroupRightsButPreservesExplicitRoomRights()
     {

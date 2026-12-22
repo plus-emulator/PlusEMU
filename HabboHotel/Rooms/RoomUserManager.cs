@@ -402,7 +402,7 @@ public partial class RoomUserManager
         }
 
         _room.GetWired()?.SendPermissions(session);
-        session.Send(new RaidProtectionCapabilityComposer(_room.RoomId, level >= 3));
+        SendRaidProtection(session);
     }
 
     public void RefreshAllControllerRights()
@@ -422,9 +422,6 @@ public partial class RoomUserManager
         if (level > 0) {
             session.Send(new YouAreControllerComposer(_room.Id, level));
         }
-        else {
-            session.Send(new YouAreNotControllerComposer(_room.Id));
-        }
 
         _room.GetWired()?.SendPermissions(session);
 
@@ -432,6 +429,9 @@ public partial class RoomUserManager
             session.Send(new YouAreOwnerComposer(_room.Id));
         }
     }
+
+    public void SendRaidProtection(GameClient session) =>
+        session.Send(new RaidProtectionCapabilityComposer(_room.RoomId, ControllerLevel(session) >= 3));
 
     public void RemoveUserFromRoom(GameClient? session, bool nofityUser, bool notifyKick = false, short? closeReason = null)
     {

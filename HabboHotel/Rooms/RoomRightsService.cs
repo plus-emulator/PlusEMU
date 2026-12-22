@@ -1,6 +1,5 @@
 using Dapper;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
-using Plus.Communication.Packets.Outgoing.Rooms.Permissions;
 using Plus.Communication.Packets.Outgoing.Rooms.Settings;
 using Plus.Core.Language;
 using Plus.Database;
@@ -22,6 +21,7 @@ public interface IRoomRightsStore
 {
     void Assign(uint roomId, int userId);
     void Remove(uint roomId, IReadOnlyList<int> userIds);
+    IReadOnlySet<uint> RoomsWithRights(int ownerId);
 }
 
 public sealed class RoomRightsStore(IDatabase database) : IRoomRightsStore
@@ -37,6 +37,14 @@ public sealed class RoomRightsStore(IDatabase database) : IRoomRightsStore
                 new { userId, roomId }, transaction);
         }
     });
+
+    public IReadOnlySet<uint> RoomsWithRights(int ownerId)
+    {
+        using var connection = database.Connection();
+
+        return connection.Query<uint>("SELECT DISTINCT rr.room_id FROM room_rights rr JOIN rooms r ON r.id = rr.room_id WHERE r.owner = @ownerId AND rr.user_id <> r.owner",
+            new { ownerId }).ToHashSet();
+    }
 
     private void Execute(Action<System.Data.IDbConnection, System.Data.IDbTransaction> mutation)
     {
@@ -97,10 +105,7 @@ public sealed class RoomRightsService(IRoomRightsStore store, ILanguageManager l
         room.UsersWithRights.Add(userId);
 
         if (roomUser != null) {
-            roomUser.SetStatus("flatctrl", "1");
-            roomUser.UpdateNeeded = true;
-            roomUser.GetClient()?.Send(new YouAreControllerComposer(room.Id, 1));
-            ResendWiredPermissions(room, userId);
+            RefreshRights(room, userId);
             var target = roomUser.GetClient()?.GetHabbo();
 
             if (target != null) {
@@ -128,10 +133,9 @@ public sealed class RoomRightsService(IRoomRightsStore store, ILanguageManager l
         store.Remove(room.Id, removals);
 
         foreach (var userId in removals) {
-            PublishRemoval(room, userId, false);
             room.UsersWithRights.Remove(userId);
+            RefreshRights(room, userId);
             session.Send(new FlatControllerRemovedComposer(room.Id, userId));
-            ResendWiredPermissions(room, userId);
         }
     }
 
@@ -148,18 +152,13 @@ public sealed class RoomRightsService(IRoomRightsStore store, ILanguageManager l
         }
 
         store.Remove(room.Id, removals);
-
-        foreach (var userId in removals) {
-            PublishRemoval(room, userId, false);
-            session.Send(new FlatControllerRemovedComposer(room.Id, userId));
-            session.Send(new RoomRightsListComposer(room.Id, room.UsersWithRights.Select(id => new RoomRightHolder(id, cacheManager.GenerateUser(id)?.Username ?? "Unknown Error")).ToArray()));
-            session.Send(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(room.GetRoomUserManager().GetUserList())));
-        }
-
         room.UsersWithRights.Clear();
 
         foreach (var userId in removals) {
-            ResendWiredPermissions(room, userId);
+            RefreshRights(room, userId);
+            session.Send(new FlatControllerRemovedComposer(room.Id, userId));
+            session.Send(new RoomRightsListComposer(room.Id, removals.Select(id => new RoomRightHolder(id, cacheManager.GenerateUser(id)?.Username ?? "Unknown Error")).ToArray()));
+            session.Send(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(room.GetRoomUserManager().GetUserList())));
         }
     }
 
@@ -176,35 +175,16 @@ public sealed class RoomRightsService(IRoomRightsStore store, ILanguageManager l
         }
 
         store.Remove(room.Id, [userId]);
-        PublishRemoval(room, userId, true);
         room.UsersWithRights.Remove(userId);
-        ResendWiredPermissions(room, userId);
+        RefreshRights(room, userId);
     }
 
-    // Rights feed the Wired inspect and modify masks, so the user gets their new Wired permissions once the rights list has changed.
-    private static void ResendWiredPermissions(Room room, int userId)
+    private static void RefreshRights(Room room, int userId)
     {
-        if (room.GetRoomUserManager().GetRoomUserByHabbo(userId) is { IsBot: false } user && user.GetClient() is { } client) {
-            room.GetWired()?.SendPermissions(client);
-        }
-    }
+        var manager = room.GetRoomUserManager();
 
-    private static void PublishRemoval(Room room, int userId, bool own)
-    {
-        var user = room.GetRoomUserManager().GetRoomUserByHabbo(userId);
-
-        if (user == null || user.IsBot) {
-            return;
-        }
-
-        user.RemoveStatus("flatctrl");
-        user.UpdateNeeded = true;
-
-        if (own) {
-            user.GetClient()?.Send(new YouAreNotControllerComposer(room.Id));
-        }
-        else {
-            user.GetClient()?.Send(new YouAreControllerComposer(room.Id, 0));
+        if (manager.GetRoomUserByHabbo(userId) is { IsBot: false } user && user.GetClient() is { } client) {
+            manager.RefreshControllerRights(client);
         }
     }
 }

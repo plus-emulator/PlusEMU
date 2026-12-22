@@ -488,6 +488,61 @@ public partial class PlacedFurniRoomTests
     }
 
     [Theory]
+    [InlineData(1, false)]
+    [InlineData(0, true)]
+    public async Task AJoinInTheHomeRoomSendsAControllerLevelOnlyWhenMembersMayDecorate(int adminOnlyDeco, bool controller)
+    {
+        var hotel = GroupHotel();
+        var group = hotel.Groups[OwnGroup];
+        group.RoomId = RoomId;
+        group.AdminOnlyDeco = adminOnlyDeco;
+        _room.Group = group;
+
+        await new JoinGroupEvent(hotel.Participation).Parse(hotel.VisitorClient, ClientPacket(OwnGroup));
+
+        uint[] level = controller ? [ServerPacketHeader.YouAreControllerComposer] : [];
+        Assert.Equal([.. level, ServerPacketHeader.WiredPermissionsComposer, ServerPacketHeader.RaidProtectionCapabilityComposer, ServerPacketHeader.GroupFurniConfigComposer],
+            Headers(hotel.VisitorClient).Take(level.Length + 3));
+    }
+
+    [Fact]
+    public async Task TwoInviteBoxesInOneStackSendOneInvitationAndNothingWhileItIsOpen()
+    {
+        var hotel = GroupHotel();
+        await SaveGroupEffect("wf_act_invite_group", OwnGroup);
+        PlaceGroupBox(WiredLeaveBox, "wf_act_invite_group", 1, 1, 2);
+        Assert.Equal("saved", await SaveGroupBox(WiredLeaveBox, [OwnGroup]));
+
+        Say(hotel.Visitor, "go");
+        Say(hotel.Visitor, "go");
+        Assert.Single(hotel.VisitorClient.Packets, packet => packet.Header == ServerPacketHeader.GroupInvitationChangedComposer);
+
+        hotel.Invitations.Clear();
+        Say(hotel.Visitor, "go");
+        Assert.Equal(2, hotel.VisitorClient.Packets.Count(packet => packet.Header == ServerPacketHeader.GroupInvitationChangedComposer));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AMemberOrAdminWithoutAnOwnGroupHasNoGroupToPick(bool admin)
+    {
+        var hotel = GroupHotel();
+        hotel.Groups.Remove(OwnGroup);
+        hotel.Groups[OtherGroup].PublishJoin(7);
+
+        if (admin) {
+            hotel.Groups[OtherGroup].MakeAdmin(7);
+        }
+
+        PlaceGroupBox(GroupBoxId, "wf_act_invite_group", 1, 1, 1);
+
+        // Block 9 with no groups, then the default ints.
+        Assert.Equal(new byte[] { 0, 0, 0, 1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0 }, OpenGroupBox(GroupBoxId, ServerPacketHeader.WiredEffectConfigComposer)[^20..]);
+        Assert.Equal(NotOwned, await SaveGroupBox(GroupBoxId, [OtherGroup]));
+    }
+
+    [Theory]
     [InlineData(GroupType.Open)]
     [InlineData(GroupType.Locked)]
     public async Task AMembershipTakesTheOpenInvitationAwayFirst(GroupType type)

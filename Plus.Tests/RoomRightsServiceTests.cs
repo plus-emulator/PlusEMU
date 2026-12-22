@@ -192,6 +192,7 @@ public sealed class RoomRightsServiceTests
     {
         public bool Fail { get; init; }
         public List<(uint RoomId, int UserId)> Assignments { get; } = [];
+        public IReadOnlySet<uint> RoomsWithRights(int ownerId) => throw new NotSupportedException();
         public void Assign(uint roomId, int userId)
         {
             if (Fail) {

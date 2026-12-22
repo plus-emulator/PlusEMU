@@ -57,7 +57,7 @@ public sealed class GroupPresentationServiceTests
     {
         var (client, sent) = Client(1);
         var service = new GroupPresentationService(GroupSource(null), new RecordingMemberStore(), Proxy<IGroupListStore>((_, _) => GroupListPage.Empty),
-            Rooms(), Settings(), NoGroupInfo(), TimeProvider.System);
+            Rooms(), Settings(), NoGroupInfo(), null!, TimeProvider.System);
 
         service.ShowGroupList(client, new(7, listType, 0, pageSize, "", sortOrder));
 
@@ -202,7 +202,7 @@ public sealed class GroupPresentationServiceTests
         HabbiconTestSupport.Client(new Habbo { Id = id, Username = $"User{id}" });
 
     private static GroupPresentationService Service(IGroupManager groups, IGroupMemberStore members) =>
-        new(groups, members, Proxy<IGroupListStore>((_, _) => throw new NotSupportedException()), Rooms(), Settings(), NoGroupInfo(), TimeProvider.System);
+        new(groups, members, Proxy<IGroupListStore>((_, _) => throw new NotSupportedException()), Rooms(), Settings(), NoGroupInfo(), null!, TimeProvider.System);
 
     private static IGroupManager GroupSource(
         Group? group,

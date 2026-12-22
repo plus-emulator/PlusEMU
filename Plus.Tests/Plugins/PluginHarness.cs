@@ -243,6 +243,27 @@ internal sealed partial class FakeHotel : IPluginEnvironment
     public Task<(CallOutcome Outcome, int Count)> CountFurniAsync(int playerId, int definitionId) =>
         Task.FromResult<(CallOutcome, int)>(Exists(playerId) ? (CallStatus.Ok, Inventory.GetValueOrDefault((playerId, definitionId))) : (CallStatus.NotFound, 0));
 
+    /// <summary>The ids of the furni that players have in the inventory, by player.</summary>
+    public ConcurrentDictionary<int, HashSet<uint>> InventoryIds { get; } = new();
+
+    public Task<(CallOutcome Outcome, bool Deleted)> DeleteFurniAsync(int playerId, IReadOnlyList<uint> furniIds)
+    {
+        if (!Exists(playerId)) {
+            return Task.FromResult<(CallOutcome, bool)>((CallStatus.NotFound, false));
+        }
+
+        var held = InventoryIds.GetOrAdd(playerId, _ => []);
+
+        if (!furniIds.All(held.Contains)) {
+            return Task.FromResult<(CallOutcome, bool)>((CallStatus.Ok, false));
+        }
+
+        held.ExceptWith(furniIds);
+        Done.Enqueue($"delete {playerId} {string.Join(",", furniIds)}");
+
+        return Task.FromResult<(CallOutcome, bool)>((CallStatus.Ok, true));
+    }
+
     /// <summary>The players among <see cref="Online"/> whose avatar is idle.</summary>
     public HashSet<int> Idle { get; } = [];
 

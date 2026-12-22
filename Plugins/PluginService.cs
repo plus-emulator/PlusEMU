@@ -56,7 +56,7 @@ internal sealed class PluginService : IPluginService, IStartable
         IUserProfileService looks, IModeratorActionService moderation, IModerationManager bans, IAvatarEffectService effects, IFurnitureInventoryLoader inventories, IModeratorUserLookup users,
         IPluginRegistrationStore? registrations = null, IItemDataManager? items = null, IRoomManager? rooms = null, IRoomDataLoader? roomData = null,
         IRoomItemPlacementService? placement = null, IRoomItemPickupService? pickup = null, IRoomCreationService? creation = null, IRoomCopyService? copier = null,
-        IRoomOwnerService? owners = null, IFigureDataManager? figures = null, IPetLocale? petLocale = null)
+        IRoomOwnerService? owners = null, IFigureDataManager? figures = null, IPetLocale? petLocale = null, IInventoryClearService? inventoryDelete = null)
     {
         _logger = loggers.CreateLogger<PluginService>();
         var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game, storage, maintenance, grants, new PluginProfileStore(database), access,
@@ -74,6 +74,7 @@ internal sealed class PluginService : IPluginService, IStartable
             Owners = owners,
             Figures = figures,
             PetLocale = petLocale,
+            InventoryDelete = inventoryDelete,
         };
         _manager = new(options.Value, PluginProcessLauncher.ForThisProcess(), environment, _logger, clock);
         environment.Execute = (plugin, command, player, arguments) => _manager.ExecuteCommand(plugin, command, player, arguments);

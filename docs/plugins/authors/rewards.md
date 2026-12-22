@@ -65,7 +65,19 @@ The emulator takes the key first. When the hotel then refuses, it gives the key 
 
 `IPlayers.Actions` has more calls without a key: `SetLookAsync`, `SetMottoAsync`, `GiveEffectAsync`, `ShowEffectAsync`, `KickAsync`, `MuteAsync` and `BanAsync`. Look, motto, effect and kick need the player online. A kick also needs the player in a room: it takes the player out of the room and shows the reason as an alert. The emulator checks the values as it checks those of a player, for example a motto of at most 38 characters.
 
-The owner sees every gift, take, kick, mute and ban in the log category `Plugin.Audit`, with the plugin id and the key.
+The owner sees every gift, take, delete, kick, mute and ban in the log category `Plugin.Audit`, with the plugin id and the key.
+
+## Delete furni from the inventory
+
+`DeleteFurniAsync` deletes furni from the inventory of a player, as when the player deletes them. It needs no key: a furni that is gone cannot be deleted twice.
+
+- It names 1 to 500 different furni ids, such as the ids that the client part of the plugin got from the inventory. Another list: `CallError.Invalid`.
+- It deletes all of them or none. It answers false when one of them is not in the player's own inventory, for example because it is in a room or belongs to another player, or while the player trades.
+- A chest with coins pays its coins into the wallet of the player, as when the player clears the inventory.
+- The player must be online: `CallError.NotFound` otherwise. The inventory of the player shows the change at once.
+- It needs SDK 1.8, so the plugin needs `"sdk": "1.8"` in `plugin.json`.
+
+In the fake hotel, `FakePlayer.AddInventoryFurni(definitionId, amount)` puts furni with an id in the inventory and returns the ids. `FakePlayer.InventoryFurni` shows which are left, and `FakePlayer.IsTrading` makes the player trade.
 
 ## Show an effect in the room
 

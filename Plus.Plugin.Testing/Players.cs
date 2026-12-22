@@ -5,6 +5,7 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
 {
     private const int MostProfilesPerCall = 500;
     private const int MostFurniPerGift = 100;
+    private const int MostFurniPerDelete = 500;
     private const int LongestLook = 255;
     private const int LongestMotto = 38;
     private const int LongestReason = 255;
@@ -102,6 +103,25 @@ internal sealed class FakePlayers(FakeHotel hotel) : IPlayers, IPlayerActions
             var player = Known(playerId);
             player.Furni[furniDefinitionId] = player.Furni.GetValueOrDefault(furniDefinitionId) + amount;
         });
+    }
+
+    public async ValueTask<bool> DeleteFurniAsync(PlayerId playerId, IReadOnlyCollection<FurniId> furni)
+    {
+        await hotel.CallAsync(null, false);
+
+        if (furni.Count is 0 or > MostFurniPerDelete || furni.Any(id => id.Value <= 0) || furni.Distinct().Count() != furni.Count) {
+            throw Invalid($"A delete names 1 to {MostFurniPerDelete} different furni ids above zero.");
+        }
+
+        var player = OnlinePlayer(playerId);
+
+        if (player.IsTrading || !furni.All(player.InventoryFurni.ContainsKey)) {
+            return false;
+        }
+
+        player.RemoveInventoryFurni(furni);
+
+        return true;
     }
 
     public async ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once)

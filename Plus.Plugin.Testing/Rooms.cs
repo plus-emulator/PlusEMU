@@ -153,6 +153,7 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
 
                 var (width, length) = Turned(item.Rotation) ? (definition.Length, definition.Width) : (definition.Width, definition.Length);
                 player.Furni[item.DefinitionId]--;
+                player.ForgetInventoryId(item.DefinitionId);
                 room.Furni.Add(new(new(NextFurniId()), definition.Id, definition.ItemName, definition.InteractionName, item.Tile, width, length, item.Height ?? 0,
                     item.Rotation, item.State ?? "", player.Id));
 

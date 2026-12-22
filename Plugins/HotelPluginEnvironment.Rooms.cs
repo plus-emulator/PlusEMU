@@ -21,6 +21,8 @@ internal sealed partial class HotelPluginEnvironment
     public IRoomDataLoader? RoomData { get; init; }
     public IRoomItemPlacementService? Placement { get; init; }
     public IRoomItemPickupService? Pickup { get; init; }
+
+    public IInventoryClearService? InventoryDelete { get; init; }
     public IRoomCreationService? Creation { get; init; }
     public IRoomCopyService? Copier { get; init; }
     public IRoomOwnerService? Owners { get; init; }

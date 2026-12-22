@@ -98,6 +98,138 @@ public sealed class FurnitureInventoryPersistenceTests
             Alert(context.Sent[2].Payload));
     }
 
+    [Fact]
+    public void DeleteRemovesOnlyTheChosenItemsAndShowsEachOneAfterPersistence()
+    {
+        var context = Context();
+        AddItems(context, 8, 9);
+        var store = new RecordingStore(() =>
+        {
+            context.Events.Add("store");
+            Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(8));
+            Assert.Empty(context.Sent);
+        });
+
+        Assert.True(Service(store, context).TryDelete(context.Client, [7, 8]));
+
+        Assert.Equal(new uint[] { 7, 8 }, store.Deleted.Order());
+        Assert.Equal(new[] { "gate-enter", "store", "gate-exit" }, context.Events);
+        Assert.Null(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.Null(context.Habbo.Inventory.Furniture.GetItem(8));
+        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(9));
+        Assert.Equal(new uint[] { ServerPacketHeader.FurniListRemoveComposer, ServerPacketHeader.FurniListRemoveComposer }, context.Sent.Select(packet => packet.Header));
+        Assert.Equal(new uint[] { 7, 8 }, context.Sent.Select(packet => (uint)new Plus.Communication.Flash.FlashIncomingPacket { Buffer = packet.Payload }.ReadInt()).Order());
+    }
+
+    [Fact]
+    public void DeleteWorksForAPlayerInNoRoom()
+    {
+        var context = Context();
+        context.Habbo.CurrentRoom = null;
+        var store = new RecordingStore();
+
+        Assert.True(Service(store, context).TryDelete(context.Client, [7]));
+
+        Assert.Null(context.Habbo.Inventory.Furniture.GetItem(7));
+    }
+
+    [Fact]
+    public void DeleteRefusesItemsOutsideTheOwnInventoryAndDeletesNothing()
+    {
+        var context = Context();
+        var foreign = new InventoryItem { Id = 8, OwnerId = 2, Definition = new ItemDefinition { Id = 100, Type = ItemType.Floor } };
+        Assert.True(context.Habbo.Inventory.Furniture.AddItem(foreign));
+        var store = new RecordingStore();
+        var service = Service(store, context);
+
+        Assert.False(service.TryDelete(context.Client, [7, 99]));
+        Assert.False(service.TryDelete(context.Client, [7, 8]));
+        Assert.False(service.TryDelete(context.Client, []));
+
+        Assert.Equal(0, store.Calls);
+        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.Empty(context.Sent);
+    }
+
+    [Fact]
+    public void DeleteIsRefusedDuringATrade()
+    {
+        var context = Context();
+        context.RoomUser.IsTrading = true;
+        var store = new RecordingStore();
+
+        Assert.False(Service(store, context).TryDelete(context.Client, [7]));
+
+        Assert.Equal(0, store.Calls);
+        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.Empty(context.Sent);
+    }
+
+    [Fact]
+    public void DeleteIsRefusedForAnItemThatIsBeingUsedRightNow()
+    {
+        var context = Context();
+        AddItems(context, 8);
+        Assert.True(context.Habbo.Inventory.Furniture.GetItem(8)!.TryReserve());
+        var store = new RecordingStore();
+
+        Assert.False(Service(store, context).TryDelete(context.Client, [7, 8]));
+
+        Assert.Equal(0, store.Calls);
+        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.True(context.Habbo.Inventory.Furniture.GetItem(7)!.TryReserve());
+    }
+
+    [Fact]
+    public void DeleteThatStorageRefusesChangesNothing()
+    {
+        var context = Context();
+        var store = new RecordingStore { Refuse = true };
+
+        Assert.False(Service(store, context).TryDelete(context.Client, [7]));
+
+        Assert.Equal(1, store.Calls);
+        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.Empty(context.Sent);
+    }
+
+    [Fact]
+    public void DeleteOfAClosedSessionIsRefused()
+    {
+        var closed = Context();
+        typeof(Habbo).GetField("_disconnected", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(closed.Habbo, true);
+        var store = new RecordingStore();
+
+        Assert.False(Service(store, closed).TryDelete(closed.Client, [7]));
+
+        Assert.Equal(0, store.Calls);
+    }
+
+    [Fact]
+    public void DeleteOfAChestPaysItsCoinsIntoTheWallet()
+    {
+        var context = Context();
+        context.Habbo.Credits = 100;
+        var store = new RecordingStore { Result = new([7], [], 350, 250, 1, 0) };
+
+        Assert.True(Service(store, context).TryDelete(context.Client, [7]));
+
+        Assert.Equal(100, store.LiveCredits);
+        Assert.Equal(350, context.Habbo.Credits);
+        Assert.Equal(new uint[] { ServerPacketHeader.FurniListRemoveComposer, ServerPacketHeader.CreditBalanceComposer, ServerPacketHeader.BroadcastMessageAlertComposer },
+            context.Sent.Select(packet => packet.Header));
+        Assert.Equal("250 credits were added to your wallet.\n\nThey were the coins inside the chest that was deleted from your inventory.", Alert(context.Sent[2].Payload));
+    }
+
+    private static InventoryClearService Service(RecordingStore store, TestContext context) => new(store, context.Gate, TestGameClientManager.Empty);
+
+    private static void AddItems(TestContext context, params uint[] ids)
+    {
+        foreach (var id in ids) {
+            Assert.True(context.Habbo.Inventory.Furniture.AddItem(new InventoryItem { Id = id, OwnerId = (uint)context.Habbo.Id, Definition = new ItemDefinition { Id = 100, Type = ItemType.Floor } }));
+        }
+    }
+
     private static string Alert(byte[] payload) => new Plus.Communication.Flash.FlashIncomingPacket { Buffer = payload }.ReadString();
 
     [Fact]
@@ -393,6 +525,78 @@ public sealed class FurnitureInventoryPersistenceTests
         }
     }
 
+    [RoomComponentDatabaseFact]
+    public async Task DeleteStoreDeletesTheChosenInventoryItemsAllOrNone()
+    {
+        var root = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;
+        var schema = "task_refactor_tests_inventory_" + Guid.NewGuid().ToString("N");
+        var builder = new MySqlConnectionStringBuilder(root)
+        {
+            Database = "",
+            Pooling = false,
+            AllowZeroDateTime = true,
+            ConvertZeroDateTime = true,
+            AllowUserVariables = true
+        };
+        await using var server = new MySqlConnection(builder.ConnectionString);
+        await server.OpenAsync();
+        await server.ExecuteAsync($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4");
+
+        try {
+            builder.Database = schema;
+            await using var connection = new MySqlConnection(builder.ConnectionString);
+            await connection.OpenAsync();
+            await connection.ExecuteAsync("""
+                CREATE TABLE users (id INT PRIMARY KEY, credits INT NOT NULL);
+                CREATE TABLE items (id INT UNSIGNED PRIMARY KEY, user_id INT NOT NULL, room_id INT UNSIGNED NOT NULL,
+                    base_item INT UNSIGNED NOT NULL, extra_data TEXT NOT NULL, limited_number INT UNSIGNED NOT NULL,
+                    limited_stack INT UNSIGNED NOT NULL);
+                CREATE TABLE furniture (item_name VARCHAR(70) NOT NULL, interaction_type VARCHAR(64) NOT NULL);
+                CREATE TABLE items_groups (id INT UNSIGNED PRIMARY KEY, group_id INT NOT NULL);
+                CREATE TABLE items_builders_club (item_id INT UNSIGNED PRIMARY KEY, user_id INT NOT NULL);
+                """);
+            await connection.ExecuteAsync(RoomMusicDatabaseTests.Fixture.SchemaSql);
+            await connection.ExecuteAsync(File.ReadAllText(Path.Combine(RoomMusicDatabaseTests.Fixture.Root(), "Database", "Migrations", "65_WiredChests.sql")));
+            await connection.ExecuteAsync("""
+                INSERT INTO users VALUES (1,100),(2,0),(3,2147483547);
+                INSERT INTO items (id,user_id,room_id,base_item,extra_data,limited_number,limited_stack) VALUES
+                    (10,1,0,100,'',0,0),(11,1,0,100,'',0,0),(12,1,0,100,'',0,0),(13,1,9,100,'',0,0),(14,2,0,100,'',0,0),
+                    (20,1,0,100,'',0,0),(50,3,0,100,'',0,0);
+                INSERT INTO wired_chests (item_id,kind,coins,capacity_level,settings) VALUES (20,1,250,0,'{}'),(50,1,101,0,'{}');
+                """);
+            var store = new InventoryClearStore(new TestDatabase(builder.ConnectionString), new Definitions(new ItemDefinition { Id = 100, Type = ItemType.Floor }));
+
+            var deleted = store.Delete(1, 100, [10, 11]);
+
+            Assert.NotNull(deleted);
+            Assert.Equal(new uint[] { 10, 11 }, deleted.Deleted.Order());
+            Assert.Equal((100, 0L), (deleted.Credits, deleted.RefundedCredits));
+            Assert.Equal(new uint[] { 12, 13, 14, 20, 50 }, await connection.QueryAsync<uint>("SELECT id FROM items ORDER BY id"));
+
+            // A furni in a room, of another player or gone stops the whole delete.
+            Assert.Null(store.Delete(1, 100, [12, 13]));
+            Assert.Null(store.Delete(1, 100, [12, 14]));
+            Assert.Null(store.Delete(1, 100, [12, 10]));
+            Assert.Equal(new uint[] { 12, 13, 14, 20, 50 }, await connection.QueryAsync<uint>("SELECT id FROM items ORDER BY id"));
+
+            // A chest pays its coins into the wallet, as when the inventory is cleared.
+            var chest = store.Delete(1, 100, [20]);
+
+            Assert.NotNull(chest);
+            Assert.Equal((350, 250L, 1), (chest.Credits, chest.RefundedCredits, chest.RefundedChests));
+            Assert.Equal(350, await connection.ExecuteScalarAsync<int>("SELECT credits FROM users WHERE id=1"));
+            Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM wired_chests WHERE item_id=20"));
+
+            // A chest whose coins do not fit in the wallet stays.
+            Assert.Null(store.Delete(3, int.MaxValue - 100, [50]));
+            Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM items WHERE id=50"));
+            Assert.Equal(2147483547, await connection.ExecuteScalarAsync<int>("SELECT credits FROM users WHERE id=3"));
+        }
+        finally {
+            await server.ExecuteAsync($"DROP DATABASE IF EXISTS `{schema}`");
+        }
+    }
+
     private static TestContext Context(int userId = 1, uint itemId = 7)
     {
         var room = (Room)RuntimeHelpers.GetUninitializedObject(typeof(Room));
@@ -434,6 +638,19 @@ public sealed class FurnitureInventoryPersistenceTests
 
         public InventoryItem? AvailableDisc(uint discId, uint ownerId) => null;
 
+        public bool Refuse { get; init; }
+        public IReadOnlyCollection<uint> Deleted { get; private set; } = [];
+
+        public InventoryClearResult? Delete(int userId, int liveCredits, IReadOnlyCollection<uint> itemIds)
+        {
+            Calls++;
+            LiveCredits = liveCredits;
+            Deleted = itemIds.ToArray();
+            before?.Invoke();
+
+            return Refuse ? null : Result ?? new(itemIds.ToArray(), [], liveCredits, 0, 0, 0);
+        }
+
         public InventoryClearResult DeleteAll(int userId, int liveCredits)
         {
             Calls++;
@@ -452,6 +669,8 @@ public sealed class FurnitureInventoryPersistenceTests
     private sealed class RecordingClearService : IInventoryClearService
     {
         public int Calls { get; private set; }
+        public bool TryDelete(GameClient session, IReadOnlyCollection<uint> itemIds) => throw new NotImplementedException();
+
         public bool TryClear(GameClient session, Room room)
         {
             Calls++;

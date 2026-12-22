@@ -212,6 +212,7 @@ public sealed class ActCommand(IPlayers players) : ICommand
                 "mute" => await Done(actions.MuteAsync(player, Seconds(words[2]))),
                 "ban" => await Done(actions.BanAsync(player, Seconds(words[2]), words[3])),
                 "bubble" => await Done((players.Find(player) ?? context.Player).BubbleAsync(words[2], words.Count > 3 ? words[3] : "")),
+                "delete" => (await actions.DeleteFurniAsync(player, words[2].Split(',', StringSplitOptions.RemoveEmptyEntries).Select(id => new FurniId(int.Parse(id))).ToList())).ToString(),
                 "count" => (await players.CountFurniAsync(player, int.Parse(words[2]))).ToString(CultureInfo.InvariantCulture),
                 "whois" => players.Find(player) is { } known ? $"{known.Name}:{known.Look}:{known.Gender}:{known.Motto}:idle={known.IsIdle}" : "none",
                 _ => "unknown",

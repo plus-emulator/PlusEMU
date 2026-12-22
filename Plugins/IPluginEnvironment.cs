@@ -50,6 +50,12 @@ internal interface IPluginEnvironment
     /// <summary>Gives furni to the inventory of a player. Works for a player who is offline too.</summary>
     Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount) => Unavailable;
 
+    /// <summary>
+    /// Deletes furni from the inventory of a player who is online, all or none. The value of an Ok outcome is false when the hotel
+    /// refused, because a furni is not in the player's own inventory or the player trades.
+    /// </summary>
+    Task<(CallOutcome Outcome, bool Deleted)> DeleteFurniAsync(int playerId, IReadOnlyList<uint> furniIds) => Task.FromResult<(CallOutcome, bool)>((CallStatus.Unavailable, false));
+
     /// <summary>Changes the look of a player who is online. <see cref="CallStatus.Invalid"/> when the hotel refuses the look.</summary>
     Task<CallOutcome> SetLookAsync(int playerId, string look, string gender) => Unavailable;
 

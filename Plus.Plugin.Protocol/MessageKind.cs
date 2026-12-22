@@ -183,6 +183,9 @@ internal enum CallKind : ushort
     /// <summary>The friend categories that the friend list of a player who is online shows until the player logs out.</summary>
     PlayerFriendCategories = 35,
 
+    /// <summary>Deletes furni from the inventory of a player who is online, all or none. The answer is 1 when they are deleted and 0 when the hotel refused.</summary>
+    PlayerFurniDelete = 36,
+
     /// <summary>A message to the client part of a player.</summary>
     ClientSend = 40,
 

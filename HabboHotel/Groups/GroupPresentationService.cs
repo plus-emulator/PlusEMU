@@ -64,6 +64,8 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
     IGroupInfoSnapshotService groupInfo, TimeProvider time) : IGroupPresentationService
 {
     private const int MaxQueryLength = 30;
+    private const int SmallPage = 20;
+    private const int LargePage = 100;
 
     public void ShowCatalogFurnitureConfiguration(GameClient session)
     {
@@ -129,8 +131,9 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
         var query = Query(request.Query);
         var offset = (long)request.ChunkIndex * request.PageSize;
 
-        if (request.ListType is < GroupListRequest.All or > GroupListRequest.New || request.PageSize is < 1 or > 100 || offset is < 0 or > int.MaxValue) {
-            session.Send(new GroupListResultComposer(request, (int)GroupInvitationResult.Invalid, query, GroupListPage.Empty));
+        if (request.ListType is < GroupListRequest.All or > GroupListRequest.New || request.PageSize is not (SmallPage or LargePage)
+            || request.SortOrder is < 0 or > 5 || request is { ListType: > GroupListRequest.Admin, SortOrder: > 0 } || offset is < 0 or > int.MaxValue) {
+            session.Send(new GroupListResultComposer(request with { PageSize = SmallPage }, (int)GroupInvitationResult.Invalid, query, GroupListPage.Empty));
 
             return;
         }

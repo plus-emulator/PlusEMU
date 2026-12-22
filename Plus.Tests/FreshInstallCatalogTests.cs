@@ -15,7 +15,9 @@ public sealed class FreshInstallCatalogTests
 {
     private const int OrderMigration = 206;
     private const int ContextMenuItem = 35672;
-    private const int GroupMembershipTrigger = 1900000391;
+    private const int OldGroupTrigger = 1900000391;
+    private static readonly int[] GroupWiredOffers = [35664, 35648, 35653];
+    private static readonly int[] OldGroupOffers = [OldGroupTrigger, 1900000389, 1900000390];
 
     private static readonly int[] TraxPacks = [35633, 35634];
     private static readonly int[] PetOffers = [35651, 35632];
@@ -33,11 +35,11 @@ public sealed class FreshInstallCatalogTests
         [35257, 35252, 35251, 35264, 35262, 35259, .. WebApiOffers, 35246, 35263, 35253, 34996, 34999, 35000, 34997, 34998, 34995];
 
     // The pages as Habbo lists them.
-    private static readonly int[] NewAdditions = [35652, .. TraxPacks, .. CinematicOffers, 35631, 35669, .. ContextMenuOffers, .. PetOffers, .. WiredUiOffers];
+    private static readonly int[] NewAdditions = [.. GroupWiredOffers, 35652, .. TraxPacks, .. CinematicOffers, 35631, 35669, .. ContextMenuOffers, .. PetOffers, .. WiredUiOffers];
     private static readonly int[] WiredTriggers =
     [
-        9138, 9113, 9110, 9103, 28109, 9118, 29886, 28107, 31820, 28808, 9106, 28195, 12506, 27634, 35663, 12514, 28108, 26581, 9115, 9137, 9108, 35257,
-        35256, 35255
+        9138, 9113, 9110, 9103, 28109, 9118, 29886, 28107, 31820, 28808, 9106, 28195, 12506, 27634, 35663, 12514, 28108, 35664, 26581, 9115, 9137, 9108,
+        35257, 35256, 35255
     ];
     private static readonly int[] WiredAddOns = [28116, 28114, 28104, 28106, 28198, 29906, 34243, 34244, 9104, 9105, 26129, 29899, 33989, ContextMenuItem];
     private static readonly int[] ConfigurationItems = [28803, 29681, 28805, 28806, 35246, 35632, 28804, 35631];
@@ -113,8 +115,8 @@ public sealed class FreshInstallCatalogTests
 
             await hotel.Start();
 
-            Assert.Equal([2100000077, .. NewAdditions, 2100000078], hotel.Page("NORMAL", "wired_new"));
-            Assert.Equal([2100000077, .. WiredTriggers, GroupMembershipTrigger, 2100000078], hotel.Page("NORMAL", "wired_triggers"));
+            Assert.Equal([.. GroupWiredOffers, 2100000077, .. NewAdditions.Except(GroupWiredOffers), 2100000078], hotel.Page("NORMAL", "wired_new"));
+            Assert.Equal([2100000077, .. WiredTriggers, 2100000078], hotel.Page("NORMAL", "wired_triggers"));
             Assert.Equal(["own_page", .. HotNowPages], hotel.Children("NORMAL", "2020_hotnow", ["own_page", .. HotNowPages]));
             Assert.Empty(hotel.SharedPositions());
         });
@@ -130,12 +132,16 @@ public sealed class FreshInstallCatalogTests
                           "WHERE (p.link, po.offer_id) IN (('wired_new', 35253), ('wired_triggers', 9115), ('configitems', 28804)); " +
                           "UPDATE catalog_pages SET position = -1 WHERE link = 'xmas16old'; " +
                           "DELETE po FROM catalog_page_offers po JOIN catalog_pages p ON p.id = po.page_id WHERE p.link = 'wired_extras' AND po.offer_id = 35254");
-            string[] changed = ["|wired_new|", "|wired_triggers|", "|configitems|", "|2020_hotnow|", "|wired_extras|"];
+            string[] changed = ["|configitems|", "|2020_hotnow|", "|wired_extras|"];
+            string[] withGroupBoxes = ["wired_new", "wired_triggers"];
+            int[][] Order() => [.. withGroupBoxes.Select(link => hotel.Page("NORMAL", link).Except([.. GroupWiredOffers, .. OldGroupOffers]).ToArray())];
             var own = hotel.Places().Where(place => changed.Any(place.Contains)).ToArray();
+            var ownOrder = Order();
 
             await hotel.Start();
 
             Assert.Equal(own, hotel.Places().Where(place => changed.Any(place.Contains)));
+            Assert.Equal(ownOrder, Order());
         });
     }
 
@@ -183,7 +189,7 @@ public sealed class FreshInstallCatalogTests
 
             await hotel.Start();
 
-            Assert.Equal(own, hotel.Page("NORMAL", "wired_new"));
+            Assert.Equal([.. GroupWiredOffers, .. own], hotel.Page("NORMAL", "wired_new"));
             Assert.Equal(NewAdditions.Except(TraxPacks), hotel.Page("BUILDERS_CLUB", "wired_new"));
         });
     }
@@ -234,7 +240,8 @@ public sealed class FreshInstallCatalogTests
         Assert.Equal(NewAdditions.Except(TraxPacks), hotel.Page("BUILDERS_CLUB", "wired_new"));
 
         foreach (var mode in new[] { "NORMAL", "BUILDERS_CLUB" }) {
-            Assert.Equal([.. WiredTriggers, GroupMembershipTrigger], hotel.Page(mode, "wired_triggers"));
+            Assert.Equal(WiredTriggers, hotel.Page(mode, "wired_triggers"));
+            Assert.Equal([16064, 35648, 35653, 35250], hotel.Page(mode, "wired_effects").SkipWhile(offer => offer != 16064).Take(4));
             Assert.Equal(WiredAddOns, hotel.Page(mode, "wired_addons"));
             Assert.Equal(ConfigurationItems, hotel.Page(mode, "configitems"));
         }
@@ -322,11 +329,30 @@ public sealed class FreshInstallCatalogTests
             }
         }
 
+        // The group wired boxes as before migration 209: other names and offer ids, last on their page.
+        private void RestoreOldGroupBoxes()
+        {
+            TakeOffPages(GroupWiredOffers);
+            connection.Execute("UPDATE catalog_offers SET id = @old WHERE id = @offer; " +
+                               "INSERT INTO catalog_page_offers (page_id, offer_id, position) " +
+                               "SELECT p.id, @old, (SELECT MAX(x.position) + 1 FROM catalog_page_offers x WHERE x.page_id = p.id) FROM catalog_pages p WHERE p.link = @link",
+                GroupWiredOffers.Zip(OldGroupOffers, (offer, old) => new { offer, old, link = old == OldGroupTrigger ? "wired_triggers" : "wired_effects" }));
+            connection.Execute("UPDATE catalog_offers SET localization_key = @old WHERE localization_key = @name; " +
+                               "UPDATE furniture SET item_name = @old, sprite_id = @sprite WHERE item_name = @name",
+                new[]
+                {
+                    new { name = "wf_act_invite_group", old = "wf_act_invite_to_group", sprite = 9000000 },
+                    new { name = "wf_act_remove_group", old = "wf_act_remove_from_group", sprite = 9000001 },
+                    new { name = "wf_trg_group_membership", old = "wf_trg_group_membership", sprite = 9000002 }
+                });
+        }
+
         // The order an upgraded hotel has before migration 206.
         public void RestoreUpgradedOrder()
         {
             TakeOffPage("wired_addons", ContextMenuItem);
-            Order("wired_triggers", [.. WiredTriggers.Except([35663]), GroupMembershipTrigger, 35663]);
+            RestoreOldGroupBoxes();
+            Order("wired_triggers", [.. WiredTriggers.Except([35663, 35664]), OldGroupTrigger, 35663]);
             Order("configitems", [28805, 28803, 28806, 28804, 29681, 35246, 35632, 35631]);
             Order("ducket_furni", [.. DucketFurni[4..], .. DucketFurni[..4]]);
             Order("ducket_diamonds", [.. DucketDiamonds[4..], .. DucketDiamonds[..4]]);

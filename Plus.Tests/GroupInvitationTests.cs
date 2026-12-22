@@ -176,9 +176,9 @@ public class GroupInvitationTests
     }
 
     [Theory]
-    [InlineData(2)]
+    [InlineData(9)]
     [InlineData(-1)]
-    public async Task AnUnknownAnswerChangesNothing(int answer)
+    public async Task AnUnknownAnswerIsInvalidAndKeepsTheInvitation(int answer)
     {
         var hotel = new Hotel(GroupType.Open);
         var id = hotel.Invite(8);
@@ -187,7 +187,8 @@ public class GroupInvitationTests
         await hotel.Respond(client, id, answer);
 
         Assert.Single(hotel.Store.Rows);
-        Assert.Empty(sent);
+        var result = new PayloadReader(Assert.Single(sent).Payload);
+        Assert.Equal((id, 0, answer, 7, false, true, 1, false), (result.Int(), result.Int(), result.Int(), result.Int(), result.Bool(), result.Bool(), result.Int(), result.Bool()));
     }
 
     [Fact]

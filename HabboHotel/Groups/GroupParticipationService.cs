@@ -79,16 +79,16 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 PublishRequest(session, group, habbo);
             }
             else {
+                if (invitation != null) {
+                    session.Send(GroupInvitationChangedComposer.Removed(invitation.Id, group.Id, invitations!.Count(habbo.Id)));
+                }
+
                 RefreshHomeRights(session, group);
                 membership?.Changed(group.Id, habbo.Id, true);
                 SendMemberships(session);
                 session.Send(new GroupInfoComposer(groupInfo.Capture(group, habbo.Id)));
                 MakeFirstFavourite(session, group);
                 session.Send(new RefreshFavouriteGroupComposer(habbo.Id));
-
-                if (invitation != null) {
-                    session.Send(GroupInvitationChangedComposer.Removed(invitation.Id, group.Id, invitations!.Count(habbo.Id)));
-                }
             }
         }
 

@@ -443,6 +443,39 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(favourite == 0 ? OwnGroup : favourite, hotel.VisitorStats.FavouriteGroupId);
     }
 
+    [Theory]
+    [InlineData(GroupType.Open)]
+    [InlineData(GroupType.Locked)]
+    public async Task AMembershipTakesTheOpenInvitationAwayFirst(GroupType type)
+    {
+        var hotel = GroupHotel(type);
+        hotel.Invitations[(OwnGroup, 8)] = new(1, OwnGroup, 8, 0, RoomId, DateTimeOffset.UnixEpoch);
+
+        await new JoinGroupEvent(hotel.Participation).Parse(hotel.VisitorClient, ClientPacket(OwnGroup));
+
+        if (type == GroupType.Locked) {
+            hotel.VisitorClient.Packets.Clear();
+            await new AcceptGroupMembershipEvent(hotel.Mutation).Parse(_client, ClientPacket(OwnGroup, 8));
+        }
+
+        var first = new GroupWireReader(hotel.VisitorClient.Packets[0].Body);
+        Assert.Equal(ServerPacketHeader.GroupInvitationChangedComposer, hotel.VisitorClient.Packets[0].Header);
+        Assert.Equal((1, 1, OwnGroup, 0), (first.Int(), first.Int(), first.Int(), first.Int()));
+    }
+
+    [Fact]
+    public async Task InvitingAUserWhoIsNotInTheRoomIsUnavailable()
+    {
+        var hotel = GroupHotel();
+        _room.Group = hotel.Groups[OwnGroup];
+        _client.Packets.Clear();
+
+        await new InviteRoomUserToGroupEvent(hotel.InvitationService).Parse(_client, ClientPacket(99));
+
+        var sent = new GroupWireReader(Assert.Single(_client.Packets).Body);
+        Assert.Equal((0, 99, 1), (sent.Int(), sent.Int(), sent.Int()));
+    }
+
     [Fact]
     public async Task AcceptingAnInvitationAnswersFirstAndLeavesTheFavouriteAlone()
     {
@@ -643,10 +676,10 @@ public partial class PlacedFurniRoomTests
             var events = new GroupMembershipEvents(clients);
             var store = new GroupWiredInvitationStore(Invitations);
             var gate = new AccountSessionGate();
-            Participation = new GroupParticipationService(manager, snapshots, clients, new GroupWiredJoinStore(), gate, store, events);
+            Participation = new GroupParticipationService(manager, snapshots, clients, new GroupWiredJoinStore(Invitations), gate, store, events);
             Mutation = new GroupMembershipMutationService(manager, rooms,
                 Proxy<IGroupMemberIdentityLookup>((_, args) => new GroupMemberIdentity((int)args[0]!, "guest", "hr-1")),
-                Proxy<IGroupMembershipMutationStore>((method, _) => method == nameof(IGroupMembershipMutationStore.JoinedAt) ? null : true), clients, Participation);
+                Proxy<IGroupMembershipMutationStore>((method, _) => method == nameof(IGroupMembershipMutationStore.JoinedAt) ? null : true), clients, Participation, new GroupInvitationService(store, Participation, manager, clients, TimeProvider.System));
             Removal = new GroupRemovalService(manager, rooms, Proxy<ISettingsManager>((_, _) => "0"), clients,
                 Proxy<IGroupRemovalStore>((method, args) =>
                 {
@@ -677,9 +710,16 @@ public partial class PlacedFurniRoomTests
             "b01014s02024", 1, owner, DateTimeOffset.FromUnixTimeSeconds(1_700_000_000), (int)type, 3, 4, 0, false, GroupMembershipSnapshot.Empty);
     }
 
-    private sealed class GroupWiredJoinStore : IGroupParticipationStore
+    private sealed class GroupWiredJoinStore(Dictionary<(int GroupId, int UserId), GroupInvitation> invitations) : IGroupParticipationStore
     {
-        public GroupJoinOutcome Join(int userId, int groupId, bool request, int membershipLimit) => GroupJoinOutcome.Inserted;
+        public GroupJoinOutcome Join(int userId, int groupId, bool request, int membershipLimit)
+        {
+            if (!request) {
+                invitations.Remove((groupId, userId));
+            }
+
+            return GroupJoinOutcome.Inserted;
+        }
 
         public bool SaveFavourite(int userId, int groupId) => true;
     }

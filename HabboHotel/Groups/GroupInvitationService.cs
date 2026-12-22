@@ -106,16 +106,23 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
     public void InviteRoomUser(GameClient session, int userId)
     {
         var room = session.GetHabbo().CurrentRoom;
+
+        if (room != null && room.GetRoomUserManager().GetRoomUserByHabbo(userId) == null) {
+            session.Send(new GroupInvitationSentComposer(0, userId, GroupInvitationResult.Unavailable));
+
+            return;
+        }
+
         var groupId = room?.Group?.Id ?? 0;
         Group? group = null;
         var result = groupId == 0 ? GroupInvitationResult.RoomUnavailable : Check(session, groupId, userId, out group);
 
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
-            result = room!.GetRoomUserManager().GetRoomUserByHabbo(userId) == null || !invitee.Exists ? GroupInvitationResult.Unavailable
+            result = !invitee.Exists ? GroupInvitationResult.Unavailable
                 : invitee.Blocked ? GroupInvitationResult.Blocked
                 : invitee.Memberships >= GroupParticipationService.MaxGroupsPerUser ? GroupInvitationResult.MembershipLimit
-                : Send(session, group!, userId, room.Id);
+                : Send(session, group!, userId, room!.Id);
         }
 
         session.Send(new GroupInvitationSentComposer(groupId, userId, result));
@@ -123,14 +130,16 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
 
     public async Task Respond(GameClient session, int invitationId, int answer)
     {
-        if (answer is not (0 or 1)) {
+        var userId = session.GetHabbo().Id;
+        var action = (GroupInvitationAction)answer;
+
+        if (action is not (GroupInvitationAction.Accept or GroupInvitationAction.Reject)) {
+            session.Send(new GroupInvitationActionResultComposer(invitationId, 0, action, GroupInvitationResult.Invalid, false, store.Count(userId), null));
+
             return;
         }
 
-        var userId = session.GetHabbo().Id;
         var invitation = store.Find(invitationId);
-
-        var action = answer == 0 ? GroupInvitationAction.Accept : GroupInvitationAction.Reject;
 
         if (invitation == null || invitation.UserId != userId) {
             session.Send(new GroupInvitationActionResultComposer(invitationId, 0, action, GroupInvitationResult.Unavailable, false, store.Count(userId), null));

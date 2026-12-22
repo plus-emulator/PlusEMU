@@ -88,9 +88,9 @@ public sealed class WiredBuildersClubOfferMigrationTests
         Assert.DoesNotContain("Set Furni Transparency'", fresh);
 
         var normal = PageId(fresh, "wired_new", "NORMAL");
-        Assert.Contains($"({normal},35652,0)", fresh);
+        Assert.Contains($"({normal},35652,3)", fresh);
         var builders = PageId(fresh, "wired_new", "BUILDERS_CLUB");
-        Assert.Contains($"({builders},35652,0)", fresh);
+        Assert.Contains($"({builders},35652,3)", fresh);
 
         // Habbo sells them on their own Wired pages only.
         foreach (var (_, offer, _) in Released) {

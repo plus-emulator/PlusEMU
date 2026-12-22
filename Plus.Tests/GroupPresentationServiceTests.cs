@@ -43,6 +43,28 @@ public sealed class GroupPresentationServiceTests
         Assert.Equal(new GroupListRequest(4, 1, 0, 100, "crew", 5), presentation.ListRequest);
     }
 
+    [Theory]
+    [InlineData(0, 100, null, true)]
+    [InlineData(0, 20, 5, true)]
+    [InlineData(4, 100, 0, true)]
+    [InlineData(5, 100, null, true)]
+    [InlineData(0, 50, 3, false)]
+    [InlineData(0, 100, 6, false)]
+    [InlineData(2, 100, -1, false)]
+    [InlineData(4, 100, 1, false)]
+    [InlineData(6, 100, null, false)]
+    public void AGroupListTakesHabbosPageSizesAndSortOrders(int listType, int pageSize, int? sortOrder, bool valid)
+    {
+        var (client, sent) = Client(1);
+        var service = new GroupPresentationService(GroupSource(null), new RecordingMemberStore(), Proxy<IGroupListStore>((_, _) => GroupListPage.Empty),
+            Rooms(), Settings(), NoGroupInfo(), TimeProvider.System);
+
+        service.ShowGroupList(client, new(7, listType, 0, pageSize, "", sortOrder));
+
+        var reader = new PacketReader(Assert.Single(sent).Payload);
+        Assert.Equal((7, valid ? 0 : 7, listType, 0, valid ? pageSize : 20), (reader.ReadInt(), reader.ReadInt(), reader.ReadInt(), reader.ReadInt(), reader.ReadInt()));
+    }
+
     [Fact]
     public void MissingGroupDoesNotPublish()
     {

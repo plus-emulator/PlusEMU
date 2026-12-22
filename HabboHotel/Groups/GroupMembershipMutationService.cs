@@ -82,14 +82,13 @@ public sealed class GroupMembershipMutationService(
             }
 
             group.HandleRequest(userId, true);
+            invitations?.Cancel(group.Id, userId);
             SendMemberUpdate(session, group, userId, 2, identity);
 
             if (clients.GetClientByUserId(userId) is { } member) {
                 participation.PublishApproval(member, group);
                 session.Send(new RefreshFavouriteGroupComposer(userId));
             }
-
-            invitations?.Cancel(group.Id, userId);
 
             return Task.CompletedTask;
         }

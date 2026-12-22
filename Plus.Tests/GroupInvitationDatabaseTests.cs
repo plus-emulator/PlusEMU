@@ -282,7 +282,6 @@ public class GroupInvitationDatabaseTests
                 connection.Execute(ExtractTable(fresh, table));
             }
 
-            connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/210_GroupPrivateInvitations.sql")));
             connection.Execute("SET FOREIGN_KEY_CHECKS = 1");
             connection.Execute("INSERT INTO users (id, username, auth_ticket) VALUES (1, 'owner', ''), (7, 'member', ''), (8, 'other', '')");
             connection.Execute("INSERT INTO user_statistics (id) VALUES (1), (7), (8)");

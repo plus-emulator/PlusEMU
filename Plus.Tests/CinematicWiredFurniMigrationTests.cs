@@ -59,6 +59,8 @@ public sealed class CinematicWiredFurniMigrationTests
     private static readonly int[] CinematicPage = CinematicOffers.Select(offer => offer.Id).ToArray();
 
     // Habbo's whole New Additions page: the new offers, then the context menu, pet movement and Wired UI offers a hotel already has.
+    // Migration 209 puts these before the others on a new hotel.
+    private static readonly int[] GroupWiredOffers = [35664, 35648, 35653];
     private static readonly int[] NewAdditions =
     [
         35652, 35633, 35634, .. CinematicPage, 35631, 35669, 35672, 35663, 35651, 35632, 35666, 35665, 35659, 35660, 35650, 35645, 35670, 35671, 35667
@@ -188,7 +190,7 @@ public sealed class CinematicWiredFurniMigrationTests
 
             var added = mode == "NORMAL" ? NewAdditions : NewAdditions.Except(TraxPacks).ToArray();
             Assert.Equal(CinematicPage, Page(connection, mode, "wired_cine"));
-            Assert.Equal(added, Page(connection, mode, "wired_new").Take(added.Length));
+            Assert.Equal(added, Page(connection, mode, "wired_new").Except(GroupWiredOffers).Take(added.Length));
             Assert.Equal(35652, After(Page(connection, mode, "wired_effects"), 9116));
             Assert.Equal(35655, After(Page(connection, mode, "wired_effects"), 28197));
             Assert.Equal(35651, After(Page(connection, mode, "wired_effects"), 35655));

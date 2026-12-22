@@ -248,7 +248,7 @@ public sealed class WiredMovementActions(Random? random = null)
                         : configuration.Snapshots.FirstOrDefault(entry => entry.ItemId == item.Id);
 
                     if (snapshot == null) {
-                        if (only != null && Param(0) == 1 && item.IsFloorItem) {
+                        if (only != null && Param(0) == 1 && item.IsFloorItem && !item.HoldsGift) {
                             var onlyState = only.StateFor(item.Definition);
 
                             if (toggleState != null) {
@@ -276,7 +276,7 @@ public sealed class WiredMovementActions(Random? random = null)
                     }
 
                     // A dealt spot of another furni carries no state for this one.
-                    var ownState = snapshot.ItemId == item.Id;
+                    var ownState = snapshot.ItemId == item.Id && !item.HoldsGift;
                     var savedState = snapshot.StateFor(item.Definition);
 
                     if (Param(0) == 1 && ownState && toggleState != null) {
@@ -299,7 +299,7 @@ public sealed class WiredMovementActions(Random? random = null)
                 foreach (var item in movers) {
                     var states = item.Definition.Modes;
 
-                    if (states <= 1) {
+                    if (states <= 1 || item.HoldsGift) {
                         continue;
                     }
 

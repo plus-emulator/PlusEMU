@@ -22,7 +22,7 @@ public class InteractorGenericSwitch(IQuestManager quests, IRewardTrackManager r
             return;
         }
 
-        if (session == null || !hasRights || modes <= 0 || HoldsContents(item) || item.StateHeldByFurniOnTop) {
+        if (session == null || !hasRights || modes <= 0 || item.HoldsGift || item.StateHeldByFurniOnTop) {
             return;
         }
 
@@ -80,7 +80,7 @@ public class InteractorGenericSwitch(IQuestManager quests, IRewardTrackManager r
     {
         var modes = item.Definition.Modes - 1;
 
-        if (modes == 0 || HoldsContents(item)) {
+        if (modes == 0) {
             return;
         }
 
@@ -133,9 +133,6 @@ public class InteractorGenericSwitch(IQuestManager quests, IRewardTrackManager r
             }
         });
     }
-
-    // A wrapped gift keeps its sender, message and look in the field where other furni keep their state.
-    private static bool HoldsContents(Item item) => item.Definition.InteractionType == InteractionType.Gift;
 
     private static int NextMode(string current, int modes)
     {

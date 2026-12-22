@@ -315,7 +315,9 @@ internal sealed partial class WiredStackEngine
             context.Capture(GetStack(trigger));
 
             if (InvokeRuntime(trigger, context, () => context.Event.Kind == WiredEventKind.Speech
-                    ? CaptureSpeech?.Invoke(context, trigger) ?? trigger.Execute(context) : trigger.Execute(context))) {
+                    ? CaptureSpeech?.Invoke(context, trigger) ?? trigger.Execute(context) : trigger.Execute(context))
+                // Of the group membership triggers on one tile only one runs the stack.
+                && (pending.Event.Kind != WiredEventKind.GroupMembership || pending.MembershipTiles.Add((trigger.Item.GetX, trigger.Item.GetY)))) {
                 if (pending.Signal is { } received) {
                     _signalRuns[trigger] = _signalRuns.GetValueOrDefault(trigger) + 1;
 

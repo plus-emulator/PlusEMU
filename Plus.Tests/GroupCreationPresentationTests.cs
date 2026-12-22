@@ -50,14 +50,16 @@ public sealed class GroupCreationPresentationTests
                 : throw new NotSupportedException(method)),
             CatalogSnapshotTestSupport.Proxy<IGroupMemberStore>((_, _) => throw new NotSupportedException()),
             CatalogSnapshotTestSupport.Proxy<IGroupListStore>((_, _) => throw new NotSupportedException()), loader, settings,
-            CatalogSnapshotTestSupport.Proxy<IGroupInfoSnapshotService>((_, _) => throw new NotSupportedException()), TimeProvider.System);
+            CatalogSnapshotTestSupport.Proxy<IGroupInfoSnapshotService>((_, _) => throw new NotSupportedException()),
+            CatalogSnapshotTestSupport.Proxy<IRoomRightsStore>((method, args) =>
+                method == nameof(IRoomRightsStore.RoomsWithRights) && args[0] is 7 ? new HashSet<uint> { 4 } : throw new NotSupportedException(method)), TimeProvider.System);
         var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7 });
 
         service.ShowCreationWindow(client);
 
         var payload = Assert.Single(sent).Payload;
         Assert.Equal(20, BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(0, 4)));
-        Assert.Equal(2, BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(4, 4)));
+        Assert.Equal(HabbiconTestSupport.Incoming(2, 2, "Alpha", false, 4, "Beta", true).Buffer.ToArray(), payload[4..^64]);
         Assert.Equal(
             HabbiconTestSupport.Incoming(5, 5, 11, 4, 26, 11, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0).Buffer.ToArray(),
             payload[^64..]);
@@ -69,7 +71,7 @@ public sealed class GroupCreationPresentationTests
         var room = new RoomData { Id = 2, Name = "Alpha" };
         var source = new List<RoomData> { room };
         var presentation = new GroupCreationPresentation(20,
-            source.Select(value => new GroupCreationRoom(value.Id, value.Name)).ToImmutableArray(),
+            source.Select(value => new GroupCreationRoom(value.Id, value.Name, true)).ToImmutableArray(),
             [new(5, 11, 4), new(26, 11, 4), default, default, default]);
         var composer = new GroupCreationWindowComposer(presentation);
         var before = new HabbiconTestSupport.RecordingPacket();
@@ -81,7 +83,7 @@ public sealed class GroupCreationPresentationTests
         var after = new HabbiconTestSupport.RecordingPacket();
         composer.Compose(after);
 
-        Assert.Equal(new object[] { 20, 1, 2u, "Alpha", false, 5, 5, 11, 4, 26, 11, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, before.Writes);
+        Assert.Equal(new object[] { 20, 1, 2u, "Alpha", true, 5, 5, 11, 4, 26, 11, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, before.Writes);
         Assert.Equal(before.Writes, after.Writes);
     }
 

@@ -32,6 +32,40 @@ public sealed class GroupPresentationServiceTests
     }
 
     [Fact]
+    public async Task TheGroupListRequestTakesASortOrderWhenTheClientSendsOne()
+    {
+        var presentation = new RecordingPresentationService();
+
+        await new GetGroupListEvent(presentation).Parse(null!, HabbiconTestSupport.Incoming(3, 1, 0, 100, "crew"));
+        Assert.Equal(new GroupListRequest(3, 1, 0, 100, "crew"), presentation.ListRequest);
+
+        await new GetGroupListEvent(presentation).Parse(null!, HabbiconTestSupport.Incoming(4, 1, 0, 100, "crew", 5));
+        Assert.Equal(new GroupListRequest(4, 1, 0, 100, "crew", 5), presentation.ListRequest);
+    }
+
+    [Theory]
+    [InlineData(0, 100, null, true)]
+    [InlineData(0, 20, 5, true)]
+    [InlineData(4, 100, 0, true)]
+    [InlineData(5, 100, null, true)]
+    [InlineData(0, 50, 3, false)]
+    [InlineData(0, 100, 6, false)]
+    [InlineData(2, 100, -1, false)]
+    [InlineData(4, 100, 1, false)]
+    [InlineData(6, 100, null, false)]
+    public void AGroupListTakesHabbosPageSizesAndSortOrders(int listType, int pageSize, int? sortOrder, bool valid)
+    {
+        var (client, sent) = Client(1);
+        var service = new GroupPresentationService(GroupSource(null), new RecordingMemberStore(), Proxy<IGroupListStore>((_, _) => GroupListPage.Empty),
+            Rooms(), Settings(), NoGroupInfo(), null!, TimeProvider.System);
+
+        service.ShowGroupList(client, new(7, listType, 0, pageSize, "", sortOrder));
+
+        var reader = new PacketReader(Assert.Single(sent).Payload);
+        Assert.Equal((7, valid ? 0 : 7, listType, 0, valid ? pageSize : 20), (reader.ReadInt(), reader.ReadInt(), reader.ReadInt(), reader.ReadInt(), reader.ReadInt()));
+    }
+
+    [Fact]
     public void MissingGroupDoesNotPublish()
     {
         var (client, sent) = Client(1);
@@ -168,7 +202,7 @@ public sealed class GroupPresentationServiceTests
         HabbiconTestSupport.Client(new Habbo { Id = id, Username = $"User{id}" });
 
     private static GroupPresentationService Service(IGroupManager groups, IGroupMemberStore members) =>
-        new(groups, members, Proxy<IGroupListStore>((_, _) => throw new NotSupportedException()), Rooms(), Settings(), NoGroupInfo(), TimeProvider.System);
+        new(groups, members, Proxy<IGroupListStore>((_, _) => throw new NotSupportedException()), Rooms(), Settings(), NoGroupInfo(), null!, TimeProvider.System);
 
     private static IGroupManager GroupSource(
         Group? group,
@@ -292,7 +326,9 @@ public sealed class GroupPresentationServiceTests
         public void ShowInfo(GameClient session, int groupId, bool newWindow) => throw new NotSupportedException();
         public void ShowFurnitureSettings(GameClient session, uint itemId, int groupId) => throw new NotSupportedException();
         public void ShowCatalogFurnitureConfiguration(GameClient session) => throw new NotSupportedException();
-        public void ShowGroupList(GameClient session, GroupListRequest request) => throw new NotSupportedException();
+        public GroupListRequest? ListRequest { get; private set; }
+
+        public void ShowGroupList(GameClient session, GroupListRequest request) => ListRequest = request;
     }
 
     private sealed class PacketReader(byte[] payload)

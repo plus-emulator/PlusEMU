@@ -44,7 +44,7 @@ public sealed record BadgeEditorPresentation(
     ImmutableArray<BadgeColourPresentation> SymbolColours,
     ImmutableArray<BadgeColourPresentation> BackgroundColours);
 
-public sealed record GroupCreationRoom(uint Id, string Name);
+public sealed record GroupCreationRoom(uint Id, string Name, bool HasControllers);
 
 public sealed record GroupCreationPresentation(int Price, ImmutableArray<GroupCreationRoom> Rooms, ImmutableArray<GroupBadgePiece> BadgePieces);
 
@@ -61,9 +61,11 @@ public interface IGroupPresentationService
 }
 
 public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberStore members, IGroupListStore lists, IRoomDataLoader rooms, ISettingsManager settings,
-    IGroupInfoSnapshotService groupInfo, TimeProvider time) : IGroupPresentationService
+    IGroupInfoSnapshotService groupInfo, IRoomRightsStore rights, TimeProvider time) : IGroupPresentationService
 {
     private const int MaxQueryLength = 30;
+    private const int SmallPage = 20;
+    private const int LargePage = 100;
 
     public void ShowCatalogFurnitureConfiguration(GameClient session)
     {
@@ -129,13 +131,14 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
         var query = Query(request.Query);
         var offset = (long)request.ChunkIndex * request.PageSize;
 
-        if (request.ListType is < GroupListRequest.All or > GroupListRequest.New || request.PageSize is < 1 or > 100 || offset is < 0 or > int.MaxValue) {
-            session.Send(new GroupListResultComposer(request, (int)GroupInvitationResult.Invalid, query, GroupListPage.Empty));
+        if (request.ListType is < GroupListRequest.All or > GroupListRequest.New || request.PageSize is not (SmallPage or LargePage)
+            || request.SortOrder is < 0 or > 5 || request is { ListType: > GroupListRequest.Admin, SortOrder: > 0 } || offset is < 0 or > int.MaxValue) {
+            session.Send(new GroupListResultComposer(request with { PageSize = SmallPage }, (int)GroupInvitationResult.Invalid, query, GroupListPage.Empty));
 
             return;
         }
 
-        var page = lists.List(session.GetHabbo().Id, request.ListType, query, (int)offset, request.PageSize, time.GetUtcNow());
+        var page = lists.List(session.GetHabbo().Id, request.ListType, query, (int)offset, request.PageSize, time.GetUtcNow(), request.SortOrder);
         session.Send(new GroupListResultComposer(request, 0, query, page));
     }
 
@@ -152,9 +155,10 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
 
     public void ShowCreationWindow(GameClient session)
     {
+        var roomsWithRights = rights.RoomsWithRights(session.GetHabbo().Id);
         var availableRooms = rooms.GetRoomsDataByOwnerSortByName(session.GetHabbo().Id)
             .Where(room => room.Group == null)
-            .Select(room => new GroupCreationRoom(room.Id, room.Name))
+            .Select(room => new GroupCreationRoom(room.Id, room.Name, roomsWithRights.Contains(room.Id)))
             .ToImmutableArray();
         var price = Convert.ToInt32(settings.TryGetValue("catalog.group.purchase.cost"));
         GroupManagementSnapshotService.TryParseBadge(BadgePartUtility.DefaultBadge, out var defaultBadge);

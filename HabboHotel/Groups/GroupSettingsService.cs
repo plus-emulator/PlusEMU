@@ -1,12 +1,13 @@
 using System.Collections.Immutable;
-using Plus.Communication.Packets.Outgoing.Rooms.Permissions;
+using Plus.Communication.Packets.Outgoing.Groups;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
 
-public readonly record struct GroupSettingsRequest(int GroupId, int Type, int FurniOptions);
+/// <param name="AllowPrivateInvitations">Null when the client does not send it: the saved value stays.</param>
+public readonly record struct GroupSettingsRequest(int GroupId, int Type, int FurniOptions, bool? AllowPrivateInvitations = null);
 
 [Singleton]
 public interface IGroupSettingsService
@@ -17,7 +18,8 @@ public interface IGroupSettingsService
 public sealed class GroupSettingsService(
     IGroupManager groups,
     IRoomManager rooms,
-    IGroupSettingsStore store) : IGroupSettingsService
+    IGroupSettingsStore store,
+    IGameClientManager clients) : IGroupSettingsService
 {
     public Task Update(GameClient session, GroupSettingsRequest request)
     {
@@ -41,37 +43,33 @@ public sealed class GroupSettingsService(
                 ? ImmutableArray<int>.Empty
                 : group.GetRequests.ToImmutableArray();
 
-            if (!store.Update(group.Id, type, request.FurniOptions == 1, requests)) {
+            var allowPrivateInvitations = request.AllowPrivateInvitations ?? group.AllowPrivateInvitations;
+
+            if (!store.Update(group.Id, type, request.FurniOptions == 1, allowPrivateInvitations, requests)) {
                 return Task.CompletedTask;
             }
 
+            var ownerOnlyInvitations = group.OwnerOnlyInvitations;
             group.Type = type;
+            group.AllowPrivateInvitations = allowPrivateInvitations;
 
             foreach (var userId in requests) {
                 group.HandleRequest(userId, false);
             }
 
             group.AdminOnlyDeco = request.FurniOptions;
-            PublishRoomRights(group);
+
+            if (group.OwnerOnlyInvitations != ownerOnlyInvitations) {
+                foreach (var admin in group.GetAdministrators.Append(group.CreatorId).Distinct()) {
+                    clients.GetClientByUserId(admin)?.Send(new GroupDetailsChangedComposer(group.Id));
+                }
+            }
+
+            if (rooms.TryGetRoom(group.RoomId, out var room)) {
+                room.GetRoomUserManager().RefreshAllControllerRights();
+            }
 
             return Task.CompletedTask;
-        }
-    }
-
-    private void PublishRoomRights(Group group)
-    {
-        if (!rooms.TryGetRoom(group.RoomId, out var room)) {
-            return;
-        }
-
-        foreach (var user in room.GetRoomUserManager().GetRoomUsers().ToList()) {
-            if (room.OwnerId == user.UserId || group.IsAdmin(user.UserId) || !group.IsMember(user.UserId)) {
-                continue;
-            }
-
-            if (user.GetClient() is { } client) {
-                room.GetRoomUserManager().RefreshControllerRights(client);
-            }
         }
     }
 }

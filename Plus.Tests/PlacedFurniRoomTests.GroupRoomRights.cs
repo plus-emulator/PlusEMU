@@ -1,8 +1,13 @@
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
+using Plus.Core.Settings;
 using Plus.HabboHotel.Cache;
 using Plus.HabboHotel.Groups;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Chat.Filter;
+using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Authentication;
 using Xunit;
 
 namespace Plus.Tests;
@@ -35,6 +40,108 @@ public partial class PlacedFurniRoomTests
             Assert.DoesNotContain(member.Packets, packet => packet.Header == ServerPacketHeader.YouAreControllerComposer);
         }
     }
+
+    [Theory]
+    [InlineData("nobody", false, null, false)]
+    [InlineData("rights", false, 1, false)]
+    [InlineData("member", false, null, false)]
+    [InlineData("member", true, 2, false)]
+    [InlineData("admin", false, 3, true)]
+    [InlineData("owner", false, 4, true)]
+    public void RoomEntryAndARefreshFollowOneRule(string role, bool membersDecorate, int? level, bool raidProtection)
+    {
+        var group = GroupWithAdmins(role == "admin" ? [8] : []);
+        group.AdminOnlyDeco = membersDecorate ? 0 : 1;
+        _room.Group = group;
+        _room.UsersWithRights = role == "rights" ? [8] : [];
+
+        if (role == "member") {
+            group.PublishJoin(8);
+        }
+
+        var client = role == "owner" ? _client : new TestClient();
+        Admit(client, role == "owner" ? 7 : 8, role == "owner" ? null : "guest");
+        var manager = _room.GetRoomUserManager();
+        manager.SendRaidProtection(client);
+
+        Assert.Equal(level is { } sent ? [(uint)sent] : [], client.Packets.Where(IsControllerPacket).Select(ControllerLevel));
+        Assert.Equal(raidProtection, RaidProtection(client));
+
+        client.Packets.Clear();
+        manager.RefreshControllerRights(client);
+
+        Assert.DoesNotContain(client.Packets, IsControllerPacket);
+        Assert.Equal(raidProtection, RaidProtection(client));
+    }
+
+    [Theory]
+    [InlineData(false, 1, 0)]
+    [InlineData(true, null, null)]
+    public void GivingAndTakingRoomRightsSendsOnlyAChangedLevel(bool admin, int? given, int? taken)
+    {
+        _room.Group = GroupWithAdmins(admin ? [8] : []);
+        _room.UsersWithRights = [];
+        var client = new TestClient();
+        Admit(client, 8, "guest");
+        var rights = new RoomRightsService(Proxy<IRoomRightsStore>((_, _) => null), null!, Proxy<ICacheManager>((_, _) => null));
+
+        foreach (var (level, change) in new (int?, Action)[] { (given, () => rights.Assign(_room, _client, 8)), (taken, () => rights.Remove(_room, _client, [8])) }) {
+            client.Packets.Clear();
+            change();
+
+            Assert.Equal(level is { } sent ? [(uint)sent] : [], client.Packets.Where(IsControllerPacket).Select(ControllerLevel));
+            Assert.Equal([ServerPacketHeader.WiredPermissionsComposer, ServerPacketHeader.RaidProtectionCapabilityComposer],
+                client.Packets.Where(packet => !IsControllerPacket(packet)).Select(packet => packet.Header));
+            Assert.Equal(admin, RaidProtection(client));
+        }
+    }
+
+    [Fact]
+    public async Task ANewGroupTakesTheRoomRightsAwayInTheLoadedRoom()
+    {
+        _client.GetHabbo().Access = UserAccess.Create([], [new(PermissionKeys.ClubAccess, false)]);
+        _room.UsersWithRights = [8, 9];
+        var holder = new TestClient();
+        var user = Admit(holder, 8, "holder");
+        var visitor = new TestClient();
+        visitor.SetHabbo(new Habbo { Id = 10, Username = "visitor", CurrentRoom = _room, Access = UserAccess.Empty, IgnoresComponent = new([]) });
+        Assert.True(_room.GetRoomUserManager().AddAvatarToRoom(visitor));
+        holder.Packets.Clear();
+        visitor.Packets.Clear();
+        var purchases = new GroupPurchaseService(
+            Proxy<IGroupManager>((method, args) =>
+            {
+                if (method == "get_BadgePartIds") {
+                    return GroupBadgeTestIds.Habbo;
+                }
+
+                args[7] = GroupWithAdmins();
+
+                return true;
+            }),
+            Proxy<IRoomDataLoader>((_, args) => (args[1] = _room.Data) != null),
+            Proxy<IWordFilterManager>((_, args) => args[0]), Proxy<ISettingsManager>((_, _) => "0"), new AccountSessionGate(), new TestGroupLimits(),
+            Proxy<IGroupParticipationStore>((_, _) => 0), Proxy<IRoomManager>((_, args) => (args[1] = _room) != null),
+            new RoomRightsService(null!, null!, null!), TestLogging.For<GroupPurchaseService>());
+
+        await purchases.Purchase(_client, new("name", "", _room.Id, 1, 1, [new(1, 1, 4)]));
+
+        Assert.NotNull(_room.Group);
+        Assert.Empty(_room.UsersWithRights);
+        Assert.Equal([ServerPacketHeader.YouAreNotControllerComposer, ServerPacketHeader.WiredPermissionsComposer, ServerPacketHeader.RaidProtectionCapabilityComposer],
+            holder.Packets.Select(packet => packet.Header));
+        Assert.False(RaidProtection(holder));
+        Assert.False(user.Statusses.ContainsKey("flatctrl"));
+        Assert.Empty(visitor.Packets);
+    }
+
+    private static bool IsControllerPacket((uint Header, byte[] Body) packet) =>
+        packet.Header is ServerPacketHeader.YouAreControllerComposer or ServerPacketHeader.YouAreNotControllerComposer;
+
+    private static uint ControllerLevel((uint Header, byte[] Body) packet) => packet.Header == ServerPacketHeader.YouAreControllerComposer ? packet.Body[^1] : 0u;
+
+    private static bool RaidProtection(TestClient client) =>
+        Assert.Single(client.Packets, packet => packet.Header == ServerPacketHeader.RaidProtectionCapabilityComposer).Body[^1] == 1;
 
     [Fact]
     public void RevocationRemovesGroupRightsButPreservesExplicitRoomRights()
@@ -145,10 +252,10 @@ public partial class PlacedFurniRoomTests
 
     private static int ControllerLevelSentTo(TestClient client)
     {
-        var controller = Assert.Single(client.Packets, packet => packet.Header == ServerPacketHeader.YouAreControllerComposer);
+        var controller = Assert.Single(client.Packets, packet => packet.Header is ServerPacketHeader.YouAreControllerComposer or ServerPacketHeader.YouAreNotControllerComposer);
         var body = new FlashIncomingPacket { Buffer = controller.Body };
         Assert.Equal(RoomId, body.ReadUInt());
-        var level = body.ReadInt();
+        var level = controller.Header == ServerPacketHeader.YouAreControllerComposer ? body.ReadInt() : 0;
         Assert.False(body.HasDataRemaining());
 
         return level;

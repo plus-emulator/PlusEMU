@@ -75,8 +75,7 @@ public partial class PlacedFurniRoomTests
         var actor = Admit(visitor, 9, "visitor");
 
         Assert.Equal("//", Assert.Single(RoomUserStatusSnapshot.Capture([actor])).Status);
-        Assert.Contains(ServerPacketHeader.YouAreNotControllerComposer, visitor.Sent);
-        Assert.DoesNotContain(ServerPacketHeader.YouAreControllerComposer, visitor.Sent);
+        Assert.DoesNotContain(visitor.Sent, header => header is ServerPacketHeader.YouAreControllerComposer or ServerPacketHeader.YouAreNotControllerComposer);
     }
 
     private RoomUser AdmitOwner() => Admit(_client, 7, null);

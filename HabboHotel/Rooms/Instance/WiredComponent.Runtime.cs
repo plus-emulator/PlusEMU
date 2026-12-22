@@ -176,7 +176,7 @@ public partial class WiredComponent
     public bool RecordError(WiredErrorKind kind)
     {
         if (kind is WiredErrorKind.TransactionFailure or WiredErrorKind.CameraNotControlled or WiredErrorKind.CinematicSpeechLimit
-            or WiredErrorKind.TraxPackNotInRoom) {
+            or WiredErrorKind.TraxPackNotInRoom or WiredErrorKind.GroupInvitationLimit) {
             var now = _engine.NowMilliseconds;
 
             lock (_errorWindows) {

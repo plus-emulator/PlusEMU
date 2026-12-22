@@ -12,9 +12,27 @@ namespace Plus.Tests;
 public class ClubLimitSnapshotTests
 {
     [Theory]
+    [InlineData(false, true, 50)]
+    [InlineData(true, true, 400)]
+    [InlineData(false, false, 50)]
+    [InlineData(true, false, 400)]
+    public void AUserIsInAtMostFiftyGroupsAndAClubMemberInFourHundred(bool club, bool online, int groups)
+    {
+        var access = club ? UserAccess.Create([], [new(PermissionKeys.ClubAccess, false)]) : UserAccess.Empty;
+        var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = 8, Access = access });
+        var limits = new Plus.HabboHotel.Groups.GroupLimits(
+            CatalogSnapshotTestSupport.Proxy<Plus.HabboHotel.GameClients.IGameClientManager>((_, _) => online ? client : null),
+            CatalogSnapshotTestSupport.Proxy<IAccessControl>((method, _) => method == nameof(IAccessControl.Resolve) ? access : throw new NotSupportedException(method)),
+            DispatchProxy.Create<ISettingsManager, ClubMembershipTests.SettingProxy>());
+
+        Assert.Equal(new(groups, club), limits.For(8));
+    }
+
+    [Theory]
     [InlineData("rooms")]
     [InlineData("friends")]
     [InlineData("visitors")]
+    [InlineData("groups")]
     public void MembershipAndRoleLimitShareOneObservationOfAnExpiringGrant(string kind)
     {
         var clock = new ExpiringClock();

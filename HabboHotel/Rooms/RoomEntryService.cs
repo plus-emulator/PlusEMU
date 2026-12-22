@@ -65,7 +65,7 @@ public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, I
             session.Send(new Plus.Communication.Packets.Outgoing.Rooms.Avatar.AvatarEffectComposer(entrant.VirtualId, entrant.CurrentEffect));
         }
 
-        session.Send(new Plus.Communication.Packets.Outgoing.Rooms.Session.RaidProtectionCapabilityComposer(room.RoomId, room.OwnerId == habbo.Id));
+        room.GetRoomUserManager().SendRaidProtection(session);
         var now = clock.GetUtcNow();
 
         if (habbo.FloodUntil is { } floodUntil && now < floodUntil) {

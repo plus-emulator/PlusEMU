@@ -1119,6 +1119,7 @@ internal sealed partial class WiredStackEngine
         public Dictionary<IWiredContextualTrigger, (int X, int Y, double Z, long Generation)> TriggerPositions = [];
         public Dictionary<IWiredContextualTrigger, (IWiredItem Box, int X, int Y, double Z, long Generation)[]> RecipientStacks = [];
         public HashSet<IWiredContextualTrigger> CancelledRecipients = [];
+        public HashSet<(int X, int Y)> MembershipTiles = [];
         public int Slots = 1;
         public bool Initialized, IsQueued;
         public LeaverWindow? LeaverWindow;

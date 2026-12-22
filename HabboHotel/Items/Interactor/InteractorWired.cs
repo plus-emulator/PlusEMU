@@ -2,6 +2,7 @@ using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Settings;
 
 namespace Plus.HabboHotel.Items.Interactor;
@@ -44,9 +45,15 @@ public class InteractorWired : IFurniInteractor
             return;
         }
 
+        if (WiredGroupActions.IsClosedTo(box, session.GetHabbo()?.Id ?? 0)) {
+            session.Send(new WiredValidationErrorComposer(WiredGroupActions.OwnerOnlyKey));
+
+            return;
+        }
+
         try {
             session.Send(new WiredConfiguredConfigComposer(WiredEditorSnapshot.Capture(configured, itemRoom.OwnerId == session.GetHabbo()?.Id,
-                itemRoom.GetWired().Settings.CanModify(session))));
+                itemRoom.GetWired().Settings.CanModify(session), session.GetHabbo()?.Id ?? 0)));
         }
         catch (InvalidDataException) {
             session.Send(new WiredValidationErrorComposer("The saved settings cannot be represented by this native editor."));

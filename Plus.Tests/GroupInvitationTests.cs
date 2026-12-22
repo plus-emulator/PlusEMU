@@ -55,11 +55,28 @@ public class GroupInvitationTests
         hotel.InviteFriend(owner, 8);
         hotel.Store.Target = new(true, true, false, true, 0, 0);
         hotel.InviteFriend(owner, 8);
+        hotel.Store.Target = new(true, false, false, true, 0, 0);
+        hotel.InviteFriend(owner, 8);
         hotel.InviteFriend(owner, OwnerId);
 
-        Assert.Equal((GroupId, 8, 3), Sent(Assert.Single(strangerSent)));
-        Assert.Equal(new[] { 13, 11, 11, 15, 9 }, ownerSent.Select(packet => Sent(packet).Result));
+        Assert.Equal((GroupId, 8, 16), Sent(Assert.Single(strangerSent)));
+        Assert.Equal(new[] { 13, 11, 11, 15, 15, 9 }, ownerSent.Select(packet => Sent(packet).Result));
         Assert.Empty(hotel.Store.Rows);
+    }
+
+    [Theory]
+    [InlineData(false, 16)]
+    [InlineData(true, 0)]
+    public void AnAdminInvitesToAPrivateGroupOnlyWhenTheSettingAllowsIt(bool allowed, int result)
+    {
+        var hotel = new Hotel(GroupType.Private);
+        hotel.Group.MakeAdmin(5);
+        hotel.Group.AllowPrivateInvitations = allowed;
+        var (admin, sent) = hotel.Online(5);
+
+        hotel.InviteFriend(admin, 8);
+
+        Assert.Equal((GroupId, 8, result), Sent(Assert.Single(sent)));
     }
 
     [Fact]
@@ -78,17 +95,57 @@ public class GroupInvitationTests
     }
 
     [Fact]
-    public void TheSixthManualInviteIn30SecondsIsRefused()
+    public void TheHundredAndFirstManualInviteInTwoMinutesIsRefused()
     {
         var hotel = new Hotel(GroupType.Open);
         var (owner, ownerSent) = hotel.Online(OwnerId);
 
-        for (var userId = 20; userId < 26; userId++) {
+        for (var userId = 1000; userId < 1100; userId++) {
             hotel.InviteFriend(owner, userId);
         }
 
-        Assert.Equal(new[] { 0, 0, 0, 0, 0, 14 }, ownerSent.Select(packet => Sent(packet).Result));
-        Assert.Equal(5, hotel.Store.Rows.Count);
+        hotel.Clock.Now = hotel.Clock.Now.AddSeconds(119);
+        hotel.InviteFriend(owner, 1100);
+        hotel.Clock.Now = hotel.Clock.Now.AddSeconds(1);
+        hotel.InviteFriend(owner, 1101);
+
+        Assert.Equal([.. Enumerable.Repeat(0, 100), 14, 0], ownerSent.Select(packet => Sent(packet).Result));
+        Assert.Equal(101, hotel.Store.Rows.Count);
+    }
+
+    [Theory]
+    [InlineData(50, false, 6)]
+    [InlineData(400, true, 5)]
+    [InlineData(49, false, 0)]
+    public void AnInviteeAtHisGroupLimitIsNotInvited(int memberships, bool club, int result)
+    {
+        var hotel = new Hotel(GroupType.Open);
+        hotel.Limits.Limit = new(club ? 400 : 50, club);
+        hotel.Store.Target = hotel.Store.Target with { Memberships = memberships };
+        var (owner, sent) = hotel.Online(OwnerId);
+
+        hotel.InviteFriend(owner, 8);
+
+        Assert.Equal((GroupId, 8, result), Sent(Assert.Single(sent)));
+    }
+
+    [Fact]
+    public async Task AFullGroupInvitesNobodyAndKeepsAnOpenInvitation()
+    {
+        var hotel = new Hotel(GroupType.Open);
+        var id = hotel.Invite(8);
+        hotel.Fill();
+        var (owner, ownerSent) = hotel.Online(OwnerId);
+        var (invited, sent) = hotel.Online(8);
+
+        hotel.InviteFriend(owner, 9);
+        await hotel.Respond(invited, id, 0);
+
+        Assert.Equal((GroupId, 9, 4), Sent(Assert.Single(ownerSent)));
+        var result = new PayloadReader(Assert.Single(sent).Payload);
+        Assert.Equal((id, GroupId, 0, 4, true), (result.Int(), result.Int(), result.Int(), result.Int(), result.Bool()));
+        Assert.Single(hotel.Store.Rows);
+        Assert.False(hotel.Group.IsMember(8));
     }
 
     [Fact]
@@ -118,7 +175,7 @@ public class GroupInvitationTests
 
         Assert.True(hotel.Group.IsMember(8));
         Assert.Empty(hotel.Store.Rows);
-        var (header, payload) = sent[^1];
+        var (header, payload) = sent[0];
         Assert.Equal(ServerPacketHeader.GroupInvitationActionResultComposer, header);
         var result = new PayloadReader(payload);
         Assert.Equal((id, GroupId, 0, 0), (result.Int(), result.Int(), result.Int(), result.Int()));
@@ -130,10 +187,13 @@ public class GroupInvitationTests
         Assert.True(result.AtEnd);
     }
 
-    [Fact]
-    public async Task AcceptAtTheMembershipLimitKeepsTheInvitation()
+    [Theory]
+    [InlineData(false, 6)]
+    [InlineData(true, 5)]
+    public async Task AcceptAtTheMembershipLimitKeepsTheInvitation(bool club, int code)
     {
         var hotel = new Hotel(GroupType.Open) { AcceptOutcome = GroupJoinOutcome.LimitReached };
+        hotel.Limits.Limit = new(club ? 400 : 50, club);
         var id = hotel.Invite(8);
         var (client, sent) = hotel.Online(8);
 
@@ -142,7 +202,7 @@ public class GroupInvitationTests
         Assert.False(hotel.Group.IsMember(8));
         Assert.Single(hotel.Store.Rows);
         var result = new PayloadReader(Assert.Single(sent).Payload);
-        Assert.Equal((id, GroupId, 0, 5, true), (result.Int(), result.Int(), result.Int(), result.Int(), result.Bool()));
+        Assert.Equal((id, GroupId, 0, code, true), (result.Int(), result.Int(), result.Int(), result.Int(), result.Bool()));
     }
 
     [Fact]
@@ -161,9 +221,9 @@ public class GroupInvitationTests
     }
 
     [Theory]
-    [InlineData(2)]
+    [InlineData(9)]
     [InlineData(-1)]
-    public async Task AnUnknownAnswerChangesNothing(int answer)
+    public async Task AnUnknownAnswerIsInvalidAndKeepsTheInvitation(int answer)
     {
         var hotel = new Hotel(GroupType.Open);
         var id = hotel.Invite(8);
@@ -172,7 +232,8 @@ public class GroupInvitationTests
         await hotel.Respond(client, id, answer);
 
         Assert.Single(hotel.Store.Rows);
-        Assert.Empty(sent);
+        var result = new PayloadReader(Assert.Single(sent).Payload);
+        Assert.Equal((id, 0, answer, 7, false, true, 1, false), (result.Int(), result.Int(), result.Int(), result.Int(), result.Bool(), result.Bool(), result.Int(), result.Bool()));
     }
 
     [Fact]
@@ -292,13 +353,23 @@ public class GroupInvitationTests
                 "GetClientByUserId" => _clients.FirstOrDefault(client => client.GetHabbo().Id == (int)args[0]!),
                 _ => throw new NotSupportedException(method),
             });
-            var participation = new GroupParticipationService(manager, snapshots, clients, new JoinStore(), new AccountSessionGate(), Store);
-            Invitations = new GroupInvitationService(Store, participation, manager, clients, TimeProvider.System);
+            var participation = new GroupParticipationService(manager, snapshots, clients, new JoinStore(), new AccountSessionGate(), Limits, Store);
+            Invitations = new GroupInvitationService(Store, participation, manager, clients, Limits, Clock);
         }
 
         public Group Group { get; }
         public FakeInvitationStore Store { get; }
         public GroupInvitationService Invitations { get; }
+        public TestGroupLimits Limits { get; } = new();
+        public ManualClock Clock { get; } = new();
+
+        public void Fill()
+        {
+            for (var id = 0; Group.MemberCount < 50000; id++) {
+                Group.MakeAdmin(1_000_000 + id);
+            }
+        }
+
         public GroupJoinOutcome AcceptOutcome { get; init; } = GroupJoinOutcome.Inserted;
 
         public (GameClient Client, List<(uint Header, byte[] Payload)> Sent) Online(int userId)
@@ -331,6 +402,12 @@ public class GroupInvitationTests
         }
     }
 
+    private sealed class ManualClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private sealed class FakeInvitationStore(Hotel hotel) : IGroupInvitationStore
     {
         private int _nextId = 100;
@@ -352,6 +429,8 @@ public class GroupInvitationTests
         }
 
         public GroupInvitation? Find(int invitationId) => Rows.GetValueOrDefault(invitationId);
+
+        public IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds) => throw new NotSupportedException();
 
         public GroupInvitation? Find(int groupId, int userId) =>
             Rows.Values.FirstOrDefault(invitation => invitation.GroupId == groupId && invitation.UserId == userId);
@@ -396,6 +475,7 @@ public class GroupInvitationTests
 
     private sealed class JoinStore : IGroupParticipationStore
     {
+        public int CountMemberships(int userId) => throw new NotSupportedException();
         public GroupJoinOutcome Join(int userId, int groupId, bool request, int membershipLimit) => GroupJoinOutcome.Inserted;
 
         public bool SaveFavourite(int userId, int groupId) => true;

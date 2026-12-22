@@ -95,6 +95,8 @@ internal static class WiredSaveLeniency
         { "wf_trg_bot_reached_stf", IntlessSources },
         { "wf_act_kick_user", IntlessSources },
         { "wf_act_teleport_to", new(FillsEmptyUserSources: true) },
+        { Modern.Actions.WiredGroupActions.Invite, new(FillsEmptyUserSources: true) },
+        { Modern.Actions.WiredGroupActions.Remove, new(FillsEmptyUserSources: true) },
         { "wf_trg_leave_room", Textless },
         { "wf_trg_transaction_complete", Textless },
         { "wf_trg_transaction_fail", Textless },

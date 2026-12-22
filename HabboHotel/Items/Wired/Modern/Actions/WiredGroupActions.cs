@@ -1,23 +1,30 @@
+using System.Globalization;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Rooms;
 
 namespace Plus.HabboHotel.Items.Wired.Modern.Actions;
 
-/// <summary>
-/// The group boxes Habbo has shown but not shipped: Invite to Group, Remove from Group and the Group Membership trigger.
-/// Runtime int layouts are the ones WiredNativeAuxiliaryEditor.GroupMembership compiles.
-/// </summary>
+/// <summary>Invite to group, Remove from group and the Group membership changed trigger.</summary>
 public static class WiredGroupActions
 {
-    public static readonly IReadOnlySet<string> Names = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-    {
-        UnreleasedHabboFeatures.InviteToGroupAction, UnreleasedHabboFeatures.RemoveFromGroupAction
-    };
+    public const string Invite = "wf_act_invite_group";
+    public const string Remove = "wf_act_remove_group";
+    public const string MembershipTrigger = "wf_trg_group_membership";
+    public const int Joined = 0;
+    public const int Left = 1;
+    public const string NotOwnedKey = "wiredfurni.error.group_not_owned";
+    public const string OwnerOnlyKey = "wiredfurni.error.owner_only";
+
+    public static readonly IReadOnlySet<string> Names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Invite, Remove };
+
+    /// <summary>Only the owner of a group effect reads and changes it.</summary>
+    public static bool IsClosedTo(IWiredItem box, int userId) => box is IWiredConfiguredItem configured && Names.Contains(configured.Descriptor.CanonicalName)
+        && box.Item.UserId != userId;
 
     private static int P(WiredConfiguration config, int index) => config.IntParams.Length > index ? config.IntParams[index] : 0;
 
-    // [group id]; [group id, cancel invitation]. Group 0 is the inactive box.
+    // [group id]; [group id, cancel invitation]. A box that was never saved has group 0 and does nothing.
     public static bool Execute(string name, WiredRuntimeContext context, WiredConfiguration config, RoomUser[] users)
     {
         var groupId = P(config, 0);
@@ -26,22 +33,26 @@ public static class WiredGroupActions
             return false;
         }
 
+        var targets = users.Where(user => !user.IsBot).ToArray();
+
+        if (name.Equals(Invite, StringComparison.OrdinalIgnoreCase)) {
+            return groups.Invite(groupId, targets, context.Room);
+        }
+
         var changed = false;
 
-        foreach (var user in users.Where(user => !user.IsBot)) {
-            changed |= name.Equals(UnreleasedHabboFeatures.InviteToGroupAction, StringComparison.OrdinalIgnoreCase)
-                ? groups.Invite(groupId, user, context.Room.Id)
-                : groups.Remove(groupId, user, P(config, 1) == 1);
+        foreach (var target in targets) {
+            changed |= groups.Remove(groupId, target, P(config, 1) == 1);
         }
 
         return changed;
     }
 
-    /// <summary>[group mode (0 the room's group, 1 the picked group), group id, change (0 joins, 1 leaves)].</summary>
+    /// <summary>[change (0 joins, 1 leaves)]; the text is the group id, or empty for the room's group.</summary>
     public static bool MatchesMembership(WiredRuntimeContext context, WiredConfiguration config)
     {
-        var groupId = P(config, 0) == UnreleasedHabboFeatures.RoomGroup ? context.Room.Group?.Id ?? 0 : P(config, 1);
+        var group = config.Text.Length > 0 ? config.Text : context.Room.Group?.Id.ToString(CultureInfo.InvariantCulture);
 
-        return groupId > 0 && context.Event.Code == groupId && context.Event.Action == P(config, 2);
+        return context.Event.Code.ToString(CultureInfo.InvariantCulture) == group && context.Event.Action == P(config, 0);
     }
 }

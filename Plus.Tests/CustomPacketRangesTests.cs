@@ -61,7 +61,7 @@ public class CustomPacketRangesTests
     public void HeadersNoClientUsesAreNotDeclared()
     {
         uint[] incoming = [65391, 65401, 65455, 65468, 2513];
-        uint[] outgoing = [65423, 65482, 65500, 65415, 621, 134, 3304, 2878, 3422, 374, 2652, 1008];
+        uint[] outgoing = [65423, 65482, 65500, 65415, 134, 3304, 2878, 3422, 374, 2652, 1008];
 
         Assert.DoesNotContain(Headers(nameof(ClientPacketHeader)), header => incoming.Contains(header.Id));
         Assert.DoesNotContain(Headers(nameof(ServerPacketHeader)), header => outgoing.Contains(header.Id));

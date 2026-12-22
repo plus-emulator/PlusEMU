@@ -117,7 +117,7 @@ public sealed class ModeratorTargetHierarchyTests
     }
 
     [Fact]
-    public void DeleteGroupRejectsAnOwnerTheActorDoesNotOutrankBeforeSql()
+    public void DeleteGroupRejectsAnOwnerTheActorDoesNotOutrank()
     {
         var room = (Room)RuntimeHelpers.GetUninitializedObject(typeof(Room));
         var group = (Group)RuntimeHelpers.GetUninitializedObject(typeof(Group));
@@ -126,7 +126,7 @@ public sealed class ModeratorTargetHierarchyTests
         var actor = new Habbo { Id = 1, Access = EditorTestSupport.Access([], 50), CurrentRoom = room };
         var (session, _) = HabbiconTestSupport.Client(actor);
         var access = DispatchProxy.Create<IAccessControl, DeniedHierarchy>();
-        new DeleteGroupCommand(null!, null!, EditorTestSupport.UntouchableDatabase(), access).Execute(session, room, []);
+        new DeleteGroupCommand(null!, access).Execute(session, room, []);
         Assert.Same(group, room.Group);
         Assert.Equal((1, 2), ((DeniedHierarchy)access).Ids);
     }

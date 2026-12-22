@@ -42,6 +42,29 @@ public sealed class GroupMembershipMutationServiceTests
         await new UpdateGroupSettingsEvent(settings).Parse(null!, HabbiconTestSupport.Incoming(9, 2, 1));
 
         Assert.Equal(new(9, 2, 1), settings.Request);
+
+        await new UpdateGroupSettingsEvent(settings).Parse(null!, HabbiconTestSupport.Incoming(9, 2, 1, true));
+
+        Assert.Equal(new(9, 2, 1, true), settings.Request);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task SettingsKeepTheInvitationChoiceWhenTheClientDoesNotSendIt(bool? sent, bool stored)
+    {
+        var group = Group();
+        group.AllowPrivateInvitations = true;
+        bool? written = null;
+        var (owner, _) = Client(group.CreatorId, false);
+        var service = new GroupSettingsService(Proxy<IGroupManager>((_, args) => { args[1] = group; return true; }),
+            Proxy<IRoomManager>((_, args) => { args[1] = null; return false; }),
+            Proxy<IGroupSettingsStore>((_, args) => { written = (bool)args[3]!; return true; }), TestGameClientManager.Empty);
+
+        await service.Update(owner, new(group.Id, 2, 1, sent));
+
+        Assert.Equal((stored, stored), (written, group.AllowPrivateInvitations));
     }
 
     [Theory]
@@ -61,6 +84,43 @@ public sealed class GroupMembershipMutationServiceTests
         Assert.False(group.HasRequest(8));
         Assert.Equal((group.Id, 8), Assert.Single(store.Accepts));
         Assert.Equal(ServerPacketHeader.GroupMemberUpdatedComposer, Assert.Single(sent).Header);
+    }
+
+    [Theory]
+    [InlineData(false, 5)]
+    [InlineData(true, 6)]
+    public async Task AcceptingAUserAtHisGroupLimitTellsTheManagerAndKeepsTheRequest(bool club, int reason)
+    {
+        var group = Group(requests: [8]);
+        var (owner, sent) = Client(7, false);
+        var limits = new TestGroupLimits { Limit = new(club ? 400 : 50, club) };
+
+        await Service(group, new RecordingStore(true, GroupJoinOutcome.LimitReached), new(8, "Target", "hr-1"), limits: limits).Accept(owner, group.Id, 8);
+
+        AssertJoinFailed(sent, reason);
+        Assert.True(group.HasRequest(8));
+        Assert.False(group.IsMember(8));
+    }
+
+    [Fact]
+    public async Task AFullGroupAcceptsNoRequest()
+    {
+        var group = Group(members: [.. Enumerable.Range(1000, 50000)], requests: [8]);
+        var store = new RecordingStore(true);
+        var (owner, sent) = Client(7, false);
+
+        await Service(group, store, new(8, "Target", "hr-1")).Accept(owner, group.Id, 8);
+
+        AssertJoinFailed(sent, 0);
+        Assert.Empty(store.Accepts);
+        Assert.True(group.HasRequest(8));
+    }
+
+    private static void AssertJoinFailed(List<(uint Header, byte[] Payload)> sent, int reason)
+    {
+        var (header, payload) = Assert.Single(sent);
+        Assert.Equal(ServerPacketHeader.HabboGroupJoinFailedComposer, header);
+        Assert.Equal(reason, BinaryPrimitives.ReadInt32BigEndian(payload));
     }
 
     [Fact]
@@ -116,13 +176,16 @@ public sealed class GroupMembershipMutationServiceTests
         var service = Service(group, store, new(8, "Target", "hr-1"));
 
         await service.Accept(owner, group.Id, 8);
-        await service.Decline(owner, group.Id, 6);
         await service.GiveAdmin(owner, group.Id, 6);
         await service.TakeAdmin(owner, group.Id, 6);
 
         Assert.All(sent, packet => Assert.Equal(ServerPacketHeader.GuildMemberMgmtFailedComposer, packet.Header));
-        Assert.Equal(new[] { 2, 1, 0, 0 }, sent.Select(packet => BinaryPrimitives.ReadInt32BigEndian(packet.Payload.AsSpan(4))));
+        Assert.Equal(new[] { 2, 0, 0 }, sent.Select(packet => BinaryPrimitives.ReadInt32BigEndian(packet.Payload.AsSpan(4))));
         Assert.Empty(store.Accepts);
+
+        await service.Decline(owner, group.Id, 6);
+
+        Assert.Equal(ServerPacketHeader.UnknownGroupComposer, sent[^1].Header);
     }
 
     [Fact]
@@ -134,7 +197,7 @@ public sealed class GroupMembershipMutationServiceTests
         var service = new GroupSettingsService(
             Proxy<IGroupManager>((method, args) => { args[1] = group; return true; }),
             Proxy<IRoomManager>((method, args) => { args[1] = null; return false; }),
-            new RecordingSettingsStore(false));
+            new RecordingSettingsStore(false), TestGameClientManager.Empty);
 
         await service.Update(owner, new(group.Id, 2, 1));
 
@@ -220,16 +283,16 @@ public sealed class GroupMembershipMutationServiceTests
             return true;
         });
         var rooms = Proxy<IRoomManager>((_, args) => { args[1] = null; return false; });
-        var store = Proxy<IGroupMembershipMutationStore>((_, _) =>
+        var store = Proxy<IGroupMembershipMutationStore>((method, _) =>
         {
             Interlocked.Increment(ref writes);
 
-            return true;
+            return method == nameof(IGroupMembershipMutationStore.Accept) ? GroupJoinOutcome.Inserted : true;
         });
         var mutations = new GroupMembershipMutationService(manager, rooms,
-            Proxy<IGroupMemberIdentityLookup>((_, _) => new GroupMemberIdentity(8, "Target", "hr-1")), store);
+            Proxy<IGroupMemberIdentityLookup>((_, _) => new GroupMemberIdentity(8, "Target", "hr-1")), store, TestGameClientManager.Empty, null!, new TestGroupLimits());
         var settings = new GroupSettingsService(manager, rooms,
-            Proxy<IGroupSettingsStore>((_, _) => { Interlocked.Increment(ref writes); return true; }));
+            Proxy<IGroupSettingsStore>((_, _) => { Interlocked.Increment(ref writes); return true; }), TestGameClientManager.Empty);
 
         Task mutation;
 
@@ -268,11 +331,12 @@ public sealed class GroupMembershipMutationServiceTests
             var database = new ProbeDatabase(new MySqlConnectionStringBuilder(root) { Database = schema }.ConnectionString);
 
             using (var connection = database.Connection()) {
-                connection.Execute("CREATE TABLE group_memberships(user_id INT NOT NULL,group_id INT NOT NULL,`rank` INT NOT NULL DEFAULT 0,joined_at DATETIME(6) NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE group_requests(user_id INT NOT NULL,group_id INT NOT NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE groups(id INT PRIMARY KEY,`state` ENUM('0','1','2') NOT NULL,admindeco BOOL NOT NULL,forum_enabled BOOL NOT NULL); INSERT INTO groups VALUES(9,'1',0,0); INSERT INTO group_requests VALUES(8,9),(11,9),(12,9),(13,9),(14,10)");
+                connection.Execute("CREATE TABLE users(id INT PRIMARY KEY); INSERT INTO users VALUES(8),(10); CREATE TABLE group_memberships(user_id INT NOT NULL,group_id INT NOT NULL,`rank` INT NOT NULL DEFAULT 0,joined_at DATETIME(6) NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE group_requests(user_id INT NOT NULL,group_id INT NOT NULL,PRIMARY KEY(user_id,group_id)); CREATE TABLE groups(id INT PRIMARY KEY,`state` ENUM('0','1','2') NOT NULL,admindeco BOOL NOT NULL,forum_enabled BOOL NOT NULL,allow_private_invitations BOOL NOT NULL DEFAULT 0); INSERT INTO groups VALUES(9,'1',0,0,0); INSERT INTO group_requests VALUES(8,9),(11,9),(12,9),(13,9),(14,10)");
             }
 
             var store = new GroupMembershipMutationStore(database);
-            Assert.True(store.Accept(9, 8));
+            Assert.Equal(GroupJoinOutcome.LimitReached, store.Accept(9, 8, 0));
+            Assert.Equal(GroupJoinOutcome.Inserted, store.Accept(9, 8, 50));
             Assert.True(store.SetAdmin(9, 8, true));
             Assert.NotNull(store.JoinedAt(9, 8));
 
@@ -280,12 +344,12 @@ public sealed class GroupMembershipMutationServiceTests
                 Assert.Equal(1, verify.ExecuteScalar<int>("SELECT `rank` FROM group_memberships WHERE user_id=8 AND group_id=9"));
             }
 
-            Assert.False(store.Accept(9, 10));
+            Assert.Equal(GroupJoinOutcome.Refused, store.Accept(9, 10, 50));
             Assert.True(store.Decline(9, 13));
             var settings = new GroupSettingsStore(database);
 
             foreach (var type in new[] { GroupType.Open, GroupType.Locked, GroupType.Private }) {
-                Assert.True(settings.Update(9, type, false, []));
+                Assert.True(settings.Update(9, type, false, false, []));
                 using var state = database.Connection();
                 var persisted = state.QuerySingle<(string Text, int DomainValue)>(
                     "SELECT CAST(`state` AS CHAR) AS Text, CAST(CAST(`state` AS CHAR) AS UNSIGNED) AS DomainValue FROM groups WHERE id=9");
@@ -293,13 +357,14 @@ public sealed class GroupMembershipMutationServiceTests
                 Assert.Equal(type, (GroupType)persisted.DomainValue);
             }
 
-            Assert.True(settings.Update(9, GroupType.Private, true, [11, 12]));
-            Assert.False(settings.Update(10, GroupType.Open, false, [14]));
+            Assert.True(settings.Update(9, GroupType.Private, true, true, [11, 12]));
+            Assert.False(settings.Update(10, GroupType.Open, false, false, [14]));
             using var rollback = database.Connection();
             Assert.Equal(0, rollback.ExecuteScalar<int>("SELECT COUNT(*) FROM group_memberships WHERE user_id=10 AND group_id=9"));
             Assert.Equal(0, rollback.ExecuteScalar<int>("SELECT COUNT(*) FROM group_requests WHERE group_id=9"));
             Assert.Equal(1, rollback.ExecuteScalar<int>("SELECT COUNT(*) FROM group_requests WHERE group_id=10 AND user_id=14"));
-            Assert.Equal((2, true, false), rollback.QuerySingle<(int, bool, bool)>("SELECT `state`,admindeco,forum_enabled FROM groups WHERE id=9"));
+            Assert.Equal((2, true, false, true),
+                rollback.QuerySingle<(int, bool, bool, bool)>("SELECT `state`,admindeco,forum_enabled,allow_private_invitations FROM groups WHERE id=9"));
         }
         finally {
             server.Execute($"DROP DATABASE `{schema}`");
@@ -307,7 +372,7 @@ public sealed class GroupMembershipMutationServiceTests
     }
 
     private static GroupMembershipMutationService Service(Group group, IGroupMembershipMutationStore store, GroupMemberIdentity? identity,
-        IGroupInvitationService? invitations = null) => new(
+        IGroupInvitationService? invitations = null, IGroupLimits? limits = null) => new(
         Proxy<IGroupManager>((method, args) =>
         {
             if (method != nameof(IGroupManager.TryGetGroup)) {
@@ -330,7 +395,10 @@ public sealed class GroupMembershipMutationServiceTests
         }),
         Proxy<IGroupMemberIdentityLookup>((method, _) => method == nameof(IGroupMemberIdentityLookup.Find) ? identity : throw new NotSupportedException(method)),
         store,
-        invitations: invitations);
+        TestGameClientManager.Empty,
+        null!,
+        limits ?? new TestGroupLimits(),
+        invitations);
 
     private static Group Group(int[]? members = null, int[]? administrators = null, int[]? requests = null) => new(
         9, "Crew", "", "b01014s02024", 42, 7, null, 0, 1, 1, 0, false,
@@ -367,14 +435,14 @@ public sealed class GroupMembershipMutationServiceTests
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) => InvokeMethod(targetMethod!.Name, args!);
     }
 
-    private sealed class RecordingStore(bool succeeds) : IGroupMembershipMutationStore
+    private sealed class RecordingStore(bool succeeds, GroupJoinOutcome outcome = GroupJoinOutcome.Inserted) : IGroupMembershipMutationStore
     {
         public List<(int GroupId, int UserId)> Accepts { get; } = [];
-        public bool Accept(int groupId, int userId)
+        public GroupJoinOutcome Accept(int groupId, int userId, int membershipLimit)
         {
             Accepts.Add((groupId, userId));
 
-            return succeeds;
+            return outcome;
         }
         public bool Decline(int groupId, int userId) => succeeds;
         public bool SetAdmin(int groupId, int userId, bool isAdmin) => succeeds;
@@ -423,7 +491,7 @@ public sealed class GroupMembershipMutationServiceTests
 
     private sealed class RecordingSettingsStore(bool succeeds) : IGroupSettingsStore
     {
-        public bool Update(int groupId, GroupType type, bool adminOnlyDeco, ImmutableArray<int> requestsToRemove) => succeeds;
+        public bool Update(int groupId, GroupType type, bool adminOnlyDeco, bool allowPrivateInvitations, ImmutableArray<int> requestsToRemove) => succeeds;
     }
 
     private sealed class ProbeDatabase(string connectionString) : IDatabase

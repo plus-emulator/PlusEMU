@@ -20,10 +20,11 @@ public enum GroupInvitationResult
     Unavailable = 1,
     GroupUnavailable = 2,
     NoPermission = 3,
+    GroupFull = 4,
     MembershipLimit = 5,
+    ClubRequired = 6,
     Invalid = 7,
     AlreadyMember = 9,
-    RoomUnavailable = 10,
     SettingsRefused = 11,
     AlreadyInvited = 12,
     FriendsOnly = 13,
@@ -37,6 +38,9 @@ public interface IGroupInvitationService
 {
     /// <summary>Invites a user who is not a member and shows it when the user is online. Inviter 0 is Wired.</summary>
     GroupInvitationResult Invite(Group group, int userId, int inviterId, string inviterName, uint roomId);
+
+    /// <summary>The users of the list with an open invitation to the group.</summary>
+    IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds);
 
     void InviteFriend(GameClient session, int groupId, int userId);
     void InviteRoomUser(GameClient session, int userId);
@@ -53,7 +57,7 @@ public interface IGroupInvitationService
 }
 
 public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupParticipationService participation, IGroupManager groups,
-    IGameClientManager clients, TimeProvider time) : IGroupInvitationService
+    IGameClientManager clients, IGroupLimits limits, TimeProvider time) : IGroupInvitationService
 {
     private const int FriendsWithRelationship = 1;
     private const int Nobody = 2;
@@ -81,6 +85,8 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         return GroupInvitationResult.Ok;
     }
 
+    public IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds) => store.Invited(groupId, userIds);
+
     public void InviteFriend(GameClient session, int groupId, int userId)
     {
         var result = Check(session, groupId, userId, out var group);
@@ -88,11 +94,10 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
             result = !invitee.Exists ? GroupInvitationResult.Unavailable
-                : !invitee.Friend ? GroupInvitationResult.FriendsOnly
                 : invitee.Blocked ? GroupInvitationResult.Blocked
+                : !invitee.Friend ? GroupInvitationResult.FriendsOnly
                 : invitee.Mode == Nobody || invitee.Mode == FriendsWithRelationship && !invitee.HasRelationship ? GroupInvitationResult.SettingsRefused
-                : invitee.Memberships >= GroupParticipationService.MaxGroupsPerUser ? GroupInvitationResult.MembershipLimit
-                : Send(session, group!, userId, 0);
+                : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, 0);
         }
 
         session.Send(new GroupInvitationSentComposer(groupId, userId, result));
@@ -101,17 +106,19 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
     // The room's own group, and the room exception: the invitee's setting does not apply.
     public void InviteRoomUser(GameClient session, int userId)
     {
-        var room = session.GetHabbo().CurrentRoom;
-        var groupId = room?.Group?.Id ?? 0;
-        Group? group = null;
-        var result = groupId == 0 ? GroupInvitationResult.RoomUnavailable : Check(session, groupId, userId, out group);
+        if (session.GetHabbo().CurrentRoom is not { Group.Id: var groupId } room || room.GetRoomUserManager().GetRoomUserByHabbo(userId) == null) {
+            session.Send(new GroupInvitationSentComposer(0, userId, GroupInvitationResult.Unavailable));
+
+            return;
+        }
+
+        var result = Check(session, groupId, userId, out var group);
 
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
-            result = room!.GetRoomUserManager().GetRoomUserByHabbo(userId) == null || !invitee.Exists ? GroupInvitationResult.Unavailable
+            result = !invitee.Exists ? GroupInvitationResult.Unavailable
                 : invitee.Blocked ? GroupInvitationResult.Blocked
-                : invitee.Memberships >= GroupParticipationService.MaxGroupsPerUser ? GroupInvitationResult.MembershipLimit
-                : Send(session, group!, userId, room.Id);
+                : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, room.Id);
         }
 
         session.Send(new GroupInvitationSentComposer(groupId, userId, result));
@@ -119,14 +126,16 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
 
     public async Task Respond(GameClient session, int invitationId, int answer)
     {
-        if (answer is not (0 or 1)) {
+        var userId = session.GetHabbo().Id;
+        var action = (GroupInvitationAction)answer;
+
+        if (action is not (GroupInvitationAction.Accept or GroupInvitationAction.Reject)) {
+            session.Send(new GroupInvitationActionResultComposer(invitationId, 0, action, GroupInvitationResult.Invalid, false, store.Count(userId), null));
+
             return;
         }
 
-        var userId = session.GetHabbo().Id;
         var invitation = store.Find(invitationId);
-
-        var action = answer == 0 ? GroupInvitationAction.Accept : GroupInvitationAction.Reject;
 
         if (invitation == null || invitation.UserId != userId) {
             session.Send(new GroupInvitationActionResultComposer(invitationId, 0, action, GroupInvitationResult.Unavailable, false, store.Count(userId), null));
@@ -148,15 +157,22 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
             return;
         }
 
-        var result = await participation.AcceptInvitation(session, group.Id) switch
+        var outcome = await participation.AcceptInvitation(session, group.Id, joined => session.Send(new GroupInvitationActionResultComposer(invitationId,
+            joined.Id, action, GroupInvitationResult.Ok, false, store.Count(userId), GroupSummary.Capture(joined, userId))));
+
+        if (outcome == GroupJoinOutcome.Inserted) {
+            return;
+        }
+
+        var result = outcome switch
         {
-            GroupJoinOutcome.Inserted => GroupInvitationResult.Ok,
             GroupJoinOutcome.AlreadyPresent => GroupInvitationResult.AlreadyMember,
-            GroupJoinOutcome.LimitReached => GroupInvitationResult.MembershipLimit,
+            GroupJoinOutcome.GroupFull => GroupInvitationResult.GroupFull,
+            GroupJoinOutcome.LimitReached => LimitResult(limits.For(userId)),
             _ => GroupInvitationResult.Unavailable
         };
-        session.Send(new GroupInvitationActionResultComposer(invitationId, group.Id, action, result, result == GroupInvitationResult.MembershipLimit,
-            store.Count(userId), result == GroupInvitationResult.Ok ? GroupSummary.Capture(group, userId) : null));
+        session.Send(new GroupInvitationActionResultComposer(invitationId, group.Id, action, result,
+            outcome is GroupJoinOutcome.GroupFull or GroupJoinOutcome.LimitReached, store.Count(userId), null));
     }
 
     public void RejectAll(GameClient session)
@@ -212,16 +228,30 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
             return GroupInvitationResult.GroupUnavailable;
         }
 
+        if (group.OwnerOnlyInvitations && group.CreatorId != actorId) {
+            return GroupInvitationResult.PrivateGroup;
+        }
+
         if (group.CreatorId != actorId && !group.IsAdmin(actorId)) {
             return GroupInvitationResult.NoPermission;
         }
 
-        if (group.Type == GroupType.Private && group.CreatorId != actorId) {
-            return GroupInvitationResult.PrivateGroup;
-        }
-
         return userId == actorId || group.IsMember(userId) ? GroupInvitationResult.AlreadyMember : GroupInvitationResult.Ok;
     }
+
+    private GroupInvitationResult? LimitRefusal(Group group, int userId, GroupInvitee invitee)
+    {
+        if (group.IsFull) {
+            return GroupInvitationResult.GroupFull;
+        }
+
+        var limit = limits.For(userId);
+
+        return invitee.Memberships >= limit.Groups ? LimitResult(limit) : null;
+    }
+
+    private static GroupInvitationResult LimitResult(GroupMembershipLimit limit) =>
+        limit.Club ? GroupInvitationResult.MembershipLimit : GroupInvitationResult.ClubRequired;
 
     private GroupInvitationResult Send(GameClient session, Group group, int userId, uint roomId) =>
         AllowInvite(session) ? Invite(group, userId, session.GetHabbo().Id, session.GetHabbo().Username, roomId) : GroupInvitationResult.TooMany;
@@ -229,18 +259,18 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
     private void SendRemoved(GroupInvitation invitation) =>
         clients.GetClientByUserId(invitation.UserId)?.Send(GroupInvitationChangedComposer.Removed(invitation.Id, invitation.GroupId, store.Count(invitation.UserId)));
 
-    // At most 5 manual invitations per inviter in 30 seconds.
+    // At most 100 manual invitations per inviter in two minutes.
     private bool AllowInvite(GameClient session)
     {
         var sent = _recent.GetOrCreateValue(session);
         var now = time.GetUtcNow();
 
         lock (sent) {
-            while (sent.TryPeek(out var oldest) && oldest <= now.AddSeconds(-30)) {
+            while (sent.TryPeek(out var oldest) && oldest <= now.AddSeconds(-120)) {
                 sent.Dequeue();
             }
 
-            if (sent.Count >= 5) {
+            if (sent.Count >= 100) {
                 return false;
             }
 

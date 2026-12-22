@@ -1,9 +1,12 @@
 using System.Collections.Immutable;
 using System.Globalization;
 using Plus.Communication.Packets.Outgoing.Groups;
+using Plus.Communication.Packets.Outgoing.Navigator;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
+using Plus.Communication.Packets.Outgoing.Rooms.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.Utilities;
 using Plus.Utilities.DependencyInjection;
@@ -25,7 +28,8 @@ public interface IGroupAppearanceService
 public sealed class GroupAppearanceService(
     IGroupManager groups,
     IWordFilterManager wordFilter,
-    IGroupAppearanceStore store) : IGroupAppearanceService
+    IGroupAppearanceStore store,
+    IRoomManager rooms) : IGroupAppearanceService
 {
     public Task UpdateIdentity(GameClient session, GroupIdentityRequest request)
     {
@@ -49,6 +53,13 @@ public sealed class GroupAppearanceService(
 
             group.Name = name;
             group.Description = description;
+        }
+
+        if (rooms.TryGetRoom(group.RoomId, out var room)) {
+            room.SendPacket(new RoomInfoUpdatedComposer(room.RoomId));
+            room.SendPacket(new RoomVisualizationSettingsComposer(room.WallThickness, room.FloorThickness, Convert.ToBoolean(room.Hidewall)));
+            room.SendPacket(new RoomChatSettingsComposer(room.ExtraFlood));
+            room.GetRoomUserManager().RefreshAllControllerRights();
         }
 
         return Task.CompletedTask;

@@ -97,8 +97,9 @@ public sealed class WiredConfigurationService(
                 return;
             }
 
-            if (GroupRefusal(room, habbo.Id, descriptor.CanonicalName, requested) is { } groupRefusal) {
-                session.Send(new WiredValidationErrorComposer(groupRefusal));
+
+            if (WiredGroupActions.IsClosedTo(box, habbo.Id)) {
+                session.Send(new WiredValidationErrorComposer(WiredGroupActions.OwnerOnlyKey));
 
                 return;
             }
@@ -177,11 +178,20 @@ public sealed class WiredConfigurationService(
                 return;
             }
 
-            var sources = WiredSourceRules.Check(descriptor, native, WiredNativeEditorProjection.Metadata(descriptor.CanonicalName));
+            var metadata = WiredNativeEditorProjection.Metadata(descriptor.CanonicalName);
+            var groupEffect = WiredGroupActions.Names.Contains(descriptor.CanonicalName);
+
+            if (WiredEditorStoreRules.HasExtraVariable(descriptor.CanonicalName, native, metadata)) {
+                session.Send(new WiredValidationErrorComposer(WiredEditorStoreRules.VariableCountKey));
+
+                return;
+            }
+
+            var sources = WiredSourceRules.Check(descriptor, native, metadata);
 
             if (sources.Dropped) {
-                // A cinematic box answers a source Habbo does not know with an error report.
-                if (Cinematic.WiredCinematicRules.IsBox(descriptor.CanonicalName)) {
+                // The cinematic boxes and the group effects answer a source Habbo does not know with an error report.
+                if (groupEffect || Cinematic.WiredCinematicRules.IsBox(descriptor.CanonicalName)) {
                     session.Send(new ErrorReportComposer(SaveMessage(request.Envelope), 1, clock.GetUtcNow()));
                 }
 
@@ -257,6 +267,12 @@ public sealed class WiredConfigurationService(
                 error = WiredNativeEditorProjection.SourceRejectionKey(descriptor, native) ?? error;
             }
 
+            if (compiled && groupEffect && room.GetWired().GroupMembership?.Owns(habbo.Id, runtime.IntParams[0]) != true) {
+                session.Send(new WiredValidationErrorComposer(WiredGroupActions.NotOwnedKey));
+
+                return;
+            }
+
             if (compiled && WiredFurniVisualRules.PickRefusal(descriptor.CanonicalName, runtime,
                 id => room.GetRoomItemHandler().GetItem(id)?.IsBuildersClub == true) is { } pickRefusal) {
                 session.Send(new WiredValidationErrorComposer(pickRefusal));
@@ -301,22 +317,6 @@ public sealed class WiredConfigurationService(
         _ => throw new ArgumentOutOfRangeException(nameof(envelope), envelope, null)
     };
 
-    // The group effects take a group the editor owns; the membership trigger takes any group that exists. Group 0 is the inactive box.
-    private static string? GroupRefusal(Rooms.Room room, int editorId, string name, WiredNativeEditorConfiguration native)
-    {
-        var (groupId, mustOwn) = name switch
-        {
-            UnreleasedHabboFeatures.InviteToGroupAction or UnreleasedHabboFeatures.RemoveFromGroupAction => (native.OwnedIntParams.FirstOrDefault(), true),
-            UnreleasedHabboFeatures.GroupMembershipTrigger when native.OwnedIntParams is [UnreleasedHabboFeatures.PickedGroup, var picked, ..] => (picked, false),
-            _ => (0, false)
-        };
-
-        if (groupId == 0) {
-            return null;
-        }
-
-        return room.GetWired().GroupMembership is { } groups ? groups.SaveRefusal(editorId, groupId, mustOwn) : UnreleasedHabboFeatures.GroupNotFoundError;
-    }
 
     // The filtered Show Message text is what is stored and returned on reopen, and the save still succeeds.
     // Only the hotel word filter applies.

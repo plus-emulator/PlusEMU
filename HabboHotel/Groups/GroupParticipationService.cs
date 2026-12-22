@@ -12,7 +12,13 @@ namespace Plus.HabboHotel.Groups;
 public interface IGroupParticipationService
 {
     Task Join(GameClient session, int groupId);
-    Task<GroupJoinOutcome> AcceptInvitation(GameClient session, int groupId);
+
+    /// <summary>Turns the invitation into a membership. <paramref name="joined"/> runs before the other packets of the join.</summary>
+    Task<GroupJoinOutcome> AcceptInvitation(GameClient session, int groupId, Action<Group> joined);
+
+    /// <summary>Tells an online user that an admin accepted the request.</summary>
+    void PublishApproval(GameClient member, Group group);
+
     Task SetFavourite(GameClient session, int groupId);
     Task RemoveFavourite(GameClient session);
 }
@@ -20,9 +26,8 @@ public interface IGroupParticipationService
 // Lock order is account gate, then group lock, then the database rows. Each operation holds the gate until its packets are sent,
 // so two requests from one account publish in the same order their writes commit.
 public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSnapshotService groupInfo, IGameClientManager clients,
-    IGroupParticipationStore store, IAccountSessionGate accounts, IGroupInvitationStore? invitations = null, IGroupMembershipEvents? membership = null) : IGroupParticipationService
+    IGroupParticipationStore store, IAccountSessionGate accounts, IGroupLimits limits, IGroupInvitationStore? invitations = null, IGroupMembershipEvents? membership = null) : IGroupParticipationService
 {
-    public const int MaxGroupsPerUser = 1500;
 
     public Task Join(GameClient session, int groupId)
     {
@@ -51,14 +56,19 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 return Task.CompletedTask;
             }
 
-            // The store repeats the limit under the account row lock, so concurrent joins across groups cannot exceed it.
+            if (group.IsFull) {
+                session.Send(new HabboGroupJoinFailedComposer(HabboGroupJoinFailedComposer.Full));
+
+                return Task.CompletedTask;
+            }
+
+            // The store checks the limit under the account row lock, so concurrent joins across groups cannot exceed it.
             var invitation = invitations?.Find(group.Id, habbo.Id);
-            var outcome = groups.GetGroupsForUser(habbo.Id).Count >= MaxGroupsPerUser
-                ? GroupJoinOutcome.LimitReached
-                : store.Join(habbo.Id, group.Id, group.Type == GroupType.Locked, MaxGroupsPerUser);
+            var limit = limits.For(habbo.Id);
+            var outcome = store.Join(habbo.Id, group.Id, group.Type == GroupType.Locked, limit.Groups);
 
             if (outcome == GroupJoinOutcome.LimitReached) {
-                session.Send(new HabboGroupJoinFailedComposer(HabboGroupJoinFailedComposer.MembershipLimit));
+                session.Send(new HabboGroupJoinFailedComposer(limit.Club ? HabboGroupJoinFailedComposer.MembershipLimit : HabboGroupJoinFailedComposer.ClubRequired));
 
                 return Task.CompletedTask;
             }
@@ -73,20 +83,24 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 PublishRequest(session, group, habbo);
             }
             else {
-                PublishMembership(session, group, habbo);
-                membership?.Changed(group.Id, habbo.Id, true);
-
                 if (invitation != null) {
                     session.Send(GroupInvitationChangedComposer.Removed(invitation.Id, group.Id, invitations!.Count(habbo.Id)));
                 }
+
+                RefreshHomeRights(session, group);
+                membership?.Changed(group.Id, habbo.Id, true);
+                SendMemberships(session);
+                session.Send(new GroupInfoComposer(groupInfo.Capture(group, habbo.Id)));
+                MakeFirstFavourite(session, group);
+                session.Send(new RefreshFavouriteGroupComposer(habbo.Id));
             }
         }
 
         return Task.CompletedTask;
     }
 
-    // The same publication as an open join; the stored invitation replaces the type and request checks.
-    public Task<GroupJoinOutcome> AcceptInvitation(GameClient session, int groupId)
+    // The stored invitation replaces the type and request checks. An invitation never sets the favourite group.
+    public Task<GroupJoinOutcome> AcceptInvitation(GameClient session, int groupId, Action<Group> joined)
     {
         var habbo = session.GetHabbo();
         using var account = accounts.Enter(habbo.Id);
@@ -100,18 +114,28 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 return Task.FromResult(GroupJoinOutcome.Refused);
             }
 
-            var outcome = !found.IsMember(habbo.Id) && groups.GetGroupsForUser(habbo.Id).Count >= MaxGroupsPerUser
-                ? GroupJoinOutcome.LimitReached
-                : invitations.Accept(habbo.Id, found.Id, MaxGroupsPerUser);
+            var outcome = found.IsFull && !found.IsMember(habbo.Id)
+                ? GroupJoinOutcome.GroupFull
+                : invitations.Accept(habbo.Id, found.Id, limits.For(habbo.Id).Groups);
 
             if (outcome == GroupJoinOutcome.Inserted) {
                 found.HandleRequest(habbo.Id, true);
-                PublishMembership(session, found, habbo);
+                joined(found);
+                RefreshHomeRights(session, found);
                 membership?.Changed(found.Id, habbo.Id, true);
+                SendMemberships(session);
             }
 
             return Task.FromResult(outcome);
         }
+    }
+
+    public void PublishApproval(GameClient member, Group group)
+    {
+        RefreshHomeRights(member, group);
+        MakeFirstFavourite(member, group);
+        membership?.Changed(group.Id, member.GetHabbo().Id, true);
+        SendMemberships(member);
     }
 
     public Task SetFavourite(GameClient session, int groupId)
@@ -202,9 +226,41 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
         session.Send(new GroupInfoComposer(groupInfo.Capture(group, requester.Id)));
     }
 
-    private void PublishMembership(GameClient session, Group group, Habbo habbo)
+    private static void RefreshHomeRights(GameClient session, Group group)
     {
-        session.Send(new GroupFurniConfigComposer(groups.GetGroupsForUser(habbo.Id)
+        if (session.GetHabbo().CurrentRoom is { } room && room.Id == group.RoomId) {
+            room.GetRoomUserManager().RefreshControllerRights(session);
+        }
+    }
+
+    // The first group a user joins becomes the favourite.
+    private void MakeFirstFavourite(GameClient session, Group group)
+    {
+        var habbo = session.GetHabbo();
+
+        lock (habbo.WalletSync) {
+            if (habbo.WalletClosed || habbo.HabboStats is not { FavouriteGroupId: 0 } stats || !store.SaveFavourite(habbo.Id, group.Id)) {
+                return;
+            }
+
+            stats.FavouriteGroupId = group.Id;
+        }
+
+        if (habbo.CurrentRoom is not { } room || room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is not { } user) {
+            return;
+        }
+
+        // The room already has the badge when another user there shows the same group.
+        if (!room.GetRoomUserManager().GetRoomUsers().Any(other => other.HabboId != habbo.Id
+                && other.GetClient()?.GetHabbo()?.HabboStats?.FavouriteGroupId == group.Id)) {
+            room.SendPacket(new HabboGroupBadgesComposer([new(group.Id, group.Badge)]));
+        }
+
+        room.SendPacket(new UpdateFavouriteGroupComposer(FavouriteGroupSnapshot.Capture(group, user.VirtualId, habbo.Id)));
+    }
+
+    private void SendMemberships(GameClient session) =>
+        session.Send(new GroupFurniConfigComposer(groups.GetGroupsForUser(session.GetHabbo().Id)
             .Select(memberGroup => new GroupFurniConfig(
                 memberGroup.Id,
                 memberGroup.Name,
@@ -214,17 +270,4 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 memberGroup.CreatorId,
                 memberGroup.ForumEnabled))
             .ToArray()));
-        session.Send(new GroupInfoComposer(groupInfo.Capture(group, habbo.Id)));
-
-        if (habbo.CurrentRoom is { } homeroom && homeroom.Id == group.RoomId) {
-            homeroom.GetRoomUserManager().RefreshControllerRights(session);
-        }
-
-        if (habbo.CurrentRoom != null) {
-            habbo.CurrentRoom.SendPacket(new RefreshFavouriteGroupComposer(habbo.Id));
-        }
-        else {
-            session.Send(new RefreshFavouriteGroupComposer(habbo.Id));
-        }
-    }
 }

@@ -48,7 +48,9 @@ public sealed class GroupMembershipMutationService(
     IRoomManager rooms,
     IGroupMemberIdentityLookup identities,
     IGroupMembershipMutationStore store,
-    IGroupMembershipEvents? membership = null,
+    IGameClientManager clients,
+    IGroupParticipationService participation,
+    IGroupLimits limits,
     IGroupInvitationService? invitations = null) : IGroupMembershipMutationService
 {
     public Task Accept(GameClient session, int groupId, int userId)
@@ -74,17 +76,36 @@ public sealed class GroupMembershipMutationService(
                 return Task.CompletedTask;
             }
 
-            var identity = identities.Find(userId);
+            if (group.IsFull) {
+                session.Send(new HabboGroupJoinFailedComposer(HabboGroupJoinFailedComposer.Full));
 
-            if (!store.Accept(group.Id, userId)) {
+                return Task.CompletedTask;
+            }
+
+            var identity = identities.Find(userId);
+            var limit = limits.For(userId);
+            var outcome = store.Accept(group.Id, userId, limit.Groups);
+
+            if (outcome == GroupJoinOutcome.LimitReached) {
+                session.Send(new HabboGroupJoinFailedComposer(limit.Club
+                    ? HabboGroupJoinFailedComposer.MemberMembershipLimit
+                    : HabboGroupJoinFailedComposer.MemberClubRequired));
+
+                return Task.CompletedTask;
+            }
+
+            if (outcome != GroupJoinOutcome.Inserted) {
                 return Task.CompletedTask;
             }
 
             group.HandleRequest(userId, true);
-            PublishController(group, userId);
-            SendMemberUpdate(session, group, userId, 2, identity);
-            membership?.Changed(group.Id, userId, true);
             invitations?.Cancel(group.Id, userId);
+            SendMemberUpdate(session, group, userId, 2, identity);
+
+            if (clients.GetClientByUserId(userId) is { } member) {
+                participation.PublishApproval(member, group);
+                session.Send(new RefreshFavouriteGroupComposer(userId));
+            }
 
             return Task.CompletedTask;
         }
@@ -110,17 +131,14 @@ public sealed class GroupMembershipMutationService(
                 return Task.CompletedTask;
             }
 
-            if (!group.HasRequest(userId)) {
-                SendNoRequest(session, group, userId);
+            if (group.HasRequest(userId)) {
+                if (!store.Decline(group.Id, userId)) {
+                    return Task.CompletedTask;
+                }
 
-                return Task.CompletedTask;
+                group.HandleRequest(userId, false);
             }
 
-            if (!store.Decline(group.Id, userId)) {
-                return Task.CompletedTask;
-            }
-
-            group.HandleRequest(userId, false);
             session.Send(new UnknownGroupComposer(group.Id, userId));
 
             return Task.CompletedTask;

@@ -2394,17 +2394,16 @@ DROP TABLE IF EXISTS `reward_tracks`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `reward_tracks` (
   `id` varchar(64) NOT NULL,
+  `campaign_id` int(11) NOT NULL,
   `theme` varchar(64) NOT NULL DEFAULT 'blue',
   `sort_order` int(11) NOT NULL DEFAULT 0,
-  `starts_at` datetime(6) DEFAULT NULL,
-  `ends_at` datetime(6) DEFAULT NULL,
   `has_premium` tinyint(1) NOT NULL DEFAULT 0,
   `premium_task_points_boost` double NOT NULL DEFAULT 0,
   `premium_instant_points` int(11) NOT NULL DEFAULT 0,
   `premium_cost_diamonds` int(11) NOT NULL DEFAULT 0,
   `premium_cost_credits` int(11) NOT NULL DEFAULT 0,
-  `enabled` tinyint(1) NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `campaign_id` (`campaign_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -13772,6 +13771,21 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `campaign_calendars` WRITE;
 /*!40000 ALTER TABLE `campaign_calendars` DISABLE KEYS */;
 /*!40000 ALTER TABLE `campaign_calendars` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `campaigns`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `campaigns` WRITE;
+/*!40000 ALTER TABLE `campaigns` DISABLE KEYS */;
+INSERT INTO `campaigns` VALUES
+(1,'habboween2026','habboween2026','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:17:30.815160'),
+(2,'introduction','introduction','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:17:30.815160');
+/*!40000 ALTER TABLE `campaigns` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -108973,8 +108987,8 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `reward_tracks` WRITE;
 /*!40000 ALTER TABLE `reward_tracks` DISABLE KEYS */;
 INSERT INTO `reward_tracks` VALUES
-('habboween2026','red',1,NULL,NULL,1,1.2,0,75,75,1),
-('introduction','blue',0,NULL,NULL,1,1.5,25,0,25,1);
+('habboween2026',1,'red',1,1,1.2,0,75,75),
+('introduction',2,'blue',0,1,1.5,25,0,25);
 /*!40000 ALTER TABLE `reward_tracks` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -110950,7 +110964,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('141_RewardTrackHabboPrizes.sql','48a115503d1f2951ec822b6d4e5660d8fd8fef0431d96cd69b8083a1b59816b6','fresh_install',UTC_TIMESTAMP(6)),
 ('142_LandingBonusRare.sql','a2d3225f8f410db37352426403d347240b46d723ed89038e88daf5a6784e7d3e','fresh_install',UTC_TIMESTAMP(6)),
 ('143_VendingHandItems.sql','4bbe12b567cbce71303e1401e23304ecbd5e401f97add37ba88154b2f874f69b','fresh_install',UTC_TIMESTAMP(6)),
-('144_HabboweenRewardTrack.sql','b225523694557465309b5947614f5e0e9106387a49bf697834ec62d7f97d535d','fresh_install',UTC_TIMESTAMP(6)),
+('144_HabboweenRewardTrack.sql','396922c770348662c1087613be1e1765886e431fccde716403d57e1c0bf045fa','fresh_install',UTC_TIMESTAMP(6)),
 ('145_PetCommandsHabboIds.sql','06c5aa62fe7486421b85e3ef9a55f619e7ba8d0f775cee9e5166e7f76fef8540','fresh_install',UTC_TIMESTAMP(6)),
 ('146_MonsterPlants.sql','74db8b41836c715b30ea0088a9f69bfd66679fd1ba00eed372ac35e087195b61','fresh_install',UTC_TIMESTAMP(6)),
 ('148_SnowboardSlopeJump.sql','229af33e018d3a7130f97ef4f66a53c9caefba5cf46e451a49e20aa520040655','fresh_install',UTC_TIMESTAMP(6)),
@@ -111020,6 +111034,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('211_TargetedOffers.sql','626348bd75045dc265fe2ee3e6c0450ec8851708bd9e7ea0271268a3ca7104a0','fresh_install',UTC_TIMESTAMP(6)),
 ('212_UserBlocks.sql','f7754f85040c652f013c51240311fa3c524fb061854c4e65089d6b64f89fda8d','fresh_install',UTC_TIMESTAMP(6)),
 ('213_Campaigns.sql','e580aa0a4ad8a881e8e719fe5577cba9a7e0f5daf1c6287d75e26be78cd2d01e','fresh_install',UTC_TIMESTAMP(6)),
+('214_RewardTracksOnCampaigns.sql','01edeabb06cd7ef61cecbc6840e14bf3a185428899ce06f2926fc24884325564','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

@@ -93,7 +93,7 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
 
         if (Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE") != null) {
             using var connection = schema.Open();
-            connection.Execute("DELETE FROM campaigns; DELETE FROM campaign_audit; DROP TABLE IF EXISTS campaign_content_probe");
+            connection.Execute("DELETE FROM reward_tracks; DELETE FROM campaigns; DELETE FROM campaign_audit; DROP TABLE IF EXISTS campaign_content_probe");
         }
     }
 
@@ -153,6 +153,20 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
         var warning = Assert.Single(_logger.Warnings);
         Assert.Contains("900", warning, StringComparison.Ordinal);
         Assert.Contains("Bad-Code", warning, StringComparison.Ordinal);
+    }
+
+    [RoomComponentDatabaseFact]
+    public async Task ATrackWithoutItsCampaignIsLogged()
+    {
+        var campaign = (await _store.Create(Edit("xmas2026", new(true, null, null)), Campaign.HotelOwner, Audit("create", 5))).Campaign!;
+        using var connection = _schema.Open();
+        connection.Execute("INSERT INTO reward_tracks (id, campaign_id) VALUES ('kept', @id), ('lost', 901)", new { id = campaign.Id.Value });
+
+        await _store.LoadAll();
+
+        var warning = Assert.Single(_logger.Warnings);
+        Assert.Contains("lost", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("kept", warning, StringComparison.Ordinal);
     }
 
     [RoomComponentDatabaseFact]

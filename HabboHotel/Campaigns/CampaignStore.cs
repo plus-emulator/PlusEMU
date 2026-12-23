@@ -31,7 +31,8 @@ public sealed class CampaignStore(IDatabase database, ILogger<CampaignStore> log
     public async Task<IReadOnlyList<Campaign>> LoadAll()
     {
         using var connection = database.Connection();
-        var rows = await connection.QueryAsync<Row>("SELECT " + Columns + " FROM campaigns ORDER BY id");
+        var rows = await connection.QueryAsync<Row>("SELECT " + Columns + ", " +
+            "EXISTS (SELECT 1 FROM reward_tracks WHERE reward_tracks.campaign_id = campaigns.id) AS HasRewardTrack FROM campaigns ORDER BY id");
 
         var campaigns = new List<Campaign>();
 
@@ -44,7 +45,20 @@ public sealed class CampaignStore(IDatabase database, ILogger<CampaignStore> log
             }
         }
 
+        await WarnMissing(connection, "reward_tracks", "id");
+
         return campaigns;
+    }
+
+    // SQL edits can remove a campaign that content still points at. That content stays closed.
+    private async Task WarnMissing(IDbConnection connection, string table, string key)
+    {
+        var lost = string.Join(", ", await connection.QueryAsync<string>(
+            $"SELECT CAST({key} AS CHAR) FROM {table} WHERE campaign_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM campaigns WHERE campaigns.id = {table}.campaign_id) ORDER BY {key}"));
+
+        if (lost.Length > 0) {
+            logger.LogWarning("These rows of {Table} stay closed, because their campaign does not exist: {Rows}.", table, lost);
+        }
     }
 
     public Task<CampaignEditResult> Create(CampaignScheduleEdit edit, string owner, CampaignAudit audit) => InTransaction(async (connection, transaction) =>
@@ -178,12 +192,17 @@ public sealed class CampaignStore(IDatabase database, ILogger<CampaignStore> log
         public int Revision { get; init; }
         public int? UpdatedBy { get; init; }
         public DateTimeOffset UpdatedAt { get; init; }
+        public bool HasRewardTrack { get; init; }
 
         public CampaignWindow Window() => new(Enabled, StartsAt, EndsAt);
 
+        private CampaignContent Contents() =>
+            (Owner.StartsWith("plugin:", StringComparison.Ordinal) ? CampaignContent.Plugin : CampaignContent.None) |
+            (HasRewardTrack ? CampaignContent.RewardTrack : CampaignContent.None);
+
         public Campaign? Capture() => CampaignCode.TryParse(Code, out var code)
             ? new(new CampaignId(Id), code, Name, Owner, Window(), new CampaignPromo(PromoTitle, PromoImage, PromoLink),
-                Owner.StartsWith("plugin:", StringComparison.Ordinal) ? CampaignContent.Plugin : CampaignContent.None, Revision, UpdatedBy, UpdatedAt)
+                Contents(), Revision, UpdatedBy, UpdatedAt)
             : null;
     }
 }

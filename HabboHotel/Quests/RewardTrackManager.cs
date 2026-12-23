@@ -11,6 +11,7 @@ using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Core;
 using Plus.Database;
 using Plus.HabboHotel.Badges;
+using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Habbicons;
@@ -31,6 +32,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     private readonly IDatabase _database;
     private readonly IBadgeManager _badgeManager;
     private readonly TimeProvider _clock;
+    private readonly ICampaigns _campaigns;
     private readonly IDailyTaskManager? _dailyTasks;
     private readonly IItemDataManager? _items;
     private readonly IItemFactory? _itemFactory;
@@ -44,7 +46,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     private readonly HashSet<int> _loaded = new();
     private List<RewardTrack> _tracks = new();
 
-    public RewardTrackManager(ILogger<RewardTrackManager> logger, IDatabase database, IBadgeManager badgeManager, TimeProvider clock,
+    public RewardTrackManager(ILogger<RewardTrackManager> logger, IDatabase database, IBadgeManager badgeManager, TimeProvider clock, ICampaigns campaigns,
         IDailyTaskManager? dailyTasks = null, IItemDataManager? items = null, IItemFactory? itemFactory = null, IHabbiconService? habbicons = null,
         IHabbiconAchievementService? habbiconAchievements = null)
     {
@@ -52,6 +54,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         _database = database;
         _badgeManager = badgeManager;
         _clock = clock;
+        _campaigns = campaigns;
         // Every progress action also reaches the daily tasks, and a claimed daily task is an action of its own.
         _dailyTasks = dailyTasks;
         _items = items;
@@ -88,6 +91,23 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
+    /// <summary>Swaps in the stored track definitions. Player progress stays as it is.</summary>
+    public async Task ReloadDefinitions()
+    {
+        try {
+            var tracks = await LoadDefinitions();
+
+            lock (_definitions) {
+                _tracks = tracks;
+            }
+
+            _logger.LogInformation("Reloaded {Count} reward tracks.", tracks.Count);
+        }
+        catch (Exception exception) {
+            _logger.LogError(exception, "Reward track definitions failed to reload. The loaded tracks stay.");
+        }
+    }
+
     public void Progress(GameClient session, string actionType, int amount = 1) => Progress(session, actionType, amount, null);
 
     public void Progress(GameClient session, string actionType, int amount, string? parameter)
@@ -118,7 +138,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
             }
 
             foreach (var track in tracks) {
-                if (!track.IsActiveAt(now)) {
+                if (!IsLive(track, now)) {
                     continue;
                 }
 
@@ -156,7 +176,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
 
         var now = _clock.GetUtcNow();
-        var track = FindActive(Snapshot(), trackId, now);
+        var track = FindLive(Snapshot(), trackId, now);
         var task = track?.Tasks.FirstOrDefault(task => string.Equals(task.Id, taskId, StringComparison.Ordinal));
 
         if (track == null || task == null || !string.Equals(task.ActionType, RewardTrackActions.CustomWiredAction, StringComparison.Ordinal)) {
@@ -180,7 +200,10 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    public void SendTracks(GameClient session)
+    public void SendTracks(GameClient session) => SendTracks(session, false);
+
+    /// <summary>Sends the live tracks. <paramref name="reload"/> tells an open track window that the list changed.</summary>
+    public void SendTracks(GameClient session, bool reload)
     {
         if (session == null) {
             return;
@@ -203,14 +226,14 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
             var wire = new List<RewardTrackWireTrack>();
 
             foreach (var track in tracks) {
-                if (!track.IsActiveAt(now)) {
+                if (!IsLive(track, now)) {
                     continue;
                 }
 
                 wire.Add(RewardTrackWireSnapshot.Capture(track, StateFor(habbo.Id, track.Id)));
             }
 
-            SendTrackPacket(session, new RewardTracksComposer(false, System.Collections.Immutable.ImmutableArray.CreateRange(wire), false));
+            SendTrackPacket(session, new RewardTracksComposer(false, System.Collections.Immutable.ImmutableArray.CreateRange(wire), reload));
         }
     }
 
@@ -234,7 +257,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
             }
 
             var now = _clock.GetUtcNow();
-            var track = FindActive(Snapshot(), trackId, now);
+            var track = FindLive(Snapshot(), trackId, now);
             var state = track == null ? null : StateFor(habbo.Id, track.Id);
             var result = RewardTrackRules.PreviewClaim(track, state, prizeId);
 
@@ -256,7 +279,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return Task.CompletedTask;
             }
 
-            if (StoreClaim(habbo, track.Id, prize.Id, resolved, now) is not { } delivered) {
+            if (StoreClaim(habbo, track, prize.Id, resolved, now) is not { } delivered) {
                 // Nothing was committed; the prize stays claimable so the player can retry.
                 LogClaim(habbo.Id, trackId, prizeId, RewardTrackResults.Unknown);
                 SendTrackPacket(session, new RewardTrackClaimResultComposer(trackId, prizeId, RewardTrackResults.Unknown));
@@ -298,7 +321,8 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return;
             }
 
-            var track = FindActive(Snapshot(), trackId, _clock.GetUtcNow());
+            var now = _clock.GetUtcNow();
+            var track = FindLive(Snapshot(), trackId, now);
             var state = track == null ? null : StateFor(habbo.Id, track.Id);
 
             lock (habbo.WalletSync) {
@@ -320,13 +344,15 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 var costCredits = Math.Max(0, track.PremiumCostCredits);
                 var costDiamonds = Math.Max(0, track.PremiumCostDiamonds);
 
-                if (!TryBuyPremium(habbo.Id, track.Id, costCredits, costDiamonds, quote.Points, out var denied)) {
-                    if (!denied) {
-                        return;
-                    }
+                var bought = BuyPremium(habbo.Id, track, costCredits, costDiamonds, quote.Points, now);
 
-                    LogPremium(habbo.Id, trackId, RewardTrackResults.NotEnoughCurrency);
-                    SendTrackPacket(session, new RewardTrackPremiumPurchaseResultComposer(trackId, RewardTrackResults.NotEnoughCurrency, state.Points));
+                if (bought == null) {
+                    return;
+                }
+
+                if (bought != RewardTrackResults.Ok) {
+                    LogPremium(habbo.Id, trackId, bought.Value);
+                    SendTrackPacket(session, new RewardTrackPremiumPurchaseResultComposer(trackId, bought.Value, state.Points));
 
                     return;
                 }
@@ -423,10 +449,10 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                                  && definition.ProductType == (furni.Type == ItemType.Wall ? "i" : "s"))
             .MinBy(definition => definition.Id);
 
-    private Delivered? StoreClaim(Habbo habbo, string trackId, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
+    private Delivered? StoreClaim(Habbo habbo, RewardTrack track, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
     {
         if (grant is not RewardTrackCurrencyGrant currency) {
-            return InsertClaim(habbo, trackId, prizeId, grant, claimedAt);
+            return InsertClaim(habbo, track, prizeId, grant, claimedAt);
         }
 
         lock (habbo.WalletSync) {
@@ -442,7 +468,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return null;
             }
 
-            if (InsertClaim(habbo, trackId, prizeId, grant, claimedAt) is not { } delivered) {
+            if (InsertClaim(habbo, track, prizeId, grant, claimedAt) is not { } delivered) {
                 return null;
             }
 
@@ -457,14 +483,21 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    private Delivered? InsertClaim(Habbo habbo, string trackId, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
+    private Delivered? InsertClaim(Habbo habbo, RewardTrack track, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
     {
         var userId = habbo.Id;
+        var trackId = track.Id;
 
         try {
             using var connection = _database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction();
+
+            // The shared row lock makes a staff disable wait until this claim commits, so a claim never pays after it.
+            if (!_campaigns.LockLive(track.CampaignId, claimedAt, connection, transaction)) {
+                return null;
+            }
+
             connection.Execute(
                 "INSERT INTO users_reward_track_prizes (user_id, track_id, prize_id, claimed_at) VALUES (@userId, @trackId, @prizeId, @claimedAt)",
                 new { userId, trackId, prizeId, claimedAt = claimedAt.UtcDateTime }, transaction);
@@ -550,21 +583,25 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    private bool TryBuyPremium(int userId, string trackId, int credits, int diamonds, int points, out bool denied)
+    /// <summary>Ok, NotEnoughCurrency, or Unknown when the campaign is no longer live. Null when the write failed.</summary>
+    private RewardTrackResults? BuyPremium(int userId, RewardTrack track, int credits, int diamonds, int points, DateTimeOffset now)
     {
-        denied = false;
+        var trackId = track.Id;
 
         try {
             using var connection = _database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction();
+
+            if (!_campaigns.LockLive(track.CampaignId, now, connection, transaction)) {
+                return RewardTrackResults.Unknown;
+            }
+
             var balance = connection.QuerySingleOrDefault<int?>("SELECT credits FROM users WHERE id = @userId FOR UPDATE", new { userId }, transaction);
 
             if (balance == null || balance < credits ||
                 UserCurrencyStore.Get(connection, userId, ActivityPointType.Diamonds, transaction, forUpdate: true) < diamonds) {
-                denied = true;
-
-                return false;
+                return RewardTrackResults.NotEnoughCurrency;
             }
 
             connection.Execute("UPDATE users SET credits = credits - @credits WHERE id = @userId", new { userId, credits }, transaction);
@@ -578,12 +615,12 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 new { userId, trackId, points }, transaction);
             transaction.Commit();
 
-            return true;
+            return RewardTrackResults.Ok;
         }
         catch (Exception exception) {
             _logger.LogError(exception, "Reward track premium write failed for user {UserId} track {TrackId}", userId, trackId);
 
-            return false;
+            return null;
         }
     }
 
@@ -681,11 +718,11 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         using var connection = _database.Connection();
         var trackRows = (await connection.QueryAsync<TrackRow>(
             """
-            SELECT id AS Id, theme AS Theme, sort_order AS SortOrder, starts_at AS StartsAt, ends_at AS EndsAt,
+            SELECT id AS Id, campaign_id AS CampaignId, theme AS Theme, sort_order AS SortOrder,
                    has_premium <> 0 AS HasPremium, premium_task_points_boost AS Boost,
                    premium_instant_points AS InstantPoints, premium_cost_diamonds AS CostDiamonds,
                    premium_cost_credits AS CostCredits
-            FROM reward_tracks WHERE enabled <> 0
+            FROM reward_tracks
             """)).ToList();
         var taskRows = (await connection.QueryAsync<TaskRow>(
             """
@@ -710,7 +747,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         var tracks = new Dictionary<string, RewardTrack>(StringComparer.Ordinal);
 
         foreach (var row in trackRows) {
-            tracks[row.Id] = new RewardTrack(row.Id, row.Theme, row.SortOrder, row.StartsAt, row.EndsAt, row.HasPremium != 0, row.Boost, row.InstantPoints, row.CostDiamonds, row.CostCredits);
+            tracks[row.Id] = new RewardTrack(row.Id, new CampaignId(row.CampaignId), row.Theme, row.SortOrder, row.HasPremium != 0, row.Boost, row.InstantPoints, row.CostDiamonds, row.CostCredits);
         }
 
         var levels = levelRows.GroupBy(row => (row.TrackId, row.TaskId)).ToDictionary(
@@ -744,10 +781,12 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         }
     }
 
-    private static RewardTrack? FindActive(List<RewardTrack> tracks, string trackId, DateTimeOffset now)
+    private bool IsLive(RewardTrack track, DateTimeOffset now) => _campaigns.Book.IsLive(track.CampaignId, now);
+
+    private RewardTrack? FindLive(List<RewardTrack> tracks, string trackId, DateTimeOffset now)
     {
         foreach (var track in tracks) {
-            if (track.Id == trackId && track.IsActiveAt(now)) {
+            if (track.Id == trackId && IsLive(track, now)) {
                 return track;
             }
         }
@@ -800,10 +839,9 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     private sealed class TrackRow
     {
         public string Id { get; set; } = "";
+        public int CampaignId { get; set; }
         public string Theme { get; set; } = "";
         public int SortOrder { get; set; }
-        public DateTimeOffset? StartsAt { get; set; }
-        public DateTimeOffset? EndsAt { get; set; }
         public int HasPremium { get; set; }
         public double Boost { get; set; }
         public int InstantPoints { get; set; }

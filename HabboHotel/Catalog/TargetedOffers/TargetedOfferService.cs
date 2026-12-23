@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Catalog;
 using Plus.HabboHotel.GameClients;
@@ -31,8 +32,7 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
     ILogger<TargetedOfferService> logger) : ITargetedOfferService
 {
     private const int LastTrackingState = 6;
-    // The client's quantity field takes no more than this.
-    private const int MaxAmount = 999;
+    private readonly ConcurrentDictionary<int, bool> _reported = new();
 
     public void SendNext(GameClient session)
     {
@@ -58,8 +58,8 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
         var habbo = session.GetHabbo();
         var now = clock.GetUtcNow();
 
-        if (Sellable(habbo, now).FirstOrDefault(found => found.Offer.Id == offerId) is not { } sale || amount is < 1 or > MaxAmount
-            || amount > sale.Offer.Remaining || sale.Offer.Price.Times(amount) is not { } total) {
+        if (Sellable(habbo, now).FirstOrDefault(found => found.Offer.Id == offerId) is not { } sale || amount < 1 || amount > sale.Most
+            || sale.Offer.Price.Times(amount) is not { } total) {
             return;
         }
 
@@ -70,10 +70,34 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
     private IEnumerable<Sale> Sellable(Habbo habbo, DateTimeOffset now)
     {
         foreach (var offer in store.Available(habbo.Id, now)) {
-            if (offer.Price is { Credits: >= 0, Points: >= 0, PointsType: >= 0 } && catalog.TryGetOffer(offer.CatalogOfferId, habbo, out var page, out var catalogOffer)
-                && catalogOffer.Enabled && catalogOffer.CanPurchase(habbo)) {
-                yield return new(offer, page, catalogOffer);
+            if (offer.Price is not { Credits: >= 0, Points: >= 0, PointsType: >= 0 } or { Credits: 0, Points: 0 }) {
+                Report(offer.Id, "it has no price or a negative one");
+
+                continue;
             }
+
+            if (!catalog.TryGetOffer(offer.CatalogOfferId, habbo, out var page, out var catalogOffer) || !catalogOffer.Enabled || !catalogOffer.CanPurchase(habbo)
+                || catalogOffer.IsLimited && catalogOffer.LimitedSells >= catalogOffer.LimitedStack || HasBadge(habbo, catalogOffer.Product)) {
+                continue;
+            }
+
+            if (TargetedOfferRules.MostPerPurchase(catalogOffer) is var most and > 0) {
+                yield return new(offer, page, catalogOffer, Math.Min(most, offer.Remaining));
+            }
+            else {
+                Report(offer.Id, "the offer window cannot ask for a pet name, a group, a trophy text, a badge or a habbicon");
+            }
+        }
+    }
+
+    private static bool HasBadge(Habbo habbo, CatalogProduct product) =>
+        product.Type == CatalogProductType.Badge && habbo.Inventory?.Badges.HasBadge(product.BadgeCode) == true;
+
+    // Offers are read for each user, so a wrong row is only reported the first time.
+    private void Report(int offerId, string reason)
+    {
+        if (_reported.TryAdd(offerId, true)) {
+            logger.LogWarning("Targeted offer {OfferId} is not sold: {Reason}.", offerId, reason);
         }
     }
 
@@ -85,12 +109,12 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
             return;
         }
 
-        var (offer, _, catalogOffer) = sale;
+        var (offer, _, catalogOffer, most) = sale;
         IReadOnlyList<string> subProducts = catalogOffer.IsBundle
             ? catalogOffer.Products.Where(product => product.Type == CatalogProductType.Furni).Select(product => product.Definition!.ItemName).ToList()
             : [];
         session.Send(new TargetedOfferComposer(new(offer.TrackingState, offer.Id, offer.Identifier, catalogOffer.LocalizationKey, offer.Price.Credits,
-            offer.Price.Points, offer.Price.PointsType, offer.Remaining, SecondsLeft(offer.ExpiresAt, now), offer.Title, offer.Description, offer.ImageUrl,
+            offer.Price.Points, offer.Price.PointsType, most, SecondsLeft(offer.ExpiresAt, now), offer.Title, offer.Description, offer.ImageUrl,
             offer.IconUrl, 0, subProducts)));
     }
 
@@ -98,5 +122,5 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
     private static int SecondsLeft(DateTimeOffset? expiresAt, DateTimeOffset now) =>
         expiresAt is { } end ? (int)Math.Clamp(Math.Ceiling((end - now).TotalSeconds), 1, int.MaxValue) : 0;
 
-    private sealed record Sale(TargetedOffer Offer, CatalogPage Page, CatalogOffer CatalogOffer);
+    private sealed record Sale(TargetedOffer Offer, CatalogPage Page, CatalogOffer CatalogOffer, int Most);
 }

@@ -11,9 +11,12 @@
 --   price_credits     Credits for one offer. This price replaces the catalog price.
 --   price_points      Activity points for one offer.
 --   points_type       Activity point type of price_points (0 duckets, 5 diamonds).
---   purchase_limit    How many times each user may buy the offer.
+--   purchase_limit    How many times each user may buy the offer. One purchase creates at most 100 furni.
 --   expires_at        UTC end time. NULL means the offer never ends.
 --   enabled           0 hides the offer.
+--
+-- An offer without a price is not sold. Pets, habbicons, trophies, group furni and badge displays are not sold either, because
+-- the offer window cannot ask for their name, text, group or badge. The hotel logs a warning for such a row.
 --
 -- user_targeted_offers keeps each user's window state and how many they bought.
 

@@ -15,6 +15,7 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Badges;
 using Plus.HabboHotel.Catalog.BuildersClub;
+using Plus.HabboHotel.Catalog.TargetedOffers;
 using Plus.HabboHotel.Catalog.Utilities;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Groups;
@@ -87,6 +88,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
     private readonly IGamePlugins? _plugins;
     // Window id the client's club purchase page requests offers for.
     private const int ClubWindow = 1;
+    public const int MostPerPurchase = 100;
 
     public CatalogPurchaseService(ICatalogManager catalogManager,
         ISettingsManager settingsManager,
@@ -194,7 +196,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
             return;
         }
 
-        if (amount < 1 || amount > 100 || !ItemUtility.CanSelectAmount(offer)) {
+        if (amount is < 1 or > MostPerPurchase || !ItemUtility.CanSelectAmount(offer)) {
             amount = 1;
         }
 
@@ -212,9 +214,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
             return false;
         }
 
-        // Pets and habbicons need input that only the catalog window asks for. Only furni without serials can be bought more than once at a time.
-        if (offer.Product.Type is CatalogProductType.Pet or CatalogProductType.Habbicon || amount < 1
-            || amount > 1 && (offer.Product.Type != CatalogProductType.Furni || offer.IsLimited)) {
+        if (amount < 1 || amount > TargetedOfferRules.MostPerPurchase(offer)) {
             return false;
         }
 

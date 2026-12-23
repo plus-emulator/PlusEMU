@@ -11,8 +11,6 @@ public sealed record CustomPacketRange(string Name, PacketRangeDirection Directi
     public bool Contains(uint id) => id >= Start && id <= End;
 }
 
-public sealed record ReservedClientPacket(string RendererConstant, uint Id, string Reason);
-
 /// <summary>
 /// Header ids that are not official. Every non-placeholder id below 65000 in
 /// <see cref="Incoming.ClientPacketHeader"/> and <see cref="Outgoing.ServerPacketHeader"/> that the client does not
@@ -36,16 +34,6 @@ public static class CustomPacketRanges
         new("room_tools_server", PacketRangeDirection.ServerToClient, 5100, 5199, "room_tools"),
         new("custom_features_server", PacketRangeDirection.ServerToClient, 9300, 9399, "custom_features"),
         new("custom_features_high_server", PacketRangeDirection.ServerToClient, 9400, 9499, "custom_features")
-    ];
-
-    /// <summary>
-    /// Custom ids Volt-Renderer can send that this server does not handle yet. They stay reserved so no other incoming
-    /// header takes them; the packets are dropped until the feature exists here.
-    /// </summary>
-    public static readonly IReadOnlyList<ReservedClientPacket> ReservedClientPackets =
-    [
-        new("WIRED_ARRAY_INSPECTION_REQUEST", 10034, "Array variable inspection; not implemented."),
-        new("WIRED_ARRAY_INSPECTION_UPDATE", 10035, "Array variable inspection edit; not implemented.")
     ];
 
     public static CustomPacketRange? Find(PacketRangeDirection direction, uint id) =>

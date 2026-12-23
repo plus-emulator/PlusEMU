@@ -46,18 +46,6 @@ public class CustomPacketRangesTests
     }
 
     [Fact]
-    public void ReservedRendererIdsStayFreeAndInsideAClientRange()
-    {
-        var incoming = Headers(nameof(ClientPacketHeader)).ToDictionary(header => header.Id, header => header.Name);
-
-        Assert.All(CustomPacketRanges.ReservedClientPackets, packet =>
-        {
-            Assert.False(incoming.ContainsKey(packet.Id), $"{packet.RendererConstant} {packet.Id} is taken by {incoming.GetValueOrDefault(packet.Id)}");
-            Assert.NotNull(CustomPacketRanges.Find(PacketRangeDirection.ClientToServer, packet.Id));
-        });
-    }
-
-    [Fact]
     public void HeadersNoClientUsesAreNotDeclared()
     {
         uint[] incoming = [65391, 65401, 65455, 65468, 2513];

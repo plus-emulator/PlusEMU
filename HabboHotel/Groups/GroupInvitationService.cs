@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Plus.Communication.Packets.Outgoing.Groups;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
@@ -94,7 +95,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
             result = !invitee.Exists ? GroupInvitationResult.Unavailable
-                : invitee.Blocked ? GroupInvitationResult.Blocked
+                : BlockPolicy.RefusesGroupInvitation(session.GetHabbo(), userId) ? GroupInvitationResult.Blocked
                 : !invitee.Friend ? GroupInvitationResult.FriendsOnly
                 : invitee.Mode == Nobody || invitee.Mode == FriendsWithRelationship && !invitee.HasRelationship ? GroupInvitationResult.SettingsRefused
                 : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, 0);
@@ -117,7 +118,7 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         if (result == GroupInvitationResult.Ok) {
             var invitee = store.Invitee(userId, session.GetHabbo().Id);
             result = !invitee.Exists ? GroupInvitationResult.Unavailable
-                : invitee.Blocked ? GroupInvitationResult.Blocked
+                : BlockPolicy.RefusesGroupInvitation(session.GetHabbo(), userId) ? GroupInvitationResult.Blocked
                 : LimitRefusal(group!, userId, invitee) ?? Send(session, group!, userId, room.Id);
         }
 

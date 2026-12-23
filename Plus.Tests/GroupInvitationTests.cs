@@ -49,18 +49,15 @@ public class GroupInvitationTests
         hotel.InviteFriend(stranger, 8);
         hotel.Store.Target = hotel.Store.Target with { Friend = false };
         hotel.InviteFriend(owner, 8);
-        hotel.Store.Target = new(true, true, false, false, 2, 0);
+        hotel.Store.Target = new(true, true, false, 2, 0);
         hotel.InviteFriend(owner, 8);
-        hotel.Store.Target = new(true, true, false, false, 1, 0);
+        hotel.Store.Target = new(true, true, false, 1, 0);
         hotel.InviteFriend(owner, 8);
-        hotel.Store.Target = new(true, true, false, true, 0, 0);
-        hotel.InviteFriend(owner, 8);
-        hotel.Store.Target = new(true, false, false, true, 0, 0);
-        hotel.InviteFriend(owner, 8);
+        hotel.Store.Target = new(true, true, false, 0, 0);
         hotel.InviteFriend(owner, OwnerId);
 
         Assert.Equal((GroupId, 8, 16), Sent(Assert.Single(strangerSent)));
-        Assert.Equal(new[] { 13, 11, 11, 15, 15, 9 }, ownerSent.Select(packet => Sent(packet).Result));
+        Assert.Equal(new[] { 13, 11, 11, 9 }, ownerSent.Select(packet => Sent(packet).Result));
         Assert.Empty(hotel.Store.Rows);
     }
 
@@ -77,6 +74,22 @@ public class GroupInvitationTests
         hotel.InviteFriend(admin, 8);
 
         Assert.Equal((GroupId, 8, result), Sent(Assert.Single(sent)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABlockInEitherDirectionStopsAnInvitationBeforeTheFriendCheck(bool byInviter)
+    {
+        var hotel = new Hotel(GroupType.Open);
+        var (owner, ownerSent) = hotel.Online(OwnerId);
+        owner.GetHabbo().Blocks = byInviter ? new([8], []) : new([], [8]);
+        hotel.Store.Target = hotel.Store.Target with { Friend = false };
+
+        hotel.InviteFriend(owner, 8);
+
+        Assert.Equal((GroupId, 8, 15), Sent(Assert.Single(ownerSent)));
+        Assert.Empty(hotel.Store.Rows);
     }
 
     [Fact]
@@ -414,7 +427,7 @@ public class GroupInvitationTests
         private readonly Dictionary<int, int> _modes = [];
 
         public Dictionary<int, GroupInvitation> Rows { get; } = [];
-        public GroupInvitee Target { get; set; } = new(true, true, false, false, 0, 0);
+        public GroupInvitee Target { get; set; } = new(true, true, false, 0, 0);
 
         public int? Save(int groupId, int userId, int inviterId, uint roomId, DateTimeOffset createdAt)
         {

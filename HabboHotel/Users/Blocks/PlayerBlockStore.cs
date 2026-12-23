@@ -7,7 +7,7 @@ namespace Plus.HabboHotel.Users.Blocks;
 [Singleton]
 public interface IPlayerBlockStore
 {
-    Task<IReadOnlyList<int>> GetBlocked(int userId);
+    Task<PlayerBlocks> Load(int userId);
 
     /// <summary>False when the user to block does not exist.</summary>
     Task<bool> SetBlocked(int userId, int blockedId, bool blocked);
@@ -15,11 +15,14 @@ public interface IPlayerBlockStore
 
 public sealed class PlayerBlockStore(IDatabase database) : IPlayerBlockStore
 {
-    public async Task<IReadOnlyList<int>> GetBlocked(int userId)
+    public async Task<PlayerBlocks> Load(int userId)
     {
         using var connection = database.Connection();
+        var blocks = (await connection.QueryAsync<(int UserId, int BlockedId)>(
+            "SELECT user_id, blocked_id FROM user_blocks WHERE user_id = @userId UNION SELECT user_id, blocked_id FROM user_blocks WHERE blocked_id = @userId",
+            new { userId })).ToLookup(block => block.UserId == userId);
 
-        return (await connection.QueryAsync<int>("SELECT blocked_id FROM user_blocks WHERE user_id = @userId", new { userId })).ToList();
+        return new(blocks[true].Select(block => block.BlockedId), blocks[false].Select(block => block.UserId));
     }
 
     public async Task<bool> SetBlocked(int userId, int blockedId, bool blocked)

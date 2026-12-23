@@ -343,6 +343,31 @@ public sealed class TradeConfirmationServiceTests
         public bool IsLocked(Habbo habbo) => false;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABlockInEitherDirectionStopsATradeBeforeItOpens(bool byStarter)
+    {
+        using var f = new TradeFixture();
+        var alice = f.Join(1, 11);
+        var bob = f.Join(2, 22);
+        f.Room.TradeSettings = 2;
+        alice.Habbo.Blocks = byStarter ? new([2], []) : new([], [2]);
+
+        f.Trades.Start(alice.Session, 22);
+
+        var (header, payload) = Assert.Single(alice.Packets);
+        Assert.Equal(ServerPacketHeader.TradingErrorComposer, header);
+        var packet = new FlashIncomingPacket { Buffer = payload };
+        Assert.Equal((4, "user2"), (packet.ReadInt(), packet.ReadString()));
+        Assert.Empty(bob.Packets);
+        Assert.False(alice.RoomUser.IsTrading);
+
+        alice.Habbo.Blocks = Plus.HabboHotel.Users.Blocks.PlayerBlocks.None;
+        f.Trades.Start(alice.Session, 22);
+        Assert.True(alice.RoomUser.IsTrading);
+    }
+
     internal sealed class TradeFixture : IDisposable
     {
         private static readonly FieldInfo GameField = typeof(PlusEnvironment).GetField("_game", BindingFlags.Static | BindingFlags.NonPublic)!;

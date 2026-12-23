@@ -4,6 +4,7 @@ using Plus.Core;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Rooms.Trading;
@@ -98,7 +99,7 @@ public sealed class TradeRequestService(ITradingLockService tradingLocks, IPlann
 
         var target = targetUser.GetClient()?.GetHabbo();
 
-        if (target == null || !target.AllowTradingRequests) {
+        if (target == null || !target.AllowTradingRequests || BlockPolicy.RefusesTrade(session.GetHabbo(), target.Id)) {
             session.Send(new TradingErrorComposer(TradingError.PartnerUnavailable, targetUser.GetUsername()));
 
             return;

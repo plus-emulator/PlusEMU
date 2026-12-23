@@ -4,6 +4,7 @@ using Plus.Communication.Packets.Outgoing.Users;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Groups;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms.Trading;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.Utilities.DependencyInjection;
@@ -25,8 +26,11 @@ public interface IPlayerBlockService
 }
 
 public sealed class PlayerBlockService(IPlayerBlockStore store, IAccountSessionGate accounts, IGameClientManager clients, IMessengerFriendMutationService friends,
-    IMessengerPresentationService messenger, IGroupInvitationService invitations, ITradeRequestService trades) : IPlayerBlockService
+    IMessengerPresentationService messenger, IGroupInvitationService invitations, ITradeRequestService trades, IAccessControl access) : IPlayerBlockService
 {
+    /// <summary>The most users that one user can block.</summary>
+    internal static int MostBlocked => throw new NotImplementedException();
+
     public Task SendBlockList(GameClient session)
     {
         session.Send(new BlockListComposer([.. session.GetHabbo().Blocks.Blocked.Order()]));

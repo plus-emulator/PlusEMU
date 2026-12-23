@@ -318,7 +318,7 @@ public partial class PlacedFurniRoomTests
     private PlayerBlockService Blocks(TestClient? online = null) => new(
         Proxy<IPlayerBlockStore>((_, _) => Task.FromResult(true)), new AccountSessionGate(), Proxy<IGameClientManager>((_, _) => online ?? _client),
         Proxy<IMessengerFriendMutationService>((_, _) => Task.CompletedTask), Proxy<IMessengerPresentationService>((_, _) => null),
-        Proxy<IGroupInvitationService>((_, _) => null), Proxy<ITradeRequestService>((_, _) => null));
+        Proxy<IGroupInvitationService>((_, _) => null), Proxy<ITradeRequestService>((_, _) => null), Proxy<IAccessControl>((_, _) => false));
 
     private sealed class ContactCommand(string key, bool contact, List<string> ran) : ITargetChatCommand
     {

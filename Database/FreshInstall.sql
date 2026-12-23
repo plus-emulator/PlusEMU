@@ -387,6 +387,26 @@ CREATE TABLE `camera_quota` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `campaign_audit`
+--
+
+DROP TABLE IF EXISTS `campaign_audit`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `campaign_audit` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `campaign_id` int(11) NOT NULL,
+  `user_id` int(11) DEFAULT NULL,
+  `action` varchar(32) NOT NULL,
+  `revision` int(11) NOT NULL,
+  `summary` varchar(500) NOT NULL DEFAULT '',
+  `at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `campaign` (`campaign_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `campaign_calendar_rewards`
 --
 
@@ -428,6 +448,33 @@ CREATE TABLE `campaign_calendars` (
   `hc_duckets_multiplier` double NOT NULL DEFAULT 2,
   PRIMARY KEY (`id`),
   UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `campaigns`
+--
+
+DROP TABLE IF EXISTS `campaigns`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `campaigns` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `name` varchar(100) NOT NULL DEFAULT '',
+  `owner` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'hotel',
+  `enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `starts_at` datetime(6) DEFAULT NULL,
+  `ends_at` datetime(6) DEFAULT NULL,
+  `promo_title` varchar(100) NOT NULL DEFAULT '',
+  `promo_image` varchar(255) NOT NULL DEFAULT '',
+  `promo_link` varchar(255) NOT NULL DEFAULT '',
+  `revision` int(11) NOT NULL DEFAULT 1,
+  `updated_by` int(11) DEFAULT NULL,
+  `updated_at` datetime(6) NOT NULL DEFAULT utc_timestamp(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `code` (`code`),
+  CONSTRAINT `campaign_window` CHECK (`starts_at` is null or `ends_at` is null or `ends_at` > `starts_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -1997,6 +2044,7 @@ DROP TABLE IF EXISTS `quests`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quests` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `campaign_id` int(11) DEFAULT NULL,
   `type` varchar(32) NOT NULL DEFAULT '',
   `level_num` int(11) NOT NULL DEFAULT 0,
   `goal_type` int(10) NOT NULL DEFAULT 0,
@@ -2007,9 +2055,10 @@ CREATE TABLE `quests` (
   `pixel_reward` int(11) NOT NULL DEFAULT 10,
   `data_bit` varchar(2) NOT NULL DEFAULT '',
   `reward_type` int(11) NOT NULL DEFAULT 0,
-  `timestamp_unlock` datetime(6) DEFAULT NULL,
-  `timestamp_lock` datetime(6) DEFAULT NULL,
-  PRIMARY KEY (`id`)
+  `opens_after_seconds` int(11) DEFAULT NULL,
+  `closes_after_seconds` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `campaign_id` (`campaign_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -2347,17 +2396,16 @@ DROP TABLE IF EXISTS `reward_tracks`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `reward_tracks` (
   `id` varchar(64) NOT NULL,
+  `campaign_id` int(11) NOT NULL,
   `theme` varchar(64) NOT NULL DEFAULT 'blue',
   `sort_order` int(11) NOT NULL DEFAULT 0,
-  `starts_at` datetime(6) DEFAULT NULL,
-  `ends_at` datetime(6) DEFAULT NULL,
   `has_premium` tinyint(1) NOT NULL DEFAULT 0,
   `premium_task_points_boost` double NOT NULL DEFAULT 0,
   `premium_instant_points` int(11) NOT NULL DEFAULT 0,
   `premium_cost_diamonds` int(11) NOT NULL DEFAULT 0,
   `premium_cost_credits` int(11) NOT NULL DEFAULT 0,
-  `enabled` tinyint(1) NOT NULL DEFAULT 1,
-  PRIMARY KEY (`id`)
+  PRIMARY KEY (`id`),
+  KEY `campaign_id` (`campaign_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -3877,8 +3925,8 @@ CREATE TABLE `user_targeted_offers` (
   `purchased` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`user_id`,`offer_id`),
   KEY `offer_id` (`offer_id`),
-  CONSTRAINT `fk_user_targeted_offers_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_user_targeted_offers_offer_id` FOREIGN KEY (`offer_id`) REFERENCES `targeted_offers` (`id`) ON DELETE CASCADE
+  CONSTRAINT `fk_user_targeted_offers_offer_id` FOREIGN KEY (`offer_id`) REFERENCES `targeted_offers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_user_targeted_offers_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -6490,6 +6538,7 @@ INSERT INTO `acl_permissions` VALUES
 ('command.update_anti_mutant','command','Migrated chat command.',1),
 ('command.update_bans','command','Migrated chat command.',1),
 ('command.update_bots','command','Migrated chat command.',1),
+('command.update_campaigns','command','Reload the campaign schedule.',0),
 ('command.update_cata_full','command','Migrated chat command.',1),
 ('command.update_catalog','command','Migrated chat command.',1),
 ('command.update_chat_styles','command','Migrated chat command.',1),
@@ -13724,6 +13773,22 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `campaign_calendars` WRITE;
 /*!40000 ALTER TABLE `campaign_calendars` DISABLE KEYS */;
 /*!40000 ALTER TABLE `campaign_calendars` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `campaigns`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `campaigns` WRITE;
+/*!40000 ALTER TABLE `campaigns` DISABLE KEYS */;
+INSERT INTO `campaigns` VALUES
+(1,'habboween2026','habboween2026','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:44:30.554750'),
+(2,'introduction','introduction','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:44:30.554750'),
+(4,'xmas2012','xmas2012','hotel',0,'2012-12-03 06:00:00.000000','2012-12-24 06:00:00.000000','','','',1,NULL,'2026-12-23 05:44:30.558412');
+/*!40000 ALTER TABLE `campaigns` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -108793,63 +108858,63 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `quests` WRITE;
 /*!40000 ALTER TABLE `quests` DISABLE KEYS */;
 INSERT INTO `quests` VALUES
-(2,'identity',1,14,1,'CHANGEFIGURE','MAIN_CHAIN',1,10,'_2',0,NULL,NULL),
-(3,'social',2,9,1,'CHATWITHSOMEONE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(6,'social',5,12,1,'DANCE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(15,'social',1,8,1,'ENTEROTHERSROOM','MAIN_CHAIN',1,10,'_2',0,NULL,NULL),
-(17,'identity',2,15,1,'CHANGEMOTTO','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(101,'room_builder',1,0,3,'MOVEITEM','MAIN_CHAIN',1,10,'_2',0,NULL,NULL),
-(104,'explore',1,17,1936,'FINDLIFEGUARDTOWER','MAIN_CHAIN',1,10,'_2',0,NULL,NULL),
-(105,'room_builder',2,1,3,'ROTATEITEM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(106,'room_builder',3,2,1,'PLACEITEM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(107,'room_builder',4,3,1,'PICKUPITEM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(108,'room_builder',5,4,2,'SWITCHSTATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(109,'room_builder',6,5,1,'STACKITEM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(110,'room_builder',7,6,1,'PLACEFLOOR','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(111,'room_builder',8,7,1,'PLACEWALLPAPER','MAIN_CHAIN',1,10,'_1',0,NULL,NULL),
-(113,'identity',3,16,1,'WEARBADGE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(115,'social',3,10,1,'REQUESTFRIEND','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(116,'social',4,11,1,'GIVERESPECT','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(118,'social',6,13,1,'WAVE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(119,'explore',2,17,1948,'SWIM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(120,'explore',3,17,1969,'FINDSURFBOARD','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(121,'explore',4,17,1956,'FINDBEETLE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(122,'explore',5,17,1369,'FINDNEONFLOOR','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(123,'explore',6,17,1375,'FINDDISCOBALL','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(124,'explore',7,17,1019,'FINDJUKEBOX','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(125,'explore',8,17,2050,'FINDBBGATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(126,'explore',9,17,2040,'FINDBBTILE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(127,'explore',10,17,2049,'FINDBBTELEPORT','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(128,'explore',11,17,2167,'FINDFREEZEGATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(129,'explore',12,17,2172,'FINDFREEZESCOREBOARD','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(130,'explore',13,17,2166,'FINDFREEZEEXITTILE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(131,'explore',14,17,1413,'ICESKATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(132,'explore',15,17,2148,'FINDTAGPOLE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(133,'explore',16,17,2199,'ROLLERSKATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(142,'xmas2012_30',0,19,4,'add_25_friends','MAIN_CHAIN',1,0,'',0,NULL,'2012-12-03 06:00:00.000000'),
-(143,'xmas2012_1',1,20,10,'wave_10_users','MAIN_CHAIN',1,0,'',0,'2012-12-03 06:00:00.000000','2012-12-04 06:00:00.000000'),
-(144,'xmas2012_2',2,21,10,'blow_kiss','MAIN_CHAIN',1,0,'',0,'2012-12-04 06:00:00.000000','2012-12-05 06:00:00.000000'),
-(145,'xmas2012_3',3,22,1,'wear_hat','MAIN_CHAIN',1,0,'',0,'2012-12-05 06:00:00.000000','2012-12-06 06:00:00.000000'),
-(146,'xmas2012_4',4,23,1,'dance_with_others','MAIN_CHAIN',1,0,'',0,'2012-12-06 06:00:00.000000','2012-12-07 06:00:00.000000'),
-(147,'xmas2012_5',5,24,5,'gift_others','MAIN_CHAIN',1,0,'',0,'2012-12-07 06:00:00.000000','2012-12-08 06:00:00.000000'),
-(148,'xmas2012_6',6,25,1378,'its_snowing','MAIN_CHAIN',1,0,'',0,'2012-12-08 06:00:00.000000','2012-12-09 06:00:00.000000'),
-(149,'xmas2012_7',7,27,5,'pass_coffee','MAIN_CHAIN',1,0,'',0,'2012-12-09 06:00:00.000000','2012-12-09 06:00:00.000000'),
-(150,'xmas2012_8',8,28,5,'wave_reindeer','MAIN_CHAIN',1,0,'',0,'2012-12-10 06:00:00.000000','2012-12-11 06:00:00.000000'),
-(151,'xmas2012_9',9,23,1,'place_tree','MAIN_CHAIN',1,0,'',0,'2012-12-11 06:00:00.000000','2012-12-12 06:00:00.000000'),
-(152,'xmas2012_10',10,23,100,'dance','MAIN_CHAIN',1,0,'',0,'2012-12-12 06:00:00.000000','2012-12-24 06:00:00.000000'),
-(156,'xmas2012_11',11,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(157,'xmas2012_12',12,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(158,'xmas2012_13',13,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(159,'xmas2012_14',14,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(160,'xmas2012_15',15,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(161,'xmas2012_16',16,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(162,'xmas2012_17',17,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(163,'xmas2012_18',18,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(164,'xmas2012_19',19,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(165,'xmas2012_20',20,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(166,'xmas2012_21',0,0,0,'','MAIN_CHAIN',1,10,'',0,NULL,NULL),
-(180,'xmas2012_22',22,17,45207,'find_fire','MAIN_CHAIN',1,0,'',0,'2012-12-24 06:00:00.000000','2012-12-24 06:00:00.000000'),
-(181,'xmas2012_23',23,29,300,'party','MAIN_CHAIN',1,0,'',0,NULL,NULL);
+(2,NULL,'identity',1,14,1,'CHANGEFIGURE','MAIN_CHAIN',1,10,'_2',0,NULL,NULL),
+(3,NULL,'social',2,9,1,'CHATWITHSOMEONE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(6,NULL,'social',5,12,1,'DANCE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(15,NULL,'social',1,8,1,'ENTEROTHERSROOM','MAIN_CHAIN',1,10,'_2',0,NULL,NULL),
+(17,NULL,'identity',2,15,1,'CHANGEMOTTO','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(101,NULL,'room_builder',1,0,3,'MOVEITEM','MAIN_CHAIN',1,10,'_2',0,NULL,NULL),
+(104,NULL,'explore',1,17,1936,'FINDLIFEGUARDTOWER','MAIN_CHAIN',1,10,'_2',0,NULL,NULL),
+(105,NULL,'room_builder',2,1,3,'ROTATEITEM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(106,NULL,'room_builder',3,2,1,'PLACEITEM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(107,NULL,'room_builder',4,3,1,'PICKUPITEM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(108,NULL,'room_builder',5,4,2,'SWITCHSTATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(109,NULL,'room_builder',6,5,1,'STACKITEM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(110,NULL,'room_builder',7,6,1,'PLACEFLOOR','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(111,NULL,'room_builder',8,7,1,'PLACEWALLPAPER','MAIN_CHAIN',1,10,'_1',0,NULL,NULL),
+(113,NULL,'identity',3,16,1,'WEARBADGE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(115,NULL,'social',3,10,1,'REQUESTFRIEND','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(116,NULL,'social',4,11,1,'GIVERESPECT','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(118,NULL,'social',6,13,1,'WAVE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(119,NULL,'explore',2,17,1948,'SWIM','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(120,NULL,'explore',3,17,1969,'FINDSURFBOARD','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(121,NULL,'explore',4,17,1956,'FINDBEETLE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(122,NULL,'explore',5,17,1369,'FINDNEONFLOOR','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(123,NULL,'explore',6,17,1375,'FINDDISCOBALL','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(124,NULL,'explore',7,17,1019,'FINDJUKEBOX','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(125,NULL,'explore',8,17,2050,'FINDBBGATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(126,NULL,'explore',9,17,2040,'FINDBBTILE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(127,NULL,'explore',10,17,2049,'FINDBBTELEPORT','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(128,NULL,'explore',11,17,2167,'FINDFREEZEGATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(129,NULL,'explore',12,17,2172,'FINDFREEZESCOREBOARD','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(130,NULL,'explore',13,17,2166,'FINDFREEZEEXITTILE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(131,NULL,'explore',14,17,1413,'ICESKATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(132,NULL,'explore',15,17,2148,'FINDTAGPOLE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(133,NULL,'explore',16,17,2199,'ROLLERSKATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
+(142,4,'xmas2012_30',0,19,4,'add_25_friends','MAIN_CHAIN',1,0,'',0,NULL,0),
+(143,4,'xmas2012_1',1,20,10,'wave_10_users','MAIN_CHAIN',1,0,'',0,NULL,86400),
+(144,4,'xmas2012_2',2,21,10,'blow_kiss','MAIN_CHAIN',1,0,'',0,86400,172800),
+(145,4,'xmas2012_3',3,22,1,'wear_hat','MAIN_CHAIN',1,0,'',0,172800,259200),
+(146,4,'xmas2012_4',4,23,1,'dance_with_others','MAIN_CHAIN',1,0,'',0,259200,345600),
+(147,4,'xmas2012_5',5,24,5,'gift_others','MAIN_CHAIN',1,0,'',0,345600,432000),
+(148,4,'xmas2012_6',6,25,1378,'its_snowing','MAIN_CHAIN',1,0,'',0,432000,518400),
+(149,4,'xmas2012_7',7,27,5,'pass_coffee','MAIN_CHAIN',1,0,'',0,518400,518400),
+(150,4,'xmas2012_8',8,28,5,'wave_reindeer','MAIN_CHAIN',1,0,'',0,604800,691200),
+(151,4,'xmas2012_9',9,23,1,'place_tree','MAIN_CHAIN',1,0,'',0,691200,777600),
+(152,4,'xmas2012_10',10,23,100,'dance','MAIN_CHAIN',1,0,'',0,777600,NULL),
+(156,4,'xmas2012_11',11,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(157,4,'xmas2012_12',12,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(158,4,'xmas2012_13',13,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(159,4,'xmas2012_14',14,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(160,4,'xmas2012_15',15,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(161,4,'xmas2012_16',16,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(162,4,'xmas2012_17',17,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(163,4,'xmas2012_18',18,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(164,4,'xmas2012_19',19,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(165,4,'xmas2012_20',20,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(166,4,'xmas2012_21',0,0,0,'','MAIN_CHAIN',1,10,'',0,NULL,0),
+(180,4,'xmas2012_22',22,17,45207,'find_fire','MAIN_CHAIN',1,0,'',0,1814400,NULL),
+(181,4,'xmas2012_23',23,29,300,'party','MAIN_CHAIN',1,0,'',0,NULL,0);
 /*!40000 ALTER TABLE `quests` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -108925,8 +108990,8 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `reward_tracks` WRITE;
 /*!40000 ALTER TABLE `reward_tracks` DISABLE KEYS */;
 INSERT INTO `reward_tracks` VALUES
-('habboween2026','red',1,NULL,NULL,1,1.2,0,75,75,1),
-('introduction','blue',0,NULL,NULL,1,1.5,25,0,25,1);
+('habboween2026',1,'red',1,1,1.2,0,75,75),
+('introduction',2,'blue',0,1,1.5,25,0,25);
 /*!40000 ALTER TABLE `reward_tracks` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -110134,6 +110199,7 @@ INSERT INTO `role_permissions` VALUES
 (8,'command.update_anti_mutant'),
 (8,'command.update_bans'),
 (8,'command.update_bots'),
+(8,'command.update_campaigns'),
 (8,'command.update_cata_full'),
 (8,'command.update_catalog'),
 (8,'command.update_chat_styles'),
@@ -110336,6 +110402,7 @@ INSERT INTO `role_permissions` VALUES
 (9,'command.update_anti_mutant'),
 (9,'command.update_bans'),
 (9,'command.update_bots'),
+(9,'command.update_campaigns'),
 (9,'command.update_cata_full'),
 (9,'command.update_catalog'),
 (9,'command.update_chat_styles'),
@@ -110900,7 +110967,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('141_RewardTrackHabboPrizes.sql','48a115503d1f2951ec822b6d4e5660d8fd8fef0431d96cd69b8083a1b59816b6','fresh_install',UTC_TIMESTAMP(6)),
 ('142_LandingBonusRare.sql','a2d3225f8f410db37352426403d347240b46d723ed89038e88daf5a6784e7d3e','fresh_install',UTC_TIMESTAMP(6)),
 ('143_VendingHandItems.sql','4bbe12b567cbce71303e1401e23304ecbd5e401f97add37ba88154b2f874f69b','fresh_install',UTC_TIMESTAMP(6)),
-('144_HabboweenRewardTrack.sql','b225523694557465309b5947614f5e0e9106387a49bf697834ec62d7f97d535d','fresh_install',UTC_TIMESTAMP(6)),
+('144_HabboweenRewardTrack.sql','396922c770348662c1087613be1e1765886e431fccde716403d57e1c0bf045fa','fresh_install',UTC_TIMESTAMP(6)),
 ('145_PetCommandsHabboIds.sql','06c5aa62fe7486421b85e3ef9a55f619e7ba8d0f775cee9e5166e7f76fef8540','fresh_install',UTC_TIMESTAMP(6)),
 ('146_MonsterPlants.sql','74db8b41836c715b30ea0088a9f69bfd66679fd1ba00eed372ac35e087195b61','fresh_install',UTC_TIMESTAMP(6)),
 ('148_SnowboardSlopeJump.sql','229af33e018d3a7130f97ef4f66a53c9caefba5cf46e451a49e20aa520040655','fresh_install',UTC_TIMESTAMP(6)),
@@ -110969,6 +111036,9 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('210_GroupPrivateInvitations.sql','7b10cafa7fbb200256dc08dd306cf561747633af30654421a30cece85f6a11c7','fresh_install',UTC_TIMESTAMP(6)),
 ('211_TargetedOffers.sql','626348bd75045dc265fe2ee3e6c0450ec8851708bd9e7ea0271268a3ca7104a0','fresh_install',UTC_TIMESTAMP(6)),
 ('212_UserBlocks.sql','f7754f85040c652f013c51240311fa3c524fb061854c4e65089d6b64f89fda8d','fresh_install',UTC_TIMESTAMP(6)),
+('213_Campaigns.sql','e580aa0a4ad8a881e8e719fe5577cba9a7e0f5daf1c6287d75e26be78cd2d01e','fresh_install',UTC_TIMESTAMP(6)),
+('214_RewardTracksOnCampaigns.sql','01edeabb06cd7ef61cecbc6840e14bf3a185428899ce06f2926fc24884325564','fresh_install',UTC_TIMESTAMP(6)),
+('215_QuestsOnCampaigns.sql','23dbf26ba7f7c416767752c66ec8230c1a33295c74a65a3528c1cb543cdaaec9','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

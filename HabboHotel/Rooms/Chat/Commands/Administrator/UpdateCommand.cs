@@ -4,6 +4,7 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Badges;
 using Plus.HabboHotel.Bots;
+using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Games;
@@ -33,7 +34,6 @@ internal class UpdateCommand : IChatCommand
     private readonly IModerationManager _moderationManager;
     private readonly INavigatorManager _navigatorManager;
     private readonly IAccessControl _permissionManager;
-    private readonly IQuestManager _questManager;
     private readonly IWordFilterManager _wordFilterManager;
     private readonly IAchievementManager _achievementManager;
     private readonly IGameDataManager _gameDataManager;
@@ -43,6 +43,7 @@ internal class UpdateCommand : IChatCommand
     private readonly IRewardManager _rewardManager;
     private readonly IPetLocale _petLocale;
     private readonly IChatStyleManager _chatStyleManager;
+    private readonly ICampaigns _campaigns;
     public string Key => "update";
 
     public string Parameters => "%variable%";
@@ -59,7 +60,6 @@ internal class UpdateCommand : IChatCommand
         IModerationManager moderationManager,
         INavigatorManager navigatorManager,
         IAccessControl permissionManager,
-        IQuestManager questManager,
         IWordFilterManager wordFilterManager,
         IAchievementManager achievementManager,
         IGameDataManager gameDataManager,
@@ -68,7 +68,8 @@ internal class UpdateCommand : IChatCommand
         IBadgeManager badgeManager,
         IRewardManager rewardManager,
         IPetLocale petLocale,
-        IChatStyleManager chatStyleManager)
+        IChatStyleManager chatStyleManager,
+        ICampaigns campaigns)
     {
         _catalogManager = catalogManager;
         _clientManager = clientManager;
@@ -80,7 +81,6 @@ internal class UpdateCommand : IChatCommand
         _moderationManager = moderationManager;
         _navigatorManager = navigatorManager;
         _permissionManager = permissionManager;
-        _questManager = questManager;
         _wordFilterManager = wordFilterManager;
         _achievementManager = achievementManager;
         _gameDataManager = gameDataManager;
@@ -90,6 +90,7 @@ internal class UpdateCommand : IChatCommand
         _rewardManager = rewardManager;
         _petLocale = petLocale;
         _chatStyleManager = chatStyleManager;
+        _campaigns = campaigns;
     }
 
     public void Execute(GameClient session, Room room, string[] parameters)
@@ -211,13 +212,24 @@ internal class UpdateCommand : IChatCommand
                     session.SendWhisper("Ban cache re-loaded.");
                     break;
                 }
+            case "campaigns": {
+                    if (!session.GetHabbo().Access.Can(PermissionKeys.CommandUpdateCampaigns)) {
+                        session.SendWhisper("Oops, you do not have the 'command_update_campaigns' permission.");
+                        break;
+                    }
+
+                    _campaigns.Reload().GetAwaiter().GetResult();
+                    session.SendWhisper("Campaigns successfully updated.");
+                    break;
+                }
             case "quests": {
                     if (!session.GetHabbo().Access.Can(PermissionKeys.CommandUpdateQuests)) {
                         session.SendWhisper("Oops, you do not have the 'command_update_quests' permission.");
                         break;
                     }
 
-                    _questManager.Init();
+                    // Quests can move to another campaign, so the campaigns are read again too.
+                    _campaigns.Reload().GetAwaiter().GetResult();
                     session.SendWhisper("Quest definitions successfully updated.");
                     break;
                 }

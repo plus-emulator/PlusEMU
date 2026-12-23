@@ -1,24 +1,19 @@
-using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Campaigns;
 
 namespace Plus.Communication.RCON.Commands.Hotel;
 
-internal class ReloadQuestsCommand : IRconCommand
+internal class ReloadQuestsCommand(ICampaigns campaigns) : IRconCommand
 {
-    private readonly IQuestManager _questManager;
     public string Description => "This command is used to reload the quests manager.";
 
     public string Key => "reload_quests";
     public string Parameters => "";
 
-    public ReloadQuestsCommand(IQuestManager questManager)
+    // Quests can move to another campaign, so the campaigns are read again too. A campaign reload also reloads the quests.
+    public async Task<bool> TryExecute(string[] parameters)
     {
-        _questManager = questManager;
-    }
+        await campaigns.Reload();
 
-    public Task<bool> TryExecute(string[] parameters)
-    {
-        _questManager.Init();
-
-        return Task.FromResult(true);
+        return true;
     }
 }

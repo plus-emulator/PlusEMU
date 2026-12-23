@@ -17,7 +17,7 @@ namespace Plus.Tests;
 public sealed class WiredQuestVariableTests
 {
     private static Quest Q(int id, string category, int number, QuestType type, int goal, string name, string? chain = null) =>
-        new(id, category, number, type, goal, name, 0, "", 0, null, null, chain ?? category);
+        new(id, category, number, type, goal, name, 0, "", 0, null, chain ?? category);
 
     private static readonly Quest[] Table =
     [
@@ -38,7 +38,7 @@ public sealed class WiredQuestVariableTests
     private static Habbo Player(params (int Quest, int Progress)[] progress)
     {
         var habbo = (Habbo)RuntimeHelpers.GetUninitializedObject(typeof(Habbo));
-        habbo.Quests = progress.ToDictionary(pair => pair.Quest, pair => pair.Progress);
+        habbo.Quests = new(progress.ToDictionary(pair => pair.Quest, pair => pair.Progress));
 
         return habbo;
     }
@@ -137,9 +137,9 @@ public sealed class WiredQuestVariableTests
 
     private static readonly Quest[] Event =
     [
-        new(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, GameCode, 1, "", -1, null, null, ChainCode),
-        new(2371, "dec26_games", 2, QuestType.CustomWiredAction, 3, "tokens", 1, "", -1, null, null, ChainCode),
-        new(5, "social", 1, QuestType.SocialChat, 5, "chat", 0, "", 0, null, null)
+        new(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, GameCode, 1, "", -1, null, ChainCode),
+        new(2371, "dec26_games", 2, QuestType.CustomWiredAction, 3, "tokens", 1, "", -1, null, ChainCode),
+        new(5, "social", 1, QuestType.SocialChat, 5, "chat", 0, "", 0, null)
     ];
 
     [Fact]
@@ -494,7 +494,7 @@ public sealed class WiredQuestVariableTests
         public Quest? GetNextQuestInSeries(string category, int number) => throw new NotSupportedException();
         public void GetList(GameClient session, ClientPacket? message) => throw new NotSupportedException();
         public void QuestReminder(GameClient session, int questId) => throw new NotSupportedException();
-        public void Cancel(GameClient session) => throw new NotSupportedException();
+        public void Cancel(GameClient session, int questId) => throw new NotSupportedException();
         public void StartNext(GameClient session) => throw new NotSupportedException();
 
         public void Start(GameClient session, int questId)

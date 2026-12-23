@@ -49,7 +49,7 @@ public sealed class QuestProgressStore(IDatabase database) : IQuestProgressStore
         connection.Execute("DELETE FROM user_quests WHERE user_id=@userId AND quest_id=@questId AND COALESCE(progress,0) < @goal",
             new { userId, questId, goal = OpenBelow(quest) }, transaction);
 
-        if (connection.Execute("UPDATE user_statistics SET quest_id=0 WHERE id=@userId LIMIT 1", new { userId }, transaction) != 1) {
+        if (connection.Execute("UPDATE user_statistics SET quest_id=IF(quest_id=@questId,0,quest_id) WHERE id=@userId LIMIT 1", new { userId, questId }, transaction) != 1) {
             throw new InvalidOperationException("Quest cancellation was not persisted.");
         }
 
@@ -68,7 +68,7 @@ public sealed class QuestProgressStore(IDatabase database) : IQuestProgressStore
             return false;
         }
 
-        if (completed && connection.Execute("UPDATE user_statistics SET quest_id=0 WHERE id=@userId LIMIT 1", new { userId }, transaction) != 1) {
+        if (completed && connection.Execute("UPDATE user_statistics SET quest_id=IF(quest_id=@questId,0,quest_id) WHERE id=@userId LIMIT 1", new { userId, questId }, transaction) != 1) {
             throw new InvalidOperationException("Quest completion was not persisted.");
         }
 
@@ -84,35 +84,38 @@ public sealed class QuestProgressStore(IDatabase database) : IQuestProgressStore
 public interface IQuestProgressService
 {
     void Start(GameClient session, int questId);
-    void Cancel(GameClient session);
+    /// <summary>Cancels the active quest when it is the quest the client names.</summary>
+    void Cancel(GameClient session, int questId);
     void StartNext(GameClient session);
 }
 
-public sealed class QuestProgressService(IQuestProgressStore store, IQuestManager quests, TimeProvider? time = null) : IQuestProgressService
+public sealed class QuestProgressService(IQuestProgressStore store, IQuestManager quests) : IQuestProgressService
 {
     public void Start(GameClient session, int questId)
     {
-        var quest = quests.GetQuest(questId);
-        var now = (time ?? TimeProvider.System).GetUtcNow();
-
-        if (quest == null || quest.UnlocksAt > now || quest.IsEndedAt(now)) {
-            return;
+        if (quests.GetQuest(questId) is { } quest) {
+            PublishStarted(session, quest);
         }
-
-        PublishStarted(session, quest);
     }
 
-    public void Cancel(GameClient session)
+    public void Cancel(GameClient session, int questId)
     {
         var habbo = session.GetHabbo();
 
-        if (habbo.HabboStats is not { } stats || quests.GetQuest(stats.QuestId) is not { } quest) {
+        if (habbo.HabboStats is not { } stats || stats.QuestId != questId || quests.GetQuest(questId) is not { } quest) {
+            return;
+        }
+
+        if (!quests.IsOpen(quest)) {
+            quests.EndExpired(session, quest);
+            quests.GetList(session, null);
+
             return;
         }
 
         store.Cancel(habbo.Id, quest);
-        stats.QuestId = 0;
-        session.Send(new QuestAbortedComposer(QuestWireDataFactory.Create(session, quest, quests.GetAmountOfQuestsInCategory(quest.Category))));
+        stats.TryClearQuest(quest.Id);
+        session.Send(new QuestAbortedComposer(quests.Wire(session, quest)));
         quests.GetList(session, null);
     }
 
@@ -144,7 +147,7 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
         var habbo = session.GetHabbo();
 
         // The active quest lives in the loaded statistics; without them the start would not be tracked.
-        if (habbo.HabboStats is not { } stats) {
+        if (habbo.HabboStats is not { } stats || !quests.IsOpen(quest)) {
             return;
         }
 
@@ -158,7 +161,16 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
         }
 
         stats.QuestId = quest.Id;
+
+        // The quest can end during the save. The timer then missed it, because it was not active yet.
+        if (!quests.IsOpen(quest)) {
+            stats.TryClearQuest(quest.Id);
+            quests.GetList(session, null);
+
+            return;
+        }
+
         quests.GetList(session, null);
-        session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, quests.GetAmountOfQuestsInCategory(quest.Category))));
+        session.Send(new QuestStartedComposer(quests.Wire(session, quest)));
     }
 }

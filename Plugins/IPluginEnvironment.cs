@@ -52,7 +52,7 @@ internal interface IPluginEnvironment
 
     /// <summary>
     /// Deletes furni from the inventory of a player who is online, all or none. The value of an Ok outcome is false when the hotel
-    /// refused, because a furni is not in the player's own inventory or the player trades.
+    /// refused, because a furni is not in the player's own inventory or is a chest with furni inside, or the player trades.
     /// </summary>
     Task<(CallOutcome Outcome, bool Deleted)> DeleteFurniAsync(int playerId, IReadOnlyList<uint> furniIds) => Task.FromResult<(CallOutcome, bool)>((CallStatus.Unavailable, false));
 

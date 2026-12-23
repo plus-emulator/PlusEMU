@@ -147,7 +147,7 @@ internal sealed partial class PluginManager
                 }
 
                 if (gone) {
-                    Audit(member.Manifest.Id, $"deleted {delete.FurniIds.Length} furni from the inventory of player {delete.PlayerId}");
+                    Audit(member.Manifest.Id, $"deleted {delete.FurniIds.Length} furni ({string.Join(", ", delete.FurniIds)}) from the inventory of player {delete.PlayerId}");
                 }
 
                 return (CallStatus.Ok, gone ? Done : AlreadyDone);

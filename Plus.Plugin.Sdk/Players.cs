@@ -115,7 +115,7 @@ public interface IPlayerActions
     /// <summary>
     /// Deletes furni from the inventory of a player who is online, as when the player deletes them. One call deletes 1 to 500 different furni.
     /// It deletes all of them or none: false when one of them is not in the player's own inventory, for example because it is in a room,
-    /// or while the player trades. The inventory of the player shows the change at once.
+    /// when one of them is a Wired chest with furni inside, or while the player trades. The inventory of the player shows the change at once.
     /// </summary>
     ValueTask<bool> DeleteFurniAsync(PlayerId playerId, IReadOnlyCollection<FurniId> furni);
 

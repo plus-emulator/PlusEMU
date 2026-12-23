@@ -22,7 +22,7 @@ public interface IInventoryClearStore
 {
     InventoryClearResult DeleteAll(int userId, int liveCredits);
 
-    /// <summary>Deletes these inventory items of the user, all or none. Null, with nothing deleted, when one of them cannot be deleted.</summary>
+    /// <summary>Deletes these inventory items of the user, all or none. Null, with nothing deleted, when one of them cannot be deleted, such as a chest with furni inside.</summary>
     InventoryClearResult? Delete(int userId, int liveCredits, IReadOnlyCollection<uint> itemIds);
     InventoryItem? AvailableDisc(uint discId, uint ownerId);
 }
@@ -85,7 +85,8 @@ public sealed class InventoryClearStore(IDatabase database, IItemDataManager def
             refunded.Add(chest);
         }
 
-        if (keepAll && kept.Count > 0) {
+        // The chest rows are locked, so nobody can put furni in one of these chests until this ends.
+        if (keepAll && (kept.Count > 0 || connection.ExecuteScalar<bool>("SELECT EXISTS(SELECT 1 FROM items WHERE chest_item_id IN @ids)", new { ids }, transaction))) {
             return null;
         }
 
@@ -153,7 +154,7 @@ public interface IInventoryClearService
 {
     bool TryClear(GameClient session, Room room);
 
-    /// <summary>Deletes these items from the inventory of the player, all or none. False when one of them is not in the player's own inventory or the player trades.</summary>
+    /// <summary>Deletes these items from the inventory of the player, all or none. False when one of them is not in the player's own inventory or is a chest with furni inside, or when the player trades.</summary>
     bool TryDelete(GameClient session, IReadOnlyCollection<uint> itemIds);
 }
 

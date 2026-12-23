@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Camera;
@@ -40,7 +41,8 @@ public sealed record CameraSceneUser(
     string Gesture,
     int Effect,
     int HandItem,
-    int Dance);
+    int Dance,
+    bool Blocked = false);
 
 public sealed record CameraScene(
     uint RoomId,
@@ -96,9 +98,7 @@ public static class CameraSnapshotBuilder
         @"(?:https?:|data:|blob:|javascript:|file:|//)|\u0000",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    public static CameraScene Build(Room room) => Capture(room);
-
-    public static CameraScene Capture(Room room)
+    public static CameraScene Capture(Room room, Habbo photographer)
     {
         ArgumentNullException.ThrowIfNull(room);
         var map = room.GetGameMap();

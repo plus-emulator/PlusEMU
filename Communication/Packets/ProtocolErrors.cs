@@ -41,6 +41,7 @@ public enum GenericError
     UnacceptableRoomName = 4010,
     CannotBanGroupMember = 4011,
     WrongRoomPassword = -100002,
+    BlockedByRoomOwner = -100004,
     TradeLocked = -13001
 }
 

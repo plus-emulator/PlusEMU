@@ -16,6 +16,8 @@ internal sealed partial class PluginManager
     private const int HighestEffect = 99_999;
     private const long LongestEffectOrMute = 365L * 24 * 60 * 60;
     private const long LongestBan = 100L * 365 * 24 * 60 * 60;
+    private const int MostFriendCategories = 100;
+    private const int LongestCategoryName = 50;
 
     private readonly ConcurrentDictionary<(string Plugin, string Key), TaskCompletionSource> _onceCalls = new();
 
@@ -134,6 +136,16 @@ internal sealed partial class PluginManager
                 var commands = _environment.CommandsOf(WireCodec.Decode<CommandsQuery>(call.Body).PlayerId);
 
                 return (CallStatus.Ok, WireCodec.Encode(new CommandList(commands.ToArray())));
+            case CallKind.PlayerIsFriend:
+                var friend = WireCodec.Decode<FriendQuery>(call.Body);
+
+                return (CallStatus.Ok, WireCodec.Encode(new FriendAnswer(_environment.IsFriend(friend.PlayerId, friend.OtherId))));
+            case CallKind.PlayerFriendCategories:
+                var list = WireCodec.Decode<FriendCategoryList>(call.Body);
+
+                return FriendCategoryRule(list) is { } broken
+                    ? (new(CallStatus.Invalid, broken), [])
+                    : (_environment.ShowFriendCategories(list.PlayerId, list.Categories, list.Friends), []);
             default:
                 var query = WireCodec.Decode<ProfileQuery>(call.Body);
 
@@ -145,6 +157,28 @@ internal sealed partial class PluginManager
 
                 return (CallStatus.Ok, WireCodec.Encode(new ProfileList(profiles.ToArray())));
         }
+    }
+
+    /// <summary>The rule that the friend categories break, or null.</summary>
+    private static string? FriendCategoryRule(FriendCategoryList list)
+    {
+        if (list.Categories.Length > MostFriendCategories) {
+            return $"A friend list shows at most {MostFriendCategories} categories.";
+        }
+
+        if (list.Categories.Any(category => category.Id < 1 || category.Name.Trim().Length == 0 || category.Name.Length > LongestCategoryName || category.Name.Any(char.IsControl))) {
+            return $"A category has an id from 1 up and a name of 1 to {LongestCategoryName} characters without control characters.";
+        }
+
+        var ids = list.Categories.Select(category => category.Id).ToHashSet();
+
+        if (ids.Count != list.Categories.Length) {
+            return "Two categories have the same id.";
+        }
+
+        return list.Friends.Any(friend => friend.CategoryId != 0 && !ids.Contains(friend.CategoryId))
+            ? "A friend is in a category that is not in the list."
+            : null;
     }
 
     /// <summary>Writes down a kick, mute or ban that the hotel did, with the plugin that asked for it.</summary>

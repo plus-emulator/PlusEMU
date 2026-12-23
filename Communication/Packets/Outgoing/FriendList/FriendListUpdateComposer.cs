@@ -7,17 +7,19 @@ namespace Plus.Communication.Packets.Outgoing.FriendList;
 public class FriendListUpdateComposer : IServerPacket
 {
     private readonly ImmutableArray<MessengerBuddyModification> _modifications;
+    private readonly MessengerCategories _categories;
 
     public uint MessageId => ServerPacketHeader.FriendListUpdateComposer;
 
-    public FriendListUpdateComposer(IReadOnlyList<MessengerBuddyModification> modifications)
+    public FriendListUpdateComposer(IReadOnlyList<MessengerBuddyModification> modifications, MessengerCategories? categories = null)
     {
         _modifications = modifications.ToImmutableArray();
+        _categories = categories ?? MessengerCategories.None;
     }
 
     public void Compose(IOutgoingPacket packet)
     {
-        packet.WriteInteger(0);
+        MessengerCategoryWire.Write(packet, _categories);
         packet.WriteInteger(_modifications.Length);
 
         foreach (var modification in _modifications) {

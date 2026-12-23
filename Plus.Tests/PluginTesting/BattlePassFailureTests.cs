@@ -606,6 +606,8 @@ public sealed class BattlePassFailureTests
         public bool Has(string permissionKey) => false;
         public int Number(string permissionKey, int fallback) => fallback;
         public ValueTask<IReadOnlyList<CommandInfo>> CommandsAsync() => throw Gone();
+        public ValueTask<bool> IsFriendAsync(PlayerId other) => throw Gone();
+        public ValueTask ShowFriendCategoriesAsync(FriendCategories categories) => throw Gone();
         public ValueTask WhisperAsync(string text) => throw Gone();
         public ValueTask AlertAsync(string text) => throw Gone();
         public ValueTask BubbleAsync(string text, string image = "") => throw Gone();

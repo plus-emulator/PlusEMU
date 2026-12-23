@@ -21,8 +21,23 @@ public sealed class MessengerPresentationService(IConsoleMessageStore consoleMes
     public async Task ShowFriendList(GameClient session)
     {
         var habbo = session.GetHabbo();
-        var friends = habbo.Messenger?.Friends.Values.Select(MessengerBuddySnapshot.Capture).ToImmutableArray() ?? [];
-        session.Send(new MessengerInitComposer(ClubLimits.For(habbo.Access, "friends", settings)));
+
+        if (habbo.Messenger is { } messenger) {
+            messenger.TellWithCategories(categories => SendFriends(session, messenger.Friends.Values, categories));
+        }
+        else {
+            SendFriends(session, [], MessengerCategories.None);
+        }
+
+        foreach (var message in await consoleMessages.TakeOffline(habbo.Id)) {
+            session.Send(new NewConsoleMessageComposer(message.SenderId, message));
+        }
+    }
+
+    private void SendFriends(GameClient session, IEnumerable<MessengerBuddy> buddies, MessengerCategories categories)
+    {
+        var friends = buddies.Select(friend => MessengerBuddySnapshot.Capture(friend, categories.CategoryOf(friend.Id))).ToImmutableArray();
+        session.Send(new MessengerInitComposer(ClubLimits.For(session.GetHabbo().Access, "friends", settings), categories));
 
         if (friends.IsEmpty) {
             session.Send(new BuddyListComposer(ImmutableArray<MessengerBuddySnapshot>.Empty, 1, 0));
@@ -34,10 +49,6 @@ public sealed class MessengerPresentationService(IConsoleMessageStore consoleMes
             foreach (var batch in friends.Chunk(FriendPageSize)) {
                 session.Send(new BuddyListComposer(ImmutableArray.Create(batch), pages, page++));
             }
-        }
-
-        foreach (var message in await consoleMessages.TakeOffline(habbo.Id)) {
-            session.Send(new NewConsoleMessageComposer(message.SenderId, message));
         }
     }
 

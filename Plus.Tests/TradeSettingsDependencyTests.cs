@@ -196,5 +196,6 @@ public sealed class TradeSettingsDependencyTests
         }
 
         public int? ClaimSold(int userId, Func<int, int?> balanceAfter) => null;
+        public long SoldCredits(int userId) => 0;
     }
 }

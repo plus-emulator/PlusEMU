@@ -1,6 +1,7 @@
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.HabboHotel.Users.Messenger;
 
 namespace Plus.HabboHotel.Friends;
@@ -78,6 +79,10 @@ public sealed class MessengerFriendMutationService(IMessengerDataLoader messenge
             throw new InvalidOperationException("The user has no loaded messenger to send a friend request from.");
         }
 
+        if (BlockPolicy.RefusesFriendRequest(habbo, toId) is { } refusal) {
+            return new(refusal);
+        }
+
         if (messenger.Requests.ContainsKey(toId)) {
             return new(await AcceptRequestAsync(habbo, toId), Accepted: true);
         }
@@ -88,7 +93,11 @@ public sealed class MessengerFriendMutationService(IMessengerDataLoader messenge
 
         using var accounts = await sessionGate.EnterManyAsync([habbo.Id, toId]);
 
-        // Revalidate under the hold: an incoming request may have arrived after the checks above.
+        // Revalidate under the hold: a block or an incoming request may have arrived after the checks above.
+        if (BlockPolicy.RefusesFriendRequest(habbo, toId) is { } lateRefusal) {
+            return new(lateRefusal);
+        }
+
         if (messenger.Requests.ContainsKey(toId)) {
             return new(await AcceptLockedAsync(habbo, messenger, toId), Accepted: true);
         }

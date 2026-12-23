@@ -4,5 +4,7 @@ public enum FriendRequestError
 {
     FriendLimitReached,
     NoFriendRequest,
-    AlreadyOutstandingFriendRequest
+    AlreadyOutstandingFriendRequest,
+    BlockedByReceiver,
+    BlockedBySender
 }

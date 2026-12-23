@@ -12,6 +12,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Subscriptions;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.HabboHotel.Users.Clothing;
 using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Users.Ignores;
@@ -66,6 +67,7 @@ public class Habbo
     private bool _habboSaved;
 
     public IgnoresComponent? IgnoresComponent { get; set; }
+    public PlayerBlocks Blocks { get; set; } = PlayerBlocks.None;
     public InventoryComponent? Inventory { get; set; }
 
     public HabboMessenger? Messenger { get; set; }
@@ -522,6 +524,12 @@ public class Habbo
             return false;
         }
 
+        if (BlockPolicy.RefusesRoom(this, room.OwnerId)) {
+            RefuseBlocked(Client, id, openConnection);
+
+            return false;
+        }
+
         // A WIRED room forward opens the room without OpenConnection.
         if (openConnection) {
             Client.Send(new OpenConnectionComposer(room.Id));
@@ -584,7 +592,7 @@ public class Habbo
         return true;
     }
 
-    // A room that is not loaded has nobody inside, so its row answers the full, doorbell and password checks without loading it.
+    // A room that is not loaded has nobody inside, so its row answers the full, block, doorbell and password checks without loading it.
     private bool RefusedBeforeLoad(GameClient client, uint id, string password, bool openConnection, uint arrival, bool admitted)
     {
         if (_roomData == null || HotelRooms.TryGetRoom(id, out _) || !_roomData.TryGetData(id, out var data)) {
@@ -594,6 +602,12 @@ public class Habbo
         if (data.UsersMax <= 0 && !Access.Can(PermissionKeys.RoomEnterFull) && Id != data.OwnerId) {
             client.Send(new CantConnectComposer(RoomConnectionError.Full));
             client.Send(new CloseConnectionComposer());
+
+            return true;
+        }
+
+        if (BlockPolicy.RefusesRoom(this, data.OwnerId)) {
+            RefuseBlocked(client, id, openConnection);
 
             return true;
         }
@@ -618,6 +632,17 @@ public class Habbo
         client.Send(new CloseConnectionComposer());
 
         return true;
+    }
+
+    private static void RefuseBlocked(GameClient client, uint id, bool openConnection)
+    {
+        if (openConnection) {
+            client.Send(new OpenConnectionComposer(id));
+        }
+
+        client.Send(new CantConnectComposer(RoomConnectionError.BlockedByOwner));
+        client.Send(new GenericErrorComposer(GenericError.BlockedByRoomOwner));
+        client.Send(new CloseConnectionComposer());
     }
 
     private static bool WrongPassword(string given, string password) => given.ToLower() != password.ToLower() || string.IsNullOrWhiteSpace(given);

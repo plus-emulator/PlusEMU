@@ -36,6 +36,17 @@ public interface IPlayer
     /// <summary>The chat commands that this player may use, sorted by name. It is the same list as the command <c>:commands</c> shows: the commands of the hotel and of every plugin. Empty when the player is offline.</summary>
     ValueTask<IReadOnlyList<CommandInfo>> CommandsAsync();
 
+    /// <summary>True when the other player is on the friend list of this player. False when this player is offline.</summary>
+    ValueTask<bool> IsFriendAsync(PlayerId other);
+
+    /// <summary>
+    /// Shows the friend list of this player in these categories, until the player logs out or the plugin shows others.
+    /// The hotel sends them with the friend list, so the player sees them at once. It keeps nothing: show them again after each login.
+    /// A friend id that is not a friend of the player is left out. Throws with <see cref="CallError.Invalid"/> for a category id below 1,
+    /// two categories with one id, an empty or too long name, too many categories, or a friend in a category that is not in the list.
+    /// </summary>
+    ValueTask ShowFriendCategoriesAsync(FriendCategories categories);
+
     ValueTask WhisperAsync(string text);
     ValueTask AlertAsync(string text);
 
@@ -100,6 +111,14 @@ public interface IPlayerActions
     ValueTask<GrantResult> GiveCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once);
     ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once);
     ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once);
+
+    /// <summary>
+    /// Deletes furni from the inventory of a player who is online, as when the player deletes them. One call deletes 1 to 500 different furni.
+    /// It deletes all of them or none: false when one of them is not in the player's own inventory, for example because it is in a room,
+    /// when one of them is a Wired chest with furni inside, or while the player trades. The inventory of the player shows the change at once.
+    /// </summary>
+    ValueTask<bool> DeleteFurniAsync(PlayerId playerId, IReadOnlyCollection<FurniId> furni);
+
     ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once);
     ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once);
 

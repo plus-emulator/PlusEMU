@@ -13,6 +13,7 @@ using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Subscriptions;
+using Plus.HabboHotel.Users.Blocks;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.Plugins;
 using Plus.Utilities;
@@ -147,6 +148,12 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
         if (page.Layout is "club_buy" or "vip_buy" or "loyalty_vip_buy") {
             var receiver = _gameClientManager.GetClientByUsername(giftUser)?.GetHabbo();
 
+            if (receiver != null && BlockPolicy.RefusesGift(session.GetHabbo(), receiver.Id)) {
+                session.Send(new PurchaseErrorComposer(PurchaseError.BlockedByReceiver));
+
+                return Task.CompletedTask;
+            }
+
             if (receiver == null || receiver.Id == session.GetHabbo().Id || !receiver.AllowGifts ||
                 !_catalogManager.TryGetClubOffer(itemId, out var offer) || !offer.Giftable) {
                 session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
@@ -217,6 +224,12 @@ public sealed class CatalogGiftPurchaseService : ICatalogGiftPurchaseService
 
         if (habbo.Id == session.GetHabbo().Id) {
             return Reject(session, "users cannot gift to themselves");
+        }
+
+        if (BlockPolicy.RefusesGift(session.GetHabbo(), habbo.Id)) {
+            session.Send(new PurchaseErrorComposer(PurchaseError.BlockedByReceiver));
+
+            return Task.CompletedTask;
         }
 
         if (!habbo.AllowGifts) {

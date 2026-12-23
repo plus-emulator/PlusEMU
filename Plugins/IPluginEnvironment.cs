@@ -50,6 +50,12 @@ internal interface IPluginEnvironment
     /// <summary>Gives furni to the inventory of a player. Works for a player who is offline too.</summary>
     Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount) => Unavailable;
 
+    /// <summary>
+    /// Deletes furni from the inventory of a player who is online, all or none. The value of an Ok outcome is false when the hotel
+    /// refused, because a furni is not in the player's own inventory or is a chest with furni inside, or the player trades.
+    /// </summary>
+    Task<(CallOutcome Outcome, bool Deleted)> DeleteFurniAsync(int playerId, IReadOnlyList<uint> furniIds) => Task.FromResult<(CallOutcome, bool)>((CallStatus.Unavailable, false));
+
     /// <summary>Changes the look of a player who is online. <see cref="CallStatus.Invalid"/> when the hotel refuses the look.</summary>
     Task<CallOutcome> SetLookAsync(int playerId, string look, string gender) => Unavailable;
 
@@ -83,6 +89,12 @@ internal interface IPluginEnvironment
 
     /// <summary>The chat commands that a player who is online may use, sorted by name. A player who is not online has none.</summary>
     IReadOnlyList<CommandRow> CommandsOf(int playerId) => [];
+
+    /// <summary>True when the other player is on the friend list of a player who is online. False for a player who is not online.</summary>
+    bool IsFriend(int playerId, int otherId) => false;
+
+    /// <summary>Shows the friend list of a player who is online in these categories until the player logs out. The plugin manager checked the rows.</summary>
+    CallOutcome ShowFriendCategories(int playerId, IReadOnlyList<FriendCategoryRow> categories, IReadOnlyList<FriendPlacement> friends) => CallStatus.NotFound;
 
     /// <summary>Makes the plugin's own permission keys known to the hotel, so the owner can give them to ranks.</summary>
     void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) { }

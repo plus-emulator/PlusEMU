@@ -7,7 +7,7 @@ namespace Plus.HabboHotel.Groups;
 public sealed record GroupInvitation(int Id, int GroupId, int UserId, int InviterId, uint RoomId, DateTimeOffset CreatedAt);
 
 /// <summary>What an invitation from the inviter to the user must check. Mode: 0 friends, 1 relationship status, 2 nobody.</summary>
-public sealed record GroupInvitee(bool Exists, bool Friend, bool HasRelationship, bool Blocked, int Mode, int Memberships);
+public sealed record GroupInvitee(bool Exists, bool Friend, bool HasRelationship, int Mode, int Memberships);
 
 [Singleton]
 public interface IGroupInvitationStore
@@ -107,7 +107,6 @@ public sealed class GroupInvitationStore(IDatabase database) : IGroupInvitationS
         var row = connection.QuerySingleOrDefault<InviteeRow>("""
             SELECT f.user_one_id IS NOT NULL AS Friend,
                 COALESCE(f.relationship, 0) > 0 AS HasRelationship,
-                EXISTS(SELECT 1 FROM user_ignores WHERE user_id = u.id AND ignore_id = @inviterId OR user_id = @inviterId AND ignore_id = u.id) AS Blocked,
                 COALESCE(s.group_invitation_mode, 0) AS Mode,
                 (SELECT COUNT(*) FROM group_memberships WHERE user_id = u.id) AS Memberships
             FROM users u
@@ -117,8 +116,8 @@ public sealed class GroupInvitationStore(IDatabase database) : IGroupInvitationS
             """, new { userId, inviterId });
 
         return row == null
-            ? new GroupInvitee(false, false, false, false, 0, 0)
-            : new GroupInvitee(true, row.Friend, row.HasRelationship, row.Blocked, row.Mode, row.Memberships);
+            ? new GroupInvitee(false, false, false, 0, 0)
+            : new GroupInvitee(true, row.Friend, row.HasRelationship, row.Mode, row.Memberships);
     }
 
     public int Mode(int userId)
@@ -188,7 +187,6 @@ public sealed class GroupInvitationStore(IDatabase database) : IGroupInvitationS
     {
         public bool Friend { get; set; }
         public bool HasRelationship { get; set; }
-        public bool Blocked { get; set; }
         public int Mode { get; set; }
         public int Memberships { get; set; }
     }

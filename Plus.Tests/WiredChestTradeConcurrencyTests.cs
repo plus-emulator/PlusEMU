@@ -172,7 +172,6 @@ public sealed class WiredChestTradeConcurrencyTests
         public Pair(bool walletChanges)
         {
             World = new(Db.Database);
-            Db.Connection.Execute("CREATE TABLE marketplace_operations(operation_ref CHAR(36) PRIMARY KEY, user_id INT, kind VARCHAR(12), created_at DATETIME(6)) ENGINE=InnoDB");
             Db.Connection.Execute("CREATE TABLE logs_client_trade(id INT AUTO_INCREMENT PRIMARY KEY,`1id` INT,`2id` INT,`1items` TEXT,`2items` TEXT,`timestamp` DATETIME(6) NULL) ENGINE=InnoDB");
             var normal = new ItemDefinition { Id = 1, SpriteId = 44, Type = ItemType.Floor, AllowTrade = true };
             var voucher = new ItemDefinition { Id = 2, SpriteId = 55, Type = ItemType.Floor, AllowTrade = true, InteractionType = InteractionType.Exchange, BehaviourData = 5 };
@@ -197,7 +196,7 @@ public sealed class WiredChestTradeConcurrencyTests
                 && Monitor.IsEntered(World.Habbo.WalletSync) && Monitor.IsEntered(Bob.WalletSync));
             ChestDatabase = new(Db.Database, () => Monitor.IsEntered(World.Habbo.InventoryMutationSync) && Monitor.IsEntered(World.Habbo.WalletSync));
             Store = new(ChestDatabase, definitions);
-            World.Module = new(World.Room, Store, World.Clock, World.Events.Add);
+            World.Module = new(World.Room, Store, World.Clock, World.Events.Add, TestGameClientManager.Empty);
             typeof(Plus.HabboHotel.Rooms.Instance.WiredComponent).GetField("_chests", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(World.Room.GetWired(), World.Module);
             var settings = new TestRoomSettings(new() { ["trading.auto_exchange_redeemables"] = walletChanges ? "1" : "0" });
             new RoomTradingComponent(TradeDatabase, World.Clock, settings).Initiate(World.Room);

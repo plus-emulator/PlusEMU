@@ -99,7 +99,15 @@ public sealed class ClubLifecycle(IAccessControl permissions, IClubRewards rewar
         var responseType = access.Membership.ExpiresAt is not null && !access.Membership.Active(statusNow)
             ? ClubStatusSnapshot.ExpiringResponse : ClubStatusSnapshot.InfoResponse;
         habbo.Client?.Send(new ScrSendUserInfoComposer(ClubStatusSnapshot.Capture(access.Membership, statusNow, responseType)));
-        habbo.Client?.Send(new MessengerInitComposer(ClubLimits.For(habbo.Access, "friends", settings)));
+        var friendLimit = ClubLimits.For(habbo.Access, "friends", settings);
+
+        if (habbo.Messenger is { } messenger) {
+            messenger.TellWithCategories(categories => habbo.Client?.Send(new MessengerInitComposer(friendLimit, categories)));
+        }
+        else {
+            habbo.Client?.Send(new MessengerInitComposer(friendLimit));
+        }
+
         var limit = ClubLimits.For(habbo.Access, "visitors", settings);
 
         using (var connection = database.Connection()) {

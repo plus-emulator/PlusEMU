@@ -930,7 +930,7 @@ public partial class PlacedFurniRoomTests
 
         public int Count(int userId) => rows.Values.Count(invitation => invitation.UserId == userId);
 
-        public GroupInvitee Invitee(int userId, int inviterId) => new(true, false, false, false, 2, 0);
+        public GroupInvitee Invitee(int userId, int inviterId) => new(true, false, false, 2, 0);
 
         public int Mode(int userId) => throw new NotSupportedException();
 

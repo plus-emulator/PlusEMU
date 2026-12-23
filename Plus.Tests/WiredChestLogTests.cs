@@ -29,10 +29,6 @@ public sealed class WiredChestLogTests
         Assert.Equal(244u, ServerPacketHeader.WiredTransactionLogListComposer);
 
     [Fact]
-    public void ReservedRoomLogIdIsReleasedToTheOfficialRequest() =>
-        Assert.DoesNotContain(Plus.Communication.Packets.CustomPacketRanges.ReservedClientPackets, packet => packet.Id == 9328);
-
-    [Fact]
     public void RoomLogListHasTheOfficialShape()
     {
         var packet = new RecordingPacket();

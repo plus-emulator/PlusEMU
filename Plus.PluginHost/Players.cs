@@ -323,6 +323,20 @@ internal sealed class PluginPlayer(PluginInstance plugin, PlayerState state) : I
         return answer.Commands.Select(row => new CommandInfo(row.Name, row.Usage, row.Description)).ToArray();
     }
 
+    public async ValueTask<bool> IsFriendAsync(PlayerId other) =>
+        WireCodec.Decode<FriendAnswer>(await plugin.CallAsync(CallKind.PlayerIsFriend, WireCodec.Encode(new FriendQuery(state.Id, other.Value)))).IsFriend;
+
+    public async ValueTask ShowFriendCategoriesAsync(FriendCategories categories)
+    {
+        ArgumentNullException.ThrowIfNull(categories);
+
+        var list = new FriendCategoryList(state.Id,
+            [.. categories.Categories.Select(category => new FriendCategoryRow(category.Id, category.Name ?? ""))],
+            [.. categories.Friends.Select(friend => new FriendPlacement(friend.Key.Value, friend.Value))]);
+
+        await plugin.CallAsync(CallKind.PlayerFriendCategories, WireCodec.Encode(list));
+    }
+
     public async ValueTask WhisperAsync(string text) => await plugin.CallAsync(CallKind.PlayerWhisper, WireCodec.Encode(new PlayerText(state.Id, text)));
 
     public async ValueTask AlertAsync(string text) => await plugin.CallAsync(CallKind.PlayerAlert, WireCodec.Encode(new PlayerText(state.Id, text)));
@@ -355,6 +369,10 @@ internal sealed class HostPlayerActions(PluginInstance plugin) : IPlayerActions
 
     public async ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once) =>
         Result(await plugin.CallAsync(CallKind.PlayerFurni, WireCodec.Encode(new FurniGift(playerId.Value, furniDefinitionId, amount, once.Value ?? "", once.KeepForever))));
+
+    /// <summary>The emulator answers with one byte: 1 when it deleted the furni, 0 when it refused.</summary>
+    public async ValueTask<bool> DeleteFurniAsync(PlayerId playerId, IReadOnlyCollection<FurniId> furni) =>
+        await plugin.CallAsync(CallKind.PlayerFurniDelete, WireCodec.Encode(new FurniDelete(playerId.Value, furni.Select(id => id.Value).ToArray()))) is [1];
 
     public ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once) => BadgeAsync(playerId, badge, once, take: false);
 

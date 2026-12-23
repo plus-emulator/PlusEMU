@@ -2,6 +2,7 @@ using System.Collections.Frozen;
 using System.Collections.Immutable;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Runtime;
@@ -375,7 +376,8 @@ public sealed class WiredChestAction(Room room, Item item, WiredBoxDescriptor de
                 Wired = true,
                 Reward = reward,
                 Order = kind == WiredChestKind.Furni ? c.IntParams[5] : 1,
-                LogType = WiredChestLogType.Wired
+                LogType = WiredChestLogType.Wired,
+                VaultCategory = kind == WiredChestKind.Coins ? (IncomeRewardCategory)c.IntParams[5] : null
             });
 
             if (result.Succeeded && !result.Replayed) {

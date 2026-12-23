@@ -7,7 +7,8 @@ public enum PurchaseError
     InsufficientCredits = 2,
     InsufficientActivityPoints = 3,
     AlreadyOwned = 4,
-    DeliveryFailed = 5
+    DeliveryFailed = 5,
+    BlockedByReceiver = 13
 }
 
 public enum VoucherRedeemError
@@ -27,7 +28,8 @@ public enum PetNameError
 public enum RoomConnectionError
 {
     Full = 1,
-    Banned = 4
+    Banned = 4,
+    BlockedByOwner = 5
 }
 
 public enum GenericError
@@ -39,6 +41,7 @@ public enum GenericError
     UnacceptableRoomName = 4010,
     CannotBanGroupMember = 4011,
     WrongRoomPassword = -100002,
+    BlockedByRoomOwner = -100004,
     TradeLocked = -13001
 }
 

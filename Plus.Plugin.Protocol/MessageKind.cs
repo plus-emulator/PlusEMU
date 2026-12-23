@@ -177,6 +177,15 @@ internal enum CallKind : ushort
     /// <summary>Shows an effect on the avatar of a player in its room, without the effect inventory. 0 takes it off.</summary>
     PlayerShowEffect = 33,
 
+    /// <summary>Whether another player is on the friend list of a player who is online. The answer is false for a player who is not online.</summary>
+    PlayerIsFriend = 34,
+
+    /// <summary>The friend categories that the friend list of a player who is online shows until the player logs out.</summary>
+    PlayerFriendCategories = 35,
+
+    /// <summary>Deletes furni from the inventory of a player who is online, all or none. The answer is 1 when they are deleted and 0 when the hotel refused.</summary>
+    PlayerFurniDelete = 36,
+
     /// <summary>A message to the client part of a player.</summary>
     ClientSend = 40,
 

@@ -309,6 +309,8 @@ public sealed class WiredChestDatabaseTests
             var sql = File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/65_WiredChests.sql"));
             Connection.Execute(sql);
             Connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/121_WiredChestTransactionLog.sql")));
+            Connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/203_IncomeRewards.sql")));
+            Connection.Execute("CREATE TABLE marketplace_operations(operation_ref CHAR(36) NOT NULL PRIMARY KEY,user_id INT NOT NULL,kind VARCHAR(12) NOT NULL,created_at DATETIME(6) NOT NULL) ENGINE=InnoDB");
             Definitions = new(() => new() { [1] = new() { Id = 1, SpriteId = 44, AllowTrade = true, Type = ItemType.Floor } });
             Store = new(Database, Definitions);
         }

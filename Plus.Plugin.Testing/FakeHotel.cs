@@ -14,7 +14,7 @@ namespace Plus.Plugin.Testing;
 /// </summary>
 public sealed partial class FakeHotel : IAsyncDisposable
 {
-    private const string HostSdk = "1.6";
+    private const string HostSdk = "1.8";
     private const int LongestRconAnswer = 32_000;
     private const string HookCallError = "A hook cannot make calls, because the game waits for its answer. Use IPluginQueue.Post for work that makes calls.";
     private const int LargestFromClient = 8 * 1024;
@@ -127,6 +127,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
     internal CancellationToken Stopping => _stopping.Token;
 
     /// <summary>Makes a player who exists in the hotel and is offline.</summary>
+    internal FurniId NewFurniId() => new(++_lastFurniId);
+
     public FakePlayer AddPlayer(string name, int? id = null)
     {
         if (_players.Any(player => string.Equals(player.Name, name, StringComparison.OrdinalIgnoreCase))) {
@@ -186,6 +188,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
         }
 
         player.IsOnline = false;
+        player.ForgetFriendCategories();
         Ready.Remove(player.Id);
         Publish(new PlayerLoggedOut(player));
         Post("save player data", () =>
@@ -258,7 +261,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
 
         var (width, length) = Turned(rotation) ? (furni.Length, furni.Width) : (furni.Width, furni.Length);
         Publish(new FurniPlaced(player, room,
-            new(new(++_lastFurniId), furni.Id, furni.ItemName, furni.InteractionName, tile, width, length, furni.Height, rotation, "", player.Id)));
+            new(NewFurniId(), furni.Id, furni.ItemName, furni.InteractionName, tile, width, length, furni.Height, rotation, "", player.Id)));
         await StepAsync();
 
         return new(true, "");

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 
 namespace Plus.HabboHotel.Users.Messenger;
 
@@ -123,6 +124,33 @@ public class HabboMessenger
         _friends.TryAdd(friend.Id, friend);
         FriendUpdated?.Invoke(this, new(BuddyModificationType.Added, friend));
         _outstandingFriendRequests.Remove(friend.Id);
+    }
+
+    private readonly Lock _categoryOrder = new();
+    private MessengerCategories _categories = MessengerCategories.None;
+    public MessengerCategories Categories => Volatile.Read(ref _categories);
+
+    /// <summary>Raised after <see cref="ShowCategories"/> with the friends whose category changed.</summary>
+    public event EventHandler<MessengerCategoriesShownEventArgs>? CategoriesShown;
+
+    /// <summary>Keeps the categories for this session. Friend ids that are not friends are left out.</summary>
+    public void ShowCategories(MessengerCategories categories)
+    {
+        var shown = categories with { FriendCategoryIds = categories.FriendCategoryIds.Where(pair => _friends.ContainsKey(pair.Key) && pair.Value != 0).ToImmutableDictionary() };
+
+        lock (_categoryOrder) {
+            var before = Interlocked.Exchange(ref _categories, shown);
+            var moved = _friends.Values.Where(friend => before.CategoryOf(friend.Id) != shown.CategoryOf(friend.Id)).ToList();
+            CategoriesShown?.Invoke(this, new(moved));
+        }
+    }
+
+    /// <summary>Tells the client something with the current categories, so that an older list never arrives after a newer one.</summary>
+    internal void TellWithCategories(Action<MessengerCategories> tell)
+    {
+        lock (_categoryOrder) {
+            tell(_categories);
+        }
     }
 
     public void UpdateFriend(MessengerBuddy friend) => FriendUpdated?.Invoke(this, new(BuddyModificationType.Updated, friend));

@@ -606,6 +606,8 @@ public sealed class BattlePassFailureTests
         public bool Has(string permissionKey) => false;
         public int Number(string permissionKey, int fallback) => fallback;
         public ValueTask<IReadOnlyList<CommandInfo>> CommandsAsync() => throw Gone();
+        public ValueTask<bool> IsFriendAsync(PlayerId other) => throw Gone();
+        public ValueTask ShowFriendCategoriesAsync(FriendCategories categories) => throw Gone();
         public ValueTask WhisperAsync(string text) => throw Gone();
         public ValueTask AlertAsync(string text) => throw Gone();
         public ValueTask BubbleAsync(string text, string image = "") => throw Gone();
@@ -655,6 +657,7 @@ public sealed class BattlePassFailureTests
 
         public ValueTask<GrantResult> GiveCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once) => inner.Actions.GiveCurrencyAsync(playerId, currency, amount, once);
         public ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once) => inner.Actions.GiveFurniAsync(playerId, furniDefinitionId, amount, once);
+        public ValueTask<bool> DeleteFurniAsync(PlayerId playerId, IReadOnlyCollection<FurniId> furni) => inner.Actions.DeleteFurniAsync(playerId, furni);
         public ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once) => inner.Actions.TakeBadgeAsync(playerId, badge, once);
         public ValueTask<bool> SetLookAsync(PlayerId playerId, string look, string gender) => inner.Actions.SetLookAsync(playerId, look, gender);
         public ValueTask SetMottoAsync(PlayerId playerId, string motto) => inner.Actions.SetMottoAsync(playerId, motto);

@@ -201,6 +201,47 @@ public sealed class PluginActionTests
     }
 
     [Fact]
+    public async Task DeletedFurniLeaveTheInventoryAndAreWrittenDown()
+    {
+        await using var harness = await Keeper();
+        harness.Hotel.InventoryIds[42] = [5, 6, 7];
+
+        Assert.Equal("True", Act(harness, "delete", "42", "5,6"));
+
+        Assert.Equal([7u], harness.Hotel.InventoryIds[42]);
+        Assert.Equal(["delete 42 5,6"], harness.Hotel.Done);
+        Assert.Equal([("keeper", "deleted 2 furni (5, 6) from the inventory of player 42")], harness.Hotel.Audits);
+    }
+
+    [Fact]
+    public async Task ADeleteThatTheHotelRefusesIsFalseAndNotWrittenDown()
+    {
+        await using var harness = await Keeper();
+        harness.Hotel.InventoryIds[42] = [5];
+
+        Assert.Equal("False", Act(harness, "delete", "42", "5,99"));
+
+        Assert.Equal([5u], harness.Hotel.InventoryIds[42]);
+        Assert.Empty(harness.Hotel.Audits);
+    }
+
+    [Fact]
+    public async Task ADeleteNeedsOneTo500DifferentFurniOfAKnownPlayer()
+    {
+        await using var harness = await Keeper();
+        harness.Hotel.InventoryIds[42] = [.. Enumerable.Range(1, 501).Select(id => (uint)id)];
+
+        Assert.StartsWith("error Invalid: ", Act(harness, "delete", "42", ""));
+        Assert.StartsWith("error Invalid: ", Act(harness, "delete", "42", string.Join(",", Enumerable.Range(1, 501))));
+        Assert.StartsWith("error Invalid: ", Act(harness, "delete", "42", "5,5"));
+        Assert.StartsWith("error Invalid: ", Act(harness, "delete", "42", "0"));
+        Assert.StartsWith("error NotFound: ", Act(harness, "delete", "999", "5"));
+
+        Assert.Empty(harness.Hotel.Done);
+        Assert.Equal(501, harness.Hotel.InventoryIds[42].Count);
+    }
+
+    [Fact]
     public async Task APlayerWhoGoesIdleAndWakesUpIsShownSo()
     {
         await using var harness = await Keeper();

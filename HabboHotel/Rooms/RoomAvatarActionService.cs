@@ -99,6 +99,7 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
         target.CarryItem(actor.CarryItemId);
         actor.CarryItem(0);
         target.DanceId = 0;
+        target.GetClient()?.Send(new HandItemReceivedComposer(actor.VirtualId, target.CarryItemId));
     }
 
     public void GiveHandItemToPet(Room room, GameClient session, int petId)

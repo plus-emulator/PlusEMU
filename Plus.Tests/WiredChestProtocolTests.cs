@@ -539,6 +539,19 @@ public sealed class WiredChestProtocolTests
     }
 
     [Fact]
+    public async Task AUsersOwnWithdrawalIsPaidToTheWalletAndIsNoEarning()
+    {
+        var world = new World();
+        world.Chest.Definition.InteractionType = InteractionType.WiredChestCoins;
+        world.Store.Kind = WiredChestKind.Coins;
+
+        await new ChestWithdrawCoinsEvent().Parse(world.Room, world.Client, Incoming(100, 5));
+
+        Assert.Null(Assert.Single(world.Store.Requests).VaultCategory);
+        Assert.DoesNotContain(world.Packets, packet => packet.Header == ServerPacketHeader.IncomeRewardNotificationComposer);
+    }
+
+    [Fact]
     public async Task MalformedTruncatedAndTrailingChestPacketsNeverTransfer()
     {
         var world = new World();
@@ -788,7 +801,7 @@ public sealed class WiredChestProtocolTests
             Habbo.Client = Client;
             Actor = new RoomUser(1, 1, 7, Room, Client, TestChatEmotions.Unused, TestRewardProgress.Unused);
             ((ConcurrentDictionary<int, RoomUser>)Get(Room.GetRoomUserManager(), "_users")).TryAdd(7, Actor);
-            Module = new(Room, Store, Clock, Events.Add);
+            Module = new(Room, Store, Clock, Events.Add, TestGameClientManager.Empty);
             Set(Room.GetWired(), "_chests", Module);
         }
     }

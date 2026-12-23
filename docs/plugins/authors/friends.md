@@ -22,7 +22,7 @@ public sealed class IsFriendCommand(IPlayers players) : ICommand
 }
 ```
 
-The answer is `false` when the player who asks is offline. A friendship goes both ways, so it does not matter which of the two you ask.
+The answer is `false` when the player who asks is offline. A friendship goes both ways, so ask the player who is online.
 
 ## Show friend categories
 
@@ -55,7 +55,7 @@ The call throws `PluginCallException` with `CallError.Invalid` when a rule is br
 |---|---|
 | Number of categories | at most `FriendCategories.MostCategories` (100) |
 | Category id | from 1 up, one id per category |
-| Name | 1 to `FriendCategories.LongestName` (50) characters, not only spaces |
+| Name | 1 to `FriendCategories.LongestName` (50) characters, not only spaces, and no control characters such as a line break |
 | Category of a friend | 0, or the id of a category in the list |
 
 It throws with `CallError.NotFound` when the player is offline, and with `CallError.Unavailable` when the friend list of the player is not loaded yet.

@@ -66,8 +66,8 @@ internal class MessengerEventSynchronizer : IAuthenticationTask
     // Every update carries the categories, because the client replaces its category list with the one in the update.
     private static void SendFriendListUpdate(Habbo habbo, IEnumerable<(MessengerBuddy Buddy, BuddyModificationType Type)> changes)
     {
-        var categories = habbo.Messenger?.Categories ?? MessengerCategories.None;
-        habbo.Client?.Send(new FriendListUpdateComposer(changes.Select(change => MessengerBuddyModification.Capture(change.Buddy, change.Type, categories.CategoryOf(change.Buddy.Id))).ToList(), categories));
+        habbo.Messenger?.TellWithCategories(categories => habbo.Client?.Send(new FriendListUpdateComposer(
+            changes.Select(change => MessengerBuddyModification.Capture(change.Buddy, change.Type, categories.CategoryOf(change.Buddy.Id))).ToList(), categories)));
     }
 
     private void OnFriendStatusUpdated(Habbo habbo, FriendStatusUpdatedEventArgs args) => habbo.Client?.Send(new FriendNotificationComposer(args.Friend.Id, args.EventType, args.Value));

@@ -2,7 +2,7 @@ namespace Plus.Plugin;
 
 /// <summary>A category in the friend list of a player, such as "School".</summary>
 /// <param name="Id">From 1 up, and one id per category. 0 is the friends without a category.</param>
-/// <param name="Name">From 1 to <see cref="FriendCategories.LongestName"/> characters.</param>
+/// <param name="Name">From 1 to <see cref="FriendCategories.LongestName"/> characters, without control characters such as a line break.</param>
 public sealed record FriendCategory(int Id, string Name);
 
 /// <summary>The categories that the friend list of a player shows, and the category of each friend.</summary>

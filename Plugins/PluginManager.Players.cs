@@ -166,8 +166,8 @@ internal sealed partial class PluginManager
             return $"A friend list shows at most {MostFriendCategories} categories.";
         }
 
-        if (list.Categories.Any(category => category.Id < 1 || category.Name.Trim().Length == 0 || category.Name.Length > LongestCategoryName)) {
-            return $"A category has an id from 1 up and a name of 1 to {LongestCategoryName} characters.";
+        if (list.Categories.Any(category => category.Id < 1 || category.Name.Trim().Length == 0 || category.Name.Length > LongestCategoryName || category.Name.Any(char.IsControl))) {
+            return $"A category has an id from 1 up and a name of 1 to {LongestCategoryName} characters without control characters.";
         }
 
         var ids = list.Categories.Select(category => category.Id).ToHashSet();

@@ -100,11 +100,11 @@ public sealed class FakePlayer : IPlayer
         var ids = categories.Categories.Select(category => category.Id).ToHashSet();
 
         if (categories.Categories.Count > FriendCategories.MostCategories
-            || categories.Categories.Any(category => category.Id < 1 || (category.Name ?? "").Trim().Length == 0 || category.Name!.Length > FriendCategories.LongestName)
+            || categories.Categories.Any(category => category.Id < 1 || (category.Name ?? "").Trim().Length == 0 || category.Name!.Length > FriendCategories.LongestName || category.Name.Any(char.IsControl))
             || ids.Count != categories.Categories.Count
             || categories.Friends.Values.Any(id => id != 0 && !ids.Contains(id))) {
             throw new PluginCallException(CallError.Invalid,
-                $"At most {FriendCategories.MostCategories} categories, each with its own id from 1 up and a name of 1 to {FriendCategories.LongestName} characters, and every friend in one of them or in 0.");
+                $"At most {FriendCategories.MostCategories} categories, each with its own id from 1 up and a name of 1 to {FriendCategories.LongestName} characters without control characters, and every friend in one of them or in 0.");
         }
 
         ShownFriendCategories = new([.. categories.Categories],

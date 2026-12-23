@@ -194,6 +194,19 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
     public async Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount) =>
         _grants == null ? CallStatus.Unavailable : playerId <= 0 ? CallStatus.NotFound : Outcome(await _grants.GiveFurni(playerId, (uint)definitionId, amount));
 
+    public Task<(CallOutcome Outcome, bool Deleted)> DeleteFurniAsync(int playerId, IReadOnlyList<uint> furniIds)
+    {
+        if (InventoryDelete == null) {
+            return Task.FromResult<(CallOutcome, bool)>((CallStatus.Unavailable, false));
+        }
+
+        if (_clients.GetClientByUserId(playerId) is not { } client || client.GetHabbo() == null) {
+            return Task.FromResult<(CallOutcome, bool)>((NotOnline, false));
+        }
+
+        return Task.FromResult<(CallOutcome, bool)>((CallStatus.Ok, InventoryDelete.TryDelete(client, furniIds)));
+    }
+
     public Task<CallOutcome> SetLookAsync(int playerId, string look, string gender) => OnlineAsync(_looks, playerId,
         async (looks, client) => await looks.SetLook(client, look, gender) ? CallStatus.Ok : new CallOutcome(CallStatus.Invalid, "The hotel refused the look."));
 

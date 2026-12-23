@@ -21,6 +21,9 @@ public sealed record InventoryClearResult(IReadOnlyList<uint> Deleted, IReadOnly
 public interface IInventoryClearStore
 {
     InventoryClearResult DeleteAll(int userId, int liveCredits);
+
+    /// <summary>Deletes these inventory items of the user, all or none. Null, with nothing deleted, when one of them cannot be deleted, such as a chest with furni inside.</summary>
+    InventoryClearResult? Delete(int userId, int liveCredits, IReadOnlyCollection<uint> itemIds);
     InventoryItem? AvailableDisc(uint discId, uint ownerId);
 }
 
@@ -33,7 +36,14 @@ public sealed class InventoryClearStore(IDatabase database, IItemDataManager def
         return RoomMusicStore.ReadAvailableDisc(connection, definitions, discId, ownerId);
     }
 
-    public InventoryClearResult DeleteAll(int userId, int liveCredits)
+    public InventoryClearResult DeleteAll(int userId, int liveCredits) => Delete(userId, liveCredits, null, keepAll: false)!;
+
+    public InventoryClearResult? Delete(int userId, int liveCredits, IReadOnlyCollection<uint> itemIds) =>
+        itemIds.Count == 0 ? null : Delete(userId, liveCredits, itemIds.Distinct().ToArray(), keepAll: true);
+
+    /// <param name="wanted">The items to delete, or null for the whole inventory.</param>
+    /// <param name="keepAll">True when one item that cannot go stops the whole delete.</param>
+    private InventoryClearResult? Delete(int userId, int liveCredits, uint[]? wanted, bool keepAll)
     {
         using var connection = database.Connection();
         connection.Open();
@@ -44,11 +54,15 @@ public sealed class InventoryClearStore(IDatabase database, IItemDataManager def
         }
 
         // Capture the set before a deleted player's cascading links expose its discs again.
-        var ids = connection.Query<uint>("""
-            SELECT id FROM items WHERE room_id=0 AND user_id=@userId
+        var ids = connection.Query<uint>($"""
+            SELECT id FROM items WHERE room_id=0 AND user_id=@userId {(wanted == null ? "" : "AND id IN @wanted")}
                 AND NOT EXISTS (SELECT 1 FROM room_music_playlist link WHERE link.disc_id=items.id)
             ORDER BY id FOR UPDATE
-            """, new { userId }, transaction).ToArray();
+            """, new { userId, wanted }, transaction).ToArray();
+
+        if (wanted != null && ids.Length != wanted.Length) {
+            return null;
+        }
 
         if (ids.Length == 0) {
             return new([], [], liveCredits, 0, 0, 0);
@@ -69,6 +83,11 @@ public sealed class InventoryClearStore(IDatabase database, IItemDataManager def
 
             credits += chest.Coins;
             refunded.Add(chest);
+        }
+
+        // The chest rows are locked, so nobody can put furni in one of these chests until this ends.
+        if (keepAll && (kept.Count > 0 || connection.ExecuteScalar<bool>("SELECT EXISTS(SELECT 1 FROM items WHERE chest_item_id IN @ids)", new { ids }, transaction))) {
+            return null;
         }
 
         ids = ids.Where(id => !kept.Contains(id)).ToArray();
@@ -134,11 +153,85 @@ public sealed class InventoryClearStore(IDatabase database, IItemDataManager def
 public interface IInventoryClearService
 {
     bool TryClear(GameClient session, Room room);
+
+    /// <summary>Deletes these items from the inventory of the player, all or none. False when one of them is not in the player's own inventory or is a chest with furni inside, or when the player trades.</summary>
+    bool TryDelete(GameClient session, IReadOnlyCollection<uint> itemIds);
 }
 
 public sealed class InventoryClearService(IInventoryClearStore store, IAccountSessionGate accounts,
     IGameClientManager clients) : IInventoryClearService
 {
+    public bool TryDelete(GameClient session, IReadOnlyCollection<uint> itemIds)
+    {
+        var habbo = session.GetHabbo();
+        InventoryClearResult? deleted;
+
+        if (habbo == null || itemIds.Count == 0) {
+            return false;
+        }
+
+        using (accounts.Enter(habbo.Id)) {
+            lock (habbo.InventoryMutationSync)
+                lock (habbo.WalletSync) {
+                    if (habbo.AccessClosed || !ReferenceEquals(habbo.Client, session) || habbo.Inventory is not { } inventory
+                        || habbo.CurrentRoom?.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { IsTrading: true }) {
+                        return false;
+                    }
+
+                    var items = itemIds.Distinct().Select(inventory.Furniture.GetItem).ToArray();
+
+                    if (items.Any(item => item == null || item.OwnerId != (uint)habbo.Id)) {
+                        return false;
+                    }
+
+                    // A reserved item is being placed, traded or used right now.
+                    var reserved = new List<InventoryItem>(items.Length);
+
+                    try {
+                        foreach (var item in items.Select(item => item!).OrderBy(item => item.Id)) {
+                            if (!item.TryReserve()) {
+                                return false;
+                            }
+
+                            reserved.Add(item);
+                        }
+
+                        deleted = store.Delete(habbo.Id, habbo.Credits, reserved.Select(item => item.Id).ToArray());
+
+                        if (deleted == null) {
+                            return false;
+                        }
+
+                        habbo.Credits = deleted.Credits;
+
+                        foreach (var id in deleted.Deleted) {
+                            inventory.Furniture.RemoveItem(id);
+                        }
+                    }
+                    finally {
+                        foreach (var item in reserved) {
+                            item.ReleaseReservation();
+                        }
+                    }
+                }
+        }
+
+        foreach (var disc in deleted.ReleasedDiscs) {
+            RoomMusicComponent.PublishReturned(disc, accounts, clients, store.AvailableDisc);
+        }
+
+        foreach (var id in deleted.Deleted) {
+            session.Send(new FurniListRemoveComposer(id));
+        }
+
+        if (deleted.RefundedCredits > 0) {
+            session.Send(new CreditBalanceComposer(deleted.Credits));
+            SendRefund(session, deleted);
+        }
+
+        return true;
+    }
+
     public bool TryClear(GameClient session, Room room)
     {
         var habbo = session.GetHabbo();
@@ -181,8 +274,7 @@ public sealed class InventoryClearService(IInventoryClearStore store, IAccountSe
         session.SendNotification("Your inventory has been cleared!");
 
         if (cleared.RefundedCredits > 0) {
-            var chests = cleared.RefundedChests == 1 ? "the chest that was" : $"the {cleared.RefundedChests} chests that were";
-            session.SendNotification($"{cleared.RefundedCredits} credits were added to your wallet.\n\nThey were the coins inside {chests} deleted from your inventory.");
+            SendRefund(session, cleared);
         }
 
         if (cleared.KeptChests > 0) {
@@ -193,5 +285,11 @@ public sealed class InventoryClearService(IInventoryClearStore store, IAccountSe
         }
 
         return true;
+    }
+
+    private static void SendRefund(GameClient session, InventoryClearResult result)
+    {
+        var chests = result.RefundedChests == 1 ? "the chest that was" : $"the {result.RefundedChests} chests that were";
+        session.SendNotification($"{result.RefundedCredits} credits were added to your wallet.\n\nThey were the coins inside {chests} deleted from your inventory.");
     }
 }

@@ -111,6 +111,14 @@ public interface IPlayerActions
     ValueTask<GrantResult> GiveCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once);
     ValueTask<GrantResult> TakeCurrencyAsync(PlayerId playerId, Currency currency, int amount, OnceKey once);
     ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once);
+
+    /// <summary>
+    /// Deletes furni from the inventory of a player who is online, as when the player deletes them. One call deletes 1 to 500 different furni.
+    /// It deletes all of them or none: false when one of them is not in the player's own inventory, for example because it is in a room,
+    /// when one of them is a Wired chest with furni inside, or while the player trades. The inventory of the player shows the change at once.
+    /// </summary>
+    ValueTask<bool> DeleteFurniAsync(PlayerId playerId, IReadOnlyCollection<FurniId> furni);
+
     ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once);
     ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once);
 

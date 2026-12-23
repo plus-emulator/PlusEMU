@@ -370,6 +370,10 @@ internal sealed class HostPlayerActions(PluginInstance plugin) : IPlayerActions
     public async ValueTask<GrantResult> GiveFurniAsync(PlayerId playerId, int furniDefinitionId, int amount, OnceKey once) =>
         Result(await plugin.CallAsync(CallKind.PlayerFurni, WireCodec.Encode(new FurniGift(playerId.Value, furniDefinitionId, amount, once.Value ?? "", once.KeepForever))));
 
+    /// <summary>The emulator answers with one byte: 1 when it deleted the furni, 0 when it refused.</summary>
+    public async ValueTask<bool> DeleteFurniAsync(PlayerId playerId, IReadOnlyCollection<FurniId> furni) =>
+        await plugin.CallAsync(CallKind.PlayerFurniDelete, WireCodec.Encode(new FurniDelete(playerId.Value, furni.Select(id => id.Value).ToArray()))) is [1];
+
     public ValueTask<GrantResult> GiveBadgeAsync(PlayerId playerId, string badge, OnceKey once) => BadgeAsync(playerId, badge, once, take: false);
 
     public ValueTask<GrantResult> TakeBadgeAsync(PlayerId playerId, string badge, OnceKey once) => BadgeAsync(playerId, badge, once, take: true);

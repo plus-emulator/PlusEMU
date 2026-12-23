@@ -9,6 +9,7 @@ internal sealed partial class PluginManager
 {
     private const int MostProfilesPerCall = 500;
     private const int MostFurniPerGift = 100;
+    private const int MostFurniPerDelete = 500;
     private const int LongestLook = 255;
     private const int LongestMotto = 38;
     private const int LongestReason = 255;
@@ -132,6 +133,24 @@ internal sealed partial class PluginManager
                 var (counted, number) = await _environment.CountFurniAsync(count.PlayerId, count.DefinitionId);
 
                 return (counted, counted.Status == CallStatus.Ok ? WireCodec.Encode(new FurniCount(number)) : []);
+            case CallKind.PlayerFurniDelete:
+                var delete = WireCodec.Decode<FurniDelete>(call.Body);
+
+                if (delete.FurniIds.Length is 0 or > MostFurniPerDelete || delete.FurniIds.Any(id => id <= 0) || delete.FurniIds.Distinct().Count() != delete.FurniIds.Length) {
+                    return (new(CallStatus.Invalid, $"A delete names 1 to {MostFurniPerDelete} different furni ids above zero."), []);
+                }
+
+                var (removed, gone) = await _environment.DeleteFurniAsync(delete.PlayerId, delete.FurniIds.Select(id => (uint)id).ToArray());
+
+                if (removed.Status != CallStatus.Ok) {
+                    return (removed, []);
+                }
+
+                if (gone) {
+                    Audit(member.Manifest.Id, $"deleted {delete.FurniIds.Length} furni ({string.Join(", ", delete.FurniIds)}) from the inventory of player {delete.PlayerId}");
+                }
+
+                return (CallStatus.Ok, gone ? Done : AlreadyDone);
             case CallKind.PlayerCommands:
                 var commands = _environment.CommandsOf(WireCodec.Decode<CommandsQuery>(call.Body).PlayerId);
 

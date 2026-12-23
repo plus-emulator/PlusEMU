@@ -22,7 +22,7 @@ public partial class PlacedFurniRoomTests
     private static readonly DateTimeOffset BridgeNow = new(2030, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
     private IPluginEnvironment ActionBridge(IUserGrantService? grants = null, IUserProfileService? looks = null, IModeratorActionService? moderation = null,
-        IModerationManager? bans = null, IAvatarEffectService? effects = null, IFurnitureInventoryLoader? inventories = null) =>
+        IModerationManager? bans = null, IAvatarEffectService? effects = null, IFurnitureInventoryLoader? inventories = null, IInventoryClearService? inventoryDelete = null) =>
         new HotelPluginEnvironment(HotelCommands(), Proxy<IGameClientManager>((method, args) => method == "GetClientByUserId" && (int)args[0]! == 7 ? _client : null),
             new BridgeValues(), new BridgeValues(), NullLoggerFactory.Instance, grants: grants, looks: looks, moderation: moderation, bans: bans, effects: effects,
             inventories: inventories, users: Proxy<IModeratorUserLookup>((method, args) => method switch
@@ -30,7 +30,10 @@ public partial class PlacedFurniRoomTests
                 "GetById" => (int)args[0]! == 7 ? _client.GetHabbo() : null,
                 "GetUsername" => (int)args[0]! switch { 7 => "owner", 8 => "offline", _ => null },
                 _ => throw new InvalidOperationException(method),
-            }), clock: new FixedTimeProvider(BridgeNow));
+            }), clock: new FixedTimeProvider(BridgeNow))
+        {
+            InventoryDelete = inventoryDelete,
+        };
 
     [Fact]
     public async Task TheHotelGivesFurniThroughTheGrantService()
@@ -283,5 +286,26 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(CallStatus.NotFound, (await bridge.CountFurniAsync(9, 120)).Outcome.Status);
 
         Assert.Equal([8], loads);
+    }
+
+    [Fact]
+    public async Task TheHotelDeletesInventoryFurniOfAPlayerWhoIsOnline()
+    {
+        var calls = new List<string>();
+        var service = Proxy<IInventoryClearService>((method, args) =>
+        {
+            var ids = (IReadOnlyCollection<uint>)args[1]!;
+            calls.Add($"{method} {((GameClient)args[0]!).GetHabbo().Id} {string.Join(",", ids)}");
+
+            return !ids.Contains(99u);
+        });
+        var bridge = ActionBridge(inventoryDelete: service);
+
+        Assert.Equal(((CallOutcome)CallStatus.Ok, true), await bridge.DeleteFurniAsync(7, [1, 2]));
+        Assert.Equal(((CallOutcome)CallStatus.Ok, false), await bridge.DeleteFurniAsync(7, [99]));
+        Assert.Equal(CallStatus.NotFound, (await bridge.DeleteFurniAsync(8, [3])).Outcome.Status);
+        Assert.Equal(CallStatus.Unavailable, (await ActionBridge().DeleteFurniAsync(7, [1])).Outcome.Status);
+
+        Assert.Equal(["TryDelete 7 1,2", "TryDelete 7 99"], calls);
     }
 }

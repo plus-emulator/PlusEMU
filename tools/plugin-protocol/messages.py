@@ -85,6 +85,7 @@ SHAPES = [
     ("BubbleText", None, "int PlayerId, string Text, string Image"),
     ("FurniCountQuery", None, "int PlayerId, int DefinitionId"),
     ("FurniCount", None, "int Count"),
+    ("FurniDelete", None, "int PlayerId, int[] FurniIds"),
     ("CommandsQuery", None, "int PlayerId"),
     ("CommandRow", None, "string Name, string Usage, string Description"),
     ("CommandList", None, "CommandRow[] Commands"),

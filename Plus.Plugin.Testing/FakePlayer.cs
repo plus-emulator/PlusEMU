@@ -13,6 +13,7 @@ public sealed class FakePlayer : IPlayer
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _numbers = new(StringComparer.Ordinal);
     private readonly HashSet<PlayerId> _friends = [];
+    private readonly Dictionary<FurniId, int> _inventoryFurni = [];
 
     internal FakePlayer(FakeHotel hotel, PlayerId id, string name)
     {
@@ -64,6 +65,44 @@ public sealed class FakePlayer : IPlayer
 
     /// <summary>The number of furni in the inventory, by furniture definition id.</summary>
     public Dictionary<int, int> Furni { get; } = [];
+
+    /// <summary>The furni in the inventory that have an id, by id, with their definition id. A plugin can delete these. Each one also counts in <see cref="Furni"/>.</summary>
+    public IReadOnlyDictionary<FurniId, int> InventoryFurni => _inventoryFurni;
+
+    /// <summary>True while the player trades. The hotel deletes no furni of a player who trades.</summary>
+    public bool IsTrading { get; set; }
+
+    /// <summary>Puts furni with an id in the inventory, so a plugin can delete them. Returns the new ids.</summary>
+    public IReadOnlyList<FurniId> AddInventoryFurni(int definitionId, int amount = 1)
+    {
+        var ids = Enumerable.Range(0, amount).Select(_ => _hotel.NewFurniId()).ToList();
+
+        foreach (var id in ids) {
+            _inventoryFurni[id] = definitionId;
+        }
+
+        Furni[definitionId] = Furni.GetValueOrDefault(definitionId) + amount;
+
+        return ids;
+    }
+
+    /// <summary>Takes these furni out of the inventory.</summary>
+    internal void RemoveInventoryFurni(IEnumerable<FurniId> ids)
+    {
+        foreach (var id in ids) {
+            if (_inventoryFurni.Remove(id, out var definitionId)) {
+                Furni[definitionId]--;
+            }
+        }
+    }
+
+    /// <summary>A furni of this definition left the inventory without its id, so one id of that definition goes too.</summary>
+    internal void ForgetInventoryId(int definitionId)
+    {
+        if (_inventoryFurni.Count(furni => furni.Value == definitionId) > Furni.GetValueOrDefault(definitionId)) {
+            _inventoryFurni.Remove(_inventoryFurni.First(furni => furni.Value == definitionId).Key);
+        }
+    }
 
     public List<Effect> Effects { get; } = [];
 

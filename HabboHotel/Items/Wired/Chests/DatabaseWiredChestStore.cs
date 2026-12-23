@@ -199,9 +199,9 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
         var coinDeltas = rows.ToDictionary(row => row.Id, _ => 0L);
         var occupancy = chests.ToDictionary(chest => chest.Id, chest => (long)chest.Amount);
         var overflowItems = new List<InventoryItem>();
-        // Only a wired payment may exceed the capacity, and only into a chest of the right kind.
-        var overflowFurniChest = request.Wired ? chests.FirstOrDefault(chest => chest.Kind == WiredChestKind.Furni) : null;
-        var overflowCoinChest = request.Wired ? chests.FirstOrDefault(chest => chest.Kind == WiredChestKind.Coins) : null;
+        // Only a wired payment may exceed the capacity, and only into a chest of the right kind whose owner can receive the rest.
+        var overflowFurniChest = OverflowChest(WiredChestKind.Furni);
+        var overflowCoinChest = OverflowChest(WiredChestKind.Coins);
 
         foreach (var item in payment.Except(vouchers)) {
             var chest = chests.FirstOrDefault(chest => chest.Kind == WiredChestKind.Furni && occupancy[chest.Id] < chest.Settings.Capacity);
@@ -285,7 +285,7 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
         if (request.VaultCategory is { } category && withdrawnCoins > 0
                 && !IncomeRewardStore.TryAdd(connection, transaction, request.UserId, category, IncomeRewardType.Credits, (int)withdrawnCoins)
             || overflowCoins > 0
-                && !IncomeRewardStore.TryAdd(connection, transaction, LockedOwner(overflowCoinChest!), IncomeRewardCategory.WiredChest, IncomeRewardType.Credits, (int)overflowCoins)) {
+                && !IncomeRewardStore.TryAdd(connection, transaction, (int)overflowCoinChest!.OwnerId, IncomeRewardCategory.WiredChest, IncomeRewardType.Credits, (int)overflowCoins)) {
             transaction.Rollback();
 
             return WiredChestTransferResult.Refused(WiredChestFailure.ExceedsCapacity);
@@ -352,19 +352,19 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
 
         return result;
 
-        int LockedOwner(WiredChestSnapshot chest) => users.ContainsKey((int)chest.OwnerId) ? (int)chest.OwnerId
-            : throw new DBConcurrencyException("Chest ownership changed during transfer.");
+        WiredChestSnapshot? OverflowChest(WiredChestKind kind) => request.Wired
+            ? chests.FirstOrDefault(chest => chest.Kind == kind && users.ContainsKey((int)chest.OwnerId)) : null;
 
         WiredChestOverflow[] Overflow()
         {
             var parts = new List<WiredChestOverflow>();
 
             if (overflowCoins > 0) {
-                parts.Add(new(LockedOwner(overflowCoinChest!), (int)overflowCoins, []));
+                parts.Add(new((int)overflowCoinChest!.OwnerId, (int)overflowCoins, []));
             }
 
             if (overflowItems.Count > 0) {
-                parts.Add(new(LockedOwner(overflowFurniChest!), 0, overflowItems.ToArray()));
+                parts.Add(new((int)overflowFurniChest!.OwnerId, 0, overflowItems.ToArray()));
             }
 
             return parts.GroupBy(part => part.OwnerId)

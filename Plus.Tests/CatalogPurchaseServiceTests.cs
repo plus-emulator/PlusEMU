@@ -1509,6 +1509,18 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
+    public async Task ATargetedPurchaseCreatesNoMoreFurniThanTheCatalogDoes()
+    {
+        var context = Context();
+        var (page, offer) = Targeted(TargetedFurni(amount: 2));
+
+        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 51, new(10, 0, 0), (_, _) => true));
+        Assert.Equal((0, 0), (context.Rewards.Charges, context.Factory.Creates));
+        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 50, new(10, 0, 0), (_, _) => true));
+        Assert.Equal(100, context.Factory.Creates);
+    }
+
+    [Fact]
     public async Task ATargetedPurchaseTheUserCannotPayIsRefused()
     {
         var context = Context();

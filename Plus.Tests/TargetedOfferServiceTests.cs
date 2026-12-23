@@ -12,6 +12,7 @@ using Plus.HabboHotel.Catalog.TargetedOffers;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Inventory;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Xunit;
 
@@ -196,16 +197,124 @@ public sealed class TargetedOfferServiceTests
         Assert.Empty(context.Purchases.Calls);
     }
 
+    // The catalog sells at most 100 items at a time.
     [Theory]
-    [InlineData(999, 1)]
-    [InlineData(1000, 0)]
-    public async Task OnePurchaseSellsAtMostWhatTheClientLetsAUserType(int amount, int sold)
+    [InlineData(1, false, 100)]
+    [InlineData(3, false, 33)]
+    [InlineData(250, false, 1)]
+    [InlineData(1, true, 50)]
+    public async Task OnePurchaseCreatesNoMoreFurniThanTheCatalogDoes(int amountPerProduct, bool bundle, int most)
     {
-        var context = Context([Winter() with { PurchaseLimit = 5000, Price = new(1, 0, 0) }], [CatalogOffer(30, "chair_offer")]);
+        var offer = CatalogOffer(30, "chair_offer");
+        var product = new CatalogProduct { Type = CatalogProductType.Furni, Definition = Definition(30, "chair"), Amount = amountPerProduct };
+        offer.Products = bundle ? [product, product] : [product];
+        var context = Context([Winter() with { PurchaseLimit = 5000, Price = new(1, 0, 0) }], [offer]);
 
-        await context.Service.Purchase(context.Client, 3, amount);
+        context.Service.SendNext(context.Client);
+        await context.Service.Purchase(context.Client, 3, most + 1);
+        Assert.Empty(context.Purchases.Calls);
+        await context.Service.Purchase(context.Client, 3, most);
 
-        Assert.Equal(sold, context.Purchases.Calls.Count);
+        Assert.Single(context.Purchases.Calls);
+        Assert.Equal(most, Shown(context));
+    }
+
+    [Theory]
+    [InlineData(CatalogProductType.Badge)]
+    [InlineData(CatalogProductType.Effect)]
+    [InlineData(CatalogProductType.Bot)]
+    [InlineData(CatalogProductType.BuildersClub)]
+    public void AnOfferOfAnythingButFurniShowsAsOnePerPurchase(CatalogProductType type)
+    {
+        var offer = CatalogOffer(30, "other_offer");
+        offer.Products = [new CatalogProduct { Type = type, BadgeCode = "ACH_Targeted" }];
+        var context = Context([Winter()], [offer]);
+
+        context.Service.SendNext(context.Client);
+
+        Assert.Equal(1, Shown(context));
+    }
+
+    [Fact]
+    public void ALimitedOfferShowsAsOnePerPurchaseUntilItIsSoldOut()
+    {
+        var limited = CatalogOffer(30, "limited_offer");
+        limited.LimitedStack = 2;
+        var context = Context([Winter()], [limited]);
+
+        context.Service.SendNext(context.Client);
+        Assert.Equal(1, Shown(context));
+
+        context.Sent.Clear();
+        limited.LimitedSells = 2;
+        context.Service.SendNext(context.Client);
+        Single(context, ServerPacketHeader.TargetedOfferNotFoundComposer);
+        Assert.Empty(context.Log.Warnings);
+    }
+
+    [Fact]
+    public void ABadgeTheUserHasIsNotOffered()
+    {
+        var offer = CatalogOffer(30, "badge_offer");
+        offer.Products = [new CatalogProduct { Type = CatalogProductType.Badge, BadgeCode = "ACH_Targeted" }];
+        var context = Context([Winter()], [offer]);
+        context.Client.GetHabbo().Inventory = new InventoryComponent { Badges = new(new() { ["ACH_Targeted"] = new("ACH_Targeted", 0) }) };
+
+        context.Service.SendNext(context.Client);
+
+        Single(context, ServerPacketHeader.TargetedOfferNotFoundComposer);
+        Assert.Empty(context.Log.Warnings);
+    }
+
+    // These need a name, a group, a text or a badge that only the catalog window asks for.
+    [Theory]
+    [InlineData(CatalogProductType.Pet, InteractionType.None)]
+    [InlineData(CatalogProductType.Habbicon, InteractionType.None)]
+    [InlineData(CatalogProductType.Furni, InteractionType.GuildItem)]
+    [InlineData(CatalogProductType.Furni, InteractionType.GuildGate)]
+    [InlineData(CatalogProductType.Furni, InteractionType.GuildForum)]
+    [InlineData(CatalogProductType.Furni, InteractionType.Trophy)]
+    [InlineData(CatalogProductType.Furni, InteractionType.BadgeDisplay)]
+    public async Task AnOfferThatNeedsInputFromTheBuyerIsSkippedAndLoggedOnce(CatalogProductType type, InteractionType interaction)
+    {
+        var offer = CatalogOffer(30, "input_offer");
+        var definition = Definition(30, "input");
+        definition.InteractionType = interaction;
+        offer.Products = [new CatalogProduct { Type = type, Definition = type == CatalogProductType.Furni ? definition : null }];
+        var context = Context([Winter()], [offer]);
+
+        context.Service.SendNext(context.Client);
+        context.Service.Send(context.Client, 3);
+        await context.Service.Purchase(context.Client, 3, 1);
+
+        Assert.All(context.Sent, packet => Assert.Equal(ServerPacketHeader.TargetedOfferNotFoundComposer, packet.Header));
+        Assert.Empty(context.Purchases.Calls);
+        Assert.Contains("3", Assert.Single(context.Log.Warnings));
+    }
+
+    [Fact]
+    public async Task AnOfferWithoutAPriceIsSkippedAndLoggedOnce()
+    {
+        var context = Context([Winter() with { Price = new(0, 0, 5) }, Offer(5, 50)], [CatalogOffer(30, "chair_offer"), CatalogOffer(50, "lamp_offer")]);
+
+        context.Service.SendNext(context.Client);
+        await context.Service.Purchase(context.Client, 3, 1);
+
+        Assert.Equal([0, 5], Ints(Single(context, ServerPacketHeader.TargetedOfferComposer), 2));
+        Assert.Empty(context.Purchases.Calls);
+        Assert.Contains("3", Assert.Single(context.Log.Warnings));
+    }
+
+    [Theory]
+    [InlineData(1, 0)]
+    [InlineData(0, 1)]
+    public void AnOfferWithOnePriceIsShown(int credits, int points)
+    {
+        var context = Context([Winter() with { Price = new(credits, points, 5) }], [CatalogOffer(30, "chair_offer")]);
+
+        context.Service.SendNext(context.Client);
+
+        Single(context, ServerPacketHeader.TargetedOfferComposer);
     }
 
     [Fact]
@@ -302,6 +411,16 @@ public sealed class TargetedOfferServiceTests
     }
 
     private static int[] Ints(FlashIncomingPacket packet, int count) => Enumerable.Range(0, count).Select(_ => packet.ReadInt()).ToArray();
+
+    private static int Shown(TestContext context)
+    {
+        var packet = Single(context, ServerPacketHeader.TargetedOfferComposer);
+        Ints(packet, 2);
+        packet.ReadString();
+        packet.ReadString();
+
+        return Ints(packet, 5)[3];
+    }
 
     private static void SkipToType(FlashIncomingPacket packet)
     {

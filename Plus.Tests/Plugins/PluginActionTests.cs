@@ -210,7 +210,7 @@ public sealed class PluginActionTests
 
         Assert.Equal([7u], harness.Hotel.InventoryIds[42]);
         Assert.Equal(["delete 42 5,6"], harness.Hotel.Done);
-        Assert.Equal([("keeper", "deleted 2 furni from the inventory of player 42")], harness.Hotel.Audits);
+        Assert.Equal([("keeper", "deleted 2 furni (5, 6) from the inventory of player 42")], harness.Hotel.Audits);
     }
 
     [Fact]

@@ -587,6 +587,17 @@ public sealed class FurnitureInventoryPersistenceTests
             Assert.Equal(350, await connection.ExecuteScalarAsync<int>("SELECT credits FROM users WHERE id=1"));
             Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM wired_chests WHERE item_id=20"));
 
+            // A chest that still holds furni stays, and so does everything that was asked with it.
+            await connection.ExecuteAsync("""
+                INSERT INTO items (id,user_id,room_id,base_item,extra_data,limited_number,limited_stack) VALUES (21,1,0,100,'',0,0);
+                INSERT INTO wired_chests (item_id,kind,coins,capacity_level,settings) VALUES (21,0,0,0,'{}');
+                INSERT INTO items (id,user_id,room_id,base_item,extra_data,limited_number,limited_stack,chest_item_id) VALUES (22,0,0,100,'',0,0,21);
+                """);
+            Assert.Null(store.Delete(1, 350, [12, 21]));
+            Assert.Equal(new uint[] { 12, 21, 22 }, await connection.QueryAsync<uint>("SELECT id FROM items WHERE id IN (12,21,22) ORDER BY id"));
+            await connection.ExecuteAsync("DELETE FROM items WHERE id=22");
+            Assert.NotNull(store.Delete(1, 350, [21]));
+
             // A chest whose coins do not fit in the wallet stays.
             Assert.Null(store.Delete(3, int.MaxValue - 100, [50]));
             Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM items WHERE id=50"));

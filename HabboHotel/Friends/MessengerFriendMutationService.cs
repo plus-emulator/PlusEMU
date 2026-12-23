@@ -20,9 +20,6 @@ public interface IMessengerFriendMutationService
     Task DeclineAllRequestsAsync(Habbo habbo);
     Task<FriendRequestOutcome> SendRequestAsync(Habbo habbo, int toId);
     Task RemoveFriendsAsync(Habbo habbo, IReadOnlyList<int> friendIds);
-
-    /// <summary>Ends the friendship and drops the open requests between the two users.</summary>
-    Task SeverAsync(Habbo habbo, int otherId);
 }
 
 public sealed class MessengerFriendMutationService(IMessengerDataLoader messengerData, IAccountSessionGate sessionGate, IGameClientManager clients) : IMessengerFriendMutationService
@@ -130,38 +127,20 @@ public sealed class MessengerFriendMutationService(IMessengerDataLoader messenge
             }
 
             using var accounts = await sessionGate.EnterManyAsync([habbo.Id, friendId]);
-            await RemoveFriendLockedAsync(habbo, messenger, friendId);
-        }
-    }
+            // Everything the publication needs is read once, under the hold.
+            var friend = messenger.GetFriend(friendId);
+            var other = clients.GetClientByUserId(friendId)?.GetHabbo();
 
-    public async Task SeverAsync(Habbo habbo, int otherId)
-    {
-        using var accounts = await sessionGate.EnterManyAsync([habbo.Id, otherId]);
-        await messengerData.DeleteFriendRequest(habbo.Id, otherId);
-        await messengerData.DeleteFriendRequest(otherId, habbo.Id);
-        habbo.Messenger?.ForgetRequests(otherId);
-        clients.GetClientByUserId(otherId)?.GetHabbo()?.Messenger?.ForgetRequests(habbo.Id);
+            if (friend == null || await messengerData.DeleteFriendship(habbo.Id, friendId) == 0) {
+                continue;
+            }
 
-        if (habbo.Messenger is { } messenger) {
-            await RemoveFriendLockedAsync(habbo, messenger, otherId);
-        }
-    }
+            messenger.RemoveFriend(friend);
 
-    // Caller holds both accounts. Everything the publication needs is read once, under the hold.
-    private async Task RemoveFriendLockedAsync(Habbo habbo, HabboMessenger messenger, int friendId)
-    {
-        var friend = messenger.GetFriend(friendId);
-        var other = clients.GetClientByUserId(friendId)?.GetHabbo();
-
-        if (friend == null || await messengerData.DeleteFriendship(habbo.Id, friendId) == 0) {
-            return;
-        }
-
-        messenger.RemoveFriend(friend);
-
-        // The other side only mirrors the committed removal if their messenger is loaded.
-        if (other?.Messenger is { } otherMessenger && otherMessenger.GetFriend(habbo.Id) is { } otherBuddy) {
-            otherMessenger.RemoveFriend(otherBuddy);
+            // The other side only mirrors the committed removal if their messenger is loaded.
+            if (other?.Messenger is { } otherMessenger && otherMessenger.GetFriend(habbo.Id) is { } otherBuddy) {
+                otherMessenger.RemoveFriend(otherBuddy);
+            }
         }
     }
 

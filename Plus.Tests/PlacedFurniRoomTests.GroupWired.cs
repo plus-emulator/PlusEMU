@@ -924,8 +924,6 @@ public partial class PlacedFurniRoomTests
 
         public IReadOnlyList<GroupInvitation> ForGroup(int groupId) => throw new NotSupportedException();
 
-        public IReadOnlyList<GroupInvitation> Between(int userId, int otherId) => throw new NotSupportedException();
-
         public bool Delete(int invitationId) => Find(invitationId) is { } invitation && rows.Remove((invitation.GroupId, invitation.UserId));
 
         public void DeleteAll(int userId) => throw new NotSupportedException();

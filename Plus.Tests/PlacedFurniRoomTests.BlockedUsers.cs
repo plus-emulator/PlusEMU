@@ -1,16 +1,12 @@
-using System.Text;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
-using Plus.HabboHotel.Camera;
+using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
-using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
-using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Rooms.Chat.Commands.User.Fun;
-using Plus.HabboHotel.Rooms.Trading;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Blocks;
@@ -165,25 +161,20 @@ public partial class PlacedFurniRoomTests
         stats.DailyRespectPoints = 2;
         _client.GetHabbo().Blocks = new([], [9]);
 
-        DeniedPlayerRespectService().Respect(_room, _client, 9);
+        new RoomRespectService(Proxy<IAchievementManager>((_, _) => true), Proxy<IQuestManager>((_, _) => null), Proxy<IRewardTrackManager>((_, _) => null)).Respect(_room, _client, 9);
 
         Assert.Equal((1, 1), (stats.DailyRespectPoints, Assert.IsType<HabboStats>(target.HabboStats).Respect));
     }
 
     [Fact]
-    public async Task TheFollowCommandLeavesTheRefusalToTheRoom()
+    public async Task TheRoomRefusesABlockedUserWhoFollowsTheBlocker()
     {
         var habbo = LockedRoomVisitor();
         _room.Access = RoomAccess.Open;
         habbo.Blocks = new([], [BlockingOwnerId]);
-        var host = new TestClient();
-        host.SetHabbo(new Habbo { Id = BlockingOwnerId, Username = "host", CurrentRoom = _room });
-        var commands = new CommandManager([new FollowCommand(null!)], Proxy<IGameClientManager>((_, _) => host), _database, _interactionClock,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<CommandManager>.Instance);
-        habbo.Access = UserAccess.Create([], [new UserPermissionOverride("command.follow", false)], ["command.follow"]);
         _client.Sent.Clear();
 
-        Assert.True(await commands.Parse(_client, ":follow host"));
+        await new FollowCommand(null!).Execute(_client, null!, new Habbo { Id = BlockingOwnerId, Username = "host", CurrentRoom = _room }, []);
 
         AssertBlockedByOwner(habbo);
     }
@@ -198,6 +189,5 @@ public partial class PlacedFurniRoomTests
 
     private PlayerBlockService Blocks(TestClient? online = null) => new(
         Proxy<IPlayerBlockStore>((_, _) => Task.FromResult(true)), new AccountSessionGate(), Proxy<IGameClientManager>((_, _) => online ?? _client),
-        Proxy<IMessengerFriendMutationService>((_, _) => Task.CompletedTask), Proxy<IMessengerPresentationService>((_, _) => null),
-        Proxy<IGroupInvitationService>((_, _) => null), Proxy<ITradeRequestService>((_, _) => null), Proxy<IAccessControl>((_, _) => false));
+        Proxy<IMessengerFriendMutationService>((_, _) => Task.CompletedTask), Proxy<IAccessControl>((_, _) => false));
 }

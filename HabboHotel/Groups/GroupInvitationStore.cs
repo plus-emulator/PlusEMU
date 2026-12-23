@@ -21,10 +21,6 @@ public interface IGroupInvitationStore
     IReadOnlySet<int> Invited(int groupId, IReadOnlyCollection<int> userIds);
 
     IReadOnlyList<GroupInvitation> ForGroup(int groupId);
-
-    /// <summary>The open invitations that one of the two users sent to the other.</summary>
-    IReadOnlyList<GroupInvitation> Between(int userId, int otherId);
-
     bool Delete(int invitationId);
     void DeleteAll(int userId);
     int Count(int userId);
@@ -82,14 +78,6 @@ public sealed class GroupInvitationStore(IDatabase database) : IGroupInvitationS
 
         return connection.Query<InvitationRow>("SELECT " + Columns + " FROM group_invitations WHERE group_id = @groupId ORDER BY id", new { groupId })
             .Select(row => row.ToInvitation()).ToList();
-    }
-
-    public IReadOnlyList<GroupInvitation> Between(int userId, int otherId)
-    {
-        using var connection = database.Connection();
-
-        return connection.Query<InvitationRow>("SELECT " + Columns + " FROM group_invitations WHERE user_id = @userId AND inviter_id = @otherId " +
-            "OR user_id = @otherId AND inviter_id = @userId ORDER BY id", new { userId, otherId }).Select(row => row.ToInvitation()).ToList();
     }
 
     public bool Delete(int invitationId)

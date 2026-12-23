@@ -38,7 +38,7 @@ public sealed class NavigatorSearchStoreMariaDbTests
                 INSERT INTO `groups` VALUES (1,'GF1 lab',8),(2,'Labyrinth',3),(3,'Collab',4);
                 """);
             var store = new NavigatorSearchStore(database);
-            uint[] Find(NavigatorSearchFilter filter, string text, int limit = 13) => store.Search(new(filter, text), limit, new HashSet<int>()).ToArray();
+            uint[] Find(NavigatorSearchFilter filter, string text, int limit = 13) => store.Search(new(filter, text), limit).ToArray();
 
             Assert.Equal(new uint[] { 8, 1 }, Find(NavigatorSearchFilter.Owner, "OBJECTO"));
             Assert.Empty(Find(NavigatorSearchFilter.Owner, "objec"));
@@ -63,7 +63,6 @@ public sealed class NavigatorSearchStoreMariaDbTests
             Assert.Equal(new uint[] { 3 }, Find(NavigatorSearchFilter.Anything, "game"));
 
             Assert.Equal(new uint[] { 8 }, Find(NavigatorSearchFilter.Owner, "Objecto", 1));
-            Assert.Equal(new uint[] { 2 }, store.Search(new(NavigatorSearchFilter.Anything, "Objecto"), 1, new HashSet<int> { 1, 3 }));
             Assert.Empty(Find(NavigatorSearchFilter.RoomName, "%"));
             Assert.Empty(Find(NavigatorSearchFilter.RoomName, "("));
         }

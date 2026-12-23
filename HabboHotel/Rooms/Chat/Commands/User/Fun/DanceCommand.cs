@@ -33,7 +33,7 @@ internal class DanceCommand : IChatCommand
             }
 
             thisUser.DanceId = danceId;
-            session.GetHabbo().CurrentRoom.SendPacketFrom(thisUser, new DanceComposer(thisUser.VirtualId, danceId));
+            session.GetHabbo().CurrentRoom.SendPacket(new DanceComposer(thisUser.VirtualId, danceId));
         }
         else {
             session.SendWhisper("Please enter a valid dance ID.");

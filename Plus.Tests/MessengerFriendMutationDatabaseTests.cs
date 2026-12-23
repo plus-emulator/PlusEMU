@@ -228,32 +228,6 @@ public sealed class MessengerFriendMutationDatabaseTests(MessengerFriendSchema s
     }
 
     [MessengerFriendDatabaseFact]
-    public async Task SeverEndsTheFriendshipAndEveryRequestSoANewRequestWorks()
-    {
-        Account(9451);
-        Account(9452);
-        Execute("INSERT INTO messenger_friendships (user_one_id, user_two_id) VALUES (9451, 9452), (9452, 9451)");
-        Execute("INSERT INTO messenger_requests (from_id, to_id) VALUES (9451, 9452), (9452, 9451)");
-        var first = Habbo(9451, MessengerFor([new MessengerBuddy { Id = 9452 }], [new MessengerRequest { FromId = 9452, ToId = 9451 }], [9452]));
-        var second = Habbo(9452, MessengerFor([new MessengerBuddy { Id = 9451 }], [new MessengerRequest { FromId = 9451, ToId = 9452 }], [9451]));
-        var clients = new GameClientManager(null!, null!);
-        clients.RegisterClient(HabbiconTestSupport.Client(second).Client, second.Id, second.Username);
-        var service = new MessengerFriendMutationService(Loader(), new AccountSessionGate(), clients);
-
-        await service.SeverAsync(first, 9452);
-
-        foreach (var messenger in new[] { first.Messenger!, second.Messenger! }) {
-            Assert.Empty(messenger.Friends);
-            Assert.Empty(messenger.Requests);
-            Assert.Empty(messenger.OutstandingFriendRequests);
-        }
-
-        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM messenger_friendships WHERE user_one_id IN (9451, 9452)"));
-        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM messenger_requests WHERE from_id IN (9451, 9452)"));
-        Assert.Equal(new FriendRequestOutcome(null), await service.SendRequestAsync(second, 9451));
-    }
-
-    [MessengerFriendDatabaseFact]
     public async Task RegisterDuplicateRequestReportsOutstanding()
     {
         Account(9701);

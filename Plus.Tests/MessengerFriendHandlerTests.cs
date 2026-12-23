@@ -133,7 +133,6 @@ public sealed class MessengerFriendHandlerTests
             return Task.CompletedTask;
         }
         public Task<FriendRequestOutcome> SendRequestAsync(Habbo habbo, int toId) => throw new NotSupportedException();
-        public Task SeverAsync(Habbo habbo, int otherId) => throw new NotSupportedException();
         public Task RemoveFriendsAsync(Habbo habbo, IReadOnlyList<int> friendIds)
         {
             calls.Add("remove " + string.Join(",", friendIds));

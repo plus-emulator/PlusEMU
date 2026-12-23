@@ -426,7 +426,6 @@ public sealed class MessengerCommunicationServiceTests
                 return new(null);
             }
             public Task RemoveFriendsAsync(Habbo habbo, IReadOnlyList<int> friendIds) => throw new NotSupportedException();
-            public Task SeverAsync(Habbo habbo, int otherId) => throw new NotSupportedException();
         }
 
         private IMessengerDataLoader LoaderProxy()

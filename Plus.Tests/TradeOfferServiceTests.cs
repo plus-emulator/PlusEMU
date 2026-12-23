@@ -489,7 +489,6 @@ public sealed class TradeOfferServiceTests
         public void Confirm(GameClient session) => calls.Add("Confirm");
         public void Modify(GameClient session) => calls.Add("Modify");
         public void Cancel(GameClient session) => calls.Add("Cancel");
-        public void CancelWith(GameClient session, int partnerId) => calls.Add($"CancelWith {partnerId}");
         public void CancelConfirmation(GameClient session) => calls.Add("CancelConfirmation");
         public void OfferItem(GameClient session, uint itemId) => calls.Add($"OfferItem {itemId}");
         public void OfferItems(GameClient session, IReadOnlyList<uint> itemIds) => calls.Add($"OfferItems {string.Join(',', itemIds)}");

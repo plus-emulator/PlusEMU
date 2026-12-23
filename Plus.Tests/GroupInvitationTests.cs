@@ -93,23 +93,6 @@ public class GroupInvitationTests
     }
 
     [Fact]
-    public void CancelBetweenRemovesOnlyTheInvitationsOfThePair()
-    {
-        var hotel = new Hotel(GroupType.Open);
-        var (_, invitedSent) = hotel.Online(8);
-        hotel.Invite(8);
-        hotel.Store.Save(GroupId + 1, OwnerId, 8, 0, DateTimeOffset.UnixEpoch);
-        hotel.Store.Save(GroupId + 2, 8, 0, 0, DateTimeOffset.UnixEpoch);
-        hotel.Store.Save(GroupId, 9, OwnerId, 0, DateTimeOffset.UnixEpoch);
-        invitedSent.Clear();
-
-        hotel.Invitations.CancelBetween(OwnerId, 8);
-
-        Assert.Equal([(GroupId + 2, 8), (GroupId, 9)], hotel.Store.Rows.Values.Select(row => (row.GroupId, row.UserId)));
-        Assert.Equal(ServerPacketHeader.GroupInvitationChangedComposer, Assert.Single(invitedSent).Header);
-    }
-
-    [Fact]
     public void ASecondInviteToTheSameUserIsAlreadyInvited()
     {
         var hotel = new Hotel(GroupType.Open);
@@ -466,9 +449,6 @@ public class GroupInvitationTests
             Rows.Values.FirstOrDefault(invitation => invitation.GroupId == groupId && invitation.UserId == userId);
 
         public IReadOnlyList<GroupInvitation> ForGroup(int groupId) => throw new NotSupportedException();
-
-        public IReadOnlyList<GroupInvitation> Between(int userId, int otherId) =>
-            Rows.Values.Where(row => (row.UserId, row.InviterId) == (userId, otherId) || (row.UserId, row.InviterId) == (otherId, userId)).ToList();
 
         public bool Delete(int invitationId) => Rows.Remove(invitationId);
 

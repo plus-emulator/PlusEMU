@@ -875,7 +875,7 @@ public partial class RoomUserManager
         }
 
         if (users.Count > 0 && hasViewer) {
-            _room.SendStatuses(users);
+            _room.SendPacket(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(users)));
         }
 
         foreach (var user in users) {

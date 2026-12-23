@@ -5,7 +5,6 @@ using Plus.Communication.Packets.Outgoing.Rooms.Session;
 using Plus.HabboHotel.Rooms;
 using Plus.Communication.Packets.Outgoing.Navigator.New;
 using Plus.HabboHotel.GameClients;
-using Plus.HabboHotel.Users.Blocks;
 
 namespace Plus.HabboHotel.Navigator;
 
@@ -22,7 +21,7 @@ public sealed class NavigatorPresentationService(INavigatorManager navigator, IR
 {
     public void FindFriends(GameClient session)
     {
-        var roomId = rooms.TryGetRandomLoadedRoom(BlockPolicy.OwnersHiddenFrom(session.GetHabbo()))?.Id;
+        var roomId = rooms.TryGetRandomLoadedRoom()?.Id;
         session.Send(new FindFriendsProcessResultComposer(roomId.HasValue));
 
         if (roomId is { } id) {

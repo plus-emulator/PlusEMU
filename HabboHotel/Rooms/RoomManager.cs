@@ -392,9 +392,9 @@ public class RoomManager : IRoomManager, IStartable
         return _rooms.Values.Where(x => ids.Contains(x.Id) && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.UsersNow).Take(amount).ToList();
     }
 
-    public Room? TryGetRandomLoadedRoom(IReadOnlySet<int> hiddenOwners)
+    public Room? TryGetRandomLoadedRoom()
     {
-        return _rooms.Values.Where(x => x.UsersNow > 0 && x.Access != RoomAccess.Invisible && x.UsersNow < x.UsersMax && !hiddenOwners.Contains(x.OwnerId)).OrderByDescending(x => x.UsersNow).FirstOrDefault();
+        return _rooms.Values.Where(x => x.UsersNow > 0 && x.Access != RoomAccess.Invisible && x.UsersNow < x.UsersMax).OrderByDescending(x => x.UsersNow).FirstOrDefault();
     }
 
 

@@ -44,13 +44,6 @@ public class HabboMessenger
     // Called only after the request has been consumed in storage; no persistence event is raised.
     public void RemoveRequest(int fromId) => _requests.TryRemove(fromId, out _);
 
-    // Called only after the requests in both directions have been deleted in storage.
-    public void ForgetRequests(int otherId)
-    {
-        RemoveRequest(otherId);
-        _outstandingFriendRequests.Remove(otherId);
-    }
-
     // Called only after the outgoing request has been stored; refusals were decided before the store, so this only records and publishes.
     public void RecordOutgoingFriendRequest(int toId)
     {

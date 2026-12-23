@@ -4,7 +4,6 @@ using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Quests;
-using Plus.HabboHotel.Users.Blocks;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -35,7 +34,7 @@ public sealed class RoomRespectService(IAchievementManager achievements, IQuestM
         var targetClient = user.GetClient();
         var target = targetClient?.GetHabbo();
 
-        if (target == null || target.Id == habbo.Id || target.HabboStats == null || BlockPolicy.RefusesRespect(habbo, target.Id)
+        if (target == null || target.Id == habbo.Id || target.HabboStats == null
             || !ReferenceEquals(target.CurrentRoom, room)) {
             return;
         }
@@ -55,7 +54,7 @@ public sealed class RoomRespectService(IAchievementManager achievements, IQuestM
         target.HabboStats.Respect++;
 
         // The giver's thumbs-up goes out before the respect notification.
-        room.SendPacketFrom(actor, new ActionComposer(actor.VirtualId, 7));
+        room.SendPacket(new ActionComposer(actor.VirtualId, 7));
 
         if (room.RespectNotificationsEnabled) {
             room.SendPacket(new RespectNotificationComposer(target.Id, target.HabboStats.Respect));

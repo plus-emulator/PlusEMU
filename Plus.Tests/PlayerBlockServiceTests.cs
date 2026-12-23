@@ -8,9 +8,7 @@ using Plus.Communication.Packets.Outgoing;
 using Plus.Database;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
-using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Permissions;
-using Plus.HabboHotel.Rooms.Trading;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Blocks;
@@ -266,10 +264,7 @@ public sealed class PlayerBlockServiceTests
             var clients = CatalogSnapshotTestSupport.Proxy<IGameClientManager>((method, args) => method == nameof(IGameClientManager.GetClientByUserId)
                 ? _online.GetValueOrDefault((int)args[0]!) : throw new InvalidOperationException(method));
             Service = new PlayerBlockService(Store, new AccountSessionGate(), clients,
-                CatalogSnapshotTestSupport.Proxy<IMessengerFriendMutationService>((_, args) => Record($"unfriend {((Habbo)args[0]!).Id} {(args[1] is IReadOnlyList<int> ids ? string.Join(",", ids) : args[1])}", Task.CompletedTask)),
-                CatalogSnapshotTestSupport.Proxy<IMessengerPresentationService>((_, args) => Record($"requests {((GameClient)args[0]!).GetHabbo().Id}")),
-                CatalogSnapshotTestSupport.Proxy<IGroupInvitationService>((_, args) => Record($"invitations {args[0]} {args[1]}")),
-                CatalogSnapshotTestSupport.Proxy<ITradeRequestService>((_, args) => Record($"trade {((GameClient)args[0]!).GetHabbo().Id} {args[1]}")),
+                CatalogSnapshotTestSupport.Proxy<IMessengerFriendMutationService>((_, args) => Record($"unfriend {((Habbo)args[0]!).Id} {string.Join(",", (IReadOnlyList<int>)args[1]!)}", Task.CompletedTask)),
                 CatalogSnapshotTestSupport.Proxy<IAccessControl>((method, args) => method == nameof(IAccessControl.Can)
                     ? (string)args[1]! == PermissionKeys.ModerationTool && Staff.Contains((int)args[0]!) : throw new InvalidOperationException(method)));
         }

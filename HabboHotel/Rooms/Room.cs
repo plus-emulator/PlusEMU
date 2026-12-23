@@ -4,7 +4,6 @@ using Plus.HabboHotel.Achievements;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Outgoing.Rooms.Avatar;
-using Plus.Communication.Packets.Outgoing.Rooms.Chat;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing.Rooms.Session;
 using Plus.Core;
@@ -20,7 +19,6 @@ using Plus.HabboHotel.Rooms.Games.Freeze;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.Instance;
 using Plus.HabboHotel.Rooms.PathFinding;
-using Plus.HabboHotel.Users.Blocks;
 using Plus.Plugins;
 using Plus.Utilities;
 
@@ -676,14 +674,14 @@ public class Room
         GetWired()?.SendVisualizationState(session);
 
         foreach (var user in present) {
-            SendUserExtras(session, user, includeEffect: user.EffectFurniStay == null, showActions: entrant == null || !BlockPolicy.HidesActions(user, entrant));
+            SendUserExtras(session, user, includeEffect: user.EffectFurniStay == null);
         }
 
         // Users with a pending update get their status from the next room tick, which reaches this session too.
         var settledUsers = present.Where(user => !user.UpdateNeeded).ToArray();
 
         if (settledUsers.Length > 0) {
-            session.Send(new UserUpdateComposer(entrant == null ? RoomUserStatusSnapshot.Capture(settledUsers) : RoomUserStatusSnapshot.Capture(settledUsers, entrant)));
+            session.Send(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(settledUsers)));
         }
 
         // The effect of a user on an effect furni follows that user's first status, just like Habbo.
@@ -716,20 +714,20 @@ public class Room
         _wiredComponent?.SnapshotEnqueued(session, snapshotFurniture.Concat(snapshotWalls), snapshotUsers);
     }
 
-    private static void SendUserExtras(GameClient session, RoomUser user, bool includeEffect = true, bool showActions = true)
+    private static void SendUserExtras(GameClient session, RoomUser user, bool includeEffect = true)
     {
         if (user.IsBot && user.BotData.DanceId > 0) {
             session.Send(new DanceComposer(user.VirtualId, user.BotData.DanceId));
         }
-        else if (showActions && !user.IsBot && !user.IsPet && user.IsDancing) {
+        else if (!user.IsBot && !user.IsPet && user.IsDancing) {
             session.Send(new DanceComposer(user.VirtualId, user.DanceId));
         }
 
-        if (showActions && user.IsAsleep) {
+        if (user.IsAsleep) {
             session.Send(new SleepComposer(user.VirtualId, true));
         }
 
-        if (showActions && user.CarryItemId > 0 && user.CarryTimer > 0) {
+        if (user.CarryItemId > 0 && user.CarryTimer > 0) {
             session.Send(new CarryObjectComposer(user.VirtualId, user.CarryItemId));
         }
 
@@ -798,14 +796,14 @@ public class Room
         }
     }
 
-    public void SendToTent(RoomUser speaker, uint tentId, Func<int, IServerPacket> chat)
+    public void SendToTent(int id, uint tentId, Func<int, IServerPacket> chat)
     {
         if (!_tents.ContainsKey(tentId)) {
             return;
         }
 
         foreach (var user in _tents[tentId].ToList()) {
-            if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().IgnoresComponent.IsIgnored(speaker.HabboId) || BlockPolicy.HidesActions(speaker, user) ||
+            if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().IgnoresComponent.IsIgnored(id) ||
                 user.GetClient().GetHabbo().TentId != tentId) {
                 continue;
             }
@@ -831,57 +829,6 @@ public class Room
             }
 
             client.Send(chat(user.VirtualId));
-        }
-    }
-
-    /// <summary>Sends a chat line of this user to everyone who may see the user's chat.</summary>
-    public void SendChatFrom(RoomUser speaker, Func<int, IServerPacket> chat) => SendChat(chat, viewer => !BlockPolicy.HidesActions(speaker, viewer));
-
-    /// <summary>Sends an action of this user to everyone who may see the user's actions.</summary>
-    public void SendPacketFrom(RoomUser actor, IServerPacket packet) => SendPacket(packet, false, null, receives: viewer => !BlockPolicy.HidesActions(actor, viewer));
-
-    internal void SendStatuses(IReadOnlyCollection<RoomUser> users)
-    {
-        var signing = users.Where(user => user.HasStatus("sign")).ToArray();
-
-        if (signing.Length == 0) {
-            SendPacket(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(users)));
-
-            return;
-        }
-
-        bool HidesSign(RoomUser viewer) => signing.Any(user => BlockPolicy.HidesActions(user, viewer));
-        SendPacket(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(users)), false, null, receives: viewer => !HidesSign(viewer));
-
-        foreach (var viewer in _roomUserManager.GetRoomUsers().Where(HidesSign)) {
-            viewer.GetClient()?.Send(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(users, viewer)));
-        }
-    }
-
-    /// <summary>Shows or clears the running actions of two users for each other after a block between them changed.</summary>
-    internal void RefreshActionsBetween(int userId, int otherId)
-    {
-        if (_roomUserManager.GetRoomUserByHabbo(userId) is not { } user || _roomUserManager.GetRoomUserByHabbo(otherId) is not { } other) {
-            return;
-        }
-
-        RefreshActions(user, other);
-        RefreshActions(other, user);
-    }
-
-    private static void RefreshActions(RoomUser actor, RoomUser viewer)
-    {
-        if (viewer.GetClient() is not { } client) {
-            return;
-        }
-
-        var shown = !BlockPolicy.HidesActions(actor, viewer);
-        client.Send(new DanceComposer(actor.VirtualId, shown ? actor.DanceId : 0));
-        client.Send(new SleepComposer(actor.VirtualId, shown && actor.IsAsleep));
-        client.Send(new CarryObjectComposer(actor.VirtualId, shown ? actor.CarryItemId : 0));
-
-        if (!shown) {
-            client.Send(new UserTypingComposer(actor.VirtualId, false));
         }
     }
 
@@ -1005,7 +952,7 @@ public class Room
         }
     }
 
-    private void SendPacket(IServerPacket packet, bool withRightsOnly, Action<RoomUser>? enqueued, GameClient? except = null, Func<RoomUser, bool>? receives = null)
+    private void SendPacket(IServerPacket packet, bool withRightsOnly, Action<RoomUser>? enqueued, GameClient? except = null)
     {
         if (packet == null) {
             return;
@@ -1023,7 +970,7 @@ public class Room
                 foreach (var user in _roomUserManager.GetRoomUsers()) {
                     var client = user?.GetClient();
 
-                    if (client == null || ReferenceEquals(client, except) || withRightsOnly && !CheckRights(client) || receives?.Invoke(user!) == false) {
+                    if (client == null || ReferenceEquals(client, except) || withRightsOnly && !CheckRights(client)) {
                         continue;
                     }
 

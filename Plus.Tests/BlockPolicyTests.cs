@@ -1,11 +1,7 @@
-using System.Diagnostics.CodeAnalysis;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Friends;
-using Plus.HabboHotel.Groups;
-using Plus.HabboHotel.Navigator;
 using Plus.HabboHotel.Permissions;
-using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Blocks;
 using Plus.HabboHotel.Users.Messenger;
@@ -24,40 +20,31 @@ public sealed class BlockPolicyTests
     private static Habbo Blocked(params string[] permissions) => User(new([], [Other]), permissions);
 
     [Fact]
-    public void ABlockedUserCannotEnterFindGiftOrReachTheBlocker()
+    public void ABlockedUserCannotEnterARoomOfTheBlockerOrSendAGift()
     {
         var user = Blocked();
 
         Assert.True(BlockPolicy.RefusesRoom(user, Other));
-        Assert.Equal([Other], BlockPolicy.OwnersHiddenFrom(user));
         Assert.True(BlockPolicy.RefusesGift(user, Other));
-        Assert.True(BlockPolicy.RefusesContact(user, Other));
         Assert.False(BlockPolicy.RefusesRoom(user, 3));
         Assert.False(BlockPolicy.RefusesGift(user, 3));
-        Assert.False(BlockPolicy.RefusesContact(user, 3));
     }
 
     [Fact]
-    public void TheBlockerKeepsTheOneSidedActions()
+    public void TheBlockerStillEntersAndSendsGifts()
     {
-        var user = Blocker();
-
-        Assert.False(BlockPolicy.RefusesRoom(user, Other));
-        Assert.Empty(BlockPolicy.OwnersHiddenFrom(user));
-        Assert.False(BlockPolicy.RefusesGift(user, Other));
-        Assert.False(BlockPolicy.RefusesContact(user, Other));
+        Assert.False(BlockPolicy.RefusesRoom(Blocker(), Other));
+        Assert.False(BlockPolicy.RefusesGift(Blocker(), Other));
     }
 
     [Fact]
-    public void ABlockStopsTradesGroupInvitationsAndRespectInBothDirections()
+    public void ABlockStopsTradesAndGroupInvitationsInBothDirections()
     {
         foreach (var user in new[] { Blocker(), Blocked() }) {
             Assert.True(BlockPolicy.RefusesTrade(user, Other));
             Assert.True(BlockPolicy.RefusesGroupInvitation(user, Other));
-            Assert.True(BlockPolicy.RefusesRespect(user, Other));
             Assert.False(BlockPolicy.RefusesTrade(user, 3));
             Assert.False(BlockPolicy.RefusesGroupInvitation(user, 3));
-            Assert.False(BlockPolicy.RefusesRespect(user, 3));
         }
     }
 
@@ -71,13 +58,7 @@ public sealed class BlockPolicyTests
     }
 
     [Fact]
-    public void StaffStillEnterAndFindTheRooms()
-    {
-        var staff = Blocked(PermissionKeys.RoomBanOverride);
-
-        Assert.False(BlockPolicy.RefusesRoom(staff, Other));
-        Assert.Empty(BlockPolicy.OwnersHiddenFrom(staff));
-    }
+    public void StaffStillEnterTheRooms() => Assert.False(BlockPolicy.RefusesRoom(Blocked(PermissionKeys.RoomBanOverride), Other));
 
     [Fact]
     public void ABlockChangesOneSideAtATime()
@@ -91,41 +72,6 @@ public sealed class BlockPolicyTests
 
         Assert.Equal([4], blocks.Blocked);
         Assert.Equal([5], blocks.BlockedBy);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TheNavigatorHidesTheRoomsOfABlocker(bool search)
-    {
-        IReadOnlySet<int>? hidden = null;
-        var store = CatalogSnapshotTestSupport.Proxy<INavigatorSearchStore>((_, args) =>
-        {
-            hidden = (IReadOnlySet<int>)args[2]!;
-
-            return new uint[] { 11 };
-        });
-        var list = new SearchResultList(1, "", "favourites", "", true, 0, "", NavigatorViewMode.Regular, "my_favorites", "NOTHING", 0);
-        var navigator = CatalogSnapshotTestSupport.Proxy<INavigatorManager>((method, args) => method switch
-        {
-            nameof(INavigatorManager.TryGetFeaturedRoom) => (args[1] = null) != null,
-            nameof(INavigatorManager.GetCategoriessForSearch) => new List<SearchResultList> { list },
-            _ => throw new InvalidOperationException(method)
-        });
-        var unused = CatalogSnapshotTestSupport.Proxy<IGroupManager>((method, _) => throw new InvalidOperationException(method));
-        var rooms = CatalogSnapshotTestSupport.Proxy<IRoomManager>((method, _) => throw new InvalidOperationException(method));
-        var user = Blocked();
-        user.FavoriteRooms.Add(10u);
-        user.FavoriteRooms.Add(11u);
-        var service = new NavigatorSearchService(navigator, store, rooms, unused, new TwoOwners(), new MemoryNavigatorPreferenceStore());
-
-        var found = service.Search(HabbiconTestSupport.Client(user).Client, "myworld_view", search ? "lab" : "");
-
-        Assert.Equal([11u], Assert.Single(found.Results).Rooms.Select(room => room.Id));
-
-        if (search) {
-            Assert.Equal([Other], hidden);
-        }
     }
 
     [Fact]
@@ -146,18 +92,6 @@ public sealed class BlockPolicyTests
             var packet = new FlashIncomingPacket { Buffer = payload };
             Assert.Equal((0, code), (packet.ReadInt(), packet.ReadInt()));
             Assert.Empty(user.Messenger.OutstandingFriendRequests);
-        }
-    }
-
-    private sealed class TwoOwners : IRoomDataLoader
-    {
-        public List<RoomData> GetRoomsDataByOwnerSortByName(int ownerId) => [];
-
-        public bool TryGetData(uint roomId, [NotNullWhen(true)] out RoomData? data)
-        {
-            data = new RoomData { Id = roomId, Name = "Room", OwnerId = roomId == 10 ? Other : 3 };
-
-            return true;
         }
     }
 }

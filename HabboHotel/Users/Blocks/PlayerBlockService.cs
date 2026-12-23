@@ -29,7 +29,7 @@ public sealed class PlayerBlockService(IPlayerBlockStore store, IAccountSessionG
     IMessengerPresentationService messenger, IGroupInvitationService invitations, ITradeRequestService trades, IAccessControl access) : IPlayerBlockService
 {
     /// <summary>The most users that one user can block.</summary>
-    internal static int MostBlocked => throw new NotImplementedException();
+    internal const int MostBlocked = 1000;
 
     public Task SendBlockList(GameClient session)
     {
@@ -86,6 +86,10 @@ public sealed class PlayerBlockService(IPlayerBlockStore store, IAccountSessionG
 
         using var held = await accounts.EnterManyAsync([habbo.Id, userId]);
 
+        if (habbo.Blocks.Blocked.Contains(userId) == blocked || blocked && !CanBlock(habbo, userId)) {
+            return false;
+        }
+
         if (!await store.SetBlocked(habbo.Id, userId, blocked)) {
             return false;
         }
@@ -96,4 +100,7 @@ public sealed class PlayerBlockService(IPlayerBlockStore store, IAccountSessionG
 
         return true;
     }
+
+    private bool CanBlock(Habbo habbo, int userId) =>
+        habbo.Blocks.Blocked.Count < MostBlocked && !access.Can(userId, PermissionKeys.ModerationTool);
 }

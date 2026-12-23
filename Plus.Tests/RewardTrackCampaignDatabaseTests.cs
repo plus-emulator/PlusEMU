@@ -71,6 +71,7 @@ public sealed class RewardTrackCampaignDatabaseTests(CampaignSchema fresh) : ICl
                     CREATE TABLE acl_permissions (`key` VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, category VARCHAR(64) NOT NULL,
                         description VARCHAR(255) NOT NULL DEFAULT '', is_orphan TINYINT(1) NOT NULL DEFAULT 0, PRIMARY KEY (`key`));
                     CREATE TABLE role_permissions (role_id INT NOT NULL, permission_key VARCHAR(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, PRIMARY KEY (role_id, permission_key));
+                    CREATE TABLE quests (id INT UNSIGNED PRIMARY KEY, campaign_id INT NULL);
                     CREATE TABLE `reward_tracks` (
                       `id` varchar(64) NOT NULL,
                       `theme` varchar(64) NOT NULL DEFAULT 'blue',

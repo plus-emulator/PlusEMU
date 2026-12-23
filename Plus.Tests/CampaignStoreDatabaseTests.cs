@@ -93,7 +93,7 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
 
         if (Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE") != null) {
             using var connection = schema.Open();
-            connection.Execute("DELETE FROM reward_tracks; DELETE FROM campaigns; DELETE FROM campaign_audit; DROP TABLE IF EXISTS campaign_content_probe");
+            connection.Execute("DELETE FROM reward_tracks; DELETE FROM quests; DELETE FROM campaigns; DELETE FROM campaign_audit; DROP TABLE IF EXISTS campaign_content_probe");
         }
     }
 
@@ -167,6 +167,19 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
         var warning = Assert.Single(_logger.Warnings);
         Assert.Contains("lost", warning, StringComparison.Ordinal);
         Assert.DoesNotContain("kept", warning, StringComparison.Ordinal);
+    }
+
+    [RoomComponentDatabaseFact]
+    public async Task AQuestWithoutItsCampaignIsLogged()
+    {
+        using var connection = _schema.Open();
+        connection.Execute("INSERT INTO quests (id, campaign_id) VALUES (71, NULL), (72, 901)");
+
+        await _store.LoadAll();
+
+        var warning = Assert.Single(_logger.Warnings);
+        Assert.Contains("72", warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("71", warning, StringComparison.Ordinal);
     }
 
     [RoomComponentDatabaseFact]

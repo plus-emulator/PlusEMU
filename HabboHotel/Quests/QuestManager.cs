@@ -1,12 +1,13 @@
 using Dapper;
 using Plus.Core;
-using System.Data;
+using System.Collections.Frozen;
 using System.Collections.Immutable;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Incoming;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Database;
+using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
@@ -14,24 +15,34 @@ using Plus.HabboHotel.Users.Messenger;
 
 namespace Plus.HabboHotel.Quests;
 
-public class QuestManager : IQuestManager, IStartable
+public class QuestManager : IQuestManager, IStartable, IDisposable
 {
+    // A timer cannot wait longer than about 49 days, so a far quest offset is checked again after this wait.
+    private static readonly TimeSpan LongestWait = TimeSpan.FromDays(30);
+
     private readonly IDatabase _database;
     private readonly IMessengerDataLoader _messengerDataLoader;
     private readonly IQuestProgressStore _progressStore;
     private readonly ILogger<QuestManager> _logger;
-    private readonly Dictionary<string, int> _questCount;
+    private readonly ICampaigns _campaigns;
+    private readonly TimeProvider _clock;
+    private readonly IGameClientManager _clients;
+    private readonly ITimer _days;
+    private readonly Lock _arming = new();
+    private long _wakeAtTicks = long.MaxValue;
+    private QuestCatalog _catalog = QuestCatalog.Empty;
 
-    private readonly Dictionary<int, Quest> _quests;
-
-    public QuestManager(IDatabase database, IMessengerDataLoader messengerDataLoader, ILogger<QuestManager> logger, IQuestProgressStore progressStore)
+    public QuestManager(IDatabase database, IMessengerDataLoader messengerDataLoader, ILogger<QuestManager> logger, IQuestProgressStore progressStore,
+        ICampaigns campaigns, TimeProvider clock, IGameClientManager clients)
     {
         _database = database;
         _messengerDataLoader = messengerDataLoader;
         _logger = logger;
         _progressStore = progressStore;
-        _quests = new();
-        _questCount = new();
+        _campaigns = campaigns;
+        _clock = clock;
+        _clients = clients;
+        _days = clock.CreateTimer(_ => OnDay(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
     public int StartOrder => 20;
@@ -39,26 +50,52 @@ public class QuestManager : IQuestManager, IStartable
 
     public void Init() => Load().GetAwaiter().GetResult();
 
+    public Task Reload() => Load();
+
+    private QuestCatalog Catalog => Volatile.Read(ref _catalog);
+
     private async Task Load()
     {
         using var connection = _database.Connection();
-        var quests = await connection.QueryAsync<QuestRow>("SELECT id, type AS Category, level_num AS Number, goal_type AS GoalType, goal_data AS GoalData, action AS Name, pixel_reward AS Reward, data_bit AS DataBit, reward_type AS RewardType, timestamp_unlock AS UnlocksAt, timestamp_lock AS LocksAt, chain_code AS ChainCode, sort_order AS SortOrder FROM quests");
-        _quests.Clear();
-        _questCount.Clear();
-
-        foreach (var quest in quests) {
-            _quests.Add(quest.Id, new(quest.Id, quest.Category, quest.Number, (QuestType)quest.GoalType,
-                quest.GoalData, quest.Name, quest.Reward, quest.DataBit, quest.RewardType,
-                quest.UnlocksAt, quest.LocksAt, quest.ChainCode, quest.SortOrder));
-            AddToCounter(quest.Category);
-        }
+        var quests = await connection.QueryAsync<QuestRow>("SELECT id, campaign_id AS CampaignId, type AS Category, level_num AS Number, goal_type AS GoalType, " +
+            "goal_data AS GoalData, action AS Name, pixel_reward AS Reward, data_bit AS DataBit, reward_type AS RewardType, opens_after_seconds AS OpensAfterSeconds, " +
+            "closes_after_seconds AS ClosesAfterSeconds, chain_code AS ChainCode, sort_order AS SortOrder FROM quests");
+        Swap(quests.Select(quest => new Quest(quest.Id, quest.Category, quest.Number, (QuestType)quest.GoalType, quest.GoalData, quest.Name, quest.Reward,
+            quest.DataBit, quest.RewardType, quest.CampaignId is { } campaign ? new QuestSchedule(new CampaignId(campaign), quest.OpensAfterSeconds, quest.ClosesAfterSeconds) : null,
+            quest.ChainCode, quest.SortOrder)));
 
         _logger.LogInformation("Quest Manager -> LOADED");
+    }
+
+    /// <summary>Replaces every quest at once, so a reader sees the old or the new quests and never a mix.</summary>
+    internal void Swap(IEnumerable<Quest> quests)
+    {
+        Volatile.Write(ref _catalog, new QuestCatalog(quests));
+        Arm();
+    }
+
+    private sealed class QuestCatalog
+    {
+        public static readonly QuestCatalog Empty = new([]);
+
+        public QuestCatalog(IEnumerable<Quest> quests)
+        {
+            All = [.. quests];
+            ById = All.ToDictionary(quest => quest.Id).ToFrozenDictionary();
+            CountByCategory = All.CountBy(quest => quest.Category).ToFrozenDictionary();
+            ByCategory = All.GroupBy(quest => quest.Category).ToFrozenDictionary(group => group.Key, group => group.OrderBy(quest => quest.Number).ToImmutableArray());
+        }
+
+        public ImmutableArray<Quest> All { get; }
+        public FrozenDictionary<int, Quest> ById { get; }
+        public FrozenDictionary<string, int> CountByCategory { get; }
+        public FrozenDictionary<string, ImmutableArray<Quest>> ByCategory { get; }
     }
 
     private sealed class QuestRow
     {
         public int Id { get; set; }
+        public int? CampaignId { get; set; }
         public string Category { get; set; } = string.Empty;
         public int Number { get; set; }
         public int GoalType { get; set; }
@@ -67,39 +104,83 @@ public class QuestManager : IQuestManager, IStartable
         public int Reward { get; set; }
         public string DataBit { get; set; } = string.Empty;
         public int RewardType { get; set; }
-        public DateTimeOffset? UnlocksAt { get; set; }
-        public DateTimeOffset? LocksAt { get; set; }
+        public int? OpensAfterSeconds { get; set; }
+        public int? ClosesAfterSeconds { get; set; }
         public string ChainCode { get; set; } = Quest.MainChain;
         public int SortOrder { get; set; } = 1;
     }
 
+    public IReadOnlyList<Quest> GetQuests() => [.. Catalog.All.OrderBy(quest => quest.Id)];
 
-    private void AddToCounter(string category)
+    public Quest? GetQuest(int id) => Catalog.ById.GetValueOrDefault(id);
+
+    public int GetAmountOfQuestsInCategory(string category) => Catalog.CountByCategory.GetValueOrDefault(category);
+
+    public bool IsOpen(Quest quest) => quest.IsOpen(_campaigns.Book, _clock.GetUtcNow());
+
+    public QuestWireData Wire(GameClient session, Quest quest, QuestWireKind kind = QuestWireKind.Started) =>
+        QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), quest.ClosesAt(_campaigns.Book), kind, _clock.GetUtcNow());
+
+    /// <summary>Refreshes every online player and waits for the next quest that opens or closes inside its campaign.</summary>
+    public void RefreshAll()
     {
-        var count = 0;
-
-        if (_questCount.TryGetValue(category, out count)) {
-            _questCount[category] = count + 1;
+        try {
+            foreach (var session in _clients.GetClients) {
+                try {
+                    Refresh(session);
+                }
+                catch (Exception exception) {
+                    _logger.LogError(exception, "Refreshing the quests of one player failed.");
+                }
+            }
         }
-        else {
-            _questCount.Add(category, 1);
+        finally {
+            Arm();
         }
     }
 
-    public IReadOnlyList<Quest> GetQuests() => [.. _quests.Values.OrderBy(quest => quest.Id)];
+    public void Dispose() => _days.Dispose();
 
-    public Quest? GetQuest(int id)
+    // The campaign timer wakes at campaign bounds. This one wakes at the quest offsets between them.
+    // One arm at a time, so an arm that read an older book cannot overwrite the wait of a newer one.
+    private void Arm()
     {
-        _quests.TryGetValue(id, out var quest);
-
-        return quest;
+        lock (_arming) {
+            var now = _clock.GetUtcNow();
+            var book = _campaigns.Book;
+            var next = Catalog.All.Select(quest => quest.NextChangeAfter(book, now)).Min();
+            Interlocked.Exchange(ref _wakeAtTicks, next?.UtcTicks ?? long.MaxValue);
+            _days.Change(next is { } at ? at - now < LongestWait ? at - now : LongestWait : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        }
     }
 
-    public int GetAmountOfQuestsInCategory(string category)
+    private void OnDay()
     {
-        _questCount.TryGetValue(category, out var count);
+        try {
+            if (Interlocked.Read(ref _wakeAtTicks) <= _clock.GetUtcNow().UtcTicks) {
+                RefreshAll();
+            }
+            else {
+                Arm();
+            }
+        }
+        catch (Exception exception) {
+            _logger.LogError(exception, "The quest day timer failed.");
+        }
+    }
 
-        return count;
+    /// <summary>Cancels an active quest that is no longer open as expired and sends the quest list again. The saved progress stays.</summary>
+    public void Refresh(GameClient session)
+    {
+        if (session.GetHabbo() is not { HabboStats: { } stats }) {
+            return;
+        }
+
+        if (GetQuest(stats.QuestId) is { } active && !IsOpen(active) && stats.TryClearQuest(active.Id)) {
+            session.Send(new QuestAbortedComposer(Wire(session, active), expired: true));
+        }
+
+        GetList(session, null);
     }
 
     public void ProgressUserQuest(GameClient session, QuestType type, int data = 0)
@@ -192,13 +273,13 @@ public class QuestManager : IQuestManager, IStartable
         session.GetHabbo().Quests[quest.Id] = totalProgress;
 
         if (!completeQuest) {
-            session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category))));
+            session.Send(new QuestStartedComposer(Wire(session, quest)));
 
             return;
         }
 
         _messengerDataLoader.BroadcastStatusUpdate(session.GetHabbo(), MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
-        session.Send(new QuestCompletedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category), QuestWireKind.Completed)));
+        session.Send(new QuestCompletedComposer(Wire(session, quest, QuestWireKind.Completed)));
         stats.QuestId = 0;
         session.GetHabbo().QuestLastCompleted = quest.Id;
         StartNextInChain(session, stats, quest);
@@ -213,14 +294,13 @@ public class QuestManager : IQuestManager, IStartable
             return;
         }
 
-        var now = DateTimeOffset.UtcNow;
-        var next = _quests.Values
-            .Where(quest => quest.Category == completed.Category && quest.ChainCode == completed.ChainCode && quest.Number > completed.Number)
-            .Where(quest => !(quest.UnlocksAt > now) && !quest.IsEndedAt(now))
-            .OrderBy(quest => quest.Number)
-            .FirstOrDefault();
+        var book = _campaigns.Book;
+        var now = _clock.GetUtcNow();
+        var next = Catalog.ByCategory.GetValueOrDefault(completed.Category, [])
+            .FirstOrDefault(quest => quest.ChainCode == completed.ChainCode && quest.Number > completed.Number && !quest.IsEndedAt(book, now));
 
-        if (next == null || !_progressStore.TryStart(session.GetHabbo().Id, next, out var progress)) {
+        // A chain passes quests whose window has ended, and waits for a next quest that has not opened yet.
+        if (next == null || !next.IsOpen(book, now) || !_progressStore.TryStart(session.GetHabbo().Id, next, out var progress)) {
             return;
         }
 
@@ -247,7 +327,7 @@ public class QuestManager : IQuestManager, IStartable
 
     public Quest? GetNextQuestInSeries(string category, int number)
     {
-        foreach (var quest in _quests.Values) {
+        foreach (var quest in Catalog.All) {
             if (quest.Category == category && quest.Number == number) {
                 return quest;
             }
@@ -258,48 +338,32 @@ public class QuestManager : IQuestManager, IStartable
 
     public void GetList(GameClient session, ClientPacket? message)
     {
-        var userQuestGoals = new Dictionary<string, int>();
-        // A category without a current quest is listed as empty.
+        var book = _campaigns.Book;
+        var now = _clock.GetUtcNow();
+        var habbo = session.GetHabbo();
+        var catalog = Catalog;
+        // A category is listed while any of its quests is open. Without an open current quest it is listed as empty.
         var userQuests = new Dictionary<string, Quest?>();
 
-        foreach (var quest in _quests.Values.ToList()) {
-            if (quest.Category.Contains("xmas2012")) {
+        foreach (var quest in catalog.All) {
+            if (userQuests.ContainsKey(quest.Category) || !quest.IsOpen(book, now)) {
                 continue;
             }
 
-            if (!userQuestGoals.ContainsKey(quest.Category)) {
-                userQuestGoals.Add(quest.Category, 1);
-                userQuests.Add(quest.Category, null);
-            }
-
-            if (quest.Number >= userQuestGoals[quest.Category]) {
-                var userProgress = session.GetHabbo().GetQuestProgress(quest.Id);
-
-                if (session.GetHabbo().HabboStats?.QuestId != quest.Id && userProgress >= quest.GoalData) {
-                    userQuestGoals[quest.Category] = quest.Number + 1;
-                }
-            }
-        }
-
-        foreach (var quest in _quests.Values.ToList()) {
-            foreach (var goal in userQuestGoals) {
-                if (quest.Category.Contains("xmas2012")) {
-                    continue;
-                }
-
-                if (quest.Category == goal.Key && quest.Number == goal.Value) {
-                    userQuests[goal.Key] = quest;
-                    break;
-                }
-            }
+            var current = CurrentQuest(catalog.ByCategory[quest.Category], habbo, book, now);
+            userQuests.Add(quest.Category, current != null && current.IsOpen(book, now) ? current : null);
         }
 
         var wireQuests = userQuests
-            .SelectMany(entry => entry.Value is { } quest ? [QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(entry.Key))] : Array.Empty<QuestWireData>())
+            .SelectMany(entry => entry.Value is { } quest ? [Wire(session, quest)] : Array.Empty<QuestWireData>())
             .Concat(userQuests.Where(entry => entry.Value == null).Select(entry => QuestWireDataFactory.Empty(entry.Key)))
             .ToImmutableArray();
         session.Send(new QuestListComposer(new(message != null, wireQuests)));
     }
+
+    // The current quest is the first one the player has not finished whose window has not ended, so a missed week does not block the next one.
+    private static Quest? CurrentQuest(ImmutableArray<Quest> category, Habbo habbo, CampaignBook book, DateTimeOffset now) =>
+        category.FirstOrDefault(quest => !(habbo.HabboStats?.QuestId != quest.Id && habbo.GetQuestProgress(quest.Id) >= quest.GoalData) && !quest.IsEndedAt(book, now));
 
     public void QuestReminder(GameClient session, int questId)
     {
@@ -309,6 +373,6 @@ public class QuestManager : IQuestManager, IStartable
             return;
         }
 
-        session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, GetAmountOfQuestsInCategory(quest.Category))));
+        session.Send(new QuestStartedComposer(Wire(session, quest)));
     }
 }

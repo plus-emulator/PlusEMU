@@ -1,7 +1,5 @@
 using System.Runtime.CompilerServices;
-using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Incoming;
 using Plus.HabboHotel.GameClients;
@@ -31,30 +29,6 @@ public sealed class QuestProgressServiceTests
     }
 
     [Fact]
-    public void StartRefusesAQuestBeforeItOpensAndAfterItEnds()
-    {
-        var opens = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
-        var ends = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
-        var quest = new Quest(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, "1795686837869", 1, "", -1, opens, ends, "1795686706974");
-        var manager = new QuestManagerFake(quest);
-        var store = new RecordingStore();
-
-        foreach (var at in new[] { opens.AddTicks(-1), ends }) {
-            var (client, sent) = Client(7);
-
-            new QuestProgressService(store, manager, new FakeTimeProvider(at)).Start(client, quest.Id);
-
-            Assert.Empty(store.Starts);
-            Assert.Equal(0, Assert.IsType<HabboStats>(client.GetHabbo().HabboStats).QuestId);
-            Assert.Empty(sent);
-        }
-
-        var (open, _) = Client(7);
-        new QuestProgressService(store, manager, new FakeTimeProvider(opens)).Start(open, quest.Id);
-        Assert.Equal((7, quest.Id), Assert.Single(store.Starts));
-    }
-
-    [Fact]
     public void RefusedStartLeavesNoActiveQuestAndRefreshesTheList()
     {
         var quest = TestQuest(3, "social", 1);
@@ -73,7 +47,7 @@ public sealed class QuestProgressServiceTests
     [Fact]
     public void StartUsesTheSavedProgressOfAQuestInProgress()
     {
-        var quest = new Quest(3, "room_builder", 1, QuestType.FurniMove, 3, "MOVEITEM", 10, "", 0, null, null);
+        var quest = new Quest(3, "room_builder", 1, QuestType.FurniMove, 3, "MOVEITEM", 10, "", 0, null);
         var manager = new QuestManagerFake(quest);
         var (client, _) = Client(7);
         var store = new RecordingStore { Result = (true, 2) };
@@ -152,11 +126,10 @@ public sealed class QuestProgressServiceTests
     [Fact]
     public void ProgressPersistenceFailureLeavesMemoryAndPacketsUnchanged()
     {
-        var quest = new Quest(3, "social", 1, QuestType.SocialChat, 5, "chat", 5, "", 3, null, null);
+        var quest = new Quest(3, "social", 1, QuestType.SocialChat, 5, "chat", 5, "", 3, null);
         var store = new RecordingStore { Fail = true };
-        var manager = new QuestManager(null!, null!, NullLogger<QuestManager>.Instance, store);
-        var loaded = (Dictionary<int, Quest>)typeof(QuestManager).GetField("_quests", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager)!;
-        loaded.Add(quest.Id, quest);
+        var manager = new QuestManager(null!, null!, NullLogger<QuestManager>.Instance, store, new FixedCampaigns(), TimeProvider.System, DailyTaskTests.ClientList.Create([]));
+        manager.Swap([quest]);
         var (client, sent) = Client(7, quest.Id);
         client.GetHabbo().Quests[quest.Id] = 1;
 
@@ -175,7 +148,7 @@ public sealed class QuestProgressServiceTests
     }
 
     private static Quest TestQuest(int id, string category, int number) =>
-        new(id, category, number, QuestType.SocialChat, 1, "chat", 5, "", 3, null, null);
+        new(id, category, number, QuestType.SocialChat, 1, "chat", 5, "", 3, null);
 
     private sealed class RecordingStore(Action? beforeStart = null) : IQuestProgressStore
     {

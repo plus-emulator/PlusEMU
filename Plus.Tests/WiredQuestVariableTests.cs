@@ -17,7 +17,7 @@ namespace Plus.Tests;
 public sealed class WiredQuestVariableTests
 {
     private static Quest Q(int id, string category, int number, QuestType type, int goal, string name, string? chain = null) =>
-        new(id, category, number, type, goal, name, 0, "", 0, null, null, chain ?? category);
+        new(id, category, number, type, goal, name, 0, "", 0, null, chain ?? category);
 
     private static readonly Quest[] Table =
     [
@@ -137,9 +137,9 @@ public sealed class WiredQuestVariableTests
 
     private static readonly Quest[] Event =
     [
-        new(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, GameCode, 1, "", -1, null, null, ChainCode),
-        new(2371, "dec26_games", 2, QuestType.CustomWiredAction, 3, "tokens", 1, "", -1, null, null, ChainCode),
-        new(5, "social", 1, QuestType.SocialChat, 5, "chat", 0, "", 0, null, null)
+        new(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, GameCode, 1, "", -1, null, ChainCode),
+        new(2371, "dec26_games", 2, QuestType.CustomWiredAction, 3, "tokens", 1, "", -1, null, ChainCode),
+        new(5, "social", 1, QuestType.SocialChat, 5, "chat", 0, "", 0, null)
     ];
 
     [Fact]

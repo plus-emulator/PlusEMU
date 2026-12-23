@@ -88,18 +88,13 @@ public interface IQuestProgressService
     void StartNext(GameClient session);
 }
 
-public sealed class QuestProgressService(IQuestProgressStore store, IQuestManager quests, TimeProvider? time = null) : IQuestProgressService
+public sealed class QuestProgressService(IQuestProgressStore store, IQuestManager quests) : IQuestProgressService
 {
     public void Start(GameClient session, int questId)
     {
-        var quest = quests.GetQuest(questId);
-        var now = (time ?? TimeProvider.System).GetUtcNow();
-
-        if (quest == null || quest.UnlocksAt > now || quest.IsEndedAt(now)) {
-            return;
+        if (quests.GetQuest(questId) is { } quest) {
+            PublishStarted(session, quest);
         }
-
-        PublishStarted(session, quest);
     }
 
     public void Cancel(GameClient session)
@@ -112,7 +107,7 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
 
         store.Cancel(habbo.Id, quest);
         stats.QuestId = 0;
-        session.Send(new QuestAbortedComposer(QuestWireDataFactory.Create(session, quest, quests.GetAmountOfQuestsInCategory(quest.Category))));
+        session.Send(new QuestAbortedComposer(quests.Wire(session, quest)));
         quests.GetList(session, null);
     }
 
@@ -144,7 +139,7 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
         var habbo = session.GetHabbo();
 
         // The active quest lives in the loaded statistics; without them the start would not be tracked.
-        if (habbo.HabboStats is not { } stats) {
+        if (habbo.HabboStats is not { } stats || !quests.IsOpen(quest)) {
             return;
         }
 
@@ -159,6 +154,6 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
 
         stats.QuestId = quest.Id;
         quests.GetList(session, null);
-        session.Send(new QuestStartedComposer(QuestWireDataFactory.Create(session, quest, quests.GetAmountOfQuestsInCategory(quest.Category))));
+        session.Send(new QuestStartedComposer(quests.Wire(session, quest)));
     }
 }

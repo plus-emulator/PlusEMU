@@ -64,6 +64,8 @@ public sealed class PluginFriendTests
     [InlineData("-1=Below", "-")]
     [InlineData("1=School,1=Work", "-")]
     [InlineData("1= ", "-")]
+    [InlineData("1=Sch\u0007ool", "-")]
+    [InlineData("1=School\u0085", "-")]
     [InlineData("1=School", "43=2")]
     [InlineData("1=School", "43=-1")]
     [InlineData("#101", "-")]

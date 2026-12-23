@@ -78,6 +78,7 @@ public sealed class FakeFriendTests
     [Theory]
     [InlineData(0, "Zero")]
     [InlineData(1, " ")]
+    [InlineData(1, "Sch\nool")]
     [InlineData(1, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]
     public async Task ACategoryThatBreaksARuleIsRefusedAsInTheEmulator(int id, string name)
     {

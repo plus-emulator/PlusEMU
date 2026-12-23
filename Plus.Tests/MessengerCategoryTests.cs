@@ -83,6 +83,30 @@ public class MessengerCategoryTests
     }
 
     [Fact]
+    public async Task TheLastShownCategoriesAreAlsoTheLastOnesTold()
+    {
+        var messenger = Messenger(Buddy(7, "Ada"));
+        var told = new List<string>();
+        Task? second = null;
+        messenger.CategoriesShown += (_, _) =>
+        {
+            var name = messenger.Categories.Categories[0].Name;
+
+            if (second == null) {
+                second = Task.Run(() => messenger.ShowCategories(new([new(1, "Work")], ImmutableDictionary<int, int>.Empty)));
+                second.Wait(100);
+            }
+
+            told.Add(name);
+        };
+
+        messenger.ShowCategories(new([new(1, "School")], ImmutableDictionary<int, int>.Empty));
+        await second!;
+
+        Assert.Equal(["School", "Work"], told);
+    }
+
+    [Fact]
     public async Task ShowingCategoriesSendsAFriendListUpdateWithTheMovedFriends()
     {
         var habbo = HabboWith(Buddy(7, "Ada"), Buddy(8, "Bo"));

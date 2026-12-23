@@ -71,6 +71,7 @@ public class FurnitureInteractionHandlerTests
         public void UseOneWayGate(Room room, GameClient session, uint itemId) => Calls.Add(("gate", itemId, -1));
         public void UseWall(Room room, GameClient session, FurnitureUseRequest request) => Calls.Add(("wall", request.ItemId, request.Parameter));
         public void UseHabboWheel(Room room, GameClient session, uint itemId) => Calls.Add(("wheel", itemId, -1));
+        public void UseRandomState(Room room, GameClient session, FurnitureUseRequest request) => Calls.Add(("random", request.ItemId, request.Parameter));
         public void Use(Room room, GameClient session, FurnitureUseRequest request) => throw new NotSupportedException();
         public void Click(Room room, GameClient session, FurnitureClickRequest request) => throw new NotSupportedException();
     }

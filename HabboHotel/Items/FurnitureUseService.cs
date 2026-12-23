@@ -49,6 +49,7 @@ public interface IFurnitureUseService
     void UseOneWayGate(Room room, GameClient session, uint itemId);
     void UseWall(Room room, GameClient session, FurnitureUseRequest request);
     void UseHabboWheel(Room room, GameClient session, uint itemId);
+    void UseRandomState(Room room, GameClient session, FurnitureUseRequest request);
 }
 
 public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager quests) : IFurnitureUseService
@@ -125,6 +126,8 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
 
         UseWall(room, session, new(itemId, 0));
     }
+
+    public void UseRandomState(Room room, GameClient session, FurnitureUseRequest request) => throw new NotImplementedException();
 
     // A use that waited for the user to walk up to the furni: the same writes and state-change trigger as a use from next to it.
     // The plugins were asked where the walk ended.

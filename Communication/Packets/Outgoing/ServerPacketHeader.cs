@@ -55,6 +55,8 @@ public static class ServerPacketHeader
     public const uint SellablePetBreedsComposer = 3219;
     public const uint GroupFurniConfigComposer = 973;
     public const uint PresentDeliverErrorComposer = 1890;
+    public const uint TargetedOfferComposer = 1753;
+    public const uint TargetedOfferNotFoundComposer = 2422;
 
     // Quests
     public const uint QuestListComposer = 3447;

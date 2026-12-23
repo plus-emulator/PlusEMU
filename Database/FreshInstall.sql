@@ -387,6 +387,26 @@ CREATE TABLE `camera_quota` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `campaign_audit`
+--
+
+DROP TABLE IF EXISTS `campaign_audit`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `campaign_audit` (
+  `id` bigint(20) NOT NULL AUTO_INCREMENT,
+  `campaign_id` int(11) NOT NULL,
+  `user_id` int(11) DEFAULT NULL,
+  `action` varchar(32) NOT NULL,
+  `revision` int(11) NOT NULL,
+  `summary` varchar(500) NOT NULL DEFAULT '',
+  `at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `campaign` (`campaign_id`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `campaign_calendar_rewards`
 --
 
@@ -428,6 +448,33 @@ CREATE TABLE `campaign_calendars` (
   `hc_duckets_multiplier` double NOT NULL DEFAULT 2,
   PRIMARY KEY (`id`),
   UNIQUE KEY `name` (`name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `campaigns`
+--
+
+DROP TABLE IF EXISTS `campaigns`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `campaigns` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `name` varchar(100) NOT NULL DEFAULT '',
+  `owner` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'hotel',
+  `enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `starts_at` datetime(6) DEFAULT NULL,
+  `ends_at` datetime(6) DEFAULT NULL,
+  `promo_title` varchar(100) NOT NULL DEFAULT '',
+  `promo_image` varchar(255) NOT NULL DEFAULT '',
+  `promo_link` varchar(255) NOT NULL DEFAULT '',
+  `revision` int(11) NOT NULL DEFAULT 1,
+  `updated_by` int(11) DEFAULT NULL,
+  `updated_at` datetime(6) NOT NULL DEFAULT utc_timestamp(6),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `code` (`code`),
+  CONSTRAINT `campaign_window` CHECK (`starts_at` is null or `ends_at` is null or `ends_at` > `starts_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -3877,8 +3924,8 @@ CREATE TABLE `user_targeted_offers` (
   `purchased` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`user_id`,`offer_id`),
   KEY `offer_id` (`offer_id`),
-  CONSTRAINT `fk_user_targeted_offers_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `fk_user_targeted_offers_offer_id` FOREIGN KEY (`offer_id`) REFERENCES `targeted_offers` (`id`) ON DELETE CASCADE
+  CONSTRAINT `fk_user_targeted_offers_offer_id` FOREIGN KEY (`offer_id`) REFERENCES `targeted_offers` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_user_targeted_offers_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -6490,6 +6537,7 @@ INSERT INTO `acl_permissions` VALUES
 ('command.update_anti_mutant','command','Migrated chat command.',1),
 ('command.update_bans','command','Migrated chat command.',1),
 ('command.update_bots','command','Migrated chat command.',1),
+('command.update_campaigns','command','Reload the campaign schedule.',0),
 ('command.update_cata_full','command','Migrated chat command.',1),
 ('command.update_catalog','command','Migrated chat command.',1),
 ('command.update_chat_styles','command','Migrated chat command.',1),
@@ -110134,6 +110182,7 @@ INSERT INTO `role_permissions` VALUES
 (8,'command.update_anti_mutant'),
 (8,'command.update_bans'),
 (8,'command.update_bots'),
+(8,'command.update_campaigns'),
 (8,'command.update_cata_full'),
 (8,'command.update_catalog'),
 (8,'command.update_chat_styles'),
@@ -110336,6 +110385,7 @@ INSERT INTO `role_permissions` VALUES
 (9,'command.update_anti_mutant'),
 (9,'command.update_bans'),
 (9,'command.update_bots'),
+(9,'command.update_campaigns'),
 (9,'command.update_cata_full'),
 (9,'command.update_catalog'),
 (9,'command.update_chat_styles'),
@@ -110969,6 +111019,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('210_GroupPrivateInvitations.sql','7b10cafa7fbb200256dc08dd306cf561747633af30654421a30cece85f6a11c7','fresh_install',UTC_TIMESTAMP(6)),
 ('211_TargetedOffers.sql','626348bd75045dc265fe2ee3e6c0450ec8851708bd9e7ea0271268a3ca7104a0','fresh_install',UTC_TIMESTAMP(6)),
 ('212_UserBlocks.sql','f7754f85040c652f013c51240311fa3c524fb061854c4e65089d6b64f89fda8d','fresh_install',UTC_TIMESTAMP(6)),
+('213_Campaigns.sql','e580aa0a4ad8a881e8e719fe5577cba9a7e0f5daf1c6287d75e26be78cd2d01e','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

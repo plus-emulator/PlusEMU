@@ -31,6 +31,7 @@ public interface ITargetedOfferService
 public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogManager catalog, ICatalogPurchaseService purchases, TimeProvider clock,
     ILogger<TargetedOfferService> logger) : ITargetedOfferService
 {
+    private const int MinimizedTrackingState = 4;
     private const int LastTrackingState = 6;
     private readonly ConcurrentDictionary<int, bool> _reported = new();
 
@@ -65,6 +66,13 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
 
         await purchases.PurchaseTargeted(session, sale.Page, sale.CatalogOffer, amount, total,
             (connection, transaction) => store.Claim(connection, transaction, habbo.Id, offerId, amount, now));
+
+        // The client closes an offer that it sold up to the shown limit, so the user gets its bubble back while more can be bought.
+        var later = clock.GetUtcNow();
+
+        if (amount == sale.Most && Sellable(habbo, later).FirstOrDefault(found => found.Offer.Id == offerId) is { } left) {
+            Send(session, left with { Offer = left.Offer with { TrackingState = MinimizedTrackingState } }, later);
+        }
     }
 
     private IEnumerable<Sale> Sellable(Habbo habbo, DateTimeOffset now)

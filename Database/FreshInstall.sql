@@ -13785,9 +13785,9 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `campaigns` WRITE;
 /*!40000 ALTER TABLE `campaigns` DISABLE KEYS */;
 INSERT INTO `campaigns` VALUES
-(1,'habboween2026','habboween2026','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:18:17.055880'),
-(2,'introduction','introduction','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:18:17.055880'),
-(4,'xmas2012','xmas2012','hotel',0,'2012-12-03 06:00:00.000000','2012-12-24 06:00:00.000000','','','',1,NULL,'2026-12-23 05:18:17.067965');
+(1,'habboween2026','habboween2026','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:44:30.554750'),
+(2,'introduction','introduction','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:44:30.554750'),
+(4,'xmas2012','xmas2012','hotel',0,'2012-12-03 06:00:00.000000','2012-12-24 06:00:00.000000','','','',1,NULL,'2026-12-23 05:44:30.558412');
 /*!40000 ALTER TABLE `campaigns` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -111038,7 +111038,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('212_UserBlocks.sql','f7754f85040c652f013c51240311fa3c524fb061854c4e65089d6b64f89fda8d','fresh_install',UTC_TIMESTAMP(6)),
 ('213_Campaigns.sql','e580aa0a4ad8a881e8e719fe5577cba9a7e0f5daf1c6287d75e26be78cd2d01e','fresh_install',UTC_TIMESTAMP(6)),
 ('214_RewardTracksOnCampaigns.sql','01edeabb06cd7ef61cecbc6840e14bf3a185428899ce06f2926fc24884325564','fresh_install',UTC_TIMESTAMP(6)),
-('215_QuestsOnCampaigns.sql','cecbebe4cbeec4cfee9244aae988712cee54be7ffe8ff77a0a9887e5260dd2da','fresh_install',UTC_TIMESTAMP(6)),
+('215_QuestsOnCampaigns.sql','23dbf26ba7f7c416767752c66ec8230c1a33295c74a65a3528c1cb543cdaaec9','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

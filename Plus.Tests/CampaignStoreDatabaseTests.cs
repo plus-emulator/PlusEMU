@@ -170,6 +170,22 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
     }
 
     [RoomComponentDatabaseFact]
+    public async Task AWriteAnswersWithTheContentOfTheCampaign()
+    {
+        var created = (await _store.Create(Edit("xmas2026", new(true, null, null)), Campaign.HotelOwner, Audit("create", 5))).Campaign!;
+
+        var changed = await _store.Change(created.Code, 1, Audit("content:quests", 5), null, async (campaign, transaction) =>
+        {
+            await transaction.Connection.ExecuteAsync("INSERT INTO quests (id, campaign_id) VALUES (73, @id)", new { id = campaign.Id.Value }, transaction.Transaction);
+
+            return new ContentWriteOutcome(true);
+        });
+
+        Assert.Equal(CampaignContent.Quests, changed.Campaign!.Contents);
+        Assert.Equal(Assert.Single(await _store.LoadAll()), changed.Campaign);
+    }
+
+    [RoomComponentDatabaseFact]
     public async Task AQuestWithoutItsCampaignIsLogged()
     {
         using var connection = _schema.Open();

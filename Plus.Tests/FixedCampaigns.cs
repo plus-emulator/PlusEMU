@@ -16,5 +16,12 @@ internal sealed class FixedCampaigns(params Campaign[] campaigns) : ICampaigns
     public Task<CampaignEditResult> EditContent(CampaignCode code, int revision, CampaignActor actor, CampaignContent kind,
         Func<Campaign, CampaignTransaction, Task<ContentWriteOutcome>> write) => throw new NotSupportedException();
     public Task<CampaignEditResult> Ensure(CampaignCode code, string name, CampaignWindow window, string owner) => throw new NotSupportedException();
-    public Task Reload() => throw new NotSupportedException();
+    public int Reloads { get; private set; }
+
+    public Task Reload()
+    {
+        Reloads++;
+
+        return Task.CompletedTask;
+    }
 }

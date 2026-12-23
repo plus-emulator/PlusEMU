@@ -79,7 +79,7 @@ public class Habbo
 
     public ConcurrentDictionary<string, UserAchievement> Achievements = new();
     public ArrayList FavoriteRooms = new();
-    public Dictionary<int, int> Quests = new();
+    public ConcurrentDictionary<int, int> Quests = new();
 
     public List<uint> RatedRooms = new();
 

@@ -48,7 +48,11 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
     public int StartOrder => 20;
     public Task Start() => Load();
 
-    public void Init() => Load().GetAwaiter().GetResult();
+    public void Init()
+    {
+        Load().GetAwaiter().GetResult();
+        RefreshAll();
+    }
 
     public Task Reload() => Load();
 
@@ -176,11 +180,23 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
             return;
         }
 
-        if (GetQuest(stats.QuestId) is { } active && !IsOpen(active) && stats.TryClearQuest(active.Id)) {
-            session.Send(new QuestAbortedComposer(Wire(session, active), expired: true));
+        if (GetQuest(stats.QuestId) is { } active && !IsOpen(active)) {
+            EndExpired(session, active);
         }
 
         GetList(session, null);
+    }
+
+    /// <summary>Ends the player's active quest because it closed. The client shows that it expired, just like Habbo. The saved progress stays.</summary>
+    public bool EndExpired(GameClient session, Quest quest)
+    {
+        if (session.GetHabbo()?.HabboStats is not { } stats || !stats.TryClearQuest(quest.Id)) {
+            return false;
+        }
+
+        session.Send(new QuestAbortedComposer(Wire(session, quest), expired: true));
+
+        return true;
     }
 
     public void ProgressUserQuest(GameClient session, QuestType type, int data = 0)
@@ -262,9 +278,16 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
 
     private void SaveAndPublish(GameClient session, HabboStats stats, Quest quest, int totalProgress, bool completeQuest)
     {
+        if (!IsOpen(quest)) {
+            EndExpired(session, quest);
+            GetList(session, null);
+
+            return;
+        }
+
         // Only a write that moves an open saved row counts, so a completed quest never pays again.
         if (!_progressStore.SaveProgress(session.GetHabbo().Id, quest, totalProgress, completeQuest)) {
-            stats.QuestId = 0;
+            stats.TryClearQuest(quest.Id);
             GetList(session, null);
 
             return;
@@ -273,16 +296,23 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
         session.GetHabbo().Quests[quest.Id] = totalProgress;
 
         if (!completeQuest) {
-            session.Send(new QuestStartedComposer(Wire(session, quest)));
+            // The quest timer may end the quest while the save runs; the client then must not see it as active again.
+            if (stats.QuestId == quest.Id) {
+                session.Send(new QuestStartedComposer(Wire(session, quest)));
+            }
 
             return;
         }
 
         _messengerDataLoader.BroadcastStatusUpdate(session.GetHabbo(), MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
         session.Send(new QuestCompletedComposer(Wire(session, quest, QuestWireKind.Completed)));
-        stats.QuestId = 0;
         session.GetHabbo().QuestLastCompleted = quest.Id;
-        StartNextInChain(session, stats, quest);
+
+        // A quest that the player started during the save stays active.
+        if (stats.TryClearQuest(quest.Id)) {
+            StartNextInChain(session, stats, quest);
+        }
+
         GetList(session, null);
         PayReward(session, quest);
     }
@@ -373,6 +403,16 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
             return;
         }
 
-        session.Send(new QuestStartedComposer(Wire(session, quest)));
+        if (!IsOpen(quest)) {
+            if (EndExpired(session, quest)) {
+                GetList(session, null);
+            }
+
+            return;
+        }
+
+        if (session.GetHabbo()?.HabboStats?.QuestId == quest.Id) {
+            session.Send(new QuestStartedComposer(Wire(session, quest)));
+        }
     }
 }

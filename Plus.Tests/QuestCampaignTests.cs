@@ -135,6 +135,18 @@ public sealed class QuestCampaignTests
     }
 
     [Fact]
+    public void AQuestChangesOnlyInsideItsCampaign()
+    {
+        var never = Daily(150, 6, null, 0);
+        var book = Book(Xmas(new(true, Start, Start.AddDays(1))));
+
+        Assert.Null(Door2.NextChangeAfter(book, Start.AddHours(1)));
+        Assert.Null(Door1.NextChangeAfter(book, Start.AddHours(1)));
+        Assert.Null(never.NextChangeAfter(book, Start.AddDays(-1)));
+        Assert.Equal(Start.AddDays(1), Door1.NextChangeAfter(Book(Xmas(new(true, Start, End))), Start.AddHours(1)));
+    }
+
+    [Fact]
     public void TheListShowsOnlyTheDoorsThatAreOpenThatDay()
     {
         var (manager, campaigns, clock, _) = Manager([Social, Door1, Door2, Door3], Xmas(new(true, Start, Start.AddDays(30))));
@@ -543,7 +555,7 @@ public sealed class QuestCampaignTests
     private static (GameClient Client, List<(uint Header, byte[] Payload)> Sent) Player(int activeQuest, params (int Quest, int Progress)[] progress)
     {
         var stats = new HabboStats(0, 0, 0, 0, 0, 0, 0, activeQuest, 0, "");
-        var habbo = new Habbo { Id = 7, HabboStats = stats, Quests = progress.ToDictionary(pair => pair.Quest, pair => pair.Progress) };
+        var habbo = new Habbo { Id = 7, HabboStats = stats, Quests = new(progress.ToDictionary(pair => pair.Quest, pair => pair.Progress)) };
 
         return HabbiconTestSupport.Client(habbo);
     }

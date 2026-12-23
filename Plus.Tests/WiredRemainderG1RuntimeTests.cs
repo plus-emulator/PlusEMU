@@ -96,13 +96,31 @@ public sealed partial class WiredRemainderG1RuntimeTests
 
         world.Fire(Enter(player));
 
-        Assert.Equal(120, player.Credits);
+        Assert.Equal((100, 20), (player.Credits, world.Earned(player)));
+        Assert.Equal(1, player.Sent(ServerPacketHeader.IncomeRewardNotificationComposer));
+        Assert.Equal(0, player.Sent(ServerPacketHeader.CreditBalanceComposer));
         Assert.Equal(30, world.Store.Chests[chest.Id].Coins);
         Assert.False(player.User.IsTrading);
         Assert.Equal(0, player.Sent(ServerPacketHeader.WiredChestTradeOpenComposer));
         Assert.Equal(1, player.Sent(ServerPacketHeader.WiredTransactionSuccessComposer));
         Assert.Equal(new WiredChestFigures(1, 0, 0, 0, 20), Assert.Single(stacks.Completed.Runs).Transaction);
         Assert.Empty(stacks.Failed.Runs);
+    }
+
+    [Fact]
+    public void ARewardContractPaysTheEarningsCategoryItWasSavedWith()
+    {
+        using var world = new G1World();
+        var player = world.AddPlayer();
+        var chest = world.AddChest(WiredChestKind.Coins, 50);
+        var contract = world.AddContract(WiredContractKind.Reward, Gives(20) with { RewardCategory = 13 });
+        Initiate(world, player, [chest], [contract]);
+
+        world.Fire(Enter(player));
+
+        Assert.Equal(100, player.Credits);
+        Assert.Equal(20, Assert.Single(world.Store.Vault, entry => entry.Key == (1, HabboHotel.Earnings.IncomeRewardCategory.Agency)).Value);
+        Assert.Equal([13], Assert.Single(player.Packets, packet => packet.Header == ServerPacketHeader.IncomeRewardNotificationComposer).Payload);
     }
 
     [Fact]
@@ -116,7 +134,8 @@ public sealed partial class WiredRemainderG1RuntimeTests
 
         world.Fire(Enter(player));
 
-        Assert.Equal(100, player.Credits);
+        Assert.Equal((100, 0), (player.Credits, world.Earned(player)));
+        Assert.Equal(0, player.Sent(ServerPacketHeader.IncomeRewardNotificationComposer));
         Assert.Equal(50, world.Store.Chests[chest.Id].Coins);
         Assert.Equal((int)WiredChestFailure.FundsGone, Assert.Single(stacks.Failed.Runs).Code);
         Assert.Empty(stacks.Completed.Runs);
@@ -128,7 +147,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
     [Fact]
     public void RewardsAreMultipliedByTheTransactionMultiplierAndOnlyInTheMultiplierModes()
     {
-        foreach (var (ints, expected) in new[] { (new[] { 0, 7, 0, 0, 0, 300 }, 120), (new[] { 1, 7, 0, 0, 0, 300 }, 240), (new[] { 2, 7, 0, 0, 0, 300 }, 240) }) {
+        foreach (var (ints, expected) in new[] { (new[] { 0, 7, 0, 0, 0, 300 }, 20), (new[] { 1, 7, 0, 0, 0, 300 }, 140), (new[] { 2, 7, 0, 0, 0, 300 }, 140) }) {
             using var world = new G1World();
             var player = world.AddPlayer();
             var chest = world.AddChest(WiredChestKind.Coins, 1000);
@@ -137,7 +156,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
 
             world.Fire(Enter(player));
 
-            Assert.Equal(expected, player.Credits);
+            Assert.Equal((100, expected), (player.Credits, world.Earned(player)));
             Assert.Equal(ints[0] == 0 ? 1 : 7, Assert.Single(stacks.Completed.Runs).Transaction!.Multiplier);
         }
     }
@@ -159,7 +178,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
         Assert.True(world.Module.Start(player.Client, reward.Id, [coins], world.Store.LoadContract(reward)));
         world.Flush();
 
-        Assert.Equal(120, player.Credits);
+        Assert.Equal((100, 20), (player.Credits, world.Earned(player)));
         Assert.True(player.User.IsTrading);
         Assert.Empty(stacks.Failed.Runs);
         Assert.Equal(reward.Id, Assert.Single(stacks.Completed.Runs).SourceId);

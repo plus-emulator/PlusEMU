@@ -87,7 +87,7 @@ public partial class PlacedFurniRoomTests
         var (wired, actor) = PrepareSpeech(new SpeechClock());
         var store = new G1ChestStore();
         typeof(WiredComponent).GetField("_chests", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(wired, new WiredChestRoom(_room, store, TimeProvider.System, evt => wired.Dispatch(evt)));
+            .SetValue(wired, new WiredChestRoom(_room, store, TimeProvider.System, evt => wired.Dispatch(evt), TestGameClientManager.Empty));
         var chest = Furni(ChestId, InteractionType.WiredChestFurni, WiredBoxType.None);
         chest.Definition.ItemName = "wf_storage_furni1";
         chest.Definition.SpriteId = 20;

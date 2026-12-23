@@ -363,6 +363,7 @@ public class MarketplaceListingTests
         }
 
         public int? ClaimSold(int userId, Func<int, int?> balanceAfter) => throw new NotSupportedException();
+        public long SoldCredits(int userId) => throw new NotSupportedException();
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

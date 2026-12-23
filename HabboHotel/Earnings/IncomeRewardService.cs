@@ -43,10 +43,10 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
 
             var credits = habbo.Credits;
             var duckets = habbo.Duckets;
-            var paid = PayStored(habbo, category);
+            var paid = MarketplaceCommit.Guard(habbo, () => PayStored(habbo, category), false);
 
             if (category is null or IncomeRewardCategory.Marketplace) {
-                paid |= MarketplaceRedemptionService.RedeemSold(marketplace, habbo);
+                paid |= PaySold(habbo);
             }
 
             if (habbo.Credits != credits) {
@@ -59,6 +59,18 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
 
             return paid;
         }
+    }
+
+    private bool PaySold(Habbo habbo)
+    {
+        // The store commits the claim only if the wallet can hold the total, so no sale is removed without being paid.
+        if (MarketplaceCommit.Guard(habbo, () => marketplace.ClaimSold(habbo.Id, owed => CreditBalance.AddToBalance(habbo.Credits, owed)), null) is not { } credits) {
+            return false;
+        }
+
+        habbo.Credits = credits;
+
+        return true;
     }
 
     private bool PayStored(Habbo habbo, IncomeRewardCategory? category)
@@ -95,7 +107,7 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
             UserCurrencyStore.Set(connection, habbo.Id, ActivityPointType.Duckets, newDuckets, transaction);
         }
 
-        transaction.Commit();
+        MarketplaceCommit.Complete(database, connection, transaction, habbo.Id, "income");
         habbo.Credits = newCredits;
         habbo.Duckets = newDuckets;
 
@@ -114,5 +126,20 @@ public static class IncomeRewardStore
 
         connection.Execute("INSERT INTO user_income_rewards (user_id, category, reward_type, amount) VALUES (@userId, @category, @type, @amount) " +
             "ON DUPLICATE KEY UPDATE amount = LEAST(amount + VALUES(amount), 2147483647)", new { userId, category = (byte)category, type = (byte)type, amount }, transaction);
+    }
+
+    /// <summary>Adds the full amount, or nothing when the row cannot hold it. The caller holds the user's row lock.</summary>
+    public static bool TryAdd(IDbConnection connection, IDbTransaction transaction, int userId, IncomeRewardCategory category, IncomeRewardType type, int amount)
+    {
+        var stored = connection.QuerySingleOrDefault<int>("SELECT amount FROM user_income_rewards WHERE user_id = @userId AND category = @category AND reward_type = @type FOR UPDATE",
+            new { userId, category = (byte)category, type = (byte)type }, transaction);
+
+        if (stored > int.MaxValue - amount) {
+            return false;
+        }
+
+        Add(connection, transaction, userId, category, type, amount);
+
+        return true;
     }
 }

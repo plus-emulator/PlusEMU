@@ -2,6 +2,8 @@ using System.Data;
 using System.Text.Json;
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Catalog.Marketplace;
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.HabboHotel.Users;
@@ -135,10 +137,14 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+        var ids = request.ChestIds.Distinct().Order().ToArray();
+        // What a full chest cannot take goes to its owner. Every user row is locked up front and by id, so two payments cannot block each other.
+        var owners = request.Wired && request.PaymentIds.Length > 0 ? connection.Query<int>("SELECT DISTINCT user_id FROM items WHERE id IN @ids", new { ids }, transaction) : [];
         // The inventory owner is the same row locked by Plus inventory clearing and wallet persistence.
-        var storedCredits = connection.QuerySingleOrDefault<int?>("SELECT credits FROM users WHERE id=@UserId FOR UPDATE", request, transaction);
+        var users = connection.Query<(int Id, int Credits)>("SELECT id,credits FROM users WHERE id IN @userIds ORDER BY id FOR UPDATE",
+            new { userIds = owners.Append(request.UserId).Distinct() }, transaction).ToDictionary(user => user.Id, user => user.Credits);
 
-        if (storedCredits == null) {
+        if (!users.TryGetValue(request.UserId, out var storedCredits)) {
             return WiredChestTransferResult.Refused(WiredChestFailure.Invalid);
         }
 
@@ -150,7 +156,6 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
             return new(null, replay.Credits, [], [], replay.Figures, Replayed: true);
         }
 
-        var ids = request.ChestIds.Distinct().Order().ToArray();
         var parents = connection.Query<ItemRow>($"SELECT {ItemColumns} FROM items WHERE id IN @ids ORDER BY id FOR UPDATE", new { ids }, transaction).ToDictionary(row => row.Id);
         var rows = connection.Query<ChestRow>("SELECT item_id AS Id,kind,coins,capacity_level AS Level,settings FROM wired_chests WHERE item_id IN @ids ORDER BY item_id FOR UPDATE", new { ids }, transaction).ToArray();
 
@@ -178,7 +183,7 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
 
         var payment = paymentRows.Select(Inventory).ToArray();
         var vouchers = payment.Where(item => item.Definition.RedeemableForCredits).ToArray();
-        var walletCredits = request.LiveCredits ?? storedCredits.Value;
+        var walletCredits = request.LiveCredits ?? storedCredits;
 
         if (request.WalletDepositCredits > walletCredits) {
             return WiredChestTransferResult.Refused(WiredChestFailure.InsufficientFunds);
@@ -193,27 +198,38 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
         var deposits = new Dictionary<uint, uint>();
         var coinDeltas = rows.ToDictionary(row => row.Id, _ => 0L);
         var occupancy = chests.ToDictionary(chest => chest.Id, chest => (long)chest.Amount);
+        var overflowItems = new List<InventoryItem>();
+        // Only a wired payment may exceed the capacity, and only into a chest of the right kind whose owner can receive the rest.
+        var overflowFurniChest = OverflowChest(WiredChestKind.Furni);
+        var overflowCoinChest = OverflowChest(WiredChestKind.Coins);
 
         foreach (var item in payment.Except(vouchers)) {
             var chest = chests.FirstOrDefault(chest => chest.Kind == WiredChestKind.Furni && occupancy[chest.Id] < chest.Settings.Capacity);
 
             if (chest == null) {
-                return WiredChestTransferResult.Refused(WiredChestFailure.ChestFull);
+                if (overflowFurniChest == null) {
+                    return WiredChestTransferResult.Refused(WiredChestFailure.ChestFull);
+                }
+
+                item.OwnerId = overflowFurniChest.OwnerId;
+                overflowItems.Add(item);
+
+                continue;
             }
 
             deposits[item.Id] = chest.Id;
             occupancy[chest.Id]++;
         }
 
-        var remainingCoins = depositedCoins;
+        var overflowCoins = depositedCoins;
 
         foreach (var chest in chests.Where(chest => chest.Kind == WiredChestKind.Coins)) {
-            var put = Math.Min(remainingCoins, Math.Max(0, chest.Settings.Capacity - occupancy[chest.Id]));
+            var put = Math.Min(overflowCoins, Math.Max(0, chest.Settings.Capacity - occupancy[chest.Id]));
             coinDeltas[chest.Id] += put;
-            remainingCoins -= put;
+            overflowCoins -= put;
         }
 
-        if (remainingCoins != 0) {
+        if (overflowCoins != 0 && overflowCoinChest == null) {
             return WiredChestTransferResult.Refused(WiredChestFailure.ChestFull);
         }
 
@@ -259,17 +275,28 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
             }
         }
 
-        var credits = (long)walletCredits - request.WalletDepositCredits + withdrawnCoins;
+        var walletChange = (request.VaultCategory == null ? withdrawnCoins : 0) - request.WalletDepositCredits;
+        var credits = walletCredits + walletChange;
 
         if (credits is < 0 or > int.MaxValue || coinDeltas.Any(pair => rows.Single(row => row.Id == pair.Key).Coins + pair.Value is < 0 or > int.MaxValue)) {
             return WiredChestTransferResult.Refused(WiredChestFailure.ExceedsCapacity);
         }
 
+        if (request.VaultCategory is { } category && withdrawnCoins > 0
+                && !IncomeRewardStore.TryAdd(connection, transaction, request.UserId, category, IncomeRewardType.Credits, (int)withdrawnCoins)
+            || overflowCoins > 0
+                && !IncomeRewardStore.TryAdd(connection, transaction, (int)overflowCoinChest!.OwnerId, IncomeRewardCategory.WiredChest, IncomeRewardType.Credits, (int)overflowCoins)) {
+            transaction.Rollback();
+
+            return WiredChestTransferResult.Refused(WiredChestFailure.ExceedsCapacity);
+        }
+
         var result = new WiredChestTransferResult(null, (int)credits, received.ToArray(), request.PaymentIds,
-            new(request.Multiplier, deposits.Count, (int)depositedCoins, received.Count, (int)withdrawnCoins));
-        connection.Execute("INSERT INTO wired_chest_transactions (operation_id,user_id,room_id,source_id,log_type,result,created_at) VALUES (@operation,@UserId,@RoomId,@SourceId,@logType,@result,UTC_TIMESTAMP(6))",
-            new { operation = request.OperationId.ToString("N"), request.UserId, request.RoomId, request.SourceId, logType = (byte)request.LogType, result = JsonSerializer.Serialize(new StoredResult(result.Credits, result.Figures)) }, transaction);
-        var logId = connection.ExecuteScalar<long>("SELECT LAST_INSERT_ID()", transaction: transaction);
+            new(request.Multiplier, deposits.Count + overflowItems.Count, (int)depositedCoins, received.Count, (int)withdrawnCoins))
+        {
+            Overflow = Overflow()
+        };
+        var logId = Log(request.OperationId, request.UserId, request.LogType, new(result.Credits, result.Figures));
 
         foreach (var (itemId, chestId) in deposits) {
             RequireOne(connection.Execute("UPDATE items SET user_id=0,chest_item_id=@chestId,chest_transaction_id=@logId,chest_random_order=@randomKey WHERE id=@itemId AND user_id=@UserId AND room_id=0 AND chest_item_id IS NULL", new { itemId, chestId, logId, randomKey = Random.Shared.NextInt64(), request.UserId }, transaction));
@@ -286,15 +313,71 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
             Entry(connection, transaction, logId, old.ChestId!.Value, item.Id, false, 0);
         }
 
-        foreach (var (chestId, delta) in coinDeltas.Where(pair => pair.Value != 0)) {
-            RequireOne(connection.Execute("UPDATE wired_chests SET coins=coins+@delta WHERE item_id=@chestId AND coins+@delta>=0", new { chestId, delta }, transaction));
-            Entry(connection, transaction, logId, chestId, null, delta > 0, Math.Abs(delta));
+        foreach (var (chestId, delta) in coinDeltas) {
+            if (delta != 0) {
+                RequireOne(connection.Execute("UPDATE wired_chests SET coins=coins+@delta WHERE item_id=@chestId AND coins+@delta>=0", new { chestId, delta }, transaction));
+            }
+
+            // The overflow entered this chest too; the owner's automatic withdrawal below takes it out again.
+            var logged = delta + (chestId == overflowCoinChest?.Id ? overflowCoins : 0);
+
+            if (logged != 0) {
+                Entry(connection, transaction, logId, chestId, null, logged > 0, Math.Abs(logged));
+            }
         }
 
-        connection.Execute("UPDATE users SET credits=@credits WHERE id=@UserId", new { credits, request.UserId }, transaction);
-        transaction.Commit();
+        foreach (var item in overflowItems) {
+            RequireOne(connection.Execute("UPDATE items SET user_id=@OwnerId WHERE id=@Id AND user_id=@UserId AND room_id=0 AND chest_item_id IS NULL", new { item.Id, item.OwnerId, request.UserId }, transaction));
+            Entry(connection, transaction, logId, overflowFurniChest!.Id, item.Id, true, 0);
+        }
+
+        foreach (var overflow in result.Overflow) {
+            var withdrawalId = Log(Guid.NewGuid(), overflow.OwnerId, WiredChestLogType.AutoWithdraw,
+                new(0, new(1, 0, 0, overflow.Items.Length, overflow.Coins)));
+
+            foreach (var item in overflow.Items) {
+                Entry(connection, transaction, withdrawalId, overflowFurniChest!.Id, item.Id, false, 0);
+            }
+
+            if (overflow.Coins > 0) {
+                Entry(connection, transaction, withdrawalId, overflowCoinChest!.Id, null, false, overflow.Coins);
+            }
+        }
+
+        if (walletChange != 0) {
+            connection.Execute("UPDATE users SET credits=@credits WHERE id=@UserId", new { credits, request.UserId }, transaction);
+        }
+
+        MarketplaceCommit.Complete(database, connection, transaction, request.UserId, "chest");
 
         return result;
+
+        WiredChestSnapshot? OverflowChest(WiredChestKind kind) => request.Wired
+            ? chests.FirstOrDefault(chest => chest.Kind == kind && users.ContainsKey((int)chest.OwnerId)) : null;
+
+        WiredChestOverflow[] Overflow()
+        {
+            var parts = new List<WiredChestOverflow>();
+
+            if (overflowCoins > 0) {
+                parts.Add(new((int)overflowCoinChest!.OwnerId, (int)overflowCoins, []));
+            }
+
+            if (overflowItems.Count > 0) {
+                parts.Add(new((int)overflowFurniChest!.OwnerId, 0, overflowItems.ToArray()));
+            }
+
+            return parts.GroupBy(part => part.OwnerId)
+                .Select(owner => new WiredChestOverflow(owner.Key, owner.Sum(part => part.Coins), owner.SelectMany(part => part.Items).ToArray())).ToArray();
+        }
+
+        long Log(Guid operation, int userId, WiredChestLogType type, StoredResult stored)
+        {
+            connection.Execute("INSERT INTO wired_chest_transactions (operation_id,user_id,room_id,source_id,log_type,result,created_at) VALUES (@operation,@userId,@RoomId,@SourceId,@logType,@result,UTC_TIMESTAMP(6))",
+                new { operation = operation.ToString("N"), userId, request.RoomId, request.SourceId, logType = (byte)type, result = JsonSerializer.Serialize(stored) }, transaction);
+
+            return connection.ExecuteScalar<long>("SELECT LAST_INSERT_ID()", transaction: transaction);
+        }
     }
 
     public WiredChestLogPage ReadLog(WiredChestLogQuery query)

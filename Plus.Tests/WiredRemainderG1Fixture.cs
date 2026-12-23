@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using Plus.Communication.Flash;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Chests;
@@ -44,6 +45,7 @@ internal sealed class G1ChestStore : IWiredChestStore
     /// <summary>Raised once, after planning and before applying: the database failing at commit.</summary>
     public bool FailNextCommit;
     public int Commits;
+    public readonly Dictionary<(int UserId, IncomeRewardCategory Category), int> Vault = [];
 
     public ChestState AddChest(uint id, WiredChestKind kind, int coins = 0, params InventoryItem[] items)
     {
@@ -210,7 +212,7 @@ internal sealed class G1ChestStore : IWiredChestStore
             }
         }
 
-        var credits = (long)wallet - request.WalletDepositCredits + withdrawnCoins;
+        var credits = (long)wallet - request.WalletDepositCredits + (request.VaultCategory == null ? withdrawnCoins : 0);
 
         if (credits is < 0 or > int.MaxValue || coinDeltas.Any(pair => Chests[pair.Key].Coins + pair.Value is < 0 or > int.MaxValue)) {
             return WiredChestTransferResult.Refused(WiredChestFailure.ExceedsCapacity);
@@ -241,6 +243,10 @@ internal sealed class G1ChestStore : IWiredChestStore
             new(request.Multiplier, deposits.Count, (int)depositedCoins, received.Count, (int)withdrawnCoins));
         _done[request.OperationId] = result;
         Commits++;
+
+        if (request.VaultCategory is { } category && withdrawnCoins > 0) {
+            Vault[(request.UserId, category)] = Vault.GetValueOrDefault((request.UserId, category)) + (int)withdrawnCoins;
+        }
 
         return result;
     }
@@ -338,10 +344,13 @@ internal sealed class G1World : IDisposable
         {
             Published.Add(evt);
             Wired.Dispatch(evt);
-        });
+        }, new TestGameClientManager(id => _habbos.GetValueOrDefault(id)?.Client));
         Set(Wired, "_chests", Module);
         Store.Inventory = (userId, id) => _habbos[userId].Inventory?.Furniture.GetItem(id);
     }
+
+    /// <summary>The credits the player can claim in the games row of the vault.</summary>
+    public int Earned(G1Player player) => Store.Vault.GetValueOrDefault((player.Habbo.Id, IncomeRewardCategory.Games));
 
     /// <summary>The room's variable authority over these definitions, kept in memory: what a variable box would have loaded from the database.</summary>
     public WiredVariableModule UseVariables(params WiredVariableDefinition[] definitions)

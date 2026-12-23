@@ -1,10 +1,9 @@
 using System.Data;
-using System.Buffers.Binary;
 using System.Reflection;
 using Plus.Communication.Flash;
-using Plus.Communication.Packets.Incoming.Marketplace;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Catalog.Marketplace;
+using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.Users;
 using Xunit;
 
@@ -17,10 +16,10 @@ public class MarketplaceRedemptionTests
     public void SoldOffersArePaidOnceAndDuplicateRedeemsPayNothing()
     {
         var store = new SoldStore(25, 5);
-        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7, Username = "seller", Credits = 1000 });
+        var (client, sent) = Seller(new Habbo { Id = 7, Username = "seller", Credits = 1000 });
 
-        Redeem(store).Parse(client, Packet());
-        Redeem(store).Parse(client, Packet());
+        Redeem(store).Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace);
+        Redeem(store).Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace);
 
         Assert.Equal(1030, client.GetHabbo().Credits);
         Assert.Single(sent, message => message.Header == ServerPacketHeader.CreditBalanceComposer);
@@ -31,9 +30,9 @@ public class MarketplaceRedemptionTests
     public void CapacityExceededLeavesTheSalesQueuedAndTheWalletUntouched()
     {
         var store = new SoldStore(25);
-        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7, Username = "seller", Credits = int.MaxValue - 10 });
+        var (client, sent) = Seller(new Habbo { Id = 7, Username = "seller", Credits = int.MaxValue - 10 });
 
-        Redeem(store).Parse(client, Packet());
+        Redeem(store).Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace);
 
         Assert.Equal(int.MaxValue - 10, client.GetHabbo().Credits);
         Assert.Empty(sent);
@@ -46,9 +45,9 @@ public class MarketplaceRedemptionTests
         var store = new SoldStore(25);
         var habbo = new Habbo { Id = 7, Username = "seller", Credits = 1000 };
         typeof(Habbo).GetField("_disconnected", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(habbo, true);
-        var (client, sent) = HabbiconTestSupport.Client(habbo);
+        var (client, sent) = Seller(habbo);
 
-        Redeem(store).Parse(client, Packet());
+        Redeem(store).Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace);
 
         Assert.Equal(1000, client.GetHabbo().Credits);
         Assert.Empty(sent);
@@ -59,9 +58,9 @@ public class MarketplaceRedemptionTests
     public void RealStoreCommitsTheSellerCreditsWithTheClaimedSales()
     {
         var database = new GroupManagementTests.RecordingDatabase { OfferRows = Sold(10u, 25, 11u, 5) };
-        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7, Username = "seller", Credits = 1000 });
+        var (client, sent) = Seller(new Habbo { Id = 7, Username = "seller", Credits = 1000 });
 
-        Redeem(new MarketplaceOfferStore(database)).Parse(client, Packet());
+        Redeem(new MarketplaceOfferStore(database)).Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace);
 
         Assert.Equal(1030, client.GetHabbo().Credits);
         Assert.Equal(new[] { "commit", "dispose" }, database.Transactions);
@@ -82,9 +81,9 @@ public class MarketplaceRedemptionTests
     public void RealStoreRollsBackWhenTheWalletCannotHoldTheTotal()
     {
         var database = new GroupManagementTests.RecordingDatabase { OfferRows = Sold(10u, 25) };
-        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7, Username = "seller", Credits = int.MaxValue - 10 });
+        var (client, sent) = Seller(new Habbo { Id = 7, Username = "seller", Credits = int.MaxValue - 10 });
 
-        Redeem(new MarketplaceOfferStore(database)).Parse(client, Packet());
+        Redeem(new MarketplaceOfferStore(database)).Claim(client.GetHabbo(), IncomeRewardCategory.Marketplace);
 
         Assert.Equal(int.MaxValue - 10, client.GetHabbo().Credits);
         Assert.Contains("rollback", database.Transactions);
@@ -93,10 +92,15 @@ public class MarketplaceRedemptionTests
         Assert.Empty(sent);
     }
 
-    private static RedeemOfferCreditsEvent Redeem(IMarketplaceOfferStore store) =>
-        new(new MarketplaceRedemptionService(store));
+    private static (FlashGameClient Client, List<(uint Header, byte[] Body)> Sent) Seller(Habbo habbo)
+    {
+        var (client, sent) = HabbiconTestSupport.Client(habbo);
+        habbo.Client = client;
 
-    private static FlashIncomingPacket Packet() => new() { Buffer = Array.Empty<byte>() };
+        return (client, sent);
+    }
+
+    private static IncomeRewardService Redeem(IMarketplaceOfferStore store) => new(new GroupManagementTests.RecordingDatabase(), store);
 
     private static DataTable Sold(params object[] values)
     {
@@ -117,6 +121,8 @@ public class MarketplaceRedemptionTests
 
         public bool ListFurni(MarketplaceListing listing) => throw new NotSupportedException();
         public bool ListFurni(IReadOnlyList<MarketplaceListing> listings) => throw new NotSupportedException();
+
+        public long SoldCredits(int userId) => Sold.Sum();
 
         public int? ClaimSold(int userId, Func<int, int?> balanceAfter)
         {

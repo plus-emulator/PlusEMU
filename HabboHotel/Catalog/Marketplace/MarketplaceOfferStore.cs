@@ -21,7 +21,7 @@ public interface IMarketplaceOfferStore
     int? ClaimSold(int userId, Func<int, int?> balanceAfter);
 
     // The credits the user's sold offers wait to pay.
-    long SoldCredits(int userId) => throw new NotSupportedException();
+    long SoldCredits(int userId);
 }
 
 public sealed class MarketplaceOfferStore(IDatabase database) : IMarketplaceOfferStore

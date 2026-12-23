@@ -45,6 +45,38 @@ public sealed class GiftDataTests
     }
 
     [Fact]
+    public void AGiftFromStaffNamesItsSenderTrusted()
+    {
+        var data = FurnitureDataSnapshot.Capture(FurniExtraData.Load(Present, Stored() + "\u00051", keepLegacy: true));
+
+        Assert.Contains(new KeyValuePair<string, string>("TRUSTED_SENDER", "true"), Assert.IsType<FurnitureDataSnapshot.Map>(data).Values);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\u0005")]
+    [InlineData("\u00050")]
+    public void AGiftFromAnyoneElseDoesNotNameItsSenderTrusted(string ending)
+    {
+        var data = FurnitureDataSnapshot.Capture(FurniExtraData.Load(Present, Stored() + ending, keepLegacy: true));
+
+        Assert.DoesNotContain(Assert.IsType<FurnitureDataSnapshot.Map>(data).Values, pair => pair.Key == "TRUSTED_SENDER");
+    }
+
+    [Theory]
+    [InlineData("\u0005\u00051", false)]
+    [InlineData("\u00051\u00051", true)]
+    public void AGiftWithAHiddenSenderLeavesTheNameAndTheFigureOutOfTheMap(string ending, bool isTrusted)
+    {
+        var item = new InventoryItem { Id = 1, Definition = Present, ExtraData = FurniExtraData.Load(Present, Stored() + ending, keepLegacy: false) };
+
+        var map = Assert.IsType<FurnitureDataSnapshot.Map>(InventoryItemSnapshot.Capture(item).Data);
+
+        Assert.Equal(isTrusted ? ["MESSAGE", "EXTRA_PARAM", "state", "TRUSTED_SENDER"] : ["MESSAGE", "EXTRA_PARAM", "state"], map.Values.Select(pair => pair.Key));
+        Assert.Contains("Gemma", item.ExtraData.Serialize());
+    }
+
+    [Fact]
     public void AGiftInTheInventoryKeepsItsStoredText()
     {
         Assert.Equal(Stored(), FurniExtraData.Load(Present, Stored(), keepLegacy: false).Serialize());

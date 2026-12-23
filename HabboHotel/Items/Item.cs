@@ -461,6 +461,9 @@ public class Item
 
     public bool IsFloorItem => Definition.Type == ItemType.Floor;
 
+    /// <summary>A wrapped gift keeps its sender, message and look in the field where other furni keep their state.</summary>
+    public bool HoldsGift => Definition.InteractionType == InteractionType.Gift;
+
     public Point SquareInFront
     {
         get

@@ -10,7 +10,7 @@ internal sealed class SetRandomStateEvent(IFurnitureUseService furniture) : Room
     {
         var itemId = BuildersClubItemIds.FromWire(packet.ReadUInt());
         var parameter = packet.ReadInt();
-        furniture.Use(room, session, new(itemId, parameter));
+        furniture.UseRandomState(room, session, new(itemId, parameter));
 
         return Task.CompletedTask;
     }

@@ -25,7 +25,7 @@ public class ItemDefinition
     public bool IsPoster => Type == ItemType.Wall && ItemName == "poster";
 
     /// <summary>The client asks for a random state of these furni with a message of its own.</summary>
-    public bool HasRandomState => throw new NotImplementedException();
+    public bool HasRandomState => InteractionType == InteractionType.LoveShuffler || ItemName is "val_randomizer" or "nft_val_randomizer" or "fortune";
 
     /// <summary>The furniture row's type letter: s, i, p, e, r or b. Purchase reads this; <see cref="Type"/> only distinguishes floor and wall.</summary>
     public string ProductType { get; set; } = "s";

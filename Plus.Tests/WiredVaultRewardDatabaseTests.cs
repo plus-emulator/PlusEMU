@@ -55,13 +55,13 @@ public sealed class WiredVaultRewardDatabaseTests
     {
         using var hotel = new Hotel(coins: 20);
         var request = hotel.Reward(2, 5);
-        hotel.Sql($"CREATE TRIGGER c11_fail BEFORE {operation} ON {table} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='forced failure'");
+        hotel.Sql($"CREATE TRIGGER forced_failure BEFORE {operation} ON {table} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='forced failure'");
 
         Assert.Throws<MySqlException>(() => hotel.Store.Transfer(request));
         Assert.Equal((20, 0), (hotel.ChestCoins(), hotel.VaultCredits(2)));
         Assert.Equal(0, hotel.Number("SELECT COUNT(*) FROM wired_chest_transactions"));
 
-        hotel.Sql("DROP TRIGGER c11_fail");
+        hotel.Sql("DROP TRIGGER forced_failure");
         Assert.True(hotel.Store.Transfer(request).Succeeded);
         Assert.True(hotel.Store.Transfer(request).Replayed);
         Assert.Equal((15, 5), (hotel.ChestCoins(), hotel.VaultCredits(2)));
@@ -285,6 +285,20 @@ public sealed class WiredVaultRewardDatabaseTests
 
         Assert.Equal(1, hotel.Number("SELECT user_id FROM items WHERE id=204"));
         Assert.Equal((0, 2147483645), (hotel.ChestCoins(), hotel.VaultCredits(2, IncomeRewardCategory.WiredChest)));
+        Assert.Equal(0, hotel.Number("SELECT COUNT(*) FROM wired_chest_transactions"));
+    }
+
+    [WiredChestLogDatabaseTheory]
+    [InlineData(Coins, 204)]
+    [InlineData(Furni, 201)]
+    public void AFullChestWithoutAnOwnerRefusesThePayment(uint chest, uint payment)
+    {
+        using var hotel = new Hotel(owner: 0);
+        hotel.Capacity(chest, 0);
+
+        Assert.Equal(WiredChestFailure.ChestFull, hotel.Store.Transfer(hotel.Payment(1, chest, payment)).Failure);
+
+        Assert.Equal((1L, 0), (hotel.Number($"SELECT user_id FROM items WHERE id={payment}"), hotel.ChestCoins()));
         Assert.Equal(0, hotel.Number("SELECT COUNT(*) FROM wired_chest_transactions"));
     }
 

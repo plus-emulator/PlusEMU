@@ -22,7 +22,7 @@ public class InteractorGenericSwitch(IQuestManager quests, IRewardTrackManager r
             return;
         }
 
-        if (session == null || !hasRights || modes <= 0 || item.StateHeldByFurniOnTop) {
+        if (session == null || !hasRights || modes <= 0 || item.HoldsGift || item.StateHeldByFurniOnTop) {
             return;
         }
 

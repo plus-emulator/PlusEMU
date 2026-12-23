@@ -1,6 +1,7 @@
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Achievements;
+using Plus.HabboHotel.Camera;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
@@ -62,7 +63,7 @@ public partial class PlacedFurniRoomTests
 
         GoToFlat(RoomId);
 
-        AssertBlockedByOwner(visitor);
+        AssertBlockedByOwner(visitor, opened: true);
     }
 
     [Theory]
@@ -179,10 +180,51 @@ public partial class PlacedFurniRoomTests
         AssertBlockedByOwner(habbo);
     }
 
-    private void AssertBlockedByOwner(Habbo habbo)
+    // A Wired room forward opens a room without OpenConnection.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ARefusedWiredForwardSendsNoOpenConnection(bool loaded)
     {
-        Assert.Equal([ServerPacketHeader.CantConnectComposer, ServerPacketHeader.CloseConnectionComposer], _client.Sent);
+        var habbo = LockedRoomVisitor();
+        _room.Access = RoomAccess.Open;
+        habbo.Blocks = new([], [BlockingOwnerId]);
+
+        if (!loaded) {
+            habbo.SetHotelServices(TestGameClientManager.Empty, Proxy<IRoomManager>((_, _) => false), roomEntry: Entry(),
+                roomData: Proxy<IRoomDataLoader>((_, args) => { args[1] = _room.Data; return true; }));
+        }
+
+        _client.Sent.Clear();
+
+        habbo.PrepareRoom(RoomId, "", openConnection: false);
+
+        AssertBlockedByOwner(habbo, opened: true);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APhotoMarksOnlyTheUsersThePhotographerBlocked(bool byPhotographer)
+    {
+        var photographer = LegacyRider();
+        var habbo = _client.GetHabbo();
+        RespectTarget();
+        habbo.Blocks = byPhotographer ? new([9], []) : new([], [9]);
+
+        var users = CameraSnapshotBuilder.Capture(_room, habbo).Users;
+
+        Assert.Equal(byPhotographer, users.Single(user => user.Id == 9).Blocked);
+        Assert.False(users.Single(user => user.RoomIndex == photographer.VirtualId).Blocked);
+    }
+
+    // An entry whose connection is already open gets no second OpenConnection.
+    private void AssertBlockedByOwner(Habbo habbo, bool opened = false)
+    {
+        uint[] refusal = [ServerPacketHeader.CantConnectComposer, ServerPacketHeader.GenericErrorComposer, ServerPacketHeader.CloseConnectionComposer];
+        Assert.Equal(opened ? refusal : [ServerPacketHeader.OpenConnectionComposer, .. refusal], _client.Sent);
         Assert.Equal(5, new FlashIncomingPacket { Buffer = _client.Packets.Last(packet => packet.Header == ServerPacketHeader.CantConnectComposer).Body }.ReadInt());
+        Assert.Equal(-100004, new FlashIncomingPacket { Buffer = _client.Packets.Last(packet => packet.Header == ServerPacketHeader.GenericErrorComposer).Body }.ReadInt());
         Assert.Null(habbo.CurrentRoom);
         Assert.Null(_room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id));
     }

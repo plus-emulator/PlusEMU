@@ -50,6 +50,7 @@ public partial class PlacedFurniRoomTests
     [Theory]
     [InlineData(InteractionType.None, "chair_plasto", false)]
     [InlineData(InteractionType.Dice, "edice", false)]
+    [InlineData(InteractionType.None, "val_randomizer", true)]
     [InlineData(InteractionType.None, "nft_val_randomizer", true)]
     [InlineData(InteractionType.LoveShuffler, "my_randomizer", true)]
     [InlineData(InteractionType.Dice, "fortune", true)]

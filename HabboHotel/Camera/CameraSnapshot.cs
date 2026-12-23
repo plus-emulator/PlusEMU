@@ -124,10 +124,11 @@ public static class CameraSnapshotBuilder
         // GetRoomUsers() leaves out bots and pets, which clients still see.
         var users = room.GetRoomUserManager().GetUserList().ToArray();
 
-        return Compose(shell, items, users);
+        return Compose(shell, items, users, photographer.Blocks.Blocked);
     }
 
-    internal static CameraScene Compose(CameraRoomShell shell, IReadOnlyList<Item> items, IReadOnlyList<RoomUser> users)
+    internal static CameraScene Compose(CameraRoomShell shell, IReadOnlyList<Item> items, IReadOnlyList<RoomUser> users,
+        IReadOnlySet<int>? blockedUsers = null)
     {
         if (items.Count > MaxItems || users.Count > MaxUsers) {
             throw new InvalidOperationException("Room exceeds camera object limits");
@@ -155,7 +156,7 @@ public static class CameraSnapshotBuilder
             }
 
             if (TryReadUser(user, out var sceneUser)) {
-                sceneUsers.Add(sceneUser);
+                sceneUsers.Add(sceneUser.Type == AvatarUser && blockedUsers?.Contains(sceneUser.Id) == true ? sceneUser with { Blocked = true } : sceneUser);
             }
         }
 

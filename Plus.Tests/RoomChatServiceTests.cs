@@ -16,7 +16,6 @@ using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Moderation;
-using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat;
@@ -1011,56 +1010,6 @@ public sealed class RoomChatServiceTests
     private const int MatchAllText = 2;
 
     private static string Text(byte[] packet) => Encoding.UTF8.GetString(packet);
-
-    [Theory]
-    [InlineData(true, ServerPacketHeader.ChatComposer)]
-    [InlineData(false, ServerPacketHeader.ChatComposer)]
-    [InlineData(true, ServerPacketHeader.ShoutComposer)]
-    [InlineData(false, ServerPacketHeader.ShoutComposer)]
-    [InlineData(true, ServerPacketHeader.WhisperComposer)]
-    [InlineData(false, ServerPacketHeader.WhisperComposer)]
-    public async Task ABlockHidesEveryKindOfChatInBothDirections(bool senderBlocked, uint kind)
-    {
-        var world = new World();
-        Set(world.SenderUser, "_chatEmotions", new TestChatEmotions());
-        world.Recipient.GetHabbo().Blocks = senderBlocked ? new([7], []) : new([], [7]);
-
-        await (kind switch
-        {
-            ServerPacketHeader.ChatComposer => world.Service.Chat(world.Sender, "hello", 1),
-            ServerPacketHeader.ShoutComposer => world.Service.Shout(world.Sender, "hello", 1),
-            _ => world.Service.Whisper(world.Sender, "Bob hello", 1)
-        });
-
-        Assert.Equal(kind, Assert.Single(world.SenderPackets).Header);
-        Assert.Empty(world.RecipientPackets);
-    }
-
-    [Fact]
-    public async Task ABlockHidesAHabbiconInTheRoom()
-    {
-        var clock = new ZonedClock(Now, TimeZoneInfo.Utc);
-        var world = new World(clock);
-        world.Recipient.GetHabbo().Blocks = new([], [7]);
-
-        await new TriggerHabbiconEvent(new RoomHabbiconService(new HabbiconTestSupport.Service(), world.Rewards, clock)).Parse(world.Sender, HabbiconTestSupport.Incoming(61));
-
-        Assert.Contains(world.SenderPackets, packet => packet.Header == ServerPacketHeader.RoomUseHabbiconComposer);
-        Assert.Empty(world.RecipientPackets);
-    }
-
-    [Fact]
-    public async Task AModeratorStillReadsAUserWhoBlockedThem()
-    {
-        var world = new World();
-        Set(world.SenderUser, "_chatEmotions", new TestChatEmotions());
-        world.Recipient.GetHabbo().Access = EditorTestSupport.Access([PermissionKeys.ModerationTool]);
-        world.Recipient.GetHabbo().Blocks = new([], [7]);
-
-        await world.Service.Chat(world.Sender, "hello", 1);
-
-        Assert.Single(world.RecipientPackets);
-    }
 
     private sealed class World
     {

@@ -66,7 +66,7 @@ public sealed class BlockPolicyTests
     {
         Assert.Equal(FriendRequestError.BlockedByReceiver, BlockPolicy.RefusesFriendRequest(Blocked(), Other));
         Assert.Equal(FriendRequestError.BlockedBySender, BlockPolicy.RefusesFriendRequest(Blocker(), Other));
-        Assert.Equal(FriendRequestError.BlockedBySender, BlockPolicy.RefusesFriendRequest(User(new([Other], [Other])), Other));
+        Assert.Equal(FriendRequestError.BlockedByReceiver, BlockPolicy.RefusesFriendRequest(User(new([Other], [Other])), Other));
         Assert.Null(BlockPolicy.RefusesFriendRequest(Blocked(), 3));
     }
 

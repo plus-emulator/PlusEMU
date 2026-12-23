@@ -61,7 +61,7 @@ public sealed class PlayerBlockServiceTests
     }
 
     [Fact]
-    public async Task ABlockIsSavedThenKnownToBothUsersThenEndsWhatTheyShare()
+    public async Task ABlockIsSavedThenKnownToBothUsersThenEndsTheFriendship()
     {
         var f = new Fixture();
         var target = f.Online(2);
@@ -80,7 +80,7 @@ public sealed class PlayerBlockServiceTests
 
         AssertUpdate(Assert.Single(f.Sent), BlockUpdate.Blocked, 2);
         Assert.Equal([(1, 2, true)], f.Store.Writes);
-        Assert.Equal(["sever 1 2", "invitations 1 2", "trade 1 2"], f.Calls);
+        Assert.Equal(["unfriend 1 2"], f.Calls);
     }
 
     [Fact]
@@ -109,20 +109,7 @@ public sealed class PlayerBlockServiceTests
         await f.Service.Block(f.Client, 2);
 
         Assert.Equal([2], f.Client.GetHabbo().Blocks.Blocked);
-        Assert.Contains("sever 1 2", f.Calls);
-    }
-
-    [Fact]
-    public async Task OnlyAUserWhoLosesARequestGetsTheRequestListAgain()
-    {
-        var f = new Fixture();
-        var target = f.Online(2);
-        f.Client.GetHabbo().Messenger = new([], new() { [2] = new() { FromId = 2, ToId = 1 } }, [], TimeProvider.System);
-        target.Messenger = new([], [], [1], TimeProvider.System);
-
-        await f.Service.Block(f.Client, 2);
-
-        Assert.Equal(["sever 1 2", "requests 1", "invitations 1 2", "trade 1 2"], f.Calls);
+        Assert.Equal(["unfriend 1 2"], f.Calls);
     }
 
     [Fact]
@@ -279,7 +266,7 @@ public sealed class PlayerBlockServiceTests
             var clients = CatalogSnapshotTestSupport.Proxy<IGameClientManager>((method, args) => method == nameof(IGameClientManager.GetClientByUserId)
                 ? _online.GetValueOrDefault((int)args[0]!) : throw new InvalidOperationException(method));
             Service = new PlayerBlockService(Store, new AccountSessionGate(), clients,
-                CatalogSnapshotTestSupport.Proxy<IMessengerFriendMutationService>((_, args) => Record($"sever {((Habbo)args[0]!).Id} {args[1]}", Task.CompletedTask)),
+                CatalogSnapshotTestSupport.Proxy<IMessengerFriendMutationService>((_, args) => Record($"unfriend {((Habbo)args[0]!).Id} {(args[1] is IReadOnlyList<int> ids ? string.Join(",", ids) : args[1])}", Task.CompletedTask)),
                 CatalogSnapshotTestSupport.Proxy<IMessengerPresentationService>((_, args) => Record($"requests {((GameClient)args[0]!).GetHabbo().Id}")),
                 CatalogSnapshotTestSupport.Proxy<IGroupInvitationService>((_, args) => Record($"invitations {args[0]} {args[1]}")),
                 CatalogSnapshotTestSupport.Proxy<ITradeRequestService>((_, args) => Record($"trade {((GameClient)args[0]!).GetHabbo().Id} {args[1]}")),

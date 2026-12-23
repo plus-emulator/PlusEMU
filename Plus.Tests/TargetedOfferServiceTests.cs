@@ -1,5 +1,6 @@
 using System.Data;
 using System.Reflection;
+using Microsoft.Extensions.Logging;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming;
@@ -330,13 +331,14 @@ public sealed class TargetedOfferServiceTests
         });
         var store = new FakeStore(offers);
         var purchases = new RecordingPurchases();
+        var log = new WarningLog();
         var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 42, Username = "Dennis" });
 
-        return new(new TargetedOfferService(store, catalog, purchases, new FixedClock(Now)), client, sent, store, purchases);
+        return new(new TargetedOfferService(store, catalog, purchases, new FixedClock(Now), log), client, sent, store, purchases, log);
     }
 
     private sealed record TestContext(TargetedOfferService Service, GameClient Client, List<(uint Header, byte[] Payload)> Sent, FakeStore Store,
-        RecordingPurchases Purchases);
+        RecordingPurchases Purchases, WarningLog Log);
 
     private sealed class FakeStore(IReadOnlyList<TargetedOffer> offers) : ITargetedOfferStore
     {
@@ -394,6 +396,18 @@ public sealed class TargetedOfferServiceTests
             Calls.Add($"purchase {offerId} x{amount}");
 
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class WarningLog : ILogger<TargetedOfferService>
+    {
+        public List<string> Warnings { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            Assert.Equal(LogLevel.Warning, logLevel);
+            Warnings.Add(formatter(state, exception));
         }
     }
 

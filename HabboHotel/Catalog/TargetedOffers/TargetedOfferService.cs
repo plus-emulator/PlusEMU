@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
@@ -26,8 +27,8 @@ public interface ITargetedOfferService
     Task Purchase(GameClient session, int offerId, int amount);
 }
 
-public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogManager catalog, ICatalogPurchaseService purchases, TimeProvider clock)
-    : ITargetedOfferService
+public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogManager catalog, ICatalogPurchaseService purchases, TimeProvider clock,
+    ILogger<TargetedOfferService> logger) : ITargetedOfferService
 {
     private const int LastTrackingState = 6;
     // The client's quantity field takes no more than this.

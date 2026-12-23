@@ -137,6 +137,23 @@ public partial class PlacedFurniRoomTests
         }
     }
 
+    [Fact]
+    public async Task ABlockLeavesStaffInTheRoomOfTheBlocker()
+    {
+        var habbo = LockedRoomVisitor();
+        _room.Access = RoomAccess.Open;
+        habbo.PrepareRoom(RoomId, "");
+        habbo.Access = EditorTestSupport.Access([PermissionKeys.RoomBanOverride]);
+        var blocker = new TestClient();
+        blocker.SetHabbo(new Habbo { Id = BlockingOwnerId, Username = "host" });
+        _client.Sent.Clear();
+
+        await Blocks().Block(blocker, habbo.Id);
+
+        Assert.DoesNotContain(ServerPacketHeader.CantConnectComposer, _client.Sent);
+        Assert.Same(_room, habbo.CurrentRoom);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -202,6 +219,20 @@ public partial class PlacedFurniRoomTests
 
         static string Statuses(TestClient client) =>
             string.Concat(client.Packets.Where(packet => packet.Header == ServerPacketHeader.UserUpdateComposer).Select(packet => Encoding.UTF8.GetString(packet.Body)));
+    }
+
+    [Fact]
+    public void AViewerWhoBlockedSomeoneElseSeesTheSign()
+    {
+        var actor = ExecutorActor(1, 1);
+        var seen = Assert.IsType<TestClient>(AddHandTarget(2, 2).GetClient());
+        seen.GetHabbo().Blocks = new([8], []);
+        actor.ShowSign(3, DateTimeOffset.MaxValue);
+        seen.Packets.Clear();
+
+        ExecutorTick();
+
+        Assert.Contains("sign 3", Encoding.UTF8.GetString(Assert.Single(seen.Packets, packet => packet.Header == ServerPacketHeader.UserUpdateComposer).Body));
     }
 
     [Fact]

@@ -249,6 +249,24 @@ public sealed class RoomScopeCleanupTests
         public void PlaceWall(uint itemId, uint roomId, int x, int y, double z, int rotation, string wallPosition) => throw new NotSupportedException();
     }
 
+    [Fact]
+    public void ARandomRoomIsNeverOneOfAHiddenOwner()
+    {
+        using var f = new Fixture();
+        AddRoom(1, owner: 7, users: 5);
+        AddRoom(2, owner: 8, users: 3);
+
+        Assert.Equal(1u, f.Manager.TryGetRandomLoadedRoom(new HashSet<int>())?.Id);
+        Assert.Equal(2u, f.Manager.TryGetRandomLoadedRoom(new HashSet<int> { 7 })?.Id);
+        Assert.Null(f.Manager.TryGetRandomLoadedRoom(new HashSet<int> { 7, 8 }));
+
+        void AddRoom(uint id, int owner, int users)
+        {
+            var room = f.Create(id);
+            (room.OwnerId, room.UsersNow, room.UsersMax) = (owner, users, 10);
+        }
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly ServiceProvider _provider;

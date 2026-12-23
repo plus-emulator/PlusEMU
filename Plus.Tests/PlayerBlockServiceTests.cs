@@ -139,6 +139,60 @@ public sealed class PlayerBlockServiceTests
         Assert.Empty(f.Client.GetHabbo().Blocks.Blocked);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AskingForTheStateThatIsAlreadyThereDoesNothing(bool blocked)
+    {
+        var f = new Fixture();
+        f.Client.GetHabbo().Blocks = blocked ? new([2], []) : PlayerBlocks.None;
+
+        await (blocked ? f.Service.Block(f.Client, 2) : f.Service.Unblock(f.Client, 2));
+
+        Assert.Empty(f.Store.Writes);
+        Assert.Empty(f.Sent);
+        Assert.Empty(f.Calls);
+    }
+
+    [Fact]
+    public async Task AFullBlockListTakesNoMoreUsersButStillLetsOneGo()
+    {
+        var f = new Fixture();
+        f.Client.GetHabbo().Blocks = new(Enumerable.Range(1001, PlayerBlockService.MostBlocked - 1), []);
+        await f.Service.Block(f.Client, 2);
+        Assert.Equal([(1, 2, true)], f.Store.Writes);
+        f.Sent.Clear();
+        f.Calls.Clear();
+
+        await f.Service.Block(f.Client, 3);
+
+        Assert.Single(f.Store.Writes);
+        Assert.Empty(f.Sent);
+        Assert.Empty(f.Calls);
+
+        await f.Service.Unblock(f.Client, 2);
+        await f.Service.Block(f.Client, 3);
+
+        Assert.Equal([(1, 2, true), (1, 2, false), (1, 3, true)], f.Store.Writes);
+    }
+
+    [Fact]
+    public async Task AModeratorCannotBeBlockedButAnOldBlockCanBeTakenBack()
+    {
+        var f = new Fixture();
+        f.Staff.Add(2);
+
+        await f.Service.Block(f.Client, 2);
+
+        Assert.Empty(f.Store.Writes);
+        Assert.Empty(f.Sent);
+        Assert.Empty(f.Calls);
+
+        f.Client.GetHabbo().Blocks = new([2], []);
+        await f.Service.Unblock(f.Client, 2);
+        Assert.Equal([(1, 2, false)], f.Store.Writes);
+    }
+
     [Fact]
     public async Task AFailedSaveChangesNothing()
     {

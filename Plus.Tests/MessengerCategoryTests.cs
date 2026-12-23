@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Communication.Packets.Outgoing.FriendList;
+using Plus.Core.Settings;
+using Plus.HabboHotel.Cache;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
@@ -104,6 +106,36 @@ public class MessengerCategoryTests
         await second!;
 
         Assert.Equal(["School", "Work"], told);
+    }
+
+    [Fact]
+    public async Task CategoriesShownWhileTheFriendListGoesOutComeAfterIt()
+    {
+        var habbo = HabboWith(Buddy(7, "Ada"));
+        var (client, sent) = HabbiconTestSupport.Client(habbo);
+        habbo.Client = client;
+        await new MessengerEventSynchronizer(Clients).UserLoggedIn(habbo);
+        sent.Clear();
+        var record = client.SendCallback!;
+        Task? shown = null;
+        client.SendCallback = args =>
+        {
+            var result = record(args);
+
+            if (shown == null) {
+                shown = Task.Run(() => habbo.Messenger!.ShowCategories(new([new(1, "School")], ImmutableDictionary<int, int>.Empty.Add(7, 1))));
+                shown.Wait(100);
+            }
+
+            return result;
+        };
+
+        await new MessengerPresentationService(new RecordingConsoleStore(), CatalogSnapshotTestSupport.Proxy<ICacheManager>((_, _) => null),
+            CatalogSnapshotTestSupport.Proxy<ISettingsManager>((_, _) => null)).ShowFriendList(client);
+        await shown!;
+
+        Assert.Equal([ServerPacketHeader.MessengerInitComposer, ServerPacketHeader.BuddyListComposer, ServerPacketHeader.FriendListUpdateComposer],
+            sent.Select(packet => packet.Header));
     }
 
     [Fact]

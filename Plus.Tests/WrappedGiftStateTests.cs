@@ -32,15 +32,16 @@ public sealed class WrappedGiftStateTests
     [InlineData("wf_act_toggle_to_rnd", false)]
     public void WiredTogglesOtherFurniButNotAWrappedGift(string action, bool sequenced)
     {
-        for (var seed = 0; seed < 8; seed++) {
+        for (var attempt = 0; attempt < 64; attempt++) {
             var gift = Furni(InteractionType.Gift, GiftText);
 
-            Assert.False(Run(Toggle(action), action, gift, sequenced, seed));
+            Assert.False(Run(Toggle(action), action, gift, sequenced));
             Assert.Equal(GiftText, gift.LegacyDataString);
         }
 
         var other = Furni(InteractionType.None, "0");
-        Assert.Contains(Enumerable.Range(0, 8), seed => Run(Toggle(action), action, other, sequenced, seed));
+        // A random toggle can pick the state the furni already has.
+        Assert.Contains(Enumerable.Range(0, 64), _ => Run(Toggle(action), action, other, sequenced));
         Assert.Equal("1", other.LegacyDataString);
 
         static WiredConfiguration Toggle(string action)
@@ -78,8 +79,8 @@ public sealed class WrappedGiftStateTests
         Assert.Equal("1", GamePlugins.Furni(Furni(InteractionType.None, "1")).State);
     }
 
-    private static bool Run(WiredConfiguration configuration, string action, Item item, bool sequenced, int seed = 1)
-        => new WiredMovementActions(new Random(seed)).Execute(action, configuration, [item], [], [],
+    private static bool Run(WiredConfiguration configuration, string action, Item item, bool sequenced)
+        => new WiredMovementActions().Execute(action, configuration, [item], [], [],
             (_, _, _, _, _) => false, (_, _, _, _, _) => false, (target, state) => target.LegacyDataString = state,
             sequenced ? (target, nextState) =>
             {

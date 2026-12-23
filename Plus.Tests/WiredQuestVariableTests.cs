@@ -38,7 +38,7 @@ public sealed class WiredQuestVariableTests
     private static Habbo Player(params (int Quest, int Progress)[] progress)
     {
         var habbo = (Habbo)RuntimeHelpers.GetUninitializedObject(typeof(Habbo));
-        habbo.Quests = progress.ToDictionary(pair => pair.Quest, pair => pair.Progress);
+        habbo.Quests = new(progress.ToDictionary(pair => pair.Quest, pair => pair.Progress));
 
         return habbo;
     }
@@ -494,7 +494,7 @@ public sealed class WiredQuestVariableTests
         public Quest? GetNextQuestInSeries(string category, int number) => throw new NotSupportedException();
         public void GetList(GameClient session, ClientPacket? message) => throw new NotSupportedException();
         public void QuestReminder(GameClient session, int questId) => throw new NotSupportedException();
-        public void Cancel(GameClient session) => throw new NotSupportedException();
+        public void Cancel(GameClient session, int questId) => throw new NotSupportedException();
         public void StartNext(GameClient session) => throw new NotSupportedException();
 
         public void Start(GameClient session, int questId)

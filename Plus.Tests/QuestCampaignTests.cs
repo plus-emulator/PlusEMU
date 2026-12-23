@@ -543,7 +543,7 @@ public sealed class QuestCampaignTests
     private static (GameClient Client, List<(uint Header, byte[] Payload)> Sent) Player(int activeQuest, params (int Quest, int Progress)[] progress)
     {
         var stats = new HabboStats(0, 0, 0, 0, 0, 0, 0, activeQuest, 0, "");
-        var habbo = new Habbo { Id = 7, HabboStats = stats, Quests = progress.ToDictionary(pair => pair.Quest, pair => pair.Progress) };
+        var habbo = new Habbo { Id = 7, HabboStats = stats, Quests = new(progress.ToDictionary(pair => pair.Quest, pair => pair.Progress)) };
 
         return HabbiconTestSupport.Client(habbo);
     }

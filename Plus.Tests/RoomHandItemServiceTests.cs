@@ -48,6 +48,24 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(moderator ? 2 : 0, _client.Sent.Count);
     }
 
+    // The receiver sees who gave the item: the giver's room unit id, then the item.
+    [Fact]
+    public void GivingAHandItemTellsOnlyTheReceiverWhoGaveIt()
+    {
+        var actor = LegacyRider();
+        actor.CarryItemId = 7;
+        actor.CarryTimer = 20;
+        var target = AddHandTarget(actor.X + 1, actor.Y);
+        var receiver = Assert.IsType<TestClient>(target.GetClient());
+        new RoomAvatarActionService(TimeProvider.System, null!, null!).GiveHandItem(_room, _client, 9);
+        var received = Assert.Single(receiver.Packets, packet => packet.Header == ServerPacketHeader.HandItemReceivedComposer);
+        var body = new Plus.Communication.Flash.FlashIncomingPacket { Buffer = received.Body };
+        Assert.Equal(actor.VirtualId, body.ReadInt());
+        Assert.Equal(7, body.ReadInt());
+        Assert.False(body.HasDataRemaining());
+        Assert.DoesNotContain(ServerPacketHeader.HandItemReceivedComposer, _client.Sent);
+    }
+
     private RoomUser AddHandTarget(int x = 0, int y = 0, int danceId = 0)
     {
         var client = new TestClient();

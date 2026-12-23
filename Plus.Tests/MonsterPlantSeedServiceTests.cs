@@ -409,6 +409,7 @@ public sealed class MonsterPlantSeedServiceTests
         public void UseOneWayGate(Room room, GameClient session, uint itemId) { }
         public void UseWall(Room room, GameClient session, FurnitureUseRequest request) { }
         public void UseHabboWheel(Room room, GameClient session, uint itemId) { }
+        public void UseRandomState(Room room, GameClient session, FurnitureUseRequest request) { }
     }
 
     private sealed class MovingClock : TimeProvider

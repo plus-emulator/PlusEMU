@@ -48,9 +48,8 @@ public sealed class QuestWireComposerTests
         var stats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 42, 0, "");
         var habbo = new Habbo { Id = 7, HabboStats = stats, Quests = new() { [42] = 4 } };
         var (client, _) = HabbiconTestSupport.Client(habbo);
-        var quest = new Quest(42, "social", 2, QuestType.SocialChat, 5, "talk", 10, "bit", 3,
-            DateTimeOffset.FromUnixTimeSeconds(6), null);
-        var composer = new QuestStartedComposer(QuestWireDataFactory.Create(client, quest, 7));
+        var quest = new Quest(42, "social", 2, QuestType.SocialChat, 5, "talk", 10, "bit", 3);
+        var composer = new QuestStartedComposer(QuestWireDataFactory.Create(client, quest, 7, null));
         var first = new HabbiconTestSupport.RecordingPacket();
         composer.Compose(first);
 
@@ -92,40 +91,27 @@ public sealed class QuestWireComposerTests
     }
 
     [Fact]
-    public void FactorySendsSortOrderChainCodeAndTimeLeftUntilTheQuestEnds()
+    public void FactorySendsSortOrderChainCodeAndTimeLeftUntilTheQuestCloses()
     {
         var stats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 2370, 0, "");
         var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = 7, HabboStats = stats });
         var end = new DateTimeOffset(2026, 12, 31, 0, 0, 0, TimeSpan.Zero);
         var seasonal = new Quest(2370, "dec26_games", 1, QuestType.CustomWiredAction, 1, "1795686837869", 1, "", -1,
-            new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), end, "1795686706974", 1);
+            new(new Plus.HabboHotel.Campaigns.CampaignId(2)), "1795686706974", 1);
 
-        var started = QuestWireDataFactory.Create(client, seasonal, 25, now: end.AddSeconds(-2106826.6));
+        var started = QuestWireDataFactory.Create(client, seasonal, 25, end, now: end.AddSeconds(-2106826.6));
 
         Assert.Equal("CUSTOM_WIRED_ACTION", started.ActionName);
         Assert.Equal(1, started.SortOrder);
         Assert.Equal("1795686706974", started.ChainCode);
         Assert.Equal(2106826, started.SecondsLeft);
-        Assert.Equal(0, QuestWireDataFactory.Create(client, seasonal, 25, now: end.AddSeconds(5)).SecondsLeft);
+        Assert.Equal(0, QuestWireDataFactory.Create(client, seasonal, 25, end, now: end.AddSeconds(5)).SecondsLeft);
 
-        var classic = new Quest(299, "battleball", 1, QuestType.ExploreFindItem, 1, "FINDBBCOUNTER", 0, "", -1, null, null, sortOrder: 7);
-        var listed = QuestWireDataFactory.Create(client, classic, 22, now: end);
+        var classic = new Quest(299, "battleball", 1, QuestType.ExploreFindItem, 1, "FINDBBCOUNTER", 0, "", -1, null, sortOrder: 7);
+        var listed = QuestWireDataFactory.Create(client, classic, 22, null, now: end);
 
         Assert.Equal(7, listed.SortOrder);
         Assert.Equal(Quest.MainChain, listed.ChainCode);
         Assert.Null(listed.SecondsLeft);
     }
-
-    [Fact]
-    public void QuestEndBoundaryIsExplicitAndNullSafe()
-    {
-        var deadline = new DateTimeOffset(2040, 1, 2, 3, 4, 5, TimeSpan.Zero);
-        Assert.False(QuestWithLock(null).IsEndedAt(deadline));
-        Assert.False(QuestWithLock(deadline).IsEndedAt(deadline.AddTicks(-1)));
-        Assert.True(QuestWithLock(deadline).IsEndedAt(deadline));
-        Assert.True(QuestWithLock(deadline).IsEndedAt(deadline.AddTicks(1)));
-    }
-
-    private static Quest QuestWithLock(DateTimeOffset? locksAt) =>
-        new(42, "social", 1, QuestType.SocialChat, 1, "talk", 10, "", 3, null, locksAt);
 }

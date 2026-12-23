@@ -34,7 +34,6 @@ internal class UpdateCommand : IChatCommand
     private readonly IModerationManager _moderationManager;
     private readonly INavigatorManager _navigatorManager;
     private readonly IAccessControl _permissionManager;
-    private readonly IQuestManager _questManager;
     private readonly IWordFilterManager _wordFilterManager;
     private readonly IAchievementManager _achievementManager;
     private readonly IGameDataManager _gameDataManager;
@@ -61,7 +60,6 @@ internal class UpdateCommand : IChatCommand
         IModerationManager moderationManager,
         INavigatorManager navigatorManager,
         IAccessControl permissionManager,
-        IQuestManager questManager,
         IWordFilterManager wordFilterManager,
         IAchievementManager achievementManager,
         IGameDataManager gameDataManager,
@@ -83,7 +81,6 @@ internal class UpdateCommand : IChatCommand
         _moderationManager = moderationManager;
         _navigatorManager = navigatorManager;
         _permissionManager = permissionManager;
-        _questManager = questManager;
         _wordFilterManager = wordFilterManager;
         _achievementManager = achievementManager;
         _gameDataManager = gameDataManager;
@@ -231,7 +228,8 @@ internal class UpdateCommand : IChatCommand
                         break;
                     }
 
-                    _questManager.Init();
+                    // Quests can move to another campaign, so the campaigns are read again too.
+                    _campaigns.Reload().GetAwaiter().GetResult();
                     session.SendWhisper("Quest definitions successfully updated.");
                     break;
                 }

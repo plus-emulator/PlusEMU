@@ -49,7 +49,7 @@ public sealed class QuestProgressStore(IDatabase database) : IQuestProgressStore
         connection.Execute("DELETE FROM user_quests WHERE user_id=@userId AND quest_id=@questId AND COALESCE(progress,0) < @goal",
             new { userId, questId, goal = OpenBelow(quest) }, transaction);
 
-        if (connection.Execute("UPDATE user_statistics SET quest_id=0 WHERE id=@userId LIMIT 1", new { userId }, transaction) != 1) {
+        if (connection.Execute("UPDATE user_statistics SET quest_id=IF(quest_id=@questId,0,quest_id) WHERE id=@userId LIMIT 1", new { userId, questId }, transaction) != 1) {
             throw new InvalidOperationException("Quest cancellation was not persisted.");
         }
 
@@ -68,7 +68,7 @@ public sealed class QuestProgressStore(IDatabase database) : IQuestProgressStore
             return false;
         }
 
-        if (completed && connection.Execute("UPDATE user_statistics SET quest_id=0 WHERE id=@userId LIMIT 1", new { userId }, transaction) != 1) {
+        if (completed && connection.Execute("UPDATE user_statistics SET quest_id=IF(quest_id=@questId,0,quest_id) WHERE id=@userId LIMIT 1", new { userId, questId }, transaction) != 1) {
             throw new InvalidOperationException("Quest completion was not persisted.");
         }
 
@@ -114,7 +114,7 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
         }
 
         store.Cancel(habbo.Id, quest);
-        stats.QuestId = 0;
+        stats.TryClearQuest(quest.Id);
         session.Send(new QuestAbortedComposer(quests.Wire(session, quest)));
         quests.GetList(session, null);
     }
@@ -161,6 +161,15 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
         }
 
         stats.QuestId = quest.Id;
+
+        // The quest can end during the save. The timer then missed it, because it was not active yet.
+        if (!quests.IsOpen(quest)) {
+            stats.TryClearQuest(quest.Id);
+            quests.GetList(session, null);
+
+            return;
+        }
+
         quests.GetList(session, null);
         session.Send(new QuestStartedComposer(quests.Wire(session, quest)));
     }

@@ -68,6 +68,10 @@ FROM (
   HAVING COUNT(`unlocks_at`) + COUNT(`locks_at`) > 0
 ) AS `windows`;
 
+-- Without any time in xmas2012 there is no window to take, but the list never showed these quests either.
+INSERT IGNORE INTO `quest_campaign_groups` (`base`, `code`, `starts_at`, `ends_at`, `enabled`)
+SELECT DISTINCT 'xmas2012', 'xmas2012', NULL, NULL, 0 FROM `quest_campaign_rows` WHERE `base` = 'xmas2012';
+
 CREATE TEMPORARY TABLE `quest_campaign_codes` (
   `base` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,

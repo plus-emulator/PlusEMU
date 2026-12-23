@@ -339,6 +339,53 @@ public sealed class QuestProgressServiceTests
         Assert.DoesNotContain(sent, packet => packet.Header == ServerPacketHeader.QuestStartedComposer);
     }
 
+    [Fact]
+    public void EnteringARoomWithAnEndedQuestExpiresItInsteadOfRemindingIt()
+    {
+        var quest = GamesQuest(30, goal: 3);
+        var (manager, _, _, _) = Live([quest], end: Now);
+        var (client, sent) = Client(7, quest.Id);
+
+        manager.QuestReminder(client, quest.Id);
+
+        Assert.Equal([(true, quest.Id)], Cancelled(sent));
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
+        Assert.DoesNotContain(sent, packet => packet.Header == ServerPacketHeader.QuestStartedComposer);
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(true, 2)]
+    [InlineData(false, 1)]
+    public void AQuestStartedDuringTheSaveOfAnotherStaysActive(bool saved, int goal)
+    {
+        var quest = new Quest(30, "dec26_games", 1, QuestType.SocialChat, goal, "chat", 5, "", 0, new(GamesId), "chain");
+        var next = new Quest(31, "dec26_games", 2, QuestType.SocialChat, 1, "chat", 5, "", 0, new(GamesId), "chain");
+        var (manager, store, _, _) = Live([quest, next], end: Now.AddDays(1));
+        var (client, _) = Client(7, quest.Id);
+        store.Saves = saved;
+        store.OnSave = () => client.GetHabbo().HabboStats!.QuestId = 99;
+
+        manager.ProgressUserQuest(client, QuestType.SocialChat);
+
+        Assert.Equal(99, client.GetHabbo().HabboStats!.QuestId);
+        Assert.Empty(store.Starts);
+    }
+
+    [Fact]
+    public void AQuestThatEndsDuringItsStartIsNotActive()
+    {
+        var quest = GamesQuest(30, goal: 3);
+        var (manager, _, _, clock) = Live([quest], end: Now.AddMilliseconds(5));
+        var (client, sent) = Client(7);
+
+        new QuestProgressService(new RecordingStore(() => clock.Advance(TimeSpan.FromMilliseconds(10))), manager).Start(client, quest.Id);
+
+        Assert.Equal(0, client.GetHabbo().HabboStats!.QuestId);
+        Assert.DoesNotContain(sent, packet => packet.Header == ServerPacketHeader.QuestStartedComposer);
+        Assert.Contains(sent, packet => packet.Header == ServerPacketHeader.QuestListComposer);
+    }
+
     [Theory]
     [InlineData("campaign")]
     [InlineData("day")]
@@ -467,6 +514,7 @@ public sealed class QuestProgressServiceTests
         public (bool Started, int Progress) Result { get; set; } = (true, 0);
         public List<int> Cancels { get; } = [];
         public Action? OnSave { get; set; }
+        public bool Saves { get; set; } = true;
         public List<(int UserId, int QuestId)> Starts { get; } = [];
         public List<(int UserId, int QuestId, int Progress, bool Completed)> Progress { get; } = [];
         public bool TryStart(int userId, Quest quest, out int progress)
@@ -499,7 +547,7 @@ public sealed class QuestProgressServiceTests
             OnSave?.Invoke();
             Progress.Add((userId, quest.Id, progress, completed));
 
-            return true;
+            return Saves;
         }
     }
 

@@ -287,7 +287,7 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
 
         // Only a write that moves an open saved row counts, so a completed quest never pays again.
         if (!_progressStore.SaveProgress(session.GetHabbo().Id, quest, totalProgress, completeQuest)) {
-            stats.QuestId = 0;
+            stats.TryClearQuest(quest.Id);
             GetList(session, null);
 
             return;
@@ -306,9 +306,13 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
 
         _messengerDataLoader.BroadcastStatusUpdate(session.GetHabbo(), MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
         session.Send(new QuestCompletedComposer(Wire(session, quest, QuestWireKind.Completed)));
-        stats.QuestId = 0;
         session.GetHabbo().QuestLastCompleted = quest.Id;
-        StartNextInChain(session, stats, quest);
+
+        // A quest that the player started during the save stays active.
+        if (stats.TryClearQuest(quest.Id)) {
+            StartNextInChain(session, stats, quest);
+        }
+
         GetList(session, null);
         PayReward(session, quest);
     }
@@ -399,6 +403,16 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
             return;
         }
 
-        session.Send(new QuestStartedComposer(Wire(session, quest)));
+        if (!IsOpen(quest)) {
+            if (EndExpired(session, quest)) {
+                GetList(session, null);
+            }
+
+            return;
+        }
+
+        if (session.GetHabbo()?.HabboStats?.QuestId == quest.Id) {
+            session.Send(new QuestStartedComposer(Wire(session, quest)));
+        }
     }
 }

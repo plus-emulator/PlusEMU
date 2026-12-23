@@ -2,6 +2,7 @@ using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
+using Plus.Communication.RCON.Commands.Hotel;
 using Plus.Database;
 using Plus.Database.Migrator;
 using Plus.HabboHotel.Campaigns;
@@ -167,6 +168,39 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
         Assert.False(xmas.Window.Enabled);
         Assert.Equal(CampaignContent.Quests, xmas.Contents);
         Assert.Equal(CampaignContent.RewardTrack, book.Find(Code("introduction"))!.Contents);
+    }
+
+    [Fact]
+    public async Task TheRconQuestReloadReadsTheCampaignsAgain()
+    {
+        var campaigns = new FixedCampaigns();
+
+        Assert.True(await new ReloadQuestsCommand(campaigns).TryExecute([]));
+        Assert.Equal(1, campaigns.Reloads);
+    }
+
+    [RoomComponentDatabaseFact]
+    public void Xmas2012WithoutAnyTimeStaysHidden()
+    {
+        var schema = "quests_untimed_" + Guid.NewGuid().ToString("N");
+        using var server = fresh.Server();
+        server.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+        try {
+            using var connection = new MySqlConnection(new MySqlConnectionStringBuilder(fresh.ConnectionString) { Database = schema }.ConnectionString);
+            connection.Execute(OldSchema);
+            connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/213_Campaigns.sql")));
+            connection.Execute("INSERT INTO quests (id, type) VALUES (143, 'xmas2012_1'), (144, 'xmas2012_2'), (6, 'social')");
+            RunMigration(connection);
+            RunMigration(connection);
+
+            Assert.Equal(["6||", "143|xmas2012|0", "144|xmas2012|0"], connection.Query<string>(
+                "SELECT CONCAT(q.id, '|', IFNULL(c.code, ''), '|', IFNULL(q.closes_after_seconds, '')) FROM quests q LEFT JOIN campaigns c ON c.id = q.campaign_id ORDER BY q.id"));
+            Assert.Equal((1, 0), connection.QuerySingle<(int, int)>("SELECT COUNT(*), MAX(enabled) FROM campaigns"));
+        }
+        finally {
+            server.Execute($"DROP DATABASE `{schema}`");
+        }
     }
 
     [RoomComponentDatabaseFact]

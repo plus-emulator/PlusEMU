@@ -28,12 +28,13 @@ public sealed class CampaignStore(IDatabase database, ILogger<CampaignStore> log
     private const string Columns = "id, code, name, owner, enabled, starts_at AS StartsAt, ends_at AS EndsAt, promo_title AS PromoTitle, " +
         "promo_image AS PromoImage, promo_link AS PromoLink, revision, updated_by AS UpdatedBy, updated_at AS UpdatedAt";
 
+    private const string Contents = ", EXISTS (SELECT 1 FROM reward_tracks WHERE reward_tracks.campaign_id = campaigns.id) AS HasRewardTrack, " +
+        "EXISTS (SELECT 1 FROM quests WHERE quests.campaign_id = campaigns.id) AS HasQuests";
+
     public async Task<IReadOnlyList<Campaign>> LoadAll()
     {
         using var connection = database.Connection();
-        var rows = await connection.QueryAsync<Row>("SELECT " + Columns + ", " +
-            "EXISTS (SELECT 1 FROM reward_tracks WHERE reward_tracks.campaign_id = campaigns.id) AS HasRewardTrack, " +
-            "EXISTS (SELECT 1 FROM quests WHERE quests.campaign_id = campaigns.id) AS HasQuests FROM campaigns ORDER BY id");
+        var rows = await connection.QueryAsync<Row>("SELECT " + Columns + Contents + " FROM campaigns ORDER BY id");
 
         var campaigns = new List<Campaign>();
 
@@ -124,7 +125,7 @@ public sealed class CampaignStore(IDatabase database, ILogger<CampaignStore> log
 
         await WriteAudit(connection, transaction, stored!, audit);
 
-        return new CampaignEditResult(CampaignEditError.None, stored);
+        return new CampaignEditResult(CampaignEditError.None, content == null ? stored : await Find(connection, transaction, code));
     });
 
     public Task<CampaignEditResult> Delete(CampaignCode code, int revision, CampaignAudit audit, Func<Campaign, bool> mayDelete) => InTransaction(async (connection, transaction) =>
@@ -168,7 +169,7 @@ public sealed class CampaignStore(IDatabase database, ILogger<CampaignStore> log
 
     private static async Task<Campaign?> Find(IDbConnection connection, IDbTransaction transaction, CampaignCode code, bool lockRow = false)
     {
-        var row = await connection.QuerySingleOrDefaultAsync<Row>("SELECT " + Columns + " FROM campaigns WHERE code = @code" + (lockRow ? " FOR UPDATE" : ""),
+        var row = await connection.QuerySingleOrDefaultAsync<Row>("SELECT " + Columns + Contents + " FROM campaigns WHERE code = @code" + (lockRow ? " FOR UPDATE" : ""),
             new { code = code.Value }, transaction);
 
         return row?.Capture();

@@ -135,6 +135,18 @@ public sealed class QuestCampaignTests
     }
 
     [Fact]
+    public void AQuestChangesOnlyInsideItsCampaign()
+    {
+        var never = Daily(150, 6, null, 0);
+        var book = Book(Xmas(new(true, Start, Start.AddDays(1))));
+
+        Assert.Null(Door2.NextChangeAfter(book, Start.AddHours(1)));
+        Assert.Null(Door1.NextChangeAfter(book, Start.AddHours(1)));
+        Assert.Null(never.NextChangeAfter(book, Start.AddDays(-1)));
+        Assert.Equal(Start.AddDays(1), Door1.NextChangeAfter(Book(Xmas(new(true, Start, End))), Start.AddHours(1)));
+    }
+
+    [Fact]
     public void TheListShowsOnlyTheDoorsThatAreOpenThatDay()
     {
         var (manager, campaigns, clock, _) = Manager([Social, Door1, Door2, Door3], Xmas(new(true, Start, Start.AddDays(30))));

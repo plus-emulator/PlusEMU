@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Camera;
@@ -40,7 +41,8 @@ public sealed record CameraSceneUser(
     string Gesture,
     int Effect,
     int HandItem,
-    int Dance);
+    int Dance,
+    bool Blocked = false);
 
 public sealed record CameraScene(
     uint RoomId,
@@ -96,9 +98,7 @@ public static class CameraSnapshotBuilder
         @"(?:https?:|data:|blob:|javascript:|file:|//)|\u0000",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
-    public static CameraScene Build(Room room) => Capture(room);
-
-    public static CameraScene Capture(Room room)
+    public static CameraScene Capture(Room room, Habbo photographer)
     {
         ArgumentNullException.ThrowIfNull(room);
         var map = room.GetGameMap();
@@ -124,10 +124,11 @@ public static class CameraSnapshotBuilder
         // GetRoomUsers() leaves out bots and pets, which clients still see.
         var users = room.GetRoomUserManager().GetUserList().ToArray();
 
-        return Compose(shell, items, users);
+        return Compose(shell, items, users, photographer.Blocks.Blocked);
     }
 
-    internal static CameraScene Compose(CameraRoomShell shell, IReadOnlyList<Item> items, IReadOnlyList<RoomUser> users)
+    internal static CameraScene Compose(CameraRoomShell shell, IReadOnlyList<Item> items, IReadOnlyList<RoomUser> users,
+        IReadOnlySet<int>? blockedUsers = null)
     {
         if (items.Count > MaxItems || users.Count > MaxUsers) {
             throw new InvalidOperationException("Room exceeds camera object limits");
@@ -155,7 +156,7 @@ public static class CameraSnapshotBuilder
             }
 
             if (TryReadUser(user, out var sceneUser)) {
-                sceneUsers.Add(sceneUser);
+                sceneUsers.Add(sceneUser.Type == AvatarUser && blockedUsers?.Contains(sceneUser.Id) == true ? sceneUser with { Blocked = true } : sceneUser);
             }
         }
 

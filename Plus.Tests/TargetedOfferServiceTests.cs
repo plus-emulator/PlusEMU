@@ -213,10 +213,30 @@ public sealed class TargetedOfferServiceTests
         context.Service.SendNext(context.Client);
         await context.Service.Purchase(context.Client, 3, most + 1);
         Assert.Empty(context.Purchases.Calls);
+        Assert.Equal(most, Shown(context));
         await context.Service.Purchase(context.Client, 3, most);
 
         Assert.Single(context.Purchases.Calls);
-        Assert.Equal(most, Shown(context));
+    }
+
+    // The client closes an offer that it sold up to the shown limit and keeps the bubble of every other one.
+    [Theory]
+    [InlineData(100, 5000, true)]
+    [InlineData(99, 5000, false)]
+    [InlineData(100, 100, false)]
+    public async Task AnOfferSoldUpToTheShownLimitComesBackAsItsBubbleWhileMoreIsLeft(int amount, int limit, bool shownAgain)
+    {
+        var context = Context([Winter() with { TrackingState = 1, Purchased = 0, PurchaseLimit = limit, Price = new(1, 0, 0) }], [CatalogOffer(30, "chair_offer")]);
+
+        await context.Service.Purchase(context.Client, 3, amount);
+
+        if (!shownAgain) {
+            Assert.Empty(context.Sent);
+
+            return;
+        }
+
+        Assert.Equal([4, 3], Ints(Single(context, ServerPacketHeader.TargetedOfferComposer), 2));
     }
 
     [Theory]
@@ -449,7 +469,7 @@ public sealed class TargetedOfferServiceTests
             return offer != null;
         });
         var store = new FakeStore(offers);
-        var purchases = new RecordingPurchases();
+        var purchases = new RecordingPurchases(store);
         var log = new WarningLog();
         var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 42, Username = "Dennis" });
 
@@ -464,12 +484,13 @@ public sealed class TargetedOfferServiceTests
         public List<(int UserId, int OfferId, int State)> States { get; } = [];
         public List<(IDbConnection, IDbTransaction, int, int, int, DateTimeOffset)> Claims { get; } = [];
         public bool ClaimSucceeds { get; set; } = true;
+        public int Sold { get; set; }
 
         public IReadOnlyList<TargetedOffer> Available(int userId, DateTimeOffset now)
         {
             Assert.Equal((42, Now), (userId, now));
 
-            return offers;
+            return offers.Select(offer => offer with { Purchased = offer.Purchased + Sold }).Where(offer => offer.Remaining > 0).ToList();
         }
 
         public bool SaveState(int userId, int offerId, int trackingState)
@@ -489,7 +510,7 @@ public sealed class TargetedOfferServiceTests
 
     private sealed record TargetedPurchase(CatalogPage Page, CatalogOffer Offer, int Amount, CatalogPrice Total, Func<IDbConnection, IDbTransaction, bool> Claim);
 
-    private sealed class RecordingPurchases : ICatalogPurchaseService
+    private sealed class RecordingPurchases(FakeStore store) : ICatalogPurchaseService
     {
         public List<TargetedPurchase> Calls { get; } = [];
 
@@ -499,6 +520,7 @@ public sealed class TargetedOfferServiceTests
             Func<IDbConnection, IDbTransaction, bool> claim)
         {
             Calls.Add(new(page, offer, amount, total, claim));
+            store.Sold += amount;
 
             return Task.FromResult(true);
         }

@@ -90,7 +90,7 @@ public sealed class BlockPolicyTests
             var (header, payload) = Assert.Single(sent);
             Assert.Equal(ServerPacketHeader.MessengerErrorComposer, header);
             var packet = new FlashIncomingPacket { Buffer = payload };
-            Assert.Equal((0, code), (packet.ReadInt(), packet.ReadInt()));
+            Assert.Equal((39, code), (packet.ReadInt(), packet.ReadInt()));
             Assert.Empty(user.Messenger.OutstandingFriendRequests);
         }
     }

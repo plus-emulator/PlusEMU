@@ -2,7 +2,10 @@ namespace Plus.HabboHotel.Catalog.TargetedOffers;
 
 public static class TargetedOfferRules
 {
-    /// <summary>The most of an offer that one purchase sells, or 0 when a targeted offer cannot sell it.</summary>
+    /// <summary>
+    /// The most of an offer that one purchase sells, or 0 when a targeted offer cannot sell it. One purchase creates at most 100 furni,
+    /// but an offer that has more than 100 furni by itself still sells once at a time.
+    /// </summary>
     public static int MostPerPurchase(CatalogOffer offer)
     {
         // The offer window has no input for a pet name, a group, a trophy text or a badge.

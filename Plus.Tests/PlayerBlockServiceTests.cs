@@ -117,8 +117,10 @@ public sealed class PlayerBlockServiceTests
         await f.Service.Block(f.Client, 1);
         await f.Service.Unblock(f.Client, 1);
         Assert.Empty(f.Store.Writes);
-        f.Store.Refused = true;
+        f.Store.Missing = true;
         await f.Service.Block(f.Client, 99);
+        await f.Service.Block(f.Client, 99);
+        Assert.Empty(f.PermissionReads);
         Assert.Empty(f.Sent);
         Assert.Empty(f.Calls);
         Assert.Empty(f.Client.GetHabbo().Blocks.Blocked);
@@ -179,6 +181,21 @@ public sealed class PlayerBlockServiceTests
     }
 
     [Fact]
+    public async Task AnOnlineModeratorIsKnownWithoutAQuery()
+    {
+        var f = new Fixture();
+        f.Online(2).Access = EditorTestSupport.Access([PermissionKeys.ModerationTool]);
+        f.Online(3);
+
+        await f.Service.Block(f.Client, 2);
+        await f.Service.Block(f.Client, 3);
+
+        Assert.Equal([(1, 3, true)], f.Store.Writes);
+        Assert.Empty(f.PermissionReads);
+        Assert.Empty(f.Store.ExistenceReads);
+    }
+
+    [Fact]
     public async Task AFailedSaveChangesNothing()
     {
         var f = new Fixture();
@@ -212,6 +229,7 @@ public sealed class PlayerBlockServiceTests
             await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => store.SetBlocked(1, 3, true)));
             Assert.True(await store.SetBlocked(1, 2, true));
             Assert.False(await store.SetBlocked(1, 99, true));
+            Assert.Equal((true, false), (await store.Exists(2), await store.Exists(99)));
             Assert.True(await store.SetBlocked(3, 1, true));
             var loaded = await store.Load(1);
             Assert.Equal([2, 3], loaded.Blocked.Order());
@@ -247,6 +265,7 @@ public sealed class PlayerBlockServiceTests
         public readonly PlayerBlockService Service;
         public readonly List<string> Calls = [];
         public readonly HashSet<int> Staff = [];
+        public readonly List<int> PermissionReads = [];
         public Action OnConsequence = () => { };
         private readonly Dictionary<int, GameClient> _online = [];
 
@@ -265,8 +284,13 @@ public sealed class PlayerBlockServiceTests
                 ? _online.GetValueOrDefault((int)args[0]!) : throw new InvalidOperationException(method));
             Service = new PlayerBlockService(Store, new AccountSessionGate(), clients,
                 CatalogSnapshotTestSupport.Proxy<IMessengerFriendMutationService>((_, args) => Record($"unfriend {((Habbo)args[0]!).Id} {string.Join(",", (IReadOnlyList<int>)args[1]!)}", Task.CompletedTask)),
-                CatalogSnapshotTestSupport.Proxy<IAccessControl>((method, args) => method == nameof(IAccessControl.Can)
-                    ? (string)args[1]! == PermissionKeys.ModerationTool && Staff.Contains((int)args[0]!) : throw new InvalidOperationException(method)));
+                CatalogSnapshotTestSupport.Proxy<IAccessControl>((method, args) =>
+                {
+                    Assert.Equal(nameof(IAccessControl.Can), method);
+                    PermissionReads.Add((int)args[0]!);
+
+                    return (string)args[1]! == PermissionKeys.ModerationTool && Staff.Contains((int)args[0]!);
+                }));
         }
 
         public Habbo Online(int userId)
@@ -292,7 +316,8 @@ public sealed class PlayerBlockServiceTests
         public List<int> Reads = [];
         public List<(int, int, bool)> Writes = [];
         public Action BeforeWrite = () => { };
-        public bool Refused;
+        public List<int> ExistenceReads = [];
+        public bool Missing;
 
         public Task<PlayerBlocks> Load(int userId)
         {
@@ -306,7 +331,14 @@ public sealed class PlayerBlockServiceTests
             BeforeWrite();
             Writes.Add((userId, blockedId, blocked));
 
-            return Task.FromResult(!Refused);
+            return Task.FromResult(!Missing);
+        }
+
+        public Task<bool> Exists(int userId)
+        {
+            ExistenceReads.Add(userId);
+
+            return Task.FromResult(!Missing);
         }
     }
 

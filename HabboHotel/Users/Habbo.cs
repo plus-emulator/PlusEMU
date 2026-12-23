@@ -525,8 +525,7 @@ public class Habbo
         }
 
         if (BlockPolicy.RefusesRoom(this, room.OwnerId)) {
-            Client.Send(new CantConnectComposer(RoomConnectionError.BlockedByOwner));
-            Client.Send(new CloseConnectionComposer());
+            RefuseBlocked(Client, id, openConnection);
 
             return false;
         }
@@ -608,8 +607,7 @@ public class Habbo
         }
 
         if (BlockPolicy.RefusesRoom(this, data.OwnerId)) {
-            client.Send(new CantConnectComposer(RoomConnectionError.BlockedByOwner));
-            client.Send(new CloseConnectionComposer());
+            RefuseBlocked(client, id, openConnection);
 
             return true;
         }
@@ -634,6 +632,17 @@ public class Habbo
         client.Send(new CloseConnectionComposer());
 
         return true;
+    }
+
+    private static void RefuseBlocked(GameClient client, uint id, bool openConnection)
+    {
+        if (openConnection) {
+            client.Send(new OpenConnectionComposer(id));
+        }
+
+        client.Send(new CantConnectComposer(RoomConnectionError.BlockedByOwner));
+        client.Send(new GenericErrorComposer(GenericError.BlockedByRoomOwner));
+        client.Send(new CloseConnectionComposer());
     }
 
     private static bool WrongPassword(string given, string password) => given.ToLower() != password.ToLower() || string.IsNullOrWhiteSpace(given);

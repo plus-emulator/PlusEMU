@@ -55,7 +55,9 @@ public sealed class PlayerBlockService(IPlayerBlockStore store, IAccountSessionG
 
         using var held = await accounts.EnterManyAsync([habbo.Id, userId]);
 
-        if (habbo.Blocks.Blocked.Contains(userId) == blocked || blocked && !CanBlock(habbo, userId)) {
+        var target = clients.GetClientByUserId(userId)?.GetHabbo();
+
+        if (habbo.Blocks.Blocked.Contains(userId) == blocked || blocked && !await CanBlock(habbo, userId, target)) {
             return false;
         }
 
@@ -64,12 +66,19 @@ public sealed class PlayerBlockService(IPlayerBlockStore store, IAccountSessionG
         }
 
         habbo.Blocks.SetBlocked(userId, blocked);
-        clients.GetClientByUserId(userId)?.GetHabbo()?.Blocks.SetBlockedBy(habbo.Id, blocked);
+        target?.Blocks.SetBlockedBy(habbo.Id, blocked);
         session.Send(new BlockUserUpdateComposer(update, userId));
 
         return true;
     }
 
-    private bool CanBlock(Habbo habbo, int userId) =>
-        habbo.Blocks.Blocked.Count < MostBlocked && !access.Can(userId, PermissionKeys.ModerationTool);
+    private async Task<bool> CanBlock(Habbo habbo, int userId, Habbo? target)
+    {
+        if (habbo.Blocks.Blocked.Count >= MostBlocked) {
+            return false;
+        }
+
+        return target != null ? !target.Access.Can(PermissionKeys.ModerationTool)
+            : await store.Exists(userId) && !access.Can(userId, PermissionKeys.ModerationTool);
+    }
 }

@@ -9,6 +9,8 @@ public interface IPlayerBlockStore
 {
     Task<PlayerBlocks> Load(int userId);
 
+    Task<bool> Exists(int userId);
+
     /// <summary>False when the user to block does not exist.</summary>
     Task<bool> SetBlocked(int userId, int blockedId, bool blocked);
 }
@@ -23,6 +25,13 @@ public sealed class PlayerBlockStore(IDatabase database) : IPlayerBlockStore
             new { userId })).ToLookup(block => block.UserId == userId);
 
         return new(blocks[true].Select(block => block.BlockedId), blocks[false].Select(block => block.UserId));
+    }
+
+    public async Task<bool> Exists(int userId)
+    {
+        using var connection = database.Connection();
+
+        return await connection.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT 1 FROM users WHERE id = @userId)", new { userId });
     }
 
     public async Task<bool> SetBlocked(int userId, int blockedId, bool blocked)

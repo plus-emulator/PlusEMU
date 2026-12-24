@@ -1,7 +1,9 @@
 using System.Buffers.Binary;
+using Plus.Communication.Packets.Incoming.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Items.Wired.Modern;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Variables;
 using Plus.HabboHotel.Rooms;
@@ -214,6 +216,39 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((5L, 5L), (Read("@wired_effect"), Read("@effect")));
         visitor.ApplyEffect(30);
         Assert.Equal((5L, 30L), (Read("@wired_effect"), Read("@effect")));
+    }
+
+    [Fact]
+    public async Task ABedWithAnEffectGivesItOnTheTickAfterLyingDown()
+    {
+        var (actor, bed) = await InPlaceRoom(noAnimation: false, altitude: false, turn: false, moveToUser: false, west: true);
+        var habbo = _client.GetHabbo();
+        habbo.Client = _client;
+        habbo.Effects = new Plus.HabboHotel.Users.Effects.EffectsComponent(TimeProvider.System);
+        habbo.Effects.Init(habbo);
+        bed.Definition.InteractionType = InteractionType.Bed;
+        bed.Definition.Walkable = true;
+        bed.Definition.EffectId = 114;
+        bed.Definition.Height = 1.3;
+        bed.Definition.Width = 1;
+        Assert.True(WiredRoomOperations.MoveItem(_room, bed, 2, 1, height: 0, animate: false, announce: false));
+        Assert.True(WiredRoomOperations.MoveItem(_room, bed, 2, 2, height: 0, animate: false, announce: false));
+        await new MoveAvatarEvent(new RoomAvatarActionService(TimeProvider.System, null!, null!)).Parse(_client, ClientPacket(2, 2));
+
+        while (!actor.HasStatus("lay")) {
+            ExecutorTick();
+        }
+
+        Assert.Equal("1.3 114", actor.Statusses["lay"]);
+        Assert.Empty(EffectsSent());
+        ExecutorTick();
+        Assert.Equal([(actor.VirtualId, 114)], EffectsSent());
+        ExecutorTick();
+        Assert.Empty(EffectsSent());
+
+        await WalkTo(actor, 2, 1);
+        Assert.False(actor.HasStatus("lay"));
+        Assert.Equal(114, actor.CurrentEffect);
     }
 
     private (int User, int Effect)[] EffectsSent() => [.. _client.Packets.Where(packet => packet.Header == ServerPacketHeader.AvatarEffectComposer)

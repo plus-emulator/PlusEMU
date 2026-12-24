@@ -914,6 +914,41 @@ public class RoomUser
     }
 
 
+    private enum BedEffectState { None, Waiting, Due, Given }
+    private BedEffectState _bedEffect;
+
+    /// <summary>Lays the user on a bed. A bed with an effect gives it on the next room tick, and the user keeps it after getting up.</summary>
+    internal void LieOn(Item bed)
+    {
+        var effect = bed.Definition.EffectId;
+        SetStatus("lay", $"{TextHandling.GetString(bed.Definition.Height)} {(effect > 0 ? effect.ToString() : "null")}");
+
+        if (_bedEffect == BedEffectState.None && effect > 0 && !IsBot) {
+            _bedEffect = BedEffectState.Waiting;
+        }
+    }
+
+    internal void FlushBedEffect()
+    {
+        if (_bedEffect == BedEffectState.None) {
+            return;
+        }
+
+        if (!Statusses.TryGetValue("lay", out var lay)) {
+            _bedEffect = BedEffectState.None;
+        }
+        else if (_bedEffect == BedEffectState.Waiting) {
+            _bedEffect = BedEffectState.Due;
+        }
+        else if (_bedEffect == BedEffectState.Due) {
+            _bedEffect = BedEffectState.Given;
+
+            if (int.TryParse(lay.Split(' ')[^1], out var effect) && CurrentEffect != effect) {
+                ApplyEffect(effect);
+            }
+        }
+    }
+
     // The effect the room shows while a Wired effect is in play, or null.
     private int? _shownEffect;
     private bool _wiredEffectPending;

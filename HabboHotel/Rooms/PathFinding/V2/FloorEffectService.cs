@@ -28,11 +28,10 @@ public sealed class FloorEffectService(Room room, Action<GameClient> progressSwi
             Item? ice = null;
 
             if (value == 3) {
-                var grid = room.GetGameMap().Navigation?.Grid;
-                var slot = SurfaceContacts.ContactSlot(grid, x, y, surface, actor.Movement.SupportZ);
-                ice = SurfaceContacts.Filter(grid, x, y, slot, room.GetGameMap().GetCoordinatedItems(new(x, y)))
-                    .OrderByDescending(item => item.TotalHeight).FirstOrDefault(item => item.Definition.InteractionType == InteractionType.IceSkates);
+                ice = Top(x, y, surface, actor.Movement.SupportZ, InteractionType.IceSkates);
             }
+
+            var waterEffect = value == 1 ? Top(x, y, surface, actor.Movement.SupportZ, InteractionType.Pool)?.Definition.EffectId ?? 0 : 0;
 
             var currentRoom = habbo.CurrentRoom;
             var iceEffect = room.UpdateIceTag(actor, ice);
@@ -51,14 +50,17 @@ public sealed class FloorEffectService(Room room, Action<GameClient> progressSwi
                 room.SendPacket(new ActionComposer(actor.VirtualId, (random ?? Random.Shared.Next)(2) == 0 ? 8 : 9));
             }
 
-            if (kind == actor.CurrentItemEffect && (iceEffect < 0 || habbo.Effects.CurrentEffect == iceEffect)) {
+            var effect = kind == ItemEffectType.Iceskates && iceEffect >= 0 ? iceEffect : waterEffect > 0 ? waterEffect : EffectId(kind, habbo.Gender);
+            var entered = kind != actor.CurrentItemEffect;
+
+            if (!entered && (kind != ItemEffectType.Swim && iceEffect < 0 || habbo.Effects.CurrentEffect == effect)) {
                 return;
             }
 
-            habbo.Effects.ApplyEffect(kind == ItemEffectType.Iceskates && iceEffect >= 0 ? iceEffect : EffectId(kind, habbo.Gender, actor.CurrentItemEffect));
+            habbo.Effects.ApplyEffect(effect);
             actor.CurrentItemEffect = kind;
 
-            if (kind == ItemEffectType.Swim) {
+            if (entered && kind == ItemEffectType.Swim) {
                 progressSwim(client!);
             }
         }
@@ -103,8 +105,16 @@ public sealed class FloorEffectService(Room room, Action<GameClient> progressSwi
         _ => 0
     };
 
-    // Stepping off skates, ice or a snowboard slope clears the effect with 0.
-    private static int EffectId(ItemEffectType kind, string gender, ItemEffectType left) => kind switch
+    private Item? Top(int x, int y, SurfaceRef? surface, double z, InteractionType type)
+    {
+        var grid = room.GetGameMap().Navigation?.Grid;
+        var slot = SurfaceContacts.ContactSlot(grid, x, y, surface, z);
+
+        return SurfaceContacts.Filter(grid, x, y, slot, room.GetGameMap().GetCoordinatedItems(new(x, y)))
+            .OrderByDescending(item => item.TotalHeight).FirstOrDefault(item => item.Definition.InteractionType == type);
+    }
+
+    private static int EffectId(ItemEffectType kind, string gender) => kind switch
     {
         ItemEffectType.Iceskates => gender == "M" ? 38 : 39,
         ItemEffectType.Normalskates => gender == "M" ? 55 : 56,
@@ -112,6 +122,6 @@ public sealed class FloorEffectService(Room room, Action<GameClient> progressSwi
         ItemEffectType.SwimLow => 30,
         ItemEffectType.SwimHalloween => 37,
         ItemEffectType.Snowboard => 97,
-        _ => left is ItemEffectType.Iceskates or ItemEffectType.Normalskates or ItemEffectType.Snowboard ? 0 : -1
+        _ => 0
     };
 }

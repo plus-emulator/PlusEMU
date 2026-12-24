@@ -883,6 +883,7 @@ public partial class RoomUserManager
         }
 
         foreach (var user in roomUsers) {
+            user?.FlushBedEffect();
             user?.FlushWiredEffect(_room);
         }
     }
@@ -1129,7 +1130,7 @@ public partial class RoomUserManager
                             }
 
                             if (!user.Statusses.ContainsKey("lay")) {
-                                user.Statusses.Add("lay", $"{TextHandling.GetString(item.Definition.Height)} null");
+                                user.LieOn(item);
                             }
 
                             user.Z = item.GetZ;

@@ -595,7 +595,7 @@ public class RoomUser
             return;
         }
 
-        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk)) {
+        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, out var audience, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk)) {
             room.GetWired().FinishSpeech();
 
             return;
@@ -611,11 +611,12 @@ public class RoomUser
 
         var gesture = _chatEmotions.GetEmotionsForText(message);
         IServerPacket Packet(int receiver) => shout
-            ? new ShoutComposer(VirtualId, message, gesture, colour, receiver)
-            : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId);
+            ? new ShoutComposer(VirtualId, message, gesture, colour, receiver, audience?.IndicatorColour)
+            : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId,
+                audience?.IndicatorColour);
 
         if (habbo.TentId > 0) {
-            room.SendToTent(habbo.Id, habbo.TentId, Packet);
+            room.SendToTent(habbo.Id, habbo.TentId, Packet, audience);
             var toNotify = room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts);
 
             if (toNotify.Count > 0) {
@@ -632,6 +633,10 @@ public class RoomUser
         else {
             foreach (var user in room.GetRoomUserManager().GetRoomUsers().ToList()) {
                 if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().IgnoresComponent.IsIgnored(habbo.Id)) {
+                    continue;
+                }
+
+                if (audience?.Hears(user) == false) {
                     continue;
                 }
 

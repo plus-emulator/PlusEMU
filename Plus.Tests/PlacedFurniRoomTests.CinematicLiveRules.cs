@@ -157,6 +157,22 @@ public partial class PlacedFurniRoomTests
     }
 
     [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public void AOneWayGateNeedsBothWalkingAndFurniUse(bool allowWalk, bool allowUse, bool walks)
+    {
+        var (wired, owner, _, _, _) = CinematicRoom();
+        var gate = UsedFurni(CineSwitch + 2, InteractionType.OneWayGate, 2, 2);
+        wired.ControlCamera(owner, new(800, false, true, allowWalk, allowUse));
+
+        new FurnitureUseService(new FurnitureUseStore(_database), Proxy<IQuestManager>((_, _) => null)).UseOneWayGate(_room, _client, gate.Id);
+
+        Assert.Equal(walks, owner.Movement.Commands.Read() != null);
+    }
+
+    [Theory]
     [InlineData(false, 0)]
     [InlineData(true, 1)]
     public async Task SeedsAndMysteryBoxesFollowTheFurniUseOfTheCameraControl(bool allowUse, int uses)

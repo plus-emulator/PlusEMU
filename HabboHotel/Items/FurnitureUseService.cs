@@ -80,7 +80,9 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
     {
         var item = FindPermanent(room, session, itemId);
 
-        if (item?.Definition.InteractionType != InteractionType.OneWayGate) {
+        // The gate walks the user, so a camera control must allow walking too.
+        if (item?.Definition.InteractionType != InteractionType.OneWayGate
+            || room.GetRoomUserManager()?.GetRoomUserByHabbo(session.GetHabbo().Id) is { } user && room.GetWired().WalkBlockedByCamera(user)) {
             return;
         }
 

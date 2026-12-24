@@ -97,7 +97,9 @@ public class WiredHashSetPickOrderTests
         "wf_act_cine_darkness", "wf_act_cine_follow_object", "wf_act_cine_move_camera", "wf_act_cine_speech",
         "wf_act_cine_stop_camera", "wf_act_cine_zoom_camera", "wf_act_play_trax_sound", "wf_act_user_walk_to_furni",
         "wf_cnd_cine_camera_controlled", "wf_cnd_cine_no_camera_control", "wf_trg_cine_skip_camera",
-        "wf_act_invite_group", "wf_act_remove_group", "wf_trg_group_membership"
+        "wf_act_invite_group", "wf_act_remove_group", "wf_trg_group_membership",
+        "wf_act_give_user_effect", "wf_act_move_furni_towards", "wf_act_set_speech_visibility",
+        "wf_cnd_not_user_has_effect", "wf_cnd_user_has_effect"
     ];
 
     public static TheoryData<string> ProvenCardNames => new(ProvenCards);

@@ -423,6 +423,12 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
             return UserEffects.WiredUserEffects.Give(config, () => Furni(context, config, "effects"), Users(context, config, "users"), _random ?? Random.Shared);
         }
 
+        if (name == Speech.WiredSpeechVisibilityRules.Box) {
+            context.Room.GetWired().LimitSpeech(Users(context, config, "users"), config.IntParams[0]);
+
+            return true;
+        }
+
         if (name == WiredMoveTowards.Box) {
             var towards = Furni(context, config, "movers").Where(item => item.IsFloorItem).ToArray();
             var riders = WiredRoomMovement.CapturePassengers(context, towards);

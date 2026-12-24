@@ -796,7 +796,7 @@ public class Room
         }
     }
 
-    public void SendToTent(int id, uint tentId, Func<int, IServerPacket> chat)
+    public void SendToTent(int id, uint tentId, Func<int, IServerPacket> chat, Items.Wired.Speech.WiredSpeechAudience? audience = null)
     {
         if (!_tents.ContainsKey(tentId)) {
             return;
@@ -804,7 +804,7 @@ public class Room
 
         foreach (var user in _tents[tentId].ToList()) {
             if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().IgnoresComponent.IsIgnored(id) ||
-                user.GetClient().GetHabbo().TentId != tentId) {
+                user.GetClient().GetHabbo().TentId != tentId || audience?.Hears(user) == false) {
                 continue;
             }
 

@@ -1,0 +1,130 @@
+using System.Buffers.Binary;
+using Plus.Communication.Packets.Outgoing;
+using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Rooms;
+using Xunit;
+
+namespace Plus.Tests;
+
+// Set Speech Visibility: who gets the message and with which indicator colour.
+public partial class PlacedFurniRoomTests
+{
+    [Theory]
+    [InlineData(false, ServerPacketHeader.ChatComposer)]
+    [InlineData(true, ServerPacketHeader.ShoutComposer)]
+    public async Task OnlyTheAudienceHearsTheMessageWithTheIndicatorColour(bool shout, uint header)
+    {
+        var (visitor, speaker) = await SpeechRoom(0, (3, [0]));
+
+        visitor.OnChat(0, "vis hello", shout);
+
+        Assert.Equal([(header, 3)], Heard(speaker));
+        Assert.Empty(Heard(_client));
+    }
+
+    [Fact]
+    public async Task AnEmptyAudienceMeansNobodyHearsIt()
+    {
+        var (visitor, speaker) = await SpeechRoom(0, (3, [200]));
+
+        Say(visitor, "vis hello");
+
+        Assert.Empty(Heard(speaker));
+        Assert.Empty(Heard(_client));
+    }
+
+    [Theory]
+    [InlineData(200, 0)]
+    [InlineData(0, 200)]
+    [InlineData(0, 0)]
+    public async Task TheAudiencesOfSeveralBoxesAddUpAndOneBoxSetsTheColour(int first, int second)
+    {
+        var (visitor, speaker) = await SpeechRoom(0, (3, [first]), (7, [second]));
+
+        Say(visitor, "vis hello");
+
+        // The boxes of a stack run in a random order.
+        var (header, indicator) = Assert.Single(Heard(speaker));
+        Assert.Equal(ServerPacketHeader.ChatComposer, header);
+        Assert.Contains(indicator, new[] { 3, 7 });
+        Assert.Empty(Heard(_client));
+    }
+
+    [Fact]
+    public async Task AHiddenMessageGoesToTheAudienceAsAWhisper()
+    {
+        var (visitor, speaker) = await SpeechRoom(1, (4, [0]));
+        Say(visitor, "vis hello");
+        Assert.Equal([(ServerPacketHeader.WhisperComposer, 4)], Heard(speaker));
+        Assert.Empty(Heard(_client));
+    }
+
+    [Fact]
+    public async Task AHiddenMessageWithAnEmptyAudienceReachesNobody()
+    {
+        var (visitor, speaker) = await SpeechRoom(1, (4, [200]));
+        Say(visitor, "vis hello");
+        Assert.Empty(Heard(speaker));
+        Assert.Empty(Heard(_client));
+    }
+
+    [Fact]
+    public async Task OtherMessagesReachEveryoneWithoutAnIndicator()
+    {
+        var (visitor, speaker) = await SpeechRoom(0, (3, [0]));
+
+        Say(visitor, "vis hello");
+        _client.Packets.Clear();
+        ClearPackets(speaker);
+        Say(visitor, "hello");
+
+        Assert.Equal([(ServerPacketHeader.ChatComposer, -1)], Heard(speaker));
+        Assert.Equal([(ServerPacketHeader.ChatComposer, -1)], Heard(_client));
+    }
+
+    [Theory]
+    [InlineData("wf_act_call_stacks")]
+    [InlineData("wf_act_send_signal")]
+    public async Task TheBoxAlsoCountsInAStackThatTheMessageReachesThroughAnotherBox(string through)
+    {
+        var (visitor, speaker) = await SpeechRoom(0, (6, [0]));
+        Assert.True(_room.GetWired().TryRemove(CineSay));
+
+        if (through == "wf_act_call_stacks") {
+            AddSpeechBox(CineSay + 1, "wf_trg_says_something", new() { IntParams = [0, 0, 0], Text = "vis" }, 0, 2, 0);
+            AddSpeechBox(CineBox + 30, through, new() { SelectedItems = [CineBox] }, 1, 2, 0);
+        }
+        else {
+            Antenna(CineAntenna, "antenna", 2, 2);
+            AddSpeechBox(CineSay + 1, "wf_trg_says_something", new() { IntParams = [0, 0, 0], Text = "vis" }, 0, 2, 0);
+            AddSpeechBox(CineBox + 30, through, new() { IntParams = [0, 100, 0, 0, 0, 0], SelectedItems = [CineAntenna] }, 1, 2, 0);
+            AddSpeechBox(CineSay + 2, "wf_trg_recv_signal", new() { IntParams = [0, 100], SelectedItems = [CineAntenna] }, 0, 0, 0);
+        }
+
+        Say(visitor, "vis hello");
+
+        Assert.Equal([(ServerPacketHeader.ChatComposer, 6)], Heard(speaker));
+        Assert.Empty(Heard(_client));
+    }
+
+    private async Task<(RoomUser Visitor, TestClient Speaker)> SpeechRoom(int hide, params (int Colour, int[] Users)[] boxes)
+    {
+        var (_, _, visitor, visitorClient, _) = CinematicRoom();
+        AddSpeechBox(CineSay, "wf_trg_says_something", new() { IntParams = [0, hide, 0], Text = "vis" }, 0, 0, 0);
+
+        for (var index = 0; index < boxes.Length; index++) {
+            var id = CineBox + (uint)index;
+            PlaceSavedBox(id, SpeechVisibility, 0, 0, index + 1);
+            Assert.Equal("saved", await SaveRaw(id, SpeechVisibility, [boxes[index].Colour], [], [], boxes[index].Users, 0));
+        }
+
+        _client.Packets.Clear();
+        ClearPackets(visitorClient);
+
+        return (visitor, visitorClient);
+    }
+
+    private static (uint Header, int Indicator)[] Heard(TestClient client) => [.. client.Packets
+        .Where(packet => packet.Header is ServerPacketHeader.ChatComposer or ServerPacketHeader.ShoutComposer or ServerPacketHeader.WhisperComposer)
+        .Select(packet => (packet.Header, BinaryPrimitives.ReadInt32BigEndian(packet.Body.AsSpan()[^4..])))];
+}

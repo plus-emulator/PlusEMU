@@ -667,7 +667,7 @@ public partial class PlacedFurniRoomTests
         var context = new WiredRuntimeContext(_room, new(WiredEventKind.Enter), new(() => [], () => [avatar]), null!);
 
         Assert.False(WiredUiBoxes.Execute(WiredUiRules.OpenAction, context, new WiredConfiguration(), [UiNote], [avatar]));
-        Assert.False(WiredUiBoxes.Evaluate(WiredUiRules.NotOpenCondition, context, new WiredConfiguration(), [UiNote], [avatar]));
+        Assert.True(WiredUiBoxes.Evaluate(WiredUiRules.NotOpenCondition, context, new WiredConfiguration(), [UiNote], [avatar]));
     }
 
     // Owner and visitor in the room with the four UI furni on fresh windows and a plain furni.

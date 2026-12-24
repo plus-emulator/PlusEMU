@@ -200,6 +200,63 @@ public sealed class WiredVariableOperandTests
         Assert.Equal(6, clock.Reads);
     }
 
+    [Theory]
+    [InlineData(0, true, false, false)]
+    [InlineData(1, false, true, false)]
+    [InlineData(2, false, false, true)]
+    [InlineData(3, true, true, false)]
+    [InlineData(4, true, false, true)]
+    [InlineData(5, false, true, true)]
+    public void AgeConditionHasTheSixComparisons(int comparison, bool younger, bool same, bool older)
+    {
+        var holder = new WiredVariableHolder(WiredVariableTarget.User, 900, 1);
+        var frame = new WiredVariableFrame(1, [holder]);
+        frame.Selector.Add(holder);
+        var store = new MemoryWiredVariableStore();
+        var now = new DateTimeOffset(2200, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var executor = new WiredVariableExecutors(new(1, new AgeDirectory(), store, new FixedTimeProvider(now)), new CountingClock(now));
+        var box = new WiredConfiguration { IntParams = [0, 0, comparison, 1, 1, 200, 200, 0], Text = "custom:10" };
+
+        foreach (var (age, expected) in new[] { (999, younger), (1000, same), (1001, older) }) {
+            store.Mutate(new(10, holder.Target, holder.StableId), _ => new(1, now.AddMilliseconds(-age), null));
+            Assert.Equal(expected, executor.Execute("wf_cnd_var_age_match", WiredNativeTestSupport.Scalar("wf_cnd_var_age_match", box), frame));
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 0, true)]
+    [InlineData(-2, -1, false)]
+    public void AgeConditionReadsADurationOfSixtyFourBits(int high, int low, bool younger)
+    {
+        var holder = new WiredVariableHolder(WiredVariableTarget.User, 900, 1);
+        var frame = new WiredVariableFrame(1, [holder]);
+        frame.Selector.Add(holder);
+        var store = new MemoryWiredVariableStore();
+        var now = new DateTimeOffset(2200, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        store.Mutate(new(10, holder.Target, holder.StableId), _ => new(1, now.AddSeconds(-1), null));
+        var executor = new WiredVariableExecutors(new(1, new AgeDirectory(), store, new FixedTimeProvider(now)), new CountingClock(now));
+
+        Assert.Equal(younger, executor.Execute("wf_cnd_var_age_match",
+            new() { IntParams = [0, 0, 0, low, 7, 200, 200, 0, 0, 0, 1, high], VariableIds = ["user:10", "0"] }, frame));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AValueMatchWithoutItsReferenceVariableNeverPasses(int holders)
+    {
+        var holder = new WiredVariableHolder(WiredVariableTarget.User, 900, 1);
+        var frame = new WiredVariableFrame(1, [holder]);
+        frame.Selector.AddRange(Enumerable.Repeat(holder, holders));
+        var module = new WiredVariableModule(1, new Directory(WiredVariableTarget.User, WiredVariableTarget.User), new MemoryWiredVariableStore(), TimeProvider.System);
+        module.Mutate(new(holder.Target, "custom:10"), holder, WiredVariableMutation.Give, 1, frame);
+
+        foreach (var quantifier in new[] { 0, 1, 2 }) {
+            Assert.False(new WiredVariableExecutors(module, TimeProvider.System).Execute("wf_cnd_var_val_match",
+                new() { IntParams = [0, 1, 1, 0, 0, 200, 200, 200, 200, 0, quantifier], VariableIds = ["user:10", "0"] }, frame));
+        }
+    }
+
     [Fact]
     public void TimestampSortingExcludesUnknownAndPreservesPoolOrderForTies()
     {

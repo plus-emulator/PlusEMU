@@ -127,11 +127,11 @@ public partial class PlacedFurniRoomTests
         Assert.Equal([expected], SpeechMessages(ServerPacketHeader.ChatComposer));
     }
 
-    // Guard: with no live trigger user (a game-start trigger carries none) both cards fail, so the action never runs for either.
+    // Without a variable the first card never passes and the second always does, also with no user to check.
     [Theory]
-    [InlineData("wf_cnd_has_var")]
-    [InlineData("wf_cnd_neg_has_var")]
-    public void HasVarLiteralZeroWithoutALiveTriggerUserFailsBothCards(string name)
+    [InlineData("wf_cnd_has_var", false)]
+    [InlineData("wf_cnd_neg_has_var", true)]
+    public void HasVarLiteralZeroWithoutALiveTriggerUser(string name, bool runs)
     {
         var (wired, _) = PrepareSpeech(new SpeechClock());
         AddSpeechBox(301, "wf_trg_game_starts", new(), 0);
@@ -147,7 +147,7 @@ public partial class PlacedFurniRoomTests
         wired.OnFastCycle();
         wired.OnCycle();
 
-        Assert.DoesNotContain("ran", wired.ReadLogs(0, 100).Entries.Select(entry => entry.Message));
+        Assert.Equal(runs, wired.ReadLogs(0, 100).Entries.Any(entry => entry.Message == "ran"));
     }
 
     // Guard: an id that is not the empty slot or a catalog id stays rejected by the real load.

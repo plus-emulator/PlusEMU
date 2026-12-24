@@ -460,7 +460,6 @@ public static class WiredNativeEditorProjection
         // These boxes store a save in a normal form instead of refusing most odd values.
         if (Supports(name)) {
             native = WiredEditorStoreRules.PadVariables(name, native, Metadata(name));
-            native = WiredEditorStoreRules.VariableValueForm(name, native);
             native = WiredEditorStoreRules.EmptyIntsForm(name, native, Metadata(name).OwnedDefaults);
         }
 

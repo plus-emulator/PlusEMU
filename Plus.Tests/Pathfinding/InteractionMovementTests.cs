@@ -1,3 +1,4 @@
+using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Interactor;
@@ -122,42 +123,58 @@ public partial class PlacedFurniRoomTests
         Assert.False(actor.AllowOverride);
     }
 
+    // The gate opens at the click and closes as the user leaves it, each with one OneWayDoorStatus. The walk through it has no pause.
     [Fact]
-    public void OneWayGateKeepsFourTickEntryDelayThenExitsAndUnlocks()
+    public void OneWayGateOpensAtOnceAndLetsTheUserThroughWithoutAPause()
     {
         var gate = InteractionItem(10, 1, 1, InteractionType.OneWayGate);
         var actor = ExecutorActor(1, 0);
+        _client.Packets.Clear();
+        _client.Sent.Clear();
         gate.Interactor.OnTrigger(_client, gate, 0, true);
+        Assert.Equal([(10, 1, actor.VirtualId)], DoorStatuses());
         Assert.False(actor.CanWalk);
-        Assert.Equal(4, gate.UpdateCounter);
-        Assert.False(actor.AllowOverride);
         ExecutorTick();
         Assert.Equal(MoveOrigin.Interaction, actor.Movement.Origin);
         Assert.Contains("/mv 1,1,0.0/", ExecutorUpdate(actor).Status);
-        Assert.Equal(3, gate.UpdateCounter);
         ExecutorTick();
         Assert.Equal((1, 1), (actor.X, actor.Y));
-        Assert.Equal(2, gate.UpdateCounter);
-        ExecutorTick();
-        Assert.Equal((1, 1), (actor.X, actor.Y));
-        Assert.Equal(1, gate.UpdateCounter);
-        Assert.False(actor.HasStatus("mv"));
-        Assert.False(actor.CanWalk);
-        ExecutorTick();
-        Assert.Equal("1", gate.LegacyDataString);
         Assert.Contains("/mv 1,2,0.0/", ExecutorUpdate(actor).Status);
-        Assert.Equal(new InteractionAuthorization(1, 1, 1, 2), actor.Movement.Profile.Interaction);
+        Assert.Equal("1", gate.LegacyDataString);
         ExecutorTick();
         Assert.Equal((1, 2), (actor.X, actor.Y));
-        Assert.False(actor.CanWalk);
-        ExecutorTick();
+        Assert.EndsWith("///", ExecutorUpdate(actor).Status);
+        Assert.Equal([(10, 0, actor.VirtualId)], DoorStatuses());
+        Assert.True(_client.Packets.FindIndex(packet => packet.Header == ServerPacketHeader.OneWayDoorStatusComposer)
+            < _client.Packets.FindIndex(packet => packet.Header == ServerPacketHeader.UserUpdateComposer));
+        Assert.DoesNotContain(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectUpdateComposer);
         Assert.True(actor.CanWalk);
         Assert.False(actor.AllowOverride);
         Assert.Equal("0", gate.LegacyDataString);
         Assert.Equal(0, gate.InteractingUser);
         Assert.False(actor.InteractingGate);
         Assert.Equal(0u, actor.GateId);
+        ExecutorTick();
+        Assert.False(ExecutorUpdate(actor).Status.EndsWith("///"));
     }
+
+    [Fact]
+    public void OneWayGateClosesAndFreesAUserWhoCannotEnter()
+    {
+        var gate = InteractionItem(10, 1, 1, InteractionType.OneWayGate);
+        var actor = ExecutorActor(1, 0);
+        gate.Interactor.OnTrigger(_client, gate, 0, true);
+        actor.Frozen = true;
+        ExecutorTick();
+        ExecutorTick();
+        Assert.Equal([(10, 0, actor.VirtualId)], DoorStatuses());
+        Assert.Equal((1, 0), (actor.X, actor.Y));
+        Assert.True(actor.CanWalk);
+        Assert.Equal(0, gate.InteractingUser);
+    }
+
+    private (int Item, int State, int User)[] DoorStatuses() => [.. _client.Packets.Where(packet => packet.Header == ServerPacketHeader.OneWayDoorStatusComposer)
+        .Select(packet => new FlashIncomingPacket { Buffer = packet.Body.ToArray() }).Select(body => (body.ReadInt(), body.ReadInt(), body.ReadInt()))];
 
     [Fact]
     public void PickedUpTeleporterRestartsItsDoorCycleWhenPlacedAgain()

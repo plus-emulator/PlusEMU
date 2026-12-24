@@ -844,7 +844,7 @@ public partial class RoomUserManager
 
             hasViewer |= !user.IsBot && user.GetClient() != null;
 
-            // A wired move's "wf" status lasts through its animation. A sign's "sign" status lasts one status update.
+            // A wired move's "wf" status lasts through its animation. A sign's "sign" status and the empty one of a one-way gate last one status update.
             if (user.WiredStatusUntil is { } wiredUntil && now > wiredUntil) {
                 user.WiredStatusUntil = null;
 
@@ -857,8 +857,9 @@ public partial class RoomUserManager
             if (user.SignStatusSent) {
                 user.SignStatusSent = false;
 
-                if (user.HasStatus("sign")) {
+                if (user.HasStatus("sign") || user.HasStatus("")) {
                     user.RemoveStatus("sign");
+                    user.RemoveStatus("");
                     user.UpdateNeeded = true;
                 }
             }
@@ -870,7 +871,7 @@ public partial class RoomUserManager
             }
 
             user.UpdateNeeded = false;
-            user.SignStatusSent = user.HasStatus("sign");
+            user.SignStatusSent = user.HasStatus("sign") || user.HasStatus("");
             users.Add(user);
         }
 

@@ -710,37 +710,7 @@ public class Item
                             break;
                         }
                     case InteractionType.OneWayGate:
-                        user = null;
-
-                        if (InteractingUser > 0) {
-                            user = room.GetRoomUserManager().GetRoomUserByHabbo(InteractingUser);
-                        }
-
-                        if (user != null && user.X == GetX && user.Y == GetY) {
-                            LegacyDataString = "1";
-                            user.RequestInteractionStep(room, SquareBehind);
-
-                            user.InteractingGate = false;
-                            user.GateId = 0;
-                            RequestUpdate(1, false);
-                            UpdateState(false, true);
-                        }
-                        else if (user != null && user.Coordinate == SquareBehind) {
-                            user.UnlockWalking();
-                            LegacyDataString = "0";
-                            InteractingUser = 0;
-                            user.InteractingGate = false;
-                            user.GateId = 0;
-                            UpdateState(false, true);
-                        }
-                        else if (LegacyDataString == "1") {
-                            LegacyDataString = "0";
-                            UpdateState(false, true);
-                        }
-
-                        if (user == null) {
-                            InteractingUser = 0;
-                        }
+                        InteractorOneWayGate.Continue(this, room);
 
                         break;
                     case InteractionType.GateVip:

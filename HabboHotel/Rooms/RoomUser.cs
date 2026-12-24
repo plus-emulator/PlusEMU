@@ -853,7 +853,7 @@ public class RoomUser
     }
 
     /// <summary>
-    /// Set when the "sign" status has gone out once; the next status update clears it. The sign is in one status update and gone from the next one, about 500 ms later.
+    /// Set when a status for one update ("sign", or the empty one of a one-way gate) has gone out; the next status update clears it, about 500 ms later.
     /// </summary>
     internal bool SignStatusSent { get; set; }
 

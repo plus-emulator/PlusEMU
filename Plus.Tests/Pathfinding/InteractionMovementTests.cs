@@ -141,6 +141,8 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((1, 1), (actor.X, actor.Y));
         Assert.Contains("/mv 1,2,0.0/", ExecutorUpdate(actor).Status);
         Assert.Equal("1", gate.LegacyDataString);
+        Assert.Equal(1, gate.UpdateCounter);
+        Assert.False(gate.UpdateNeeded);
         ExecutorTick();
         Assert.Equal((1, 2), (actor.X, actor.Y));
         Assert.EndsWith("///", ExecutorUpdate(actor).Status);

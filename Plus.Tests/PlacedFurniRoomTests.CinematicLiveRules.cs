@@ -170,6 +170,11 @@ public partial class PlacedFurniRoomTests
         new FurnitureUseService(new FurnitureUseStore(_database), Proxy<IQuestManager>((_, _) => null)).UseOneWayGate(_room, _client, gate.Id);
 
         Assert.Equal(walks, owner.Movement.Commands.Read() != null);
+
+        if (!allowWalk) {
+            gate.Interactor.OnTrigger(_client, gate, 0, true);
+            Assert.Null(owner.Movement.Commands.Read());
+        }
     }
 
     [Theory]

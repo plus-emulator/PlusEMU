@@ -66,7 +66,8 @@ public class InteractorOneWayGate(TimeProvider clock) : IFurniInteractor
 
         var user = itemRoom.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id);
 
-        if (user == null) {
+        // The gate walks the user, so a camera control must allow walking too.
+        if (user == null || itemRoom.GetWired().WalkBlockedByCamera(user)) {
             return;
         }
 
@@ -128,7 +129,7 @@ public class InteractorOneWayGate(TimeProvider clock) : IFurniInteractor
 
         if (user != null && tile == item.Coordinate) {
             user.RequestInteractionStep(room, item.SquareBehind);
-            item.RequestUpdate(1, true);
+            item.RequestUpdate(1, false);
 
             return;
         }

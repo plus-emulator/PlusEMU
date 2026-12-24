@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Plus.HabboHotel.Earnings;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Modern;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Variables;
@@ -53,7 +54,8 @@ public class WiredChestBox : WiredModernBox
                 && (Descriptor.CanonicalName == "wf_act_give_currency" ? p[5] is 11 or 13 : p[5] is >= 0 and <= 2),
             "wf_act_init_transaction" => p.Length == 6 && p[0] is >= 0 and <= 2 && p[1] is >= 1 and <= 500 && B(2) && T(3) && B(4) && p[5] is >= 30 and <= 3600,
             "wf_act_cancel_transaction" or "wf_xtra_scan_chest_furni_by_type" => p.Length == 1 && B(0),
-            "wf_cnd_chest_has_items" or "wf_cnd_chest_has_item_type" => p.Length == 4 && p[0] is >= 0 and <= 1000000 && B(1) && T(2) && p[3] is >= 0 and <= 5,
+            "wf_cnd_chest_has_items" or "wf_cnd_chest_has_item_type" => p.Length == 5 && p[0] is >= 0 and <= 1000000 && B(1) && T(2) && p[3] is >= 0 and <= 5
+                && p[4] is >= 0 and <= 2,
             "wf_trg_transaction_complete" or "wf_trg_transaction_fail" => p.Length == 0,
             "wf_xtra_custom_contract" => p.Length == 10 && B(0) && B(1) && B(2) && p[3] is >= 1 and <= 100000 && T(4)
                 && B(5) && B(6) && B(7) && p[8] is >= 1 and <= 100000 && T(9),
@@ -224,20 +226,12 @@ public class WiredChestBox : WiredModernBox
     public override bool Execute(WiredRuntimeContext context)
     {
         var c = context.ConfigurationOf(this);
-        var types = Descriptor.CanonicalName == "wf_cnd_chest_has_item_type" ? Furni(context, c, 0).Select(WiredChestItemType.Of).ToHashSet() : null;
-        var slot = types == null ? 0 : 1;
+        var byType = Descriptor.CanonicalName == "wf_cnd_chest_has_item_type";
+        var slot = byType ? 1 : 0;
         var chests = Chests.Read(Furni(context, c, slot));
         var reference = Operand(context, c, 0, 1, 2, 0, slot + 1, 0);
-        var amount = types == null ? chests.Sum(chest => (long)chest.Amount)
-            : chests.Sum(chest => (long)chest.Items.Count(item => types.Contains(WiredChestItemType.Of(item))));
 
-        // With no chest to check, Chest Has Items passes whatever the comparison.
-        // Chest Has Item Type with no chest counts 0 and compares.
-        if (chests.Length == 0 && types == null) {
-            return true;
-        }
-
-        return reference is { } value && c.IntParams[3] switch
+        bool Matches(long amount) => reference is { } value && c.IntParams[3] switch
         {
             0 => amount < value,
             1 => amount == value,
@@ -247,6 +241,15 @@ public class WiredChestBox : WiredModernBox
             5 => amount >= value,
             _ => false
         };
+
+        if (!byType) {
+            return WiredRoomOperations.Quantify(chests.Select(chest => Matches(chest.Amount)), c.IntParams[4]);
+        }
+
+        var counts = chests.SelectMany(chest => chest.Items).CountBy(WiredChestItemType.Of).ToDictionary();
+
+        return WiredRoomOperations.QuantifyFurni(
+            Furni(context, c, 0).Select(item => Matches(counts.GetValueOrDefault(WiredChestItemType.Of(item)))), c.IntParams[4]);
     }
     // The add-on's contract is built when the transaction starts, from the variables as they are then.
     private sealed record ContractSource(Func<WiredChestContract?> Build);

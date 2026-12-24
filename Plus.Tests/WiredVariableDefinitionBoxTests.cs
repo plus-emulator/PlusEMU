@@ -34,7 +34,7 @@ public sealed class WiredVariableDefinitionBoxTests
         Assert.Equal(count, box.Configuration.IntParams.Length);
         Assert.False(box.HasPersistedConfiguration);
         Assert.Equal(saves, box.TryValidateConfiguration(box.Configuration, out _, out _));
-        Assert.False(box.Execute(new WiredVariableFrame(1, [])));
+        Assert.Equal(name == "wf_cnd_neg_has_var", box.Execute(new WiredVariableFrame(1, [])));
         Assert.Empty(module.DrainChanges());
     }
     private sealed class EmptyDirectory : IWiredVariableDirectory

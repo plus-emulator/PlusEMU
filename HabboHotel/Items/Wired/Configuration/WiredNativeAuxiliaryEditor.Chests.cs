@@ -49,7 +49,7 @@ internal static partial class WiredNativeAuxiliaryEditor
         // The only chest card without wall picks.
         yield return new("wf_act_cancel_transaction", new(TransactionMeta(OnePickList, 1, 1, [0], 0, [100], [0]) with { AllowWall = false }, n =>
             Shape(n, 1, 1, 1, 0) ? ChestDraft(n, [.. n.OwnedIntParams]) : null));
-        // Compared amount, its option and target, comparison (the form's own codes).
+        // Compared amount, its option and target, comparison (the form's own codes), then the quantifier.
         // Both conditions open with the quantifier selector (quantifier type 1).
         yield return new("wf_cnd_chest_has_items", new(TransactionMeta(OnePickList, 2, 1, [0, 0, -20, 2], 1, [100, 200], [200]) with { QuantifierType = 1 }, HasChest(2)));
         yield return new("wf_cnd_chest_has_item_type", new(TransactionMeta(TwoPickLists, 3, 1, [0, 0, -20, 2], 1, [100, 101, 0], [0]) with { QuantifierType = 1 }, HasChest(3)));
@@ -104,6 +104,6 @@ internal static partial class WiredNativeAuxiliaryEditor
     {
         var p = n.OwnedIntParams;
 
-        return Shape(n, 4, furni, 1, 1) && TryTarget(p[2], out var target) ? ChestDraft(n, [p[0], p[1], target, p[3]]) : null;
+        return Shape(n, 4, furni, 1, 1) && TryTarget(p[2], out var target) ? ChestDraft(n, [p[0], p[1], target, p[3], n.Quantifier ?? 0]) : null;
     };
 }

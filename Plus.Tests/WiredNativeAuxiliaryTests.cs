@@ -184,7 +184,7 @@ public sealed class WiredNativeAuxiliaryTests
         Assert.Equal(200, give.UserSources["u1"]);
         Assert.Equal("well done", give.Text);
         var has = Compile("wf_cnd_chest_has_item_type", Native("wf_cnd_chest_has_item_type", [3, 0, -10, 2], [100, 100, 0], [0], ["n"]));
-        Assert.Equal([3, 0, 3, 2], has.IntParams.ToArray());
+        Assert.Equal([3, 0, 3, 2, 0], has.IntParams.ToArray());
         Assert.Equal(["n"], has.VariableIds.ToArray());
     }
 

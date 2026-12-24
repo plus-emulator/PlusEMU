@@ -24,21 +24,15 @@ public static class WiredItemConditions
             outcomes = outcomes.Concat(config.SelectedItems.Where(id => !liveIds.Contains(id)).Select(_ => false));
         }
 
-        return WiredRoomOperations.Quantify(outcomes, Param(config, 5));
+        return WiredRoomOperations.QuantifyFurni(outcomes, Param(config, 5));
     }
 
     public static bool HasAvatars(WiredConfiguration config, IEnumerable<Item> items,
-        IReadOnlyCollection<RoomUser> roomAvatars)
-    {
-        var subjects = items.ToArray();
-
-        // "Furnis have avatars" passes on an empty selection under both "all" and "any" (unlike "Furni has furni on", which fails).
-        return subjects.Length == 0 || WiredRoomOperations.Quantify(subjects.Select(item => roomAvatars.Any(avatar =>
+        IReadOnlyCollection<RoomUser> roomAvatars) => WiredRoomOperations.Quantify(items.Select(item => roomAvatars.Any(avatar =>
             WiredRoomOperations.IsStandingOn(avatar, item))), Param(config, 0) == 1 ? 0 : 1);
-    }
 
     public static bool TriggererOnItems(WiredConfiguration config, IReadOnlyCollection<Item> items,
-        IEnumerable<RoomUser> avatars) => items.Count != 0 && WiredRoomOperations.Quantify(
+        IEnumerable<RoomUser> avatars) => WiredRoomOperations.Quantify(
         avatars.Select(avatar => items.Any(item => WiredRoomOperations.IsStandingOn(avatar, item))), Param(config, 2));
 
     public static bool HasStackedFurniture(WiredConfiguration config, IEnumerable<Item> items,
@@ -50,7 +44,7 @@ public static class WiredItemConditions
     {
         var ids = comparisonItems.Select(item => item.Id).ToHashSet();
 
-        return ids.Count != 0 && WiredRoomOperations.Quantify(
+        return WiredRoomOperations.QuantifyFurni(
             items.Select(item => ids.Contains(item.Id)), Param(config, 2));
     }
 
@@ -64,7 +58,7 @@ public static class WiredItemConditions
         var comparison = Param(config, 0, 1);
 
         // A stored comparison of 3 passes when the altitude is at most the value.
-        return WiredRoomOperations.Quantify(items.Select(item =>
+        return WiredRoomOperations.QuantifyFurni(items.Select(item =>
         {
             var altitude = (long)Math.Round(item.GetZ * 100, MidpointRounding.AwayFromZero);
 

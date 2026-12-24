@@ -91,21 +91,22 @@ public static class WiredConditionConfiguration
         bool Range(int i, int low, int high) => p[i] >= low && p[i] <= high;
         bool F(int i) => p[i] is 0 or 100 or 200 or 201;
         bool U(int i) => p[i] is 0 or 10 or 11 or 200 or 201;
-        bool Q(int i) => Range(i, 0, 1);
+        bool Flag(int i) => Range(i, 0, 1);
+        bool Quantifier(int i) => Range(i, 0, 2);
         var furni = ImmutableDictionary.CreateBuilder<string, int>();
         var users = ImmutableDictionary.CreateBuilder<string, int>();
         var secondary = proposed.SecondarySelectedItems;
 
         switch (name) {
             case "wf_cnd_actor_dir":
-                if (p.Length != 3 || !Range(0, 0, 255) || !U(1) || !Q(2)) {
+                if (p.Length != 3 || !Range(0, 0, 255) || !U(1) || !Quantifier(2)) {
                     return false;
                 }
 
                 users["users"] = p[1];
                 break;
             case "wf_cnd_actor_in_group":
-                if (p.Length != 4 || !U(0) || !Q(1) || p[2] < 0 || !Q(3)) {
+                if (p.Length != 4 || !U(0) || !Flag(1) || p[2] < 0 || !Quantifier(3)) {
                     return false;
                 }
 
@@ -115,7 +116,7 @@ public static class WiredConditionConfiguration
             case "wf_cnd_has_handitem":
             case "wf_cnd_wearing_effect":
                 // The effect id box spans the whole int range. Has Hand Item stores any int as sent, a negative one too.
-                if (p.Length != 3 || p[0] < 0 && name == "wf_cnd_actor_in_team" || name == "wf_cnd_actor_in_team" && p[0] > 4 || !U(1) || !Q(2)) {
+                if (p.Length != 3 || p[0] < 0 && name == "wf_cnd_actor_in_team" || name == "wf_cnd_actor_in_team" && p[0] > 4 || !U(1) || !Quantifier(2)) {
                     return false;
                 }
 
@@ -123,7 +124,7 @@ public static class WiredConditionConfiguration
                 break;
             case "wf_cnd_user_level":
                 // Level 1..30, comparison 0 lower, 1 equal, 2 higher, then the quantifier.
-                if (p.Length != 3 || !Range(0, 1, 30) || !Range(1, 0, 2) || !Q(2)) {
+                if (p.Length != 3 || !Range(0, 1, 30) || !Range(1, 0, 2) || !Quantifier(2)) {
                     return false;
                 }
 
@@ -132,7 +133,7 @@ public static class WiredConditionConfiguration
             case Ui.WiredUiRules.IsOpenCondition:
             case Ui.WiredUiRules.NotOpenCondition:
                 // Same window group 0/1, then the quantifier.
-                if (p.Length != 2 || !Q(0) || !Q(1)) {
+                if (p.Length != 2 || !Flag(0) || !Quantifier(1)) {
                     return false;
                 }
 
@@ -140,7 +141,7 @@ public static class WiredConditionConfiguration
                 users["users"] = WiredSources.Trigger;
                 break;
             case Cinematic.WiredCinematicRules.CameraControlled:
-                if (p.Length != 1 || !Range(0, 0, 2)) {
+                if (p.Length != 1 || !Quantifier(0)) {
                     return false;
                 }
 
@@ -148,7 +149,7 @@ public static class WiredConditionConfiguration
                 break;
             case UserEffects.WiredUserEffectRules.Has:
                 // Effect id, take the effect of the furni 0/1, then the quantifier.
-                if (p.Length != 3 || !Q(1) || !Range(2, 0, 2)) {
+                if (p.Length != 3 || !Flag(1) || !Quantifier(2)) {
                     return false;
                 }
 
@@ -157,23 +158,23 @@ public static class WiredConditionConfiguration
                 break;
             case "wf_cnd_wearing_badge":
                 // The badge code box takes up to 1000 characters.
-                if (p.Length != 2 || !U(0) || !Q(1) || proposed.Text.Length > 1000) {
+                if (p.Length != 2 || !U(0) || !Quantifier(1) || proposed.Text.Length > 1000) {
                     return false;
                 }
 
                 users["users"] = p[0];
                 break;
             case "wf_cnd_user_performs_action":
-                if (p.Length != 7 || !Range(0, 1, Triggers.WiredTriggerConfiguration.UnofferedAction) || !Q(1) || !Range(2, 0, 17)
-                    || !Q(3) || !Range(4, 0, 4) || !U(5) || !Q(6)) {
+                if (p.Length != 7 || !Range(0, 1, Triggers.WiredTriggerConfiguration.UnofferedAction) || !Flag(1) || !Range(2, 0, 17)
+                    || !Flag(3) || !Range(4, 0, 4) || !U(5) || !Quantifier(6)) {
                     return false;
                 }
 
                 users["users"] = p[5];
                 break;
             case "wf_cnd_triggerer_match":
-                if (p.Length != 5 || !Range(0, 1, 7) || !Q(1) || !U(2)
-                    || !(U(3) || p[3] == 101) || !Q(4)) {
+                if (p.Length != 5 || !Range(0, 1, 7) || !Flag(1) || !U(2)
+                    || !(U(3) || p[3] == 101) || !Quantifier(4)) {
                     return false;
                 }
 
@@ -181,7 +182,7 @@ public static class WiredConditionConfiguration
                 users["comparison"] = p[3];
                 break;
             case "wf_cnd_trggrer_on_frn":
-                if (p.Length != 3 || !F(0) || !U(1) || !Q(2)) {
+                if (p.Length != 3 || !F(0) || !U(1) || !Quantifier(2)) {
                     return false;
                 }
 
@@ -190,21 +191,21 @@ public static class WiredConditionConfiguration
                 break;
             case "wf_cnd_furnis_hv_avtrs":
             case "wf_cnd_has_furni_on":
-                if (p.Length != 2 || !Q(0) || !F(1)) {
+                if (p.Length != 2 || !Flag(0) || !F(1)) {
                     return false;
                 }
 
                 furni["items"] = p[1];
                 break;
             case "wf_cnd_match_snapshot":
-                if (p.Length != 6 || Enumerable.Range(0, 4).Any(i => !Q(i)) || !F(4) || !Q(5)) {
+                if (p.Length != 6 || Enumerable.Range(0, 4).Any(i => !Flag(i)) || !F(4) || !Quantifier(5)) {
                     return false;
                 }
 
                 furni["items"] = p[4];
                 break;
             case "wf_cnd_stuff_is":
-                if (p.Length != 3 || !F(0) || !F(1) || !Q(2)) {
+                if (p.Length != 3 || !F(0) || !F(1) || !Quantifier(2)) {
                     return false;
                 }
 
@@ -223,7 +224,7 @@ public static class WiredConditionConfiguration
                 furni["comparison"] = p[1];
                 break;
             case "wf_cnd_has_altitude":
-                if (p.Length != 3 || !Range(0, 0, 3) || !F(1) || !Q(2)
+                if (p.Length != 3 || !Range(0, 0, 3) || !F(1) || !Quantifier(2)
                     || !WiredRoomOperations.TryAltitude(proposed.Text, out _)) {
                     return false;
                 }
@@ -238,7 +239,7 @@ public static class WiredConditionConfiguration
                 furni["items"] = proposed.SelectedItems.Length > 0 ? 100 : 0;
                 break;
             case "wf_cnd_slc_quantity":
-                if (p.Length != 4 || p[0] < 0 || p[1] < 0 || !Q(2) || (p[2] == 0 ? !U(3) : !F(3))) {
+                if (p.Length != 4 || p[0] < 0 || p[1] < 0 || !Flag(2) || (p[2] == 0 ? !U(3) : !F(3))) {
                     return false;
                 }
 
@@ -258,21 +259,21 @@ public static class WiredConditionConfiguration
                 users["users"] = p[2];
                 break;
             case "wf_cnd_team_has_rank":
-                if (p.Length != 4 || !Range(0, 0, 4) || !Range(1, 0, 3) || !U(2) || !Q(3)) {
+                if (p.Length != 4 || !Range(0, 0, 4) || !Range(1, 0, 3) || !U(2) || !Quantifier(3)) {
                     return false;
                 }
 
                 users["users"] = p[2];
                 break;
             case "wf_cnd_team_has_score":
-                if (p.Length != 5 || !Range(0, 0, 4) || p[1] < 0 || p[2] is < 0 or > 1000 || !U(3) || !Q(4)) {
+                if (p.Length != 5 || !Range(0, 0, 4) || p[1] < 0 || p[2] is < 0 or > 1000 || !U(3) || !Quantifier(4)) {
                     return false;
                 }
 
                 users["users"] = p[3];
                 break;
             case "wf_cnd_counter_time_matches":
-                if (p.Length != 5 || !Range(0, 0, 3) || !Range(1, 0, 99) || !Range(2, 0, 119) || !F(3) || !Q(4)) {
+                if (p.Length != 5 || !Range(0, 0, 3) || !Range(1, 0, 99) || !Range(2, 0, 119) || !F(3) || !Quantifier(4)) {
                     return false;
                 }
 

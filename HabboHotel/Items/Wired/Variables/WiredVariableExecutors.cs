@@ -1,4 +1,5 @@
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Modern;
 
 namespace Plus.HabboHotel.Items.Wired.Variables;
 
@@ -220,8 +221,7 @@ public sealed class WiredVariableExecutors(WiredVariableModule variables, TimePr
             return false;
         }
 
-        // Not Has Variable stores a quantifier of 2.
-        if (name.StartsWith("wf_cnd_", StringComparison.Ordinal) && p[^1] is not (0 or 1) && !(name == "wf_cnd_neg_has_var" && p[^1] == 2)) {
+        if (name.StartsWith("wf_cnd_", StringComparison.Ordinal) && p[^1] is < 0 or > 2) {
             return false;
         }
 
@@ -257,6 +257,11 @@ public sealed class WiredVariableExecutors(WiredVariableModule variables, TimePr
         if (!TryDecode(name, configuration, out var p, out var literal) || !TryTokens(name, configuration, p, variables, out tokens)
             || !ValidateCore(name, configuration, p, tokens, out _)) {
             return false;
+        }
+
+        // A condition without a variable never matches, also when it has nothing to check.
+        if (tokens[0].Length == 0 && name.StartsWith("wf_cnd_", StringComparison.Ordinal)) {
+            return name == "wf_cnd_neg_has_var";
         }
 
         var reference = new WiredVariableReference((WiredVariableTarget)p[0], tokens[0]);
@@ -345,13 +350,7 @@ public sealed class WiredVariableExecutors(WiredVariableModule variables, TimePr
         }
 
         if (name is "wf_cnd_has_var" or "wf_cnd_neg_has_var") {
-            var outcomes = targets.Select(target => variables.Read(reference, target, frame) is not null).ToArray();
-
-            if (outcomes.Length == 0) {
-                return false;
-            }
-
-            var matches = Quantify(outcomes, p[^1]);
+            var matches = WiredRoomOperations.Quantify(targets.Select(target => variables.Read(reference, target, frame) is not null), p[^1]);
 
             return name == "wf_cnd_neg_has_var" ? !matches : matches;
         }
@@ -359,23 +358,19 @@ public sealed class WiredVariableExecutors(WiredVariableModule variables, TimePr
         if (name == "wf_cnd_var_age_match") {
             // Volt duration units: milliseconds, seconds, minutes, hours, days, weeks, months, years.
             long[] units = [1, 1000, 60000, 3600000, 86400000, 604800000, 2592000000, 31536000000];
-            long duration = p[3];
+            long? duration = p[3];
 
             // The October editor can read the duration, in the chosen unit, from a variable.
             if (operandReference is { } timeout) {
                 var (durationUsers, durationFurni) = p.Length == AgeReferenced ? (p[9], p[10]) : (p[5], p[6]);
 
-                if (FirstValue(configuration, timeout, durationUsers, durationFurni, frame) is not { } read) {
-                    return false;
-                }
-
-                duration = read;
+                duration = FirstValue(configuration, timeout, durationUsers, durationFurni, frame);
             }
 
-            var durationTicks = (decimal)duration * units[p[4]] * TimeSpan.TicksPerMillisecond;
+            var durationTicks = (decimal?)duration * units[p[4]] * TimeSpan.TicksPerMillisecond;
             var now = clock.GetUtcNow();
 
-            return Quantify(targets.Select(target =>
+            return WiredRoomOperations.Quantify(targets.Select(target =>
             {
                 var current = variables.Read(reference, target, frame);
 
@@ -408,7 +403,7 @@ public sealed class WiredVariableExecutors(WiredVariableModule variables, TimePr
 
             if (name == "wf_cnd_var_val_match") {
                 // A holder without the reference variable does not match.
-                return Quantify(targets.Select(target => ownReads.Read(own, target, frame) is { } operandValue
+                return WiredRoomOperations.Quantify(targets.Select(target => ownReads.Read(own, target, frame) is { } operandValue
                     && variables.Read(reference, target, frame) is { } value && WiredVariablePredicates.Compare(p[1], value.Value, operandValue.Value)), p[^1]);
             }
 
@@ -426,15 +421,16 @@ public sealed class WiredVariableExecutors(WiredVariableModule variables, TimePr
                 }
             }
 
+            // Without a value to compare with, the condition only passes when it has nothing to check.
             if (operands.Count == 0) {
-                return false;
+                return name == "wf_cnd_var_val_match" && targets.Length == 0;
             }
         }
 
         var operand = operands.Count == 0 ? literal : operands[0].Value;
 
         if (name == "wf_cnd_var_val_match") {
-            return Quantify(targets.Select(target => variables.Read(reference, target, frame) is { } value
+            return WiredRoomOperations.Quantify(targets.Select(target => variables.Read(reference, target, frame) is { } value
                 && WiredVariablePredicates.Compare(p[1], value.Value, operand)), p[^1]);
         }
 
@@ -545,12 +541,6 @@ public sealed class WiredVariableExecutors(WiredVariableModule variables, TimePr
         };
 
         return candidates.Where(x => x.Target == target && frame.Contains(x)).Distinct();
-    }
-    private static bool Quantify(IEnumerable<bool> values, int quantifier)
-    {
-        var outcomes = values.ToArray();
-
-        return outcomes.Length > 0 && (quantifier == 1 ? outcomes.Any(x => x) : outcomes.All(x => x));
     }
     private static bool ValidToken(string token) => WiredVariableModule.TryDefinitionId(token, out _)
         || (token.StartsWith("internal:@", StringComparison.Ordinal) || token.StartsWith("internal:~", StringComparison.Ordinal)) && token.Length > 10;

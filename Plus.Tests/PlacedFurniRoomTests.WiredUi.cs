@@ -563,6 +563,9 @@ public partial class PlacedFurniRoomTests
     [InlineData("wf_cnd_ui_not_open", 0, 1, new[] { UiWarn }, true)]
     [InlineData("wf_cnd_ui_not_open", 0, 0, new[] { UiNote }, false)]
     [InlineData("wf_cnd_ui_not_open", 1, 1, new[] { UiNote2 }, false)]
+    [InlineData("wf_cnd_ui_is_open", 0, 2, new[] { UiNote, UiWarn }, true)]
+    [InlineData("wf_cnd_ui_is_open", 0, 2, new[] { UiNote }, false)]
+    [InlineData("wf_cnd_ui_not_open", 0, 2, new[] { UiNote, UiWarn }, false)]
     public async Task TheConditionsReadTheWindowsTheUserHasOpen(string condition, int groupOption, int quantifier, uint[] picks, bool passes)
     {
         var (_, _, visitor, visitorClient, _) = UiRoom();

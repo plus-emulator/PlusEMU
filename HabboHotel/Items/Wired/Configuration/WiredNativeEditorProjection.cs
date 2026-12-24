@@ -697,8 +697,7 @@ public static class WiredNativeEditorProjection
                 users["users"] = native.UserSourceTypes[0];
                 break;
             case "wf_cnd_furnis_hv_avtrs":
-                // Quantifier 1 saves and reads back, though the editor shows none.
-                if (p.Length != 1 || p[0] is < 0 or > 1 || native.Quantifier is not (0 or 1) || native.Text != "") {
+                if (p.Length != 1 || p[0] is < 0 or > 1 || native.Quantifier is not (0 or 1 or 2) || native.Text != "") {
                     return false;
                 }
 

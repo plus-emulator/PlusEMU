@@ -23,11 +23,11 @@ public class WiredModernContractsTests
     [Fact]
     public void RegistrySeparatesEngineCategoriesFromVoltEditorCodesAndCapabilities()
     {
-        Assert.Equal(231, WiredBoxRegistry.All.Count);
+        Assert.Equal(236, WiredBoxRegistry.All.Count);
         var categories = WiredBoxRegistry.All.GroupBy(box => box.Category).ToDictionary(group => group.Key, group => group.Count());
         Assert.Equal(35, categories[WiredBoxCategory.Trigger]);
-        Assert.Equal(79, categories[WiredBoxCategory.Action]);
-        Assert.Equal(49, categories[WiredBoxCategory.Condition]);
+        Assert.Equal(82, categories[WiredBoxCategory.Action]);
+        Assert.Equal(51, categories[WiredBoxCategory.Condition]);
         Assert.Equal(20, categories[WiredBoxCategory.Selector]);
         Assert.Equal(38, categories[WiredBoxCategory.Addon]);
         Assert.Equal(10, categories[WiredBoxCategory.Variable]);

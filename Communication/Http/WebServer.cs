@@ -14,6 +14,7 @@ using Plus.Communication.Encryption.Keys;
 using Plus.Communication.Http.Air;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Catalog;
+using Plus.HabboHotel.GameClients;
 
 namespace Plus.Communication.Http;
 
@@ -38,7 +39,8 @@ public static class WebErrors
 }
 
 /// <summary>
-/// Kestrel host for the badge leaderboard (/api/badges/leaderboard), furnidata (/api/gamedata/furnidata) and Habbo's public
+/// Kestrel host for the badge leaderboard (/api/badges/leaderboard), the online count (/api/online-count),
+/// furnidata (/api/gamedata/furnidata) and Habbo's public
 /// Wired Variables Web API (/api/public/rooms/{roomId}/variables...) with its docs page (/api/public/api-docs/), and the AIR client's
 /// Flash gamedata (/gamedata/hashes and the files it lists) and launcher contract (/api/client/air.json, /api/client/air-ticket). TLS is terminated
 /// by the reverse proxy in front of it.
@@ -53,13 +55,14 @@ public class WebServer : IWebServer
     private readonly WiredWebApiEndpoints? _wiredWebApi;
     private readonly FlashGamedataEndpoints? _flashGamedata;
     private readonly AirClientEndpoints? _airClient;
+    private readonly OnlineCountEndpoints? _onlineCount;
     private WebApplication? _app;
 
     public WebServer(IOptions<WebServerConfiguration> options, IBadgeRarityManager badgeRarity, ICatalogFurnidata furnidata,
         Plus.HabboHotel.Items.Wired.WebApi.IWiredWebApiService? wiredWebApi = null, IFlashGamedata? flashGamedata = null,
         IOptions<AirClientConfiguration>? airClient = null, IHandshakeRsaKeyProvider? handshakeKey = null, ISsoTicketStore? tickets = null,
         ILauncherTokenStore? launcherTokens = null, TimeProvider? time = null, IOptions<LoginThrottleConfiguration>? loginThrottle = null,
-        ILoggerFactory? loggers = null)
+        ILoggerFactory? loggers = null, IGameClientManager? clients = null)
     {
         _configuration = options.Value;
         _badgeLeaderboard = new(badgeRarity);
@@ -68,13 +71,15 @@ public class WebServer : IWebServer
         _flashGamedata = flashGamedata == null ? null : new(flashGamedata, airClient?.Value ?? new());
         time ??= TimeProvider.System;
         loggers ??= NullLoggerFactory.Instance;
+        var proxies = new ConnectionAdmission(new ProxyOptions(_configuration.TrustedProxies), time, loggers.CreateLogger<WebServer>());
+        _onlineCount = clients == null ? null : new(clients, proxies, time);
         // Web logins get their own throttle, so forged proxy headers can never block or crowd out game socket logins.
         _airClient = handshakeKey == null || tickets == null || launcherTokens == null
             ? null
             : new(airClient?.Value ?? new(), handshakeKey, tickets, launcherTokens, time,
                 new LoginThrottle(loginThrottle ?? Options.Create(new LoginThrottleConfiguration()), time, loggers.CreateLogger<LoginThrottle>(),
                     LoginThrottle.DefaultCapacity, "AIR logins"),
-                new ConnectionAdmission(new ProxyOptions(_configuration.TrustedProxies), time, loggers.CreateLogger<WebServer>()));
+                proxies);
     }
 
     public IReadOnlyCollection<string> Urls => _app?.Urls.ToList() ?? [];
@@ -98,6 +103,7 @@ public class WebServer : IWebServer
         app.Use(AddSecurityHeaders);
         _badgeLeaderboard.Map(app);
         _furnidata.Map(app);
+        _onlineCount?.Map(app);
         _flashGamedata?.Map(app);
         _airClient?.Map(app);
 
@@ -118,6 +124,7 @@ public class WebServer : IWebServer
 
         await _app.StopAsync();
         await _app.DisposeAsync();
+        _onlineCount?.Dispose();
         _app = null;
     }
 

@@ -2,9 +2,11 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Http;
 using Plus.HabboHotel.Badges.Rarity;
 using Plus.HabboHotel.Catalog;
+using Plus.HabboHotel.GameClients;
 using Xunit;
 
 namespace Plus.Tests;
@@ -15,6 +17,9 @@ public sealed class WebServerTests : IAsyncLifetime
     private CatalogFurnidataFile? _furnidata;
     private HttpClient _http = new();
     private WebServer? _server;
+    private int _online;
+    private int _countReads;
+    private readonly FakeTimeProvider _time = new();
 
     public Task InitializeAsync() => Task.CompletedTask;
 
@@ -31,10 +36,98 @@ public sealed class WebServerTests : IAsyncLifetime
     {
         var configuration = new WebServerConfiguration { Port = 0 };
         configure?.Invoke(configuration);
-        _server = new WebServer(Options.Create(configuration), new FixedBadgeRarity(_badges), new FixedFurnidata(_furnidata));
+        _server = new WebServer(Options.Create(configuration), new FixedBadgeRarity(_badges), new FixedFurnidata(_furnidata), time: _time, clients: Clients());
         await _server.Start();
         _http.Dispose();
         _http = new HttpClient { BaseAddress = new Uri(_server.Urls.Single()) };
+    }
+
+    private IGameClientManager Clients() => CatalogSnapshotTestSupport.Proxy<IGameClientManager>((method, _) =>
+    {
+        Assert.Contains("get_Count", method.ToString());
+        _countReads++;
+
+        return _online;
+    });
+
+    private Task<HttpResponseMessage> CountFrom(string visitor)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, OnlineCountEndpoints.Path);
+        request.Headers.Add("X-Real-IP", visitor);
+
+        return _http.SendAsync(request);
+    }
+
+    [Fact]
+    public async Task TheOnlineCountIsOneNumberAndIsReadOnceInTenSeconds()
+    {
+        _online = 734;
+        await Start();
+
+        var first = await CountFrom("203.0.113.1");
+        _online = 735;
+        var soon = await CountFrom("203.0.113.2");
+        _time.Advance(OnlineCountEndpoints.Fresh);
+        var later = await CountFrom("203.0.113.3");
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal("application/json", first.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("{\"online\":734}", await first.Content.ReadAsStringAsync());
+        Assert.Equal("{\"online\":734}", await soon.Content.ReadAsStringAsync());
+        Assert.Equal("{\"online\":735}", await later.Content.ReadAsStringAsync());
+        Assert.Equal(2, _countReads);
+    }
+
+    [Theory]
+    [InlineData("203.0.113.1", "203.0.113.2")]
+    [InlineData("2001:db8:1:1::1", "2001:db8:1:2::1")]
+    public async Task OneVisitorCannotUseUpTheOnlineCountForOthers(string busy, string other)
+    {
+        await Start();
+
+        for (var i = 0; i < OnlineCountEndpoints.RequestsPerMinute; i++) {
+            Assert.Equal(HttpStatusCode.OK, (await CountFrom(busy)).StatusCode);
+        }
+
+        var refused = await CountFrom(busy);
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, refused.StatusCode);
+        Assert.InRange(refused.Headers.RetryAfter!.Delta!.Value.TotalSeconds, 1, 60);
+        Assert.Equal(WebErrors.TooManyRequests, (await Json(refused)).GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await CountFrom(other)).StatusCode);
+        Assert.Equal(1, _countReads);
+    }
+
+    [Fact]
+    public async Task AnIpv6NetworkCountsAsOneVisitor()
+    {
+        await Start();
+
+        for (var i = 0; i < OnlineCountEndpoints.RequestsPerMinute; i++) {
+            await CountFrom($"2001:db8:1:1::{i + 1:x}");
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await CountFrom("2001:db8:1:1::ffff")).StatusCode);
+    }
+
+    [Fact]
+    public async Task AVisitorAddressOfAnUnknownPeerIsIgnored()
+    {
+        await Start(configuration => configuration.TrustedProxies = []);
+
+        for (var i = 0; i < OnlineCountEndpoints.RequestsPerMinute; i++) {
+            await CountFrom($"203.0.113.{i + 1}");
+        }
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await CountFrom("203.0.113.200")).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheOnlineCountTakesGetOnly()
+    {
+        await Start();
+
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await _http.PostAsync(OnlineCountEndpoints.Path, null)).StatusCode);
     }
 
     private static async Task<JsonElement> Json(HttpResponseMessage response) => JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;

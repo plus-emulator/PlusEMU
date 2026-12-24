@@ -7,6 +7,7 @@ using Plus.Communication.Packets.Outgoing.Rooms.Chat;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.AI;
@@ -103,7 +104,7 @@ public class RoomUser
     public int RidingEffect = HorseProducts.DefaultRidingEffect;
 
     // The swim effects. A swimming avatar cannot sit or lay.
-    private static readonly int[] SwimEffects = [29, 30, 185];
+    private static readonly int[] SwimEffects = [28, 29, 30, 185];
     public bool IsSwimming => !IsBot && GetClient()?.GetHabbo()?.Effects is { } effects && SwimEffects.Contains(effects.CurrentEffect);
     public int RollerDelay = 0;
     internal bool RollerSettling;
@@ -893,7 +894,7 @@ public class RoomUser
 
         if (IsBot || Temporary != null) {
             _botEffect = effectId;
-            room.SendPacket(new AvatarEffectComposer(VirtualId, effectId, delay));
+            ShowEffect(room, effectId, delay);
 
             return;
         }
@@ -907,6 +908,81 @@ public class RoomUser
         effects.ApplyEffect(effectId, delay);
     }
 
+
+    // The effect the room shows while a Wired effect is in play, or null.
+    private int? _shownEffect;
+    private bool _wiredEffectPending;
+
+    /// <summary>The effect a Wired box gave the user in this room, or 0. It goes away when the user leaves the room.</summary>
+    public int WiredEffect { get; private set; }
+
+    /// <summary>
+    /// The effect the user should wear: the Wired effect hides the user's own effect, and water, a Wired freeze and a teleport glow hide the
+    /// Wired effect.
+    /// </summary>
+    public int VisibleEffect => WiredEffect > 0 && !WearsTopEffect() ? WiredEffect : CurrentEffect;
+
+    /// <summary>The effect the room has been told about.</summary>
+    internal int ShownEffect => _shownEffect ?? CurrentEffect;
+
+    /// <summary>Gives or removes the Wired effect. The room sees it on the next room tick, after the status updates.</summary>
+    public bool SetWiredEffect(int effectId)
+    {
+        if (IsPet || WiredEffect == effectId) {
+            return false;
+        }
+
+        _shownEffect ??= CurrentEffect;
+        WiredEffect = effectId;
+        _wiredEffectPending = true;
+
+        return true;
+    }
+
+    internal void FlushWiredEffect(Room room)
+    {
+        if (_shownEffect is not { } shown) {
+            return;
+        }
+
+        var visible = VisibleEffect;
+        _wiredEffectPending = false;
+        _shownEffect = WiredEffect > 0 ? visible : null;
+
+        if (Math.Max(visible, 0) != Math.Max(shown, 0)) {
+            room.SendPacket(new AvatarEffectComposer(VirtualId, visible));
+        }
+    }
+
+    /// <summary>Shows a change of an effect that is not the Wired effect. Nothing is sent while the Wired effect hides it.</summary>
+    internal void ShowEffect(Room room, int effectId, int delay)
+    {
+        if (_shownEffect is not { } shown) {
+            room.SendPacket(new AvatarEffectComposer(VirtualId, effectId, delay));
+
+            return;
+        }
+
+        var visible = VisibleEffect;
+
+        // A new Wired effect waits for its room tick.
+        if (Math.Max(visible, 0) == Math.Max(shown, 0) || _wiredEffectPending && WiredEffect > 0 && visible == WiredEffect) {
+            return;
+        }
+
+        _shownEffect = visible;
+        room.SendPacket(new AvatarEffectComposer(VirtualId, visible, delay));
+    }
+
+    private bool WearsTopEffect()
+    {
+        if (SwimEffects.Contains(CurrentEffect) || CurrentEffect == WiredRoomForwarding.TeleportEffectId) {
+            return true;
+        }
+
+        return GetRoom() is { } room
+            && (WiredTemporaryEffects.For(room).Shows(this, CurrentEffect) || WiredAvatarState.For(room).ShowsFreezeEffect(this));
+    }
 
     public GameClient? GetClient() => IsBot ? null : _mClient;
 

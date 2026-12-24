@@ -131,6 +131,9 @@ public sealed class WiredAvatarState
         return true;
     }
 
+    /// <summary>True while the user is frozen by Wired and wears the effect of the freeze.</summary>
+    public bool ShowsFreezeEffect(RoomUser user) => _frozen.TryGetValue(user, out var state) && WearsFreezeEffect(user, state);
+
     private static bool WearsFreezeEffect(RoomUser user, Freeze state)
         => !user.IsBot && state.Effect > 0 && user.GetClient()?.GetHabbo()?.Effects?.CurrentEffect == state.Effect;
 

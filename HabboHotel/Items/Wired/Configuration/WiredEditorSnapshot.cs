@@ -33,6 +33,12 @@ public sealed record WiredEditorSnapshot(
     /// <summary>Editor context 9 of the group effects: the groups the editor owns; null for every other form.</summary>
     public ImmutableArray<Plus.HabboHotel.Groups.WiredOwnedGroup>? OwnedGroups { get; init; }
 
+    /// <summary>Editor context 12 of Set Speech Visibility: whether the stack has a User Says Keyword trigger; null for every other form.</summary>
+    public bool? HasKeywordTrigger { get; init; }
+
+    /// <summary>Editor context 13 of the user effect boxes: the effects to choose from; null for every other form.</summary>
+    public ImmutableArray<int>? UserEffects { get; init; }
+
     /// <summary>The user sources the stack's trigger adds to every user slot (10 under Bot Reaches User, 11 under Click User).</summary>
     public ImmutableArray<int> TriggerContextSources { get; init; } = [];
 
@@ -73,7 +79,9 @@ public sealed record WiredEditorSnapshot(
                 ? box.Instance.GetWired().ContextMenuOptions() : null,
             UiInputOptions = box.Descriptor.CanonicalName == Ui.WiredUiRules.InputTrigger ? box.Instance.GetWired().UiInputOptions() : null,
             OwnedGroups = WiredGroupActions.Names.Contains(box.Descriptor.CanonicalName)
-                ? box.Instance.GetWired().GroupMembership?.OwnedBy(editorId) ?? [] : null
+                ? box.Instance.GetWired().GroupMembership?.OwnedBy(editorId) ?? [] : null,
+            HasKeywordTrigger = box.Descriptor.CanonicalName == Speech.WiredSpeechVisibilityRules.Box ? StackBoxNames(box).Contains("wf_trg_says_something") : null,
+            UserEffects = Wired.UserEffects.WiredUserEffectRules.IsBox(box.Descriptor.CanonicalName) ? Wired.UserEffects.WiredUserEffectRules.Effects : null
         };
     }
 

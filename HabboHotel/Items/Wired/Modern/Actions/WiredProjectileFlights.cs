@@ -83,7 +83,7 @@ public sealed class WiredProjectileFlights(Room room)
             return null;
         }
 
-        // Projectile SubVariableParam ids: travelled, users, furni, X, Y, altitude, travelling.
+        // Projectile SubVariableParam ids: travelled, users, furni, X, Y, altitude, travelling, position.
         var bit = key switch
         {
             "@projectile.animation.tiles_traveled" => 0,
@@ -93,6 +93,7 @@ public sealed class WiredProjectileFlights(Room room)
             "@projectile.animation.position.y" => 4,
             "@projectile.animation.position.altitude" => 5,
             "@projectile.animation.is_traveling" => 6,
+            "@projectile.animation.position" => 7,
             _ => -1
         };
 
@@ -124,6 +125,7 @@ public sealed class WiredProjectileFlights(Room room)
             "@projectile.animation.position.x" => cell.X,
             "@projectile.animation.position.y" => cell.Y,
             "@projectile.animation.position.altitude" => altitude,
+            "@projectile.animation.position" => (cell.X << 8) | cell.Y,
             _ => null
         };
     }

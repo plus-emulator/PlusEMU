@@ -61,8 +61,8 @@ public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, I
         room.GetRoomUserManager().SendEntryRights(session);
         session.Send(new Plus.Communication.Packets.Outgoing.Navigator.RoomRatingComposer(room.Score, !(habbo.RatedRooms.Contains(room.RoomId) || room.OwnerId == habbo.Id)));
 
-        if (room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { CurrentEffect: > 0 } entrant) {
-            session.Send(new Plus.Communication.Packets.Outgoing.Rooms.Avatar.AvatarEffectComposer(entrant.VirtualId, entrant.CurrentEffect));
+        if (room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { ShownEffect: > 0 } entrant) {
+            session.Send(new Plus.Communication.Packets.Outgoing.Rooms.Avatar.AvatarEffectComposer(entrant.VirtualId, entrant.ShownEffect));
         }
 
         room.GetRoomUserManager().SendRaidProtection(session);

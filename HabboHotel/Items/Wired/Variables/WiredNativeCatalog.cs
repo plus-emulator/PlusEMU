@@ -155,11 +155,12 @@ internal static class WiredNativeCatalogProjection
         ImmutableArray<KeyValuePair<int, string>>? Connector, string? TextConnectorFallback, System.Text.Json.JsonElement? Flags = null);
 
     /// <summary>
-    /// The built-ins as one room lists them. The smart rows of counters, chests, area hide, recolorable furni and teleporters are visible only while the room holds such a furni.
+    /// The built-ins as one room lists them. The smart rows of counters, chests, area hide, recolorable furni and teleporters are visible only while the room holds such a furni,
+    /// and those of pets, horses and plants only while such a pet is in the room.
     /// </summary>
-    internal static ImmutableArray<WiredNativeVariable> BuiltinsFor(IEnumerable<Item> floor)
+    internal static ImmutableArray<WiredNativeVariable> BuiltinsFor(IEnumerable<Item> floor, IEnumerable<Rooms.AI.Pet> pets)
     {
-        var held = WiredSpecialFurniGroups.Held(floor);
+        var held = WiredSpecialFurniGroups.Held(floor, pets);
 
         return held.Count == 0 ? Builtins
             : [.. Builtins.Select(row => WiredSpecialFurniGroups.Of(row.Name) is { } group && held.Contains(group) ? row with { IsInvisible = false } : row)];
@@ -262,13 +263,23 @@ internal static class WiredNativeCatalogProjection
 
 internal static class WiredSpecialFurniGroups
 {
-    private static readonly string[] Names = ["~chest", "~clock", "~area_hide", "~recolorable_furni", "~teleport"];
+    private const int HorseType = 15;
+    private const int PlantType = 16;
+    private static readonly string[] Names = ["~chest", "~clock", "~area_hide", "~recolorable_furni", "~teleport", "~pet", "~horse", "~plant"];
 
     public static string? Of(string rowName) => rowName.IndexOf('.') is > 0 and var dot && Array.IndexOf(Names, rowName[..dot]) >= 0 ? rowName[..dot] : null;
 
-    public static HashSet<string> Held(IEnumerable<Item> floor)
+    public static HashSet<string> Held(IEnumerable<Item> floor, IEnumerable<Rooms.AI.Pet> pets)
     {
         var held = new HashSet<string>();
+
+        foreach (var pet in pets) {
+            held.Add(pet.Type == PlantType ? "~plant" : "~pet");
+
+            if (pet.Type == HorseType) {
+                held.Add("~horse");
+            }
+        }
 
         foreach (var item in floor) {
             if (item.IsTemporary) {

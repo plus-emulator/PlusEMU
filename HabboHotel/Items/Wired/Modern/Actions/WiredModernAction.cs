@@ -42,7 +42,8 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
     };
     public static bool Supports(string name) => WiredTemporaryFurnitureActions.Supports(name) || WiredMovementActions.Names.Contains(name) || OtherNames.Contains(name) || WiredBotActions.Names.Contains(name)
         || WiredOctoberActions.Names.Contains(name) || WiredGroupActions.Names.Contains(name) || name is Ui.WiredUiRules.OpenAction or Ui.WiredUiRules.CloseAction
-        || Cinematic.WiredCinematicRules.IsAction(name);
+        || Cinematic.WiredCinematicRules.IsAction(name)
+        || name is WiredMoveTowards.Box or Speech.WiredSpeechVisibilityRules.Box or UserEffects.WiredUserEffectRules.Give;
     public bool IsNegative => Descriptor.CanonicalName is "wf_act_neg_call_stacks" or "wf_act_neg_send_signal" or "wf_act_neg_log";
 
     public WiredModernAction(Room room, Item item, WiredBoxDescriptor descriptor, WiredCounterController clocks,
@@ -119,7 +120,7 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
             slot = "movers";
         }
         // One firing's movers share one WiredMovements.
-        else if (name == "wf_act_furni_to_furni") {
+        else if (name is "wf_act_furni_to_furni" or WiredMoveTowards.Box) {
             slot = "movers";
         }
         // All Move/Rotate boxes of one firing, with or without the projectile add-on, share one WiredMovements.
@@ -416,6 +417,19 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
 
             return Cinematic.WiredCinematicActions.Execute(name, context, config, slot => Furni(context, native, slot), slot => Users(context, native, slot),
                 _random ?? Random.Shared);
+        }
+
+        if (name == UserEffects.WiredUserEffectRules.Give) {
+            return UserEffects.WiredUserEffects.Give(config, () => Furni(context, config, "effects"), Users(context, config, "users"), _random ?? Random.Shared);
+        }
+
+        if (name == WiredMoveTowards.Box) {
+            var towards = Furni(context, config, "movers").Where(item => item.IsFloorItem).ToArray();
+            var riders = WiredRoomMovement.CapturePassengers(context, towards);
+
+            return WiredMoveTowards.Execute(context, config, towards, Furni(context, config, "targets").Where(item => item.IsFloorItem).ToArray(),
+                Users(context, config, "users"), _random ?? Random.Shared,
+                (item, tile) => _movement.MoveFurniture(context, item, tile.X, tile.Y, item.Rotation, null, passengers: riders));
         }
 
         if (WiredTemporaryFurnitureActions.Supports(name)) {
@@ -962,6 +976,12 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
         var room = context.Room;
         var wired = room.GetWired();
 
+        void Glow()
+        {
+            user.SetWiredEffect(0);
+            user.ApplyEffect(KickEffectId);
+        }
+
         void Remove()
         {
             if (user.IsAttachedTo(room)) {
@@ -978,10 +998,10 @@ public sealed class WiredModernAction : WiredModernBox, IWiredContextualAction
         if (!wired.ScheduleAux(context, 0, () =>
             {
                 if (user.IsAttachedTo(room)) {
-                    user.ApplyEffect(KickEffectId);
+                    Glow();
                 }
             }, alignToStateUpdate: true)) {
-            user.ApplyEffect(KickEffectId);
+            Glow();
         }
     }
 

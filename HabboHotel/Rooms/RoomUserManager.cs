@@ -881,6 +881,10 @@ public partial class RoomUserManager
         foreach (var user in users) {
             EffectFurni.AfterStatus(_room, user);
         }
+
+        foreach (var user in roomUsers) {
+            user?.FlushWiredEffect(_room);
+        }
     }
 
     public void UpdateUserStatusses()

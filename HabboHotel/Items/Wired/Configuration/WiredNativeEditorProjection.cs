@@ -228,6 +228,7 @@ public static class WiredNativeEditorProjection
     public static string? SaveRefusal(WiredBoxDescriptor descriptor, WiredNativeEditorConfiguration native) =>
         Supports(descriptor.CanonicalName)
             ? WiredTextAddonRules.Refusal(descriptor.CanonicalName, native) ?? Cinematic.WiredCinematicRules.SaveRefusal(descriptor.CanonicalName, native)
+                ?? Speech.WiredSpeechVisibilityRules.SaveRefusal(descriptor.CanonicalName, native)
             : null;
 
     /// <summary>
@@ -446,6 +447,14 @@ public static class WiredNativeEditorProjection
 
         if (Supports(name)) {
             native = Cinematic.WiredCinematicRules.Normalize(name, native, Metadata(name));
+            native = name switch
+            {
+                UserEffects.WiredUserEffectRules.Give or UserEffects.WiredUserEffectRules.Has or UserEffects.WiredUserEffectRules.HasNot
+                    => UserEffects.WiredUserEffectRules.Normalize(native),
+                WiredMoveTowards.Box => WiredMoveTowards.Normalize(native),
+                Speech.WiredSpeechVisibilityRules.Box => Speech.WiredSpeechVisibilityRules.Normalize(native),
+                _ => native
+            };
         }
 
         // These boxes store a save in a normal form instead of refusing most odd values.

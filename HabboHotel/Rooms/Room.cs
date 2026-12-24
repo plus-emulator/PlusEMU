@@ -685,9 +685,9 @@ public class Room
         }
 
         // The effect of a user on an effect furni follows that user's first status, just like Habbo.
-        foreach (var user in present.Where(user => user.EffectFurniStay != null && user.CurrentEffect > 0)) {
+        foreach (var user in present.Where(user => user.EffectFurniStay != null && user.ShownEffect > 0)) {
             if (settledUsers.Contains(user)) {
-                session.Send(new AvatarEffectComposer(user.VirtualId, user.CurrentEffect));
+                session.Send(new AvatarEffectComposer(user.VirtualId, user.ShownEffect));
             }
             else {
                 user.EffectViewers.Enqueue(session);
@@ -731,8 +731,8 @@ public class Room
             session.Send(new CarryObjectComposer(user.VirtualId, user.CarryItemId));
         }
 
-        if (includeEffect && !user.IsBot && !user.IsPet && user.CurrentEffect > 0) {
-            session.Send(new AvatarEffectComposer(user.VirtualId, user.CurrentEffect));
+        if (includeEffect && (!user.IsBot && user.ShownEffect > 0 || user.WiredEffect > 0)) {
+            session.Send(new AvatarEffectComposer(user.VirtualId, user.ShownEffect));
         }
     }
 

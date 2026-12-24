@@ -479,9 +479,13 @@ public sealed class WiredVariableExecutors(WiredVariableModule variables, TimePr
         var any = false;
 
         foreach (var (target, operand) in targets) {
-            // An assign hands the speaker the item whether or not one is held, and every other operation of the editor changes nothing. A held item is changed like any variable; an assign creates a missing one.
-            if (RoomWiredBuiltinVariables.CarriesPresenceValue(reference) && (operation != 0 || variables.Read(reference, target, frame) is null)) {
-                any |= operation == 0 && variables.Mutate(reference, target, WiredVariableMutation.Replace, operand, frame);
+            if (operation != 0 && RoomWiredBuiltinVariables.TakesAssignOnly(reference)) {
+                continue;
+            }
+
+            // An assign hands the speaker the item whether or not one is held. A held item is changed like any variable; an assign creates a missing one.
+            if (RoomWiredBuiltinVariables.CarriesPresenceValue(reference) && variables.Read(reference, target, frame) is null) {
+                any |= variables.Mutate(reference, target, WiredVariableMutation.Replace, operand, frame);
 
                 continue;
             }

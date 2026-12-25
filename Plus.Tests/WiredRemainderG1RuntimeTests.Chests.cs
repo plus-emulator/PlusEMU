@@ -28,7 +28,8 @@ public sealed partial class WiredRemainderG1RuntimeTests
     {
         world.AddBox("wf_trg_enter_room", null, x, 0);
         world.AddBox("wf_cnd_chest_has_items", _ => G1World.Chest("wf_cnd_chest_has_items", [value, option, target, comparison], [2], [100, 200], [0], [variable],
-            [.. chests.Select(chest => chest.Id)], []) with { Quantifier = quantifier }, x, 0);
+            [.. chests.Select(chest => chest.Id)], []) with
+        { Quantifier = quantifier }, x, 0);
 
         return world.AddWitness(x, 0);
     }
@@ -37,7 +38,8 @@ public sealed partial class WiredRemainderG1RuntimeTests
     {
         world.AddBox("wf_trg_enter_room", null, x, 0);
         world.AddBox("wf_cnd_chest_has_item_type", _ => G1World.Chest("wf_cnd_chest_has_item_type", [value, 0, 2, comparison], [2], [100, 101, 0], [0], ["n"],
-            [.. samples.Select(sample => sample.Id)], [.. chests.Select(chest => chest.Id)]) with { Quantifier = quantifier }, x, 0);
+            [.. samples.Select(sample => sample.Id)], [.. chests.Select(chest => chest.Id)]) with
+        { Quantifier = quantifier }, x, 0);
 
         return world.AddWitness(x, 0);
     }

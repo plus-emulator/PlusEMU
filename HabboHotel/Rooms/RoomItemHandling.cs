@@ -1047,6 +1047,7 @@ public partial class RoomItemHandling
         }
 
         UpdateItem(item);
+
         // The height map of an animated Wired move goes out with the next room tick.
         if (!deferPositionSave || sendMessage) {
             map.FlushPlacementUpdates();

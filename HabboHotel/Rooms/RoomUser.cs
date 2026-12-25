@@ -929,7 +929,10 @@ public class RoomUser
     }
 
 
-    private enum BedEffectState { None, Waiting, Due, Given }
+    private enum BedEffectState
+    {
+        None, Waiting, Due, Given
+    }
     private BedEffectState _bedEffect;
 
     /// <summary>Lays the user on a bed. A bed with an effect gives it on the next room tick, and the user keeps it after getting up.</summary>

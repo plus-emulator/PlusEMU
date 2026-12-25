@@ -51,6 +51,7 @@ public static class PostureService
     private static void ItemPosture(RoomUser actor, Plus.HabboHotel.Items.Item item, NavFlags flags)
     {
         var bed = (flags & NavFlags.GoalOnlyBed) != 0;
+
         if (bed) {
             actor.LieOn(item);
         }

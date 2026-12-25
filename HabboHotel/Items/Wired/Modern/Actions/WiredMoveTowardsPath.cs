@@ -10,7 +10,9 @@ namespace Plus.HabboHotel.Items.Wired.Modern.Actions;
 public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size footprint, Func<Point, bool> placeable, Func<Point, double> height)
 {
     private const int StepCost = 1000;
-    private const int LowClimbCost = 900;
+    private const int HighClimbCost = 900;
+    // Up to here a furni climbs like a walking user.
+    private const double WalkClimbToFurni = 1.05;
     // Between routes of equal length the one with fewer level diagonal steps wins, so this must stay below one CompareUnit in total.
     private const int DiagonalCost = 1;
     private const int CompareUnit = 100;
@@ -67,15 +69,16 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
             return toward;
         }
 
-        // Straight in line, the level step straight ahead wins when it is on one of the shortest routes.
-        var inLine = _stopBeside && canStepToward && (start.X == target.X || start.Y == target.Y) && HeightOf(start) == HeightOf(toward);
+        // Straight in line, the step straight ahead wins when it is on one of the shortest routes, unless it drops or climbs high.
+        var inLine = _stopBeside && canStepToward && (start.X == target.X || start.Y == target.Y) && Rise(start, toward) is > -StepClimb.Low and <= StepClimb.Full;
         _fields ??= Goals();
         int? best = null;
         var next = start;
         var straightAhead = false;
         HashSet<Point> unreachable = [];
 
-        foreach (var field in _fields) {
+        // Of the equally short routes the one to the tile nearest to the furni wins.
+        foreach (var field in _fields.OrderBy(field => PathTieBreak.Heuristic(start.X, start.Y, field.First.X, field.First.Y))) {
             if (unreachable.Contains(field.First)) {
                 continue;
             }
@@ -113,7 +116,7 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
                 continue;
             }
 
-            if (tile == toward) {
+            if (tile == toward && !StepClimb.LosesPriority(Rise(start, tile))) {
                 return tile;
             }
 
@@ -123,7 +126,7 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
         return first ?? start;
     }
 
-    /// <summary>One search per tile next to the target, in neighbour order: the first of the nearest wins. One search in total to a furni.</summary>
+    /// <summary>One search per tile next to the target, in neighbour order. One search in total to a furni.</summary>
     private Field[] Goals()
     {
         if (_stopBeside) {
@@ -154,14 +157,19 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
     private int Cost(Point from, Point to)
     {
         var diagonal = from.X != to.X && from.Y != to.Y;
-        var climb = HeightOf(to) - HeightOf(from);
+        var rise = Rise(from, to);
 
-        if (climb <= 0) {
-            return StepCost + (diagonal && climb == 0 ? DiagonalCost : 0);
+        if (_stopBeside ? rise <= StepClimb.Low : rise <= WalkClimbToFurni) {
+            // Towards a user a diagonal drop costs no more than a straight step.
+            return StepCost + (_stopBeside && rise <= -StepClimb.Low ? 0 : StepClimb.Cost(rise, diagonal, StepCost, DiagonalCost));
         }
 
-        // Up to about two high every climb costs the same. A diagonal climb costs one step more; to a tile beside the target only when both tiles beside it are free and lower.
-        var cost = StepCost + Math.Max(LowClimbCost, climb * 55 / 100 - 100);
+        if (rise <= StepClimb.Full) {
+            return StepCost + (diagonal ? StepCost + DiagonalCost : 2 * DiagonalCost);
+        }
+
+        // Up to about two high every high climb costs the same. A diagonal one costs one step more; to a tile beside the target only when both tiles beside it are free and lower.
+        var cost = StepCost + Math.Max(HighClimbCost, (int)Math.Round(rise * 550) - 100);
 
         return diagonal && (!_stopBeside || Lower(new(from.X, to.Y)) && Lower(new(to.X, from.Y))) ? cost + StepCost : cost;
 
@@ -180,6 +188,8 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
 
         return result;
     }
+
+    private double Rise(Point from, Point to) => (HeightOf(to) - HeightOf(from)) / 1000d;
 
     // In thousandths, so equal heights compare equal.
     private int HeightOf(Point tile)

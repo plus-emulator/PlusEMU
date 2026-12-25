@@ -69,6 +69,51 @@ public class WiredMoveTowardsPathTests
         Assert.Equal(new Point(8, 6), Path(new(8, 5), true, new(1, 1), [], [new(8, 12)]).Walk(new(8, 12), 100));
     }
 
+    [Theory]
+    [InlineData(0.15, false, 4, 9, 10, 9, "5,9 6,9 7,9 8,9 9,9 10,9")]
+    [InlineData(0.15, false, 5, 7, 9, 11, "6,8 7,9 8,10 9,11")]
+    [InlineData(0.15, false, 9, 11, 5, 7, "8,10 7,9 6,8 5,7")]
+    [InlineData(0.4, false, 4, 9, 10, 9, "5,9 6,9 7,9 8,9 9,9 10,9")]
+    [InlineData(0.4, false, 5, 7, 9, 11, "6,8 7,9 8,10 9,11")]
+    [InlineData(0.4, false, 9, 11, 5, 7, "8,10 7,9 6,8 5,7")]
+    [InlineData(0.5, false, 4, 9, 10, 9, "5,9 6,9 7,8 8,9 9,9 10,9")]
+    [InlineData(0.5, false, 5, 7, 9, 11, "6,8 6,9 7,10 8,11 9,11")]
+    [InlineData(0.5, false, 9, 11, 5, 7, "8,10 7,9 6,8 5,7")]
+    [InlineData(0.8, false, 4, 9, 10, 9, "5,9 6,9 7,8 8,9 9,9 10,9")]
+    [InlineData(0.8, false, 5, 7, 9, 11, "6,8 6,9 7,10 8,11 9,11")]
+    [InlineData(0.8, false, 9, 11, 5, 7, "8,10 7,9 6,8 5,7")]
+    [InlineData(1.0, false, 4, 9, 10, 9, "5,9 6,9 7,9 8,9 9,9 10,9")]
+    [InlineData(1.0, false, 5, 7, 9, 11, "6,8 6,9 7,10 8,11 9,11")]
+    [InlineData(1.0, false, 9, 11, 5, 7, "8,10 7,10 6,9 5,8 5,7")]
+    [InlineData(0.15, true, 4, 9, 11, 9, "5,9 6,9 7,9 8,9 9,9 10,9")]
+    [InlineData(0.15, true, 5, 7, 10, 12, "6,8 7,9 8,10 9,11")]
+    [InlineData(0.15, true, 9, 11, 4, 6, "8,10 7,9 6,8 5,7")]
+    [InlineData(0.4, true, 4, 9, 11, 9, "5,9 6,9 7,9 8,9 9,9 10,9")]
+    [InlineData(0.4, true, 5, 7, 10, 12, "6,8 7,9 8,10 9,11")]
+    [InlineData(0.4, true, 9, 11, 4, 6, "8,10 7,9 6,8 5,7")]
+    [InlineData(0.5, true, 4, 9, 11, 9, "5,9 6,9 7,9 8,8 9,8 10,9")]
+    [InlineData(0.5, true, 5, 7, 10, 12, "6,8 6,9 7,10 8,11 9,12")]
+    [InlineData(0.5, true, 9, 11, 4, 6, "8,10 7,9 6,8 5,7")]
+    [InlineData(0.8, true, 4, 9, 11, 9, "5,9 6,9 7,9 8,8 9,8 10,9")]
+    [InlineData(0.8, true, 5, 7, 10, 12, "6,8 6,9 7,10 8,11 9,12")]
+    [InlineData(0.8, true, 9, 11, 4, 6, "8,10 7,9 6,8 5,7")]
+    [InlineData(1.0, true, 4, 9, 11, 9, "5,9 6,9 7,8 8,8 9,8 10,9")]
+    [InlineData(1.0, true, 5, 7, 10, 12, "6,8 6,9 7,10 8,11 9,12")]
+    [InlineData(1.0, true, 9, 11, 4, 6, "8,10 7,10 6,9 5,8 4,7")]
+    public void AFurniCrossesOrPassesOneFurniLikeAWalkingUser(double furniHeight, bool user, int x, int y, int targetX, int targetY, string route)
+    {
+        Dictionary<Point, double> heights = new() { [new(7, 9)] = furniHeight };
+
+        if (!user) {
+            heights[new(targetX, targetY)] = 1;
+        }
+
+        var path = Path(new(targetX, targetY), user, new(1, 1), heights, []);
+        var tiles = Enumerable.Range(1, route.Split(' ').Length).Select(steps => path.Walk(new(x, y), steps)).Select(tile => $"{tile.X},{tile.Y}");
+
+        Assert.Equal(route, string.Join(' ', tiles));
+    }
+
     private static WiredMoveTowardsPath Path(Point target, bool user, Size size, Dictionary<Point, double> heights, HashSet<Point> blocked)
     {
         return new(target, user, size, tile => Cells(tile).All(cell => cell.X is >= 4 and <= 11 && cell.Y is >= 1 and <= 13 && !blocked.Contains(cell)),

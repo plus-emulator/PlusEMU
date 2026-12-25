@@ -282,6 +282,25 @@ public partial class ModernWiredRuntimeTests
         Assert.Equal((3, 4), (f.User.RotHead, f.User.RotBody));
     }
 
+    [Theory]
+    [InlineData(1, BotAiType.Generic, 3)]
+    [InlineData(1, BotAiType.Pet, 3)]
+    [InlineData(0, BotAiType.Pet, 4)]
+    public void ShowMessageToEveryoneForABotOrPetTurnsHeads(int visibility, BotAiType type, int head)
+    {
+        using var f = new TeleportFixture(actionName: "wf_act_show_message", intParams: [0, visibility, 34, -1], text: "hello");
+        var bot = AddNamedBot(f, 9, "Bobby", 2, 2);
+        bot.BotData!.AiType = type;
+        f.User.RotBody = f.User.RotHead = 4;
+
+        f.Engine.DispatchSynchronously(new WiredRuntimeEvent(WiredEventKind.Enter) { Actor = bot });
+        f.Advance(0);
+        f.Room.FlushWiredFlashes();
+        f.Room.GetRoomUserManager().CycleHeadTurns();
+
+        Assert.Equal((head, 4), (f.User.RotHead, f.User.RotBody));
+    }
+
     [Fact]
     public void BotTalkToAvatarNeedsAUserToAddress()
     {

@@ -469,6 +469,19 @@ public partial class PlacedFurniRoomTests
         Assert.Single(GroupMessages(hotel.VisitorClient), "changed");
     }
 
+    [Fact]
+    public async Task TheMembershipTriggerRunsWithoutWaitingForARoomTick()
+    {
+        var hotel = GroupHotel();
+        await SaveMembershipTrigger("9", 1);
+        hotel.Groups[OwnGroup].PublishJoin(8);
+
+        await new RemoveGroupMemberEvent(hotel.Removal).Parse(hotel.VisitorClient, ClientPacket(OwnGroup, 8));
+        WaitForTheMembershipPass();
+
+        Assert.Single(GroupMessages(hotel.VisitorClient), "changed");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(OtherGroup)]
@@ -715,8 +728,13 @@ public partial class PlacedFurniRoomTests
         return (row.ErrorId, row.ErrorName, row.ThrowCount);
     }
 
+    // A membership change starts a pass of its own.
+    private void WaitForTheMembershipPass() =>
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _room.CycleSlot) == 0, TimeSpan.FromSeconds(10)));
+
     private void RunGroupCycle()
     {
+        WaitForTheMembershipPass();
         _room.GetWired().OnFastCycle();
         _room.GetWired().OnCycle();
     }

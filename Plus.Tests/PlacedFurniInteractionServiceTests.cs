@@ -47,6 +47,24 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void UsingAOneWayGateDoesNothing()
+    {
+        var item = Furni(52, InteractionType.OneWayGate, WiredBoxType.None);
+        item.ExtraData = new LegacyDataFormat { Data = "0" };
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null, item, 1, 1, 0, true, false, false));
+        var actor = Recipient();
+        (actor.X, actor.Y) = (item.SquareInFront.X, item.SquareInFront.Y);
+        _client.GetHabbo().CurrentRoom = _room;
+        _client.Packets.Clear();
+
+        new FurnitureUseService(null!, null!).Use(_room, _client, new(item.Id, 0));
+
+        Assert.False(actor.InteractingGate);
+        Assert.Equal("0", item.LegacyDataString);
+        Assert.Empty(_client.Packets);
+    }
+
+    [Fact]
     public void GateServiceDoesNotTriggerOtherFurniture()
     {
         var item = Furni(53, InteractionType.Scoreboard, WiredBoxType.None);

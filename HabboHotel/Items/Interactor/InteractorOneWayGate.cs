@@ -76,9 +76,7 @@ public class InteractorOneWayGate(TimeProvider clock) : IFurniInteractor
         }
 
         if (item.Definition.InteractionType == InteractionType.OneWayGate) {
-            if (user.Coordinate != item.SquareInFront && user.CanWalk) {
-                user.WalkOnRequest(item.SquareInFront);
-
+            if (user.Coordinate != item.SquareInFront) {
                 return;
             }
 
@@ -104,13 +102,14 @@ public class InteractorOneWayGate(TimeProvider clock) : IFurniInteractor
                 user.InteractingGate = true;
                 user.GateId = item.Id;
                 item.InteractingUser = user.HabboId;
-                user.CanWalk = false;
 
                 if (user.IsWalking && (user.GoalX != item.SquareInFront.X || user.GoalY != item.SquareInFront.Y)) {
                     user.ClearMovement(true);
                 }
 
                 user.AllowOverride = false;
+                user.RotBody = user.RotHead = Rotation.Calculate(user.X, user.Y, item.GetX, item.GetY);
+                user.UpdateNeeded = true;
                 SetOpen(item, itemRoom, true, user.VirtualId);
                 user.RequestInteractionStep(itemRoom, item.Coordinate);
 
@@ -148,6 +147,28 @@ public class InteractorOneWayGate(TimeProvider clock) : IFurniInteractor
 
         if (item.LegacyDataString == "1") {
             SetOpen(item, room, false, user?.VirtualId ?? -1);
+        }
+    }
+
+    /// <summary>Closes the gate a user is walking through, because another walk or a stop replaces that walk.</summary>
+    internal static void Leave(RoomUser user, Room room)
+    {
+        if (!user.InteractingGate) {
+            return;
+        }
+
+        var item = room.GetRoomItemHandler().GetItem(user.GateId);
+        user.InteractingGate = false;
+        user.GateId = 0;
+
+        if (item?.InteractingUser != user.HabboId) {
+            return;
+        }
+
+        item.InteractingUser = 0;
+
+        if (item.LegacyDataString == "1") {
+            SetOpen(item, room, false, user.VirtualId);
         }
     }
 

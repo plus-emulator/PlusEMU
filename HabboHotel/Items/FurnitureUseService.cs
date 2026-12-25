@@ -246,7 +246,7 @@ public sealed class FurnitureUseService(IFurnitureUseStore store, IQuestManager 
             return;
         }
 
-        if (item.Definition.InteractionType == InteractionType.Banzaitele || RoomItemSnapshot.IgnoresUse(item.Definition)) {
+        if (item.Definition.InteractionType is InteractionType.Banzaitele or InteractionType.OneWayGate || RoomItemSnapshot.IgnoresUse(item.Definition)) {
             return;
         }
 

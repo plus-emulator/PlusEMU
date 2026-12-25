@@ -1,5 +1,7 @@
 using Plus.Communication.Packets.Outgoing.Rooms.Avatar;
 using Plus.Communication.Packets.Outgoing.Rooms.Chat;
+using Plus.HabboHotel.Rooms.PathFinding;
+using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Quests;
@@ -63,9 +65,24 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
         }
 
         user.UnIdle();
+        LeaveGate(room, user, x, y);
         user.MoveTo(x, y);
+    }
 
-        return;
+    // A click without a route is ignored, so the user goes on through the gate.
+    private static void LeaveGate(Room room, RoomUser user, int x, int y)
+    {
+        if (!user.InteractingGate) {
+            return;
+        }
+
+        lock (room.NavigationSync) {
+            using var owner = RoomOwnerScope.Enter(room);
+
+            if (room.GetGameMap().Navigation.HasRoute(user, x, y)) {
+                InteractorOneWayGate.Leave(user, room);
+            }
+        }
     }
 
     public void GiveHandItem(Room room, GameClient session, int userId)

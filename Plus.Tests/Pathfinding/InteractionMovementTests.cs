@@ -133,7 +133,7 @@ public partial class PlacedFurniRoomTests
         _client.Sent.Clear();
         gate.Interactor.OnTrigger(_client, gate, 0, true);
         Assert.Equal([(10, 1, actor.VirtualId)], DoorStatuses());
-        Assert.False(actor.CanWalk);
+        Assert.True(actor.CanWalk);
         ExecutorTick();
         Assert.Equal(MoveOrigin.Interaction, actor.Movement.Origin);
         Assert.Contains("/mv 1,1,0.0/", ExecutorUpdate(actor).Status);
@@ -174,6 +174,106 @@ public partial class PlacedFurniRoomTests
         Assert.True(actor.CanWalk);
         Assert.Equal(0, gate.InteractingUser);
     }
+
+    [Theory]
+    [InlineData(2, 0)]
+    [InlineData(1, 2)]
+    [InlineData(0, 1)]
+    public void OneWayGateIgnoresAUserWhoIsNotInFrontOfIt(int x, int y)
+    {
+        var gate = InteractionItem(10, 1, 1, InteractionType.OneWayGate);
+        var actor = ExecutorActor(x, y);
+        _client.Packets.Clear();
+
+        gate.Interactor.OnTrigger(_client, gate, 0, true);
+        ExecutorTick();
+
+        Assert.Empty(DoorStatuses());
+        Assert.Null(actor.Movement.Commands.Read());
+        Assert.Equal((x, y), (actor.X, actor.Y));
+    }
+
+    // A walk to another tile replaces the walk through the gate, which closes at the request.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void OneWayGateClosesAtOnceWhenItsUserWalksElsewhere(int ticks)
+    {
+        var gate = InteractionItem(10, 1, 1, InteractionType.OneWayGate);
+        var actor = ExecutorActor(1, 0);
+        gate.Interactor.OnTrigger(_client, gate, 0, true);
+
+        for (var tick = 0; tick < ticks; tick++) {
+            ExecutorTick();
+        }
+
+        _client.Packets.Clear();
+        MoveAction().Move(_client, 3, 0);
+        Assert.Equal([(10, 0, actor.VirtualId)], DoorStatuses());
+        Assert.False(actor.InteractingGate);
+        Assert.Equal(0, gate.InteractingUser);
+        _client.Packets.Clear();
+
+        for (var tick = 0; tick < 8; tick++) {
+            ExecutorTick();
+        }
+
+        Assert.Empty(DoorStatuses());
+        Assert.Equal((3, 0), (actor.X, actor.Y));
+        Assert.Equal("0", gate.LegacyDataString);
+    }
+
+    [Theory]
+    [InlineData(0, 1, 0)]
+    [InlineData(1, 1, 1)]
+    [InlineData(2, 1, 2)]
+    public void ACameraWithoutWalkingClosesTheGateAndStopsItsUserAfterTheStep(int ticks, int x, int y)
+    {
+        var gate = InteractionItem(10, 1, 1, InteractionType.OneWayGate);
+        var actor = ExecutorActor(1, 0);
+        gate.Interactor.OnTrigger(_client, gate, 0, true);
+
+        for (var tick = 0; tick < ticks; tick++) {
+            ExecutorTick();
+        }
+
+        _client.Packets.Clear();
+        _room.GetWired().ControlCamera(actor, new(800, false, true, false, true));
+        Assert.Equal([(10, 0, actor.VirtualId)], DoorStatuses());
+        _client.Packets.Clear();
+
+        for (var tick = 0; tick < 4; tick++) {
+            ExecutorTick();
+        }
+
+        Assert.Empty(DoorStatuses());
+        Assert.Equal((x, y), (actor.X, actor.Y));
+        Assert.Equal((4, 4), (actor.RotHead, actor.RotBody));
+        Assert.False(actor.HasStatus("mv"));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 3)]
+    public void ACameraWithoutWalkingStopsAWalkAfterTheStep(bool allowWalk, int x)
+    {
+        var actor = ExecutorActor(0, 0);
+        MoveAction().Move(_client, 3, 0);
+        ExecutorTick();
+        Assert.Contains("/mv 1,0,0.0/", ExecutorUpdate(actor).Status);
+
+        _room.GetWired().ControlCamera(actor, new(800, false, true, allowWalk, true));
+
+        for (var tick = 0; tick < 5; tick++) {
+            ExecutorTick();
+        }
+
+        Assert.Equal((x, 0), (actor.X, actor.Y));
+        Assert.False(actor.HasStatus("mv"));
+    }
+
+    private static RoomAvatarActionService MoveAction() => new(TimeProvider.System, Proxy<Plus.HabboHotel.Quests.IQuestManager>((_, _) => null), TestRewardProgress.Unused);
 
     private (int Item, int State, int User)[] DoorStatuses() => [.. _client.Packets.Where(packet => packet.Header == ServerPacketHeader.OneWayDoorStatusComposer)
         .Select(packet => new FlashIncomingPacket { Buffer = packet.Body.ToArray() }).Select(body => (body.ReadInt(), body.ReadInt(), body.ReadInt()))];
@@ -255,7 +355,6 @@ public partial class PlacedFurniRoomTests
     [Theory]
     [InlineData(InteractionType.Teleport)]
     [InlineData(InteractionType.Hopper)]
-    [InlineData(InteractionType.OneWayGate)]
     public void InteractorFarClickApproachesWithoutAutomaticallyStartingInteraction(InteractionType kind)
     {
         var item = InteractionItem(10, 1, 1, kind);

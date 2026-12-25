@@ -146,6 +146,7 @@ public partial class PlacedFurniRoomTests
         var dice = UsedFurni(CineSwitch, InteractionType.CameraDisabler, 0, 3);
         var off = UsedFurni(CineSwitch + 1, InteractionType.CameraDisabler, 1, 2);
         var gate = UsedFurni(CineSwitch + 2, InteractionType.OneWayGate, 2, 2);
+        Stand(owner, 2, 1);
         wired.ControlCamera(owner, new(800, false, true, true, allowUse));
         var use = new FurnitureUseService(new FurnitureUseStore(_database), Proxy<IQuestManager>((_, _) => null));
 
@@ -165,6 +166,7 @@ public partial class PlacedFurniRoomTests
     {
         var (wired, owner, _, _, _) = CinematicRoom();
         var gate = UsedFurni(CineSwitch + 2, InteractionType.OneWayGate, 2, 2);
+        Stand(owner, 2, 1);
         wired.ControlCamera(owner, new(800, false, true, allowWalk, allowUse));
 
         new FurnitureUseService(new FurnitureUseStore(_database), Proxy<IQuestManager>((_, _) => null)).UseOneWayGate(_room, _client, gate.Id);

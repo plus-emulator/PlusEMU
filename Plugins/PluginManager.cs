@@ -370,7 +370,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
 
         try {
-            group.Attach(_launcher.Start(name, _options), _options.LargestMessageKb * 1024);
+            group.Attach(_launcher.Start(name, _options.MemoryLimitMb, _options), _options.LargestMessageKb * 1024);
         }
         catch (Exception e) {
             _logger.LogError(e, "The plugin process {Group} could not be started", name);

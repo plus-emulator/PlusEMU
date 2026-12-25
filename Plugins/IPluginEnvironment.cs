@@ -210,5 +210,5 @@ internal interface IPluginChild : IDisposable
 
 internal interface IPluginProcessLauncher
 {
-    IPluginChild Start(string group, PluginOptions options);
+    IPluginChild Start(string group, int memoryLimitMb, PluginOptions options);
 }

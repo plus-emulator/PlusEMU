@@ -33,7 +33,7 @@ public sealed class PluginProtocolFaultTests
     {
         public List<ScriptedChild> Children { get; } = [];
 
-        public IPluginChild Start(string group, PluginOptions options)
+        public IPluginChild Start(string group, int memoryLimitMb, PluginOptions options)
         {
             var child = new ScriptedChild(fault);
 

@@ -18,6 +18,8 @@ public sealed class PluginMemoryTests
         var clock = new FakeTimeProvider();
         var launcher = new FakeLauncher();
         await using var harness = With(Three[..plugins]);
+        // The restart clears the reason that this test reads.
+        harness.Options.FirstRestartDelayMs = 60_000;
         await using var manager = new PluginManager(harness.Options, launcher, harness.Hotel, NullLogger.Instance, clock);
         await manager.StartAsync();
         var process = launcher.Current;

@@ -1075,6 +1075,20 @@ public partial class WiredComponent : IWiredRuntimeOperations
         }
     }
 
+    /// <summary>Holds the work of a stack that a say runs until the line itself is sent. Returns false outside a say.</summary>
+    internal bool AfterSay(Action work)
+    {
+        if (!_inSpeech) {
+            return false;
+        }
+
+        lock (_pendingFlashes) {
+            _afterEcho.Add(work);
+        }
+
+        return true;
+    }
+
     // The held messages join the pass's flash, so they still follow the flash batch like every other stack message.
     private void ReleaseAfterEcho()
     {

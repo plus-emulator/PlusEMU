@@ -470,6 +470,23 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task TheGroupPacketsOfASayFollowTheLineItself()
+    {
+        var hotel = GroupHotel();
+        hotel.Groups[OwnGroup].PublishJoin(8);
+        PlaceGroupBox(WiredLeaveBox, "wf_act_remove_group", 2, 2, 1);
+        AddSpeechBox(WiredLeaveSpeech, "wf_trg_says_something", new() { IntParams = [1, 1, 0], Text = "go" }, 0, 2, 2);
+        Assert.Equal("saved", await SaveGroupEffectOn(WiredLeaveBox, "wf_act_remove_group", OwnGroup, 1));
+        hotel.VisitorClient.Packets.Clear();
+
+        hotel.Visitor.OnChat(0, "go", false);
+
+        var headers = hotel.VisitorClient.Packets.Select(packet => packet.Header).ToList();
+        var line = headers.FindIndex(header => header is ServerPacketHeader.ChatComposer or ServerPacketHeader.WhisperComposer);
+        Assert.True(line >= 0 && line < headers.IndexOf(ServerPacketHeader.UnknownGroupComposer), string.Join(",", headers));
+    }
+
+    [Fact]
     public async Task TheMembershipTriggerRunsWithoutWaitingForARoomTick()
     {
         var hotel = GroupHotel();

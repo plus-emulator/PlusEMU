@@ -563,6 +563,9 @@ public partial class PlacedFurniRoomTests
     [InlineData("wf_cnd_ui_not_open", 0, 1, new[] { UiWarn }, true)]
     [InlineData("wf_cnd_ui_not_open", 0, 0, new[] { UiNote }, false)]
     [InlineData("wf_cnd_ui_not_open", 1, 1, new[] { UiNote2 }, false)]
+    [InlineData("wf_cnd_ui_is_open", 0, 2, new[] { UiNote, UiWarn }, true)]
+    [InlineData("wf_cnd_ui_is_open", 0, 2, new[] { UiNote }, false)]
+    [InlineData("wf_cnd_ui_not_open", 0, 2, new[] { UiNote, UiWarn }, false)]
     public async Task TheConditionsReadTheWindowsTheUserHasOpen(string condition, int groupOption, int quantifier, uint[] picks, bool passes)
     {
         var (_, _, visitor, visitorClient, _) = UiRoom();
@@ -664,7 +667,7 @@ public partial class PlacedFurniRoomTests
         var context = new WiredRuntimeContext(_room, new(WiredEventKind.Enter), new(() => [], () => [avatar]), null!);
 
         Assert.False(WiredUiBoxes.Execute(WiredUiRules.OpenAction, context, new WiredConfiguration(), [UiNote], [avatar]));
-        Assert.False(WiredUiBoxes.Evaluate(WiredUiRules.NotOpenCondition, context, new WiredConfiguration(), [UiNote], [avatar]));
+        Assert.True(WiredUiBoxes.Evaluate(WiredUiRules.NotOpenCondition, context, new WiredConfiguration(), [UiNote], [avatar]));
     }
 
     // Owner and visitor in the room with the four UI furni on fresh windows and a plain furni.

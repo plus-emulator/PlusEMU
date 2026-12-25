@@ -26,7 +26,8 @@ public static class WiredActionConfiguration
 
         // The October effects only exist as native editor records; a fresh box opens on the compiled native defaults.
         if (WiredOctoberActions.Names.Contains(name) || WiredGroupActions.Names.Contains(name) || name is Ui.WiredUiRules.OpenAction or Ui.WiredUiRules.CloseAction
-            || Cinematic.WiredCinematicRules.IsAction(name)) {
+            || Cinematic.WiredCinematicRules.IsAction(name)
+            || name is WiredMoveTowards.Box or Speech.WiredSpeechVisibilityRules.Box or UserEffects.WiredUserEffectRules.Give) {
             return new();
         }
 

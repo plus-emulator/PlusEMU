@@ -59,6 +59,8 @@ public class Item
     // Placed from the Builders Club catalogue: it counts against the placer's Builders Club furni limit and is deleted,
     // never stored, when it leaves the room.
     public bool IsBuildersClub { get; init; }
+    /// <summary>A Builders Club teleport and a copy that Wired places have no partner. Using one only switches its state.</summary>
+    public bool IsLinkedTeleport => Definition.InteractionType == InteractionType.Teleport && !IsBuildersClub && !IsTemporary;
     public uint OwnerId { get; set; }
     public uint RoomId { get; set; }
     public ItemDefinition Definition { get; set; }
@@ -710,37 +712,7 @@ public class Item
                             break;
                         }
                     case InteractionType.OneWayGate:
-                        user = null;
-
-                        if (InteractingUser > 0) {
-                            user = room.GetRoomUserManager().GetRoomUserByHabbo(InteractingUser);
-                        }
-
-                        if (user != null && user.X == GetX && user.Y == GetY) {
-                            LegacyDataString = "1";
-                            user.RequestInteractionStep(room, SquareBehind);
-
-                            user.InteractingGate = false;
-                            user.GateId = 0;
-                            RequestUpdate(1, false);
-                            UpdateState(false, true);
-                        }
-                        else if (user != null && user.Coordinate == SquareBehind) {
-                            user.UnlockWalking();
-                            LegacyDataString = "0";
-                            InteractingUser = 0;
-                            user.InteractingGate = false;
-                            user.GateId = 0;
-                            UpdateState(false, true);
-                        }
-                        else if (LegacyDataString == "1") {
-                            LegacyDataString = "0";
-                            UpdateState(false, true);
-                        }
-
-                        if (user == null) {
-                            InteractingUser = 0;
-                        }
+                        InteractorOneWayGate.Continue(this, room);
 
                         break;
                     case InteractionType.GateVip:
@@ -908,7 +880,7 @@ public class Item
                             RequestUpdate(1, false);
                             break;
                         }
-                    case InteractionType.Teleport: {
+                    case InteractionType.Teleport when IsLinkedTeleport: {
                             user = null;
                             user2 = null;
                             var keepDoorOpen = false;
@@ -1537,7 +1509,7 @@ public class Item
         _rewards = rewards;
 
         // Teleports and hoppers run their door state machine every cycle while placed.
-        if (Definition.InteractionType is InteractionType.Teleport or InteractionType.Hopper && !UpdateNeeded && UpdateCounter <= 0) {
+        if ((IsLinkedTeleport || Definition.InteractionType == InteractionType.Hopper) && !UpdateNeeded && UpdateCounter <= 0) {
             RequestUpdate(1, true);
         }
     }

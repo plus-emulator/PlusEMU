@@ -306,6 +306,41 @@ public partial class PlacedFurniRoomTests
         FallbackAssertStopped(actor, 5, 1);
     }
 
+    // A walk whose goal gets taken ends in front of it with one empty status, which is gone from the next update.
+    [Fact]
+    public void AWalkToAGoalThatGetsTakenEndsWithOneEmptyStatus()
+    {
+        FallbackModel("0000000\r0000000\r0000000");
+        var actor = FallbackActor(0, 1);
+        var other = FallbackBot(4, 0, 50);
+        ExecutorTick();
+        actor.MoveTo(4, 1);
+        ExecutorTick();
+        ExecutorTick();
+        other.MoveTo(4, 1);
+        ExecutorTick();
+        ExecutorTick();
+        Assert.Equal((4, 1), (other.X, other.Y));
+        Assert.Equal((3, 1), (actor.X, actor.Y));
+        Assert.EndsWith("///", ExecutorUpdate(actor).Status);
+        ExecutorTick();
+        Assert.Equal((3, 1), (actor.X, actor.Y));
+        Assert.False(ExecutorUpdate(actor).Status.EndsWith("///"));
+    }
+
+    [Fact]
+    public void AWalkThatArrivesEndsWithoutTheEmptyStatus()
+    {
+        FallbackModel("0000000\r0000000\r0000000");
+        var actor = FallbackActor(0, 1);
+        actor.MoveTo(2, 1);
+        ExecutorTick();
+        ExecutorTick();
+        ExecutorTick();
+        Assert.Equal((2, 1), (actor.X, actor.Y));
+        Assert.False(ExecutorUpdate(actor).Status.EndsWith("///"));
+    }
+
     private void FallbackModel(string heightmap)
     {
         Set("_gamemap", new Gamemap(_room, new RoomModel("fallback", 0, 0, 0, 0, heightmap, 0, 0, false), TestLogging.Navigation, TestRoomSettings.Empty, new TestGroupManager(id => _groupLookup(id)), _database, TestNavigationRewards.Instance));

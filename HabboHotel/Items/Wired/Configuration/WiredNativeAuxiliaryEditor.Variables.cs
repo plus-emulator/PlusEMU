@@ -131,7 +131,7 @@ internal static partial class WiredNativeAuxiliaryEditor
             return Draft(n, WithLiteral(p.Length == 7 ? [.. core, p[2] == 1 ? p[6] : 0, n.Quantifier ?? 0] : [.. core, n.Quantifier ?? 0],
                 3, p[3], p[4]));
         }));
-        // Target, comparison (< or >), creation-or-update clock, duration (high, low), time unit. The October editor
+        // Target, comparison, creation-or-update clock, duration (high, low), time unit. The October editor
         // (VariableAge) adds value-or-variable and the duration variable's target, with that variable as a second id.
         // A fresh box opens on [1, 0, 0, 0, 0, 1, 0, -10].
         yield return new("wf_cnd_var_age_match", new(Meta(2, 2, [1, 0, 0, 0, 0, 1, 0, -10], 2) with
@@ -147,8 +147,7 @@ internal static partial class WiredNativeAuxiliaryEditor
             var october = Shape(n, 8, 1, 1, 2);
             var referenced = Shape(n, 8, 2, 2, 2);
 
-            if (!(Shape(n, 6, 1, 1, 1) || october || referenced) || !TryTarget(p[0], out var target)
-                || ((long)p[3] << 32 | (uint)p[4]) is < int.MinValue or > int.MaxValue || p[1] is not (0 or 2) || p[2] is not (0 or 1)) {
+            if (!(Shape(n, 6, 1, 1, 1) || october || referenced) || !TryTarget(p[0], out var target) || p[1] is < 0 or > 5 || p[2] is not (0 or 1)) {
                 return null;
             }
 
@@ -164,8 +163,8 @@ internal static partial class WiredNativeAuxiliaryEditor
 
             // The duration variable's own sources only matter when the duration is read from a variable.
             return referenced && p[6] == 1
-                ? Draft(n, [.. core, p[6], reference, n.UserSourceTypes[1], n.FurniSourceTypes[1], n.Quantifier ?? 0])
-                : Draft(n, [.. core, p[6], reference, n.Quantifier ?? 0]);
+                ? Draft(n, WithLiteral([.. core, p[6], reference, n.UserSourceTypes[1], n.FurniSourceTypes[1], n.Quantifier ?? 0], 3, p[3], p[4]))
+                : Draft(n, WithLiteral([.. core, p[6], reference, n.Quantifier ?? 0], 3, p[3], p[4]));
         }));
         // Variable (fixed target), comparison, value mode (none, literal, variable), value (high, low), the variable's target.
         // The sixth int is WithVariable referenceVariableOnTarget; it opens on 0.

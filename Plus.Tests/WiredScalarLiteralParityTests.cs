@@ -63,7 +63,7 @@ public sealed class WiredScalarLiteralParityTests
     [InlineData("wf_act_give_var", new[] { 1, 0, 1, 0, 0, 1, 0, 0 })]
     [InlineData("wf_act_change_var_val", new[] { 1, 0, 0, 1, 1, 0, 0, 0, 0, 2 })]
     [InlineData("wf_cnd_var_val_match", new[] { 1, 2, 0, 1, 1, 0, 0, 0, 0, 1, 2, 0 })]
-    [InlineData("wf_cnd_var_val_match", new[] { 1, 2, 0, 1, 1, 0, 0, 0, 0, 2, 1, 0 })]
+    [InlineData("wf_cnd_var_val_match", new[] { 1, 2, 0, 1, 1, 0, 0, 0, 0, 3, 1, 0 })]
     public void MalformedSuffixesAndOriginalQuantifiersAreRejected(string name, int[] fields)
     {
         Assert.False(WiredVariableExecutors.TryValidate(name, WiredNativeTestSupport.Scalar(name, new() { IntParams = [.. fields], Text = "custom:10" }), out _));
@@ -80,7 +80,7 @@ public sealed class WiredScalarLiteralParityTests
     // So does Change Variable Value with the variable option and the destination and the reference both empty (furni target,
     // assign, reference target 0, same holder off).
     [InlineData("wf_act_change_var_val", new[] { 0, 0, 1, 0, 1, 0, 0 }, true)]
-    [InlineData("wf_act_change_var_val", new[] { 1, 999, 0, 0, 3, -10, 0 }, false)]
+    [InlineData("wf_act_change_var_val", new[] { 1, 999, 0, 0, 3, -10, 0 }, true)] // An unknown operation is stored as Assign.
     public void GiveAndChangeSaveWithoutAChosenDestinationAndChangeNothing(string name, int[] owned, bool saves)
     {
         Assert.True(WiredBoxRegistry.TryGet(name, out var descriptor));

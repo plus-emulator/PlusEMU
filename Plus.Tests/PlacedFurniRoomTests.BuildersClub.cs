@@ -271,6 +271,79 @@ public partial class PlacedFurniRoomTests
         Assert.Contains(ServerPacketHeader.BuildersClubFurniCountComposer, _client.Sent);
     }
 
+    [Theory]
+    [InlineData(InteractionType.Effect)]
+    [InlineData(InteractionType.Tent)]
+    [InlineData(InteractionType.TentSmall)]
+    [InlineData(InteractionType.Teleport)]
+    [InlineData(InteractionType.Trophy)]
+    [InlineData(InteractionType.Mannequin)]
+    public async Task EffectFurniTentsTeleportsTrophiesAndMannequinsArePlacedFromTheBuildersClub(InteractionType type)
+    {
+        Viewer();
+        var (service, store, page) = BuildersClub();
+        page.Offers[BuildersClubOfferId].Product.Definition!.InteractionType = type;
+
+        await new BuildersClubPlaceRoomItemEvent(service).Parse(_room, _client, ClientPacket(BuildersClubPageId, BuildersClubOfferId, "", 1, 1, 0, true));
+
+        Assert.Single(store.Created);
+        Assert.Contains(ServerPacketHeader.ObjectAddComposer, _client.Sent);
+    }
+
+    [Fact]
+    public void ABuildersClubMannequinStartsWithAPlainLookAndNoName()
+    {
+        Viewer();
+        var (service, store, page) = BuildersClub();
+        page.Offers[BuildersClubOfferId].Product.Definition!.InteractionType = InteractionType.Mannequin;
+
+        service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 1, 1, 0, confirmed: true);
+
+        var placed = Assert.Single(_room.GetRoomItemHandler().GetWallAndFloor);
+        Assert.Equal("M\u0005lg-270-82.ch-210-66\u0005", placed.LegacyDataString);
+        Assert.Equal(placed.LegacyDataString, store.ExtraData[placed.Id]);
+    }
+
+    // A teleporter of the Builders Club has no partner. Using it only switches its state, from any distance.
+    [Fact]
+    public void ABuildersClubTeleporterOnlySwitchesItsState()
+    {
+        Viewer();
+        var (service, _, page) = BuildersClub();
+        var definition = page.Offers[BuildersClubOfferId].Product.Definition!;
+        definition.InteractionType = InteractionType.Teleport;
+        definition.Modes = 2;
+        service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 1, 1, 0, confirmed: true);
+        var placed = Assert.Single(_room.GetRoomItemHandler().GetWallAndFloor);
+
+        placed.Interactor.OnTrigger(_client, placed, 0, true);
+        Assert.Equal("1", placed.LegacyDataString);
+        Assert.False(placed.UpdateNeeded);
+        placed.ProcessUpdates();
+        placed.ProcessUpdates();
+        Assert.Equal("1", placed.LegacyDataString);
+        placed.Interactor.OnTrigger(_client, placed, 0, true);
+
+        Assert.Equal("0", placed.LegacyDataString);
+        Assert.Equal(0, placed.InteractingUser);
+    }
+
+    // A copy that Wired places of such a teleporter only switches its state too.
+    [Fact]
+    public void AWiredCopyOfATeleporterOnlySwitchesItsState()
+    {
+        Viewer();
+        var definition = Furni(1190, InteractionType.Teleport, WiredBoxType.None).Definition;
+        definition.Modes = 2;
+
+        var copy = _room.GetRoomItemHandler().PlaceTemporaryFloorItem(definition, 7, 1, 1, 0)!;
+
+        Assert.False(copy.UpdateNeeded);
+        copy.Interactor.OnTrigger(_client, copy, 0, true);
+        Assert.Equal("1", copy.LegacyDataString);
+        Assert.Equal(0, copy.InteractingUser);
+    }
+
     // A Builders Club placement of a chest gets no answer at all.
     [Theory]
     [InlineData(InteractionType.WiredChestFurni)]

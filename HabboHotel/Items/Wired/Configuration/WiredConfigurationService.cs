@@ -190,8 +190,7 @@ public sealed class WiredConfigurationService(
             var sources = WiredSourceRules.Check(descriptor, native, metadata);
 
             if (sources.Dropped) {
-                // The cinematic boxes and the group effects answer a source Habbo does not know with an error report.
-                if (groupEffect || Cinematic.WiredCinematicRules.IsBox(descriptor.CanonicalName)) {
+                if (WiredSourceRules.ReportsUnknownSource(descriptor.CanonicalName)) {
                     session.Send(new ErrorReportComposer(SaveMessage(request.Envelope), 1, clock.GetUtcNow()));
                 }
 
@@ -246,6 +245,12 @@ public sealed class WiredConfigurationService(
 
             if (WiredNativeEditorProjection.SaveRefusal(descriptor, native) is { } refusal) {
                 session.Send(new WiredValidationErrorComposer(refusal));
+
+                return;
+            }
+
+            if (UserEffects.WiredUserEffectRules.SaveRefusal(descriptor.CanonicalName, native, id => room.GetRoomItemHandler().GetItem(id)) is { } effectKey) {
+                session.Send(new WiredValidationErrorComposer(effectKey));
 
                 return;
             }

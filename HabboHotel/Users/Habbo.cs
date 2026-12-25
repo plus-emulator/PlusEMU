@@ -157,7 +157,7 @@ public class Habbo
 
     public bool AllowMimic { get; set; }
 
-    public bool ReceiveWhispers { get; set; }
+    public bool ReceiveWhispers { get; set; } = true;
 
     public bool IgnorePublicWhispers { get; set; }
 

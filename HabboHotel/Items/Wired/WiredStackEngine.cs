@@ -907,7 +907,7 @@ internal sealed partial class WiredStackEngine
         }
     }
 
-    // Only a Show Message whose captured text names a numeric-mode text-output placeholder reads variable state.
+    // Only a Show Message whose captured text names a text-output placeholder reads variable state.
     private static bool ReadsVariableText(ScheduledAction scheduled, ActionChain chain)
     {
         if (scheduled.Callback != null || chain.Context.Runtime is not { VariableChanges: not null } runtime
@@ -919,8 +919,7 @@ internal sealed partial class WiredStackEngine
 
         return chain.Stack.OfType<IWiredConfiguredItem>().Where(x => x.Descriptor.CanonicalName == "wf_xtra_text_output_variable")
             .Select(addon => runtime.ConfigurationOf(addon))
-            .Any(config => config.IntParams.Length > 1 && config.IntParams[1] == 1
-                && config.Text.Split('\t') is { Length: > 1 } parts && text.Contains("$(" + parts[1] + ")", StringComparison.Ordinal));
+            .Any(config => config.Text.Split('\t') is { Length: > 1 } parts && text.Contains("$(" + parts[1] + ")", StringComparison.Ordinal));
     }
 
     private void FlushVariableChanges(ActionChain chain)

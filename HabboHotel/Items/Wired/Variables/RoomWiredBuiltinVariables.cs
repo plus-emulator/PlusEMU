@@ -35,9 +35,9 @@ public sealed class RoomWiredBuiltinVariables(Room room,
                 or "~area_hide.root_x" or "~area_hide.root_y" or "~area_hide.width" or "~area_hide.length"
                 or "~clock.state" or "~clock.pulse_count" or "~teleport.target_id" or "~background_color.hue" or "~background_color.saturation" or "~background_color.lightness"
                 or "~recolorable_furni.color.rgb" or "~recolorable_furni.color.rgb.red" or "~recolorable_furni.color.rgb.green" or "~recolorable_furni.color.rgb.blue"
-                or "@projectile.animation.position.x" or "@projectile.animation.position.y" or "@projectile.animation.position.altitude",
+                or "@projectile.animation.position.x" or "@projectile.animation.position.y" or "@projectile.animation.position.altitude" or "@projectile.animation.position",
             WiredVariableTarget.User => WiredQuestVariables.TryParseKey(key, out _, out _) || key is "@achievement_score" or "@level" or "@altitude" or "@bot_id" or "@dance" or "@direction" or "@effect"
-                or "@gender" or "@handitem" or "@index" or "@pet_id" or "@pet_owner_id" or "@favourite_group_id" or "@position" or "@position.x" or "@position.y" or "@room_entry.method"
+                or "@gender" or "@handitem" or "@index" or "@pet_id" or "@pet_owner_id" or "@wired_effect" or "@favourite_group_id" or "@position" or "@position.x" or "@position.y" or "@room_entry.method"
                 or "@room_entry.teleport_id" or "@sign" or "@team.type" or "@team.color" or "@team.score" or "@type" or "@user_id"
                 or "~horse.controller_user_id" or "~pet.creation_time" or "~pet.energy" or "~pet.experience"
                 or "~pet.experience_required" or "~pet.happiness" or "~pet.level" or "~pet.max_energy"
@@ -72,7 +72,7 @@ public sealed class RoomWiredBuiltinVariables(Room room,
                 or "~area_hide.root_x" or "~area_hide.root_y" or "~area_hide.width" or "~area_hide.length"
                 or "~teleport.target_id" or "~background_color.hue" or "~background_color.saturation" or "~background_color.lightness"
                 or "~recolorable_furni.color.rgb",
-            WiredVariableTarget.User => key is "@handitem" or "@team.score" or "@position" or "@position.x" or "@position.y" or "@direction",
+            WiredVariableTarget.User => key is "@handitem" or "@wired_effect" or "@team.score" or "@position" or "@position.x" or "@position.y" or "@direction",
             WiredVariableTarget.Global => key is "@teams.red.score" or "@teams.green.score" or "@teams.blue.score" or "@teams.yellow.score",
             _ => false
         };
@@ -174,6 +174,10 @@ public sealed class RoomWiredBuiltinVariables(Room room,
     public static bool CarriesPresenceValue(WiredVariableReference reference) => reference.Target == WiredVariableTarget.User
         && Normalize(reference.Token) == "@handitem";
 
+    /// <summary>A built-in that Change Variable only assigns: every other operation changes nothing.</summary>
+    public static bool TakesAssignOnly(WiredVariableReference reference) => reference.Target == WiredVariableTarget.User
+        && Normalize(reference.Token) is "@handitem" or "@wired_effect";
+
     /// <summary>A quest variable: Give starts the quest, its value is the quest progress, and Remove leaves the quest.</summary>
     public static bool IsQuestValue(WiredVariableReference reference) => reference.Target == WiredVariableTarget.User
         && WiredQuestVariables.TryParseKey(Normalize(reference.Token), out _);
@@ -250,6 +254,10 @@ public sealed class RoomWiredBuiltinVariables(Room room,
                 return !avatar.IsBot && quests is not null && questProgress is not null && questBindings?.Invoke(questDefinition) is { } binding
                     && avatar.GetClient() is { } session && session.GetHabbo() is not null
                     && WiredQuestVariables.Write(quests, questProgress, binding, session, value);
+            }
+
+            if (key == "@wired_effect") {
+                return UserEffects.WiredUserEffectRules.Effects.Contains(value) && avatar.SetWiredEffect(value);
             }
 
             if (key == "@handitem" && value is >= 0 and <= 9999) {
@@ -484,7 +492,9 @@ public sealed class RoomWiredBuiltinVariables(Room room,
             "@handitem" => avatar.CarryItemId == 0 ? null : avatar.CarryItemId,
             // @sign keeps the sign for about 5 s, long after its status is gone.
             "@sign" => avatar.HeldSign,
-            "@effect" => habbo?.Effects?.CurrentEffect is > 0 and var effect ? effect : null,
+            "@effect" => avatar.VisibleEffect is > 0 and var effect ? effect : null,
+            "@wired_effect" => avatar.WiredEffect,
+            "@is_camera_controlled" => Flag(room.GetWired().IsCameraControlled(avatar)),
             "@gender" => habbo is null ? -1 : habbo.Gender.Equals("M", StringComparison.OrdinalIgnoreCase) ? 0 : 1,
             "@achievement_score" => habbo?.HabboStats?.AchievementPoints,
             // @level is the account level the extended profile shows as Level, so it is the hotel's user level, not an achievement level.

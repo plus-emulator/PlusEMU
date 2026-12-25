@@ -10,9 +10,6 @@ internal static class WiredNativeConditionEditor
     internal static bool Supports(string name) => WiredConditionConfiguration.Supports(name)
         && name is not ("wf_cnd_furnis_hv_avtrs" or "wf_cnd_user_count_in");
 
-    /// <summary>Cards without a quantifier radio whose save still keeps a quantifier of 0 or 1.</summary>
-    internal static bool AcceptsHiddenQuantifier(string name) => name is "wf_cnd_has_furni_on" or "wf_cnd_furnis_hv_avtrs";
-
     internal static WiredNativeEditorMetadata Metadata(string name)
     {
         var positive = Positive(name);
@@ -85,7 +82,7 @@ internal static class WiredNativeConditionEditor
         runtime = new();
 
         if (!Supports(name) || native.Delay != null || !native.VariableIds.IsEmpty
-            || native.Quantifier is not (0 or 1) && !(native.Quantifier == 2 && WiredConditionStoreRules.KeepsQuantifierTwo(name))) {
+            || native.Quantifier is not (>= 0 and <= 2 and var q)) {
             return false;
         }
 
@@ -93,17 +90,6 @@ internal static class WiredNativeConditionEditor
         var f = native.FurniSourceTypes;
         var u = native.UserSourceTypes;
         var positive = Positive(name);
-        var keepsQuantifier = WiredConditionStoreRules.KeepsQuantifierTwo(name);
-
-        // A quantifier of 2 is kept in the frame; the evaluation reads it as "any" like 1.
-        var q = Math.Min(native.Quantifier.Value, 1);
-
-        // Furni Has Furni On saves quantifier 1 and reads it back although its
-        // editor shows no quantifier; the runtime keeps reading its own all/any field.
-        if (Metadata(name).QuantifierType == 0 && q != 0 && !AcceptsHiddenQuantifier(name) && !keepsQuantifier) {
-            return false;
-        }
-
         var text = native.Text;
         ImmutableArray<int> parameters;
 
@@ -162,7 +148,7 @@ internal static class WiredNativeConditionEditor
                 break;
             case "wf_cnd_furnis_hv_avtrs":
             case "wf_cnd_has_furni_on":
-                if (p.Length != 1 || f.Length != 1 || q != 0 && !AcceptsHiddenQuantifier(name)) {
+                if (p.Length != 1 || f.Length != 1) {
                     return false;
                 }
 
@@ -207,7 +193,7 @@ internal static class WiredNativeConditionEditor
                 parameters = [p[2], p[1], p[0] == 0 ? 1 : 0, p[0] == 0 ? f[0] : u[0]];
                 break;
             case "wf_cnd_user_count_in":
-                if (p.Length != 2 || p.Any(value => value is < 0 or > 125) || q != 0) {
+                if (p.Length != 2 || p.Any(value => value is < 0 or > 125)) {
                     return false;
                 }
 

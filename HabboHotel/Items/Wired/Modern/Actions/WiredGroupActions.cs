@@ -1,4 +1,5 @@
 using System.Globalization;
+using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Rooms;
@@ -35,8 +36,14 @@ public static class WiredGroupActions
 
         var targets = users.Where(user => !user.IsBot).ToArray();
 
+        return context.Room.GetWired().AfterSay(() => Change(name, context.Room, groups, config, groupId, targets))
+            || Change(name, context.Room, groups, config, groupId, targets);
+    }
+
+    private static bool Change(string name, Room room, IWiredGroupMembership groups, WiredConfiguration config, int groupId, RoomUser[] targets)
+    {
         if (name.Equals(Invite, StringComparison.OrdinalIgnoreCase)) {
-            return groups.Invite(groupId, targets, context.Room);
+            return groups.Invite(groupId, targets, room);
         }
 
         var changed = false;

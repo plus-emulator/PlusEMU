@@ -280,13 +280,21 @@ public sealed class RoomChatService(
         }
 
         // Wired never reads the words of a whisper, for privacy. It only learns that the user whispered.
-        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, "", user.LastBubble, WiredChatType.Whisper)) {
-            room.GetWired().AfterFlash(() => session.Send(new WiredChatComposer(user.VirtualId, user.VirtualId, message, user.LastBubble, -1, true)));
-            room.GetWired().FinishSpeech();
-
-            return;
+        try {
+            if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, "", user.LastBubble, WiredChatType.Whisper)) {
+                room.GetWired().AfterFlash(() => session.Send(new WiredChatComposer(user.VirtualId, user.VirtualId, message, user.LastBubble, -1, true)));
+            }
+            else {
+                SendWhisper(session, habbo, room, user, toUser, message);
+            }
         }
+        finally {
+            room.GetWired().FinishSpeech();
+        }
+    }
 
+    private void SendWhisper(GameClient session, Habbo habbo, Room room, RoomUser user, string toUser, string message)
+    {
         var recipient = room.GetRoomUserManager().GetRoomUserByHabbo(toUser);
 
         if (recipient == null) {
@@ -316,11 +324,13 @@ public sealed class RoomChatService(
 
         questManager.ProgressUserQuest(session, QuestType.SocialChat);
         user.UnIdle();
-        session.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, user.VirtualId));
+        // Both copies carry the room index of the recipient.
+        session.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
 
         if (recipient.UserId != user.UserId
             && recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) != true) {
             recipientClient.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
+            room.GetRoomUserManager().TurnHeadsToward(user, listener => ReferenceEquals(listener, recipient));
         }
 
         plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper);

@@ -17,6 +17,11 @@ public class PathSearchTests
             var size = w * h;
             var settings = new PathfindingSettings { Profile = iteration % 2 == 0 ? "plus" : "habbo2013", CornerRule = (CornerRule)(iteration % 3) };
             var heights = Enumerable.Range(0, size).Select(_ => new[] { -5.0, 0.0, 1.25, 1.5, 1.5004, 3.0 }[random.Next(6)]).ToArray();
+
+            if (iteration % 4 < 2) {
+                Array.Clear(heights);
+            }
+
             var states = Enumerable.Range(0, size).Select(_ => random.Next(6) switch { 0 => SquareState.Blocked, 1 => SquareState.Seat, _ => SquareState.Open }).ToArray();
             var (grid, _, _) = NavTest.Create(w, h, settings, heights, states);
             var occupancy = new PlanningOccupancy(size);
@@ -65,7 +70,8 @@ public class PathSearchTests
                 var outcome = new PathSearch(grid, settings).Find(request, workspace, route);
                 var (expected, length) = Bfs(grid, settings, request);
                 Assert.True(expected == outcome, $"seed case={iteration} profile={profile}: BFS {expected}, A* {outcome}");
-                Assert.Equal(length, route.Count);
+                // A climb is worth up to one step, so a route over a slope can be longer than the shortest one.
+                Assert.InRange(route.Count, length, iteration % 4 < 2 ? length : 2 * length);
                 ValidateRoute(grid, settings, request, route);
             }
         }

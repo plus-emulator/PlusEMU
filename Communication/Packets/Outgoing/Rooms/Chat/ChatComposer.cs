@@ -10,10 +10,12 @@ public class ChatComposer : IServerPacket
     private readonly int _colour;
     private readonly int _receiverVirtualId;
     private readonly int _trackingId;
+    private readonly int? _speechIndicator;
     public uint MessageId => ServerPacketHeader.ChatComposer;
 
     /// <param name="trackingId">The tracking id the speaker's client sent with the chat, for the speaker only. -1 for everyone else.</param>
-    public ChatComposer(int virtualId, string message, int emotion, int colour, int receiverVirtualId, int trackingId = RoomChatPacket.NoTrackingId)
+    public ChatComposer(int virtualId, string message, int emotion, int colour, int receiverVirtualId, int trackingId = RoomChatPacket.NoTrackingId,
+        int? speechIndicator = null)
     {
         _virtualId = virtualId;
         _message = message;
@@ -21,10 +23,11 @@ public class ChatComposer : IServerPacket
         _colour = colour;
         _receiverVirtualId = receiverVirtualId;
         _trackingId = trackingId;
+        _speechIndicator = speechIndicator;
     }
 
     public void Compose(IOutgoingPacket packet)
     {
-        RoomChatPacket.Write(packet, _virtualId, _message, _emotion, _colour, _receiverVirtualId, trackingId: _trackingId);
+        RoomChatPacket.Write(packet, _virtualId, _message, _emotion, _colour, _receiverVirtualId, trackingId: _trackingId, speechIndicator: _speechIndicator);
     }
 }

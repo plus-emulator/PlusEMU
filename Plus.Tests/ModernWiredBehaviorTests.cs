@@ -263,11 +263,13 @@ public partial class ModernWiredBehaviorTests
     }
 
     [Theory]
-    [InlineData(0, false)]
-    [InlineData(1, false)]
-    public void EmptyQuantifiersFail(int quantifier, bool expected)
+    [InlineData(0, true, false, false, true)]
+    [InlineData(1, false, false, true, true)]
+    [InlineData(2, false, true, true, false)]
+    public void AQuantifierIsAllAnyOrNotAll(int quantifier, bool empty, bool none, bool some, bool all)
     {
-        Assert.Equal(expected, WiredRoomOperations.Quantify([], quantifier));
+        Assert.Equal((empty, none, some, all), (WiredRoomOperations.Quantify([], quantifier), WiredRoomOperations.Quantify([false, false], quantifier),
+            WiredRoomOperations.Quantify([false, true], quantifier), WiredRoomOperations.Quantify([true, true], quantifier)));
     }
 
     [Fact]
@@ -369,7 +371,7 @@ public partial class ModernWiredBehaviorTests
         Assert.True(WiredItemConditions.ValidMoves([first, second], (item, x, y) => x == item.GetX + 1 && y == item.GetY));
         Assert.Equal((1, 1), (first.GetX, first.GetY));
         Assert.Equal((2, 2), (second.GetX, second.GetY));
-        Assert.False(WiredItemConditions.ValidMoves([], (_, _, _) => true));
+        Assert.True(WiredItemConditions.ValidMoves([], (_, _, _) => false));
     }
 
     [Fact]

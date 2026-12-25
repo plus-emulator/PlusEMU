@@ -324,14 +324,41 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(17, Assert.IsType<Plus.HabboHotel.Users.Effects.EffectsComponent>(_client.GetHabbo().Effects).CurrentEffect);
         actor.CurrentItemEffect = ItemEffectType.Swim;
         service.Apply(actor, 1, 1);
-        Assert.Equal(-1, Assert.IsType<Plus.HabboHotel.Users.Effects.EffectsComponent>(_client.GetHabbo().Effects).CurrentEffect);
+        Assert.Equal(0, Assert.IsType<Plus.HabboHotel.Users.Effects.EffectsComponent>(_client.GetHabbo().Effects).CurrentEffect);
         Assert.Equal(ItemEffectType.None, actor.CurrentItemEffect);
     }
 
+    [Fact]
+    public void WaterFurniGiveTheirOwnSwimEffect()
+    {
+        Water(70, 1, 28);
+        Water(71, 2, 30);
+        Water(72, 3, 0);
+        var actor = LandingActor();
+        var progress = 0;
+        var service = new FloorEffectService(_room, _ => progress++);
+        _client.Packets.Clear();
+
+        foreach (var (x, y) in new[] { (1, 1), (1, 1), (2, 1), (3, 1), (2, 2) }) {
+            service.Apply(actor, x, y);
+        }
+
+        Assert.Equal([28, 30, 29, 0], _client.Packets.Where(packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.AvatarEffectComposer)
+            .Select(packet => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(packet.Body.AsSpan(4))));
+        Assert.Equal(1, progress);
+    }
+
+    private void Water(uint id, int x, int effect)
+    {
+        Add(id, x, 1, type: InteractionType.Pool).Definition.EffectId = effect;
+        _room.GetGameMap().EffectMap[x, 1] = 1;
+    }
+
     [Theory]
+    [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
-    public void SteppingOffSkatesOrIceClearsTheEffectWithZero(byte mapValue)
+    public void SteppingOffWaterSkatesOrIceClearsTheEffectWithZero(byte mapValue)
     {
         var actor = LandingActor();
         var service = new FloorEffectService(_room, _ => { });

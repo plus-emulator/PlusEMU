@@ -147,6 +147,15 @@ internal static class WiredNativeCatalogProjection
     /// </summary>
     internal static ImmutableArray<WiredNativeVariable> Builtins { get; } = [.. WiredHabboVariableIds.All.Select(Builtin)];
 
+    private static readonly Dictionary<(WiredVariableTarget Target, string Token), WiredTextConnector> BuiltinLabels = WiredHabboVariableIds.All.Zip(Builtins)
+        .Where(pair => pair.Second.Connector is not null)
+        .ToDictionary(pair => (pair.First.Target, RoomWiredBuiltinVariables.Normalize(pair.First.Token)),
+            pair => new WiredTextConnector(pair.Second.Connector!.Value.ToDictionary(label => (long)label.Key, label => label.Value), pair.Second.TextConnectorFallback));
+
+    /// <summary>The names of a built-in variable's values, or null when it has none.</summary>
+    internal static WiredTextConnector? LabelsOf(WiredVariableReference builtin) =>
+        BuiltinLabels.GetValueOrDefault((builtin.Target, RoomWiredBuiltinVariables.Normalize(builtin.Token)));
+
     /// <summary>
     /// Habbo's listing of each built-in row: its type (3 for every ~ row), whether it is always available or invisible, and its text connector.
     /// An empty connector is still a connector: the client then renders @position as "x: 8, y: 8".
@@ -155,11 +164,12 @@ internal static class WiredNativeCatalogProjection
         ImmutableArray<KeyValuePair<int, string>>? Connector, string? TextConnectorFallback, System.Text.Json.JsonElement? Flags = null);
 
     /// <summary>
-    /// The built-ins as one room lists them. The smart rows of counters, chests, area hide, recolorable furni and teleporters are visible only while the room holds such a furni.
+    /// The built-ins as one room lists them. The smart rows of counters, chests, area hide, recolorable furni and teleporters are visible only while the room holds such a furni,
+    /// and those of pets, horses and plants only while such a pet is in the room.
     /// </summary>
-    internal static ImmutableArray<WiredNativeVariable> BuiltinsFor(IEnumerable<Item> floor)
+    internal static ImmutableArray<WiredNativeVariable> BuiltinsFor(IEnumerable<Item> floor, IEnumerable<Rooms.AI.Pet> pets)
     {
-        var held = WiredSpecialFurniGroups.Held(floor);
+        var held = WiredSpecialFurniGroups.Held(floor, pets);
 
         return held.Count == 0 ? Builtins
             : [.. Builtins.Select(row => WiredSpecialFurniGroups.Of(row.Name) is { } group && held.Contains(group) ? row with { IsInvisible = false } : row)];
@@ -262,13 +272,23 @@ internal static class WiredNativeCatalogProjection
 
 internal static class WiredSpecialFurniGroups
 {
-    private static readonly string[] Names = ["~chest", "~clock", "~area_hide", "~recolorable_furni", "~teleport"];
+    private const int HorseType = 15;
+    private const int PlantType = 16;
+    private static readonly string[] Names = ["~chest", "~clock", "~area_hide", "~recolorable_furni", "~teleport", "~pet", "~horse", "~plant"];
 
     public static string? Of(string rowName) => rowName.IndexOf('.') is > 0 and var dot && Array.IndexOf(Names, rowName[..dot]) >= 0 ? rowName[..dot] : null;
 
-    public static HashSet<string> Held(IEnumerable<Item> floor)
+    public static HashSet<string> Held(IEnumerable<Item> floor, IEnumerable<Rooms.AI.Pet> pets)
     {
         var held = new HashSet<string>();
+
+        foreach (var pet in pets) {
+            held.Add(pet.Type == PlantType ? "~plant" : "~pet");
+
+            if (pet.Type == HorseType) {
+                held.Add("~horse");
+            }
+        }
 
         foreach (var item in floor) {
             if (item.IsTemporary) {

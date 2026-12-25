@@ -133,7 +133,7 @@ public sealed class EffectsComponent
             _habbo.CurrentRoom.SendPacket(new DanceComposer(user.VirtualId, 0));
         }
 
-        _habbo.CurrentRoom.SendPacket(new AvatarEffectComposer(user.VirtualId, effectId, delay));
+        user.ShowEffect(_habbo.CurrentRoom, effectId, delay);
     }
 
     /// <summary>

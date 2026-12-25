@@ -11,12 +11,15 @@ public partial class PlacedFurniRoomTests
 {
     private const uint ShownContextVariable = 994;
 
-    // Without Execute in Order, a Show Message whose number-mode placeholder reads the context variable a Give Variable of the same
-    // firing writes prints the new value, whether the message is below or above the Give.
+    // Without Execute in Order, a Show Message whose placeholder reads the context variable a Give Variable of the same
+    // firing writes prints the new value, whether the message is below or above the Give,
+    // in number and in text mode.
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ShowMessagePrintsTheValueAGiveOfTheSameFiringWrote(bool showBelow)
+    [InlineData(true, 0)]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    [InlineData(false, 1)]
+    public async Task ShowMessagePrintsTheValueAGiveOfTheSameFiringWrote(bool showBelow, int textMode)
     {
         var clock = new SpeechClock();
         var (wired, actor) = PrepareSpeech(clock);
@@ -39,7 +42,7 @@ public partial class PlacedFurniRoomTests
         await new SaveWiredEffectConfigEvent(service).Parse(_client,
             ClientPacket(303, 7, -20, 0, 5, 0, 0, -10, 0, "", 0, 0, 1, 0, 1, 0, 2, $"ctx:{ShownContextVariable}", "n", 0));
         await new SaveWiredAddonConfigEvent(service).Parse(_client,
-            ClientPacket(304, 3, 0, -20, 0, "cv\t,", 0, 1, 0, 1, 0, 1, $"ctx:{ShownContextVariable}", 0));
+            ClientPacket(304, 3, 0, -20, textMode, "cv\t,", 0, 1, 0, 1, 0, 1, $"ctx:{ShownContextVariable}", 0));
         Assert.Equal(3, _client.Packets.Count(packet => packet.Header == ServerPacketHeader.HideWiredConfigComposer));
         _client.Packets.Clear();
 

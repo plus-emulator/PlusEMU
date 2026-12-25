@@ -7,13 +7,16 @@ using Plus.Communication.Packets.Outgoing.Rooms.Chat;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Runtime;
+using Plus.HabboHotel.Items.Wired.Speech;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.AI;
 using Plus.HabboHotel.Rooms.Chat.Emotions;
 using Plus.HabboHotel.Rooms.Games.Freeze;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.PathFinding;
+using Plus.HabboHotel.Users;
 using Plus.Utilities;
 using Plus.Plugins;
 
@@ -103,7 +106,7 @@ public class RoomUser
     public int RidingEffect = HorseProducts.DefaultRidingEffect;
 
     // The swim effects. A swimming avatar cannot sit or lay.
-    private static readonly int[] SwimEffects = [29, 30, 185];
+    private static readonly int[] SwimEffects = [28, 29, 30, 185];
     public bool IsSwimming => !IsBot && GetClient()?.GetHabbo()?.Effects is { } effects && SwimEffects.Contains(effects.CurrentEffect);
     public int RollerDelay = 0;
     internal bool RollerSettling;
@@ -503,9 +506,7 @@ public class RoomUser
         room.SendChat(receiver => new ChatComposer(VirtualId, message, 0, style, receiver),
             user => user.GetClient()?.GetHabbo() is { } habbo && (Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech)));
 
-        if (!IsPet) {
-            room.GetRoomUserManager().TurnHeadsToward(this);
-        }
+        room.GetRoomUserManager().TurnHeadsToward(this);
     }
 
     /// <summary>
@@ -594,27 +595,44 @@ public class RoomUser
             return;
         }
 
-        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk)) {
+        try {
+            if (!room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, out var audience, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk)) {
+                Speak(room, habbo, audience, colour, message, shout, trackingId);
+            }
+        }
+        finally {
             room.GetWired().FinishSpeech();
+        }
+    }
 
-            return;
+    /// <summary>The line as the room's word filter lets it through.</summary>
+    internal static string RoomFiltered(Room room, Habbo speaker, string message) =>
+        room.WordFilterList.Count > 0 && !speaker.Access.Can(PermissionKeys.ChatFilterBypass) ? room.GetFilter().CheckMessage(message) : message;
+
+    /// <summary>Whether a line of this user carries to the listener: a tent keeps it inside, and the room limits the distance outside one.</summary>
+    internal bool IsInEarshotOf(Room room, RoomUser listener)
+    {
+        if (GetClient()?.GetHabbo() is { TentId: > 0 } speaker) {
+            return listener.GetClient()?.GetHabbo()?.TentId == speaker.TentId;
         }
 
+        return room.ChatDistance <= 0 || Gamemap.TileDistance(X, Y, listener.X, listener.Y) <= room.ChatDistance;
+    }
+
+    private void Speak(Room room, Habbo habbo, WiredSpeechAudience? audience, int colour, string message, bool shout, int trackingId)
+    {
         // "k 5 " does not fire "k #(a)" and is echoed as "k 5".
         message = message.TrimEnd(' ');
         habbo.HasSpoken = true;
-
-        if (room.WordFilterList.Count > 0 && !habbo.Access.Can(PermissionKeys.ChatFilterBypass)) {
-            message = room.GetFilter().CheckMessage(message);
-        }
-
+        message = RoomFiltered(room, habbo, message);
         var gesture = _chatEmotions.GetEmotionsForText(message);
         IServerPacket Packet(int receiver) => shout
-            ? new ShoutComposer(VirtualId, message, gesture, colour, receiver)
-            : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId);
+            ? new ShoutComposer(VirtualId, message, gesture, colour, receiver, audience?.IndicatorColour)
+            : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId,
+                audience?.IndicatorColour);
 
         if (habbo.TentId > 0) {
-            room.SendToTent(habbo.Id, habbo.TentId, Packet);
+            room.SendToTent(habbo.Id, habbo.TentId, Packet, audience);
             var toNotify = room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts);
 
             if (toNotify.Count > 0) {
@@ -634,14 +652,18 @@ public class RoomUser
                     continue;
                 }
 
-                if (room.ChatDistance > 0 && Gamemap.TileDistance(X, Y, user.X, user.Y) > room.ChatDistance) {
+                if (audience?.Hears(user) == false) {
+                    continue;
+                }
+
+                if (!IsInEarshotOf(room, user)) {
                     continue;
                 }
 
                 user.GetClient().Send(Packet(user.VirtualId));
             }
 
-            room.GetRoomUserManager().TurnHeadsToward(this);
+            room.GetRoomUserManager().TurnHeadsToward(this, audience == null ? null : audience.Hears);
         }
 
         if (shout) {
@@ -665,7 +687,6 @@ public class RoomUser
         }
 
         room.Plugins?.PlayerChatted(habbo, room, message, shout ? PluginChatKind.Shout : PluginChatKind.Talk);
-        room.GetWired().FinishSpeech();
     }
 
     public void ClearMovement(bool update)
@@ -847,7 +868,7 @@ public class RoomUser
     }
 
     /// <summary>
-    /// Set when the "sign" status has gone out once; the next status update clears it. The sign is in one status update and gone from the next one, about 500 ms later.
+    /// Set when a status for one update ("sign", or the empty one of a one-way gate) has gone out; the next status update clears it, about 500 ms later.
     /// </summary>
     internal bool SignStatusSent { get; set; }
 
@@ -893,7 +914,7 @@ public class RoomUser
 
         if (IsBot || Temporary != null) {
             _botEffect = effectId;
-            room.SendPacket(new AvatarEffectComposer(VirtualId, effectId, delay));
+            ShowEffect(room, effectId, delay);
 
             return;
         }
@@ -907,6 +928,127 @@ public class RoomUser
         effects.ApplyEffect(effectId, delay);
     }
 
+
+    private enum BedEffectState
+    {
+        None, Waiting, Due, Given
+    }
+    private BedEffectState _bedEffect;
+
+    /// <summary>Lays the user on a bed. A bed with an effect gives it on the next room tick, and the user keeps it after getting up.</summary>
+    internal void LieOn(Item bed)
+    {
+        var effect = bed.Definition.EffectId;
+        SetStatus("lay", $"{TextHandling.GetString(bed.Definition.Height)} {(effect > 0 ? effect.ToString() : "null")}");
+
+        if (_bedEffect == BedEffectState.None && effect > 0 && !IsBot) {
+            _bedEffect = BedEffectState.Waiting;
+        }
+    }
+
+    internal void FlushBedEffect()
+    {
+        if (_bedEffect == BedEffectState.None) {
+            return;
+        }
+
+        if (!Statusses.TryGetValue("lay", out var lay)) {
+            _bedEffect = BedEffectState.None;
+        }
+        else if (_bedEffect == BedEffectState.Waiting) {
+            _bedEffect = BedEffectState.Due;
+        }
+        else if (_bedEffect == BedEffectState.Due) {
+            _bedEffect = BedEffectState.Given;
+
+            if (int.TryParse(lay.Split(' ')[^1], out var effect) && CurrentEffect != effect) {
+                ApplyEffect(effect);
+            }
+        }
+    }
+
+    // The effect the room shows while a Wired effect is in play, or null.
+    private int? _shownEffect;
+    // A packet changes the user's own effect while the room tick shows the Wired one.
+    private readonly Lock _effectLock = new();
+    private bool _wiredEffectPending;
+
+    /// <summary>The effect a Wired box gave the user in this room, or 0. It goes away when the user leaves the room.</summary>
+    public int WiredEffect { get; private set; }
+
+    /// <summary>
+    /// The effect the user should wear: the Wired effect hides the user's own effect, and water, a Wired freeze and a teleport glow hide the
+    /// Wired effect.
+    /// </summary>
+    public int VisibleEffect => WiredEffect > 0 && !WearsTopEffect() ? WiredEffect : CurrentEffect;
+
+    /// <summary>The effect the room has been told about.</summary>
+    internal int ShownEffect => _shownEffect ?? CurrentEffect;
+
+    /// <summary>Gives or removes the Wired effect. The room sees it on the next room tick, after the status updates.</summary>
+    public bool SetWiredEffect(int effectId)
+    {
+        if (IsPet || WiredEffect == effectId) {
+            return false;
+        }
+
+        lock (_effectLock) {
+            _shownEffect ??= CurrentEffect;
+            WiredEffect = effectId;
+            _wiredEffectPending = true;
+        }
+
+        return true;
+    }
+
+    internal void FlushWiredEffect(Room room)
+    {
+        lock (_effectLock) {
+            if (_shownEffect is not { } shown) {
+                return;
+            }
+
+            var visible = VisibleEffect;
+            _wiredEffectPending = false;
+            _shownEffect = WiredEffect > 0 ? visible : null;
+
+            if (Math.Max(visible, 0) != Math.Max(shown, 0)) {
+                room.SendPacket(new AvatarEffectComposer(VirtualId, visible));
+            }
+        }
+    }
+
+    /// <summary>Shows a change of an effect that is not the Wired effect. Nothing is sent while the Wired effect hides it.</summary>
+    internal void ShowEffect(Room room, int effectId, int delay)
+    {
+        lock (_effectLock) {
+            if (_shownEffect is not { } shown) {
+                room.SendPacket(new AvatarEffectComposer(VirtualId, effectId, delay));
+
+                return;
+            }
+
+            var visible = VisibleEffect;
+
+            // A new Wired effect waits for its room tick.
+            if (Math.Max(visible, 0) == Math.Max(shown, 0) || _wiredEffectPending && WiredEffect > 0 && visible == WiredEffect) {
+                return;
+            }
+
+            _shownEffect = visible;
+            room.SendPacket(new AvatarEffectComposer(VirtualId, visible, delay));
+        }
+    }
+
+    private bool WearsTopEffect()
+    {
+        if (SwimEffects.Contains(CurrentEffect) || CurrentEffect == WiredRoomForwarding.TeleportEffectId) {
+            return true;
+        }
+
+        return GetRoom() is { } room
+            && (WiredTemporaryEffects.For(room).Shows(this, CurrentEffect) || WiredAvatarState.For(room).ShowsFreezeEffect(this));
+    }
 
     public GameClient? GetClient() => IsBot ? null : _mClient;
 

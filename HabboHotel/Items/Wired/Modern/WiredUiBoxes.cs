@@ -24,23 +24,17 @@ public static class WiredUiBoxes
     }
 
     /// <summary>
-    /// Every user must match, and with no users the condition is false. Is Open: the quantifier over the picked windows. Not Open: the
-    /// opposite of Is Open with the same quantifier.
+    /// A picked window counts as open when every user has it open; a bot never has. The quantifier covers the picked windows, and Not Open
+    /// is the opposite of Is Open with the same quantifier.
     /// </summary>
     public static bool Evaluate(string name, WiredRuntimeContext context, WiredConfiguration config, uint[] picks, RoomUser[] users)
     {
-        var people = People(users);
-
-        if (people.Length == 0) {
-            return false;
-        }
-
         var sameGroup = config.IntParams is [1, ..];
         var quantifier = config.IntParams.ElementAtOrDefault(1);
         var wired = context.Room.GetWired();
 
-        return people.All(user => WiredRoomOperations.Quantify(picks.Select(furniId => wired.UiIsOpen(user.HabboId, furniId, sameGroup)), quantifier)
-            == (name == WiredUiRules.IsOpenCondition));
+        return WiredRoomOperations.Quantify(picks.Select(furniId =>
+            users.All(user => user.GetClient() != null && wired.UiIsOpen(user.HabboId, furniId, sameGroup))), quantifier) == (name == WiredUiRules.IsOpenCondition);
     }
 
     // Only users with a client can see a window.

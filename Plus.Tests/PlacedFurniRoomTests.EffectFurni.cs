@@ -185,6 +185,8 @@ public partial class PlacedFurniRoomTests
     public async Task APathAcrossATrampolineWalksOnAndOffIt()
     {
         var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        EffectFurni(11, "chair_silo", 2, 0);
+        EffectFurni(12, "chair_silo", 2, 2);
         EffectActor(1, 1);
 
         await Walk(3, 1);
@@ -523,15 +525,6 @@ public partial class PlacedFurniRoomTests
         Assert.Contains("effect 1 0", Story(Tick()));
         Tick();
         Assert.Empty(progressed);
-    }
-
-    [Fact]
-    public void TheBuildersClubPlacesStandingEffectFurniButNotTheOldEffectType()
-    {
-        Assert.Equal(InteractionType.StandingEffect, FreshInstallFurni(Trampoline).InteractionType);
-        Assert.True(BuildersClubService.CanPlace(FreshInstallFurni(Trampoline)));
-        Assert.True(BuildersClubService.CanPlace(new ItemDefinition { InteractionType = InteractionType.StandingEffect }));
-        Assert.False(BuildersClubService.CanPlace(new ItemDefinition { InteractionType = InteractionType.Effect }));
     }
 
     [Fact]

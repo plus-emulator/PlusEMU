@@ -34,6 +34,10 @@ internal static class WiredSourceRules
     /// <summary>What Habbo answers: nothing (<see cref="Dropped"/>), a key, or null when the sources are fine.</summary>
     public readonly record struct Verdict(bool Dropped, string? Key);
 
+    /// <summary>True for a box that answers a source Habbo does not know with an error report instead of nothing.</summary>
+    public static bool ReportsUnknownSource(string name) => Modern.Actions.WiredGroupActions.Names.Contains(name) || Cinematic.WiredCinematicRules.IsBox(name)
+        || UserEffects.WiredUserEffectRules.IsBox(name) || name is Modern.Actions.WiredMoveTowards.Box or Speech.WiredSpeechVisibilityRules.Box;
+
     public static Verdict Check(WiredBoxDescriptor descriptor, WiredNativeEditorConfiguration native, WiredNativeEditorMetadata metadata)
     {
         var furni = native.FurniSourceTypes.IsDefault ? [] : native.FurniSourceTypes;

@@ -229,25 +229,19 @@ public sealed partial class WiredGlideConveyorTests
         var f = new Fixture(FastQueueLayout(2), live: true, movementEngine: "legacy");
         var rider = f.Walker(1, 4, 10, 4, 11);
         var packets = new List<byte[]>();
-        var reset = false;
         rider.GetClient()!.SendCallback = args =>
         {
-            var bytes = args.MemoryBuffer.ToArray();
-            packets.Add(bytes);
-
-            if (!reset && BinaryPrimitives.ReadUInt32BigEndian(bytes) == ServerPacketHeader.HeightMapUpdateComposer
-                && f.EngineField("_runtimeContext") is WiredRuntimeContext context) {
-                reset = true;
-                var movement = (WiredRoomMovement)typeof(WiredModernAction).GetField("_movement", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .GetValue(f.Box(12))!;
-                var prepare = (Action<WiredRuntimeContext, IReadOnlyList<RoomUser>>)typeof(WiredRoomMovement)
-                    .GetField("_prepareCarryPublication", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(movement)!;
-                var unknown = new RoomUser(99, context.Room.Id, 99, context.Room, rider.GetClient(), TestChatEmotions.Unused, TestRewardProgress.Unused);
-                prepare(context, staleActor ? [unknown] : []);
-            }
+            packets.Add(args.MemoryBuffer.ToArray());
 
             return false;
         };
+        var reset = false;
+        OnceAfterCarryPreparation(f, (context, prepare) =>
+        {
+            reset = true;
+            var unknown = new RoomUser(99, context.Room.Id, 99, context.Room, rider.GetClient(), TestChatEmotions.Unused, TestRewardProgress.Unused);
+            prepare(context, staleActor ? [unknown] : []);
+        });
 
         f.AdvanceWiredPass(250, false);
 
@@ -276,6 +270,24 @@ public sealed partial class WiredGlideConveyorTests
         Assert.Equal((5, 8), (first.X, second.X));
     }
 
+    // Runs once inside the first Wired move, right after its carried users are prepared.
+    private static void OnceAfterCarryPreparation(Fixture f, Action<WiredRuntimeContext, Action<WiredRuntimeContext, IReadOnlyList<RoomUser>>> hook)
+    {
+        var movement = typeof(WiredModernAction).GetField("_movement", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Box(12))!;
+        var field = typeof(WiredRoomMovement).GetField("_prepareCarryPublication", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var prepare = (Action<WiredRuntimeContext, IReadOnlyList<RoomUser>>)field.GetValue(movement)!;
+        var done = false;
+        field.SetValue(movement, new Action<WiredRuntimeContext, IReadOnlyList<RoomUser>>((context, users) =>
+        {
+            prepare(context, users);
+
+            if (!done) {
+                done = true;
+                hook(context, prepare);
+            }
+        }));
+    }
+
     [Fact]
     public void PreparedAppendRejectsAReplacedActor()
     {
@@ -286,33 +298,31 @@ public sealed partial class WiredGlideConveyorTests
         var handled = true;
         rider.GetClient()!.SendCallback = args =>
         {
-            var bytes = args.MemoryBuffer.ToArray();
-            packets.Add(bytes);
-
-            if (!changed && BinaryPrimitives.ReadUInt32BigEndian(bytes) == ServerPacketHeader.HeightMapUpdateComposer
-                && f.EngineField("_runtimeContext") is WiredRuntimeContext context) {
-                changed = true;
-                var action = (WiredModernAction)f.Box(12);
-
-                {
-                    var replacement = new RoomUser(99, context.Room.Id, rider.VirtualId, context.Room, rider.GetClient(),
-                        TestChatEmotions.Unused, TestRewardProgress.Unused)
-                    { X = rider.X, Y = rider.Y, Z = rider.Z };
-                    Assert.NotEqual(rider.Movement.LifetimeId, replacement.Movement.LifetimeId);
-                    f.ReplaceUser(replacement);
-                }
-
-                var movement = (WiredRoomMovement)typeof(WiredModernAction).GetField("_movement", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .GetValue(action)!;
-                var append = (Func<WiredRuntimeContext, RoomUser, WiredMovementComposer, bool>)typeof(WiredRoomMovement)
-                    .GetField("_appendCarryPublication", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(movement)!;
-                // Probe the actual prepared adapter while its original action still runs, before returning to placement.
-                handled = append(context, rider, new(0, rider.VirtualId, 4, 11, 1, 5, 11, 1, 0, 0, 200));
-                Assert.False(context.Publication!.Open);
-            }
+            packets.Add(args.MemoryBuffer.ToArray());
 
             return false;
         };
+        OnceAfterCarryPreparation(f, (context, _) =>
+        {
+            changed = true;
+            var action = (WiredModernAction)f.Box(12);
+
+            {
+                var replacement = new RoomUser(99, context.Room.Id, rider.VirtualId, context.Room, rider.GetClient(),
+                    TestChatEmotions.Unused, TestRewardProgress.Unused)
+                { X = rider.X, Y = rider.Y, Z = rider.Z };
+                Assert.NotEqual(rider.Movement.LifetimeId, replacement.Movement.LifetimeId);
+                f.ReplaceUser(replacement);
+            }
+
+            var movement = (WiredRoomMovement)typeof(WiredModernAction).GetField("_movement", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(action)!;
+            var append = (Func<WiredRuntimeContext, RoomUser, WiredMovementComposer, bool>)typeof(WiredRoomMovement)
+                .GetField("_appendCarryPublication", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(movement)!;
+            // Probe the actual prepared adapter while its original action still runs, before returning to placement.
+            handled = append(context, rider, new(0, rider.VirtualId, 4, 11, 1, 5, 11, 1, 0, 0, 200));
+            Assert.False(context.Publication!.Open);
+        });
 
         f.AdvanceWiredPass(250, false);
 

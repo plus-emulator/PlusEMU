@@ -40,6 +40,9 @@ public sealed class RoomChatServiceTests
     private static readonly DateTimeOffset Now = new(2040, 1, 2, 3, 4, 5, TimeSpan.Zero);
 
     [Fact]
+    public void AUserReceivesWhispersUntilTheyTurnThemOff() => Assert.True(new Habbo().ReceiveWhispers);
+
+    [Fact]
     public async Task HandlersDecodeFullPrimitiveRequestsAndDelegateOnly()
     {
         var service = new RecordingRoomChatService();
@@ -146,6 +149,23 @@ public sealed class RoomChatServiceTests
         Assert.Single(world.Quests.Progresses);
         Assert.Single(world.Rewards.Progresses);
     }
+
+    [Fact]
+    public async Task BothCopiesOfAWhisperCarryTheRecipientWhoTurnsTheHead()
+    {
+        var world = new World();
+        (world.SenderUser.X, world.SenderUser.Y) = (4, 2);
+        (world.RecipientUser.X, world.RecipientUser.Y, world.RecipientUser.RotBody, world.RecipientUser.RotHead) = (1, 2, 0, 0);
+
+        await world.Service.Whisper(world.Sender, "Bob secret words", 2);
+        world.Room.GetRoomUserManager().CycleHeadTurns();
+
+        Assert.Equal(world.RecipientUser.VirtualId, Receiver(world.SenderPackets[^1].Payload));
+        Assert.Equal(world.RecipientUser.VirtualId, Receiver(world.RecipientPackets[^1].Payload));
+        Assert.Equal((1, 0), (world.RecipientUser.RotHead, world.RecipientUser.RotBody));
+    }
+
+    private static int Receiver(byte[] chat) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(chat.AsSpan()[^21..^17]);
 
     [Theory]
     [InlineData(Team.Red, 130)]

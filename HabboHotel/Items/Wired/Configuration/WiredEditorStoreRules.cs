@@ -51,6 +51,11 @@ internal static class WiredEditorStoreRules
         { "wf_act_match_to_sshot", new(MatchToSnapshot) },
         { "wf_cnd_has_var", new(HasVariable, VariableSlots: true) },
         { "wf_cnd_neg_has_var", new(HasVariable, VariableSlots: true) },
+        { "wf_act_give_var", new(GiveVariable, VariableSlots: true) },
+        { "wf_act_change_var_val", new(ChangeVariable, VariableSlots: true) },
+        { "wf_act_remove_var", new(VariableSlots: true) },
+        { "wf_cnd_var_val_match", new(MatchValue, VariableSlots: true) },
+        { "wf_cnd_var_age_match", new(MatchAge, VariableSlots: true) },
         { "wf_cnd_chest_has_items", new(ChestCondition, VariableSlots: true) },
         { "wf_cnd_chest_has_item_type", new(ChestCondition, VariableSlots: true) },
         { TextVariable, new(TextOutputVariable, VariableSlots: true) },
@@ -233,6 +238,62 @@ internal static class WiredEditorStoreRules
         draft.Text = "";
     }
 
+    // Target, value (high, low), override, from a variable, the variable's target, same holder.
+    private static void GiveVariable(WiredStoreDraft draft)
+    {
+        var ints = draft.Ints;
+
+        ints[0] = Target(ints[0]);
+        ints[3] = ints[3] == 0 ? 0 : 1;
+        VariableOperand(draft, 4);
+    }
+
+    // Target, operator, from a variable, value (high, low), the variable's target, same holder.
+    private static void ChangeVariable(WiredStoreDraft draft)
+    {
+        var ints = draft.Ints;
+
+        ints[0] = Target(ints[0]);
+        ints[1] = Plus.HabboHotel.Items.Wired.Variables.WiredVariableArithmetic.IsSupported(ints[1]) ? ints[1] : 0;
+        VariableOperand(draft, 2);
+    }
+
+    private static void MatchValue(WiredStoreDraft draft)
+    {
+        var ints = draft.Ints;
+
+        ints[0] = Target(ints[0]);
+        ints[1] = Comparison(ints[1]);
+        VariableOperand(draft, 2);
+    }
+
+    // The option that reads the value from a variable, then that variable's target and "same holder" as the last two ints.
+    private static void VariableOperand(WiredStoreDraft draft, int option)
+    {
+        var ints = draft.Ints;
+
+        ints[option] = Math.Clamp(ints[option], 0, 1);
+        ints[5] = Target(ints[5]);
+        ints[6] = ints[6] == 0 ? 0 : 1;
+        draft.Text = "";
+    }
+
+    // Target, comparison, creation or update time, duration (high, low), unit, from a variable, the variable's target.
+    private static void MatchAge(WiredStoreDraft draft)
+    {
+        var ints = draft.Ints;
+
+        ints[0] = Target(ints[0]);
+        ints[1] = Comparison(ints[1]);
+        ints[2] = Math.Clamp(ints[2], 0, 1);
+        ints[5] = ints[5] is >= 0 and <= 7 ? ints[5] : 1;
+        ints[6] = Math.Clamp(ints[6], 0, 1);
+        ints[7] = Target(ints[7]);
+        draft.Text = "";
+    }
+
+    private static int Comparison(int value) => value is >= 0 and <= 5 ? value : 0;
+
     // The text output boxes store any non-zero flag as 1, and a target the editor
     // does not offer as 0.
     private static void TextOutputVariable(WiredStoreDraft draft)
@@ -272,35 +333,6 @@ internal static class WiredEditorStoreRules
         var ids = native.VariableIds.Select(id => id.Length == 0 ? Plus.HabboHotel.Items.Wired.Variables.WiredVariableAbsent.WireId : id);
 
         return native with { VariableIds = [.. ids, .. metadata.VariableDefaults.Skip(native.VariableIds.Length)] };
-    }
-
-    /// <summary>
-    /// Variable Value Match and Change Variable Value store a six-int save with the seventh
-    /// int (same holder) off, and an empty variable slot as "0"; Give Variable stores an empty slot as "0" too. Variable Value Match also stores a save with one variable with the
-    /// second slot empty, and a save with no variables with both slots empty. Other shapes are left for the editor to refuse.
-    /// The runtime treats "0" and "n" the same.
-    /// </summary>
-    public static WiredNativeEditorConfiguration VariableValueForm(string name, WiredNativeEditorConfiguration native)
-    {
-        if (name is not ("wf_cnd_var_val_match" or "wf_act_change_var_val" or "wf_act_give_var") || native.OwnedIntParams.IsDefault || native.VariableIds.IsDefault) {
-            return native;
-        }
-
-        var ints = native.OwnedIntParams;
-        ImmutableArray<string> ids = name != "wf_cnd_var_val_match" ? native.VariableIds : native.VariableIds.Length switch
-        {
-            0 => ["", ""],
-            1 => [native.VariableIds[0], ""],
-            _ => native.VariableIds
-        };
-
-        return native with
-        {
-            OwnedIntParams = ints.Length == 6 && name != "wf_act_give_var" ? [.. ints, 0] : ints,
-            VariableIds = ids.Length == 2
-                ? [.. ids.Select(id => Plus.HabboHotel.Items.Wired.Variables.WiredVariableAbsent.Is(id) ? Plus.HabboHotel.Items.Wired.Variables.WiredVariableAbsent.WireId : id)]
-                : ids
-        };
     }
 
     /// <summary>Toggle State saved with no ints is stored with its fresh ints.</summary>

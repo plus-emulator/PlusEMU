@@ -71,6 +71,7 @@ public static class ServerPacketHeader
     public const uint CarryObjectComposer = 1991;
     public const uint HandItemReceivedComposer = 3103;
     public const uint AvatarEffectComposer = 278;
+    public const uint OneWayDoorStatusComposer = 1679;
 
     // Room Chat
     public const uint UserPurchasableChatStylesComposer = 399;

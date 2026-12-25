@@ -199,8 +199,8 @@ internal static class EffectFurni
         }
 
         while (user.EffectViewers.TryDequeue(out var viewer)) {
-            if (!sent && user.CurrentEffect > 0) {
-                viewer.Send(new AvatarEffectComposer(user.VirtualId, user.CurrentEffect));
+            if (!sent && user.ShownEffect > 0) {
+                viewer.Send(new AvatarEffectComposer(user.VirtualId, user.ShownEffect));
             }
         }
 

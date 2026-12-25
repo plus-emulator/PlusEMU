@@ -873,7 +873,7 @@ public sealed class WiredNativeCatalogTests(Xunit.Abstractions.ITestOutputHelper
         var clock = rows["~120"];
         Assert.Equal(3, clock.Type);
         Assert.Equal(new KeyValuePair<int, string>(1, "Running"), clock.Connector!.Value[1]);
-        Assert.Equal(299, rows["-240"].Connector!.Value.Length);
+        Assert.Equal(300, rows["-240"].Connector!.Value.Length);
         Assert.NotEqual(clock.Hash, (clock with { Connector = null }).Hash);
     }
 
@@ -883,6 +883,20 @@ public sealed class WiredNativeCatalogTests(Xunit.Abstractions.ITestOutputHelper
         // -2100, -2101, -2102 and -2106 are the only interceptable built-ins.
         var rows = WiredNativeCatalogProjection.Builtins.Where(variable => variable.CanInterceptChanges).Select(variable => variable.Id);
         Assert.Equal(new[] { "-2100", "-2101", "-2102", "-2106" }, rows.Order());
+    }
+
+    [Theory]
+    [InlineData(null, new string[0])]
+    [InlineData(0, new[] { "~pet" })]
+    [InlineData(15, new[] { "~horse", "~pet" })]
+    [InlineData(16, new[] { "~plant" })]
+    public void PetRowsAreVisibleOnlyWhileSuchAPetIsInTheRoom(int? type, string[] visible)
+    {
+        Plus.HabboHotel.Rooms.AI.Pet[] pets = type is { } kind
+            ? [new(80, 7, 1, "Rex", kind, "0", "ffffff", 0, 100, 100, 0, DateTimeOffset.UnixEpoch, 2, 2, 0, 0, 0, 0, 0, "", "owner")] : [];
+        var rows = WiredNativeCatalogProjection.BuiltinsFor([], pets).Where(row => row.Name[0] == '~' && !row.IsInvisible);
+
+        Assert.Equal(visible, rows.Select(row => row.Name[..row.Name.IndexOf('.')]).Distinct().Order());
     }
 
     [Fact]

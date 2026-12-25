@@ -328,6 +328,22 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, placed.InteractingUser);
     }
 
+    // A copy that Wired places of such a teleporter only switches its state too.
+    [Fact]
+    public void AWiredCopyOfATeleporterOnlySwitchesItsState()
+    {
+        Viewer();
+        var definition = Furni(1190, InteractionType.Teleport, WiredBoxType.None).Definition;
+        definition.Modes = 2;
+
+        var copy = _room.GetRoomItemHandler().PlaceTemporaryFloorItem(definition, 7, 1, 1, 0)!;
+
+        Assert.False(copy.UpdateNeeded);
+        copy.Interactor.OnTrigger(_client, copy, 0, true);
+        Assert.Equal("1", copy.LegacyDataString);
+        Assert.Equal(0, copy.InteractingUser);
+    }
+
     // A Builders Club placement of a chest gets no answer at all.
     [Theory]
     [InlineData(InteractionType.WiredChestFurni)]

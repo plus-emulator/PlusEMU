@@ -59,6 +59,8 @@ public class Item
     // Placed from the Builders Club catalogue: it counts against the placer's Builders Club furni limit and is deleted,
     // never stored, when it leaves the room.
     public bool IsBuildersClub { get; init; }
+    /// <summary>A Builders Club teleport and a copy that Wired places have no partner. Using one only switches its state.</summary>
+    public bool IsLinkedTeleport => Definition.InteractionType == InteractionType.Teleport && !IsBuildersClub && !IsTemporary;
     public uint OwnerId { get; set; }
     public uint RoomId { get; set; }
     public ItemDefinition Definition { get; set; }
@@ -878,7 +880,7 @@ public class Item
                             RequestUpdate(1, false);
                             break;
                         }
-                    case InteractionType.Teleport when !IsBuildersClub: {
+                    case InteractionType.Teleport when IsLinkedTeleport: {
                             user = null;
                             user2 = null;
                             var keepDoorOpen = false;
@@ -1506,8 +1508,8 @@ public class Item
         _travelStore = travelStore;
         _rewards = rewards;
 
-        // Teleports and hoppers run their door state machine every cycle while placed. A Builders Club teleport has none.
-        if ((Definition.InteractionType == InteractionType.Teleport && !IsBuildersClub || Definition.InteractionType == InteractionType.Hopper) && !UpdateNeeded && UpdateCounter <= 0) {
+        // Teleports and hoppers run their door state machine every cycle while placed.
+        if ((IsLinkedTeleport || Definition.InteractionType == InteractionType.Hopper) && !UpdateNeeded && UpdateCounter <= 0) {
             RequestUpdate(1, true);
         }
     }

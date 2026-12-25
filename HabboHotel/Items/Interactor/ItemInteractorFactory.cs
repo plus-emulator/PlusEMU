@@ -58,7 +58,7 @@ public sealed class ItemInteractorFactory(
             InteractionType.Gate => new InteractorGate(),
             InteractionType.FootballGate => new InteractorFootballGate(item),
             // A Builders Club teleporter has no partner: using it only switches its state.
-            InteractionType.Teleport when !item.IsBuildersClub => new InteractorTeleport(timeProvider),
+            InteractionType.Teleport when item.IsLinkedTeleport => new InteractorTeleport(timeProvider),
             InteractionType.Hopper => new InteractorHopper(travelStore),
             InteractionType.Bottle => new InteractorSpinningBottle(),
             InteractionType.Dice => new InteractorDice(),

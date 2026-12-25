@@ -62,6 +62,37 @@ public class LayeredPathSearchTests
         Assert.Equal([1d, 2d, 1d, 0d], route.Steps.ToArray().Select(s => grid.WalkZ[grid.SlotOf(s)]));
     }
 
+    // A deck covers the top row. The user stands on the floor under it, at x 1. The only way up is the step at (0,1), so the route to
+    // the end of the deck passes over the start tile.
+    [Fact]
+    public void ARouteMayCrossTheStartTileOnTheDeckAboveIt()
+    {
+        var settings = new PathfindingSettings { LayeringEnabled = true };
+        var (grid, inputs, compiler) = NavTest.Create(5, 2, settings);
+        uint id = 10;
+
+        inputs.Publish(NavTest.Record(id, id++, [5], h: 1));
+        inputs.Publish(NavTest.Record(id, id++, [0], z: 2));
+        inputs.Publish(NavTest.Record(id, id++, [1], z: 2));
+        inputs.Publish(NavTest.Record(id, id++, [2], z: 2));
+        inputs.Publish(NavTest.Record(id, id++, [3], z: 2));
+
+        foreach (var tile in new[] { 4, 6, 7, 8, 9 }) {
+            inputs.Publish(NavTest.Record(id, id++, [tile], h: tile == 4 ? 2 : 5, walkable: tile == 4));
+        }
+
+        compiler.ApplyNow();
+        var start = grid.Position(1);
+        var route = new Route();
+
+        foreach (var diagonal in new[] { true, false }) {
+            var request = new SearchRequest(new() { DiagonalEnabled = diagonal }, start, 4, 0);
+            Assert.Equal(SurfaceBfs(grid, settings, request).Outcome, Find(grid, request, route, settings));
+            Assert.Equal(PathOutcome.Found, Find(grid, request, route, settings));
+            Validate(grid, settings, request, route);
+        }
+    }
+
     [Fact]
     public void VerticalGapIsNeverAnEdge()
     {

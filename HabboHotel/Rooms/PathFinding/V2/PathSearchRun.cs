@@ -102,10 +102,6 @@ internal readonly struct PathSearchRun
 
             if (x == _req.Start.X && y == _req.Start.Y) {
                 Relax(start, _req.Start, current, to, start);
-
-                if (start != _address) {
-                    continue;
-                }
             }
 
             var tile = y * _grid.Width + x;
@@ -114,7 +110,7 @@ internal readonly struct PathSearchRun
             for (var ordinal = 0; ordinal < surfaces; ordinal++) {
                 var slot = _legacy ? tile : _grid.SurfaceAt(tile, ordinal);
 
-                if (_legacy || (_flags[slot] & ~NavFlags.FloorLocked) != 0) {
+                if (slot != start && (_legacy || (_flags[slot] & ~NavFlags.FloorLocked) != 0)) {
                     Relax(slot, new(x, y, _heights[slot], slot), current, to, start);
                 }
             }

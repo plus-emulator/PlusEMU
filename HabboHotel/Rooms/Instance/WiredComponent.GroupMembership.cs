@@ -19,10 +19,10 @@ public partial class WiredComponent
 
     /// <summary>
     /// A user of this room joined or left a group. The callers hold group and account locks that a group box also takes,
-    /// so the stacks run on the next Wired pass instead of now.
+    /// so the stacks run in a Wired pass of their own that starts at once.
     /// </summary>
     public void GroupMembershipChanged(RoomUser user, int groupId, bool joined) =>
-        _linkArrivals.Enqueue(new(WiredEventKind.GroupMembership) { Actor = user, Code = groupId, Action = joined ? WiredGroupActions.Joined : WiredGroupActions.Left });
+        DispatchNow(new(WiredEventKind.GroupMembership) { Actor = user, Code = groupId, Action = joined ? WiredGroupActions.Joined : WiredGroupActions.Left });
 
     /// <summary>
     /// Counts a try to invite a user to a group, and refuses it after 10 tries in 60 seconds. A refused try counts too. The room owner

@@ -12,7 +12,13 @@ using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Moderation;
+using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Chat;
+using Plus.HabboHotel.Rooms.Chat.Commands;
+using Plus.HabboHotel.Rooms.Chat.Logs;
+using Plus.HabboHotel.Rooms.Chat.Styles;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
 using Xunit;
@@ -469,6 +475,59 @@ public partial class PlacedFurniRoomTests
         Assert.Single(GroupMessages(hotel.VisitorClient), "changed");
     }
 
+    [Fact]
+    public async Task TheGroupPacketsOfASayFollowTheLineItself()
+    {
+        var hotel = GroupHotel();
+        hotel.Groups[OwnGroup].PublishJoin(8);
+        PlaceGroupBox(WiredLeaveBox, "wf_act_remove_group", 2, 2, 1);
+        AddSpeechBox(WiredLeaveSpeech, "wf_trg_says_something", new() { IntParams = [1, 1, 0], Text = "go" }, 0, 2, 2);
+        Assert.Equal("saved", await SaveGroupEffectOn(WiredLeaveBox, "wf_act_remove_group", OwnGroup, 1));
+        hotel.VisitorClient.Packets.Clear();
+
+        hotel.Visitor.OnChat(0, "go", false);
+
+        var headers = hotel.VisitorClient.Packets.Select(packet => packet.Header).ToList();
+        var line = headers.FindIndex(header => header is ServerPacketHeader.ChatComposer or ServerPacketHeader.WhisperComposer);
+        Assert.True(line >= 0 && line < headers.IndexOf(ServerPacketHeader.UnknownGroupComposer), string.Join(",", headers));
+    }
+
+    // Says Something in mode 2 fires for a whisper too. The group change follows the whisper and does not wait for the next line.
+    [Fact]
+    public async Task AGroupEffectRunsAfterAWhisper()
+    {
+        var hotel = GroupHotel();
+        hotel.Groups[OwnGroup].PublishJoin(8);
+        PlaceGroupBox(WiredLeaveBox, "wf_act_remove_group", 2, 2, 1);
+        AddSpeechBox(WiredLeaveSpeech, "wf_trg_says_something", new() { IntParams = [2, 0, 0], Text = "" }, 0, 2, 2);
+        Assert.Equal("saved", await SaveGroupEffectOn(WiredLeaveBox, "wf_act_remove_group", OwnGroup, 1));
+        hotel.VisitorClient.Packets.Clear();
+        _room.MutedUsers = [];
+        var chat = new RoomChatService(Quiet<IChatStyleManager>(), Quiet<IChatlogManager>(), new FakeWordFilter(), Quiet<ICommandManager>(),
+            Quiet<IModerationManager>(), Quiet<ISettingsManager>(), Quiet<IQuestManager>(), Quiet<IRewardTrackManager>(), Quiet<IGameClientManager>(),
+            TimeProvider.System);
+
+        await chat.Whisper(hotel.VisitorClient, "nobody hello", 0);
+
+        Assert.False(hotel.Groups[OwnGroup].IsMember(8));
+        var headers = hotel.VisitorClient.Packets.Select(packet => packet.Header).ToList();
+        var line = headers.IndexOf(ServerPacketHeader.WhisperComposer);
+        Assert.True(line >= 0 && line < headers.IndexOf(ServerPacketHeader.UnknownGroupComposer), string.Join(",", headers));
+    }
+
+    [Fact]
+    public async Task TheMembershipTriggerRunsWithoutWaitingForARoomTick()
+    {
+        var hotel = GroupHotel();
+        await SaveMembershipTrigger("9", 1);
+        hotel.Groups[OwnGroup].PublishJoin(8);
+
+        await new RemoveGroupMemberEvent(hotel.Removal).Parse(hotel.VisitorClient, ClientPacket(OwnGroup, 8));
+        WaitForTheMembershipPass();
+
+        Assert.Single(GroupMessages(hotel.VisitorClient), "changed");
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(OtherGroup)]
@@ -715,8 +774,13 @@ public partial class PlacedFurniRoomTests
         return (row.ErrorId, row.ErrorName, row.ThrowCount);
     }
 
+    // A membership change starts a pass of its own.
+    private void WaitForTheMembershipPass() =>
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _room.CycleSlot) == 0, TimeSpan.FromSeconds(10)));
+
     private void RunGroupCycle()
     {
+        WaitForTheMembershipPass();
         _room.GetWired().OnFastCycle();
         _room.GetWired().OnCycle();
     }

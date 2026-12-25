@@ -206,7 +206,8 @@ public sealed class WiredVariableAddonBox : IWiredContextualAddon
         }
 
         using var reads = _variables.CaptureReads([source.Variable], frame);
-        var labels = p[1] == 2 && WiredVariableModule.TryDefinitionId(source.Variable.Token, out var id) ? _textConnector(id) : null;
+        var labels = p[1] != 2 ? null : WiredVariableModule.TryDefinitionId(source.Variable.Token, out var id) ? _textConnector(id)
+            : WiredNativeCatalogProjection.LabelsOf(source.Variable);
         string Shown(WiredVariableHolder holder) => !source.Valueless && reads.Read(source.Variable, holder, frame) is { } value
             ? labels?.GetValueOrDefault(value.Value) is { } label ? label
                 : labels is WiredTextConnector { Fallback: { } fallback } ? fallback : value.Value.ToString(CultureInfo.InvariantCulture)

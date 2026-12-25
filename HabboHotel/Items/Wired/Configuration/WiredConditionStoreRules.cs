@@ -12,9 +12,8 @@ internal static class WiredConditionStoreRules
     /// <param name="Ints">The stored form of the ints.</param>
     /// <param name="Text">The stored form of the text, or null to keep it as sent.</param>
     /// <param name="FitsToFrame">False when the ints are normalised as sent, without the frame default fill.</param>
-    /// <param name="KeepsQuantifierTwo">The condition keeps a quantifier of 2 as sent, also when its editor shows no quantifier.</param>
     private sealed record Rule(Func<ImmutableArray<int>, ImmutableArray<int>> Ints, Func<string, string>? Text = null,
-        bool FitsToFrame = true, bool KeepsQuantifierTwo = false);
+        bool FitsToFrame = true);
 
     // Each box is named once, with its normal form and flags. The ints are cut and padded to the frame before the rule runs.
     private static readonly FrozenDictionary<string, Rule> Rules = new Dictionary<string, Rule>
@@ -31,8 +30,7 @@ internal static class WiredConditionStoreRules
         { "wf_cnd_match_snapshot", new(OnlyOne) },
         { "wf_cnd_not_match_snap", new(OnlyOne) },
         { "wf_cnd_not_user_count", new(UserCount) },
-        // User Count In also keeps a quantifier of 1 or 2 although its editor shows none.
-        { "wf_cnd_user_count_in", new(UserCount, KeepsQuantifierTwo: true) },
+        { "wf_cnd_user_count_in", new(UserCount) },
         { "wf_cnd_match_date", new(MatchDate, ZoneOrEmpty) },
         { "wf_cnd_match_time", new(MatchTime, ZoneOrEmpty) },
         // Move Furni As Group: the target flag is 0 or 1 and each offset is clamped to the editor's -64..64.
@@ -40,29 +38,27 @@ internal static class WiredConditionStoreRules
         // The two split flags of a signal count only when they are exactly 1.
         { "wf_act_neg_send_signal", new(OnlyOne) },
         // Selection Quantity: the user or furni flag is 0 or 1, the amount 0..100, and the comparison keeps 3 and 4.
-        { "wf_cnd_slc_quantity", new(p => [p[0] is 0 or 1 ? p[0] : 0, Math.Clamp(p[1], 0, 100), Math.Max(p[2], 0)], KeepsQuantifierTwo: true) },
-        { "wf_cnd_team_has_rank", new(p => [Math.Clamp(p[0], 0, 4), Math.Clamp(p[1], 0, 3)], KeepsQuantifierTwo: true) },
-        { "wf_cnd_team_has_score", new(p => [Math.Clamp(p[0], 0, 4), Math.Clamp(p[1], 0, 1000), Math.Max(p[2], 0)], KeepsQuantifierTwo: true) },
+        { "wf_cnd_slc_quantity", new(p => [p[0] is 0 or 1 ? p[0] : 0, Math.Clamp(p[1], 0, 100), Math.Max(p[2], 0)]) },
+        { "wf_cnd_team_has_rank", new(p => [Math.Clamp(p[0], 0, 4), Math.Clamp(p[1], 0, 3)]) },
+        { "wf_cnd_team_has_score", new(p => [Math.Clamp(p[0], 0, 4), Math.Clamp(p[1], 0, 1000), Math.Max(p[2], 0)]) },
         // The time conditions keep any threshold, negative ones too.
-        { "wf_cnd_time_less_than", new(Unchanged, KeepsQuantifierTwo: true) },
-        { "wf_cnd_time_more_than", new(Unchanged, KeepsQuantifierTwo: true) },
-        { "wf_cnd_trggrer_on_frn", new(Unchanged, KeepsQuantifierTwo: true) },
+        { "wf_cnd_time_less_than", new(Unchanged) },
+        { "wf_cnd_time_more_than", new(Unchanged) },
+        { "wf_cnd_trggrer_on_frn", new(Unchanged) },
         // The group conditions keep the id text only when it is a decimal number.
-        { "wf_cnd_actor_in_group", new(Unchanged, DecimalOrEmpty, KeepsQuantifierTwo: true) },
-        { "wf_cnd_not_in_group", new(Unchanged, DecimalOrEmpty, KeepsQuantifierTwo: true) },
+        { "wf_cnd_actor_in_group", new(Unchanged, DecimalOrEmpty) },
+        { "wf_cnd_not_in_group", new(Unchanged, DecimalOrEmpty) },
         // Triggerer Matches: the user type is 1 to 4 (0 and below read as 1, above 4 as 4); the name has no length limit and a tab or a
         // line feed in it is stored as a space.
-        { "wf_cnd_triggerer_match", new(TriggererType, SingleLine, KeepsQuantifierTwo: true) },
-        { "wf_cnd_not_triggerer_match", new(TriggererType, SingleLine, KeepsQuantifierTwo: true) },
-        { "wf_cnd_stuff_is", new(Unchanged, FitsToFrame: false, KeepsQuantifierTwo: true) },
-        { "wf_cnd_not_stuff_is", new(Unchanged, FitsToFrame: false, KeepsQuantifierTwo: true) },
-        { "wf_cnd_has_handitem", new(Unchanged, KeepsQuantifierTwo: true) },
-        { "wf_cnd_not_has_handitem", new(Unchanged, KeepsQuantifierTwo: true) }
+        { "wf_cnd_triggerer_match", new(TriggererType, SingleLine) },
+        { "wf_cnd_not_triggerer_match", new(TriggererType, SingleLine) },
+        { "wf_cnd_stuff_is", new(Unchanged, FitsToFrame: false) },
+        { "wf_cnd_not_stuff_is", new(Unchanged, FitsToFrame: false) },
+        { "wf_cnd_has_handitem", new(Unchanged) },
+        { "wf_cnd_not_has_handitem", new(Unchanged) }
     }.ToFrozenDictionary();
 
     public static bool Applies(string name) => Rules.ContainsKey(name);
-
-    public static bool KeepsQuantifierTwo(string name) => Rules.TryGetValue(name, out var rule) && rule.KeepsQuantifierTwo;
 
     public static WiredNativeEditorConfiguration Normalize(string name, WiredNativeEditorConfiguration native, ImmutableArray<int> defaults)
     {
@@ -73,11 +69,10 @@ internal static class WiredConditionStoreRules
         var ints = rule.Ints(rule.FitsToFrame ? WiredStoreDraft.Fit(native.OwnedIntParams, defaults) : native.OwnedIntParams);
         var text = rule.Text is { } normalizeText ? normalizeText(native.Text) : native.Text;
 
-        return native with { OwnedIntParams = ints, Text = text, Quantifier = StoredQuantifier(rule, native.Quantifier) };
+        return native with { OwnedIntParams = ints, Text = text, Quantifier = StoredQuantifier(native.Quantifier) };
     }
 
-    private static int? StoredQuantifier(Rule rule, int? quantifier) => rule.KeepsQuantifierTwo && quantifier is { } value
-        ? value is 1 or 2 ? value : 0 : quantifier;
+    private static int? StoredQuantifier(int? quantifier) => quantifier is null or 1 or 2 ? quantifier : 0;
 
     private static ImmutableArray<int> Unchanged(ImmutableArray<int> p) => p;
 

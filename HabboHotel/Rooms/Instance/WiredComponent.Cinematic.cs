@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
+using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired.Cinematic;
 using Plus.HabboHotel.Items.Wired.Runtime;
@@ -59,6 +60,11 @@ public partial class WiredComponent
     {
         lock (_cinematicLock) {
             _cinematic.GetOrCreateValue(user).Control = control;
+        }
+
+        if (!control.AllowWalk) {
+            InteractorOneWayGate.Leave(user, _room);
+            _room.GetGameMap()?.Navigation?.StopWalk(user);
         }
     }
 

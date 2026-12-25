@@ -62,6 +62,17 @@ public sealed partial class RoomNavigation
         return true;
     }
 
+    /// <summary>Drops every walk asked for so far. A walking actor finishes its announced step.</summary>
+    internal void StopWalk(RoomUser actor) => RunOwner(actor, (walker, sequence) =>
+    {
+        var state = walker.Movement;
+        state.ConsumedSequence = Math.Max(state.ConsumedSequence, sequence);
+
+        if (!StopAfterStep(walker) && state.HasIntent) {
+            CancelThrough(walker, sequence);
+        }
+    });
+
     public void InteractionStep(RoomUser actor, int x, int y)
     {
         Move(actor, x, y, MoveOrigin.Interaction);

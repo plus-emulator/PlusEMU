@@ -53,57 +53,56 @@ public sealed partial class WiredConditionParityTests
         Expect("wf_cnd_not_furni_on", "wf_cnd_not_hv_avtrs", mixed, true, false, false, true, "negative mixed");
     }
 
-    // "Furnis have avatars" passes under both all and any, "Furni has furni on" and its negation fail.
+    // The box's own option decides on an empty selection as well: 1 is all, 0 is any. The quantifier is stored and has no effect.
     [Theory]
-    [InlineData("wf_cnd_furnis_hv_avtrs", true)]
-    [InlineData("wf_cnd_has_furni_on", false)]
-    [InlineData("wf_cnd_not_furni_on", false)]
-    public void QuantifiedConditionsOnAnEmptySelectionDependOnTheCondition(string name, bool expected)
+    [InlineData("wf_cnd_furnis_hv_avtrs", false, true)]
+    [InlineData("wf_cnd_has_furni_on", false, true)]
+    [InlineData("wf_cnd_not_hv_avtrs", true, false)]
+    [InlineData("wf_cnd_not_furni_on", false, true)]
+    public void AnEmptySelectionFollowsTheOptionAndNotTheQuantifier(string name, bool optionZero, bool optionOne)
     {
-        var (room, _, _) = World();
-
-        bool RunEmpty(int radio)
-        {
-            var box = Box(room, name, _ => null);
-            var native = WiredNativeEditorProjection.DefaultNative(box.Descriptor) with
-            {
-                OwnedIntParams = [radio],
-                FurniSourceTypes = [200]
-            };
-            Assert.True(WiredNativeEditorProjection.TryCompile(box.Item.Id, box.Descriptor, native, out var proposed));
-            Assert.True(box.TryValidateConfiguration(proposed, out var config, out var error), error);
-            box.ApplyConfiguration(config);
-            var context = Context(room, [], []);
-            context.SelectorKinds = WiredSelectionKind.Furni;
-            context.Selected = new();
-
-            return box.Execute(context);
+        for (var quantifier = 0; quantifier <= 2; quantifier++) {
+            Assert.Equal((optionZero, optionOne), (RunEmpty(name, [0], quantifier), RunEmpty(name, [1], quantifier)));
         }
-
-        Assert.Equal((expected, expected), (RunEmpty(0), RunEmpty(1)));
     }
 
-    // Both cards save quantifier 1 (any) and read it back as 1, although their editors show no quantifier; on an empty selection
-    // the result is the same as under quantifier 0.
     [Theory]
-    [InlineData("wf_cnd_furnis_hv_avtrs", true)]
-    [InlineData("wf_cnd_has_furni_on", false)]
-    public void HiddenQuantifierOneSavesReadsBackAndKeepsTheEmptySelectionResult(string name, bool expected)
+    [InlineData("wf_cnd_has_altitude", new[] { 0, 0 }, true, false, true)]
+    [InlineData("wf_cnd_match_snapshot", new[] { 0, 0, 0, 0 }, true, false, true)]
+    [InlineData("wf_cnd_not_match_snap", new[] { 0, 0, 0, 0 }, false, true, false)]
+    [InlineData("wf_cnd_stuff_is", new int[0], true, false, true)]
+    [InlineData("wf_cnd_not_stuff_is", new int[0], false, true, false)]
+    [InlineData("wf_cnd_counter_time_matches", new[] { 0, 0, 0, 0 }, true, false, false)]
+    [InlineData("wf_cnd_trggrer_on_frn", new int[0], true, false, false)]
+    [InlineData("wf_cnd_not_trggrer_on", new int[0], false, true, true)]
+    [InlineData("wf_cnd_actor_dir", new[] { 255 }, true, false, false)]
+    [InlineData("wf_cnd_actor_in_group", new int[0], true, false, false)]
+    [InlineData("wf_cnd_not_in_group", new int[0], false, true, true)]
+    [InlineData("wf_cnd_triggerer_match", new[] { 1 }, true, false, false)]
+    public void AnEmptySelectionIsAllAndNeitherAnyNorNotAll(string name, int[] ints, bool all, bool any, bool notAll) =>
+        Assert.Equal((all, any, notAll), (RunEmpty(name, ints, 0), RunEmpty(name, ints, 1), RunEmpty(name, ints, 2)));
+
+    private static bool RunEmpty(string name, int[] ints, int quantifier)
     {
         var (room, _, _) = World();
         var box = Box(room, name, _ => null);
-        var native = WiredNativeEditorProjection.DefaultNative(box.Descriptor) with { FurniSourceTypes = [200], Quantifier = 1 };
-
+        var defaults = WiredNativeEditorProjection.DefaultNative(box.Descriptor);
+        var native = defaults with
+        {
+            OwnedIntParams = [.. ints],
+            FurniSourceTypes = [.. defaults.FurniSourceTypes.Select(_ => 200)],
+            UserSourceTypes = [.. defaults.UserSourceTypes.Select(_ => 200)],
+            Quantifier = quantifier
+        };
         Assert.True(WiredNativeEditorProjection.TryCompile(box.Item.Id, box.Descriptor, native, out var proposed));
         Assert.True(box.TryValidateConfiguration(proposed, out var config, out var error), error);
+        Assert.Equal(quantifier, config.Origin!.Native.Quantifier);
         box.ApplyConfiguration(config);
-        Assert.Equal(1, config.Origin!.Native.Quantifier);
-        Assert.False(WiredNativeEditorProjection.TryCompile(box.Item.Id, box.Descriptor, native with { Quantifier = 2 }, out _));
-
         var context = Context(room, [], []);
-        context.SelectorKinds = WiredSelectionKind.Furni;
+        context.SelectorKinds = WiredSelectionKind.Furni | WiredSelectionKind.Users;
         context.Selected = new();
-        Assert.Equal(expected, box.Execute(context));
+
+        return box.Execute(context);
     }
 
     [Theory]

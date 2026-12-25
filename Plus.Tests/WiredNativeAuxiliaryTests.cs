@@ -118,10 +118,10 @@ public sealed class WiredNativeAuxiliaryTests
     {
         // Editor user target 1 -> scalar user 0; a literal above 32 bits rides the extension pair.
         var give = Compile("wf_act_give_var", Native("wf_act_give_var", [1, 0, 7, 1], [100], [0], ["user:12"]));
-        Assert.Equal([0, 1, 7, 0, 100], give.IntParams.ToArray());
-        Assert.Equal(["user:12"], give.VariableIds.ToArray());
+        Assert.Equal([0, 1, 7, 0, 100, 0, 3, 0], give.IntParams.ToArray());
+        Assert.Equal(["user:12", "0"], give.VariableIds.ToArray());
         var wide = Compile("wf_act_give_var", Native("wf_act_give_var", [0, 1, 5, 0], [0], [0], ["furni:3"]));
-        Assert.Equal([1, 0, 5, 0, 0, 1, 1], wide.IntParams.ToArray());
+        Assert.Equal([1, 0, 5, 0, 0, 0, 3, 0, 1, 1], wide.IntParams.ToArray());
         var change = Compile("wf_act_change_var_val", Native("wf_act_change_var_val", [0, 2, 1, 0, 0, 1], [0, 101], [0, 200], ["furni:3", "user:4"]));
         // A six-int save is stored with the seventh int (same holder) off, so it compiles like a seven-int save.
         Assert.Equal([1, 2, 1, 0, 0, 0, 0, 200, 101, 0], change.IntParams.ToArray());
@@ -132,7 +132,7 @@ public sealed class WiredNativeAuxiliaryTests
         Assert.Equal(1, match.IntParams[^1]);
         // The age form lists the comparison before the clock; the executors take the clock first.
         var age = Compile("wf_cnd_var_age_match", Native("wf_cnd_var_age_match", [1, 2, 1, 0, 30, 2], [0], [0], ["user:12"]));
-        Assert.Equal([0, 1, 2, 30, 2, 0, 0, 0], age.IntParams.ToArray());
+        Assert.Equal([0, 1, 2, 30, 2, 0, 0, 0, 3, 0], age.IntParams.ToArray());
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public sealed class WiredNativeAuxiliaryTests
         Assert.Equal(200, give.UserSources["u1"]);
         Assert.Equal("well done", give.Text);
         var has = Compile("wf_cnd_chest_has_item_type", Native("wf_cnd_chest_has_item_type", [3, 0, -10, 2], [100, 100, 0], [0], ["n"]));
-        Assert.Equal([3, 0, 3, 2], has.IntParams.ToArray());
+        Assert.Equal([3, 0, 3, 2, 0], has.IntParams.ToArray());
         Assert.Equal(["n"], has.VariableIds.ToArray());
     }
 

@@ -50,6 +50,9 @@ public sealed class WiredTemporaryEffects
         }
     }
 
+    /// <summary>True while the user wears the effect of a live lease.</summary>
+    public bool Shows(RoomUser user, int effect) => _leases.TryGetValue(user, out var lease) && lease.Effect == effect;
+
     /// <summary>The effect the user's lease puts back at its end, or null without a lease.</summary>
     public int? RestoresTo(RoomUser user) => _leases.TryGetValue(user, out var lease) ? lease.Original : null;
 

@@ -93,11 +93,11 @@ public sealed class WiredVariableOperandTests
     }
 
     [Theory]
-    [InlineData(0, 0, false, false, false, false)]
-    [InlineData(2, 0, false, false, true, true)]
-    [InlineData(2, 1, false, true, true, false)]
-    [InlineData(2, 2, true, true, false, false)]
-    public void PresenceNegatesAggregateAndEmptySelectionNeverMatches(int count, int present, bool positiveAll, bool positiveAny, bool negativeAll, bool negativeAny)
+    [InlineData(0, 0, true, false, false)]
+    [InlineData(2, 0, false, false, true)]
+    [InlineData(2, 1, false, true, true)]
+    [InlineData(2, 2, true, true, false)]
+    public void NotHasVariableIsTheOppositeOfHasVariableForEveryQuantifier(int count, int present, bool all, bool any, bool notAll)
     {
         var holders = Enumerable.Range(1, count).Select(i => new WiredVariableHolder(WiredVariableTarget.User, 900 + i, i)).ToArray();
         var frame = new WiredVariableFrame(1, holders);
@@ -109,12 +109,39 @@ public sealed class WiredVariableOperandTests
         }
 
         var executor = new WiredVariableExecutors(module, new FixedTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(2000)));
-        var all = new WiredConfiguration { IntParams = [0, 200, 0, 0], Text = "custom:10" };
-        var any = all with { IntParams = [0, 200, 0, 1] };
-        Assert.Equal(positiveAll, executor.Execute("wf_cnd_has_var", WiredNativeTestSupport.Scalar("wf_cnd_has_var", all), frame));
-        Assert.Equal(positiveAny, executor.Execute("wf_cnd_has_var", WiredNativeTestSupport.Scalar("wf_cnd_has_var", any), frame));
-        Assert.Equal(negativeAll, executor.Execute("wf_cnd_neg_has_var", WiredNativeTestSupport.Scalar("wf_cnd_neg_has_var", all), frame));
-        Assert.Equal(negativeAny, executor.Execute("wf_cnd_neg_has_var", WiredNativeTestSupport.Scalar("wf_cnd_neg_has_var", any), frame));
+        bool Run(string name, int quantifier) => executor.Execute(name,
+            WiredNativeTestSupport.Scalar(name, new() { IntParams = [0, 200, 0, quantifier], Text = "custom:10" }), frame);
+
+        Assert.Equal((all, any, notAll), (Run("wf_cnd_has_var", 0), Run("wf_cnd_has_var", 1), Run("wf_cnd_has_var", 2)));
+        Assert.Equal((!all, !any, !notAll), (Run("wf_cnd_neg_has_var", 0), Run("wf_cnd_neg_has_var", 1), Run("wf_cnd_neg_has_var", 2)));
+    }
+
+    // The operand comes from a variable that nobody holds.
+    [Theory]
+    [InlineData(0, 0, true, true, true)]
+    [InlineData(0, 1, true, false, false)]
+    [InlineData(0, 2, true, false, false)]
+    [InlineData(2, 0, false, false, false)]
+    [InlineData(2, 1, false, false, false)]
+    [InlineData(2, 2, false, true, true)]
+    public void AMissingOperandFollowsTheRuleOfItsCondition(int count, int quantifier, bool value, bool sameHolder, bool age)
+    {
+        var holders = Enumerable.Range(1, count).Select(i => new WiredVariableHolder(WiredVariableTarget.User, 900 + i, i)).ToArray();
+        var frame = new WiredVariableFrame(1, holders);
+        frame.Selector.AddRange(holders);
+        var module = new WiredVariableModule(1, new Directory(WiredVariableTarget.User, WiredVariableTarget.User), new MemoryWiredVariableStore(), TimeProvider.System);
+
+        foreach (var holder in holders) {
+            module.Mutate(new(holder.Target, "custom:10"), holder, WiredVariableMutation.Give, 1, frame);
+        }
+
+        var executor = new WiredVariableExecutors(module, TimeProvider.System);
+        bool Run(string name, params int[] ints) => executor.Execute(name, WiredNativeTestSupport.Scalar(name, new() { IntParams = [.. ints], Text = "custom:10\tcustom:11" }), frame);
+
+        Assert.Equal(value, Run("wf_cnd_var_val_match", 0, 1, 1, 0, 0, 200, 200, 200, 200, 0, quantifier));
+        Assert.Equal(sameHolder, Run("wf_cnd_var_val_match", 0, 1, 1, 0, 0, 200, 200, 200, 200, 1, quantifier));
+        Assert.Equal(age, executor.Execute("wf_cnd_var_age_match",
+            new() { IntParams = [0, 0, 0, 1000, 0, 200, 200, 1, 0, 200, 200, quantifier], VariableIds = ["user:10", "user:11"] }, frame));
     }
 
     [Fact]
@@ -171,6 +198,63 @@ public sealed class WiredVariableOperandTests
         var maximum = less with { IntParams = [0, 0, 0, int.MaxValue, 7, 200, 200, 0] };
         Assert.True(executor.Execute("wf_cnd_var_age_match", WiredNativeTestSupport.Scalar("wf_cnd_var_age_match", maximum), frame));
         Assert.Equal(6, clock.Reads);
+    }
+
+    [Theory]
+    [InlineData(0, true, false, false)]
+    [InlineData(1, false, true, false)]
+    [InlineData(2, false, false, true)]
+    [InlineData(3, true, true, false)]
+    [InlineData(4, true, false, true)]
+    [InlineData(5, false, true, true)]
+    public void AgeConditionHasTheSixComparisons(int comparison, bool younger, bool same, bool older)
+    {
+        var holder = new WiredVariableHolder(WiredVariableTarget.User, 900, 1);
+        var frame = new WiredVariableFrame(1, [holder]);
+        frame.Selector.Add(holder);
+        var store = new MemoryWiredVariableStore();
+        var now = new DateTimeOffset(2200, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var executor = new WiredVariableExecutors(new(1, new AgeDirectory(), store, new FixedTimeProvider(now)), new CountingClock(now));
+        var box = new WiredConfiguration { IntParams = [0, 0, comparison, 1, 1, 200, 200, 0], Text = "custom:10" };
+
+        foreach (var (age, expected) in new[] { (999, younger), (1000, same), (1001, older) }) {
+            store.Mutate(new(10, holder.Target, holder.StableId), _ => new(1, now.AddMilliseconds(-age), null));
+            Assert.Equal(expected, executor.Execute("wf_cnd_var_age_match", WiredNativeTestSupport.Scalar("wf_cnd_var_age_match", box), frame));
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 0, true)]
+    [InlineData(-2, -1, false)]
+    public void AgeConditionReadsADurationOfSixtyFourBits(int high, int low, bool younger)
+    {
+        var holder = new WiredVariableHolder(WiredVariableTarget.User, 900, 1);
+        var frame = new WiredVariableFrame(1, [holder]);
+        frame.Selector.Add(holder);
+        var store = new MemoryWiredVariableStore();
+        var now = new DateTimeOffset(2200, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        store.Mutate(new(10, holder.Target, holder.StableId), _ => new(1, now.AddSeconds(-1), null));
+        var executor = new WiredVariableExecutors(new(1, new AgeDirectory(), store, new FixedTimeProvider(now)), new CountingClock(now));
+
+        Assert.Equal(younger, executor.Execute("wf_cnd_var_age_match",
+            new() { IntParams = [0, 0, 0, low, 7, 200, 200, 0, 0, 0, 1, high], VariableIds = ["user:10", "0"] }, frame));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void AValueMatchWithoutItsReferenceVariableNeverPasses(int holders)
+    {
+        var holder = new WiredVariableHolder(WiredVariableTarget.User, 900, 1);
+        var frame = new WiredVariableFrame(1, [holder]);
+        frame.Selector.AddRange(Enumerable.Repeat(holder, holders));
+        var module = new WiredVariableModule(1, new Directory(WiredVariableTarget.User, WiredVariableTarget.User), new MemoryWiredVariableStore(), TimeProvider.System);
+        module.Mutate(new(holder.Target, "custom:10"), holder, WiredVariableMutation.Give, 1, frame);
+
+        foreach (var quantifier in new[] { 0, 1, 2 }) {
+            Assert.False(new WiredVariableExecutors(module, TimeProvider.System).Execute("wf_cnd_var_val_match",
+                new() { IntParams = [0, 1, 1, 0, 0, 200, 200, 200, 200, 0, quantifier], VariableIds = ["user:10", "0"] }, frame));
+        }
     }
 
     [Fact]

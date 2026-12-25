@@ -168,7 +168,7 @@ public sealed partial class WiredRoomVariables
                 connectors.GetValueOrDefault(endpoint.Description.Definition.ItemId), fallbacks.GetValueOrDefault(endpoint.Description.Definition.ItemId),
                 QuestBinding(endpoint.Description.Definition.ItemId) is { Kind: WiredQuestKind.Chain }))
                 .OrderBy(variable => variable.Target).ThenBy(variable => variable.Name, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(variable => variable.Id, StringComparer.Ordinal).Concat(WiredNativeCatalogProjection.BuiltinsFor(_room.GetRoomItemHandler().GetFloor)).ToImmutableArray();
+                .ThenBy(variable => variable.Id, StringComparer.Ordinal).Concat(WiredNativeCatalogProjection.BuiltinsFor(_room.GetRoomItemHandler().GetFloor, _room.GetRoomUserManager().GetPets())).ToImmutableArray();
 
             if (variables.Select(variable => variable.Id).Distinct(StringComparer.Ordinal).Count() != variables.Length
                 || _room.Id != roomId || _room.OwnerId != ownerId || captured.Any(box => !box.Matches(this))

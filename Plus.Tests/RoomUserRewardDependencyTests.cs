@@ -107,7 +107,7 @@ public partial class PlacedFurniRoomTests
             actor.MoveTo(3, 1);
             ExecutorTick();
             ExecutorTick();
-            Assert.Equal(-1, Assert.IsType<Plus.HabboHotel.Users.Effects.EffectsComponent>(_client.GetHabbo().Effects).CurrentEffect);
+            Assert.Equal(0, Assert.IsType<Plus.HabboHotel.Users.Effects.EffectsComponent>(_client.GetHabbo().Effects).CurrentEffect);
             actor.MoveTo(2, 1);
             ExecutorTick();
             ExecutorTick();

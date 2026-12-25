@@ -52,11 +52,6 @@ public sealed class WiredModernCondition : WiredModernBox
 
         // The negative furniture-on label is the empty direction: 0 is at least one empty, 1 is all empty.
         if (negative && Descriptor.CanonicalName is "wf_cnd_not_furni_on") {
-            // The negation fails on an empty selection too, like "Furni has furni on".
-            if (Furni(context, config, "items").Length == 0) {
-                return false;
-            }
-
             config = config with { IntParams = config.IntParams.SetItem(0, config.IntParams[0] == 0 ? 1 : 0) };
         }
 
@@ -86,6 +81,10 @@ public sealed class WiredModernCondition : WiredModernBox
                     && (Param(config, 1) == 0 ? level < Param(config, 0) : Param(config, 1) == 1 ? level == Param(config, 0) : level > Param(config, 0)), 2);
             case Cinematic.WiredCinematicRules.CameraControlled:
                 return Quantify(context.Room.GetWired().IsCameraControlled, 0);
+            case UserEffects.WiredUserEffectRules.Has:
+                var effects = UserEffects.WiredUserEffects.Of(config, () => Furni(context, config, "effects"));
+
+                return Quantify(user => effects.Contains(user.WiredEffect), 2);
             case Ui.WiredUiRules.IsOpenCondition or Ui.WiredUiRules.NotOpenCondition:
                 return WiredUiBoxes.Evaluate(name, context, config, WiredUiBoxes.Picks(config, Items), Avatars());
             case "wf_cnd_wearing_badge":
@@ -94,11 +93,11 @@ public sealed class WiredModernCondition : WiredModernBox
             case "wf_cnd_actor_in_group":
                 var group = context.Room.Group;
 
-                if (Param(config, 1) == 1 && !_groups.TryGetGroup(Param(config, 2), out group)) {
-                    return false;
+                if (Param(config, 1) == 1) {
+                    _groups.TryGetGroup(Param(config, 2), out group);
                 }
 
-                return group != null && Quantify(user => !user.IsBot && group.IsMember(user.HabboId), 3);
+                return Quantify(user => !user.IsBot && group?.IsMember(user.HabboId) == true, 3);
             case "wf_cnd_user_performs_action":
                 return Quantify(user => IsPerforming(user, config, context.Event, _clock()), 6);
             case "wf_cnd_triggerer_match":
@@ -115,7 +114,7 @@ public sealed class WiredModernCondition : WiredModernBox
                         user.IsBot ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                     .Select(user => user.VirtualId).ToHashSet();
 
-                return comparisons.Count != 0 && Quantify(user => MatchesKind(user, Param(config, 0)) && comparisons.Contains(user.VirtualId), 4);
+                return Quantify(user => MatchesKind(user, Param(config, 0)) && comparisons.Contains(user.VirtualId), 4);
             case "wf_cnd_trggrer_on_frn":
                 return WiredItemConditions.TriggererOnItems(config, Items(), Avatars());
             case "wf_cnd_furnis_hv_avtrs":

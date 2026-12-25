@@ -30,6 +30,9 @@ internal sealed class AnnounceService(Room room, RoomNavigation navigation, Move
             return;
         }
 
+        var goal = (actor.GoalX, actor.GoalY);
+        var underWay = actor.HasStatus("mv");
+
         while (state.HasIntent) {
             var target = BuildBatch(actor, out var temporaryBlock, out var rejected);
 
@@ -72,6 +75,11 @@ internal sealed class AnnounceService(Room room, RoomNavigation navigation, Move
             plan.DiscoverNeighbours(navigation.Grid, _rules, context.Profiles.Refresh(actor), failure.From);
             fallback.OnRouteBlocked(actor);
             search.Recover(actor);
+        }
+
+        // A walk cut off before its goal sends one empty status.
+        if (underWay && !state.HasIntent && (actor.X, actor.Y) != goal) {
+            actor.SetStatus("");
         }
 
         ApplyIdleEffects(actor, committed);

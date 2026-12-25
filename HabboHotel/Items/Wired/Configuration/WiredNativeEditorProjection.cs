@@ -228,6 +228,7 @@ public static class WiredNativeEditorProjection
     public static string? SaveRefusal(WiredBoxDescriptor descriptor, WiredNativeEditorConfiguration native) =>
         Supports(descriptor.CanonicalName)
             ? WiredTextAddonRules.Refusal(descriptor.CanonicalName, native) ?? Cinematic.WiredCinematicRules.SaveRefusal(descriptor.CanonicalName, native)
+                ?? Speech.WiredSpeechVisibilityRules.SaveRefusal(descriptor.CanonicalName, native)
             : null;
 
     /// <summary>
@@ -446,12 +447,19 @@ public static class WiredNativeEditorProjection
 
         if (Supports(name)) {
             native = Cinematic.WiredCinematicRules.Normalize(name, native, Metadata(name));
+            native = name switch
+            {
+                UserEffects.WiredUserEffectRules.Give or UserEffects.WiredUserEffectRules.Has or UserEffects.WiredUserEffectRules.HasNot
+                    => UserEffects.WiredUserEffectRules.Normalize(native),
+                WiredMoveTowards.Box => WiredMoveTowards.Normalize(native),
+                Speech.WiredSpeechVisibilityRules.Box => Speech.WiredSpeechVisibilityRules.Normalize(native),
+                _ => native
+            };
         }
 
         // These boxes store a save in a normal form instead of refusing most odd values.
         if (Supports(name)) {
             native = WiredEditorStoreRules.PadVariables(name, native, Metadata(name));
-            native = WiredEditorStoreRules.VariableValueForm(name, native);
             native = WiredEditorStoreRules.EmptyIntsForm(name, native, Metadata(name).OwnedDefaults);
         }
 
@@ -688,8 +696,7 @@ public static class WiredNativeEditorProjection
                 users["users"] = native.UserSourceTypes[0];
                 break;
             case "wf_cnd_furnis_hv_avtrs":
-                // Quantifier 1 saves and reads back, though the editor shows none.
-                if (p.Length != 1 || p[0] is < 0 or > 1 || native.Quantifier is not (0 or 1) || native.Text != "") {
+                if (p.Length != 1 || p[0] is < 0 or > 1 || native.Quantifier is not (0 or 1 or 2) || native.Text != "") {
                     return false;
                 }
 

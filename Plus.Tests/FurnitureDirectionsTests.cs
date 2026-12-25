@@ -38,6 +38,11 @@ public class FurnitureDirectionsTests
     [InlineData("throne", new[] { 0, 2, 4, 6 })]
     [InlineData("hween_c15_road", new[] { 0, 1, 2, 3, 4, 5, 6, 7 })]
     [InlineData("bc_block_0_recolorable", new[] { 0, 2, 4, 6 })]
+    [InlineData("wf_act_set_speech_visibility", new[] { 2, 4 })]
+    [InlineData("wf_act_give_user_effect", new[] { 0, 6 })]
+    [InlineData("wf_act_move_furni_towards", new[] { 0, 2 })]
+    [InlineData("wf_cnd_user_has_effect", new[] { 0, 2 })]
+    [InlineData("wf_act_remove_group", new[] { 0, 6 })]
     public void TheGeneratedTableHoldsEachFurnisAssetDirections(string classname, int[] expected)
     {
         Assert.Equal(expected, FurnitureDirections.For(classname));

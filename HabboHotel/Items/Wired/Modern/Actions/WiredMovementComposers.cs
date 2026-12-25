@@ -137,9 +137,9 @@ public sealed record WiredClickSettingsComposer(int UserOption, int FurniOption)
 /// room index, so a copy shown to the room is composed per viewer; the box can set a bubble width and a bot can hide its name.
 /// </summary>
 public sealed record WiredChatComposer(int VirtualId, int ReceiverVirtualId, string Message, int BubbleStyle, int BubbleWidth, bool Private,
-    bool Shout = false, bool HideUsername = false) : IServerPacket
+    bool Shout = false, bool HideUsername = false, int? SpeechIndicator = null) : IServerPacket
 {
     public uint MessageId => Private ? ServerPacketHeader.WhisperComposer : Shout ? ServerPacketHeader.ShoutComposer : ServerPacketHeader.ChatComposer;
     public void Compose(IOutgoingPacket packet) =>
-        RoomChatPacket.Write(packet, VirtualId, Message, 0, BubbleStyle, ReceiverVirtualId, BubbleWidth, HideUsername);
+        RoomChatPacket.Write(packet, VirtualId, Message, 0, BubbleStyle, ReceiverVirtualId, BubbleWidth, HideUsername, speechIndicator: SpeechIndicator);
 }

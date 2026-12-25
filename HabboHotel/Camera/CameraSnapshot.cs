@@ -325,7 +325,7 @@ public static class CameraSnapshotBuilder
                 return false;
             }
 
-            var effect = habbo.Effects?.CurrentEffect ?? 0;
+            var effect = user.ShownEffect;
             sceneUser = User(habbo.Id, user, look, userGender, AvatarUser, posture, parameter, gesture, effect);
 
             return true;

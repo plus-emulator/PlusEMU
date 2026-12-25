@@ -73,6 +73,23 @@ public sealed class WiredVariableMenu(Room room, WiredRoomVariables variables)
     }
 
     /// <summary>
+    /// The order of one object's variables: the built-in ones by their number in a hash table that doubles above three quarters full, then the room's own.
+    /// </summary>
+    internal static IReadOnlyList<(string Id, long Value)> InObjectOrder(IReadOnlyList<(string Id, long Value)> values)
+    {
+        static int? Number((string Id, long Value) row) => row.Id is ['-' or '~', ..] && int.TryParse(row.Id.AsSpan(1), out var number) ? number : null;
+
+        var count = values.Count(row => Number(row) is not null);
+        var size = 16;
+
+        while (count > size * 3 / 4) {
+            size *= 2;
+        }
+
+        return [.. values.OrderBy(row => Number(row) is { } number ? (number - 1 ^ 32) & size - 1 : size).ThenBy(row => Number(row) ?? 0)];
+    }
+
+    /// <summary>
     /// One object's values for the inspection tab, keyed by the native catalogue id the client knows the variable by. A user lists its built-in values and its custom and derived ones; an absent part is left out.
     /// A furni also lists the Wired boxes that pick it. Null for an unknown object or target.
     /// </summary>
@@ -146,7 +163,7 @@ public sealed class WiredVariableMenu(Room room, WiredRoomVariables variables)
             }
         }
 
-        return (values, configured);
+        return (InObjectOrder(values), configured);
     }
 
     public WiredVariableMenuSnapshot Snapshot()

@@ -164,6 +164,31 @@ public partial class ModernWiredRuntimeTests
         Assert.Equal([$"t=[{expected}]"], LinkTextLogs(f));
     }
 
+    // A row in variable text mode sends the name of a built-in variable's value.
+    [Theory]
+    [InlineData(2, "NE")]
+    [InlineData(1, "1")]
+    public void LinkSendDataframeNamesTheValueOfABuiltinVariable(int mode, string expected)
+    {
+        using var p = new PointerStack();
+        var f = p.S.F;
+        var store = new LinkTextStore(f.Room.Id);
+        f.Room.GetWired().LinkStore = store;
+        var (l1, l2) = (LinkFurni(f, 50, 4, 1), LinkFurni(f, 51, 4, 2));
+        store.Join(l1.Id, 7, false);
+        store.Join(l2.Id, 7, true);
+        f.User.RotBody = 1;
+        p.Native("wf_act_send_dataframe", [1, mode, 0, AirUser, .. Enumerable.Range(0, 11).SelectMany(_ => new[] { 0, 0, -20 })],
+            ["-232", .. Enumerable.Repeat(WiredVariableAbsent.Id, 11)], "[[\"num\",\"\"]]", [100, .. Enumerable.Repeat(200, 12)],
+            [.. Enumerable.Repeat(0, 12)], [l1.Id]);
+        LinkTextReceiveDataframe(f, l2, 1, "[[\"num\",\"numph\"]]");
+        LinkTextLog(f, "t=[$(numph)]");
+
+        p.FireAndWait(50);
+
+        Assert.Equal([$"t=[{expected}]"], LinkTextLogs(f));
+    }
+
     // A row in variable text mode sends the Text Connector label of the variable a pointer points at. In number mode it sends the number.
     [Theory]
     [InlineData(2, "user:650", 0, "seven")]

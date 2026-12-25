@@ -109,8 +109,8 @@ public sealed class WiredOctoberVariableBoxTests
     [InlineData("~131", WiredVariableTarget.Furni, "internal:~chest.locked")]
     public void HabboBuiltInIdsNameOurBuiltInTokens(string id, WiredVariableTarget target, string token)
     {
-        // WiredAllVariablesDiffs: 162 built-in and smart variables with fixed ids.
-        Assert.Equal(162, WiredHabboVariableIds.Count);
+        // WiredAllVariablesDiffs: 165 built-in and smart variables with fixed ids.
+        Assert.Equal(165, WiredHabboVariableIds.Count);
         Assert.True(WiredVariableDescription.TryParseCatalogId(id, out var parsed, out var parsedToken));
         Assert.Equal((target, token), (parsed, parsedToken));
         Assert.Equal(id, WiredHabboVariableIds.IdOf(target, token));

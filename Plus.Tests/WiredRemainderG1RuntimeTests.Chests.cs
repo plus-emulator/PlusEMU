@@ -23,20 +23,23 @@ public sealed partial class WiredRemainderG1RuntimeTests
     };
 
     /// <summary>Stack (6,0): enter room, the condition, a witness. Returns the witness: it ran when the condition passed.</summary>
-    private static G1Witness HasItemsStack(G1World world, int value, int comparison, Item[] chests, int x = 6, int option = 0, string variable = "n", int target = 2)
+    private static G1Witness HasItemsStack(G1World world, int value, int comparison, Item[] chests, int x = 6, int option = 0, string variable = "n", int target = 2,
+        int quantifier = 0)
     {
         world.AddBox("wf_trg_enter_room", null, x, 0);
         world.AddBox("wf_cnd_chest_has_items", _ => G1World.Chest("wf_cnd_chest_has_items", [value, option, target, comparison], [2], [100, 200], [0], [variable],
-            [.. chests.Select(chest => chest.Id)], []), x, 0);
+            [.. chests.Select(chest => chest.Id)], []) with
+        { Quantifier = quantifier }, x, 0);
 
         return world.AddWitness(x, 0);
     }
 
-    private static G1Witness HasTypeStack(G1World world, Item[] samples, int value, int comparison, Item[] chests, int x = 6)
+    private static G1Witness HasTypeStack(G1World world, Item[] samples, int value, int comparison, Item[] chests, int x = 6, int quantifier = 0)
     {
         world.AddBox("wf_trg_enter_room", null, x, 0);
         world.AddBox("wf_cnd_chest_has_item_type", _ => G1World.Chest("wf_cnd_chest_has_item_type", [value, 0, 2, comparison], [2], [100, 101, 0], [0], ["n"],
-            [.. samples.Select(sample => sample.Id)], [.. chests.Select(chest => chest.Id)]), x, 0);
+            [.. samples.Select(sample => sample.Id)], [.. chests.Select(chest => chest.Id)]) with
+        { Quantifier = quantifier }, x, 0);
 
         return world.AddWitness(x, 0);
     }
@@ -68,40 +71,72 @@ public sealed partial class WiredRemainderG1RuntimeTests
         Assert.Equal(passes, Compares(comparison, 5, value));
     }
 
-    [Fact]
-    public void HasItemsSumsEveryPickedChestOfEitherKind()
+    [Theory]
+    [InlineData(5, 0, false)]
+    [InlineData(5, 1, true)]
+    [InlineData(5, 2, true)]
+    [InlineData(8, 0, false)]
+    [InlineData(8, 1, false)]
+    [InlineData(8, 2, true)]
+    public void HasItemsComparesEachPickedChestAndAppliesTheQuantifier(int value, int quantifier, bool passes)
     {
         using var world = new G1World();
         var player = world.AddPlayer();
         var coins = world.AddChest(WiredChestKind.Coins, 5);
         var furni = world.AddChest(WiredChestKind.Furni, 0, 3, 3, G1World.Furni(1), G1World.Furni(2), G1World.Furni(3));
-        var exact = HasItemsStack(world, 8, 1, [coins, furni], 6);
-        var below = HasItemsStack(world, 9, 1, [coins, furni], 7);
+        var witness = HasItemsStack(world, value, 1, [coins, furni], quantifier: quantifier);
 
         world.Fire(Enter(player));
 
-        Assert.Single(exact.Runs);
-        Assert.Empty(below.Runs);
+        Assert.Equal(passes, witness.Runs.Count == 1);
     }
 
-    [Fact]
-    // With no chest to check, the condition passes whatever the comparison.
-    public void HasItemsPassesWithoutAnyChestWhateverTheComparison()
+    // With no chest to check, only the quantifier decides.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    public void HasItemsWithoutAnyChestFollowsTheQuantifierWhateverTheComparison(int quantifier, bool passes)
     {
         using var world = new G1World();
         var player = world.AddPlayer();
         var chair = world.AddItem("chair", InteractionType.None, 4, 4);
         var chest = world.AddChest(WiredChestKind.Coins, 5);
-        var none = HasItemsStack(world, 100, 0, [], 6);
+        var none = HasItemsStack(world, 100, 0, [], 6, quantifier: quantifier);
         // A picked furni that is not a chest is refused at save.
         Assert.Equal("wiredfurni.error.require_chests", Assert.ThrowsAny<Exception>(() => HasItemsStack(world, 100, 0, [chair], 7)).Message);
-        var gone = HasItemsStack(world, 100, 0, [chest], 8);
+        var gone = HasItemsStack(world, 100, 2, [chest], 8, quantifier: quantifier);
         world.Floor.TryRemove(chest.Id, out _);
 
         world.Fire(Enter(player));
 
-        Assert.Single(none.Runs);
-        Assert.Single(gone.Runs);
+        Assert.Equal((passes, passes), (none.Runs.Count == 1, gone.Runs.Count == 1));
+    }
+
+    [Theory]
+    [InlineData(0, 0, true)]
+    [InlineData(0, 1, false)]
+    [InlineData(0, 2, true)]
+    [InlineData(1, 0, false)]
+    [InlineData(1, 1, false)]
+    [InlineData(1, 2, true)]
+    [InlineData(2, 0, false)]
+    [InlineData(2, 1, true)]
+    [InlineData(2, 2, true)]
+    public void HasItemTypeCountsEachPickedTypeAndAppliesTheQuantifier(int samples, int quantifier, bool passes)
+    {
+        using var world = new G1World();
+        var player = world.AddPlayer();
+        var chest = world.AddChest(WiredChestKind.Furni, 0, 3, 3, G1World.Furni(1), G1World.Furni(2));
+        var other = world.AddItem("chair", InteractionType.None, 4, 4);
+        other.Definition.SpriteId = 987;
+        var same = world.AddItem("stock", InteractionType.None, 4, 5);
+        same.Definition.SpriteId = G1World.Furni(1).Definition.SpriteId;
+        var witness = HasTypeStack(world, [.. new[] { other, same }.Take(samples)], 2, 1, [chest], quantifier: quantifier);
+
+        world.Fire(Enter(player));
+
+        Assert.Equal(passes, witness.Runs.Count == 1);
     }
 
     [Fact]
@@ -172,7 +207,7 @@ public sealed partial class WiredRemainderG1RuntimeTests
     }
 
     [Fact]
-    public void HasItemTypeCountsOnlyThePickedTypesAndCountsEachTypeOnce()
+    public void HasItemTypeCountsEachPickedTypeInAllItsChestsTogether()
     {
         using var world = new G1World();
         var player = world.AddPlayer();
@@ -183,14 +218,14 @@ public sealed partial class WiredRemainderG1RuntimeTests
         var otherChest = world.AddChest(WiredChestKind.Furni, 0, 3, 4, G1World.Furni(6, 44));
         var threeChairs = HasTypeStack(world, [chair, sameChair], 3, 1, [chest], 6);
         var fourChairsInBoth = HasTypeStack(world, [chair, sameChair], 4, 1, [chest, otherChest], 7);
-        var chairsAndLamps = HasTypeStack(world, [chair, lamp], 4, 1, [chest], 8);
+        var threeOfBoth = HasTypeStack(world, [chair, lamp], 3, 1, [chest], 8);
         var nothingPicked = HasTypeStack(world, [], 0, 1, [chest], 9);
 
         world.Fire(Enter(player));
 
         Assert.Single(threeChairs.Runs);
         Assert.Single(fourChairsInBoth.Runs);
-        Assert.Single(chairsAndLamps.Runs);
+        Assert.Empty(threeOfBoth.Runs);
         Assert.Single(nothingPicked.Runs);
     }
 

@@ -103,7 +103,7 @@ public partial class PlacedFurniRoomTests
     }
 
     private static string ReplayNonMovementStatus(string status) => string.Join('/', status
-        .Split('/', StringSplitOptions.RemoveEmptyEntries).Where(part => !part.StartsWith("mv ")).Order());
+        .Split('/', StringSplitOptions.RemoveEmptyEntries).Where(part => !string.IsNullOrWhiteSpace(part) && !part.StartsWith("mv ")).Order());
     private static ReplayFrame ReplayTelemetryFrame(ReplayStatus packet, string status)
         => new((1, 1, 0d), status, [], [packet]);
 }

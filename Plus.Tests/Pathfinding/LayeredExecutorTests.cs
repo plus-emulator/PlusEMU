@@ -32,6 +32,8 @@ public partial class PlacedFurniRoomTests
     public void LayeredExecutorCrossesTheDeckOverAFloorOccupantAndDispatchesOnlyDeckContacts()
     {
         LayeredBridge();
+        Add(23, 2, 0, height: 3);
+        Add(24, 2, 2, height: 3);
         var events = ExecutorWalkEvents();
         var actor = LayeredActor(0, 1);
         ExecutorAdditionalBot(2, 1, 5);
@@ -273,6 +275,8 @@ public partial class PlacedFurniRoomTests
         InitializeClientEffects();
 
         if (!under) {
+            Add(22, 2, 0, height: 3);
+            Add(23, 2, 2, height: 3);
             ExecutorAdditionalBot(2, 1, 5);
         }
 

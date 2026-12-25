@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Plus.Communication.Packets.Incoming.Rooms.Furni.Wired;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Xunit;
@@ -44,5 +45,26 @@ public partial class PlacedFurniRoomTests
         var messages = SpeechMessages(ServerPacketHeader.ChatComposer);
         Assert.Contains("g[7] e[$(empty)] end", messages);
         Assert.Contains("other", messages);
+    }
+
+    // A built-in variable shown as text gives the name of its value. A value without a name shows the number.
+    [Theory]
+    [InlineData("-247", 1, 65, "Cell Phone")]
+    [InlineData("-247", 1, 0, "0")]
+    [InlineData("-247", 0, 65, "65")]
+    [InlineData("-241", 1, 65, "Cell Phone")]
+    [InlineData("-241", 1, 0, "null")]
+    public void ATextOutputNamesTheValueOfABuiltinVariable(string variable, int display, int effect, string shown)
+    {
+        var (actor, _, service) = BuiltInRuntimeRoom();
+        actor.SetWiredEffect(effect);
+        AddSpeechBox(312, "wf_act_show_message", new() { IntParams = [0, 1, 34, -1], Text = "e[$(eff)]" }, 1, 1, 1);
+        PlaceSavedBox(RuntimeBox, "wf_xtra_text_output_variable", 1, 1, 2);
+        object[] body = [(int)RuntimeBox, 3, 0, 1, display, "eff\t, ", 0, 1, 100, 1, 0, 1, variable, 0];
+        new SaveWiredAddonConfigEvent(service).Parse(_client, ClientPacket(body)).GetAwaiter().GetResult();
+
+        FireRuntimeStack(actor);
+
+        Assert.Contains($"e[{shown}]", SpeechMessages(ServerPacketHeader.ChatComposer));
     }
 }

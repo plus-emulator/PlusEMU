@@ -84,7 +84,7 @@ public partial class PlacedFurniRoomTests
             }
         }
 
-        Assert.Equal([(0, 0, 2), (1, 0, 0), (2, 1, 0), (3, 0, 1)], path);
+        Assert.Equal([(0, 0, 2), (1, 0, 0.1), (2, 1, 0), (3, 0, 1)], path);
     }
 
     [Theory]

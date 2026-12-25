@@ -405,6 +405,7 @@ public sealed partial class WiredActionPortParityTests(ITestOutputHelper output)
     [Theory]
     [InlineData(0, false)]
     [InlineData(1, true)]
+    [InlineData(2, true)]
     public void SnapshotQuantifierIncludesMissingPickedFurniture(int quantifier, bool matches)
     {
         var first = Floor(1, 1, 1);

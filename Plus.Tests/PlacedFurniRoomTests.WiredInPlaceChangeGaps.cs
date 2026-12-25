@@ -205,6 +205,7 @@ public partial class PlacedFurniRoomTests
         Assert.True(WiredRoomOperations.MoveItem(_room, tile, 2, 1, height: 0, animate: false, announce: false));
         Assert.True(WiredRoomOperations.MoveItem(_room, tile, 2, 2, height: 0, animate: false, announce: false));
         await WalkTo(actor, 2, 0);
+        CloseTheWayAround();
         ExecutorTick();
         await new MoveAvatarEvent(new RoomAvatarActionService(TimeProvider.System, null!, null!)).Parse(_client, ClientPacket(2, 3));
 
@@ -348,6 +349,7 @@ public partial class PlacedFurniRoomTests
         Assert.True(WiredRoomOperations.MoveItem(_room, tile, 2, 1, height: 0.3, animate: false, announce: false));
         Assert.True(WiredRoomOperations.MoveItem(_room, tile, 2, 2, height: 0.3, animate: false, announce: false));
         await WalkTo(actor, 2, 0);
+        CloseTheWayAround();
         ExecutorTick();
         await new MoveAvatarEvent(new RoomAvatarActionService(TimeProvider.System, null!, null!)).Parse(_client, ClientPacket(2, 3));
 
@@ -375,6 +377,7 @@ public partial class PlacedFurniRoomTests
         Assert.True(WiredRoomOperations.MoveItem(_room, tile, 2, 1, height: 0, animate: false, announce: false));
         Assert.True(WiredRoomOperations.MoveItem(_room, tile, 2, 2, height: 0, animate: false, announce: false));
         await WalkTo(actor, 2, 0);
+        CloseTheWayAround();
         var horse = ExternalLifecycleHorse(2, 0);
         ExecutorTick();
         EstablishExternalMountedGroup(actor, horse);
@@ -403,6 +406,18 @@ public partial class PlacedFurniRoomTests
         _room.GetWired().OnCycle();
     }
 
+    // A walk goes around a higher furni when it can.
+    private void CloseTheWayAround()
+    {
+        foreach (var x in new[] { 1, 3 }) {
+            var wall = Furni((uint)(300 + x), InteractionType.None, WiredBoxType.None);
+            wall.Definition.Walkable = false;
+            wall.Definition.Height = 1;
+            wall.Definition.Width = wall.Definition.Length = 1;
+            Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, wall, x, 2, 0, true, false, false));
+        }
+    }
+
     private async Task StepTowardsTheFurni(RoomUser actor, int targetY)
     {
         ExecutorTick();
@@ -426,6 +441,7 @@ public partial class PlacedFurniRoomTests
         Assert.True(WiredRoomOperations.MoveItem(_room, tile, 2, 1, height: 0, animate: false, announce: false));
         Assert.True(WiredRoomOperations.MoveItem(_room, tile, 2, 2, height: 0, animate: false, announce: false));
         await WalkTo(actor, 2, 0);
+        CloseTheWayAround();
         actor.FastWalking = true;
         await StepTowardsTheFurni(actor, 3);
         Assert.Equal((2, 0), (actor.X, actor.Y));

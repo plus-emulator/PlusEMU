@@ -57,7 +57,8 @@ public sealed class ItemInteractorFactory(
             InteractionType.RollerSpeedController => new InteractorRollerSpeed(),
             InteractionType.Gate => new InteractorGate(),
             InteractionType.FootballGate => new InteractorFootballGate(item),
-            InteractionType.Teleport => new InteractorTeleport(timeProvider),
+            // A Builders Club teleporter has no partner: using it only switches its state.
+            InteractionType.Teleport when item.IsLinkedTeleport => new InteractorTeleport(timeProvider),
             InteractionType.Hopper => new InteractorHopper(travelStore),
             InteractionType.Bottle => new InteractorSpinningBottle(),
             InteractionType.Dice => new InteractorDice(),

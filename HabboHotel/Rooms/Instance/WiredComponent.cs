@@ -13,6 +13,7 @@ using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.Items.Plugins;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Runtime;
+using Plus.HabboHotel.Items.Wired.Speech;
 using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Variables;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
@@ -33,6 +34,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
     private readonly WiredTargetResolver _targets;
     private readonly ILogger _logger;
     private readonly TimeProvider _clock;
+    internal WiredWorkBudget MoveTowardsWork { get; }
     private readonly IBotManagementStore _botStore;
     private readonly IGameClientManager _clients;
     private readonly IGroupManager _groups;
@@ -55,6 +57,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
             canBegin: (item, origin, actor) => _highscores?.CanBeginOwned(item, origin, actor) ?? true);
         _logger = logger;
         _clock = clock;
+        MoveTowardsWork = new(clock, WiredMoveTowards.WorkCapacity);
         _errors = new(clock);
         _configurationStore = configurationStore;
         _database = database;
@@ -123,16 +126,30 @@ public partial class WiredComponent : IWiredRuntimeOperations
             && !WiredBotTargets.For(_room).HasTargets;
         _engine.LimitReached = NoteLimit;
         _engine.CinematicSettled = SettleCinematicOffers;
-        // The hidden message is echoed to its speaker as a whisper, after the stack's flash and its messages.
+        // The hidden message is echoed as a whisper to its speaker, or to the audience of Set Speech Visibility, after the stack's flash and its messages.
         _engine.SpeechHidden = evt =>
         {
             // The chat service echoes a hidden whisper, because Wired never holds its words.
-            if (evt.ChatType == WiredChatType.Whisper || evt.Actor?.GetClient() is not { } client) {
+            if (evt.ChatType == WiredChatType.Whisper || evt.Actor is not { } speaker) {
                 return;
             }
 
-            var echo = new Plus.HabboHotel.Items.Wired.Modern.Actions.WiredChatComposer(evt.Actor.VirtualId, evt.Actor.VirtualId, evt.Message, evt.ChatStyle, -1, true);
-            AfterFlash(() => client.Send(echo));
+            var message = speaker.GetClient()?.GetHabbo() is { } habbo ? RoomUser.RoomFiltered(_room, habbo, evt.Message) : evt.Message;
+
+            foreach (var listener in _speechAudience?.Users ?? [speaker]) {
+                if (listener.GetClient() is not { } client || listener != speaker
+                    && (client.GetHabbo()?.IgnoresComponent?.IsIgnored(speaker.HabboId) == true || !speaker.IsInEarshotOf(_room, listener))) {
+                    continue;
+                }
+
+                var echo = new Plus.HabboHotel.Items.Wired.Modern.Actions.WiredChatComposer(speaker.VirtualId, speaker.VirtualId, message, evt.ChatStyle, -1,
+                    true, SpeechIndicator: _speechAudience?.IndicatorColour);
+                AfterFlash(() => client.Send(echo));
+            }
+
+            if (_speechAudience is { } audience) {
+                _room.GetRoomUserManager().TurnHeadsToward(speaker, audience.Hears);
+            }
         };
         _engine.PassScope = () => _variables?.IsValueCreated == true ? _variables.Value.OpenPass() : null;
         _engine.CaptureSpeech = (context, trigger) => _variables?.IsValueCreated == true
@@ -606,9 +623,29 @@ public partial class WiredComponent : IWiredRuntimeOperations
         return false;
     }
 
-    public bool TriggerEvent(WiredBoxType type, params object[] arguments)
+    public bool TriggerEvent(WiredBoxType type, params object[] arguments) => TriggerEvent(type, out _, arguments);
+
+    /// <param name="audience">Who hears the message when a Set Speech Visibility box ran for it, or null for everyone.</param>
+    public bool TriggerEvent(WiredBoxType type, out WiredSpeechAudience? audience, params object[] arguments)
     {
-        var triggered = WithRoomOwner(type == WiredBoxType.TriggerUserSays, () => TriggerEventCore(type, arguments));
+        WiredSpeechAudience? heardBy = null;
+        var triggered = WithRoomOwner(type == WiredBoxType.TriggerUserSays, () =>
+        {
+            if (type != WiredBoxType.TriggerUserSays) {
+                return TriggerEventCore(type, arguments);
+            }
+
+            (_speechAudience, _inSpeech) = (null, true);
+
+            try {
+                return TriggerEventCore(type, arguments);
+            }
+            finally {
+                heardBy = _speechAudience;
+                (_speechAudience, _inSpeech) = (null, false);
+            }
+        });
+        audience = heardBy;
 
         // A chat runs its stacks at once, like Dispatch of speech: their flashes go out with the chat. Enter Room stacks run inside the
         // room entry, so their flashes go out with it.
@@ -621,6 +658,14 @@ public partial class WiredComponent : IWiredRuntimeOperations
         }
 
         return triggered;
+    }
+
+    /// <summary>Limits who hears the message that is being said. Outside a message it does nothing.</summary>
+    internal void LimitSpeech(IEnumerable<RoomUser> users, int colour)
+    {
+        if (_inSpeech) {
+            (_speechAudience ??= new()).Add(users, colour);
+        }
     }
 
     // Variable Changed stacks raised by a say run after its echo.
@@ -849,6 +894,8 @@ public partial class WiredComponent : IWiredRuntimeOperations
         }
     }
 
+    private WiredSpeechAudience? _speechAudience;
+    private bool _inSpeech;
     private readonly HashSet<Item> _pendingFlashes = [];
     private readonly List<Item> _pendingObjectUpdates = [];
     private readonly HashSet<Item> _changedInPlace = [];
@@ -1031,6 +1078,20 @@ public partial class WiredComponent : IWiredRuntimeOperations
         lock (_pendingFlashes) {
             _afterEcho.Add(send);
         }
+    }
+
+    /// <summary>Holds the work of a stack that a say runs until the line itself is sent. Returns false outside a say.</summary>
+    internal bool AfterSay(Action work)
+    {
+        if (!_inSpeech) {
+            return false;
+        }
+
+        lock (_pendingFlashes) {
+            _afterEcho.Add(work);
+        }
+
+        return true;
     }
 
     // The held messages join the pass's flash, so they still follow the flash batch like every other stack message.

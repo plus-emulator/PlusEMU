@@ -19,7 +19,7 @@ internal static partial class WiredNativeAuxiliaryEditor
         // [same window group 0/1]; the quantifier counts the picked windows.
         foreach (var name in new[] { WiredUiRules.IsOpenCondition, WiredUiRules.NotOpenCondition }) {
             yield return new(name, new(Sources([UiFurni], [TargetUsers], [0]) with { QuantifierType = 1 }, n =>
-                Shape(n, 1, 1, 1, 0) && n.Text.Length == 0 && n.OwnedIntParams[0] is 0 or 1 && n.Quantifier is null or 0 or 1
+                Shape(n, 1, 1, 1, 0) && n.Text.Length == 0 && n.OwnedIntParams[0] is 0 or 1 && n.Quantifier is null or (>= 0 and <= 2)
                     ? Roles(Draft(n, [n.OwnedIntParams[0], n.Quantifier ?? 0]), [("items", n.FurniSourceTypes[0])], [("users", n.UserSourceTypes[0])])
                     : null));
         }

@@ -32,8 +32,8 @@ internal static class WiredActionVerbs
 
         var room = context.Room;
         var target = client;
-        // A bot saying the message to everyone turns heads like its own chat.
-        var turnsHeads = shownToRoom && user.IsBot && !user.IsPet;
+        // A bot or pet saying the message to everyone turns heads like its own chat.
+        var turnsHeads = shownToRoom && user.IsBot;
 
         room.GetWired().AfterFlash(() =>
         {

@@ -372,24 +372,16 @@ public static class WiredRoomOperations
         double.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out height)
         && double.IsFinite(height) && height is >= 0 and <= 80;
 
-    public static bool Quantify(IEnumerable<bool> outcomes, int quantifier)
+    /// <summary>0: all match, also when there are none. 1: at least one matches. 2: at least one does not match.</summary>
+    public static bool Quantify(IEnumerable<bool> outcomes, int quantifier) => quantifier switch
     {
-        var found = false;
+        0 => outcomes.All(outcome => outcome),
+        1 => outcomes.Any(outcome => outcome),
+        _ => outcomes.Any(outcome => !outcome)
+    };
 
-        foreach (var outcome in outcomes) {
-            if (quantifier == 0 && !outcome) {
-                return false;
-            }
-
-            if (quantifier != 0 && outcome) {
-                return true;
-            }
-
-            found = true;
-        }
-
-        return quantifier == 0 && found;
-    }
+    /// <summary>The rule of the furni conditions that pass on every quantifier but 0 and 1.</summary>
+    public static bool QuantifyFurni(IEnumerable<bool> outcomes, int quantifier) => quantifier is not (0 or 1) || Quantify(outcomes, quantifier);
 
     /// <summary>Polaris three-way editor comparison: 0 less, 1 equal, 2 greater.</summary>
     public static bool Compare(long actual, long expected, int comparison) => comparison switch

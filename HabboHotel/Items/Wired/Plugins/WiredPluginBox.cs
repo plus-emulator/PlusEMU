@@ -107,7 +107,7 @@ internal abstract class WiredPluginBox : WiredModernBox
     }
 
     internal static WiredAvatar Avatar(RoomUser user) => new(user.VirtualId, user.IsBot ? 0 : user.HabboId, user.GetUsername() ?? "", user.X, user.Y, user.Z,
-        user.RotBody, user.Team is >= Team.None and <= Team.Yellow ? (byte)user.Team : (byte)0, user.CurrentEffect, user.CarryItemId, user.IsBot);
+        user.RotBody, user.Team is >= Team.None and <= Team.Yellow ? (byte)user.Team : (byte)0, user.VisibleEffect, user.CarryItemId, user.IsBot);
 
     // The SDK carries furni ids as int. A furni with a larger id is left out, as in events.
     private static bool Fits(uint id) => id <= int.MaxValue;

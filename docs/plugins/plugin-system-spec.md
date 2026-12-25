@@ -314,7 +314,7 @@ Default limits (the owner can change them; phase 0 sets the numbers from measure
 | Storage statement time limit, storage connections | 5 s, 8 |
 | Once-only keys are kept | 90 days |
 | Cause depth | 8 |
-| Memory per plugin process | 128 MB |
+| Memory per plugin process | 128 MB, and 32 MB more for each plugin in it |
 | Scheduled jobs per plugin, shortest interval | 64, 250 ms |
 | Log lines per minute per plugin | 600 |
 | Plugin start | 30 s |

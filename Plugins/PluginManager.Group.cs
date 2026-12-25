@@ -39,6 +39,7 @@ internal sealed partial class PluginManager
 
         public string Name { get; }
         public List<Entry> Members { get; }
+        public int MemoryLimitMb => _manager._options.MemoryLimitMb + Members.Count * _manager._options.MemoryPerPluginMb;
         public IPluginChild? Child { get; private set; }
         public FrameConnection Connection { get; private set; } = null!;
         public TaskCompletionSource<Hello> Hello { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

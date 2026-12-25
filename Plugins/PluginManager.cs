@@ -370,7 +370,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
 
         try {
-            group.Attach(_launcher.Start(name, _options.MemoryLimitMb, _options), _options.LargestMessageKb * 1024);
+            group.Attach(_launcher.Start(name, group.MemoryLimitMb, _options), _options.LargestMessageKb * 1024);
         }
         catch (Exception e) {
             _logger.LogError(e, "The plugin process {Group} could not be started", name);
@@ -640,14 +640,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     private void CheckMemory()
     {
-        var limit = (long)_options.MemoryLimitMb * 1024 * 1024;
-
         try {
             foreach (var group in Groups()) {
-                var over = group.Child is { } child && child.MemoryBytes > limit;
+                var over = group.Child is { } child && child.MemoryBytes > group.MemoryLimitMb * 1024L * 1024;
 
                 if (over && group.OverMemoryLimit) {
-                    group.End($"The plugin process used more than {_options.MemoryLimitMb} MB of memory.");
+                    group.End($"The plugin process used more than {group.MemoryLimitMb} MB of memory. Raise Plugins:MemoryLimitMb in Config/config.json if the plugins need more.");
                 }
 
                 group.OverMemoryLimit = over;

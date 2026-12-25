@@ -316,11 +316,13 @@ public sealed class RoomChatService(
 
         questManager.ProgressUserQuest(session, QuestType.SocialChat);
         user.UnIdle();
-        session.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, user.VirtualId));
+        // Both copies carry the room index of the recipient.
+        session.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
 
         if (recipient.UserId != user.UserId
             && recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) != true) {
             recipientClient.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
+            room.GetRoomUserManager().TurnHeadsToward(user, listener => ReferenceEquals(listener, recipient));
         }
 
         plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper);

@@ -147,6 +147,23 @@ public sealed class RoomChatServiceTests
         Assert.Single(world.Rewards.Progresses);
     }
 
+    [Fact]
+    public async Task BothCopiesOfAWhisperCarryTheRecipientWhoTurnsTheHead()
+    {
+        var world = new World();
+        (world.SenderUser.X, world.SenderUser.Y) = (4, 2);
+        (world.RecipientUser.X, world.RecipientUser.Y, world.RecipientUser.RotBody, world.RecipientUser.RotHead) = (1, 2, 0, 0);
+
+        await world.Service.Whisper(world.Sender, "Bob secret words", 2);
+        world.Room.GetRoomUserManager().CycleHeadTurns();
+
+        Assert.Equal(world.RecipientUser.VirtualId, Receiver(world.SenderPackets[^1].Payload));
+        Assert.Equal(world.RecipientUser.VirtualId, Receiver(world.RecipientPackets[^1].Payload));
+        Assert.Equal((1, 0), (world.RecipientUser.RotHead, world.RecipientUser.RotBody));
+    }
+
+    private static int Receiver(byte[] chat) => System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(chat.AsSpan()[^21..^17]);
+
     [Theory]
     [InlineData(Team.Red, 130)]
     [InlineData(Team.Blue, 131)]

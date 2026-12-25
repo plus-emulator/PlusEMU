@@ -29,9 +29,9 @@ namespace Plus.HabboHotel.Rooms;
 public partial class RoomUserManager
 {
     private readonly object _cycleSync = new();
-    private readonly ConcurrentQueue<(int X, int Y, RoomUser Speaker)> _headTurnRequests = new();
+    private readonly ConcurrentQueue<(int X, int Y, RoomUser Speaker, Func<RoomUser, bool>? Hears)> _headTurnRequests = new();
     // Owned by the room tick: each turned head goes back to the body at ResetTick, if it is still Head.
-    private readonly List<(int X, int Y, RoomUser Speaker)> _headTurnBatch = [];
+    private readonly List<(int X, int Y, RoomUser Speaker, Func<RoomUser, bool>? Hears)> _headTurnBatch = [];
     private readonly Dictionary<RoomUser, (long ResetTick, int Head)> _headTurns = new();
     private long _headTurnTick;
     // The head goes back 5000 ms after the status update that showed the turn.
@@ -952,7 +952,8 @@ public partial class RoomUserManager
 
     // A unit can speak from a packet thread or from inside the actor tick, so its line is queued and the room tick turns the heads
     // before the actors move. A line said during the tick then shows on the following status update, as on Habbo.
-    internal void TurnHeadsToward(RoomUser speaker) => _headTurnRequests.Enqueue((speaker.X, speaker.Y, speaker));
+    /// <param name="hears">Who hears the line, or null for everyone.</param>
+    internal void TurnHeadsToward(RoomUser speaker, Func<RoomUser, bool>? hears = null) => _headTurnRequests.Enqueue((speaker.X, speaker.Y, speaker, hears));
 
     internal void CycleHeadTurns()
     {
@@ -989,8 +990,8 @@ public partial class RoomUserManager
                 continue;
             }
 
-            foreach (var (x, y, speaker) in _headTurnBatch) {
-                if (!ReferenceEquals(user, speaker) && user.LookToward(x, y) is { } head) {
+            foreach (var (x, y, speaker, hears) in _headTurnBatch) {
+                if (!ReferenceEquals(user, speaker) && hears?.Invoke(user) != false && user.LookToward(x, y) is { } head) {
                     _headTurns[user] = (_headTurnTick + HeadTurnTicks, head);
                 }
             }

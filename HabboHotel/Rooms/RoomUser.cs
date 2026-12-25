@@ -504,9 +504,7 @@ public class RoomUser
         room.SendChat(receiver => new ChatComposer(VirtualId, message, 0, style, receiver),
             user => user.GetClient()?.GetHabbo() is { } habbo && (Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech)));
 
-        if (!IsPet) {
-            room.GetRoomUserManager().TurnHeadsToward(this);
-        }
+        room.GetRoomUserManager().TurnHeadsToward(this);
     }
 
     /// <summary>
@@ -647,7 +645,7 @@ public class RoomUser
                 user.GetClient().Send(Packet(user.VirtualId));
             }
 
-            room.GetRoomUserManager().TurnHeadsToward(this);
+            room.GetRoomUserManager().TurnHeadsToward(this, audience == null ? null : audience.Hears);
         }
 
         if (shout) {

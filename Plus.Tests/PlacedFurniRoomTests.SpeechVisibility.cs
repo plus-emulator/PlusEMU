@@ -107,6 +107,45 @@ public partial class PlacedFurniRoomTests
         Assert.Empty(Heard(_client));
     }
 
+    // Every copy of a hidden message has the room index of the speaker as its receiver.
+    [Fact]
+    public async Task AHiddenMessageCarriesTheSpeakerAsReceiver()
+    {
+        var (visitor, speaker) = await SpeechRoom(1, (4, [200]));
+        OnlyTheOwnerListens();
+
+        Say(visitor, "vis hello");
+
+        Assert.Empty(speaker.Packets.Where(packet => packet.Header == ServerPacketHeader.WhisperComposer));
+        var whisper = Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.WhisperComposer);
+        Assert.Equal(visitor.VirtualId, BinaryPrimitives.ReadInt32BigEndian(whisper.Body.AsSpan()[^21..^17]));
+    }
+
+    [Theory]
+    [InlineData(0, false, 0)]
+    [InlineData(1, false, 0)]
+    [InlineData(0, true, 1)]
+    [InlineData(1, true, 1)]
+    public async Task OnlyTheAudienceTurnsItsHeads(int hide, bool heard, int head)
+    {
+        var (visitor, _) = await SpeechRoom(hide, (4, [heard ? 200 : 0]));
+        var owner = _room.GetRoomUserManager().GetRoomUserByHabbo(7)!;
+        (owner.X, owner.Y, owner.RotBody, owner.RotHead) = (1, 2, 0, 0);
+        (visitor.X, visitor.Y) = (4, 2);
+
+        if (heard) {
+            OnlyTheOwnerListens();
+        }
+
+        Say(visitor, "vis hello");
+        _room.GetRoomUserManager().CycleHeadTurns();
+
+        Assert.Equal((head, 0), (owner.RotHead, owner.RotBody));
+    }
+
+    private void OnlyTheOwnerListens() =>
+        AddSpeechBox(CineBox + 30, "wf_slc_users_byname", new() { Text = "owner" }, 0, 0, 0);
+
     private async Task<(RoomUser Visitor, TestClient Speaker)> SpeechRoom(int hide, params (int Colour, int[] Users)[] boxes)
     {
         var (_, _, visitor, visitorClient, _) = CinematicRoom();

@@ -35,6 +35,17 @@ public sealed class BotSpeechHeadTurnTests
     }
 
     [Fact]
+    public void APetLineTurnsHeadsLikeABotLine()
+    {
+        var world = new World(4, 5, 2);
+        world.Bot.BotData!.AiType = BotAiType.Pet;
+
+        world.Bot.Chat("*tired*");
+
+        Assert.Equal((3, 4), world.NextStatusOf(world.Avatar));
+    }
+
+    [Fact]
     public void TheHeadGoesBackToTheBodyTenRoomCyclesAfterTheTurnWasShown()
     {
         var world = new World(4, 5, 2);

@@ -137,9 +137,13 @@ public partial class WiredComponent : IWiredRuntimeOperations
                     continue;
                 }
 
-                var echo = new Plus.HabboHotel.Items.Wired.Modern.Actions.WiredChatComposer(speaker.VirtualId, listener.VirtualId, evt.Message, evt.ChatStyle, -1,
+                var echo = new Plus.HabboHotel.Items.Wired.Modern.Actions.WiredChatComposer(speaker.VirtualId, speaker.VirtualId, evt.Message, evt.ChatStyle, -1,
                     true, SpeechIndicator: _speechAudience?.IndicatorColour);
                 AfterFlash(() => client.Send(echo));
+            }
+
+            if (_speechAudience is { } audience) {
+                _room.GetRoomUserManager().TurnHeadsToward(speaker, audience.Hears);
             }
         };
         _engine.PassScope = () => _variables?.IsValueCreated == true ? _variables.Value.OpenPass() : null;

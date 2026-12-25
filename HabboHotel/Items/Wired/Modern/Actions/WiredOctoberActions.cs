@@ -284,11 +284,24 @@ public static class WiredOctoberActions
 
     // A variable's text connector names its values; a value without a name sends the "_=" text, else the number. A pointer uses the
     // connector of the variable it points at.
-    private static string TextConnector(WiredRuntimeContext context, string id, long value) =>
-        WiredVariableDescription.TryParseCatalogId(id, out var target, out var token)
-        && WiredVariableModule.TryDefinitionId(context.Room.GetWired().Variables.Module.Unpoint(new(target, token),
-            WiredVariableRuntimeFrames.Create(context, context.VariableFrame))?.Token ?? token, out var definition)
-        && context.Room.GetWired().Variables.Catalog().Variables.FirstOrDefault(description => description.Definition.ItemId == definition) is { } described
-            ? described.TextConnector.TryGetValue(value, out var name) ? name : described.TextConnectorFallback ?? value.ToString(CultureInfo.InvariantCulture)
-            : value.ToString(CultureInfo.InvariantCulture);
+    private static string TextConnector(WiredRuntimeContext context, string id, long value)
+    {
+        var number = value.ToString(CultureInfo.InvariantCulture);
+
+        if (!WiredVariableDescription.TryParseCatalogId(id, out var target, out var token)) {
+            return number;
+        }
+
+        var variables = context.Room.GetWired().Variables;
+        var source = variables.Module.Unpoint(new(target, token), WiredVariableRuntimeFrames.Create(context, context.VariableFrame)) ?? new(target, token);
+
+        if (!WiredVariableModule.TryDefinitionId(source.Token, out var definition)) {
+            return WiredNativeCatalogProjection.LabelsOf(source) is { } labels
+                ? labels.TryGetValue(value, out var label) ? label : labels.Fallback ?? number : number;
+        }
+
+        return variables.Catalog().Variables.FirstOrDefault(description => description.Definition.ItemId == definition) is { } described
+            ? described.TextConnector.TryGetValue(value, out var name) ? name : described.TextConnectorFallback ?? number
+            : number;
+    }
 }

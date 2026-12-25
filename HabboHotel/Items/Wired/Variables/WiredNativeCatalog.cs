@@ -147,6 +147,15 @@ internal static class WiredNativeCatalogProjection
     /// </summary>
     internal static ImmutableArray<WiredNativeVariable> Builtins { get; } = [.. WiredHabboVariableIds.All.Select(Builtin)];
 
+    private static readonly Dictionary<(WiredVariableTarget Target, string Token), WiredTextConnector> BuiltinLabels = WiredHabboVariableIds.All.Zip(Builtins)
+        .Where(pair => pair.Second.Connector is not null)
+        .ToDictionary(pair => (pair.First.Target, RoomWiredBuiltinVariables.Normalize(pair.First.Token)),
+            pair => new WiredTextConnector(pair.Second.Connector!.Value.ToDictionary(label => (long)label.Key, label => label.Value), pair.Second.TextConnectorFallback));
+
+    /// <summary>The names of a built-in variable's values, or null when it has none.</summary>
+    internal static WiredTextConnector? LabelsOf(WiredVariableReference builtin) =>
+        BuiltinLabels.GetValueOrDefault((builtin.Target, RoomWiredBuiltinVariables.Normalize(builtin.Token)));
+
     /// <summary>
     /// Habbo's listing of each built-in row: its type (3 for every ~ row), whether it is always available or invisible, and its text connector.
     /// An empty connector is still a connector: the client then renders @position as "x: 8, y: 8".

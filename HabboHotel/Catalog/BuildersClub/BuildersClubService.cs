@@ -337,13 +337,13 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
 
     // Furni that carry value or links of their own are never handed out by the Builders Club.
     public static bool CanPlace(ItemDefinition definition) => definition.InteractionType is not (InteractionType.Exchange or InteractionType.CrackableEgg
-        or InteractionType.Gift or InteractionType.Teleport or InteractionType.GuildItem or InteractionType.GuildGate or InteractionType.GuildForum
-        or InteractionType.Wallpaper or InteractionType.Floor or InteractionType.Landscape or InteractionType.Postit or InteractionType.Trophy
-        or InteractionType.BadgeDisplay or InteractionType.Moodlight or InteractionType.Toner or InteractionType.Hopper or InteractionType.Tent
-        or InteractionType.TentSmall or InteractionType.Badge or InteractionType.Effect or InteractionType.Deal or InteractionType.Roomdeal
+        or InteractionType.Gift or InteractionType.GuildItem or InteractionType.GuildGate or InteractionType.GuildForum
+        or InteractionType.Wallpaper or InteractionType.Floor or InteractionType.Landscape or InteractionType.Postit
+        or InteractionType.BadgeDisplay or InteractionType.Moodlight or InteractionType.Toner or InteractionType.Hopper
+        or InteractionType.Badge or InteractionType.Deal or InteractionType.Roomdeal
         or InteractionType.Bot or InteractionType.Pet or InteractionType.PetBreedingBox or InteractionType.GnomeBox or InteractionType.MonsterplantSeed
         or InteractionType.PurchasableClothing or InteractionType.HorseHairstyle or InteractionType.HorseBodyDye or InteractionType.HorseHairDye
-        or InteractionType.MusicDisc or InteractionType.Jukebox or InteractionType.CameraPicture or InteractionType.Mannequin
+        or InteractionType.MusicDisc or InteractionType.Jukebox or InteractionType.CameraPicture
         or InteractionType.WiredChestFurni or InteractionType.WiredChestCoins);
 
     // A recolorable starts in the colour the catalogue's palette chose. A poster takes its number
@@ -355,6 +355,7 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
         { InteractionType: InteractionType.Recolorable } => RecolorableDataFormat.FormatCatalogueColor(RecolorablePalette.PurchaseColor(
             definition.ItemName, RecolorableDataFormat.TryParseCatalogueColor(clientParam, out var chosen) ? chosen : null)),
         { IsPoster: true } => productParam,
+        { InteractionType: InteractionType.Mannequin } => "M\u0005lg-270-82.ch-210-66\u0005",
         { Type: ItemType.Wall, InteractionType: InteractionType.None, Modes: > 1 } => "0",
         _ => ""
     };

@@ -528,15 +528,6 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public void TheBuildersClubPlacesStandingEffectFurniButNotTheOldEffectType()
-    {
-        Assert.Equal(InteractionType.StandingEffect, FreshInstallFurni(Trampoline).InteractionType);
-        Assert.True(BuildersClubService.CanPlace(FreshInstallFurni(Trampoline)));
-        Assert.True(BuildersClubService.CanPlace(new ItemDefinition { InteractionType = InteractionType.StandingEffect }));
-        Assert.False(BuildersClubService.CanPlace(new ItemDefinition { InteractionType = InteractionType.Effect }));
-    }
-
-    [Fact]
     public async Task AHandItemTakenOnTheFurniIsDroppedAtWalkOff()
     {
         var trampoline = EffectFurni(10, Trampoline, 2, 1);

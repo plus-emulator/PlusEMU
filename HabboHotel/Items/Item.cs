@@ -878,7 +878,7 @@ public class Item
                             RequestUpdate(1, false);
                             break;
                         }
-                    case InteractionType.Teleport: {
+                    case InteractionType.Teleport when !IsBuildersClub: {
                             user = null;
                             user2 = null;
                             var keepDoorOpen = false;
@@ -1506,8 +1506,8 @@ public class Item
         _travelStore = travelStore;
         _rewards = rewards;
 
-        // Teleports and hoppers run their door state machine every cycle while placed.
-        if (Definition.InteractionType is InteractionType.Teleport or InteractionType.Hopper && !UpdateNeeded && UpdateCounter <= 0) {
+        // Teleports and hoppers run their door state machine every cycle while placed. A Builders Club teleport has none.
+        if ((Definition.InteractionType == InteractionType.Teleport && !IsBuildersClub || Definition.InteractionType == InteractionType.Hopper) && !UpdateNeeded && UpdateCounter <= 0) {
             RequestUpdate(1, true);
         }
     }

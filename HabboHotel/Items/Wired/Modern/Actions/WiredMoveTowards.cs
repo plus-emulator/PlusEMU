@@ -10,6 +10,7 @@ public static class WiredMoveTowards
 {
     public const string Box = "wf_act_move_furni_towards";
     public const int MaxTiles = 100;
+    internal const int WorkPerWindow = 400_000;
 
     /// <summary>The save in the form it is stored: [target is a user 0/1, tiles 1..100].</summary>
     public static WiredNativeEditorConfiguration Normalize(WiredNativeEditorConfiguration native)
@@ -35,17 +36,26 @@ public static class WiredMoveTowards
         var physics = context.Policy.Addons.Physics;
         var collision = WiredRoomMovement.Collision(physics, step: false);
         var moved = false;
+        var map = context.Room.GetGameMap();
+        var size = new Size(map.Model.MapSizeX, map.Model.MapSizeY);
+        var occupied = context.Room.GetRoomUserManager().GetUserList().Select(WiredRoomOperations.StandingTile).ToHashSet();
+        var budget = context.Room.GetWired().MoveTowardsWork;
 
         foreach (var item in movers) {
+            // Furni that no longer fit in the work of this moment stay, so a room full of them cannot hold up the room.
+            if (budget.IsSpent) {
+                break;
+            }
+
             var start = new Point(item.GetX, item.GetY);
             var tiles = WiredRoomOperations.Footprint(item, 0, 0, item.Rotation).ToArray();
-            var size = new Size(tiles.Max(tile => tile.X) + 1, tiles.Max(tile => tile.Y) + 1);
-            var map = context.Room.GetGameMap();
-            var end = new WiredMoveTowardsPath(target, toUser, size,
+            var footprint = new Size(tiles.Max(tile => tile.X) + 1, tiles.Max(tile => tile.Y) + 1);
+            var path = new WiredMoveTowardsPath(target, toUser, footprint, size,
                 tile => WiredRoomOperations.CanMoveItem(context.Room, item, tile.X, tile.Y, item.Rotation, physics?.KeepAltitude == true ? item.GetZ : null,
-                    collision: collision),
-                tile => physics?.KeepAltitude == true ? 0 : tiles.Max(cell => map.ResolvePlacement(tile.X + cell.X, tile.Y + cell.Y, item.Id, collision).PlacementZ))
-                .Walk(start, config.IntParams[1]);
+                    throughUsers: !tiles.Any(cell => occupied.Contains(new(tile.X + cell.X, tile.Y + cell.Y))), collision: collision),
+                tile => physics?.KeepAltitude == true ? 0 : tiles.Max(cell => map.ResolvePlacement(tile.X + cell.X, tile.Y + cell.Y, item.Id, collision).PlacementZ));
+            var end = path.Walk(start, config.IntParams[1]);
+            budget.Spend(path.Work);
 
             if (end != start) {
                 moved |= move(item, end);

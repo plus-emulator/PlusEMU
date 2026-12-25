@@ -2,6 +2,7 @@ using Plus.Communication.Packets.Outgoing;
 using Plus.Communication.Flash;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Rooms;
 using Xunit;
 
@@ -106,6 +107,33 @@ public partial class PlacedFurniRoomTests
         Assert.Empty(Slides());
         Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectUpdateComposer);
         Assert.Equal((1, 3), (walker.GetX, walker.GetY));
+    }
+
+    [Fact]
+    public async Task FurniStayWhenTheRoomHasUsedUpItsWorkForNow()
+    {
+        var (visitor, walker) = await TowardsRoom([1, 1], [Walker]);
+        _room.GetWired().MoveTowardsWork.Spend(int.MaxValue);
+
+        Say(visitor, "go");
+
+        Assert.Empty(Slides());
+        Assert.Equal((3, 1), (walker.GetX, walker.GetY));
+    }
+
+    [Fact]
+    public void TheWorkOfARoomIsFullAgainAfterHalfASecond()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+        var work = new WiredWorkBudget(clock, 100);
+
+        work.Spend(99);
+        Assert.False(work.IsSpent);
+        work.Spend(1);
+        clock.Advance(TimeSpan.FromMilliseconds(499));
+        Assert.True(work.IsSpent);
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Assert.False(work.IsSpent);
     }
 
     private async Task<(RoomUser Visitor, Item Walker)> TowardsRoom(int[] ints, uint[] movers, uint[]? targets = null, Action? prepare = null)

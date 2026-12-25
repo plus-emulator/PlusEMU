@@ -116,7 +116,7 @@ public class WiredMoveTowardsPathTests
 
     private static WiredMoveTowardsPath Path(Point target, bool user, Size size, Dictionary<Point, double> heights, HashSet<Point> blocked)
     {
-        return new(target, user, size, tile => Cells(tile).All(cell => cell.X is >= 4 and <= 11 && cell.Y is >= 1 and <= 13 && !blocked.Contains(cell)),
+        return new(target, user, size, new(16, 16), tile => Cells(tile).All(cell => cell.X is >= 4 and <= 11 && cell.Y is >= 1 and <= 13 && !blocked.Contains(cell)),
             tile => Cells(tile).Max(cell => heights.GetValueOrDefault(cell)));
 
         IEnumerable<Point> Cells(Point tile) => from x in Enumerable.Range(tile.X, size.Width) from y in Enumerable.Range(tile.Y, size.Height) select new Point(x, y);

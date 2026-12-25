@@ -40,6 +40,9 @@ public sealed class RoomChatServiceTests
     private static readonly DateTimeOffset Now = new(2040, 1, 2, 3, 4, 5, TimeSpan.Zero);
 
     [Fact]
+    public void AUserReceivesWhispersUntilTheyTurnThemOff() => Assert.True(new Habbo().ReceiveWhispers);
+
+    [Fact]
     public async Task HandlersDecodeFullPrimitiveRequestsAndDelegateOnly()
     {
         var service = new RecordingRoomChatService();

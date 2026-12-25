@@ -31,7 +31,7 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
             : new(executable, [PluginHostProgram.Switch]);
     }
 
-    public IPluginChild Start(string group, PluginOptions options)
+    public IPluginChild Start(string group, int memoryLimitMb, PluginOptions options)
     {
         var toChild = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
         var fromChild = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
@@ -52,7 +52,7 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
 
             start.ArgumentList.Add(toChild.GetClientHandleAsString());
             start.ArgumentList.Add(fromChild.GetClientHandleAsString());
-            start.Environment["DOTNET_GCHeapHardLimit"] = ((long)(options.MemoryLimitMb * HeapShareOfMemoryLimit) * 1024 * 1024).ToString("X");
+            start.Environment["DOTNET_GCHeapHardLimit"] = ((long)(memoryLimitMb * HeapShareOfMemoryLimit) * 1024 * 1024).ToString("X");
             start.Environment["DOTNET_gcServer"] = "0";
 
             var process = Process.Start(start) ?? throw new InvalidOperationException("The plugin process did not start.");

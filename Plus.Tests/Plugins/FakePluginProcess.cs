@@ -86,7 +86,10 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     public Stream ToChild => _toChild;
     public int ProcessId => 1;
     public bool HasExited => _ended;
-    public long MemoryBytes => 0;
+    public long MemoryBytes { get; set; }
+
+    /// <summary>The memory limit that the manager started this process with, in MB.</summary>
+    public int MemoryLimitMb { get; init; }
 
     public void ReleasePings()
     {
@@ -263,9 +266,9 @@ internal sealed class FakeLauncher(Action<FakePluginProcess>? configure = null) 
         }
     }
 
-    public IPluginChild Start(string group, PluginOptions options)
+    public IPluginChild Start(string group, int memoryLimitMb, PluginOptions options)
     {
-        var child = new FakePluginProcess { Group = group };
+        var child = new FakePluginProcess { Group = group, MemoryLimitMb = memoryLimitMb };
         configure?.Invoke(child);
 
         lock (Children) {

@@ -9,7 +9,10 @@ public sealed class PluginOptions
     /// <summary>"single" runs all plugins in one process. "perPlugin" gives each plugin its own process.</summary>
     public string Mode { get; set; } = "single";
 
+    /// <summary>The memory of a plugin process, .NET itself included. The process gets <see cref="MemoryPerPluginMb"/> more for each plugin in it.</summary>
     public int MemoryLimitMb { get; set; } = 128;
+
+    public int MemoryPerPluginMb { get; set; } = 32;
     public int StartSeconds { get; set; } = 30;
     public int StopSeconds { get; set; } = 10;
 

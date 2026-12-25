@@ -182,11 +182,11 @@ public sealed class PluginProcessFaultTests
 
         public int Started => Volatile.Read(ref _started);
 
-        public IPluginChild Start(string group, PluginOptions options)
+        public IPluginChild Start(string group, int memoryLimitMb, PluginOptions options)
         {
             Interlocked.Increment(ref _started);
 
-            return inner.Start(group, options);
+            return inner.Start(group, memoryLimitMb, options);
         }
     }
 

@@ -419,9 +419,9 @@ public sealed class PluginProcessTests
     {
         public List<IPluginChild> Children { get; } = [];
 
-        public IPluginChild Start(string group, PluginOptions options)
+        public IPluginChild Start(string group, int memoryLimitMb, PluginOptions options)
         {
-            var child = inner.Start(group, options);
+            var child = inner.Start(group, memoryLimitMb, options);
             Children.Add(child);
 
             return child;

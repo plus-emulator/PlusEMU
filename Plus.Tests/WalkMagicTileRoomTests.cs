@@ -795,6 +795,7 @@ public partial class PlacedFurniRoomTests
             }
         });
         await Task.WhenAll(movement, send).WaitAsync(TimeSpan.FromSeconds(15));
+        map.FlushPlacementUpdates();
         Assert.False(sentUnderLock);
         Assert.True(cleanupCompleted);
         Assert.Equal(2, tile.GetY);

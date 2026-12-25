@@ -28,6 +28,23 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task TheHeightMapFollowsAWiredMoveOnTheNextRoomTickAsOneUpdate()
+    {
+        var (visitor, _) = await TowardsRoom([1, 1], [Walker]);
+        ExecutorTick();
+        _client.Packets.Clear();
+
+        Say(visitor, "go");
+
+        Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.WiredMovementsComposer);
+        Assert.DoesNotContain(_client.Packets, packet => packet.Header == ServerPacketHeader.HeightMapUpdateComposer);
+
+        ExecutorTick();
+
+        Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.HeightMapUpdateComposer);
+    }
+
+    [Fact]
     public async Task AFurniNextToTheUserStays()
     {
         var (visitor, _) = await TowardsRoom([1, 100], [Walker]);

@@ -99,6 +99,7 @@ public class InteractorOneWayGate(TimeProvider clock) : IFurniInteractor
             }
 
             if (item.InteractingUser == 0) {
+                Leave(user, itemRoom);
                 user.InteractingGate = true;
                 user.GateId = item.Id;
                 item.InteractingUser = user.HabboId;

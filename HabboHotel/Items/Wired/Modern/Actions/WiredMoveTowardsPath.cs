@@ -20,14 +20,12 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
     private const int Unknown = -1;
     // A placement check reads the furni and users of a tile. It costs about this many tiles of the search itself.
     private const int CheckWork = 12;
+    private const int FillWork = 256;
 
     private readonly bool _stopBeside = targetIsUser || !placeable(target);
-    private readonly int[] _placeable = Unset(room);
-    private readonly int[] _heights = Unset(room);
+    private int[]? _placeable, _heights;
     private Field[]? _fields;
     private Point? _unplaceableStart;
-
-    private Size Room => room;
 
     /// <summary>How much this route has cost to work out, in tiles searched.</summary>
     public int Work { get; private set; }
@@ -35,6 +33,10 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
     /// <summary>The tile the furni ends on after at most <paramref name="tiles"/> steps.</summary>
     public Point Walk(Point start, int tiles)
     {
+        if (Arrived(start)) {
+            return start;
+        }
+
         if (!IsPlaceable(start)) {
             _unplaceableStart = start;
         }
@@ -61,11 +63,11 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
 
     private Point Next(Point start)
     {
-        var distance = Distance(start);
-
-        if (distance == 0 || _stopBeside && distance == 1) {
+        if (Arrived(start)) {
             return start;
         }
+
+        var distance = Distance(start);
 
         if (distance == 1 && Connected(start, target)) {
             return target;
@@ -80,7 +82,7 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
 
         // Straight in line, the step straight ahead wins when it is on one of the shortest routes, unless it drops or climbs high.
         var inLine = _stopBeside && canStepToward && (start.X == target.X || start.Y == target.Y) && Rise(start, toward) is > -StepClimb.Low and <= StepClimb.Full;
-        _fields ??= Goals();
+        _fields ??= Goals(start);
         int? best = null;
         var next = start;
         var straightAhead = false;
@@ -92,7 +94,8 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
                 continue;
             }
 
-            if (field.CostTo(start, best is { } limit ? (limit + 1) * CompareUnit - 1 : int.MaxValue) is not { } cost) {
+            // An equally short route matters only for the step straight ahead.
+            if (field.CostTo(start, best is { } limit ? (inLine ? limit + 1 : limit) * CompareUnit - 1 : int.MaxValue) is not { } cost) {
                 if (field.Exhausted) {
                     cutOff.Add(field);
                 }
@@ -136,14 +139,14 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
     }
 
     /// <summary>One search per tile next to the target, in neighbour order. One search in total to a furni.</summary>
-    private Field[] Goals()
+    private Field[] Goals(Point mover)
     {
         if (_stopBeside) {
             return [.. from x in Enumerable.Range(target.X - footprint.Width, footprint.Width + 2)
                 from y in Enumerable.Range(target.Y - footprint.Height, footprint.Height + 2)
                 let tile = new Point(x, y)
                 where Distance(tile) == 1 && Passable(tile)
-                select new Field(this, [(tile, 0)])];
+                select new Field(this, mover, [(tile, 0)])];
         }
 
         List<(Point, int)> last = [];
@@ -156,8 +159,10 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
             }
         }
 
-        return last.Count == 0 ? [] : [new(this, last)];
+        return last.Count == 0 ? [] : [new(this, mover, last)];
     }
+
+    private bool Arrived(Point tile) => Distance(tile) is var distance && (distance == 0 || _stopBeside && distance == 1);
 
     private int Distance(Point tile) => _stopBeside
         ? Math.Max(Math.Max(tile.X - target.X, target.X - (tile.X + footprint.Width - 1)), Math.Max(tile.Y - target.Y, target.Y - (tile.Y + footprint.Height - 1)))
@@ -195,6 +200,8 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
             return false;
         }
 
+        _placeable ??= Unset();
+
         if (_placeable[index] == Unknown) {
             _placeable[index] = placeable(tile) ? 1 : 0;
             Work += CheckWork;
@@ -209,6 +216,7 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
     private int HeightOf(Point tile)
     {
         var index = IndexOf(tile);
+        _heights ??= Unset();
 
         if (_heights[index] == Unknown) {
             _heights[index] = Math.Max((int)Math.Round(height(tile) * 1000), 0);
@@ -219,29 +227,34 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
 
     private int IndexOf(Point tile) => (uint)tile.X < (uint)room.Width && (uint)tile.Y < (uint)room.Height ? tile.Y * room.Width + tile.X : -1;
 
-    private static int[] Unset(Size room)
+    private int[] Unset()
     {
         var tiles = new int[room.Width * room.Height];
         Array.Fill(tiles, Unknown);
+        Work += tiles.Length / FillWork;
 
         return tiles;
     }
 
-    /// <summary>The cost from every tile to one goal, worked out only as far as asked.</summary>
+    /// <summary>
+    /// The cost from a tile to one goal. The search heads for the furni, and it also works out every tile that is on one of the best routes.
+    /// </summary>
     private sealed class Field
     {
         private readonly WiredMoveTowardsPath _path;
         private readonly int[] _settled;
-        private readonly PriorityQueue<Point, int> _open = new();
+        private readonly PriorityQueue<(Point Tile, int Cost), int> _open = new();
+        private readonly Point _mover;
 
-        public Field(WiredMoveTowardsPath path, IReadOnlyList<(Point Tile, int Cost)> goals)
+        public Field(WiredMoveTowardsPath path, Point mover, IReadOnlyList<(Point Tile, int Cost)> goals)
         {
             _path = path;
-            _settled = Unset(path.Room);
+            _mover = mover;
+            _settled = path.Unset();
             First = goals[0].Tile;
 
             foreach (var (tile, cost) in goals) {
-                _open.Enqueue(tile, cost);
+                _open.Enqueue((tile, cost), cost + Ahead(tile));
             }
         }
 
@@ -252,26 +265,37 @@ public sealed class WiredMoveTowardsPath(Point target, bool targetIsUser, Size f
 
         public int? CostTo(Point tile, int limit)
         {
-            while (SettledCost(tile) == null && _open.TryPeek(out var current, out var cost) && cost <= limit) {
+            var ahead = Ahead(tile);
+
+            while (_open.TryPeek(out var current, out var key)) {
+                // Costs in the same unit compare as equal, so all of them are worked out.
+                if (key - ahead > (SettledCost(tile) is { } known ? known / CompareUnit * CompareUnit + CompareUnit - 1 : limit)) {
+                    break;
+                }
+
                 _open.Dequeue();
 
-                if (SettledCost(current) != null) {
+                if (SettledCost(current.Tile) != null) {
                     continue;
                 }
 
-                _settled[_path.IndexOf(current)] = cost;
+                _settled[_path.IndexOf(current.Tile)] = current.Cost;
                 _path.Work++;
 
                 foreach (var (x, y) in PathTieBreak.Neighbours) {
-                    var from = new Point(current.X + x, current.Y + y);
+                    var from = new Point(current.Tile.X + x, current.Tile.Y + y);
 
-                    if (SettledCost(from) == null && _path.Passable(from) && _path.Connected(from, current)) {
-                        _open.Enqueue(from, cost + _path.Cost(from, current));
+                    if (SettledCost(from) == null && _path.Passable(from) && _path.Connected(from, current.Tile)) {
+                        var cost = current.Cost + _path.Cost(from, current.Tile);
+                        _open.Enqueue((from, cost), cost + Ahead(from));
                     }
                 }
             }
 
             return SettledCost(tile) is { } found && found <= limit ? found : null;
         }
+
+        // No step costs less than this.
+        private int Ahead(Point tile) => StepCost * PathTieBreak.Heuristic(tile.X, tile.Y, _mover.X, _mover.Y);
     }
 }

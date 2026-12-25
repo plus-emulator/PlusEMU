@@ -10,7 +10,7 @@ public static class WiredMoveTowards
 {
     public const string Box = "wf_act_move_furni_towards";
     public const int MaxTiles = 100;
-    internal const int WorkPerWindow = 400_000;
+    internal const int WorkCapacity = 600_000;
 
     /// <summary>The save in the form it is stored: [target is a user 0/1, tiles 1..100].</summary>
     public static WiredNativeEditorConfiguration Normalize(WiredNativeEditorConfiguration native)
@@ -38,15 +38,21 @@ public static class WiredMoveTowards
         var moved = false;
         var map = context.Room.GetGameMap();
         var size = new Size(map.Model.MapSizeX, map.Model.MapSizeY);
-        var occupied = context.Room.GetRoomUserManager().GetUserList().Select(WiredRoomOperations.StandingTile).ToHashSet();
         var budget = context.Room.GetWired().MoveTowardsWork;
 
-        foreach (var item in movers) {
-            // Furni that no longer fit in the work of this moment stay, so a room full of them cannot hold up the room.
+        // Furni that no longer fit in the work of this moment stay, so a room full of them cannot hold up the room. The next run starts with them.
+        var first = budget.TakeSkipped();
+
+        for (var index = 0; index < movers.Count; index++) {
             if (budget.IsSpent) {
+                budget.Skip(first + index);
+
                 break;
             }
 
+            var item = movers[(first + index) % movers.Count];
+            // A furni can carry users along, so every furni looks again.
+            var occupied = context.Room.GetRoomUserManager().GetUserList().Select(WiredRoomOperations.StandingTile).ToHashSet();
             var start = new Point(item.GetX, item.GetY);
             var tiles = WiredRoomOperations.Footprint(item, 0, 0, item.Rotation).ToArray();
             var footprint = new Size(tiles.Max(tile => tile.X) + 1, tiles.Max(tile => tile.Y) + 1);

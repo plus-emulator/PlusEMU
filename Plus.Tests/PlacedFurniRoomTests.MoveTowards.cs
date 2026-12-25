@@ -121,19 +121,38 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((3, 1), (walker.GetX, walker.GetY));
     }
 
+    // A room tick can come a little early, so the work comes back bit by bit.
     [Fact]
-    public void TheWorkOfARoomIsFullAgainAfterHalfASecond()
+    public void TheWorkOfARoomComesBackInHalfASecond()
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
         var work = new WiredWorkBudget(clock, 100);
 
-        work.Spend(99);
-        Assert.False(work.IsSpent);
-        work.Spend(1);
-        clock.Advance(TimeSpan.FromMilliseconds(499));
-        Assert.True(work.IsSpent);
-        clock.Advance(TimeSpan.FromMilliseconds(1));
-        Assert.False(work.IsSpent);
+        for (var tick = 0; tick < 5; tick++) {
+            Assert.False(work.IsSpent);
+            work.Spend(99);
+            Assert.False(work.IsSpent);
+            work.Spend(1);
+            Assert.True(work.IsSpent);
+            clock.Advance(TimeSpan.FromMilliseconds(499));
+        }
+    }
+
+    [Fact]
+    public async Task FurniThatHadToWaitGoFirstTheNextTime()
+    {
+        var second = Furni(Walker2, InteractionType.None, WiredBoxType.None);
+        var (visitor, _) = await TowardsRoom([1, 1], [Walker, Walker2], prepare: () =>
+            Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, second, 3, 2, 0, true, false, false)));
+        var work = _room.GetWired().MoveTowardsWork;
+        work.Skip(1);
+        work.Spend(int.MaxValue);
+
+        Say(visitor, "go");
+
+        Assert.Empty(Slides());
+        Assert.Equal(1, work.TakeSkipped());
+        Assert.Equal(0, work.TakeSkipped());
     }
 
     private async Task<(RoomUser Visitor, Item Walker)> TowardsRoom(int[] ints, uint[] movers, uint[]? targets = null, Action? prepare = null)

@@ -57,7 +57,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
             canBegin: (item, origin, actor) => _highscores?.CanBeginOwned(item, origin, actor) ?? true);
         _logger = logger;
         _clock = clock;
-        MoveTowardsWork = new(clock, WiredMoveTowards.WorkPerWindow);
+        MoveTowardsWork = new(clock, WiredMoveTowards.WorkCapacity);
         _errors = new(clock);
         _configurationStore = configurationStore;
         _database = database;

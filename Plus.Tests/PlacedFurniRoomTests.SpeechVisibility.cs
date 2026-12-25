@@ -107,6 +107,42 @@ public partial class PlacedFurniRoomTests
         Assert.Empty(Heard(_client));
     }
 
+    // A hidden message follows the rules of a visible one for everybody but its speaker.
+    [Theory]
+    [InlineData("word filter")]
+    [InlineData("distance")]
+    [InlineData("tent")]
+    public async Task AHiddenMessageFollowsTheChatRulesOfTheRoom(string rule)
+    {
+        var (visitor, _) = await SpeechRoom(1, (4, [200]));
+        OnlyTheOwnerListens();
+        var owner = _room.GetRoomUserManager().GetRoomUserByHabbo(7)!;
+        (owner.X, owner.Y) = (0, 0);
+        (visitor.X, visitor.Y) = (4, 4);
+
+        if (rule == "word filter") {
+            _room.WordFilterList = ["hello"];
+            _room.SetFilter(new(_room, null!));
+        }
+        else if (rule == "distance") {
+            _room.ChatDistance = 2;
+        }
+        else {
+            visitor.GetClient().GetHabbo().TentId = 77;
+        }
+
+        Say(visitor, "vis hello");
+
+        var texts = ChatTexts(_client, ServerPacketHeader.WhisperComposer).ToArray();
+
+        if (rule == "word filter") {
+            Assert.DoesNotContain("hello", Assert.Single(texts));
+        }
+        else {
+            Assert.Empty(texts);
+        }
+    }
+
     // Every copy of a hidden message has the room index of the speaker as its receiver.
     [Fact]
     public async Task AHiddenMessageCarriesTheSpeakerAsReceiver()

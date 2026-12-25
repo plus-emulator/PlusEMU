@@ -280,13 +280,21 @@ public sealed class RoomChatService(
         }
 
         // Wired never reads the words of a whisper, for privacy. It only learns that the user whispered.
-        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, "", user.LastBubble, WiredChatType.Whisper)) {
-            room.GetWired().AfterFlash(() => session.Send(new WiredChatComposer(user.VirtualId, user.VirtualId, message, user.LastBubble, -1, true)));
-            room.GetWired().FinishSpeech();
-
-            return;
+        try {
+            if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, habbo, "", user.LastBubble, WiredChatType.Whisper)) {
+                room.GetWired().AfterFlash(() => session.Send(new WiredChatComposer(user.VirtualId, user.VirtualId, message, user.LastBubble, -1, true)));
+            }
+            else {
+                SendWhisper(session, habbo, room, user, toUser, message);
+            }
         }
+        finally {
+            room.GetWired().FinishSpeech();
+        }
+    }
 
+    private void SendWhisper(GameClient session, Habbo habbo, Room room, RoomUser user, string toUser, string message)
+    {
         var recipient = room.GetRoomUserManager().GetRoomUserByHabbo(toUser);
 
         if (recipient == null) {

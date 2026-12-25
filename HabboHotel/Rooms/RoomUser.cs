@@ -9,12 +9,14 @@ using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Runtime;
+using Plus.HabboHotel.Items.Wired.Speech;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.AI;
 using Plus.HabboHotel.Rooms.Chat.Emotions;
 using Plus.HabboHotel.Rooms.Games.Freeze;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.PathFinding;
+using Plus.HabboHotel.Users;
 using Plus.Utilities;
 using Plus.Plugins;
 
@@ -593,20 +595,36 @@ public class RoomUser
             return;
         }
 
-        if (room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, out var audience, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk)) {
+        try {
+            if (!room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSays, out var audience, habbo, message, colour, shout ? WiredChatType.Shout : WiredChatType.Talk)) {
+                Speak(room, habbo, audience, colour, message, shout, trackingId);
+            }
+        }
+        finally {
             room.GetWired().FinishSpeech();
+        }
+    }
 
-            return;
+    /// <summary>The line as the room's word filter lets it through.</summary>
+    internal static string RoomFiltered(Room room, Habbo speaker, string message) =>
+        room.WordFilterList.Count > 0 && !speaker.Access.Can(PermissionKeys.ChatFilterBypass) ? room.GetFilter().CheckMessage(message) : message;
+
+    /// <summary>Whether a line of this user carries to the listener: a tent keeps it inside, and the room limits the distance outside one.</summary>
+    internal bool IsInEarshotOf(Room room, RoomUser listener)
+    {
+        if (GetClient()?.GetHabbo() is { TentId: > 0 } speaker) {
+            return listener.GetClient()?.GetHabbo()?.TentId == speaker.TentId;
         }
 
+        return room.ChatDistance <= 0 || Gamemap.TileDistance(X, Y, listener.X, listener.Y) <= room.ChatDistance;
+    }
+
+    private void Speak(Room room, Habbo habbo, WiredSpeechAudience? audience, int colour, string message, bool shout, int trackingId)
+    {
         // "k 5 " does not fire "k #(a)" and is echoed as "k 5".
         message = message.TrimEnd(' ');
         habbo.HasSpoken = true;
-
-        if (room.WordFilterList.Count > 0 && !habbo.Access.Can(PermissionKeys.ChatFilterBypass)) {
-            message = room.GetFilter().CheckMessage(message);
-        }
-
+        message = RoomFiltered(room, habbo, message);
         var gesture = _chatEmotions.GetEmotionsForText(message);
         IServerPacket Packet(int receiver) => shout
             ? new ShoutComposer(VirtualId, message, gesture, colour, receiver, audience?.IndicatorColour)
@@ -638,7 +656,7 @@ public class RoomUser
                     continue;
                 }
 
-                if (room.ChatDistance > 0 && Gamemap.TileDistance(X, Y, user.X, user.Y) > room.ChatDistance) {
+                if (!IsInEarshotOf(room, user)) {
                     continue;
                 }
 
@@ -669,7 +687,6 @@ public class RoomUser
         }
 
         room.Plugins?.PlayerChatted(habbo, room, message, shout ? PluginChatKind.Shout : PluginChatKind.Talk);
-        room.GetWired().FinishSpeech();
     }
 
     public void ClearMovement(bool update)
@@ -949,6 +966,8 @@ public class RoomUser
 
     // The effect the room shows while a Wired effect is in play, or null.
     private int? _shownEffect;
+    // A packet changes the user's own effect while the room tick shows the Wired one.
+    private readonly Lock _effectLock = new();
     private bool _wiredEffectPending;
 
     /// <summary>The effect a Wired box gave the user in this room, or 0. It goes away when the user leaves the room.</summary>
@@ -970,46 +989,52 @@ public class RoomUser
             return false;
         }
 
-        _shownEffect ??= CurrentEffect;
-        WiredEffect = effectId;
-        _wiredEffectPending = true;
+        lock (_effectLock) {
+            _shownEffect ??= CurrentEffect;
+            WiredEffect = effectId;
+            _wiredEffectPending = true;
+        }
 
         return true;
     }
 
     internal void FlushWiredEffect(Room room)
     {
-        if (_shownEffect is not { } shown) {
-            return;
-        }
+        lock (_effectLock) {
+            if (_shownEffect is not { } shown) {
+                return;
+            }
 
-        var visible = VisibleEffect;
-        _wiredEffectPending = false;
-        _shownEffect = WiredEffect > 0 ? visible : null;
+            var visible = VisibleEffect;
+            _wiredEffectPending = false;
+            _shownEffect = WiredEffect > 0 ? visible : null;
 
-        if (Math.Max(visible, 0) != Math.Max(shown, 0)) {
-            room.SendPacket(new AvatarEffectComposer(VirtualId, visible));
+            if (Math.Max(visible, 0) != Math.Max(shown, 0)) {
+                room.SendPacket(new AvatarEffectComposer(VirtualId, visible));
+            }
         }
     }
 
     /// <summary>Shows a change of an effect that is not the Wired effect. Nothing is sent while the Wired effect hides it.</summary>
     internal void ShowEffect(Room room, int effectId, int delay)
     {
-        if (_shownEffect is not { } shown) {
-            room.SendPacket(new AvatarEffectComposer(VirtualId, effectId, delay));
+        lock (_effectLock) {
+            if (_shownEffect is not { } shown) {
+                room.SendPacket(new AvatarEffectComposer(VirtualId, effectId, delay));
 
-            return;
+                return;
+            }
+
+            var visible = VisibleEffect;
+
+            // A new Wired effect waits for its room tick.
+            if (Math.Max(visible, 0) == Math.Max(shown, 0) || _wiredEffectPending && WiredEffect > 0 && visible == WiredEffect) {
+                return;
+            }
+
+            _shownEffect = visible;
+            room.SendPacket(new AvatarEffectComposer(VirtualId, visible, delay));
         }
-
-        var visible = VisibleEffect;
-
-        // A new Wired effect waits for its room tick.
-        if (Math.Max(visible, 0) == Math.Max(shown, 0) || _wiredEffectPending && WiredEffect > 0 && visible == WiredEffect) {
-            return;
-        }
-
-        _shownEffect = visible;
-        room.SendPacket(new AvatarEffectComposer(VirtualId, visible, delay));
     }
 
     private bool WearsTopEffect()

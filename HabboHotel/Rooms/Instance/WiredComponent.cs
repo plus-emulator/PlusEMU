@@ -34,6 +34,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
     private readonly WiredTargetResolver _targets;
     private readonly ILogger _logger;
     private readonly TimeProvider _clock;
+    internal WiredWorkBudget MoveTowardsWork { get; }
     private readonly IBotManagementStore _botStore;
     private readonly IGameClientManager _clients;
     private readonly IGroupManager _groups;
@@ -56,6 +57,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
             canBegin: (item, origin, actor) => _highscores?.CanBeginOwned(item, origin, actor) ?? true);
         _logger = logger;
         _clock = clock;
+        MoveTowardsWork = new(clock, WiredMoveTowards.WorkPerWindow);
         _errors = new(clock);
         _configurationStore = configurationStore;
         _database = database;
@@ -132,12 +134,15 @@ public partial class WiredComponent : IWiredRuntimeOperations
                 return;
             }
 
+            var message = speaker.GetClient()?.GetHabbo() is { } habbo ? RoomUser.RoomFiltered(_room, habbo, evt.Message) : evt.Message;
+
             foreach (var listener in _speechAudience?.Users ?? [speaker]) {
-                if (listener.GetClient() is not { } client || listener != speaker && client.GetHabbo()?.IgnoresComponent?.IsIgnored(speaker.HabboId) == true) {
+                if (listener.GetClient() is not { } client || listener != speaker
+                    && (client.GetHabbo()?.IgnoresComponent?.IsIgnored(speaker.HabboId) == true || !speaker.IsInEarshotOf(_room, listener))) {
                     continue;
                 }
 
-                var echo = new Plus.HabboHotel.Items.Wired.Modern.Actions.WiredChatComposer(speaker.VirtualId, speaker.VirtualId, evt.Message, evt.ChatStyle, -1,
+                var echo = new Plus.HabboHotel.Items.Wired.Modern.Actions.WiredChatComposer(speaker.VirtualId, speaker.VirtualId, message, evt.ChatStyle, -1,
                     true, SpeechIndicator: _speechAudience?.IndicatorColour);
                 AfterFlash(() => client.Send(echo));
             }

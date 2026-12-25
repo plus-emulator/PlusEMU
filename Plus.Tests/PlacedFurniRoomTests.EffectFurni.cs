@@ -185,6 +185,8 @@ public partial class PlacedFurniRoomTests
     public async Task APathAcrossATrampolineWalksOnAndOffIt()
     {
         var trampoline = EffectFurni(10, Trampoline, 2, 1);
+        EffectFurni(11, "chair_silo", 2, 0);
+        EffectFurni(12, "chair_silo", 2, 2);
         EffectActor(1, 1);
 
         await Walk(3, 1);

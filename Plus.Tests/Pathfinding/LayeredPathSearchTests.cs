@@ -151,7 +151,8 @@ public class LayeredPathSearchTests
             var outcome = Find(grid, request, route, settings);
             var (expected, length) = SurfaceBfs(grid, settings, request);
             Assert.True(expected == outcome, $"case={iteration}: BFS {expected}, A* {outcome}");
-            Assert.Equal(length, route.Count);
+            // A climb is worth up to one step, so a route over a slope can be longer than the shortest one.
+            Assert.InRange(route.Count, length, 2 * length);
             Validate(grid, settings, request, route);
         }
     }

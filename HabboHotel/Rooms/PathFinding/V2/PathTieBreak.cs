@@ -14,4 +14,7 @@ public static class PathTieBreak
 
         return (UInt128)f << 96 | (UInt128)tie << 33 | (UInt128)ordinal << 31 | (uint)sequence;
     }
+
+    /// <summary>A key behind every <see cref="Key"/> with the same total.</summary>
+    public static UInt128 LastKey(long f) => (UInt128)f << 96 | (UInt128)1 << 95;
 }

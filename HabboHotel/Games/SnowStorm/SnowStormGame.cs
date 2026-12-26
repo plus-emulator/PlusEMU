@@ -319,7 +319,7 @@ internal sealed class SnowStormGame
                 _store.RecordScores(week, entries);
 
                 foreach (var player in players) {
-                    player.TotalScore += scores[player.UserId];
+                    player.AddScore(scores[player.UserId]);
                 }
             }
             catch (Exception exception) {

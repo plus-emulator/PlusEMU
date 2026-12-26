@@ -321,7 +321,6 @@ public sealed class SnowStormManager(
         if (_lobbyOf.TryGetValue(userId, out var lobby) && lobby.Players.FirstOrDefault(member => member.UserId == userId) is { } leaver) {
             RemoveFromLobby(lobby, leaver);
 
-            // A player already charged for a start that was aborted gets the game back.
             if (leaver.Entry is { } entry) {
                 Refund(entry);
             }
@@ -447,7 +446,7 @@ public sealed class SnowStormManager(
         });
     }
 
-    /// <param name="paid">Per unpaid player: true when a game was used, false when none was left, null on a database error.</param>
+    /// <param name="paid">True for a reserved game, false for none left, null on a database error.</param>
     private void FinishStart(SnowStormLobby lobby, Dictionary<SnowStormEntry, bool?> paid, SnowStormSettings config, DateTimeOffset now)
     {
         lobby.Starting = false;
@@ -481,7 +480,7 @@ public sealed class SnowStormManager(
         }
 
         if (lobby.Players.Count < config.MinPlayers) {
-            // Not enough paid-up players left: the rest keep waiting, already paid for their next start.
+            // Waiting players keep their reservations for the next start.
             lobby.CountdownEnd = null;
             lobby.QueuedAt = null;
             lobby.QueuePosition = 0;

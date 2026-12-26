@@ -179,7 +179,7 @@ public class Habbo
     /// <summary>The room whose doorbell the user rang and still waits at.</summary>
     public uint DoorbellRoomId { get; set; }
 
-    /// <summary>The room a user with rights let the user into at the doorbell, for the next entry only.</summary>
+    /// <summary>A doorbell answer or a resumed session opens this room for one entry.</summary>
     public uint AdmittedRoomId { get; set; }
 
     public int QuestLastCompleted { get; set; }
@@ -264,7 +264,17 @@ public class Habbo
 
     public ConcurrentDictionary<int, byte> PurchasedChatStyles { get; } = new();
 
-    public Room? CurrentRoom { get; set; }
+    public Room? CurrentRoom
+    {
+        get;
+        set
+        {
+            if (field != value) {
+                field = value;
+                Client?.UpdateResumeState();
+            }
+        }
+    }
 
     internal void Save()
     {

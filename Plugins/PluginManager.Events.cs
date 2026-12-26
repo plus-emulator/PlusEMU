@@ -24,8 +24,10 @@ internal sealed partial class PluginManager
     /// <summary>Sends an event to every plugin that asked for it. Returns at once.</summary>
     public void Publish(PluginEventType type, ReadOnlySpan<byte> body)
     {
-        var subscribers = _subscriptions.Events.GetValueOrDefault(type);
-        var aboutPlayers = type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut or PluginEventType.PlayerEnteredRoom or PluginEventType.PlayerLeftRoom
+        // Resumed players need the same data and rights as new logins, without a second login callback.
+        var subscription = type == PluginEventType.PlayerResumed ? PluginEventType.PlayerLoggedIn : type;
+        var subscribers = _subscriptions.Events.GetValueOrDefault(subscription);
+        var aboutPlayers = subscription is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerLoggedOut or PluginEventType.PlayerEnteredRoom or PluginEventType.PlayerLeftRoom
             or PluginEventType.PlayerIdleChanged or PluginEventType.PlayerChanged;
 
         if (subscribers == null && !aboutPlayers) {
@@ -47,7 +49,7 @@ internal sealed partial class PluginManager
 
         // Every plugin keeps its own list of players. A plugin that did not ask for this event still learns what it changes.
         foreach (var group in Groups()) {
-            group.Connection?.Send(new Event((ushort)type, PluginChannel.NoPlugin, 0, version, copy));
+            group.Connection?.Send(new Event((ushort)subscription, PluginChannel.NoPlugin, 0, version, copy));
         }
     }
 
@@ -148,7 +150,7 @@ internal sealed partial class PluginManager
     }
 
     /// <summary>A login is sent after the rows of that player, so the plugin has them when it hears of the player.</summary>
-    private bool NeedsRows(Entry entry, EventItem item) => entry.HasPlayerData && item.Type == PluginEventType.PlayerLoggedIn && _environment.Storage != null;
+    private bool NeedsRows(Entry entry, EventItem item) => entry.HasPlayerData && item.AddsPlayer && _environment.Storage != null;
 
     /// <summary>Runs under the event gate of the entry.</summary>
     private bool Send(Entry entry, EventItem item)
@@ -158,7 +160,7 @@ internal sealed partial class PluginManager
         }
 
         // The rights of a player go before the login, so the plugin has them when it hears of the player.
-        if (item.Type == PluginEventType.PlayerLoggedIn && entry.Keys.Length > 0) {
+        if (item.AddsPlayer && entry.Keys.Length > 0) {
             group.Connection.Send(new PlayerRights(entry.Index, [_environment.RightsOf(WireCodec.Decode<PlayerSnapshot>(item.Body).Id, entry.Keys, entry.NumberKeys)]));
         }
 
@@ -569,6 +571,8 @@ internal sealed partial class PluginManager
 
     private readonly record struct EventItem(PluginEventType Type, byte[] Body, ulong Sequence, ulong Version)
     {
+        public bool AddsPlayer => Type is PluginEventType.PlayerLoggedIn or PluginEventType.PlayerResumed;
+
         public const PluginEventType ListOfPlayers = 0;
         public const PluginEventType Command = (PluginEventType)ushort.MaxValue;
         public const PluginEventType ClientMessage = (PluginEventType)(ushort.MaxValue - 1);

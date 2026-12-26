@@ -11,5 +11,5 @@ public interface IAuthenticator
     /// <param name="sso"></param>
     /// <returns></returns>
     Task<AuthenticationError?> AuthenticateUsingSSO(GameClient session, string sso);
-    Task<AuthenticationError?> Resume(GameClient session, int userId) => throw new NotImplementedException();
+    Task<AuthenticationError?> Resume(GameClient session, int userId);
 }

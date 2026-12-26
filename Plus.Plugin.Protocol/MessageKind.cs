@@ -74,6 +74,7 @@ internal enum PluginEventType : ushort
 
     /// <summary>The name, look, gender or motto of a player changed. A state update like <see cref="PlayerIdleChanged"/>.</summary>
     PlayerChanged = 101,
+    PlayerResumed = 102,
 
     /// <summary>A ball went into a goal. It goes to every plugin that asked for it, after the goal.</summary>
     BallScored = 200,

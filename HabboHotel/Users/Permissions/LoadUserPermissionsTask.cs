@@ -13,6 +13,8 @@ internal sealed class LoadUserPermissionsTask(IAccessControl accessControl) : IU
         return Task.CompletedTask;
     }
 
+    public Task UserResumed(Habbo habbo) => UserLoggedIn(habbo);
+
     public Task UserLoggedIn(Habbo habbo)
     {
         // Loading happens before attachment; re-read once registered to cover mutations during login.

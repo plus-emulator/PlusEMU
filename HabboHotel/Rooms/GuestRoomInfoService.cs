@@ -63,7 +63,7 @@ public sealed class GuestRoomInfoService(IRoomDataLoader rooms, INavigatorManage
             data.Name,
             data.OwnerId,
             data.OwnerName,
-            RoomAccessUtility.GetRoomAccessPacketNum(data.Access),
+            RoomAccessUtility.GetRoomAccessPacketNum(checkEntry && viewer.AdmittedRoomId == data.Id ? RoomAccess.Open : data.Access),
             data.UsersNow,
             data.UsersMax,
             data.Description,

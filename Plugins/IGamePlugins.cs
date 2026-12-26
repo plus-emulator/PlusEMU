@@ -24,7 +24,7 @@ public enum PluginChatKind : byte
 public interface IGamePlugins
 {
     /// <summary>The player is logged in and the client can show what a plugin sends.</summary>
-    void PlayerLoggedIn(Habbo habbo);
+    void PlayerLoggedIn(Habbo habbo, bool resumed = false);
 
     void PlayerLoggedOut(Habbo habbo);
 
@@ -163,12 +163,12 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         }
     }
 
-    public void PlayerLoggedIn(Habbo habbo)
+    public void PlayerLoggedIn(Habbo habbo, bool resumed = false)
     {
         try {
             lock (_order) {
                 // A session that ended while it logged in is never told. Its logout came first and found nothing to end.
-                if (habbo.HasDisconnected) {
+                if (habbo.HasDisconnected || habbo.Client?.Closed.IsCancellationRequested == true) {
                     return;
                 }
 
@@ -183,7 +183,13 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
 
                 _online[habbo.Id] = new(habbo);
                 habbo.Plugins = this;
-                _events?.PlayerLoggedIn(Snapshot(habbo, 0));
+
+                if (resumed) {
+                    _events?.PlayerResumed(Snapshot(habbo, 0));
+                }
+                else {
+                    _events?.PlayerLoggedIn(Snapshot(habbo, 0));
+                }
             }
         }
         catch (Exception e) {

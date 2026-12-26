@@ -118,6 +118,7 @@ internal sealed class PlayerDirectory
         var included = version != 0 && version <= _listVersion;
 
         switch (type) {
+            case PluginEventType.PlayerResumed:
             case PluginEventType.PlayerLoggedIn:
                 var login = WireCodec.Decode<PlayerSnapshot>(body);
 

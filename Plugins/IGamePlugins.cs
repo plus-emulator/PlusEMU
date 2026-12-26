@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -111,7 +112,16 @@ public interface IGamePlugins
 
     /// <summary>Asks the plugins before a player enters a room. The player gets the plugin's reason as an alert.</summary>
     bool RoomEntering(Habbo habbo, Room room);
+
+    /// <summary>
+    /// What plugins draw in a photo of the room where the player is. The wait is short: a plugin that does not answer in time is left out.
+    /// </summary>
+    Task<IReadOnlyList<PluginPhoto>> PhotoAsync(Habbo habbo) => Task.FromResult<IReadOnlyList<PluginPhoto>>([]);
 }
+
+/// <param name="Id">The plugin.</param>
+/// <param name="Data">The JSON object that the client part of the plugin gets when it draws in the photo.</param>
+public sealed record PluginPhoto(string Id, JsonElement Data);
 
 /// <summary>The questions that the game asks plugins before an action.</summary>
 public enum PluginQuestion : ushort

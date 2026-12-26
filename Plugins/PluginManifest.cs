@@ -14,6 +14,9 @@ public sealed class PluginRejectedException : Exception
 /// <summary>What a plugin says about itself in its plugin.json file.</summary>
 public sealed partial record PluginManifest(string Id, string Name, string Version, IReadOnlyList<string> Authors, string Sdk, int Messages)
 {
+    /// <summary>The request of this plugin whose answer its client part draws in photos, or null.</summary>
+    public string? Photo { get; init; }
+
     /// <summary>The SDK version of this emulator. A plugin built for a newer one is refused.</summary>
     public const string HostSdk = "1.8";
 

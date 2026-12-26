@@ -175,6 +175,9 @@ internal interface IPluginEvents
 
     /// <summary>A state update for every plugin process: the name, look, gender or motto of the player changed.</summary>
     void PlayerChanged(in PlayerChange change) { }
+
+    /// <summary>Asks every running plugin that draws in photos. The questions are on their way when this returns.</summary>
+    Task<IReadOnlyList<PluginPhoto>> PhotoAsync(int playerId) => Task.FromResult<IReadOnlyList<PluginPhoto>>([]);
 }
 
 /// <summary>Turns things that happen in the game into events and questions for plugins.</summary>

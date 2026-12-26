@@ -1,10 +1,14 @@
+using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Camera;
 
@@ -21,7 +25,15 @@ public sealed record CameraSceneItem(
     int State,
     string WallPosition,
     string ExtraData,
-    CameraSceneBranding? Branding = null);
+    CameraSceneBranding? Branding = null)
+{
+    /// <summary>The data that clients in the room get for this furni, when it is more than one text. The serializer writes the fields of its own kind.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? Data { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Extra { get; init; }
+}
 
 public sealed record CameraSceneBranding(string ImageUrl, int OffsetX, int OffsetY, int OffsetZ, int Scale, int Alpha);
 
@@ -57,7 +69,20 @@ public sealed record CameraScene(
     string Landscape,
     int BackgroundColor,
     IReadOnlyList<CameraSceneItem> Items,
-    IReadOnlyList<CameraSceneUser> Users);
+    IReadOnlyList<CameraSceneUser> Users)
+{
+    /// <summary>What a client needs to draw group badges. Null in a room without group furni.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CameraBadgeParts? BadgeParts { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PluginPhoto>? Plugins { get; init; }
+}
+
+public sealed record CameraBadgeParts(
+    ImmutableArray<BadgePartPresentation> Bases,
+    ImmutableArray<BadgePartPresentation> Symbols,
+    ImmutableArray<BadgeColourPresentation> Colours);
 
 internal readonly record struct CameraRoomShell(
     uint RoomId,
@@ -128,7 +153,7 @@ public static class CameraSnapshotBuilder
     }
 
     internal static CameraScene Compose(CameraRoomShell shell, IReadOnlyList<Item> items, IReadOnlyList<RoomUser> users,
-        IReadOnlySet<int>? blockedUsers = null)
+        IReadOnlySet<int>? blockedUsers = null, IGroupManager? groups = null)
     {
         if (items.Count > MaxItems || users.Count > MaxUsers) {
             throw new InvalidOperationException("Room exceeds camera object limits");

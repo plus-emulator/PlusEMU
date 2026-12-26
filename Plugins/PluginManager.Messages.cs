@@ -24,6 +24,9 @@ internal sealed partial class PluginManager
     private const int LongestErrorText = 200;
     private const int ErrorsKept = 5;
 
+    /// <summary>How long a photo waits for what plugins draw in it.</summary>
+    internal static readonly TimeSpan PhotoWait = TimeSpan.FromMilliseconds(500);
+
     private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 

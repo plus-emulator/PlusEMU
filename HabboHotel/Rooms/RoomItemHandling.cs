@@ -701,7 +701,7 @@ public partial class RoomItemHandling
     private RoomItemSave RestorePoint(Item item) => item.ExtraData is Plus.HabboHotel.Items.DataFormat.HighscoreDataFormat ? ToSave(item) with { ExtraData = null } : ToSave(item);
 
     private RoomItemSave ToSave(Item item) => new(
-        item.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, SavePayload(item), item.WallCoordinates,
+        item.Id, _room.Id, item.OwnerId, item.Definition.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, SavePayload(item), item.WallCoordinates,
         item.IsWallItem && (!item.Definition.ItemName.Contains("wallpaper_single") || !item.Definition.ItemName.Contains("floor_single") ||
             !item.Definition.ItemName.Contains("landscape_single")));
 

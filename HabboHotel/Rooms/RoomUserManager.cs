@@ -797,7 +797,7 @@ public partial class RoomUserManager
             }
 
             if (user.IsBot) {
-                _store.SaveBot(new(user.BotData.BotId, user.X, user.Y, user.Z, user.BotData.Name, user.BotData.Look, user.BotData.Rot));
+                _store.SaveBot(new(user.BotData.BotId, _room.Id, user.BotData.OwnerId, user.X, user.Y, user.Z, user.BotData.Name, user.BotData.Look, user.BotData.Rot));
             }
         }
     }

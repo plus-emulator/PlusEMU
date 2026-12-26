@@ -5,7 +5,7 @@ using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Rooms;
 
-public readonly record struct RoomItemSave(uint Id, int X, int Y, double Z, int Rotation, string? ExtraData, string? WallPosition, bool SaveWallPosition);
+public readonly record struct RoomItemSave(uint Id, uint RoomId, uint OwnerId, uint BaseItem, int X, int Y, double Z, int Rotation, string? ExtraData, string? WallPosition, bool SaveWallPosition);
 
 [Scoped]
 public interface IRoomItemStore

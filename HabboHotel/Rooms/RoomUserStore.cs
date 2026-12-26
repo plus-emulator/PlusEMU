@@ -5,8 +5,8 @@ using Plus.Utilities.DependencyInjection;
 namespace Plus.HabboHotel.Rooms;
 
 public readonly record struct RoomPetSave(int Id, int OwnerId, uint RoomId, string Name, int Type, string Race, string Color,
-    DateTimeOffset? CreatedAt, int X, int Y, double Z, int Experience, int Energy, int Nutrition, int Respect, bool Insert);
-public readonly record struct RoomBotSave(int Id, int X, int Y, double Z, string Name, string Look, int Rotation);
+    DateTimeOffset? CreatedAt, int X, int Y, double Z, int Experience, int Energy, int Nutrition, int Respect, bool Insert, uint? PreviousRoomId = null);
+public readonly record struct RoomBotSave(int Id, uint RoomId, int OwnerId, int X, int Y, double Z, string Name, string Look, int Rotation);
 
 [Scoped]
 public interface IRoomUserStore

@@ -1,6 +1,8 @@
 using System.Data;
 using System.Reflection;
+using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
+using MySqlConnector;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming.Catalog;
@@ -513,6 +515,93 @@ public sealed class CatalogPurchaseServiceTests
 
         Assert.Equal([("ACH_HC", 31)], progress);
     }
+
+    [FoundationRuntimeDatabaseFact]
+    public Task ForumActivationCommitsWithTheTerminalAndCharge()
+    {
+        var terminal = BundleDefinition(50);
+        terminal.InteractionType = InteractionType.GuildForum;
+
+        return CheckExtra("UPDATE ON `groups`", "4", [new() { Type = CatalogProductType.Furni, Definition = terminal }],
+            ServerPacketHeader.FurniListNotificationComposer);
+    }
+
+    [FoundationRuntimeDatabaseFact]
+    public Task PetFoodCommitsWithThePetAndCharge() =>
+        CheckExtra("INSERT ON items", "Pixel\n0\nffffff", [new() { Type = CatalogProductType.Pet, PetType = 1 }],
+            ServerPacketHeader.FurniListNotificationComposer, ServerPacketHeader.PetInventoryComposer, ServerPacketHeader.FurniListNotificationComposer);
+
+    [FoundationRuntimeDatabaseFact]
+    public Task AttachedBadgeCommitsWithTheFurnitureAndCharge() =>
+        CheckExtra("INSERT ON user_badges", "", [new() { Type = CatalogProductType.Furni, Definition = BundleDefinition(50) },
+                new() { Type = CatalogProductType.Badge, BadgeCode = "RADZZ" }],
+            ServerPacketHeader.FurniListNotificationComposer, ServerPacketHeader.BadgesComposer,
+            ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.FurniListNotificationComposer);
+
+    private static Task CheckExtra(string write, string input, CatalogProduct[] products, params uint[] messages) =>
+        FoundationRuntimeDatabase.Run(async (database, connection) =>
+        {
+            connection.Execute($"""
+                INSERT INTO users (id, username, credits) VALUES (42, 'buyer', 100);
+                INSERT INTO `groups` (id, name, `desc`, badge, owner_id) VALUES (4, 'Plus', '', '', 42);
+                CREATE TRIGGER reject_extra BEFORE {write} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='extra failed'
+                """);
+            var group = Group(42, [], false);
+            var groups = Groups(group);
+            var page = new CatalogPage { Id = 1, Enabled = true, Layout = "default_3x3" };
+            page.Offers.Add(2, new CatalogOffer { Id = 2, CostCredits = 10, LocalizationKey = "offer", Products = products });
+            var catalog = Proxy<ICatalogManager, CatalogProxy>();
+            ((CatalogProxy)(object)catalog).Page = page;
+            var badges = new BadgeManager(database, null!, NullLogger<BadgeManager>.Instance);
+            await badges.Init();
+            var items = new Dictionary<uint, ItemDefinition> { [320] = BundleDefinition(320) };
+            var definitions = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((_, _) => items);
+            var service = new CatalogPurchaseService(catalog, new Settings(true), Proxy<IAchievementManager, EmptyProxy>(), definitions, badges,
+                new ItemFactory(database), null!, null!, null!, new ClubRewards(database, catalog, null!, null!, null!, TimeProvider.System, null!),
+                new TestRewardProgress(), null!, groups, new GroupForumStore(database),
+                new CatalogFurniExtraData(groups, WordFilter(), NullLogger<CatalogFurniExtraData>.Instance), WordFilter(),
+                TimeProvider.System, NullLogger<CatalogPurchaseService>.Instance);
+            var buyer = Habbo();
+            var (client, sent) = HabbiconTestSupport.Client(buyer);
+            buyer.Client = client;
+            var request = new CatalogPurchaseRequest(1, 2, input, 1);
+
+            try {
+                await service.Purchase(client, request);
+            }
+            catch (MySqlException error) when (error.SqlState == "45000") { }
+
+            Assert.Equal(100, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=42"));
+            Assert.Equal(100, buyer.Credits);
+            Assert.Empty(connection.Query<int>("SELECT id FROM items"));
+            Assert.Empty(connection.Query<int>("SELECT id FROM bots"));
+            Assert.Empty(connection.Query<int>("SELECT id FROM user_badges"));
+            Assert.False(connection.QuerySingle<bool>("SELECT forum_enabled FROM `groups` WHERE id=4"));
+            Assert.False(group.ForumEnabled);
+            Assert.Empty(buyer.Inventory!.Furniture.AllItems);
+            Assert.Empty(buyer.Inventory.Pets.Pets);
+            Assert.Empty(buyer.Inventory.Badges.Badges);
+            Assert.DoesNotContain(sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+
+            connection.Execute("DROP TRIGGER reject_extra");
+            sent.Clear();
+            await service.Purchase(client, request);
+
+            Assert.Equal(90, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=42"));
+            Assert.Equal(90, buyer.Credits);
+            var pet = products[0].Type == CatalogProductType.Pet;
+            var forum = products[0].Definition?.InteractionType == InteractionType.GuildForum;
+            Assert.Equal(pet ? 320 : 50, connection.QuerySingle<int>("SELECT base_item FROM items WHERE user_id=42"));
+            Assert.Single(buyer.Inventory.Furniture.AllItems);
+            Assert.Equal(pet ? 1 : 0, connection.QuerySingle<int>("SELECT COUNT(*) FROM bots_petdata"));
+            Assert.Equal(pet ? 1 : 0, buyer.Inventory.Pets.Pets.Count);
+            Assert.Equal(products.Length == 2, connection.QuerySingle<bool>("SELECT EXISTS(SELECT 1 FROM user_badges WHERE user_id=42 AND badge_id='RADZZ')"));
+            Assert.Equal(products.Length == 2, buyer.Inventory.Badges.HasBadge("RADZZ"));
+            Assert.Equal(forum, connection.QuerySingle<bool>("SELECT forum_enabled FROM `groups` WHERE id=4"));
+            Assert.Equal(forum, group.ForumEnabled);
+            Assert.Equal([ServerPacketHeader.CreditBalanceComposer, .. messages, ServerPacketHeader.PurchaseOKComposer, ServerPacketHeader.FurniListUpdateComposer],
+                sent.Select(packet => packet.Header).ToArray());
+        });
 
     [Fact]
     public async Task OwnerBuyingTheFirstForumTerminalOpensTheGroupForum()

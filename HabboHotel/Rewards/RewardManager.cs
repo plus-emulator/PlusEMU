@@ -45,10 +45,10 @@ public class RewardManager : IRewardManager, IStartable
         public string Message { get; set; } = string.Empty;
     }
 
-    public Task CheckRewards(GameClient session)
+    public void CheckRewards(GameClient session)
     {
         if (session?.GetHabbo() is not { } user) {
-            return Task.CompletedTask;
+            return;
         }
 
         var now = _clock.GetUtcNow();
@@ -56,7 +56,7 @@ public class RewardManager : IRewardManager, IStartable
         var rewards = _rewards;
 
         if (rewards.Length == 0) {
-            return Task.CompletedTask;
+            return;
         }
 
         HashSet<int> claimed;
@@ -107,7 +107,5 @@ public class RewardManager : IRewardManager, IStartable
                 session.SendNotification(reward.Message);
             }
         }
-
-        return Task.CompletedTask;
     }
 }

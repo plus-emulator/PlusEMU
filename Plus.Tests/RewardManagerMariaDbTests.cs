@@ -32,14 +32,14 @@ public sealed class RewardManagerMariaDbTests
             connection.Execute($"CREATE TRIGGER refuse BEFORE {write} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refused'");
             var claims = connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs");
 
-            await Assert.ThrowsAsync<MySqlException>(() => manager.CheckRewards(client));
+            Assert.Throws<MySqlException>(() => manager.CheckRewards(client));
             Assert.Equal(claims, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
             Assert.Equal(currency < 0 ? 10 : 0, currency < 0 ? user.Credits : user.Currencies[currency]);
             Assert.Empty(sent);
 
             connection.Execute("DROP TRIGGER refuse");
-            await manager.CheckRewards(client);
-            await manager.CheckRewards(client);
+            manager.CheckRewards(client);
+            manager.CheckRewards(client);
             Assert.Equal(claims + 1, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
             Assert.Equal(15, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
             Assert.Equal(15, user.Credits);
@@ -69,7 +69,7 @@ public sealed class RewardManagerMariaDbTests
         var manager = new RewardManager(database, Proxy<IBadgeManager>(), TimeProvider.System);
         await manager.Start();
 
-        await manager.CheckRewards(client);
+        manager.CheckRewards(client);
 
         Assert.Equal((int.MaxValue, int.MaxValue, 5), (user.Credits, user.Duckets, user.Diamonds));
         Assert.Equal(1, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
@@ -95,7 +95,7 @@ public sealed class RewardManagerMariaDbTests
 
         foreach (var table in new[] { "server_reward_logs", "user_badges" }) {
             connection.Execute($"CREATE TRIGGER refuse BEFORE INSERT ON {table} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refused'");
-            await Assert.ThrowsAsync<MySqlException>(() => manager.CheckRewards(client));
+            Assert.Throws<MySqlException>(() => manager.CheckRewards(client));
             Assert.Empty(connection.Query<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
             Assert.False(user.Inventory.Badges.HasBadge("WELCOME7"));
@@ -103,7 +103,7 @@ public sealed class RewardManagerMariaDbTests
             connection.Execute("DROP TRIGGER refuse");
         }
 
-        await manager.CheckRewards(client);
+        manager.CheckRewards(client);
         Assert.Equal("WELCOME7", connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
         Assert.True(user.Inventory.Badges.HasBadge("WELCOME7"));
         Assert.Equal(1, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
@@ -139,7 +139,7 @@ public sealed class RewardManagerMariaDbTests
         var manager = new RewardManager(database, badges, new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
         await manager.Start();
 
-        Task Login() => manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
+        void Login() => manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
 
         var first = Task.Run(Login);
         Assert.True(storing.Wait(TimeSpan.FromSeconds(10)));
@@ -161,8 +161,8 @@ public sealed class RewardManagerMariaDbTests
         var manager = new RewardManager(database, Proxy<IBadgeManager>(), new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
         await manager.Start();
         var current = new Habbo { Id = 7 };
-        await manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, CurrencyPersistenceUncertain = true }).Client);
-        await manager.CheckRewards(HabbiconTestSupport.Client(current).Client);
+        manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, CurrencyPersistenceUncertain = true }).Client);
+        manager.CheckRewards(HabbiconTestSupport.Client(current).Client);
         Assert.Equal(5, current.Credits);
     });
 
@@ -179,13 +179,13 @@ public sealed class RewardManagerMariaDbTests
         var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = 7 });
         await manager.Start();
         connection.Execute("CREATE TRIGGER reject_repeat BEFORE INSERT ON server_reward_logs FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='already claimed'");
-        await manager.CheckRewards(client);
+        manager.CheckRewards(client);
         Assert.Equal(0, client.GetHabbo().Credits);
         connection.Execute("DROP TRIGGER reject_repeat");
 
         connection.Execute("DELETE FROM server_reward_logs WHERE user_id = 7 AND reward_id = 1");
         await manager.Start();
-        await manager.CheckRewards(client);
+        manager.CheckRewards(client);
         Assert.Equal(5, client.GetHabbo().Credits);
     });
 
@@ -214,7 +214,7 @@ public sealed class RewardManagerMariaDbTests
             await manager.Start();
             var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = 7, Credits = 10 });
 
-            await manager.CheckRewards(client);
+            manager.CheckRewards(client);
 
             Assert.Equal(15, client.GetHabbo().Credits);
             using var verify = database.Connection();

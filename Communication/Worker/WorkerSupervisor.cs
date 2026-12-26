@@ -81,7 +81,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
     }
 
     internal static bool MissedCheck(TimeSpan elapsed, bool hostDebugging, bool workerDebugging) =>
-        elapsed > TimeSpan.FromSeconds(15);
+        !hostDebugging && !workerDebugging && elapsed > TimeSpan.FromSeconds(15);
 
     private async Task Watch(Process child, Worker worker)
     {
@@ -110,7 +110,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
             }
 
             if (Volatile.Read(ref worker.ReadyAt) != 0) {
-                if (Stopwatch.GetElapsedTime(Volatile.Read(ref worker.LastAnswer)) > TimeSpan.FromSeconds(15)) {
+                if (MissedCheck(Stopwatch.GetElapsedTime(Volatile.Read(ref worker.LastAnswer)), Debugger.IsAttached, worker.Debugging)) {
                     logger.LogError("Worker {Pid} missed its health check", child.Id);
 
                     break;
@@ -161,6 +161,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
     private sealed class Worker(FrameConnection pipe, GameGateway gateway, bool hotelView, ILogger logger, TaskCompletionSource stop, WorkerStart start) : IFrameHandler
     {
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal volatile bool Debugging;
         internal long ReadyAt;
         internal long LastAnswer;
         internal readonly TaskCompletionSource<uint> Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -181,11 +182,13 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
 
             switch (message.Kind) {
                 case Operation.Ready:
+                    Debugging = message.Number != 0;
                     LastAnswer = Stopwatch.GetTimestamp();
                     Volatile.Write(ref ReadyAt, LastAnswer);
                     gateway.Ready(pipe, hotelView);
                     break;
                 case Operation.Healthy:
+                    Debugging = message.Number != 0;
                     Volatile.Write(ref LastAnswer, Stopwatch.GetTimestamp());
                     break;
                 case Operation.StuckRoom:

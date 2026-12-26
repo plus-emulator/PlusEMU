@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -29,7 +30,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 
         pipe.Start(this);
 
-        return pipe.Send(new GameMessage(Operation.Ready));
+        return pipe.Send(new GameMessage(Operation.Ready, Number: Debugger.IsAttached ? 1u : 0));
     }
 
     public bool Stop()
@@ -76,7 +77,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
             case Operation.CheckHealth:
                 rooms.CheckHealth(room => pipe.Send(room.HasValue
                     ? new GameMessage(Operation.StuckRoom, Number: room.Value)
-                    : new GameMessage(Operation.Healthy)));
+                    : new GameMessage(Operation.Healthy, Number: Debugger.IsAttached ? 1u : 0)));
                 break;
             case Operation.ConsoleLine:
                 _ = Task.Run(() => ConsoleCommands.InvokeCommand(Encoding.UTF8.GetString(message.Data.Span)));
@@ -109,17 +110,19 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
         };
         client.DisconnectRequested = () => Send(new(Operation.Close, id));
 
-        if (open.State == null) {
-            return;
+        var state = open.State == null ? null : JsonSerializer.Deserialize<Session>(open.State);
+
+        if (state != null) {
+            client.RecordMachineId(state.MachineId);
+            client.TryStartHandshakeStep(HandshakeStep.UniqueId);
         }
 
-        var state = JsonSerializer.Deserialize<Session>(open.State)!;
-        client.RecordMachineId(state.MachineId);
-        client.TryStartHandshakeStep(HandshakeStep.UniqueId);
-
-        if (state.UserId > 0) {
+        if (state is { UserId: > 0 }) {
             var blocked = start.BlockedRooms.TryGetValue(state.RoomId, out var until) && until > DateTimeOffset.UtcNow;
             client.QueuePacket(0, () => login.Resume(client, state.UserId, open.HotelView || blocked ? 0 : state.RoomId));
+        }
+        else {
+            Send(new(Operation.Open, id));
         }
     }
 

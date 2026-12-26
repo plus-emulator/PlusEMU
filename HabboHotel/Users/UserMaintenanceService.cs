@@ -2,6 +2,7 @@ using System.Globalization;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users.Authentication;
@@ -171,7 +172,7 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
                         return GrantOutcome.Fail(error);
                     }
 
-                    if (!store.TryWriteCurrency(userId, type, (int)next, key)) {
+                    if (!MarketplaceCommit.Guard(habbo, () => store.TryWriteCurrency(userId, type, (int)next, key))) {
                         return GrantOutcome.Fail(GrantOutcome.UserNotFound);
                     }
 

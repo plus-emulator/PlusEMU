@@ -1,6 +1,7 @@
 using System.Data;
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.Users.Grants;
 
 namespace Plus.HabboHotel.Users;
@@ -49,9 +50,19 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
             UserCurrencyStore.Set(connection, userId, currency.Type, value, transaction);
         }
 
-        transaction.Commit();
+        CommitWallet(transaction);
 
         return true;
+    }
+
+    internal static void CommitWallet(IDbTransaction transaction)
+    {
+        try {
+            transaction.Commit();
+        }
+        catch (Exception error) {
+            throw new MarketplaceOutcomeUnknownException(error);
+        }
     }
 
     public (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta, PluginGrantKey? key = null)

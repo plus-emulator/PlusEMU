@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Plus.Core;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
@@ -73,7 +74,7 @@ internal class GiveCommand(IUserMaintenanceService maintenance) : ITargetChatCom
         try {
             outcome = await maintenance.GiveCurrency(target, value, amount);
         }
-        catch (DbException error) {
+        catch (Exception error) when (error is DbException or MarketplaceOutcomeUnknownException) {
             ExceptionLogger.LogException(error);
 
             return;

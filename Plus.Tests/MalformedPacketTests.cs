@@ -187,7 +187,7 @@ public sealed class MalformedPacketTests
         public bool HasOutgoingPacketInjectors(uint messageId) => false;
     }
 
-    private sealed class RecordingLogger<T>(LogLevel minimum) : ILogger<T>
+    internal sealed class RecordingLogger<T>(LogLevel minimum) : ILogger<T>
     {
         private readonly TaskCompletionSource _firstEntry = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<(LogLevel Level, string Message, Exception? Exception)> _entries = new();

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Flash;
@@ -9,6 +10,7 @@ using Plus.Communication.Packets.Incoming.Handshake;
 using Plus.Communication.Revisions;
 using Plus.Communication.Worker;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.Plugin.Protocol;
 using Plus.Tests.Plugins;
@@ -18,6 +20,65 @@ namespace Plus.Tests;
 
 public sealed class WorkerPacketTests
 {
+    [Fact]
+    public async Task AThrowingPacketHandlerLeavesTheNextPacketOnTheSameConnection()
+    {
+        var next = new TaskCompletionSource<GameClient>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var login = CatalogSnapshotTestSupport.Proxy<ISsoLoginService>((_, args) =>
+        {
+            if ((string)args[1]! == "bad") {
+                throw new InvalidOperationException("handler failed");
+            }
+
+            next.SetResult((GameClient)args[0]!);
+
+            return Task.CompletedTask;
+        });
+        using var link = new FrameConnectionTests.Link(4096);
+        using var packets = new PacketManager([new SSOTicketEvent(login)], TestLogging.For<PacketManager>());
+        var logger = new MalformedPacketTests.RecordingLogger<GameClient>(LogLevel.Error);
+        var server = new WorkerServer(link.Left, packets, new RevisionsCache(), new FlashPacketFactory(), logger, login, null!, new(false, []), null!);
+        var id = Guid.NewGuid();
+        var open = new OpenClient("127.0.0.1", true, true, false, null);
+        Send(new(Operation.Open, id, Data: JsonSerializer.SerializeToUtf8Bytes(open)));
+        Send(new(Operation.Packet, id, ClientPacketHeader.SSOTicketEvent, HabbiconTestSupport.Incoming("bad").Buffer));
+        await logger.FirstEntry.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains(ClientPacketHeader.SSOTicketEvent.ToString(), Assert.Single(logger.Entries).Message);
+        Send(new(Operation.Packet, id, ClientPacketHeader.SSOTicketEvent, HabbiconTestSupport.Incoming("good").Buffer));
+        var client = await next.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(id, client.Id);
+        Assert.False(client.Closed.IsCancellationRequested);
+
+        void Send(GameMessage message) => server.OnFrame(MessageKind.Game, WireCodec.Encode(message));
+    }
+
+    [Fact]
+    public void AFullRoomCanQueueMoreThanThirtyTwoMiB()
+    {
+        using var pipe = GameMessage.Connect(Stream.Null, Stream.Null);
+        var packet = new GameMessage(Operation.Packet, Data: new byte[1024 * 1024]);
+
+        for (var i = 0; i < 33; i++) {
+            Assert.True(pipe.Send(packet));
+        }
+    }
+
+    [Fact]
+    public void AHostDebuggerSuppressesTheStuckRoomReport()
+    {
+        using var link = new FrameConnectionTests.Link(4096);
+        var rooms = CatalogSnapshotTestSupport.Proxy<IRoomManager>((_, args) =>
+        {
+            ((Action<uint?>)args[0]!)(42);
+
+            return null;
+        });
+        var server = new WorkerServer(link.Left, null!, null!, null!, TestLogging.GameClient, null!, rooms, new(false, []), null!);
+        server.OnFrame(MessageKind.Game, WireCodec.Encode(new GameMessage(Operation.CheckHealth, Number: 1)));
+        var answer = WireCodec.Decode<GameMessage>(link.RightReceived.Take(TestTimeouts.Token()).Body);
+        Assert.Equal(Operation.Healthy, answer.Kind);
+    }
+
     [Fact]
     public async Task PendingResumesAreBoundedAndDoNotDelayNewLogins()
     {
@@ -60,12 +121,12 @@ public sealed class WorkerPacketTests
                 Send(new(Operation.Open, Guid.NewGuid(), Data: JsonSerializer.SerializeToUtf8Bytes(open)));
             }
 
-            await PluginHarness.Until(() => Volatile.Read(ref started) > 0, "resumes started");
+            await PluginHarness.Until(() => Volatile.Read(ref started) >= 4, "resumes started");
             var fresh = Guid.NewGuid();
             Send(new(Operation.Open, fresh, Data: JsonSerializer.SerializeToUtf8Bytes(new OpenClient("127.0.0.1", true, true, false, null))));
             Send(new(Operation.Packet, fresh, ClientPacketHeader.SSOTicketEvent, HabbiconTestSupport.Incoming("fresh-login").Buffer));
             await joined.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.InRange(Volatile.Read(ref started), 1, 32);
+            Assert.Equal(4, Volatile.Read(ref started));
         }
         finally {
             release.SetResult();

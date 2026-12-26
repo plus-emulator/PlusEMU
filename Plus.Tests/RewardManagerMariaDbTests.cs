@@ -55,6 +55,28 @@ public sealed class RewardManagerMariaDbTests
     });
 
     [FoundationRuntimeDatabaseFact]
+    public Task AFullWalletLeavesLoginRewardsUnclaimedAndLoginContinues() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO users (id, username, credits) VALUES (7, 'player', 2147483647);
+            INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
+            VALUES ('2020-01-01', '2099-01-01', 'credits', '1', ''),
+                   ('2020-01-01', '2099-01-01', 'duckets', '1', ''),
+                   ('2020-01-01', '2099-01-01', 'diamonds', '5', '');
+            """);
+        var user = new Habbo { Id = 7, Credits = int.MaxValue, Duckets = int.MaxValue };
+        var (client, sent) = HabbiconTestSupport.Client(user);
+        var manager = new RewardManager(database, Proxy<IBadgeManager>(), TimeProvider.System);
+        await manager.Start();
+
+        await manager.CheckRewards(client);
+
+        Assert.Equal((int.MaxValue, int.MaxValue, 5), (user.Credits, user.Duckets, user.Diamonds));
+        Assert.Equal(1, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
+        Assert.Equal(ServerPacketHeader.HabboActivityPointNotificationComposer, Assert.Single(sent).Header);
+    });
+
+    [FoundationRuntimeDatabaseFact]
     public Task LoginBadgeWaitsForItsClaim() => FoundationRuntimeDatabase.Run(async (database, connection) =>
     {
         connection.Execute("""
@@ -156,8 +178,10 @@ public sealed class RewardManagerMariaDbTests
         var manager = new RewardManager(database, Proxy<IBadgeManager>(), new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
         var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = 7 });
         await manager.Start();
+        connection.Execute("CREATE TRIGGER reject_repeat BEFORE INSERT ON server_reward_logs FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='already claimed'");
         await manager.CheckRewards(client);
         Assert.Equal(0, client.GetHabbo().Credits);
+        connection.Execute("DROP TRIGGER reject_repeat");
 
         connection.Execute("DELETE FROM server_reward_logs WHERE user_id = 7 AND reward_id = 1");
         await manager.Start();

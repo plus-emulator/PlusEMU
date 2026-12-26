@@ -48,15 +48,6 @@ public sealed class MysteryBoxStore(IDatabase database, IItemDataManager items) 
         return new(ownerPrize, guestPrize);
     }
 
-    public void GiveKey(int userId, MysteryBoxColors colors)
-    {
-        using var connection = database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-        GiveKey(connection, transaction, userId, colors);
-        transaction.Commit();
-    }
-
     internal static void GiveKey(IDbConnection connection, IDbTransaction transaction, int userId, MysteryBoxColors colors)
     {
         var color = MysteryBoxColor.IndexOf(colors.Box);

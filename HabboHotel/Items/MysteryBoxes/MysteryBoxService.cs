@@ -31,9 +31,6 @@ public interface IMysteryBoxStore
 
     /// <summary>Returns null when the guest no longer holds that key.</summary>
     MysteryBoxOpened? Open(MysteryBoxOpening opening);
-
-    /// <summary>Saves the user's colours and locks every box of the user that no guest has unlocked.</summary>
-    void GiveKey(int userId, MysteryBoxColors colors);
 }
 
 [Singleton]
@@ -196,14 +193,6 @@ public sealed class MysteryBoxService(IMysteryBoxStore store, IRoomManager? room
         }
 
         return new(MysteryBoxColor.Names[box], MysteryBoxColor.Names[key]);
-    }
-
-    public void CompleteDailyQuests(GameClient session)
-    {
-        var userId = session.GetHabbo().Id;
-        var colors = DailyKey(userId);
-        store.GiveKey(userId, colors);
-        PublishDailyKey(session, colors);
     }
 
     public void PublishDailyKey(GameClient session, MysteryBoxColors colors)

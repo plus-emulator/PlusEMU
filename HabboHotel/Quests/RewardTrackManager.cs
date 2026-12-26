@@ -566,11 +566,6 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return false;
             }
 
-            if (credits > 0 && connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id = @userId", new { userId }, transaction) < credits ||
-                diamonds > 0 && UserCurrencyStore.Get(connection, userId, ActivityPointType.Diamonds, transaction, forUpdate: true) < diamonds) {
-                return false;
-            }
-
             connection.Execute(
                 """
                 INSERT INTO users_reward_tracks (user_id, track_id, points, premium)

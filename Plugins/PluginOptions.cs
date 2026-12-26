@@ -1,4 +1,5 @@
 using Plus.Core.Processes;
+
 namespace Plus.Plugins;
 
 /// <summary>The "Plugins" section of the configuration file. Every value has a default.</summary>

@@ -19,6 +19,7 @@ The emulator limits what a plugin may use, so one plugin cannot slow down the ho
 | One RCON command | 5 seconds |
 | `StartAsync` | 30 seconds |
 | Shortest time between two runs of a job | 250 ms |
+| The answer for a photo | 0.5 seconds |
 
 A question about what a player does in a room counts for the room and for the player. A purchase and a room entry count for the player alone. A Wired box counts for the room. All of them count for the plugin process too.
 

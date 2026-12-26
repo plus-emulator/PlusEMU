@@ -687,6 +687,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public long MessagesDropped;
         public long ReadyRefused;
 
+        /// <summary>The photos that wait for what this plugin draws in them.</summary>
+        public readonly ReplyTable Photos = new();
+
         /// <summary>The last error reports of client parts. Changed under its own lock, together with <see cref="ClientErrorCount"/>.</summary>
         public readonly Queue<string> ClientErrors = new();
         public long ClientErrorCount;

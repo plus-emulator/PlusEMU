@@ -24,6 +24,7 @@ The manifest is the file `plugin.json` next to the project file of the plugin. I
 | `sdk` | yes | The SDK version that you built against, such as `1.8`. The emulator refuses a plugin that needs a newer SDK. |
 | `authors` | no | A list of names. |
 | `messages` | no | A whole number for a plugin with a client part. See [Messages to the client part](client-messages.md). |
+| `photo` | no | The name of a request of this plugin, such as `guide.drawing`. The client part draws its answer in photos. See [Data for a photo](client-messages.md#data-for-a-photo). |
 
 ## The id
 

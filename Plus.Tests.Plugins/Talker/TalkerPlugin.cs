@@ -22,6 +22,11 @@ public sealed record Ask(int A, int B) : IRequest<Sum>;
 
 public sealed record Sum(int Total);
 
+[Message("talker.photo")]
+public sealed record DrawnInPhoto : IRequest<PhotoLine>;
+
+public sealed record PhotoLine(string Name, RoomId? Room);
+
 [Message("talker.fail")]
 public sealed record Fail(string Why);
 
@@ -52,6 +57,11 @@ public sealed class HelloHandler(IClientMessages messages) : IMessageHandler<Hel
 public sealed class AskHandler : IRequestHandler<Ask, Sum>
 {
     public ValueTask<Sum> HandleAsync(Ask request, MessageContext context) => ValueTask.FromResult(new Sum(request.A + request.B));
+}
+
+public sealed class PhotoHandler : IRequestHandler<DrawnInPhoto, PhotoLine>
+{
+    public ValueTask<PhotoLine> HandleAsync(DrawnInPhoto request, MessageContext context) => ValueTask.FromResult(new PhotoLine(context.Player.Name, context.Player.RoomId));
 }
 
 public sealed class FailHandler : IMessageHandler<Fail>, IRequestHandler<FailAsk, Sum>

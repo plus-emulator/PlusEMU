@@ -1,10 +1,14 @@
+using System.Collections.Immutable;
 using System.Globalization;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.Plugins;
 
 namespace Plus.HabboHotel.Camera;
 
@@ -21,7 +25,15 @@ public sealed record CameraSceneItem(
     int State,
     string WallPosition,
     string ExtraData,
-    CameraSceneBranding? Branding = null);
+    CameraSceneBranding? Branding = null)
+{
+    /// <summary>The data that clients in the room get for this furni, when it is more than one text. The serializer writes the fields of its own kind.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public object? Data { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Extra { get; init; }
+}
 
 public sealed record CameraSceneBranding(string ImageUrl, int OffsetX, int OffsetY, int OffsetZ, int Scale, int Alpha);
 
@@ -57,7 +69,26 @@ public sealed record CameraScene(
     string Landscape,
     int BackgroundColor,
     IReadOnlyList<CameraSceneItem> Items,
-    IReadOnlyList<CameraSceneUser> Users);
+    IReadOnlyList<CameraSceneUser> Users)
+{
+    /// <summary>What a client needs to draw group badges. Null in a room without group furni.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CameraBadgeParts? BadgeParts { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<PluginPhoto>? Plugins { get; init; }
+}
+
+public sealed record CameraBadgeParts(
+    ImmutableArray<BadgePartPresentation> Bases,
+    ImmutableArray<BadgePartPresentation> Symbols,
+    ImmutableArray<BadgeColourPresentation> Colours)
+{
+    public static CameraBadgeParts Capture(IGroupManager groups) => new(
+        [.. groups.BadgeBases.Select(BadgePartPresentation.Capture)],
+        [.. groups.BadgeSymbols.Select(BadgePartPresentation.Capture)],
+        [.. groups.BadgeBaseColours.Select(BadgeColourPresentation.Capture)]);
+}
 
 internal readonly record struct CameraRoomShell(
     uint RoomId,
@@ -124,11 +155,11 @@ public static class CameraSnapshotBuilder
         // GetRoomUsers() leaves out bots and pets, which clients still see.
         var users = room.GetRoomUserManager().GetUserList().ToArray();
 
-        return Compose(shell, items, users, photographer.Blocks.Blocked);
+        return Compose(shell, items, users, photographer.Blocks.Blocked, room.Groups);
     }
 
     internal static CameraScene Compose(CameraRoomShell shell, IReadOnlyList<Item> items, IReadOnlyList<RoomUser> users,
-        IReadOnlySet<int>? blockedUsers = null)
+        IReadOnlySet<int>? blockedUsers = null, IGroupManager? groups = null)
     {
         if (items.Count > MaxItems || users.Count > MaxUsers) {
             throw new InvalidOperationException("Room exceeds camera object limits");
@@ -173,7 +204,10 @@ public static class CameraSnapshotBuilder
             Paint(shell.Landscape),
             0,
             sceneItems,
-            sceneUsers);
+            sceneUsers)
+        {
+            BadgeParts = groups != null && itemCopy.Any(item => item?.Definition is { } definition && GuildFurnitureAppearance.IsGuildFurni(definition)) ? CameraBadgeParts.Capture(groups) : null
+        };
     }
 
     internal static bool TryReadItem(Item? item, out CameraSceneItem sceneItem)
@@ -188,10 +222,13 @@ public static class CameraSnapshotBuilder
             return TryReadAd(item, out sceneItem);
         }
 
+        RoomItemSnapshot snapshot;
+        FurnitureDataSnapshot data;
         string extra;
 
         try {
-            extra = item.ExtraData?.Serialize() ?? "";
+            snapshot = RoomItemSnapshot.Capture(item);
+            (data, extra) = Shown(item, snapshot);
         }
         catch (Exception) {
             return false;
@@ -219,9 +256,35 @@ public static class CameraSnapshotBuilder
             item.Rotation,
             state,
             wallPosition,
-            extra);
+            extra)
+        {
+            Data = data is FurnitureDataSnapshot.Legacy or FurnitureDataSnapshot.Empty ? null : data,
+            Extra = type == "s" ? snapshot.FloorExtra : 0
+        };
 
         return true;
+    }
+
+    // What a photo needs of the data. A text that nobody can read in a photo stays out, because it may hold a web address.
+    private static (FurnitureDataSnapshot Data, string Extra) Shown(Item item, RoomItemSnapshot snapshot)
+    {
+        if (item.Definition.InteractionType is InteractionType.Gift or InteractionType.Trophy or InteractionType.MusicDisc) {
+            return (new FurnitureDataSnapshot.Empty(), "");
+        }
+
+        if (item.IsWallItem) {
+            return (snapshot.Data, snapshot.WallData);
+        }
+
+        if (snapshot.Data is FurnitureDataSnapshot.Legacy legacy) {
+            return (legacy, legacy.Value);
+        }
+
+        var stored = item.ExtraData?.Serialize() ?? "";
+
+        return snapshot.Data is FurnitureDataSnapshot.Map map && ExternalAddress.IsMatch(stored)
+            ? (new FurnitureDataSnapshot.Map([.. map.Values.Where(field => !ExternalAddress.IsMatch(field.Value))]), "")
+            : (snapshot.Data, stored);
     }
 
     // A room ad shows its image in photos, as it does in the room. Its click address never enters a scene.

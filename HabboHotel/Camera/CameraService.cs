@@ -8,6 +8,8 @@ using Plus.Core.Settings;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users;
+using Plus.Plugins;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Camera;
@@ -29,6 +31,7 @@ public sealed class CameraService : ICameraService, IDisposable
     private readonly ICameraEffectCatalogue _catalogue;
     private readonly TimeProvider _time;
     private readonly ILogger<CameraService> _logger;
+    private readonly IGamePlugins? _plugins;
     private readonly CameraRendererClient _renderer;
     private readonly CameraQuota _quota;
     private readonly string _directory;
@@ -39,8 +42,9 @@ public sealed class CameraService : ICameraService, IDisposable
     internal static readonly TimeSpan GeometryInterval = TimeSpan.FromSeconds(5);
 
     public CameraService(IOptions<CameraConfiguration> options, ISettingsManager settings, IDatabase database,
-        ICameraEffectCatalogue catalogue, TimeProvider time, ILogger<CameraService> logger)
+        ICameraEffectCatalogue catalogue, TimeProvider time, ILogger<CameraService> logger, IGamePlugins? plugins = null)
     {
+        _plugins = plugins;
         _options = options.Value;
         _settings = settings;
         _database = database;
@@ -131,12 +135,12 @@ public sealed class CameraService : ICameraService, IDisposable
                 return;
             }
 
-            var scene = JsonSerializer.SerializeToElement(CameraSnapshotBuilder.Capture(room, session.GetHabbo()), Json);
+            var capture = CaptureAsync(room, session.GetHabbo());
 
             _ = Task.Run(async () =>
             {
                 try {
-                    await _renderer.Prepare(scene, view, token);
+                    await _renderer.Prepare(await capture, view, token);
                 }
                 catch (Exception exception) {
                     // An ended camera context cancels the preparation; it no longer matters then.
@@ -188,6 +192,15 @@ public sealed class CameraService : ICameraService, IDisposable
 
             return true;
         }
+    }
+
+    // The room is read before the wait for the plugins, so a photo shows it as it was at the shutter.
+    private async Task<JsonElement> CaptureAsync(Room room, Habbo photographer)
+    {
+        var scene = CameraSnapshotBuilder.Capture(room, photographer);
+        var photos = _plugins == null ? [] : await _plugins.PhotoAsync(photographer);
+
+        return JsonSerializer.SerializeToElement(photos.Count > 0 ? scene with { Plugins = photos } : scene, Json);
     }
 
     public async Task Handle(GameClient session, CameraRequestPayload payload, bool thumbnail)
@@ -302,7 +315,7 @@ public sealed class CameraService : ICameraService, IDisposable
                 return;
             }
 
-            var scene = capturing ? JsonSerializer.SerializeToElement(CameraSnapshotBuilder.Capture(room, session.GetHabbo()), Json) : draft!.Scene;
+            var scene = capturing ? await CaptureAsync(room, session.GetHabbo()) : draft!.Scene;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(generation.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
             var image = await _renderer.Render(scene, viewport, effects, zoom, level, deadline.Token);

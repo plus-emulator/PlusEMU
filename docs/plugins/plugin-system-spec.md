@@ -135,6 +135,7 @@ Rules:
 - `id` has 3 to 24 lower-case letters and digits and starts with a letter. It has no separator, so `plg_<id>_<table>` always names one plugin. Names such as `plus`, `admin`, `core`, `volt` and `system` are reserved. The id is the prefix for the plugin's tables, settings, texts, permission keys, Wired boxes, interactions and messages. Two plugins cannot share an id.
 - `version` follows Semantic Versioning. `sdk` is the SDK version the plugin was built for. The host refuses a plugin that needs a newer SDK and tells the owner. The plugin host always supplies its own copy of the SDK runtime, so an older plugin runs against the current one.
 - `messages` is an optional whole number. Without it the number is 0. A plugin with a client part sets it, and raises it when it changes its messages in a way that an older client part cannot read. The client part states the same number. Volt starts the client part only when the two numbers are equal.
+- `photo` is optional. It names a request of the plugin. The camera asks it for each photo, and the client part draws the answer in the photo.
 - **The emulator never loads a plugin DLL.** It reads the manifest with a metadata reader, as data, with a size limit.
 - **Staging.** Before a plugin starts, the emulator copies its files to a staging folder, and the plugin process loads the copy. So the owner can replace the file in `plugins` while the plugin runs, also on Windows, and then run `plugins reload`.
 - Each plugin gets a private data folder for its own files.

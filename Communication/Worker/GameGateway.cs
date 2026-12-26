@@ -19,6 +19,10 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
             return handshake.TryExecutePacket(session, messageId, packet);
         }
 
+        if (messageId == ClientPacketHeader.SSOTicketEvent && !session.TryBeginLogin()) {
+            return Task.CompletedTask;
+        }
+
         lock (_gate) {
             if (session.Closed.IsCancellationRequested) {
                 return Task.CompletedTask;
@@ -31,7 +35,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
                     connection.Open(_worker, hotelView: false);
                 }
 
-                session.Closed.Register(() => Task.Run(() => Remove(session.Id)));
+                session.Closed.Register(() => Remove(session.Id));
             }
 
             connection.Forward(_worker, messageId, packet.Buffer);
@@ -69,7 +73,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
             }
 
             _worker = null;
-            pending = _connections.Values.Where(c => !c.Client.IsAuthenticated).ToArray();
+            pending = _connections.Values.Where(c => !c.Client.IsAuthenticated && !c.HoldingTicket).ToArray();
         }
 
         foreach (var connection in pending) {
@@ -127,9 +131,11 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
         internal byte[]? State;
         private List<GameMessage>? _login;
 
+        internal bool HoldingTicket => _login?.Any(packet => packet.Number == ClientPacketHeader.SSOTicketEvent) == true;
+
         internal void Forward(FrameConnection? worker, uint header, Memory<byte> data)
         {
-            if (_login == null && worker != null && Send(worker, new(Operation.Packet, client.Id, header, data))) {
+            if (_login == null && worker != null && worker.Send(new GameMessage(Operation.Packet, client.Id, header, data))) {
                 return;
             }
 
@@ -143,9 +149,6 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
                 _login.Add(new(Operation.Packet, client.Id, header, data.ToArray()));
             }
         }
-
-        private bool Send(FrameConnection worker, GameMessage packet) =>
-            (packet.Number != ClientPacketHeader.SSOTicketEvent || client.TryBeginLogin()) && worker.Send(packet);
 
         internal void Open(FrameConnection worker, bool hotelView)
         {
@@ -162,7 +165,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
         {
             if (_login != null) {
                 foreach (var message in _login) {
-                    if (!Send(worker, message)) {
+                    if (!worker.Send(message)) {
                         return;
                     }
                 }

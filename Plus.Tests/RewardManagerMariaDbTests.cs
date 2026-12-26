@@ -2,6 +2,7 @@ using System.Data;
 using System.Reflection;
 using Dapper;
 using MySqlConnector;
+using Plus.Communication.Packets.Outgoing;
 using Plus.Database;
 using Plus.HabboHotel.Badges;
 using Plus.HabboHotel.Rewards;
@@ -12,6 +13,79 @@ namespace Plus.Tests;
 
 public sealed class RewardManagerMariaDbTests
 {
+    [FoundationRuntimeDatabaseFact]
+    public Task LoginPayoutCommitsWithItsClaim() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("INSERT INTO users (id, username, credits) VALUES (7, 'player', 10)");
+        var user = new Habbo { Id = 7, Credits = 10 };
+        var (client, sent) = HabbiconTestSupport.Client(user);
+        var manager = new RewardManager(database, Proxy<IBadgeManager>(), TimeProvider.System);
+
+        foreach (var (type, currency) in new[] { ("credits", -1), ("duckets", 0), ("diamonds", 5) }) {
+            connection.Execute("""
+                INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
+                VALUES ('2020-01-01', '2099-01-01', @type, '5', 'Welcome')
+                """, new { type });
+            await manager.Start();
+            sent.Clear();
+            var write = currency < 0 ? "UPDATE ON users" : "INSERT ON user_currencies";
+            connection.Execute($"CREATE TRIGGER refuse BEFORE {write} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refused'");
+            var claims = connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs");
+
+            await Assert.ThrowsAsync<MySqlException>(() => manager.CheckRewards(client));
+            Assert.Equal(claims, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
+            Assert.Equal(currency < 0 ? 10 : 0, currency < 0 ? user.Credits : user.Currencies[currency]);
+            Assert.Empty(sent);
+
+            connection.Execute("DROP TRIGGER refuse");
+            await manager.CheckRewards(client);
+            await manager.CheckRewards(client);
+            Assert.Equal(claims + 1, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
+            Assert.Equal(15, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+            Assert.Equal(15, user.Credits);
+
+            if (currency >= 0) {
+                Assert.Equal(5, UserCurrencyStore.Get(connection, 7, currency));
+                Assert.Equal(5, user.Currencies[currency]);
+            }
+
+            var balance = currency < 0 ? ServerPacketHeader.CreditBalanceComposer : ServerPacketHeader.HabboActivityPointNotificationComposer;
+            Assert.Equal([balance, ServerPacketHeader.BroadcastMessageAlertComposer], sent.Select(packet => packet.Header));
+        }
+    });
+
+    [FoundationRuntimeDatabaseFact]
+    public Task LoginBadgeWaitsForItsClaim() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO users (id, username) VALUES (7, 'player');
+            INSERT INTO badge_definitions (code) VALUES ('WELCOME7');
+            INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
+            VALUES ('2020-01-01', '2099-01-01', 'badge', 'WELCOME7', 'Welcome');
+            CREATE TRIGGER refuse BEFORE INSERT ON server_reward_logs FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refused';
+            """);
+        var user = new Habbo { Id = 7, Inventory = new() };
+        var (client, sent) = HabbiconTestSupport.Client(user);
+        user.Client = client;
+        var badges = new BadgeManager(database, TestGameClientManager.Empty, TestLogging.For<BadgeManager>());
+        await badges.Init();
+        var manager = new RewardManager(database, badges, TimeProvider.System);
+        await manager.Start();
+
+        await Assert.ThrowsAsync<MySqlException>(() => manager.CheckRewards(client));
+        Assert.Empty(connection.Query<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
+        Assert.False(user.Inventory.Badges.HasBadge("WELCOME7"));
+        Assert.Empty(sent);
+
+        connection.Execute("DROP TRIGGER refuse");
+        await manager.CheckRewards(client);
+        Assert.Equal("WELCOME7", connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
+        Assert.True(user.Inventory.Badges.HasBadge("WELCOME7"));
+        Assert.Equal(1, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
+        Assert.Equal([ServerPacketHeader.BadgesComposer, ServerPacketHeader.HabboUserBadgesComposer,
+            ServerPacketHeader.FurniListNotificationComposer, ServerPacketHeader.BroadcastMessageAlertComposer], sent.Select(packet => packet.Header));
+    });
+
     [FoundationRuntimeDatabaseFact]
     public Task OverlappingLoginsGiveTheSameRewardOnlyOnce() => FoundationRuntimeDatabase.Run(async (database, connection) =>
     {

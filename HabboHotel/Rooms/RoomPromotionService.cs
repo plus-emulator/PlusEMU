@@ -78,9 +78,10 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
 {
     private readonly object _sync = new();
 
-    public async Task Purchase(GameClient session, PurchaseRoomPromotionRequest request)
+    public Task Purchase(GameClient session, PurchaseRoomPromotionRequest request)
     {
         var habbo = session.GetHabbo();
+        var publishBadge = false;
         RoomData data;
         RoomEventSnapshot snapshot;
         string name;
@@ -92,12 +93,12 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
             || request.Name.Length is < 5 or > 25 || request.Description.Length > 100
             || navigator.EventCategories.All(category => category.Id != request.CategoryId)
             || habbo.Credits < offer.CostCredits || habbo.Currencies[offer.PointsType] < offer.CostPoints) {
-            return;
+            return Task.CompletedTask;
         }
 
         lock (_sync) {
             if (!dataLoader.TryGetData(request.RoomId, out var loaded) || loaded.OwnerId != habbo.Id) {
-                return;
+                return Task.CompletedTask;
             }
 
             data = loaded;
@@ -114,18 +115,19 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
             if (!rewards.Charge(habbo, offer.CostCredits, offer.CostPoints, offer.PointsType, (connection, transaction) =>
                 {
                     store.Save(connection, transaction, data.Id, habbo.Id, promotion);
+                    publishBadge = habbo.Inventory?.Badges.HasBadge("RADZZ") == false && badges.StoreBadge(connection, transaction, habbo, "RADZZ");
 
                     return true;
                 }, ClubRewards.EligibleCatalogPurchase(offer.LocalizationKey))) {
-                return;
+                return Task.CompletedTask;
             }
 
             data.Promotion = promotion;
             snapshot = RoomEventSnapshot.Capture(data, promotion);
         }
 
-        if (habbo.Inventory?.Badges.HasBadge("RADZZ") == false) {
-            await badges.GiveBadge(habbo, "RADZZ");
+        if (publishBadge) {
+            badges.PublishBadge(habbo, "RADZZ");
         }
 
         if (offer.CostCredits > 0) {
@@ -143,6 +145,8 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
         }
 
         messenger.BroadcastStatusUpdate(habbo, MessengerEventTypes.EventStarted, name);
+
+        return Task.CompletedTask;
     }
 
     public void Edit(GameClient session, EditRoomPromotionRequest request)

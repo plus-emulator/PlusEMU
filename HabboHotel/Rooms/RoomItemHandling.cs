@@ -1264,7 +1264,7 @@ public partial class RoomItemHandling
         => Gamemap.GetAffectedTiles(item.Definition.Length, item.Definition.Width, x, y, item.Rotation)
             .Values.Select(tile => new Point(tile.X, tile.Y)).Append(new Point(x, y)).Distinct();
 
-    public bool SetWallItem(GameClient session, Item item, Action? create = null)
+    public bool SetWallItem(GameClient session, Item item, Action? create = null, Action? announcing = null)
     {
         if (!item.IsWallItem || _wallItems.ContainsKey(item.Id)) {
             return false;
@@ -1312,6 +1312,7 @@ public partial class RoomItemHandling
         }
 
         _restorePoint[item.Id] = RestorePoint(item);
+        announcing?.Invoke();
         _room.SendObject(item);
 
         if (session?.GetHabbo() is { } habbo) {

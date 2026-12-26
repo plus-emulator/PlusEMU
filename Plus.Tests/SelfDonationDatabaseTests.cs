@@ -211,7 +211,7 @@ public sealed class SelfDonationDatabaseTests : IDisposable
         var items = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((name, _) => name == "get_Items" ? _definitions : throw new InvalidOperationException(name));
         var grantAccess = CatalogSnapshotTestSupport.Proxy<IAccessControl>((name, _) => throw new InvalidOperationException(name));
         var grants = new UserGrantService(new UserGrantStore(_database), new AccountSessionGate(TimeSpan.FromSeconds(20)), new GameClientManager(null!, null!),
-            items, grantAccess, TestRoomSettings.Empty, new ItemFactory(_database));
+            items, grantAccess, TestRoomSettings.Empty, new ItemFactory());
         var pages = new List<CatalogPage>
         {
             new()

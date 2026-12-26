@@ -565,7 +565,7 @@ public sealed class CatalogPurchaseServiceTests
             var items = new Dictionary<uint, ItemDefinition> { [320] = BundleDefinition(320) };
             var definitions = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((_, _) => items);
             var service = new CatalogPurchaseService(catalog, new Settings(true), Proxy<IAchievementManager, EmptyProxy>(), definitions, badges,
-                new ItemFactory(database), null!, null!, null!, new ClubRewards(database, catalog, null!, null!, null!, TimeProvider.System, null!),
+                new ItemFactory(), null!, null!, null!, new ClubRewards(database, catalog, null!, null!, null!, TimeProvider.System, null!),
                 new TestRewardProgress(), null!, groups, new GroupForumStore(database),
                 new CatalogFurniExtraData(groups, WordFilter(), NullLogger<CatalogFurniExtraData>.Instance), WordFilter(),
                 TimeProvider.System, NullLogger<CatalogPurchaseService>.Instance);
@@ -1148,69 +1148,40 @@ public sealed class CatalogPurchaseServiceTests
         public int Creates { get; private set; }
         public List<string> ExtraData { get; } = [];
         public List<int> GroupIds { get; } = [];
-        public Item CreateSingleItemNullable(ItemDefinition definition, Habbo habbo, string extraData,
-            string displayFlags, int groupId = 0, uint limitedNumber = 0, uint limitedStack = 0)
+        public int LinkedPairs { get; private set; }
+        public IDbTransaction? Transaction { get; private set; }
+        public Item CreateSingleItemNullable(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, Habbo habbo, string extraData,
+            int groupId = 0, uint limitedNumber = 0, uint limitedStack = 0)
         {
+            Transaction = transaction;
             Creates++;
             ExtraData.Add(extraData);
             GroupIds.Add(groupId);
 
-            if (!succeeds) {
-                return null!;
-            }
-
-            return new Item { Id = (uint)(699 + Creates), OwnerId = (uint)habbo.Id, Definition = definition };
+            return succeeds ? new Item { Id = (uint)(699 + Creates), OwnerId = (uint)habbo.Id, Definition = definition } : null!;
         }
-        public Item CreateSingleItem(ItemDefinition definition, Habbo habbo, string extraData, string displayFlags,
-            uint itemId, uint limitedNumber = 0, uint limitedStack = 0) => throw new NotSupportedException();
-        public Item CreateGiftItem(ItemDefinition definition, Habbo habbo, string extraData, string displayFlags,
-            int itemId, uint limitedNumber = 0, uint limitedStack = 0) => throw new NotSupportedException();
-        public List<Item> CreateMultipleItems(ItemDefinition definition, Habbo habbo, string extraData, int amount,
-            int groupId = 0)
+        public List<Item> CreateMultipleItems(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, int ownerId, string extraData,
+            int amount, int groupId = 0)
         {
+            var habbo = new Habbo { Id = ownerId };
             var items = new List<Item>();
 
             for (var i = 0; i < amount; i++) {
-                var item = CreateSingleItemNullable(definition, habbo, extraData, extraData, groupId);
-
-                if (item != null) {
+                if (CreateSingleItemNullable(connection, transaction, definition, habbo, extraData, groupId) is { } item) {
                     items.Add(item);
                 }
             }
 
             return items;
         }
-        public List<Item> CreateMultipleItems(ItemDefinition definition, int ownerId, string extraData, int amount,
-            int groupId = 0) => throw new NotSupportedException();
-        public int LinkedPairs { get; private set; }
-        public List<Item> CreateTeleporterItems(ItemDefinition definition, Habbo habbo, int groupId = 0)
+        public List<Item> CreateTeleporterItems(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, Habbo habbo, int groupId = 0)
         {
+            Transaction = transaction;
             LinkedPairs++;
             Creates += 2;
 
             return [new Item { Id = (uint)(698 + Creates), OwnerId = (uint)habbo.Id, Definition = definition },
                 new Item { Id = (uint)(699 + Creates), OwnerId = (uint)habbo.Id, Definition = definition }];
-        }
-        public IDbTransaction? Transaction { get; private set; }
-        public Item CreateSingleItemNullable(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, Habbo habbo, string extraData,
-            int groupId = 0, uint limitedNumber = 0, uint limitedStack = 0)
-        {
-            Transaction = transaction;
-
-            return CreateSingleItemNullable(definition, habbo, extraData, extraData, groupId, limitedNumber, limitedStack);
-        }
-        public List<Item> CreateMultipleItems(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, int ownerId, string extraData,
-            int amount, int groupId = 0)
-        {
-            Transaction = transaction;
-
-            return CreateMultipleItems(definition, new Habbo { Id = ownerId }, extraData, amount, groupId);
-        }
-        public List<Item> CreateTeleporterItems(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, Habbo habbo, int groupId = 0)
-        {
-            Transaction = transaction;
-
-            return CreateTeleporterItems(definition, habbo, groupId);
         }
         public void CreateMoodlightData(IDbConnection connection, IDbTransaction transaction, Item item) => throw new NotSupportedException();
         public void CreateTonerData(IDbConnection connection, IDbTransaction transaction, Item item) => throw new NotSupportedException();

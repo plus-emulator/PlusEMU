@@ -81,7 +81,7 @@ public sealed class UserGrantDatabaseTests : IDisposable
     private PluginManager PluginManagerFor(PluginHarness harness)
     {
         var storage = new PluginStorage(Environment.GetEnvironmentVariable(RconGrantDatabaseFactAttribute.Variable)!, harness.Options, NullLogger<PluginStorage>.Instance, TimeProvider.System);
-        var grants = new UserGrantService(_store, _gate, _clients, _items, _access, TestRoomSettings.Empty, new ItemFactory(_database));
+        var grants = new UserGrantService(_store, _gate, _clients, _items, _access, TestRoomSettings.Empty, new ItemFactory());
         var hotel = new HotelPluginEnvironment(null!, _clients, TestRoomSettings.Empty, TestLanguageManager.RoomItems, NullLoggerFactory.Instance,
             storage: storage, maintenance: Maintenance(), grants: grants);
 

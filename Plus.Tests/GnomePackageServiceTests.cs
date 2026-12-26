@@ -318,7 +318,7 @@ public sealed class GnomePackageServiceTests
         var food = new ItemDefinition { Id = 320, ItemName = "petfood3", Type = ItemType.Floor };
         var definitions = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((_, _) => new Dictionary<uint, ItemDefinition> { [320] = food });
         var service = new GnomePackageService(new GnomePackageStore(database, NullLogger<GnomePackageStore>.Instance), definitions,
-            new ItemFactory(database), world.Clock);
+            new ItemFactory(), world.Clock);
 
         try {
             service.Open(world.Room, world.Client, 7, "Pixel");

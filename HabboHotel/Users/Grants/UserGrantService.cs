@@ -140,9 +140,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         List<Item> created;
 
         try {
-            created = key == null
-                ? items.CreateMultipleItems(definition!, userId, extraData, amount)
-                : store.Apply(key, (connection, transaction) => items.CreateMultipleItems(connection, transaction, definition!, userId, extraData, amount));
+            created = store.Apply(key, (connection, transaction) => items.CreateMultipleItems(connection, transaction, definition!, userId, extraData, amount));
         }
         catch (Exception e) when (selfDonation) {
             logger?.LogError(e, "Could not donate furni to user {UserId}", userId);

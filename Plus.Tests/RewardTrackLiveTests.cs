@@ -749,7 +749,7 @@ public class RewardTrackLiveTests
         var told = new ToldListener();
         var schedule = new Plus.HabboHotel.Campaigns.Campaigns(new MemoryCampaignStore(campaigns), [new RewardTrackCampaignListener(services.BuildServiceProvider()), told], clock,
             NullLogger<Plus.HabboHotel.Campaigns.Campaigns>.Instance);
-        manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, new BadgeDefinitions(), clock, schedule, itemFactory: new ItemFactory(database));
+        manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, new BadgeDefinitions(), clock, schedule, itemFactory: new ItemFactory());
         await schedule.Start();
         await manager.Start();
         var hotel = new OnlineHotel(schedule, manager, clients, clock, told);
@@ -870,7 +870,7 @@ public class RewardTrackLiveTests
         ICampaigns? campaigns = null)
     {
         var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, badges, new FixedTimeProvider(FixedTimeProvider.Epoch),
-            campaigns ?? new FakeCampaigns(Live()), items: items, itemFactory: new ItemFactory(database), habbicons: habbicons);
+            campaigns ?? new FakeCampaigns(Live()), items: items, itemFactory: new ItemFactory(), habbicons: habbicons);
         await manager.Start();
 
         return manager;

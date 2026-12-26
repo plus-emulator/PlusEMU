@@ -45,7 +45,7 @@ public sealed class CatalogFurniPurchaseDatabaseTests
             var database = new ProbeDatabase(options.ConnectionString);
             var now = new DateTimeOffset(2040, 2, 3, 4, 5, 6, TimeSpan.Zero);
             var rewards = new ClubRewards(database, null!, null!, new Settings(), null!, new FixedClock(now), null!);
-            var factory = new ItemFactory(database);
+            var factory = new ItemFactory();
             var definition = new ItemDefinition { Id = 900, ItemName = "rare", Type = ItemType.Floor };
             var habbo = Habbo(now);
 

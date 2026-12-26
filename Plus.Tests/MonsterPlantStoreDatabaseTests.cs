@@ -234,7 +234,7 @@ public sealed class MonsterPlantStoreDatabaseTests
                 """);
             connection.Execute(MigrationSql());
 
-            return new(root, schema, connection, new MonsterPlantStore(new ProbeDatabase(cs), new ItemFactory(new ProbeDatabase(cs)), NullLogger<MonsterPlantStore>.Instance));
+            return new(root, schema, connection, new MonsterPlantStore(new ProbeDatabase(cs), new ItemFactory(), NullLogger<MonsterPlantStore>.Instance));
         }
 
         private static string MigrationSql()

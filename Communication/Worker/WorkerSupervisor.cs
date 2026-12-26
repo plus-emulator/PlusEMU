@@ -66,6 +66,8 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                 }
 
                 if (!_start.Restarting && worker.ReadyAt == 0) {
+                    term.Dispose();
+                    interrupt.Dispose();
                     ConsoleWindow.WaitForKey();
 
                     return child.ExitCode;

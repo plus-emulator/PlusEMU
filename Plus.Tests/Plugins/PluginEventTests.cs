@@ -59,7 +59,7 @@ public sealed class PluginEventTests
         await using var harness = await new PluginHarness().Add("watcher").Started();
         var plugins = new GamePlugins();
         plugins.Attach(new PluginEvents(harness.Manager));
-        using var world = new SsoLoginServiceTests.LoginWorld(Task.CompletedTask, plugins: plugins);
+        using var world = new SsoLoginServiceTests.LoginWorld(plugins: plugins);
         world.Habbo.Id = Reader.Id;
         world.Habbo.Username = Reader.Name;
         ISsoLoginService service = world.Service;

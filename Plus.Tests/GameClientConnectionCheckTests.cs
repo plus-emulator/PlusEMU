@@ -201,7 +201,6 @@ public sealed class GameClientConnectionCheckTests
         var server = CatalogSnapshotTestSupport.Proxy<IGameServer>((method, _) => method switch
         {
             "PacketReceived" => handling.Task,
-            "ModifyOutgoingPacket" => true,
             _ => throw new NotSupportedException(method)
         });
         var client = new FlashGameClient(server, new FlashPacketFactory(), TestLogging.GameClient)

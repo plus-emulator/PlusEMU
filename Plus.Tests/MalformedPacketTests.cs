@@ -182,9 +182,6 @@ public sealed class MalformedPacketTests
                 Handled.TrySetResult();
             }
         }
-
-        public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
-        public bool HasOutgoingPacketInjectors(uint messageId) => false;
     }
 
     internal sealed class RecordingLogger<T>(LogLevel minimum) : ILogger<T>

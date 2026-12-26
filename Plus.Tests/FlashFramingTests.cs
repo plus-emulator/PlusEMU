@@ -245,10 +245,9 @@ public class FlashFramingTests
     }
 
     [Fact]
-    public void LegacyCryptoEncryptsOutgoingFramesAfterInjection()
+    public void LegacyCryptoEncryptsOutgoingFramesAfterEncoding()
     {
-        var server = new FakeServer { Modify = packet => packet.WriteByte(7) };
-        var client = Client(server);
+        var client = Client(new FakeServer());
         Assert.IsType<Plus.Communication.Revisions.Revision>(client.Revision).InternalIdToOutgoingIdMapping = new Dictionary<uint, uint> { [10] = 20 };
         var key = new byte[] { 1, 2, 3, 4 };
         client.ActivateLegacyCrypto(key);
@@ -259,7 +258,7 @@ public class FlashFramingTests
 
         Assert.NotNull(sent);
         new Arc4(key).Decrypt(ref sent!);
-        Assert.Equal(new byte[] { 0, 0, 0, 4, 0, 20, 5, 7 }, sent);
+        Assert.Equal(new byte[] { 0, 0, 0, 3, 0, 20, 5 }, sent);
     }
 
     [Fact]
@@ -330,14 +329,13 @@ public class FlashFramingTests
     }
 
     [Fact]
-    public void BroadcastInjectorsReceiveIsolatedRecipientPayloads()
+    public void BroadcastUsesEachRecipientsOutgoingHeader()
     {
-        var firstServer = new FakeServer { Modify = packet => packet.WriteByte(7) };
-        var secondServer = new FakeServer { Modify = packet => packet.WriteByte(8) };
-        var first = Client(firstServer);
-        var second = Client(secondServer);
+        var server = new FakeServer();
+        var first = Client(server);
+        var second = Client(server);
         Assert.IsType<Plus.Communication.Revisions.Revision>(first.Revision).InternalIdToOutgoingIdMapping = new Dictionary<uint, uint> { [10] = 20 };
-        Assert.IsType<Plus.Communication.Revisions.Revision>(second.Revision).InternalIdToOutgoingIdMapping = new Dictionary<uint, uint> { [10] = 20 };
+        Assert.IsType<Plus.Communication.Revisions.Revision>(second.Revision).InternalIdToOutgoingIdMapping = new Dictionary<uint, uint> { [10] = 21 };
         byte[]? firstBytes = null;
         byte[]? secondBytes = null;
         first.SendCallback = args => { firstBytes = args.MemoryBuffer.ToArray(); return false; };
@@ -345,8 +343,8 @@ public class FlashFramingTests
 
         GameClient.SendBroadcast(new TestComposer(), new[] { first, second });
 
-        Assert.Equal(new byte[] { 0, 0, 0, 4, 0, 20, 5, 7 }, firstBytes);
-        Assert.Equal(new byte[] { 0, 0, 0, 4, 0, 20, 5, 8 }, secondBytes);
+        Assert.Equal(new byte[] { 0, 0, 0, 3, 0, 20, 5 }, firstBytes);
+        Assert.Equal(new byte[] { 0, 0, 0, 3, 0, 21, 5 }, secondBytes);
     }
 
     [Fact]
@@ -399,15 +397,14 @@ public class FlashFramingTests
     }
 
     [Fact]
-    public void RejectedOutgoingInjectionDoesNotTransmitPartialPacket()
+    public void ThrowingComposerDoesNotTransmitPartialPacket()
     {
-        var server = new FakeServer { Modify = packet => packet.WriteByte(7), RejectModification = true };
-        var client = Client(server);
+        var client = Client(new FakeServer());
         Assert.IsType<Plus.Communication.Revisions.Revision>(client.Revision).InternalIdToOutgoingIdMapping = new Dictionary<uint, uint> { [10] = 20 };
         var sends = 0;
         client.SendCallback = _ => { sends++; return false; };
 
-        client.Send(new TestComposer());
+        Assert.Throws<InvalidOperationException>(() => client.Send(new TestComposer(fail: true)));
 
         Assert.Equal(0, sends);
     }
@@ -436,9 +433,7 @@ public class FlashFramingTests
         public Task? Hold { get; init; }
         public int Count => MessageIds.Count;
         public List<uint> MessageIds { get; } = new();
-        public Action<IOutgoingPacket>? Modify { get; init; }
         public Action<uint, IIncomingPacket>? Receive { get; set; }
-        public bool RejectModification { get; init; }
 
         public bool Start() => true;
         public bool Stop() => true;
@@ -450,20 +445,19 @@ public class FlashFramingTests
 
             return Hold ?? Task.CompletedTask;
         }
-
-        public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet)
-        {
-            Modify?.Invoke(packet);
-
-            return !RejectModification;
-        }
-        public bool HasOutgoingPacketInjectors(uint messageId) => Modify != null;
     }
 
-
-    private sealed class TestComposer : IServerPacket
+    private sealed class TestComposer(bool fail = false) : IServerPacket
     {
         public uint MessageId => 10;
-        public void Compose(IOutgoingPacket packet) => packet.WriteByte(5);
+
+        public void Compose(IOutgoingPacket packet)
+        {
+            packet.WriteByte(5);
+
+            if (fail) {
+                throw new InvalidOperationException();
+            }
+        }
     }
 }

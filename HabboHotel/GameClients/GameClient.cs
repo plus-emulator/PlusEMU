@@ -477,10 +477,6 @@ public abstract class GameClient
         var outgoingMessageId = RequiredRevision.InternalIdToOutgoingIdMapping[composer.MessageId];
         var encoded = EncodePacket(composer, outgoingMessageId);
 
-        if (encoded == null) {
-            return;
-        }
-
         // Start waiting only once the packet is ready, before the transport can deliver a reply.
         if (countPing) {
             Interlocked.Increment(ref _pingCount);
@@ -503,18 +499,10 @@ public abstract class GameClient
 
             var outgoingMessageId = revision.InternalIdToOutgoingIdMapping[composer.MessageId];
             var key = (revision, client._packetFactory, client.GetType(), outgoingMessageId);
-            byte[] buffer;
 
-            if (client._server.HasOutgoingPacketInjectors(composer.MessageId) || !encodedPackets.TryGetValue(key, out buffer!)) {
-                buffer = client.EncodePacket(composer, outgoingMessageId)!;
-
-                if (buffer == null) {
-                    continue;
-                }
-
-                if (!client._server.HasOutgoingPacketInjectors(composer.MessageId)) {
-                    encodedPackets.Add(key, buffer);
-                }
+            if (!encodedPackets.TryGetValue(key, out var buffer)) {
+                buffer = client.EncodePacket(composer, outgoingMessageId);
+                encodedPackets.Add(key, buffer);
             }
 
             client.SendEncoded(buffer, canSend == null ? null : () => canSend(client));
@@ -539,10 +527,7 @@ public abstract class GameClient
                 }
 
                 var outgoingMessageId = revision.InternalIdToOutgoingIdMapping[composer.MessageId];
-
-                if (client.EncodePacket(composer, outgoingMessageId) is { } buffer) {
-                    buffers.Add((composer, outgoingMessageId, buffer));
-                }
+                buffers.Add((composer, outgoingMessageId, client.EncodePacket(composer, outgoingMessageId)));
             }
 
             if (buffers.Count == 0) {
@@ -557,16 +542,12 @@ public abstract class GameClient
         }
     }
 
-    private byte[]? EncodePacket(IServerPacket composer, uint outgoingMessageId)
+    private byte[] EncodePacket(IServerPacket composer, uint outgoingMessageId)
     {
         using var stream = PlusMemoryStream.GetStream();
         var packet = _packetFactory.CreateOutgoingPacket(stream);
         packet.MessageId = checked((int)composer.MessageId);
         composer.Compose(packet);
-
-        if (!_server.ModifyOutgoingPacket(this, packet)) {
-            return null;
-        }
 
         var memory = stream.GetBuffer().AsMemory(0, (int)stream.Length);
         CreateHeader(memory, outgoingMessageId);

@@ -152,9 +152,6 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
         }
     }
 
-    public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
-    public bool HasOutgoingPacketInjectors(uint messageId) => false;
-
     private void Send(GameMessage message)
     {
         if (!PlusEnvironment.Crashed) {

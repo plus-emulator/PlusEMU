@@ -110,8 +110,6 @@ public class AirPacketTests
         public List<uint> Headers { get; } = new();
         public bool Start() => true;
         public bool Stop() => true;
-        public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
-        public bool HasOutgoingPacketInjectors(uint messageId) => false;
         public Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet)
         {
             Headers.Add(messageId);

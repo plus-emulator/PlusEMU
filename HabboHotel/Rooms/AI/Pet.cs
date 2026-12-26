@@ -18,7 +18,8 @@ public class Pet
     public bool AllowBreeding;
     public string Color;
     public DateTimeOffset? CreatedAt;
-    public PetDatabaseUpdateState DbState;
+    public volatile PetDatabaseUpdateState DbState;
+    internal int Placement;
 
     public int Energy;
     public int Experience;

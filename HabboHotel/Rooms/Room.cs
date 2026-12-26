@@ -521,19 +521,22 @@ public class Room
         }
 
         var furniture = _roomItemHandling.CaptureSave();
+        var pets = _roomUserManager.CapturePetSave();
 
-        if (furniture == null) {
+        if (furniture == null && pets == null) {
             return;
         }
 
         _regularSave = Task.Run(() =>
         {
             try {
-                furniture();
+                furniture?.Invoke();
             }
             catch (Exception error) {
                 ExceptionLogger.LogException(error);
             }
+
+            pets?.Invoke();
         });
     }
 

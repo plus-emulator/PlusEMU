@@ -173,9 +173,13 @@ public sealed class PetPlacementService(
         });
     }
 
-    private static PetRoomMove Move(Pet pet, uint roomId, int x, int y, double z) => new(
-        pet.PetId, pet.OwnerId, pet.RoomId, roomId, x, y, z,
-        pet.Experience, pet.Energy, pet.Nutrition, pet.Respect);
+    private static PetRoomMove Move(Pet pet, uint roomId, int x, int y, double z)
+    {
+        Interlocked.Increment(ref pet.Placement);
+
+        return new(pet.PetId, pet.OwnerId, pet.RoomId, roomId, x, y, z,
+            pet.Experience, pet.Energy, pet.Nutrition, pet.Respect);
+    }
 
     private static void DetachRider(Room room, RoomUser pet)
     {

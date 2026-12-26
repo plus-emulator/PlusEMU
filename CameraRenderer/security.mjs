@@ -103,8 +103,11 @@ export function allowedBrowserRequest(method, href, serviceOrigin, catalogue) {
     return nitroAssetRelative(path) !== null;
 }
 
-// Whether a request that failed also fails the photo.
-export function spoilsPhoto() { return true; }
+// Whether a request that failed also fails the photo. The room is complete before plugins draw in it, so from then
+// on only the images of the photo effects count.
+export function spoilsPhoto(href, drawing) {
+    return !drawing || new URL(href).pathname.startsWith('/c_images/Habbo-Stories/');
+}
 
 // Serves Habbo-Stories/<catalogue effect>.png only. Any other trusted asset filename is refused.
 export function cameraEffectAsset(pathname, catalogue) {

@@ -223,11 +223,12 @@ public static class CameraSnapshotBuilder
         }
 
         RoomItemSnapshot snapshot;
+        FurnitureDataSnapshot data;
         string extra;
 
         try {
             snapshot = RoomItemSnapshot.Capture(item);
-            extra = snapshot.Data is FurnitureDataSnapshot.Legacy legacy ? legacy.Value : item.ExtraData?.Serialize() ?? "";
+            (data, extra) = Shown(item, snapshot);
         }
         catch (Exception) {
             return false;
@@ -257,11 +258,33 @@ public static class CameraSnapshotBuilder
             wallPosition,
             extra)
         {
-            Data = snapshot.Data is FurnitureDataSnapshot.Legacy or FurnitureDataSnapshot.Empty ? null : snapshot.Data,
+            Data = data is FurnitureDataSnapshot.Legacy or FurnitureDataSnapshot.Empty ? null : data,
             Extra = type == "s" ? snapshot.FloorExtra : 0
         };
 
         return true;
+    }
+
+    // What a photo needs of the data. A text that nobody can read in a photo stays out, because it may hold a web address.
+    private static (FurnitureDataSnapshot Data, string Extra) Shown(Item item, RoomItemSnapshot snapshot)
+    {
+        if (item.Definition.InteractionType is InteractionType.Gift or InteractionType.Trophy or InteractionType.MusicDisc) {
+            return (new FurnitureDataSnapshot.Empty(), "");
+        }
+
+        if (item.IsWallItem) {
+            return (snapshot.Data, snapshot.WallData);
+        }
+
+        if (snapshot.Data is FurnitureDataSnapshot.Legacy legacy) {
+            return (legacy, legacy.Value);
+        }
+
+        var stored = item.ExtraData?.Serialize() ?? "";
+
+        return snapshot.Data is FurnitureDataSnapshot.Map map && ExternalAddress.IsMatch(stored)
+            ? (new FurnitureDataSnapshot.Map([.. map.Values.Where(field => !ExternalAddress.IsMatch(field.Value))]), "")
+            : (snapshot.Data, stored);
     }
 
     // A room ad shows its image in photos, as it does in the room. Its click address never enters a scene.

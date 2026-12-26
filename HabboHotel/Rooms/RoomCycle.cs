@@ -7,6 +7,14 @@ internal static class RoomCycle
     public static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan WiredInterval = TimeSpan.FromMilliseconds(50);
     public const int MissesUntilCrash = 30;
+    private static readonly TimeSpan PassTimeout = Interval * MissesUntilCrash;
+
+    public static bool IsOverdue(Room room)
+    {
+        var started = Volatile.Read(ref room.PassStarted);
+
+        return started >= 0 && room.PassClock.GetElapsedTime(started) > PassTimeout;
+    }
 
     public readonly record struct RoomTick(bool Start, int Lag, bool Crashed);
 
@@ -42,9 +50,15 @@ internal static class RoomCycle
             void Run()
             {
                 try {
+                    Volatile.Write(ref room.PassStarted, room.PassClock.GetTimestamp());
                     pass();
                 }
                 finally {
+                    if (IsOverdue(room)) {
+                        room.PassTimedOut?.Invoke(room);
+                    }
+
+                    Volatile.Write(ref room.PassStarted, -1);
                     Volatile.Write(ref room.CycleSlot, Idle);
                 }
             }

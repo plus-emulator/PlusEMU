@@ -62,6 +62,9 @@ public class Room
 
     // RoomCycle's task slot: 0 idle, else the kind of pass holding it.
     internal int CycleSlot;
+    internal long PassStarted = -1;
+    internal TimeProvider PassClock => _interactionClock ?? TimeProvider.System;
+    internal Action<Room>? PassTimedOut;
     private object? _navigationSync;
     private object? _monsterPlantSync;
     internal object MonsterPlantSync => LazyInitializer.EnsureInitialized(ref _monsterPlantSync);

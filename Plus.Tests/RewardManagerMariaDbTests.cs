@@ -12,6 +12,32 @@ namespace Plus.Tests;
 
 public sealed class RewardManagerMariaDbTests
 {
+    [FoundationRuntimeDatabaseFact]
+    public Task OverlappingLoginsGiveTheSameRewardOnlyOnce() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO users (id, username) VALUES (7, 'player');
+            INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
+            VALUES ('2039-01-01', '2041-01-01', 'badge', 'LOGIN', '')
+            """);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var grants = 0;
+        var badges = CatalogSnapshotTestSupport.Proxy<IBadgeManager>((_, _) =>
+        {
+            grants++;
+
+            return release.Task;
+        });
+        var manager = new RewardManager(database, badges, new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        await manager.Start();
+        var first = manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
+        await manager.Start();
+        var second = manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
+        release.SetResult();
+        await Task.WhenAll(first, second);
+        Assert.Equal(1, grants);
+    });
+
     [RoomComponentDatabaseFact]
     public async Task LoadsDateTime6AndAppliesExactBoundaryUsingCapturedUtcClock()
     {

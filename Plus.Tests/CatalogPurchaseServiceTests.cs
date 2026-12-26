@@ -541,7 +541,7 @@ public sealed class CatalogPurchaseServiceTests
     [FoundationRuntimeDatabaseFact]
     public Task MixedCaseBadgeCommitsOnceAndRestrictedBadgesDoNotBlockFurniture() =>
         CheckExtra("INSERT ON user_badges", "", [new() { Type = CatalogProductType.Furni, Definition = BundleDefinition(50) },
-                new() { Type = CatalogProductType.Badge, BadgeCode = "Football_PT" }, new() { Type = CatalogProductType.Badge, BadgeCode = "STAFF_ONLY" }],
+                new() { Type = CatalogProductType.Badge, BadgeCode = "football_pt" }, new() { Type = CatalogProductType.Badge, BadgeCode = "STAFF_ONLY" }],
             ServerPacketHeader.FurniListNotificationComposer, ServerPacketHeader.BadgesComposer,
             ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.FurniListNotificationComposer);
 
@@ -605,9 +605,12 @@ public sealed class CatalogPurchaseServiceTests
             Assert.Equal(pet ? 1 : 0, buyer.Inventory.Pets.Pets.Count);
 
             if (products.Length > 1) {
-                Assert.Equal(products[1].BadgeCode, connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=42"));
-                Assert.True(buyer.Inventory.Badges.HasBadge(products[1].BadgeCode));
+                var code = connection.QuerySingle<string>("SELECT code FROM badge_definitions WHERE code=@BadgeCode", products[1]);
+                Assert.Equal(code, connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=42"));
+                Assert.True(buyer.Inventory.Badges.HasBadge(code));
                 Assert.Single(buyer.Inventory.Badges.Badges);
+                var packet = new FlashIncomingPacket { Buffer = sent.Single(p => p.Header == ServerPacketHeader.BadgesComposer).Payload };
+                Assert.Equal((1, 0, 1, 1, code), (packet.ReadInt(), packet.ReadInt(), packet.ReadInt(), packet.ReadInt(), packet.ReadString()));
             }
 
             Assert.Equal(forum, connection.QuerySingle<bool>("SELECT forum_enabled FROM `groups` WHERE id=4"));

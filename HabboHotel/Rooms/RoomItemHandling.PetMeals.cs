@@ -35,7 +35,7 @@ public partial class RoomItemHandling
                 try {
                     if (committed && TransferIsCurrent(transfer!, food)) {
                         if (bites == PetFood.Bites) {
-                            DeleteFurniture(food);
+                            RemoveRoomItem(food);
                             CompleteTransfer(transfer!, food);
                         }
 

@@ -37,11 +37,13 @@ public interface ISnowStormStore
 {
     SnowStormAccount GetAccount(int userId, DateOnly today);
 
-    /// <summary>Uses one of today's free games, else one bought game. False when the player has none left.</summary>
+    /// <summary>Reserves one of today's free games, else one bought game. False when the player has none left.</summary>
     bool TryConsumeGame(int userId, DateOnly today, int freeGamesPerDay);
 
     /// <summary>Gives back a used game as a bought one, for a player who paid but never got to play.</summary>
     void RefundGame(int userId);
+
+    void ForfeitGame(int userId);
 
     IReadOnlyDictionary<int, int> GetTotalScores(IReadOnlyCollection<int> userIds);
 
@@ -60,13 +62,23 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
     private const int GameTypeId = 0;
     private const int MaxPageSize = 50;
 
+    // A match exists only in this worker. Its reservations disappear with it. Null means a bought game.
+    private readonly Dictionary<int, Stack<DateOnly?>> _reserved = [];
+
     public SnowStormAccount GetAccount(int userId, DateOnly today)
     {
-        using var connection = database.Connection();
-        var tokens = connection.QuerySingleOrDefault<TokenRow>(TokenSelect + " WHERE user_id = @userId", new { userId, today = Date(today) });
-        var played = connection.ExecuteScalar<long?>("SELECT SUM(matches) FROM snowwar_scores WHERE user_id = @userId", new { userId }) ?? 0;
+        lock (_reserved) {
+            using var connection = database.Connection();
+            var tokens = connection.QuerySingleOrDefault<TokenRow>(TokenSelect + " WHERE user_id = @userId", new { userId, today = Date(today) }) ?? new();
+            var played = connection.ExecuteScalar<long?>("SELECT SUM(matches) FROM snowwar_scores WHERE user_id = @userId", new { userId }) ?? 0;
 
-        return new((int)Math.Min(int.MaxValue, played), tokens?.FreeGamesUsed ?? 0, tokens?.Games ?? 0);
+            if (_reserved.TryGetValue(userId, out var games)) {
+                tokens.FreeGamesUsed += games.Count(day => day == today);
+                tokens.Games -= games.Count(day => day == null);
+            }
+
+            return new((int)Math.Min(int.MaxValue, played), tokens.FreeGamesUsed, tokens.Games);
+        }
     }
 
     public bool TryConsumeGame(int userId, DateOnly today, int freeGamesPerDay)
@@ -75,36 +87,26 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
             return true;
         }
 
-        using var connection = database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-        connection.Execute("INSERT IGNORE INTO snowwar_game_tokens (user_id) VALUES (@userId)", new { userId }, transaction);
-        var row = connection.QuerySingle<TokenRow>(TokenSelect + " WHERE user_id = @userId FOR UPDATE", new { userId, today = Date(today) }, transaction);
-        var used = row.FreeGamesUsed;
-        var games = row.Games;
+        lock (_reserved) {
+            var account = GetAccount(userId, today);
 
-        if (used < freeGamesPerDay) {
-            used++;
-        }
-        else if (games > 0) {
-            games--;
-        }
-        else {
-            return false;
-        }
+            if (account.GamesLeft(freeGamesPerDay) <= 0) {
+                return false;
+            }
 
-        connection.Execute("UPDATE snowwar_game_tokens SET games = @games, free_games_date = @today, free_games_used = @used WHERE user_id = @userId",
-            new { userId, games, used, today = Date(today) }, transaction);
-        transaction.Commit();
+            if (!_reserved.TryGetValue(userId, out var games)) {
+                _reserved[userId] = games = new();
+            }
 
-        return true;
+            games.Push(account.FreeGamesUsedToday < freeGamesPerDay ? today : null);
+
+            return true;
+        }
     }
 
-    public void RefundGame(int userId)
-    {
-        using var connection = database.Connection();
-        connection.Execute("INSERT INTO snowwar_game_tokens (user_id, games) VALUES (@userId, 1) ON DUPLICATE KEY UPDATE games = games + 1", new { userId });
-    }
+    public void RefundGame(int userId) => Finish([(userId, 0)], refund: true);
+
+    public void ForfeitGame(int userId) => Finish([(userId, 0)]);
 
     public IReadOnlyDictionary<int, int> GetTotalScores(IReadOnlyCollection<int> userIds)
     {
@@ -118,15 +120,61 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
             .ToDictionary(row => row.UserId, row => Clamp(row.Score));
     }
 
-    public void RecordScores(DateOnly weekStart, IReadOnlyList<(int UserId, int Score)> scores)
-    {
-        if (scores.Count == 0) {
-            return;
-        }
+    public void RecordScores(DateOnly weekStart, IReadOnlyList<(int UserId, int Score)> scores) => Finish(scores, weekStart);
 
-        using var connection = database.Connection();
-        connection.Execute("INSERT INTO snowwar_scores (user_id, week_start, score, matches) VALUES (@UserId, @week, @Score, 1) ON DUPLICATE KEY UPDATE score = score + VALUES(score), matches = matches + 1",
-            scores.Select(score => new { score.UserId, Score = Math.Max(0, score.Score), week = Date(weekStart) }));
+    private void Finish(IReadOnlyList<(int UserId, int Score)> scores, DateOnly? weekStart = null, bool refund = false)
+    {
+        lock (_reserved) {
+            try {
+                using var connection = database.Connection();
+                connection.Open();
+                using var transaction = connection.BeginTransaction();
+
+                foreach (var (userId, _) in scores) {
+                    if (_reserved.TryGetValue(userId, out var games)) {
+                        if (games.Peek() is { } day) {
+                            connection.Execute("""
+                                INSERT INTO snowwar_game_tokens (user_id, free_games_date, free_games_used)
+                                VALUES (@userId, @day, 1)
+                                ON DUPLICATE KEY UPDATE free_games_used = IF(free_games_date = @day, free_games_used + 1, 1),
+                                    free_games_date = @day
+                                """, new { userId, day = Date(day) }, transaction);
+                        }
+                        else {
+                            if (!refund && connection.Execute("UPDATE snowwar_game_tokens SET games = games - 1 WHERE user_id = @userId AND games > 0",
+                                new { userId }, transaction) != 1) {
+                                throw new InvalidOperationException("The reserved SnowStorm game is missing.");
+                            }
+
+                            continue;
+                        }
+                    }
+
+                    if (refund) {
+                        connection.Execute("INSERT INTO snowwar_game_tokens (user_id, games) VALUES (@userId, 1) ON DUPLICATE KEY UPDATE games = games + 1",
+                            new { userId }, transaction);
+                    }
+                }
+
+                if (weekStart is { } week) {
+                    connection.Execute("INSERT INTO snowwar_scores (user_id, week_start, score, matches) VALUES (@UserId, @week, @Score, 1) ON DUPLICATE KEY UPDATE score = score + VALUES(score), matches = matches + 1",
+                        scores.Select(score => new { score.UserId, Score = Math.Max(0, score.Score), week = Date(week) }), transaction);
+                }
+
+                transaction.Commit();
+            }
+            finally {
+                foreach (var (userId, _) in scores) {
+                    if (_reserved.TryGetValue(userId, out var games)) {
+                        games.Pop();
+
+                        if (games.Count == 0) {
+                            _reserved.Remove(userId);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     public SnowStormLeaderboardPage LoadLeaderboard(SnowStormLeaderboardRequest request, DateTimeOffset now)

@@ -94,6 +94,8 @@ internal static class SnowStormTestSupport
 
         public void RefundGame(int userId) => Refunds.Add(userId);
 
+        public void ForfeitGame(int userId) { }
+
         public IReadOnlyDictionary<int, int> GetTotalScores(IReadOnlyCollection<int> userIds) => userIds.ToDictionary(id => id, id => 120);
 
         public void RecordScores(DateOnly weekStart, IReadOnlyList<(int UserId, int Score)> scores) =>

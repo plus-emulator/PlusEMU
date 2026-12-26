@@ -218,6 +218,16 @@ internal sealed class SnowStormGame
             return;
         }
 
+        _background(() =>
+        {
+            try {
+                _store.ForfeitGame(player.UserId);
+            }
+            catch (Exception exception) {
+                _logger.LogError(exception, "Unable to charge a forfeited SnowStorm game to {UserId}", player.UserId);
+            }
+        });
+
         if (Participants.Count == 0) {
             Phase = SnowStormGamePhase.Ended;
             RematchEnd = now;
@@ -300,15 +310,17 @@ internal sealed class SnowStormGame
         Broadcast(new Game2GameEndingComposer(_config.RematchSeconds, result));
         var scores = result.Teams.SelectMany(team => team.Players).Select(player => (player.UserId, player.Score)).ToList();
 
-        foreach (var player in Participants) {
-            player.TotalScore += scores.FirstOrDefault(score => score.UserId == player.UserId).Score;
-        }
+        var players = Participants.ToArray();
 
         var week = SnowStormStore.WeekStart(now);
         _background(() =>
         {
             try {
                 _store.RecordScores(week, scores);
+
+                foreach (var player in players) {
+                    player.TotalScore += scores.First(score => score.UserId == player.UserId).Score;
+                }
             }
             catch (Exception exception) {
                 _logger.LogError(exception, "Unable to record the scores of SnowStorm game {GameId}", Id);

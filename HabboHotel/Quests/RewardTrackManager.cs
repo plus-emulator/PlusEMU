@@ -14,7 +14,6 @@ using Plus.Database;
 using Plus.HabboHotel.Badges;
 using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Catalog;
-using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Habbicons;
 using Plus.HabboHotel.Items;
@@ -344,7 +343,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 var costCredits = Math.Max(0, track.PremiumCostCredits);
                 var costDiamonds = Math.Max(0, track.PremiumCostDiamonds);
 
-                var bought = MarketplaceCommit.Guard(habbo, () => BuyPremium(habbo.Id, track, costCredits, costDiamonds, quote.Points, now));
+                var bought = BuyPremium(habbo, track, costCredits, costDiamonds, quote.Points, now);
 
                 if (bought == null) {
                     return;
@@ -357,8 +356,6 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                     return;
                 }
 
-                habbo.Credits = quote.Credits;
-                habbo.Diamonds = quote.Diamonds;
                 state.ApplyPremium(quote.Points);
 
                 if (costCredits > 0) {
@@ -451,65 +448,34 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
 
     private Delivered? StoreClaim(Habbo habbo, RewardTrack track, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
     {
-        if (grant is not RewardTrackCurrencyGrant currency) {
-            return InsertClaim(habbo, track, prizeId, grant, claimedAt);
-        }
-
-        lock (habbo.WalletSync) {
-            if (habbo.WalletClosed) {
-                _logger.LogError("Reward track claim skipped because the wallet is closed for user {UserId}", habbo.Id);
-
-                return null;
-            }
-
-            var balance = currency.Type == ProductItemType.Credits ? habbo.Credits : habbo.Currencies[currency.Type];
-
-            if ((long)balance + currency.Amount > int.MaxValue) {
-                return null;
-            }
-
-            if (MarketplaceCommit.Guard(habbo, () => InsertClaim(habbo, track, prizeId, grant, claimedAt)) is not { } delivered) {
-                return null;
-            }
-
-            if (currency.Type == ProductItemType.Credits) {
-                habbo.Credits += currency.Amount;
-            }
-            else {
-                habbo.Currencies[currency.Type] += currency.Amount;
-            }
-
-            return delivered;
-        }
-    }
-
-    private Delivered? InsertClaim(Habbo habbo, RewardTrack track, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
-    {
         var userId = habbo.Id;
         var trackId = track.Id;
+        var delivered = new Delivered([], [], null);
+        var currency = grant as RewardTrackCurrencyGrant;
+        var credits = currency?.Type == ProductItemType.Credits ? currency.Amount : 0;
+        var points = currency != null && currency.Type != ProductItemType.Credits ? currency.Amount : 0;
 
         try {
-            using var connection = _database.Connection();
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
+            return WalletTransaction.Apply(_database, habbo, credits, points, currency?.Type ?? 0, Store) ? delivered : null;
+        }
+        catch (Exception exception) when (!habbo.CurrencyPersistenceUncertain) {
+            _logger.LogError(exception, "Reward track claim write failed for user {UserId} prize {PrizeId}", userId, prizeId);
 
+            return null;
+        }
+
+        bool Store(IDbConnection connection, IDbTransaction transaction)
+        {
             // The shared row lock makes a staff disable wait until this claim commits, so a claim never pays after it.
             if (!_campaigns.LockLive(track.CampaignId, claimedAt, connection, transaction)) {
-                return null;
+                return false;
             }
 
             connection.Execute(
                 "INSERT INTO users_reward_track_prizes (user_id, track_id, prize_id, claimed_at) VALUES (@userId, @trackId, @prizeId, @claimedAt)",
                 new { userId, trackId, prizeId, claimedAt = claimedAt.UtcDateTime }, transaction);
-            var delivered = new Delivered([], [], null);
 
             switch (grant) {
-                case RewardTrackCurrencyGrant { Type: ProductItemType.Credits } credits:
-                    connection.Execute("UPDATE users SET credits = credits + @amount WHERE id = @userId", new { userId, amount = credits.Amount }, transaction);
-                    break;
-                case RewardTrackCurrencyGrant points:
-                    UserCurrencyStore.Add(connection, userId, points.Type, points.Amount, transaction);
-                    break;
                 case RewardTrackBadgeGrant badge:
                     // An owned badge keeps its slot.
                     connection.Execute(
@@ -520,7 +486,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                     delivered = delivered with { Items = FurniDelivery.Create(_itemFactory!, connection, transaction, habbo, furni.Definition, furni.ExtraData, furni.Amount, 0, 0) };
 
                     if (delivered.Items.Count == 0) {
-                        return null;
+                        return false;
                     }
 
                     break;
@@ -535,14 +501,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                     break;
             }
 
-            UserMaintenanceStore.CommitWallet(transaction, grant is RewardTrackCurrencyGrant);
-
-            return delivered;
-        }
-        catch (Exception exception) when (exception is not MarketplaceOutcomeUnknownException) {
-            _logger.LogError(exception, "Reward track claim write failed for user {UserId} prize {PrizeId}", userId, prizeId);
-
-            return null;
+            return true;
         }
     }
 
@@ -584,28 +543,34 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     }
 
     /// <summary>Ok, NotEnoughCurrency, or Unknown when the campaign is no longer live. Null when the write failed.</summary>
-    private RewardTrackResults? BuyPremium(int userId, RewardTrack track, int credits, int diamonds, int points, DateTimeOffset now)
+    private RewardTrackResults? BuyPremium(Habbo habbo, RewardTrack track, int credits, int diamonds, int points, DateTimeOffset now)
     {
+        var userId = habbo.Id;
         var trackId = track.Id;
+        var refused = RewardTrackResults.NotEnoughCurrency;
 
         try {
-            using var connection = _database.Connection();
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
+            return WalletTransaction.Apply(_database, habbo, -credits, -diamonds, ActivityPointType.Diamonds, Store) ? RewardTrackResults.Ok : refused;
+        }
+        catch (Exception exception) when (!habbo.CurrencyPersistenceUncertain) {
+            _logger.LogError(exception, "Reward track premium write failed for user {UserId} track {TrackId}", userId, trackId);
 
+            return null;
+        }
+
+        bool Store(IDbConnection connection, IDbTransaction transaction)
+        {
             if (!_campaigns.LockLive(track.CampaignId, now, connection, transaction)) {
-                return RewardTrackResults.Unknown;
+                refused = RewardTrackResults.Unknown;
+
+                return false;
             }
 
-            var balance = connection.QuerySingleOrDefault<int?>("SELECT credits FROM users WHERE id = @userId FOR UPDATE", new { userId }, transaction);
-
-            if (balance == null || balance < credits ||
-                UserCurrencyStore.Get(connection, userId, ActivityPointType.Diamonds, transaction, forUpdate: true) < diamonds) {
-                return RewardTrackResults.NotEnoughCurrency;
+            if (credits > 0 && connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id = @userId", new { userId }, transaction) < credits ||
+                diamonds > 0 && UserCurrencyStore.Get(connection, userId, ActivityPointType.Diamonds, transaction, forUpdate: true) < diamonds) {
+                return false;
             }
 
-            connection.Execute("UPDATE users SET credits = credits - @credits WHERE id = @userId", new { userId, credits }, transaction);
-            UserCurrencyStore.Add(connection, userId, ActivityPointType.Diamonds, -diamonds, transaction);
             connection.Execute(
                 """
                 INSERT INTO users_reward_tracks (user_id, track_id, points, premium)
@@ -613,14 +578,8 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 ON DUPLICATE KEY UPDATE points = VALUES(points), premium = 1
                 """,
                 new { userId, trackId, points }, transaction);
-            UserMaintenanceStore.CommitWallet(transaction, credits != 0 || diamonds != 0);
 
-            return RewardTrackResults.Ok;
-        }
-        catch (Exception exception) when (exception is not MarketplaceOutcomeUnknownException) {
-            _logger.LogError(exception, "Reward track premium write failed for user {UserId} track {TrackId}", userId, trackId);
-
-            return null;
+            return true;
         }
     }
 

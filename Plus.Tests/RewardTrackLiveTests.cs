@@ -1081,7 +1081,7 @@ public class RewardTrackLiveTests
         private FakeDatabase Owner => ((FakeConnection)DbConnection!).Store;
         public override void Cancel() { }
         public override void Prepare() { }
-        public override object? ExecuteScalar() => null;
+        public override object? ExecuteScalar() => CommandText.StartsWith("SELECT id FROM users") ? 7 : null;
         protected override DbParameter CreateDbParameter() => new FakeParameter();
 
         public override int ExecuteNonQuery()

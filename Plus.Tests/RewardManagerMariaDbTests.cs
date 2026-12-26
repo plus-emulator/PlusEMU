@@ -62,7 +62,6 @@ public sealed class RewardManagerMariaDbTests
             INSERT INTO badge_definitions (code) VALUES ('WELCOME7');
             INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
             VALUES ('2020-01-01', '2099-01-01', 'badge', 'WELCOME7', 'Welcome');
-            CREATE TRIGGER refuse BEFORE INSERT ON server_reward_logs FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refused';
             """);
         var user = new Habbo { Id = 7, Inventory = new() };
         var (client, sent) = HabbiconTestSupport.Client(user);
@@ -72,12 +71,16 @@ public sealed class RewardManagerMariaDbTests
         var manager = new RewardManager(database, badges, TimeProvider.System);
         await manager.Start();
 
-        await Assert.ThrowsAsync<MySqlException>(() => manager.CheckRewards(client));
-        Assert.Empty(connection.Query<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
-        Assert.False(user.Inventory.Badges.HasBadge("WELCOME7"));
-        Assert.Empty(sent);
+        foreach (var table in new[] { "server_reward_logs", "user_badges" }) {
+            connection.Execute($"CREATE TRIGGER refuse BEFORE INSERT ON {table} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='refused'");
+            await Assert.ThrowsAsync<MySqlException>(() => manager.CheckRewards(client));
+            Assert.Empty(connection.Query<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
+            Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
+            Assert.False(user.Inventory.Badges.HasBadge("WELCOME7"));
+            Assert.Empty(sent);
+            connection.Execute("DROP TRIGGER refuse");
+        }
 
-        connection.Execute("DROP TRIGGER refuse");
         await manager.CheckRewards(client);
         Assert.Equal("WELCOME7", connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
         Assert.True(user.Inventory.Badges.HasBadge("WELCOME7"));

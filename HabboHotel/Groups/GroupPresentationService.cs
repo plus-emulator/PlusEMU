@@ -33,9 +33,15 @@ public sealed record GroupMembersPresentation(
     public const int Invited = 5;
 }
 
-public sealed record BadgePartPresentation(int EditorId, int CodeId, string AssetOne, string AssetTwo);
+public sealed record BadgePartPresentation(int EditorId, int CodeId, string AssetOne, string AssetTwo)
+{
+    public static BadgePartPresentation Capture(GroupBadgeParts part) => new(part.EditorId, part.Id, part.AssetOne, part.AssetTwo);
+}
 
-public sealed record BadgeColourPresentation(int Id, string Colour);
+public sealed record BadgeColourPresentation(int Id, string Colour)
+{
+    public static BadgeColourPresentation Capture(GroupColours colour) => new(colour.Id, colour.Colour);
+}
 
 public sealed record BadgeEditorPresentation(
     ImmutableArray<BadgePartPresentation> Bases,
@@ -145,11 +151,11 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
     public void ShowBadgeEditor(GameClient session)
     {
         var presentation = new BadgeEditorPresentation(
-            groups.BadgeBases.Select(CapturePart).ToImmutableArray(),
-            groups.BadgeSymbols.Select(CapturePart).ToImmutableArray(),
-            groups.BadgeBaseColours.Select(CaptureColour).ToImmutableArray(),
-            groups.BadgeSymbolColours.Select(CaptureColour).ToImmutableArray(),
-            groups.BadgeBackColours.Select(CaptureColour).ToImmutableArray());
+            groups.BadgeBases.Select(BadgePartPresentation.Capture).ToImmutableArray(),
+            groups.BadgeSymbols.Select(BadgePartPresentation.Capture).ToImmutableArray(),
+            groups.BadgeBaseColours.Select(BadgeColourPresentation.Capture).ToImmutableArray(),
+            groups.BadgeSymbolColours.Select(BadgeColourPresentation.Capture).ToImmutableArray(),
+            groups.BadgeBackColours.Select(BadgeColourPresentation.Capture).ToImmutableArray());
         session.Send(new BadgeEditorPartsComposer(presentation));
     }
 
@@ -172,10 +178,4 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
 
         return text.Length > MaxQueryLength ? text[..MaxQueryLength] : text;
     }
-
-    private static BadgePartPresentation CapturePart(GroupBadgeParts part) =>
-        new(part.EditorId, part.Id, part.AssetOne, part.AssetTwo);
-
-    private static BadgeColourPresentation CaptureColour(GroupColours colour) =>
-        new(colour.Id, colour.Colour);
 }

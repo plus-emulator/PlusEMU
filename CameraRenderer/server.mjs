@@ -7,10 +7,12 @@ import stripJsonComments from 'strip-json-comments';
 import { adImageAddress, createAdImages } from './ad-images.mjs';
 import { createAssetCache, freshness } from './asset-cache.mjs';
 import { createAvatarStore } from './avatar-store.mjs';
+import { createBadgeImages } from './badge-images.mjs';
 import { animatedPng, avatarRequest, avatarSettings, AVATAR_ROOM_ID, loopLength } from './avatar.mjs';
+import { createEnabledPlugins } from './enabled-plugins.mjs';
 import { createFurnitureDataSource, fetchCameraData } from './furniture-data.mjs';
 import { graphicsWork, openGraphics } from './graphics.mjs';
-import { allowedBrowserRequest, assetLayout, authorized, buildEffectCatalogue, cameraEffectAsset, containedPath, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_AVATAR_QUEUE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, PREPARE_DEADLINE_MS, QUEUE_WAIT_MS, SMALL_PNG_SIZE, validPng, validateJob, validatePreparation } from './security.mjs';
+import { allowedBrowserRequest, assetLayout, authorized, buildEffectCatalogue, cameraEffectAsset, containedPath, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_AVATAR_QUEUE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, PREPARE_DEADLINE_MS, QUEUE_WAIT_MS, SMALL_PNG_SIZE, spoilsPhoto, validPng, validateJob, validatePreparation } from './security.mjs';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const secret = process.env.CAMERA_RENDERER_SECRET;
@@ -52,7 +54,9 @@ async function currentCatalogue() {
     return furniture;
 }
 const configuration = {};
-for (const filename of [process.env.CAMERA_RENDERER_CONFIG, process.env.CAMERA_UI_CONFIG].filter(Boolean)) Object.assign(configuration, JSON.parse(stripJsonComments(await readFile(filename, 'utf8'))));
+const configurationFiles = [process.env.CAMERA_RENDERER_CONFIG, process.env.CAMERA_UI_CONFIG].filter(Boolean);
+const enabledPlugins = createEnabledPlugins(configurationFiles);
+for (const filename of configurationFiles) Object.assign(configuration, JSON.parse(stripJsonComments(await readFile(filename, 'utf8'))));
 // Room ads on the hotel's own image library are read from disk; the hotel may sit on a private address.
 const hotelImages = adImageAddress(configuration['image.library.url'])?.replace(/\/?$/, '/');
 const adImages = createAdImages({
@@ -62,7 +66,14 @@ const adImages = createAdImages({
         catch { return null; }
     }
 });
+const badgeImages = createBadgeImages({
+    configuration: { ...configuration },
+    origin,
+    file: name => safeFile(images, name),
+    download: async (address, signal) => (await fetchCameraData(address, {}, signal)).body
+});
 Object.assign(configuration, {
+    'badge.asset.url': badgeImages.pageAddress,
     'socket.url': '', 'image.library.url': `${origin}/c_images/`,
     'furnidata.url': `${origin}/gamedata/FurnitureData.json`,
     'productdata.url': `${origin}/gamedata/ProductData.json`,
@@ -147,7 +158,8 @@ async function createPage(abort, furniture) {
     const context = await (await browser).newContext({viewport:{width:2048,height:2048},deviceScaleFactor:1,extraHTTPHeaders:{Authorization:`Bearer ${secret}`}});
     if (abort) abort.context = context;
     if (abort?.done) throw new Error('Camera render timed out');
-    const slot = { context, page: null, graphics: null, busy: true, preparing: null, roomId: 0, geometry: null, usedAt: 0, failures: [], furnitureVersion: furniture.version };
+    const slot = { context, page: null, graphics: null, busy: true, preparing: null, roomId: 0, geometry: null, usedAt: 0, failures: [], drawing: false, furnitureVersion: furniture.version };
+    const failed = (href, reason) => { if (spoilsPhoto(href, slot.drawing)) slot.failures.push(reason); };
     try {
         await context.route('**/*', async route => {
             const request = route.request();
@@ -158,20 +170,29 @@ async function createPage(abort, furniture) {
                 catch (error) { console.error(`Room ad image failed: ${href}: ${error.message}`); await route.fulfill({ status: 404, headers }); }
                 return;
             }
-            if (!allowedBrowserRequest(request.method(), href, origin, catalogue)) { slot.failures.push('Blocked asset request: '+href); console.error('Blocked camera asset: '+href); await route.abort(); return; }
+            if (request.method() === 'GET' && badgeImages.has(href)) {
+                try { await route.fulfill({ status: 200, ...await badgeImages.load(href) }); }
+                catch (error) { console.error(`Badge image failed: ${href}: ${error.message}`); await route.fulfill({ status: 404 }); }
+                return;
+            }
+            if (!allowedBrowserRequest(request.method(), href, origin, catalogue)) { failed(href, 'Blocked asset request: '+href); console.error('Blocked camera asset: '+href); await route.abort(); return; }
             // Pin one catalogue to the page for its entire lifetime, including concurrent jobs.
             if (new URL(href).pathname === '/gamedata/FurnitureData.json') { await route.fulfill({ contentType: 'application/json', body: furniture.body }); return; }
             await route.continue();
         });
         await context.addInitScript(config => { window.cameraConfiguration = config; window.WebSocket = class {constructor(){throw new Error('Game sockets are disabled in trusted rendering');}}; }, pageConfig);
+        // The page says when its room is complete and plugins start to draw in it.
+        await context.exposeBinding('cameraDrawing', () => { slot.drawing = true; });
         const page = await context.newPage();
         slot.page = page;
         page.on('pageerror', error => console.error('Camera page error: '+error.message));
         page.on('console', message => { if(message.type()==='error') console.error('Camera page: '+message.text()); });
         // A missing wall photo stays an empty frame, as it does in the client.
-        // A room ad image that cannot load stays empty, as it does in the client.
-        page.on('response', response => { const path = new URL(response.url()).pathname; if (response.status() >= 400 && !mediaPath.test(path) && !adImages.has(response.url())) { slot.failures.push('Missing trusted asset: '+path); console.error('Missing camera asset: '+path); } });
-        page.on('requestfailed', request => { if (!adImages.has(request.url())) slot.failures.push('Failed trusted asset: '+request.url()); });
+        // A room ad or badge image that cannot load stays empty, as it does in the client. A photo does without a
+        // plugin whose files are missing.
+        const optional = href => adImages.has(href) || badgeImages.has(href) || new URL(href).pathname.startsWith('/page/plugins/');
+        page.on('response', response => { const path = new URL(response.url()).pathname; if (response.status() >= 400 && !mediaPath.test(path) && !optional(response.url())) { failed(response.url(), 'Missing trusted asset: '+path); console.error('Missing camera asset: '+path); } });
+        page.on('requestfailed', request => { if (!optional(request.url())) failed(request.url(), 'Failed trusted asset: '+request.url()); });
         await page.goto(`${origin}/page/camera.html`, {waitUntil:'load',timeout:15000});
         await page.waitForFunction(() => window.cameraReady === true, {timeout:15000});
         slot.graphics = await openGraphics(page);
@@ -212,7 +233,7 @@ async function borrowIdlePage(abort, roomId, geometry) {
             const preparing = current.filter(entry => entry.preparing);
             const idle = current.filter(entry => !entry.preparing);
             const slot = selectIdlePage(idle, roomId, geometry);
-            if (slot) { slot.busy = true; slot.roomId = roomId; slot.geometry = geometry; slot.usedAt = performance.now(); slot.failures.length = 0; return { slot }; }
+            if (slot) { slot.busy = true; slot.roomId = roomId; slot.geometry = geometry; slot.usedAt = performance.now(); slot.failures.length = 0; slot.drawing = false; return { slot }; }
             // A preparation may still be loading furniture since removed, so it is waited for only without a free page.
             const same = preparing.find(entry => entry.roomId === roomId);
             if (same) return { wait: same.preparing };
@@ -283,6 +304,7 @@ async function prepare(request) {
             slot.geometry = geometry;
             slot.usedAt = performance.now();
             slot.failures.length = 0;
+            slot.drawing = false;
             const loading = slot.page.evaluate(async body => {
                 if (typeof window.cameraPrepare !== 'function') throw new Error('Camera preparation is unavailable');
                 await window.cameraPrepare(JSON.parse(body));
@@ -459,6 +481,7 @@ const server = http.createServer(async (request, response) => {
             if (!body) {response.writeHead(413).end(); return;}
             const job = validateJob(body,catalogue);
             adImages.allow(job.scene);
+            if (job.scene.plugins) job.scene.plugins = await enabledPlugins(job.scene.plugins);
             const result=await render(job);
             response.setHeader('Content-Type','application/json'); response.end(JSON.stringify(result)); return;
         }

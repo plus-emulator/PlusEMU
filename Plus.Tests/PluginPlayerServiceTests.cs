@@ -1,6 +1,7 @@
 using System.Data;
 using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Core.FigureData;
 using Plus.Database;
@@ -174,6 +175,16 @@ public sealed class PluginPlayerServiceTests
         profiles.ApplyMannequin(_client, new FigureUpdateRequest("F", "hr-6"));
 
         Assert.Equal(["changed 7 owner hr-5 M old", "changed 7 owner hr-5 M hey", "changed 7 owner hr-6 F hey"], _events.Seen);
+    }
+
+    [Fact]
+    public void TheClientOfThePlayerGetsTheNewLookOfAMannequin()
+    {
+        Profiles().ApplyMannequin(_client, new FigureUpdateRequest("f", "hr-6"));
+
+        var body = new FlashIncomingPacket { Buffer = Assert.Single(_sent, packet => packet.Header == ServerPacketHeader.AvatarAspectUpdateComposer).Payload };
+        Assert.Equal("hr-6", body.ReadString());
+        Assert.Equal("F", body.ReadString());
     }
 
     [Fact]

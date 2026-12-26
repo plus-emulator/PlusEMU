@@ -219,10 +219,8 @@ public sealed class RoomItemMetadataService(IRoomItemMetadataStore store, IFigur
         }
 
         var name = fields.Length >= 3 ? fields[2] : "Default";
-        var figure = string.Join('.', figures.ProcessFigure(habbo.Look, habbo.Gender,
-                wardrobe.GetClothingParts, ClubAccess.LevelFor(habbo.Access))
-            .Split('.').Where(part => !part.Contains("hr") && !part.Contains("hd") && !part.Contains("he")
-                && !part.Contains("ea") && !part.Contains("ha"))).TrimEnd('.');
+        var figure = MannequinOutfit.ClothesOf(figures.ProcessFigure(habbo.Look, habbo.Gender,
+            wardrobe.GetClothingParts, ClubAccess.LevelFor(habbo.Access)));
         var data = $"{habbo.Gender.ToLowerInvariant()}{(char)5}{figure}{(char)5}{name}";
         store.SetMannequinData(item.Id, room.Id, data);
         item.LegacyDataString = data;
@@ -253,7 +251,7 @@ public sealed class RoomItemMetadataService(IRoomItemMetadataStore store, IFigur
         var fields = item.LegacyDataString.Split((char)5);
         var data = fields.Length >= 2
             ? $"{fields[0]}{(char)5}{fields[1]}{(char)5}{name}"
-            : $"m{(char)5}.ch-210-1321.lg-285-92{(char)5}{name}";
+            : $"m{(char)5}{MannequinOutfit.Plain}{(char)5}{name}";
         store.SetMannequinData(item.Id, room.RoomId, data);
         item.LegacyDataString = data;
         item.UpdateState(true, true);

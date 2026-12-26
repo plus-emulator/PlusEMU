@@ -24,6 +24,9 @@ internal sealed partial class PluginManager
     private const int LongestErrorText = 200;
     private const int ErrorsKept = 5;
 
+    /// <summary>How long a photo waits for what plugins draw in it.</summary>
+    internal static readonly TimeSpan PhotoWait = TimeSpan.FromMilliseconds(500);
+
     private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
 
@@ -85,6 +88,39 @@ internal sealed partial class PluginManager
         Interlocked.Increment(ref entry.MessagesIn);
     }
 
+    /// <summary>
+    /// Asks every running plugin that draws in photos, all at once. A photo has negative request numbers, which a client cannot send,
+    /// so the answer goes to the photo and not to the player.
+    /// </summary>
+    public async Task<IReadOnlyList<PluginPhoto>> PhotoAsync(int playerId)
+    {
+        var answers = await Task.WhenAll(_entries.Values.Where(entry => entry.State == PluginState.Active && entry.Manifest.Photo != null)
+            .OrderBy(entry => entry.Manifest.Id, StringComparer.Ordinal).Select(entry => AskForPhotoAsync(entry, playerId)).ToArray());
+
+        return answers.OfType<PluginPhoto>().ToArray();
+    }
+
+    private async Task<PluginPhoto?> AskForPhotoAsync(Entry entry, int playerId)
+    {
+        var number = entry.Photos.BeginAsync(PhotoWait, out var reply);
+
+        if (!SendInvoke(entry, EventItem.ClientMessage, WireCodec.Encode(new ClientMessageIn(playerId, entry.Manifest.Photo!, PhotoRequest(number), "{}"u8.ToArray())))) {
+            entry.Photos.Remove(number);
+
+            return null;
+        }
+
+        if (await reply is not { } answer) {
+            return null;
+        }
+
+        using var document = Parse(answer.Body);
+
+        return document?.RootElement is { ValueKind: JsonValueKind.Object } data ? new(entry.Manifest.Id, data.Clone()) : null;
+    }
+
+    private static int PhotoRequest(uint number) => (int)(number | 0x8000_0000);
+
     /// <summary>Runs a call of a plugin that sends a message to a client. A message for a client part that is not ready is dropped and counted, which is not an error.</summary>
     private CallOutcome SendToClient(Entry member, ClientMessageOut message)
     {
@@ -98,6 +134,13 @@ internal sealed partial class PluginManager
             refused = new(CallStatus.Invalid, $"A message to a client has at most {PluginChannel.LargestToClient / 1024} KB of JSON.");
         }
         else if (message.Request < 0) {
+            // An answer that comes after the wait has no photo any more.
+            if (message.Name == member.Manifest.Photo) {
+                member.Photos.Complete((uint)message.Request & 0x7FFF_FFFF, new(0, "", message.Body));
+
+                return CallStatus.Ok;
+            }
+
             refused = new(CallStatus.Invalid, "A request number is 0 or more.");
         }
 

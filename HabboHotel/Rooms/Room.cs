@@ -105,6 +105,8 @@ public class Room
     }
 
 
+    internal IGroupManager? Groups => _groups;
+
     // Guild furniture shows its group's badge and colours.
     internal GuildFurnitureAppearance? FindGuildAppearance(int groupId) => GuildFurnitureAppearance.Find(_groups, groupId);
 

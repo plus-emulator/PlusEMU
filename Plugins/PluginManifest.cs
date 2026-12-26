@@ -2,6 +2,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
 
@@ -14,6 +15,9 @@ public sealed class PluginRejectedException : Exception
 /// <summary>What a plugin says about itself in its plugin.json file.</summary>
 public sealed partial record PluginManifest(string Id, string Name, string Version, IReadOnlyList<string> Authors, string Sdk, int Messages)
 {
+    /// <summary>The request of this plugin whose answer its client part draws in photos, or null.</summary>
+    public string? Photo { get; init; }
+
     /// <summary>The SDK version of this emulator. A plugin built for a newer one is refused.</summary>
     public const string HostSdk = "1.8";
 
@@ -79,7 +83,7 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
 
         RequireSdk(sdk);
 
-        return new(id, name, version, ReadAuthors(root), sdk, ReadMessages(root));
+        return new(id, name, version, ReadAuthors(root), sdk, ReadMessages(root)) { Photo = ReadPhoto(root, id) };
     }
 
     private static string Text(JsonElement root, string field) =>
@@ -109,6 +113,17 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
         return messages.ValueKind == JsonValueKind.Number && messages.TryGetInt32(out var number) && number >= 0
             ? number
             : throw new PluginRejectedException("The value of 'messages' must be a whole number of 0 or more.");
+    }
+
+    private static string? ReadPhoto(JsonElement root, string id)
+    {
+        if (!root.TryGetProperty("photo", out _)) {
+            return null;
+        }
+
+        var photo = Text(root, "photo");
+
+        return PluginChannel.IsMessageOf(id, photo) ? photo : throw new PluginRejectedException($"The value of 'photo' must be the name of a request of this plugin, such as '{id}.state'.");
     }
 
     private static void RequireSdk(string sdk)

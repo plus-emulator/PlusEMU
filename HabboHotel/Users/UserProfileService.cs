@@ -76,6 +76,7 @@ public sealed class UserProfileService(
         habbo.Look = look;
         habbo.Gender = gender;
         habbo.ProfileChanged();
+        session.Send(new AvatarAspectUpdateComposer(look, gender));
         var room = habbo.CurrentRoom;
         var user = room?.GetRoomUserManager().GetRoomUserByHabbo(habbo.Username);
 

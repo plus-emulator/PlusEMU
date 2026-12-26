@@ -31,7 +31,7 @@ internal sealed record RoomItemTransferEntry(Item Item, long Placement, ItemDefi
 
 public partial class RoomItemHandling
 {
-    // This gate precedes item NavSync; no room/engine/packet callback is invoked while it is held.
+    // Take _payloadGate before item.NavSync. Keep callbacks outside the gate.
     private readonly object _payloadGate = new();
     private readonly Dictionary<uint, HighscoreBatch> _pendingHighscores = [];
     private readonly Dictionary<uint, RoomItemTransfer> _payloadTransfers = [];

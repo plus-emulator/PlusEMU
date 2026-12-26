@@ -14,7 +14,7 @@ namespace Plus.Communication.Worker;
 internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, INitroServer nitro, ILogger<WorkerSupervisor> logger)
 {
     private static readonly TimeSpan CrashWindow = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(15);
+    internal static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(15);
     private WorkerStart _start = new(false, []);
     private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile FrameConnection? _pipe;

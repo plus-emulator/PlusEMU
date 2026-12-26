@@ -197,9 +197,9 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                     await Signal(host, "-CONT");
                 }
 
-                await Task.Delay(500);
-                File.WriteAllText(path, "");
                 await Task.Delay(TimeSpan.FromSeconds(2));
+                File.WriteAllText(path, "");
+                await Task.Delay(500);
                 Assert.False(worker.HasExited);
                 await client.Send(LatencyPingRequestEvent, 17);
                 Assert.Equal(17, (await client.Receive(LatencyPingResponseComposer)).ReadInt());

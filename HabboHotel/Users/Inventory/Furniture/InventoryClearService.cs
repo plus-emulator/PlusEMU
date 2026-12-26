@@ -3,7 +3,6 @@ using Dapper;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
 using Plus.Database;
-using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Rooms;
@@ -21,10 +20,10 @@ public sealed record InventoryClearResult(IReadOnlyList<uint> Deleted, IReadOnly
 
 public interface IInventoryClearStore
 {
-    InventoryClearResult DeleteAll(int userId, int liveCredits);
+    InventoryClearResult DeleteAll(Habbo habbo);
 
     /// <summary>Deletes these inventory items of the user, all or none. Null, with nothing deleted, when one of them cannot be deleted, such as a chest with furni inside.</summary>
-    InventoryClearResult? Delete(int userId, int liveCredits, IReadOnlyCollection<uint> itemIds);
+    InventoryClearResult? Delete(Habbo habbo, IReadOnlyCollection<uint> itemIds);
     InventoryItem? AvailableDisc(uint discId, uint ownerId);
 }
 
@@ -37,15 +36,17 @@ public sealed class InventoryClearStore(IDatabase database, IItemDataManager def
         return RoomMusicStore.ReadAvailableDisc(connection, definitions, discId, ownerId);
     }
 
-    public InventoryClearResult DeleteAll(int userId, int liveCredits) => Delete(userId, liveCredits, null, keepAll: false)!;
+    public InventoryClearResult DeleteAll(Habbo habbo) => Delete(habbo, null, keepAll: false)!;
 
-    public InventoryClearResult? Delete(int userId, int liveCredits, IReadOnlyCollection<uint> itemIds) =>
-        itemIds.Count == 0 ? null : Delete(userId, liveCredits, itemIds.Distinct().ToArray(), keepAll: true);
+    public InventoryClearResult? Delete(Habbo habbo, IReadOnlyCollection<uint> itemIds) =>
+        itemIds.Count == 0 ? null : Delete(habbo, itemIds.Distinct().ToArray(), keepAll: true);
 
     /// <param name="wanted">The items to delete, or null for the whole inventory.</param>
     /// <param name="keepAll">True when one item that cannot go stops the whole delete.</param>
-    private InventoryClearResult? Delete(int userId, int liveCredits, uint[]? wanted, bool keepAll)
+    private InventoryClearResult? Delete(Habbo habbo, uint[]? wanted, bool keepAll)
     {
+        var userId = habbo.Id;
+        var liveCredits = habbo.Credits;
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
@@ -105,7 +106,13 @@ public sealed class InventoryClearStore(IDatabase database, IItemDataManager def
         var map = definitions.Items;
         var released = discs.Where(disc => map.TryGetValue(disc.BaseItem, out var definition) && RoomMusicDefinition.IsDisc(definition))
             .Select(disc => RoomMusicDefinition.Inventory(disc.Id, disc.OwnerId, map[disc.BaseItem], disc.ExtraData, disc.LimitedNumber, disc.LimitedStack)).ToArray();
-        UserMaintenanceStore.CommitWallet(transaction, credits != liveCredits);
+
+        if (credits != liveCredits) {
+            WalletTransaction.Commit(habbo, transaction);
+        }
+        else {
+            transaction.Commit();
+        }
 
         return new(ids, released, (int)credits, credits - liveCredits, refunded.Count, kept.Count);
     }
@@ -197,7 +204,7 @@ public sealed class InventoryClearService(IInventoryClearStore store, IAccountSe
                             reserved.Add(item);
                         }
 
-                        deleted = MarketplaceCommit.Guard(habbo, () => store.Delete(habbo.Id, habbo.Credits, reserved.Select(item => item.Id).ToArray()));
+                        deleted = store.Delete(habbo, reserved.Select(item => item.Id).ToArray());
 
                         if (deleted == null) {
                             return false;
@@ -252,7 +259,7 @@ public sealed class InventoryClearService(IInventoryClearStore store, IAccountSe
                     return false;
                 }
 
-                cleared = MarketplaceCommit.Guard(habbo, () => store.DeleteAll(habbo.Id, habbo.Credits));
+                cleared = store.DeleteAll(habbo);
                 habbo.Credits = cleared.Credits;
 
                 foreach (var id in cleared.Deleted) {

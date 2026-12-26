@@ -526,7 +526,7 @@ public sealed class UserMaintenanceServiceTests
 
             return Read;
         }
-        public bool TryWriteCurrency(int userId, UserCurrency currency, int value, PluginGrantKey? key = null)
+        public bool TryWriteCurrency(Habbo habbo, UserCurrency currency, int value, PluginGrantKey? key = null)
         {
             beforeWrite?.Invoke();
 

@@ -24,7 +24,7 @@ public sealed class StaffCommandParameterTests
         var (actor, sent) = Giver(100);
         var store = new UserMaintenanceStore(db.Database);
         var currency = UserCurrency.From(type)!.Value;
-        Assert.True(store.TryWriteCurrency(actor.Id, currency, 90));
+        Assert.True(store.TryWriteCurrency(actor, currency, 90));
         using var services = new ServiceCollection().AddSingleton<IUserMaintenanceService>(
             new UserMaintenanceService(store, new AccountSessionGate(), new TestGameClientManager(_ => actor.Client))).BuildServiceProvider();
         var command = ActivatorUtilities.CreateInstance<GiveCommand>(services);

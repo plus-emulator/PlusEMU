@@ -1,7 +1,5 @@
-using System.Data;
 using Dapper;
 using Plus.Database;
-using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.Users.Grants;
 
 namespace Plus.HabboHotel.Users;
@@ -9,7 +7,7 @@ namespace Plus.HabboHotel.Users;
 public interface IUserMaintenanceStore
 {
     int? ReadCurrency(int userId, UserCurrency currency);
-    bool TryWriteCurrency(int userId, UserCurrency currency, int value, PluginGrantKey? key = null);
+    bool TryWriteCurrency(Habbo habbo, UserCurrency currency, int value, PluginGrantKey? key = null);
 
     /// <summary>Adds a signed delta to an offline balance in one locked transaction; the error is a <see cref="GrantOutcome"/> code.</summary>
     (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta, PluginGrantKey? key = null);
@@ -32,8 +30,9 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
     }
 
     // Existence is the row contract: the row is locked, must exist exactly once, and an identical value still succeeds.
-    public bool TryWriteCurrency(int userId, UserCurrency currency, int value, PluginGrantKey? key = null)
+    public bool TryWriteCurrency(Habbo habbo, UserCurrency currency, int value, PluginGrantKey? key = null)
     {
+        var userId = habbo.Id;
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
@@ -50,19 +49,9 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
             UserCurrencyStore.Set(connection, userId, currency.Type, value, transaction);
         }
 
-        CommitWallet(transaction);
+        WalletTransaction.Commit(habbo, transaction);
 
         return true;
-    }
-
-    internal static void CommitWallet(IDbTransaction transaction, bool walletChanged = true)
-    {
-        try {
-            transaction.Commit();
-        }
-        catch (Exception error) when (walletChanged) {
-            throw new MarketplaceOutcomeUnknownException(error);
-        }
     }
 
     public (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta, PluginGrantKey? key = null)

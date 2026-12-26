@@ -415,9 +415,9 @@ public sealed class FurnitureInventoryPersistenceTests
             Assert.Empty(failedClear.Sent);
             await connection.ExecuteAsync("DROP TRIGGER fail_inventory_clear");
 
-            store.DeleteAll(1, 0);
+            store.DeleteAll(failedClear.Habbo);
             Assert.Equal(new uint[] { 13, 14 }, await connection.QueryAsync<uint>("SELECT id FROM items ORDER BY id"));
-            store.DeleteAll(1, 0);
+            store.DeleteAll(failedClear.Habbo);
             Assert.Equal(new uint[] { 13, 14 }, await connection.QueryAsync<uint>("SELECT id FROM items ORDER BY id"));
 
             await connection.ExecuteAsync("DELETE FROM users WHERE id=2");
@@ -538,7 +538,7 @@ public sealed class FurnitureInventoryPersistenceTests
             var store = new InventoryClearStore(new TestDatabase(builder.ConnectionString), new Definitions(new ItemDefinition { Id = 100, Type = ItemType.Floor }));
 
             // The live wallet is authoritative, as for a chest withdrawal: 120 live plus 250 refunded.
-            var cleared = store.DeleteAll(1, 120);
+            var cleared = store.DeleteAll(new() { Id = 1, Credits = 120 });
 
             Assert.Equal(new uint[] { 10, 20, 21, 22 }, cleared.Deleted.Order());
             Assert.Equal((370, 250L, 3, 0), (cleared.Credits, cleared.RefundedCredits, cleared.RefundedChests, cleared.KeptChests));
@@ -550,7 +550,7 @@ public sealed class FurnitureInventoryPersistenceTests
                 "SELECT chest_id,item_id,is_deposit,coins FROM wired_chest_transaction_entries"));
             Assert.Equal((21u, (uint?)null, false, 250L), entry);
 
-            var overflow = store.DeleteAll(3, int.MaxValue - 100);
+            var overflow = store.DeleteAll(new() { Id = 3, Credits = int.MaxValue - 100 });
 
             Assert.Equal(new uint[] { 50, 52 }, overflow.Deleted.Order());
             Assert.Equal((int.MaxValue, 100L, 1, 1), (overflow.Credits, overflow.RefundedCredits, overflow.RefundedChests, overflow.KeptChests));
@@ -605,7 +605,8 @@ public sealed class FurnitureInventoryPersistenceTests
                 """);
             var store = new InventoryClearStore(new TestDatabase(builder.ConnectionString), new Definitions(new ItemDefinition { Id = 100, Type = ItemType.Floor }));
 
-            var deleted = store.Delete(1, 100, [10, 11]);
+            var habbo = new Habbo { Id = 1, Credits = 100 };
+            var deleted = store.Delete(habbo, [10, 11]);
 
             Assert.NotNull(deleted);
             Assert.Equal(new uint[] { 10, 11 }, deleted.Deleted.Order());
@@ -613,13 +614,13 @@ public sealed class FurnitureInventoryPersistenceTests
             Assert.Equal(new uint[] { 12, 13, 14, 20, 50 }, await connection.QueryAsync<uint>("SELECT id FROM items ORDER BY id"));
 
             // A furni in a room, of another player or gone stops the whole delete.
-            Assert.Null(store.Delete(1, 100, [12, 13]));
-            Assert.Null(store.Delete(1, 100, [12, 14]));
-            Assert.Null(store.Delete(1, 100, [12, 10]));
+            Assert.Null(store.Delete(habbo, [12, 13]));
+            Assert.Null(store.Delete(habbo, [12, 14]));
+            Assert.Null(store.Delete(habbo, [12, 10]));
             Assert.Equal(new uint[] { 12, 13, 14, 20, 50 }, await connection.QueryAsync<uint>("SELECT id FROM items ORDER BY id"));
 
             // A chest pays its coins into the wallet, as when the inventory is cleared.
-            var chest = store.Delete(1, 100, [20]);
+            var chest = store.Delete(habbo, [20]);
 
             Assert.NotNull(chest);
             Assert.Equal((350, 250L, 1), (chest.Credits, chest.RefundedCredits, chest.RefundedChests));
@@ -632,13 +633,14 @@ public sealed class FurnitureInventoryPersistenceTests
                 INSERT INTO wired_chests (item_id,kind,coins,capacity_level,settings) VALUES (21,0,0,0,'{}');
                 INSERT INTO items (id,user_id,room_id,base_item,extra_data,limited_number,limited_stack,chest_item_id) VALUES (22,0,0,100,'',0,0,21);
                 """);
-            Assert.Null(store.Delete(1, 350, [12, 21]));
+            habbo.Credits = chest.Credits;
+            Assert.Null(store.Delete(habbo, [12, 21]));
             Assert.Equal(new uint[] { 12, 21, 22 }, await connection.QueryAsync<uint>("SELECT id FROM items WHERE id IN (12,21,22) ORDER BY id"));
             await connection.ExecuteAsync("DELETE FROM items WHERE id=22");
-            Assert.NotNull(store.Delete(1, 350, [21]));
+            Assert.NotNull(store.Delete(habbo, [21]));
 
             // A chest whose coins do not fit in the wallet stays.
-            Assert.Null(store.Delete(3, int.MaxValue - 100, [50]));
+            Assert.Null(store.Delete(new() { Id = 3, Credits = int.MaxValue - 100 }, [50]));
             Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM items WHERE id=50"));
             Assert.Equal(2147483547, await connection.ExecuteScalarAsync<int>("SELECT credits FROM users WHERE id=3"));
         }
@@ -691,20 +693,20 @@ public sealed class FurnitureInventoryPersistenceTests
         public bool Refuse { get; init; }
         public IReadOnlyCollection<uint> Deleted { get; private set; } = [];
 
-        public InventoryClearResult? Delete(int userId, int liveCredits, IReadOnlyCollection<uint> itemIds)
+        public InventoryClearResult? Delete(Habbo habbo, IReadOnlyCollection<uint> itemIds)
         {
             Calls++;
-            LiveCredits = liveCredits;
+            LiveCredits = habbo.Credits;
             Deleted = itemIds.ToArray();
             before?.Invoke();
 
-            return Refuse ? null : Result ?? new(itemIds.ToArray(), [], liveCredits, 0, 0, 0);
+            return Refuse ? null : Result ?? new(itemIds.ToArray(), [], LiveCredits, 0, 0, 0);
         }
 
-        public InventoryClearResult DeleteAll(int userId, int liveCredits)
+        public InventoryClearResult DeleteAll(Habbo habbo)
         {
             Calls++;
-            LiveCredits = liveCredits;
+            LiveCredits = habbo.Credits;
             before?.Invoke();
 
             if (Failure != null) {
@@ -712,7 +714,7 @@ public sealed class FurnitureInventoryPersistenceTests
             }
 
             // The fixture inventory holds item 7 only.
-            return Result ?? new([7], [], liveCredits, 0, 0, 0);
+            return Result ?? new([7], [], LiveCredits, 0, 0, 0);
         }
     }
 

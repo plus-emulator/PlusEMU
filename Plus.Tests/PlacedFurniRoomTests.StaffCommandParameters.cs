@@ -1,4 +1,5 @@
 using Plus.Communication.Packets.Outgoing;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands.Administrator;
 using Plus.HabboHotel.Rooms.Chat.Commands.Moderator.Fun;
@@ -102,6 +103,24 @@ public partial class PlacedFurniRoomTests
 
         Assert.Equal(0, actor.DanceId);
         Assert.Equal([ServerPacketHeader.WhisperComposer], _client.Sent);
+    }
+
+    [Theory]
+    [InlineData("credits", "Credit(s)")]
+    [InlineData("duckets", "Ducket(s)")]
+    [InlineData("diamonds", "Diamond(s)")]
+    [InlineData("gotw", "GOTW point(s)")]
+    [InlineData("1001", "activity point(s) of type 1001")]
+    public async Task GiveWhispersTheCurrencyAndAmountToStaff(string currency, string label)
+    {
+        OwnerInRoom();
+        var actor = _client.GetHabbo();
+        actor.Access = EditorTestSupport.Access([PermissionKeys.CommandGiveCoins, PermissionKeys.CommandGivePixels,
+            PermissionKeys.CommandGiveDiamonds, PermissionKeys.CommandGiveGotw]);
+
+        await StaffCommandParameterTests.Give(actor).Execute(_client, _room, actor, [currency, "5"]);
+
+        Assert.Equal($"Successfully given 5 {label} to owner!", Assert.Single(WhisperTexts()));
     }
 
     private RoomUser OwnerInRoom()

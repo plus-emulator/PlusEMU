@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Data.Common;
 using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using Plus.HabboHotel.Permissions;
@@ -29,7 +30,7 @@ public sealed class StaffCommandParameterTests
         var command = ActivatorUtilities.CreateInstance<GiveCommand>(services);
         var table = type == -1 ? "users" : "user_currencies";
         db.Connection.Execute($"CREATE TRIGGER reject_give AFTER UPDATE ON {table} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='give failed'");
-        await command.Execute(actor.Client!, null!, actor, [name, "5"]);
+        await Assert.ThrowsAnyAsync<DbException>(() => command.Execute(actor.Client!, null!, actor, [name, "5"]));
         Assert.Equal(90, store.ReadCurrency(actor.Id, currency));
         Assert.Equal(100, Balance(actor, name));
         Assert.Empty(sent);

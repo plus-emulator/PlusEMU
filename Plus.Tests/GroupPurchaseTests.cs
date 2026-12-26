@@ -62,7 +62,11 @@ public class GroupPurchaseTests
                 throw new InvalidOperationException("write failed");
             }
 
-            args[7] = _group;
+            if (_createSucceeds) {
+                _client.GetHabbo().Credits -= (int)args[7]!;
+            }
+
+            args[8] = _group;
 
             return _createSucceeds;
         });

@@ -92,7 +92,7 @@ public sealed class GroupPurchaseService(
 
             try {
                 if (!groups.TryCreateGroup(habbo, prepared.Name, prepared.Description, request.RoomId,
-                        prepared.Badge, request.MainColour, request.SecondaryColour, out group)) {
+                        prepared.Badge, request.MainColour, request.SecondaryColour, cost, out group)) {
                     session.SendNotification(FailureMessage);
 
                     return;
@@ -106,7 +106,6 @@ public sealed class GroupPurchaseService(
                 return;
             }
 
-            habbo.Credits = checked(habbo.Credits - cost);
             session.Send(new CreditBalanceComposer(habbo.Credits));
             session.Send(new PurchaseOKComposer());
             room.GroupId = group.Id;

@@ -24,6 +24,9 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
     public Task StackOverflowKeepsThePlayerInTheRoom() => Recover("stack");
 
     [FoundationRuntimeDatabaseFact]
+    public Task OutOfMemoryKeepsThePlayerInTheRoom() => Recover("memory");
+
+    [FoundationRuntimeDatabaseFact]
     public Task FailFastKeepsThePlayerInTheRoom() => Recover("failfast");
 
     [FoundationRuntimeDatabaseFact]
@@ -48,14 +51,20 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
         await using var folder = new PluginHarness();
         var root = folder.Root;
         var port = Configure(root, connection);
-        using var host = Process.Start(new ProcessStartInfo(PluginHarness.Executable)
+        var start = new ProcessStartInfo(PluginHarness.Executable)
         {
             WorkingDirectory = root,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             Environment = { ["DOTNET_STARTUP_HOOKS"] = typeof(StartupHook).Assembly.Location }
-        })!;
+        };
+
+        if (fault == "memory") {
+            start.Environment["DOTNET_GCHeapHardLimit"] = (96 * 1024 * 1024).ToString("X");
+        }
+
+        using var host = Process.Start(start)!;
         var stdout = host.StandardOutput.ReadToEndAsync();
         var stderr = host.StandardError.ReadToEndAsync();
 

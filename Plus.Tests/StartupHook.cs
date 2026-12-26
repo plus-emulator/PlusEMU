@@ -27,6 +27,9 @@ internal static class StartupHook
             case "stack":
                 Overflow();
                 break;
+            case "memory":
+                GC.KeepAlive(new byte[128 * 1024 * 1024]);
+                break;
             case "exception":
                 throw new InvalidOperationException("Unhandled exception");
             case "failfast":

@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using Dapper;
 using Microsoft.Extensions.Logging;
 using Plus.Database;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.Items.MysteryBoxes;
 using Plus.HabboHotel.Users;
 
@@ -135,11 +136,11 @@ public sealed class DailyTaskStore(IDatabase database, ILogger<DailyTaskStore> l
                     new { userId, badge }, transaction);
             }
 
-            transaction.Commit();
+            UserMaintenanceStore.CommitWallet(transaction, grant.Credits != 0 || !grant.Points.IsEmpty);
 
             return DailyTaskClaimOutcome.Claimed;
         }
-        catch (Exception exception) {
+        catch (Exception exception) when (exception is not MarketplaceOutcomeUnknownException) {
             logger.LogError(exception, "Claiming daily task {TaskId} for user {UserId} failed", taskId, userId);
 
             return DailyTaskClaimOutcome.Failed;

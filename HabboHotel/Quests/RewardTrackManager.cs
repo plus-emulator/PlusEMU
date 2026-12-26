@@ -14,6 +14,7 @@ using Plus.Database;
 using Plus.HabboHotel.Badges;
 using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Catalog;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Habbicons;
 using Plus.HabboHotel.Items;
@@ -343,7 +344,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 var costCredits = Math.Max(0, track.PremiumCostCredits);
                 var costDiamonds = Math.Max(0, track.PremiumCostDiamonds);
 
-                var bought = BuyPremium(habbo.Id, track, costCredits, costDiamonds, quote.Points, now);
+                var bought = MarketplaceCommit.Guard(habbo, () => BuyPremium(habbo.Id, track, costCredits, costDiamonds, quote.Points, now));
 
                 if (bought == null) {
                     return;
@@ -467,7 +468,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 return null;
             }
 
-            if (InsertClaim(habbo, track, prizeId, grant, claimedAt) is not { } delivered) {
+            if (MarketplaceCommit.Guard(habbo, () => InsertClaim(habbo, track, prizeId, grant, claimedAt)) is not { } delivered) {
                 return null;
             }
 
@@ -534,11 +535,11 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                     break;
             }
 
-            transaction.Commit();
+            UserMaintenanceStore.CommitWallet(transaction, grant is RewardTrackCurrencyGrant);
 
             return delivered;
         }
-        catch (Exception exception) {
+        catch (Exception exception) when (exception is not MarketplaceOutcomeUnknownException) {
             _logger.LogError(exception, "Reward track claim write failed for user {UserId} prize {PrizeId}", userId, prizeId);
 
             return null;
@@ -612,11 +613,11 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 ON DUPLICATE KEY UPDATE points = VALUES(points), premium = 1
                 """,
                 new { userId, trackId, points }, transaction);
-            transaction.Commit();
+            UserMaintenanceStore.CommitWallet(transaction, credits != 0 || diamonds != 0);
 
             return RewardTrackResults.Ok;
         }
-        catch (Exception exception) {
+        catch (Exception exception) when (exception is not MarketplaceOutcomeUnknownException) {
             _logger.LogError(exception, "Reward track premium write failed for user {UserId} track {TrackId}", userId, trackId);
 
             return null;

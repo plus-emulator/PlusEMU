@@ -11,6 +11,7 @@ using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Core;
 using Plus.Core.Settings;
 using Plus.HabboHotel.Badges;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.MysteryBoxes;
 using Plus.HabboHotel.Subscriptions;
@@ -217,7 +218,7 @@ public sealed class DailyTaskManager(IDailyTaskStore store, ISettingsManager set
                     return;
                 }
 
-                outcome = store.Claim(habbo.Id, task.Id, grant, now);
+                outcome = MarketplaceCommit.Guard(habbo, () => store.Claim(habbo.Id, task.Id, grant, now));
 
                 if (outcome == DailyTaskClaimOutcome.Claimed) {
                     habbo.Credits += grant.Credits;

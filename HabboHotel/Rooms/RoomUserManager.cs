@@ -773,7 +773,7 @@ public partial class RoomUserManager
     {
         List<RoomPetSave>? changes = null;
 
-        foreach (var user in _pets.Values) {
+        foreach (var (_, user) in _pets) {
             if (user.PetData is not { PetId: > 0 } pet || pet.DbState == PetDatabaseUpdateState.Updated) {
                 continue;
             }

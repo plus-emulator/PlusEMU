@@ -529,13 +529,7 @@ public class Room
 
         _regularSave = Task.Run(() =>
         {
-            try {
-                furniture?.Invoke();
-            }
-            catch (Exception error) {
-                ExceptionLogger.LogException(error);
-            }
-
+            furniture?.Invoke();
             pets?.Invoke();
         });
     }

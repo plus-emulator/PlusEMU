@@ -702,11 +702,13 @@ public partial class RoomItemHandling
 
                 lock (item.NavSync) {
                     var board = item.ExtraData is HighscoreDataFormat ? item.Definition : null;
-                    var move = ToSave(item) with { Origin = (item, item.Placement, Volatile.Read(ref item.DirectMoves), board) };
+                    var origin = (item, item.Placement, Volatile.Read(ref item.DirectMoves), board);
+                    var move = ToSave(item) with { Origin = origin };
 
                     // These items commit their own data when it changes.
                     if (item.Definition.InteractionType is InteractionType.MysteryBox or InteractionType.Mannequin
                         or InteractionType.Lovelock or InteractionType.FootballGate or InteractionType.Background
+                        or InteractionType.Postit or InteractionType.Toner
                         || Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
                         move = move with { ExtraData = null };
                     }
@@ -728,12 +730,12 @@ public partial class RoomItemHandling
                         _store.SaveMoved(moves);
                     }
                 }
-                catch {
+                catch (Exception error) {
                     foreach (var move in moves) {
                         UpdateItem(move.Origin!.Value.Item);
                     }
 
-                    throw;
+                    ExceptionLogger.LogException(error);
                 }
             };
         }
@@ -744,7 +746,7 @@ public partial class RoomItemHandling
         try {
             lock (_payloadGate) {
                 if (_movedItems.Count > 0) {
-                    _store.SaveMoved(_movedItems.Values.Where(item => !item.IsTemporary).Select(ToSave).ToArray());
+                    _store.SaveMoved(_movedItems.Values.Where(item => ReferenceEquals(GetItem(item.Id), item)).Select(ToSave).ToArray());
                 }
             }
         }
@@ -1102,6 +1104,10 @@ public partial class RoomItemHandling
             EffectFurni.Moved(_room, item, usersOnBefore, EffectFurni.UsersOn(_room, item));
         }
 
+        if (!deferPositionSave || newItem) {
+            Interlocked.Increment(ref item.DirectMoves);
+        }
+
         UpdateItem(item);
 
         // The height map of an animated Wired move goes out with the next room tick.
@@ -1137,7 +1143,6 @@ public partial class RoomItemHandling
         // Wired movement already enters _movedItems through UpdateItem above, like roller moves.
         // Avoid a synchronous SQL round trip for each transient step/reset while owning the room.
         if (!deferPositionSave || newItem) {
-            Interlocked.Increment(ref item.DirectMoves);
             _store.PlaceFloor(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation);
         }
 

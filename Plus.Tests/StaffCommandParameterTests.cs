@@ -1,4 +1,8 @@
+using System.Buffers.Binary;
+using Dapper;
+using Microsoft.Extensions.DependencyInjection;
 using Plus.HabboHotel.Permissions;
+using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Rooms.Chat.Commands.Moderator;
 using Plus.HabboHotel.Users;
 using Xunit;
@@ -7,6 +11,47 @@ namespace Plus.Tests;
 
 public sealed class StaffCommandParameterTests
 {
+    [WiredChestDatabaseTheory]
+    [InlineData("credits", -1)]
+    [InlineData("duckets", 0)]
+    [InlineData("diamonds", 5)]
+    [InlineData("gotw", 103)]
+    [InlineData("1001", 1001)]
+    public async Task StaffGivePersistsBeforePublishingTheBalance(string name, int type)
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var (actor, sent) = Giver(100);
+        var store = new UserMaintenanceStore(db.Database);
+        var currency = UserCurrency.From(type)!.Value;
+        Assert.True(store.TryWriteCurrency(actor.Id, currency, 90));
+        using var services = new ServiceCollection().AddSingleton<IUserMaintenanceService>(
+            new UserMaintenanceService(store, new AccountSessionGate(), new TestGameClientManager(_ => actor.Client))).BuildServiceProvider();
+        var command = ActivatorUtilities.CreateInstance<GiveCommand>(services);
+        var table = type == -1 ? "users" : "user_currencies";
+        db.Connection.Execute($"CREATE TRIGGER reject_give AFTER UPDATE ON {table} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='give failed'");
+        await command.Execute(actor.Client!, null!, actor, [name, "5"]);
+        Assert.Equal(90, store.ReadCurrency(actor.Id, currency));
+        Assert.Equal(100, Balance(actor, name));
+        Assert.Empty(sent);
+
+        db.Connection.Execute("DROP TRIGGER reject_give");
+        await command.Execute(actor.Client!, null!, actor, [name, "5"]);
+        Assert.Equal(105, store.ReadCurrency(actor.Id, currency));
+        Assert.Equal(105, Balance(actor, name));
+        var packet = Assert.Single(sent);
+
+        if (type >= 0) {
+            Assert.Equal(105, BinaryPrimitives.ReadInt32BigEndian(packet.Payload));
+            Assert.Equal(5, BinaryPrimitives.ReadInt32BigEndian(packet.Payload.AsSpan(4)));
+            Assert.Equal(type, BinaryPrimitives.ReadInt32BigEndian(packet.Payload.AsSpan(8)));
+        }
+
+        actor.CurrencyPersistenceUncertain = true;
+        await command.Execute(actor.Client!, null!, actor, [name, "5"]);
+        Assert.Equal(105, store.ReadCurrency(actor.Id, currency));
+        Assert.Single(sent);
+    }
+
     [Theory]
     [InlineData("credits", "-10")]
     [InlineData("credits", "0")]

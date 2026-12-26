@@ -614,6 +614,16 @@ public sealed class CatalogPurchaseServiceTests
             Assert.Equal([ServerPacketHeader.CreditBalanceComposer, .. messages, ServerPacketHeader.PurchaseOKComposer, ServerPacketHeader.FurniListUpdateComposer],
                 sent.Select(packet => packet.Header).ToArray());
 
+            if (forum) {
+                group.ForumEnabled = false;
+                sent.Clear();
+                await service.Purchase(client, request);
+                Assert.Equal(80, buyer.Credits);
+                Assert.Equal(2, buyer.Inventory.Furniture.AllItems.Count());
+                Assert.True(group.ForumEnabled);
+                Assert.Contains(sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+            }
+
             if (products.Length > 1) {
                 sent.Clear();
                 await service.Purchase(client, request);

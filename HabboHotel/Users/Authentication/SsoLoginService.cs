@@ -10,6 +10,7 @@ using Plus.Communication.Packets.Outgoing.Inventory.AvatarEffects;
 using Plus.Communication.Packets.Outgoing.Moderation;
 using Plus.Communication.Packets.Outgoing.Navigator;
 using Plus.Communication.Packets.Outgoing.Notifications;
+using Plus.Communication.Packets.Outgoing.Rooms.Session;
 using Plus.Communication.Packets.Outgoing.Sound;
 using Plus.Core;
 using Plus.Core.Language;
@@ -35,6 +36,7 @@ namespace Plus.HabboHotel.Users.Authentication;
 public interface ISsoLoginService
 {
     Task Login(GameClient session, string sso);
+    Task Resume(GameClient session, int userId, uint roomId);
 }
 
 public sealed class SsoLoginService : ISsoLoginService
@@ -107,6 +109,7 @@ public sealed class SsoLoginService : ISsoLoginService
         var error = await _authenticate.AuthenticateUsingSSO(session, sso);
 
         if (error == null) {
+            session.UpdateResumeState();
             session.Send(new AuthenticationOkComposer(session.GetHabbo().Id));
 
             // TODO @80O: Move to individual incoming message handlers.
@@ -139,12 +142,7 @@ public sealed class SsoLoginService : ISsoLoginService
                 }
             }
 
-            if (!_cacheManager.ContainsUser(session.GetHabbo().Id)) {
-                _cacheManager.GenerateUser(session.GetHabbo().Id);
-            }
-
-            _clubLifecycle.Normalize(session.GetHabbo());
-            session.GetHabbo().InitProcess(_processFactory);
+            StartSession(session.GetHabbo(), resumed: false);
 
             if (session.GetHabbo().Access.Can(PermissionKeys.ModerationTickets)) {
                 _tickets.SendInitialization(session);
@@ -165,14 +163,47 @@ public sealed class SsoLoginService : ISsoLoginService
             }
         }
         else {
-            // An unanswered login leaves the client waiting forever, and a bare close makes it reconnect
-            // with the same spent ticket; the reason tells it to stop.
-            if (error != AuthenticationError.SessionClosed) {
-                session.Send(new GenericErrorComposer(GenericError.AuthenticationFailed));
-                session.Send(new DisconnectReasonComposer(DisconnectReason.InvalidLoginTicket));
-            }
-
-            session.Disconnect();
+            Refuse(session, error.Value);
         }
+    }
+
+    public async Task Resume(GameClient session, int userId, uint roomId)
+    {
+        if (await _authenticate.Resume(session, userId) is { } error) {
+            Refuse(session, error);
+
+            return;
+        }
+
+        var habbo = session.GetHabbo();
+        StartSession(habbo, resumed: true);
+        _plugins?.PlayerLoggedIn(habbo);
+        session.UpdateResumeState();
+        habbo.AdmittedRoomId = roomId;
+        session.Send(roomId == 0 ? new CloseConnectionComposer() : new RoomForwardComposer(roomId));
+    }
+
+    private void StartSession(Habbo habbo, bool resumed)
+    {
+        if (!_cacheManager.ContainsUser(habbo.Id)) {
+            _cacheManager.GenerateUser(habbo.Id);
+        }
+
+        if (!resumed) {
+            _clubLifecycle.Normalize(habbo);
+        }
+
+        habbo.InitProcess(_processFactory);
+    }
+
+    private static void Refuse(GameClient session, AuthenticationError error)
+    {
+        // A bare close makes the client retry a spent ticket.
+        if (error != AuthenticationError.SessionClosed) {
+            session.Send(new GenericErrorComposer(GenericError.AuthenticationFailed));
+            session.Send(new DisconnectReasonComposer(DisconnectReason.InvalidLoginTicket));
+        }
+
+        session.Disconnect();
     }
 }

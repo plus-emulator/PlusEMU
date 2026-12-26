@@ -38,6 +38,31 @@ public class RewardTrackLiveTests
     private const string Badge = "ACH_RewardTracksCompleted1";
 
     [Fact]
+    public async Task ConcurrentLoginsKeepEveryPlayersLoadedTrackProgress()
+    {
+        var database = TrackDatabase();
+        var manager = await Manager(database, new BadgeDefinitions());
+        var revision = await Profile();
+        var clients = Enumerable.Range(1, 1024).Select(id =>
+        {
+            var client = new TestClient(revision);
+            client.SetHabbo(new Habbo { Id = id });
+
+            return client;
+        }).ToArray();
+
+        Parallel.ForEach(clients, client => manager.SendTracks(client));
+        database.Tables.Clear();
+
+        foreach (var client in clients) {
+            manager.SendTracks(client);
+            var lists = client.TrackLists();
+            Assert.Equal(2, lists.Count);
+            Assert.All(lists, list => Assert.Equal(60, Assert.Single(list.Tracks).Points));
+        }
+    }
+
+    [Fact]
     public async Task WiredScoreMovesOnlyTheNamedCustomWiredTaskOfTheNamedTrack()
     {
         var database = new FakeDatabase();

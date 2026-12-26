@@ -41,7 +41,7 @@ internal class Authenticator : IAuthenticator
 
         // The packet manager abandons slow logins and closes the socket; the login must stop with it.
         try {
-            error = await AuthenticateUsingSSO(session, sso, session.Closed);
+            error = await AuthenticateTicket(session, sso);
         }
         catch (OperationCanceledException) when (session.Closed.IsCancellationRequested) {
             return AuthenticationError.SessionClosed;
@@ -58,7 +58,9 @@ internal class Authenticator : IAuthenticator
         return error;
     }
 
-    private async Task<AuthenticationError?> AuthenticateUsingSSO(GameClient session, string sso, CancellationToken cancellationToken)
+    public Task<AuthenticationError?> Resume(GameClient session, int userId) => Attach(session, userId, loginStarted: null);
+
+    private async Task<AuthenticationError?> AuthenticateTicket(GameClient session, string sso)
     {
         var started = _sessionGate.Begin();
         sso = sso.Trim();
@@ -76,22 +78,26 @@ internal class Authenticator : IAuthenticator
             return AuthenticationError.NoAccountFound;
         }
 
+        return await Attach(session, userId, started);
+    }
+
+    private async Task<AuthenticationError?> Attach(GameClient session, int userId, long? loginStarted)
+    {
         Habbo? habbo;
+        var resuming = loginStarted == null;
 
         // Staff writes to this account wait until the session is registered, so they never land under a stale load.
-        using (await _sessionGate.EnterAsync(userId, cancellationToken)) {
-            // A password reset after this ticket was resolved revokes the login.
-            if (_sessionGate.IsRevoked(userId, started)) {
+        using (await _sessionGate.EnterAsync(userId, session.Closed)) {
+            // A resumed session predates every revocation and new login in this worker.
+            if (_sessionGate.IsRevoked(userId, loginStarted ?? 0) || resuming && _gameClientManager.GetClientByUserId(userId) != null) {
                 return AuthenticationError.LoginProhibited;
             }
 
-            var canLogin = await CanLogin(session, userId);
-
-            if (!canLogin) {
+            if (!await CanLogin(session, userId)) {
                 return AuthenticationError.LoginProhibited;
             }
 
-            habbo = await _userDataFactory.Create(userId, cancellationToken);
+            habbo = await _userDataFactory.Create(userId, session.Closed);
 
             if (habbo == null) {
                 return AuthenticationError.NoAccountFound;
@@ -110,7 +116,10 @@ internal class Authenticator : IAuthenticator
         }
 
         _persistence.MarkOnline(session, habbo.Id);
-        await RaiseHabboLoggedIn(habbo);
+
+        foreach (var task in _authenticationTasks) {
+            await (resuming ? task.UserResumed(habbo) : task.UserLoggedIn(habbo));
+        }
 
         return null;
     }
@@ -124,13 +133,6 @@ internal class Authenticator : IAuthenticator
         }
 
         return true;
-    }
-
-    private async Task RaiseHabboLoggedIn(Habbo habbo)
-    {
-        foreach (var task in _authenticationTasks) {
-            await task.UserLoggedIn(habbo);
-        }
     }
 
     // Runs inside the disconnect: one failing task must not skip the others or the save that follows.

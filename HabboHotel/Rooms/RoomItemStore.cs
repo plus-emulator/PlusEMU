@@ -1,11 +1,16 @@
 using System.Data;
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Items;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Rooms;
 
-public readonly record struct RoomItemSave(uint Id, int X, int Y, double Z, int Rotation, string? ExtraData, string? WallPosition, bool SaveWallPosition);
+public readonly record struct RoomItemSave(uint Id, uint RoomId, uint OwnerId, uint BaseItem, int X, int Y, double Z, int Rotation, string? ExtraData, string? WallPosition, bool SaveWallPosition)
+{
+    internal (Item Item, long Placement, int DirectMoves, ItemDefinition? Board)? Origin { get; init; }
+    public bool SavePosition { get; init; }
+}
 
 [Scoped]
 public interface IRoomItemStore
@@ -15,7 +20,7 @@ public interface IRoomItemStore
     void SaveWallPosition(uint itemId, string wallPosition);
     void MoveWall(uint itemId, uint roomId, string wallPosition) => throw new NotSupportedException("Atomic wall movement is unavailable.");
     void SaveMoved(IReadOnlyList<RoomItemSave> items);
-    void Restore(uint roomId, IReadOnlyList<RoomItemSave> items) => throw new NotSupportedException("Restoring loaded furni is unavailable.");
+    void Restore(IReadOnlyList<RoomItemSave> items) => throw new NotSupportedException("Restoring loaded furni is unavailable.");
     void PlaceFloor(uint itemId, uint roomId, int x, int y, double z, int rotation);
     void PlaceWall(uint itemId, uint roomId, int x, int y, double z, int rotation, string wallPosition);
     void DeleteConsumed(uint roomId, IReadOnlyCollection<uint> itemIds) => throw new NotSupportedException("Deleting furni is unavailable.");
@@ -50,37 +55,53 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
         Execute("UPDATE items SET room_id = @roomId, x = @x, y = @y, z = @z, rot = @rotation, wall_pos = @wallPosition WHERE id = @itemId LIMIT 1",
             new { roomId, x, y, z, rotation, wallPosition, itemId });
 
-    public void SaveMoved(IReadOnlyList<RoomItemSave> items)
-    {
-        using var connection = database.Connection();
+    public void SaveMoved(IReadOnlyList<RoomItemSave> items) => Write(items, saveEmptyData: false);
 
-        foreach (var item in items) {
-            if (!string.IsNullOrEmpty(item.ExtraData)) {
-                connection.Execute("UPDATE items SET extra_data = @extraData WHERE id = @id LIMIT 1", new { extraData = item.ExtraData, item.Id });
-            }
+    public void Restore(IReadOnlyList<RoomItemSave> items) => Write(items, saveEmptyData: true);
 
-            if (item.SaveWallPosition) {
-                connection.Execute("UPDATE items SET wall_pos = @wallPosition WHERE id = @id LIMIT 1", new { item.WallPosition, item.Id });
-            }
-
-            connection.Execute("UPDATE items SET x = @x, y = @y, z = @z, rot = @rotation WHERE id = @id LIMIT 1",
-                new { item.X, item.Y, item.Z, item.Rotation, item.Id });
-        }
-    }
-
-    /// <summary>Puts furni back to a saved place and state. A furni that has left the room since is not changed.</summary>
-    public void Restore(uint roomId, IReadOnlyList<RoomItemSave> items)
+    private void Write(IReadOnlyList<RoomItemSave> items, bool saveEmptyData)
     {
         using var connection = database.Connection();
         connection.Open();
-        using var transaction = connection.BeginTransaction();
+        using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+
+        // A pickup can place the same item back in this room. Check the placement only after locking the rows.
+        var rows = connection.Query<(uint Id, string Data)>(
+            "SELECT id, extra_data FROM items WHERE id IN @ids ORDER BY id FOR UPDATE",
+            new { ids = items.Select(item => item.Id) }, transaction).ToDictionary(row => row.Id, row => row.Data);
 
         foreach (var item in items) {
+            if (!rows.TryGetValue(item.Id, out var stored)) {
+                continue;
+            }
+
+            var data = item.ExtraData;
+            var savePosition = true;
+
+            if (item.Origin is { } origin) {
+                if (origin.Item.Placement != origin.Placement) {
+                    continue;
+                }
+
+                savePosition = Volatile.Read(ref origin.Item.DirectMoves) == origin.DirectMoves;
+
+                if (origin.Board != null && data != null
+                    && !RoomItemHandling.SameScores(FurniExtraData.Load(origin.Board, stored, true), data)) {
+                    data = null;
+                }
+            }
+
+            if (!saveEmptyData && data == "") {
+                data = null;
+            }
+
             connection.Execute("""
-                UPDATE items SET x = @x, y = @y, z = @z, rot = @rotation,
-                    extra_data = COALESCE(@extraData, extra_data), wall_pos = IF(@saveWallPosition, @wallPosition, wall_pos)
-                WHERE id = @id AND room_id = @roomId LIMIT 1
-                """, new { item.X, item.Y, item.Z, item.Rotation, item.ExtraData, item.SaveWallPosition, item.WallPosition, item.Id, roomId }, transaction);
+                UPDATE items SET x = IF(@SavePosition, @X, x), y = IF(@SavePosition, @Y, y),
+                    z = IF(@SavePosition, @Z, z), rot = IF(@SavePosition, @Rotation, rot),
+                    extra_data = COALESCE(@ExtraData, extra_data),
+                    wall_pos = IF(@SavePosition AND @SaveWallPosition, @WallPosition, wall_pos)
+                WHERE id = @Id AND room_id = @RoomId AND user_id = @OwnerId AND base_item = @BaseItem
+                """, item with { ExtraData = data, SavePosition = savePosition }, transaction);
         }
 
         transaction.Commit();

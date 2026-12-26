@@ -1,3 +1,5 @@
+using Plus.Core.Processes;
+
 namespace Plus.Plugins;
 
 /// <summary>The "Plugins" section of the configuration file. Every value has a default.</summary>
@@ -29,8 +31,8 @@ public sealed class PluginOptions
     /// <summary>The events that the emulator keeps for one plugin that is slow, restarts or has not saved yet. A plugin that falls further behind is stopped.</summary>
     public int EventBuffer { get; set; } = 20_000;
 
-    public int FirstRestartDelayMs { get; set; } = 500;
-    public int LongestRestartDelayMs { get; set; } = 30_000;
+    public int FirstRestartDelayMs { get; set; } = RestartDelay.DefaultFirstMs;
+    public int LongestRestartDelayMs { get; set; } = RestartDelay.DefaultLongestMs;
 
     /// <summary>How long the game waits for one answer of a plugin, in microseconds.</summary>
     public int HookMicroseconds { get; set; } = 2000;

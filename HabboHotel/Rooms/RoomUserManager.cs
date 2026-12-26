@@ -767,26 +767,48 @@ public partial class RoomUserManager
         return null;
     }
 
-    public void UpdatePets()
+    public void UpdatePets() => CapturePetSave()?.Invoke();
+
+    internal Action? CapturePetSave()
     {
-        foreach (var pet in GetPets().ToList()) {
-            if (pet == null || pet.PetId <= 0) {
+        List<RoomPetSave>? changes = null;
+
+        foreach (var (_, user) in _pets) {
+            if (user.PetData is not { PetId: > 0 } pet || pet.DbState == PetDatabaseUpdateState.Updated) {
                 continue;
             }
 
-            if (pet.DbState == PetDatabaseUpdateState.NeedsInsert) {
-                _store.SavePet(new(pet.PetId, pet.OwnerId, pet.RoomId, pet.Name, pet.Type, pet.Race, pet.Color,
-                    pet.CreatedAt, 0, 0, 0, 0, 100, 0, 0, true));
-            }
-            else if (pet.DbState == PetDatabaseUpdateState.NeedsUpdate) {
-                //Surely this can be *99 better? // TODO
-                var user = GetRoomUserByVirtualId(pet.VirtualId);
-                _store.SavePet(new(pet.PetId, pet.OwnerId, pet.RoomId, pet.Name, pet.Type, pet.Race, pet.Color,
-                    pet.CreatedAt, user?.X ?? 0, user?.Y ?? 0, user?.Z ?? 0, pet.Experience, pet.Energy, pet.Nutrition, pet.Respect, false));
+            var placement = Volatile.Read(ref pet.Placement);
+
+            if (!TryGetPet(pet.PetId, out var current) || !ReferenceEquals(current, user)) {
+                continue;
             }
 
             pet.DbState = PetDatabaseUpdateState.Updated;
+            changes ??= [];
+            changes.Add(new(pet.PetId, pet.OwnerId, _room.Id, user.X, user.Y, user.Z,
+                pet.Experience, pet.Energy, pet.Nutrition, pet.Respect)
+            {
+                Origin = (pet, placement)
+            });
         }
+
+        if (changes == null) {
+            return null;
+        }
+
+        return () =>
+        {
+            foreach (var change in changes) {
+                try {
+                    _store.SavePet(change);
+                }
+                catch (Exception error) {
+                    change.Origin!.Value.Pet.DbState = PetDatabaseUpdateState.NeedsUpdate;
+                    ExceptionLogger.LogException(error);
+                }
+            }
+        };
     }
 
     private void UpdateBots()

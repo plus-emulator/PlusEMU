@@ -60,8 +60,12 @@ public class Room
 
     public Task ProcessTask;
 
-    // RoomCycle's task slot: 0 idle, else the kind of pass holding it.
+    private static readonly int SaveInterval = (int)(TimeSpan.FromSeconds(30) / RoomCycle.Interval);
+    private int _saveTick;
+    private Task? _regularSave;
+
     internal int CycleSlot;
+    internal int PassChecks = -1;
     private object? _navigationSync;
     private object? _monsterPlantSync;
     internal object MonsterPlantSync => LazyInitializer.EnsureInitialized(ref _monsterPlantSync);
@@ -146,7 +150,6 @@ public class Room
     internal void SetRuntime(Gamemap gamemap, RoomItemHandling items, RoomUserManager users,
         WiredComponent wired, IRoomUserSnapshotService userSnapshots, TimeProvider interactionClock)
     {
-        IsLagging = 0;
         Unloaded = false;
         IdleTime = 0;
         RoomMuted = false;
@@ -252,7 +255,6 @@ public class Room
     public bool HasActivePromotion => Data.HasActivePromotion;
     public void EndPromotion() => Data.EndPromotion();
 
-    public int IsLagging { get; set; }
     public bool Unloaded { get; set; }
     public int IdleTime { get; set; }
 
@@ -501,11 +503,35 @@ public class Room
             RunRoomPhase(() => _gameItemHandler?.OnCycle());
             RunRoomPhase(() => _banzai?.OnCycle());
             RunRoomPhase(CycleWired);
+
+            if (++_saveTick % SaveInterval == Id % SaveInterval) {
+                RunRoomPhase(SaveChanges);
+            }
         }
         catch (Exception error) {
             ExceptionLogger.LogException(error);
             OnRoomCrash(error);
         }
+    }
+
+    private void SaveChanges()
+    {
+        if (_regularSave is { IsCompleted: false }) {
+            return;
+        }
+
+        var furniture = _roomItemHandling.CaptureSave();
+        var pets = _roomUserManager.CapturePetSave();
+
+        if (furniture == null && pets == null) {
+            return;
+        }
+
+        _regularSave = Task.Run(() =>
+        {
+            furniture?.Invoke();
+            pets?.Invoke();
+        });
     }
 
     private void CycleComponents()
@@ -562,6 +588,7 @@ public class Room
             }
 
             _closingIdle = true;
+            Volatile.Write(ref PassChecks, -1);
         }
 
         _rooms.UnloadRoom(Id);
@@ -1147,6 +1174,7 @@ public class Room
 
             IsCrashed = false;
             MDisposed = true;
+            _regularSave?.GetAwaiter().GetResult();
             _gamemap?.Navigation?.Shutdown();
             _gamemap?.ClosePlacementUpdates();
             RemoveRemainingUsers();

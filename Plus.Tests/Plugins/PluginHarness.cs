@@ -29,8 +29,9 @@ internal sealed class PluginHarness : IAsyncDisposable
     public IPluginProcessLauncher Launcher { get; }
     public PluginManager Manager { get; private set; }
 
-    public static PluginProcessLauncher RealLauncher() =>
-        new(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Plus Emulator.exe" : "Plus Emulator"), [PluginHostProgram.Switch]);
+    public static string Executable => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Plus Emulator.exe" : "Plus Emulator");
+
+    public static PluginProcessLauncher RealLauncher() => new(Executable, [PluginHostProgram.Switch]);
 
     public static string TestPlugin(string id) => Path.Combine(AppContext.BaseDirectory, "testplugins", id + ".dll");
 

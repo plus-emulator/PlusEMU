@@ -437,7 +437,7 @@ public sealed class UserNameServiceTests
         public void LogClonesOut(int userId) => throw new NotSupportedException();
         public void RegisterClient(GameClient client, int userId, string username) => throw new NotSupportedException();
         public void UnregisterClient(GameClient? client, int userId, string username) => throw new NotSupportedException();
-        public void CloseAll() => throw new NotSupportedException();
+        public void CloseAll(TimeSpan timeout) => throw new NotSupportedException();
     }
 
     private sealed class CountingClock(DateTimeOffset now) : TimeProvider

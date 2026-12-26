@@ -1,4 +1,6 @@
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation;
+using Plus.HabboHotel.Users.Authentication.Tasks;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
@@ -64,6 +66,44 @@ public sealed class AuthenticatorLogoutTests
 
         Assert.Equal(["login", "logout", "save"], order);
         Assert.Equal("logout 7 seven", events.Seen[^1]);
+    }
+
+    [Fact]
+    public async Task ResumeWaitsForTheAccountGateAndCannotReplaceANewLogin()
+    {
+        var gate = new AccountSessionGate();
+        var clients = new SharedTestClients();
+        var (old, _) = HabbiconTestSupport.Client(null!);
+        var (current, _) = HabbiconTestSupport.Client(new Habbo { Id = UserId });
+        IAuthenticator login = new Authenticator([new DisconnectCurrentOnlineHabboTask(clients)],
+            clients, null!, null!, gate, null!, TestLoginThrottle.Off);
+        Task<AuthenticationError?> resume;
+
+        using (gate.Enter(UserId)) {
+            resume = login.Resume(old, UserId);
+            Assert.False(resume.IsCompleted);
+            clients.RegisterClient(current, UserId, "seven");
+        }
+
+        Assert.Equal(AuthenticationError.LoginProhibited, await resume);
+        Assert.Same(current, clients.GetClientByUserId(UserId));
+        Assert.False(current.Closed.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task ResumeChecksTheMachineBanBeforeLoadingTheAccount()
+    {
+        var (session, _) = HabbiconTestSupport.Client(null!);
+        session.RecordMachineId("banned");
+        var users = CatalogSnapshotTestSupport.Proxy<IUserDataFactory>((name, _) =>
+            name == nameof(IUserDataFactory.GetUsernameForHabboById) ? Task.FromResult("seven") : throw new NotSupportedException(name));
+        var bans = CatalogSnapshotTestSupport.Proxy<IModerationManager>((_, args) =>
+            (ModerationBanType)args[0]! == ModerationBanType.Machine && (string)args[1]! == "banned");
+        IAuthenticator login = new Authenticator([new BanLoginCheckTask(bans, users)], new SharedTestClients(),
+            users, null!, new AccountSessionGate(), null!, TestLoginThrottle.Off);
+
+        Assert.Equal(AuthenticationError.LoginProhibited, await login.Resume(session, UserId));
+        Assert.False(session.IsAuthenticated);
     }
 
     private static Authenticator Login(IAuthenticationTask[] tasks, SharedTestClients clients, IUserPersistenceService persistence, Action<Habbo> loaded)

@@ -178,7 +178,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         try {
             lock (_order) {
                 // A session that ended while it logged in is never told. Its logout came first and found nothing to end.
-                if (habbo.HasDisconnected) {
+                if (habbo.HasDisconnected || habbo.Client?.Closed.IsCancellationRequested == true) {
                     return;
                 }
 

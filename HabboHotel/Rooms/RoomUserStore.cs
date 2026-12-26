@@ -4,8 +4,11 @@ using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Rooms;
 
-public readonly record struct RoomPetSave(int Id, int OwnerId, uint RoomId, string Name, int Type, string Race, string Color,
-    DateTimeOffset? CreatedAt, int X, int Y, double Z, int Experience, int Energy, int Nutrition, int Respect, bool Insert);
+public readonly record struct RoomPetSave(int Id, int OwnerId, uint RoomId, int X, int Y, double Z,
+    int Experience, int Energy, int Nutrition, int Respect)
+{
+    internal (AI.Pet Pet, int Placement)? Origin { get; init; }
+}
 public readonly record struct RoomBotSave(int Id, int X, int Y, double Z, string Name, string Look, int Rotation);
 
 [Scoped]
@@ -31,30 +34,21 @@ public sealed class RoomUserStore(IDatabase database) : IRoomUserStore
         connection.Open();
         using var transaction = connection.BeginTransaction();
 
-        if (pet.Insert) {
-            connection.Execute("""
-                INSERT INTO bots (id, user_id, room_id, ai_type, name, motto, look, x, y, z, rotation, walk_mode,
-                                  automatic_chat, speaking_interval, mix_sentences, chat_bubble)
-                VALUES (@Id, @OwnerId, @RoomId, 'pet', @Name, '', '', 0, 0, 0, 0, 'freeroam', FALSE, 0, FALSE, 0)
-                """, pet, transaction);
-            connection.Execute("""
-                INSERT INTO bots_petdata (id, type, race, color, experience, energy, createstamp, nutrition, respect,
-                                          have_saddle, anyone_ride, hairdye, pethair, gnome_clothing)
-                VALUES (@Id, @Type, @Race, @Color, 0, 100, @CreatedAt, 0, 0, 0, 0, 1, -1, '-1')
-                """, new
-            {
-                pet.Id,
-                pet.Type,
-                pet.Race,
-                pet.Color,
-                CreatedAt = pet.CreatedAt?.UtcDateTime
-            }, transaction);
-            transaction.Commit();
+        var placed = connection.QuerySingleOrDefault<int>("""
+            SELECT id FROM bots WHERE id = @Id AND room_id = @RoomId AND user_id = @OwnerId AND ai_type = 'pet' FOR UPDATE
+            """, pet, transaction);
+
+        if (placed == 0) {
+            return;
+        }
+
+        if (pet.Origin is { } origin && Volatile.Read(ref origin.Pet.Placement) != origin.Placement) {
+            origin.Pet.DbState = AI.PetDatabaseUpdateState.NeedsUpdate;
 
             return;
         }
 
-        connection.Execute("UPDATE bots SET room_id = @RoomId, x = @X, y = @Y, z = @Z WHERE id = @Id LIMIT 1", pet, transaction);
+        connection.Execute("UPDATE bots SET x = @X, y = @Y, z = @Z WHERE id = @Id AND room_id = @RoomId", pet, transaction);
         connection.Execute("""
             UPDATE bots_petdata SET experience = @Experience, energy = @Energy, nutrition = @Nutrition, respect = @Respect
             WHERE id = @Id LIMIT 1

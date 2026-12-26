@@ -311,12 +311,32 @@ public class SsoLoginServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(0, ServerPacketHeader.CloseConnectionComposer)]
+    [InlineData(42, ServerPacketHeader.RoomForwardComposer)]
+    public async Task ResumeRestartsThePlayerTimerWithoutLoginRewardsOrWelcomePackets(uint roomId, uint header)
+    {
+        using var world = new LoginWorld(Task.CompletedTask);
+        ISsoLoginService service = world.Service;
+
+        await service.Resume(world.Client, world.Habbo.Id, roomId);
+        Assert.NotNull(ProcessOf(world.Habbo));
+        Assert.DoesNotContain("rewards", world.Calls);
+        Assert.Equal(roomId, world.Habbo.AdmittedRoomId);
+        var packet = Assert.Single(world.Sent);
+        Assert.Equal(header, packet.Header);
+
+        if (roomId != 0) {
+            Assert.Equal(roomId, BinaryPrimitives.ReadUInt32BigEndian(packet.Payload));
+        }
+    }
+
     private static ProcessComponent? ProcessOf(Habbo habbo) =>
         (ProcessComponent?)typeof(Habbo).GetProperty("Process", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(habbo);
 
     private static T Proxy<T>(Func<string, object?[]?, object?> invoke) where T : class => CatalogSnapshotTestSupport.Proxy<T>(invoke);
 
-    private sealed class LoginWorld : IDisposable
+    internal sealed class LoginWorld : IDisposable
     {
         private readonly ClubLifecycle _lifecycle;
 
@@ -366,7 +386,11 @@ public class SsoLoginServiceTests
                 groupInvitations: groupInvitations);
         }
 
-        public void Dispose() => _lifecycle.Dispose();
+        public void Dispose()
+        {
+            ProcessOf(Habbo)?.Dispose();
+            _lifecycle.Dispose();
+        }
     }
 
     private sealed class PendingLogin : ISsoLoginService
@@ -374,6 +398,8 @@ public class SsoLoginServiceTests
         public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string? Ticket { get; private set; }
         public GameClient? Client { get; private set; }
+        public Task Resume(GameClient session, int userId, uint roomId) => throw new NotSupportedException();
+
         public Task Login(GameClient session, string sso)
         {
             Client = session;

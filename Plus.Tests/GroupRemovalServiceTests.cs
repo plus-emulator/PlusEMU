@@ -543,8 +543,6 @@ public sealed class GroupRemovalServiceTests
             await manager.TryExecutePacket(client, messageId, packet);
             Consumed = !packet.HasDataRemaining();
         }
-        public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
-        public bool HasOutgoingPacketInjectors(uint messageId) => false;
     }
 
     private sealed class RecordingService : IGroupRemovalService

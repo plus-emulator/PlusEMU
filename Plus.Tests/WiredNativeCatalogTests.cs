@@ -1009,7 +1009,6 @@ public sealed class WiredNativeCatalogTests(Xunit.Abstractions.ITestOutputHelper
     private sealed class Packet : IOutgoingPacket
     {
         public List<object> Values { get; } = [];
-        public int MessageId { get; set; }
         public ReadOnlyMemory<byte> Buffer => default;
         public void WriteByte(byte value) => Values.Add(value);
         public void WriteShort(short value) => Values.Add(value);

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using Dapper;
 using Microsoft.Extensions.Logging;
@@ -40,10 +41,8 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     private readonly IHabbiconService? _habbicons;
     private readonly IHabbiconAchievementService? _habbiconAchievements;
     private readonly object _definitions = new();
-    private readonly object _gates = new();
-    private readonly Dictionary<int, object> _userGates = new();
-    private readonly Dictionary<int, Dictionary<string, UserRewardTrackState>> _users = new();
-    private readonly HashSet<int> _loaded = new();
+    private readonly ConcurrentDictionary<int, object> _userGates = new();
+    private readonly ConcurrentDictionary<int, Dictionary<string, UserRewardTrackState>> _users = new();
     private List<RewardTrack> _tracks = new();
 
     public RewardTrackManager(ILogger<RewardTrackManager> logger, IDatabase database, IBadgeManager badgeManager, TimeProvider clock, ICampaigns campaigns,
@@ -661,7 +660,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
 
     private bool EnsureUser(int userId)
     {
-        if (_loaded.Contains(userId)) {
+        if (_users.ContainsKey(userId)) {
             return true;
         }
 
@@ -702,7 +701,6 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
             }
 
             _users[userId] = states;
-            _loaded.Add(userId);
 
             return true;
         }
@@ -796,10 +794,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
 
     private UserRewardTrackState StateFor(int userId, string trackId)
     {
-        if (!_users.TryGetValue(userId, out var states)) {
-            states = new Dictionary<string, UserRewardTrackState>(StringComparer.Ordinal);
-            _users[userId] = states;
-        }
+        var states = _users[userId];
 
         if (!states.TryGetValue(trackId, out var state)) {
             state = new UserRewardTrackState(trackId, 0, false);
@@ -809,17 +804,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         return state;
     }
 
-    private object Gate(int userId)
-    {
-        lock (_gates) {
-            if (!_userGates.TryGetValue(userId, out var gate)) {
-                gate = new object();
-                _userGates[userId] = gate;
-            }
-
-            return gate;
-        }
-    }
+    private object Gate(int userId) => _userGates.GetOrAdd(userId, static _ => new object());
 
     // A session without reward-track headers can't take these packets; sending one would throw
     // inside the login handler and drop the client.

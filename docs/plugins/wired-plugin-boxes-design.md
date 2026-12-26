@@ -231,7 +231,7 @@ public interface IWiredTriStateCondition : IWiredContextualItem
 4. **The engine lock of one room.** While a firing waits, other threads that enqueue events into the same room (walk, click, chat) wait for the engine lock. This stays inside the room.
 5. **The process budget itself.** A slow plugin in one room uses up the shared budget, so the same plugin's hooks in other rooms are skipped. This changes what happens in other rooms, but it does not delay them.
 
-The room tick is not at risk: with 4 ms per 50 ms, a 500 ms tick waits at most about 40 ms on plugins. A room is unloaded only after 30 missed ticks in a row (`RoomCycle.cs:9`).
+With 4 ms per 50 ms, a 500 ms tick waits at most about 40 ms on plugins. If more than 45 health checks see the same room pass running, the worker restarts and the room closes for 10 minutes. The host checks once a second.
 
 The engine's own budget (`MaxExecutionsPerPass`, `WiredEngineLimits.cs:11`) counts box runs, not time. It stays as it is. The plugin budgets are separate and count time.
 

@@ -1,7 +1,7 @@
 namespace Plus.Core;
 
 /// <summary>
-/// Title, cursor, clearing and key prompts only work on an interactive console.
+/// Title, cursor and key prompts only work on an interactive console.
 /// As a service (systemd, a Windows service) there is none, and Windows throws on them.
 /// </summary>
 public static class ConsoleWindow
@@ -22,16 +22,10 @@ public static class ConsoleWindow
         }
     }
 
-    public static void Clear()
-    {
-        if (OutputIsConsole) {
-            Console.Clear();
-        }
-    }
-
     public static void WaitForKey()
     {
         if (!Console.IsInputRedirected) {
+            Console.WriteLine("Press a key to exit");
             Console.ReadKey(true);
         }
     }

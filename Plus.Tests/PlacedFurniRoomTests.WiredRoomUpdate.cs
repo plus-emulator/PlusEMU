@@ -57,7 +57,7 @@ public partial class PlacedFurniRoomTests
         await new WiredRoomUpdateEvent(RoomUpdates(unloads)).Parse(_room, _client, EditorTestSupport.Incoming(true));
 
         Assert.Equal(["save", "restore"], store.Steps);
-        Assert.Equal(RoomId, store.RestoredRoom);
+        Assert.All(store.Restored, item => Assert.Equal(RoomId, item.RoomId));
         var restoredFloor = Assert.Single(store.Restored, save => save.Id == 50);
         Assert.Equal((1, 1, 0.0, 0, "0"), (restoredFloor.X, restoredFloor.Y, restoredFloor.Z, restoredFloor.Rotation, restoredFloor.ExtraData));
         var restoredWall = Assert.Single(store.Restored, save => save.Id == 51);
@@ -232,7 +232,6 @@ public partial class PlacedFurniRoomTests
         public List<string> Steps { get; } = [];
         public List<RoomItemSave> Saved { get; } = [];
         public List<RoomItemSave> Restored { get; } = [];
-        public uint? RestoredRoom { get; private set; }
         public void AssignOwner(uint itemId, int userId) { }
         public void ClearRoom(uint itemId) { }
         public void SaveWallPosition(uint itemId, string wallPosition) { }
@@ -245,10 +244,9 @@ public partial class PlacedFurniRoomTests
             Saved.AddRange(items);
         }
 
-        public void Restore(uint roomId, IReadOnlyList<RoomItemSave> items)
+        public void Restore(IReadOnlyList<RoomItemSave> items)
         {
             Steps.Add("restore");
-            RestoredRoom = roomId;
             Restored.AddRange(items);
         }
     }

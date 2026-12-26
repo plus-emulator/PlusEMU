@@ -147,9 +147,7 @@ public class PetBot : BotAi
         }
 
         if (_speechTimer <= 0) {
-            if (petData.DbState != PetDatabaseUpdateState.NeedsInsert) {
-                petData.DbState = PetDatabaseUpdateState.NeedsUpdate;
-            }
+            petData.DbState = PetDatabaseUpdateState.NeedsUpdate;
 
             if (pet != null) {
                 RemovePetStatus();

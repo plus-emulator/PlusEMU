@@ -15,6 +15,8 @@ internal class MessengerEventSynchronizer : IAuthenticationTask
         _gameClientManager = gameClientManager;
     }
 
+    public Task UserResumed(Habbo habbo) => UserLoggedIn(habbo);
+
     public Task UserLoggedIn(Habbo habbo)
     {
         // Without a loaded messenger there are no friends to wire up or tell about the login.

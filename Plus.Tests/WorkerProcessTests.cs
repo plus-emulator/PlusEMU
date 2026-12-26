@@ -32,10 +32,16 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
     [FoundationRuntimeDatabaseFact]
     public Task StalledThreadPoolIsReplaced() => Recover("hang");
 
+    [FoundationRuntimeDatabaseFact]
+    public Task AStuckRoomStaysClosedInTheNewWorker() => Recover("room");
+
     private Task Recover(string fault) => FoundationRuntimeDatabase.Run(async (_, connection) =>
     {
         FoundationRuntimeSmokeTests.Seed(connection);
         connection.Execute("""
+            INSERT INTO users_settings (user_id) VALUES (8);
+            INSERT INTO user_statistics (id) VALUES (8);
+            INSERT INTO user_info (user_id) VALUES (8);
             UPDATE users SET auth_ticket = CONCAT('single-use-ticket-', id),
                 auth_ticket_expires_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 300 SECOND);
             """);
@@ -87,21 +93,42 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             }
 
             await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));
-            var watch = Stopwatch.StartNew();
-            var forward = await client.Receive(RoomForwardComposer);
-            output.WriteLine($"Room forward after {watch.ElapsedMilliseconds} ms");
-            Assert.Equal(42, forward.ReadInt());
-            await client.EnterRoom();
-            output.WriteLine($"Back in room after {watch.ElapsedMilliseconds} ms");
+            if (fault == "room") {
+                await client.Receive(CloseConnectionComposer);
+                await client.Send(OpenFlatConnectionEvent, 42, "");
+                await client.Receive(CloseConnectionComposer);
+            }
+            else {
+                var watch = Stopwatch.StartNew();
+                var forward = await client.Receive(RoomForwardComposer);
+                output.WriteLine($"Room forward after {watch.ElapsedMilliseconds} ms");
+                Assert.Equal(42, forward.ReadInt());
+                await client.EnterRoom();
+                output.WriteLine($"Back in room after {watch.ElapsedMilliseconds} ms");
+            }
+
             await plugin.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal("single-use-ticket-8", connection.QuerySingle<string>("SELECT auth_ticket FROM users WHERE id=8"));
 
             if (fault == "kill") {
                 using var replacement = Child("worker");
+                await host.StandardInput.WriteLineAsync("shutdown 5");
+                await client.Receive(MaintenanceStatusComposer);
                 replacement.Kill();
+                await replacement.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                using var second = new TcpClient();
+                await second.ConnectAsync(IPAddress.Loopback, port);
+                var joining = new Player(second.GetStream());
+                await joining.Send(SSOTicketEvent, "single-use-ticket-8");
                 await client.Receive(CloseConnectionComposer);
                 await client.Send(LatencyPingRequestEvent, 17);
                 Assert.Equal(17, (await client.Receive(LatencyPingResponseComposer)).ReadInt());
+                await joining.Receive(AuthenticationOkComposer);
+                var availability = await joining.Receive(AvailabilityStatusComposer);
+                Assert.True(availability.ReadBool());
+                Assert.True(availability.ReadBool(), "The scheduled shutdown must survive the worker.");
+                second.Close();
+                await PluginHarness.Until(() => !connection.QuerySingle<bool>("SELECT online FROM users WHERE id=8"), "normal logout");
             }
 
             await host.StandardInput.WriteLineAsync("stop");

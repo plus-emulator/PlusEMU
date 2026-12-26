@@ -32,11 +32,23 @@ internal static class StartupHook
             case "failfast":
                 Environment.FailFast("FailFast");
                 break;
+            case "room":
+                HoldRoomPass();
+                break;
             case "hang":
                 ThreadPool.SetMinThreads(1, 1);
                 ThreadPool.SetMaxThreads(1, 1);
                 ThreadPool.QueueUserWorkItem(_ => Thread.Sleep(Timeout.Infinite));
                 break;
+        }
+    }
+
+    private static void HoldRoomPass()
+    {
+        var room = Plus.PlusEnvironment.GetHabboById(7)!.CurrentRoom!;
+
+        while (!Plus.HabboHotel.Rooms.RoomCycle.TryStart(room, () => Thread.Sleep(Timeout.Infinite))) {
+            Thread.Sleep(10);
         }
     }
 

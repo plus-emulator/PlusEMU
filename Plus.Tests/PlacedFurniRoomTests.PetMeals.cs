@@ -1,5 +1,6 @@
 using Dapper;
 using Plus.Communication.Packets.Outgoing;
+using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.AI;
 using Plus.HabboHotel.Rooms.PathFinding;
 using Xunit;
@@ -8,6 +9,55 @@ namespace Plus.Tests;
 
 public partial class PlacedFurniRoomTests
 {
+    [WiredChestDatabaseTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ClosingTheRoomCannotUndoAPetMealAfterALostCommitReply(bool canReadBack)
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var pet = DeployPet(db);
+        var owner = LegacyRider();
+        pet.Type = 15;
+        pet.Experience = 17_600;
+        pet.Energy = 420;
+        var user = PetUser(pet);
+        InstallRoomItemStore(new RoomItemStore(new MarketplaceCommitFaultDatabase(db.Database, commit: true, recoveryAvailable: canReadBack)));
+        var food = SaveItem();
+        food.Definition.ItemName = "petfood1";
+        food.Definition.CustomParams = "375,10,0";
+        food.Definition.Walkable = true;
+        food.LegacyDataString = "0";
+        food.SetPlacementState(3, 3, 0, 0);
+        SeedBoards(db, _room.GetRoomItemHandler(), [food]);
+        var ai = CommandBot(user, PetCommandSet.Eat);
+        ai.OnUserSay(owner, "Rex eat");
+        DrainPetCommands();
+        LegacyUsers().TryRemove(owner.VirtualId, out _);
+        var started = new TaskCompletionSource();
+        using var release = new ManualResetEventSlim();
+        db.Database.BeforeConnection = () =>
+        {
+            started.TrySetResult();
+            release.Wait(TimeSpan.FromSeconds(5));
+        };
+
+        _room.RunFastPass(() => ArriveAt(ai, user, 3, 3));
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var closing = Task.Run(CloseRoom);
+
+        try {
+            Assert.True(SpinWait.SpinUntil(() => _room.MDisposed, TimeSpan.FromSeconds(5)));
+            Assert.False(closing.IsCompleted);
+        }
+        finally {
+            release.Set();
+        }
+
+        await closing.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("1", db.Connection.QuerySingle<string>("SELECT extra_data FROM items WHERE id=501"));
+        Assert.Equal((17_602, 458), db.Connection.QuerySingle<(int, int)>("SELECT experience,energy FROM bots_petdata"));
+    }
+
     [WiredChestDatabaseTheory]
     [InlineData(0, true)]
     [InlineData(0, false)]

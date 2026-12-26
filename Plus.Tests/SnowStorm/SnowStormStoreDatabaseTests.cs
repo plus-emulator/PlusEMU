@@ -173,6 +173,23 @@ public class SnowStormStoreDatabaseTests
     }
 
     [SnowStormDatabaseFact]
+    public void ALostSnowStormPurchaseReplyCannotReopenTheOldWallet()
+    {
+        WithSchema(connectionString =>
+        {
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var store = new SnowStormStore(new MarketplaceCommitFaultDatabase(database, commit: true, recoveryAvailable: false));
+            var habbo = new Habbo { Id = 1, Credits = 50 };
+            Assert.NotNull(Record.Exception(() => store.Purchase(habbo, 1)));
+            using var connection = new MySqlConnection(connectionString);
+            Assert.Equal(40, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=1"));
+            Assert.Equal(10, connection.QuerySingle<int>("SELECT games FROM snowwar_game_tokens WHERE user_id=1"));
+            Assert.True(habbo.CurrencyPersistenceUncertain);
+            Assert.Null(store.Purchase(habbo, 1));
+        });
+    }
+
+    [SnowStormDatabaseFact]
     public void PurchasesDebitTheOfferPointsTypeFromUserCurrencies()
     {
         WithSchema(connectionString =>

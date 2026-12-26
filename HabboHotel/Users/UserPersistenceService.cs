@@ -64,6 +64,12 @@ public sealed class UserPersistenceService(IDatabase database, TimeProvider cloc
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
+
+        if (habbo.HomeRoom != 0 && connection.QuerySingleOrDefault<uint>(
+            "SELECT id FROM rooms WHERE id = @HomeRoom LOCK IN SHARE MODE", new { habbo.HomeRoom }, transaction) == 0) {
+            habbo.HomeRoom = 0;
+        }
+
         connection.Execute(
             "UPDATE `users` SET `online` = IF(@logout, false, `online`), `last_online` = IF(@logout, @now, `last_online`), " +
             "`credits` = IF(@uncertain, `credits`, @Credits), " +

@@ -7,6 +7,7 @@ import stripJsonComments from 'strip-json-comments';
 import { adImageAddress, createAdImages } from './ad-images.mjs';
 import { createAssetCache, freshness } from './asset-cache.mjs';
 import { createAvatarStore } from './avatar-store.mjs';
+import { createBadgeImages } from './badge-images.mjs';
 import { animatedPng, avatarRequest, avatarSettings, AVATAR_ROOM_ID, loopLength } from './avatar.mjs';
 import { createFurnitureDataSource, fetchCameraData } from './furniture-data.mjs';
 import { graphicsWork, openGraphics } from './graphics.mjs';
@@ -62,7 +63,14 @@ const adImages = createAdImages({
         catch { return null; }
     }
 });
+const badgeImages = createBadgeImages({
+    configuration: { ...configuration },
+    origin,
+    file: name => safeFile(images, name),
+    download: async (address, signal) => (await fetchCameraData(address, {}, signal)).body
+});
 Object.assign(configuration, {
+    'badge.asset.url': badgeImages.pageAddress,
     'socket.url': '', 'image.library.url': `${origin}/c_images/`,
     'furnidata.url': `${origin}/gamedata/FurnitureData.json`,
     'productdata.url': `${origin}/gamedata/ProductData.json`,
@@ -158,6 +166,11 @@ async function createPage(abort, furniture) {
                 catch (error) { console.error(`Room ad image failed: ${href}: ${error.message}`); await route.fulfill({ status: 404, headers }); }
                 return;
             }
+            if (request.method() === 'GET' && badgeImages.has(href)) {
+                try { await route.fulfill({ status: 200, ...await badgeImages.load(href) }); }
+                catch (error) { console.error(`Badge image failed: ${href}: ${error.message}`); await route.fulfill({ status: 404 }); }
+                return;
+            }
             if (!allowedBrowserRequest(request.method(), href, origin, catalogue)) { slot.failures.push('Blocked asset request: '+href); console.error('Blocked camera asset: '+href); await route.abort(); return; }
             // Pin one catalogue to the page for its entire lifetime, including concurrent jobs.
             if (new URL(href).pathname === '/gamedata/FurnitureData.json') { await route.fulfill({ contentType: 'application/json', body: furniture.body }); return; }
@@ -169,9 +182,11 @@ async function createPage(abort, furniture) {
         page.on('pageerror', error => console.error('Camera page error: '+error.message));
         page.on('console', message => { if(message.type()==='error') console.error('Camera page: '+message.text()); });
         // A missing wall photo stays an empty frame, as it does in the client.
-        // A room ad image that cannot load stays empty, as it does in the client.
-        page.on('response', response => { const path = new URL(response.url()).pathname; if (response.status() >= 400 && !mediaPath.test(path) && !adImages.has(response.url())) { slot.failures.push('Missing trusted asset: '+path); console.error('Missing camera asset: '+path); } });
-        page.on('requestfailed', request => { if (!adImages.has(request.url())) slot.failures.push('Failed trusted asset: '+request.url()); });
+        // A room ad or badge image that cannot load stays empty, as it does in the client. A photo does without a
+        // plugin whose files are missing.
+        const optional = href => adImages.has(href) || badgeImages.has(href) || new URL(href).pathname.startsWith('/page/plugins/');
+        page.on('response', response => { const path = new URL(response.url()).pathname; if (response.status() >= 400 && !mediaPath.test(path) && !optional(response.url())) { slot.failures.push('Missing trusted asset: '+path); console.error('Missing camera asset: '+path); } });
+        page.on('requestfailed', request => { if (!optional(request.url())) slot.failures.push('Failed trusted asset: '+request.url()); });
         await page.goto(`${origin}/page/camera.html`, {waitUntil:'load',timeout:15000});
         await page.waitForFunction(() => window.cameraReady === true, {timeout:15000});
         slot.graphics = await openGraphics(page);

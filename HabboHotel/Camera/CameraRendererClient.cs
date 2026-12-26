@@ -10,6 +10,7 @@ namespace Plus.HabboHotel.Camera;
 internal sealed record CameraRenderedImage(byte[] Png, byte[] SmallPng);
 internal sealed class CameraRendererClient : IDisposable
 {
+    private const int MaxBody = 2 * 1024 * 1024;
     private readonly HttpClient _http;
     private readonly CameraConfiguration _options;
     private readonly SemaphoreSlim _capacity;
@@ -69,7 +70,7 @@ internal sealed class CameraRendererClient : IDisposable
         var uri = new Uri(Endpoint(), "/prepare");
         byte[] body = JsonSerializer.SerializeToUtf8Bytes(new { scene, viewport }, Json);
 
-        if (body.Length > 1024 * 1024) {
+        if (body.Length > MaxBody) {
             return;
         }
 
@@ -100,7 +101,7 @@ internal sealed class CameraRendererClient : IDisposable
             token = deadline.Token;
             byte[] body = JsonSerializer.SerializeToUtf8Bytes(new { scene, viewport, effects, zoom, level }, Json);
 
-            if (body.Length > 1024 * 1024) {
+            if (body.Length > MaxBody) {
                 throw new InvalidOperationException("Camera room is too large");
             }
 

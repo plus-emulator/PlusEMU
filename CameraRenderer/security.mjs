@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { isAbsolute, relative, sep } from 'node:path';
 import { adImageAddress } from './ad-images.mjs';
 
-export const MAX_BODY = 1024 * 1024;
+export const MAX_BODY = 2 * 1024 * 1024;
 export const MAX_PNG = 2 * 1024 * 1024;
 export const MAX_ACTIVE = 2;
 export const MAX_QUEUE = 4;
@@ -175,14 +175,21 @@ function validateViewport(view) {
     return view;
 }
 
+const MAX_PLUGINS = 64;
+const WEB_ADDRESS = /(?:https?:|data:|blob:|javascript:|file:|\/\/)|\0/i;
+const hasAddress = value => typeof value === 'string' ? WEB_ADDRESS.test(value) : value !== null && typeof value === 'object' && Object.values(value).some(hasAddress);
+
+// What plugins draw in the photo. A drawing with a web address stays out; the photo itself still renders.
+function pluginDrawings(plugins) {
+    if (!Array.isArray(plugins) || plugins.length > MAX_PLUGINS || plugins.some(plugin => typeof plugin?.id !== 'string' || !/^[a-z][a-z0-9]{2,23}$/.test(plugin.id) || !plugin.data || typeof plugin.data !== 'object')) throw new Error('Invalid plugin drawing');
+    return plugins.filter(plugin => !hasAddress(plugin.data));
+}
+
 function validateScene(scene) {
     if (!scene || !Number.isInteger(scene.roomId) || scene.roomId <= 0 || typeof scene.heightmap !== 'string' || scene.heightmap.length > 65536 || !Array.isArray(scene.items) || scene.items.length > 5000 || !Array.isArray(scene.users) || scene.users.length > 1000) throw new Error('Invalid server scene');
     // URLs are never a scene instruction. Photographs refer only to previously minted files, and a room ad only to its image.
-    const scan = value => {
-        if (typeof value === 'string' && (/(?:https?:|data:|blob:|javascript:|file:|\/\/)/i.test(value) || value.includes('\0'))) throw new Error('URL in scene');
-        if (Array.isArray(value)) value.forEach(scan);
-        else if (value && typeof value === 'object') Object.values(value).forEach(scan);
-    };
+    const scan = value => { if (hasAddress(value)) throw new Error('URL in scene'); };
+    if (scene.plugins !== undefined) scene.plugins = pluginDrawings(scene.plugins);
     const { items, ...rest } = scene;
     scan(rest);
     scene.items = items.filter(item => {

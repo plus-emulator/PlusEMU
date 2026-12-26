@@ -55,12 +55,12 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
         return true;
     }
 
-    internal static void CommitWallet(IDbTransaction transaction)
+    internal static void CommitWallet(IDbTransaction transaction, bool walletChanged = true)
     {
         try {
             transaction.Commit();
         }
-        catch (Exception error) {
+        catch (Exception error) when (walletChanged) {
             throw new MarketplaceOutcomeUnknownException(error);
         }
     }

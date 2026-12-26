@@ -433,7 +433,7 @@ public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvid
             }
 
             try {
-                result = store.Upgrade(item, habbo.Id, count, habbo.Credits, habbo.Diamonds);
+                result = MarketplaceCommit.Guard(habbo, () => store.Upgrade(item, habbo.Id, count, habbo.Credits, habbo.Diamonds), new WiredChestUpgradeResult(4));
 
                 if (result.Code == 0) {
                     habbo.Credits = result.Credits;

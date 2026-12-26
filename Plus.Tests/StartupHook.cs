@@ -31,7 +31,7 @@ internal static class StartupHook
         var fault = File.ReadAllText(path);
 
         if (fault is "host" or "term" or "twice" or "room") {
-            Plus.PlusEnvironment.GetHabboById(7)!.CustomBubbleId = 87;
+            Player(7).CustomBubbleId = 87;
             File.Delete(path);
         }
 
@@ -43,7 +43,7 @@ internal static class StartupHook
                 GC.KeepAlive(new byte[128 * 1024 * 1024]);
                 break;
             case "twice":
-                lock (Plus.PlusEnvironment.GetHabboById(7)!.WalletSync) {
+                lock (Player(7).WalletSync) {
                     new Thread(() => throw new InvalidOperationException("First crash")).Start();
                     SpinWait.SpinUntil(() => Plus.PlusEnvironment.Stopping);
                     new Thread(() => throw new InvalidOperationException("Second crash")).Start();
@@ -67,15 +67,17 @@ internal static class StartupHook
         }
     }
 
+    private static Plus.HabboHotel.Users.Habbo Player(int id) => Plus.PlusEnvironment.GetHabboById(id)!;
+
     private static void HoldRoomPass()
     {
-        var visitor = Plus.PlusEnvironment.GetHabboById(100)!;
+        var visitor = Player(100);
         visitor.CustomBubbleId = 88;
         var items = visitor.CurrentRoom!.GetRoomItemHandler();
         var chair = items.GetItem(501)!;
         chair.Rotation = 2;
         items.UpdateItem(chair);
-        var room = Plus.PlusEnvironment.GetHabboById(7)!.CurrentRoom!;
+        var room = Player(7).CurrentRoom!;
 
         while (!Plus.HabboHotel.Rooms.RoomCycle.TryStart(room, () => room.RunFastPass(() => Thread.Sleep(Timeout.Infinite)))) {
             Thread.Sleep(10);

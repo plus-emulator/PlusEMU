@@ -359,7 +359,11 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                                 : FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), product.Definition!, extraData,
                                     Math.Max(product.Amount, 1) * amount, limitedEditionSells, limitedEditionStack);
 
-                            return generatedGenericItems.Count > 0 && (forum is not { ForumEnabled: false } || _forums.Enable(forum.Id, connection, transaction));
+                            if (forum is { ForumEnabled: false }) {
+                                _forums.Enable(forum.Id, connection, transaction);
+                            }
+
+                            return generatedGenericItems.Count > 0;
                         })) {
                         return false;
                     }

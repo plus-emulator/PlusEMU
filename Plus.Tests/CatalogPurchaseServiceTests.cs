@@ -603,6 +603,7 @@ public sealed class CatalogPurchaseServiceTests
             Assert.Single(buyer.Inventory.Furniture.AllItems);
             Assert.Equal(pet ? 1 : 0, connection.QuerySingle<int>("SELECT COUNT(*) FROM bots_petdata"));
             Assert.Equal(pet ? 1 : 0, buyer.Inventory.Pets.Pets.Count);
+
             if (products.Length > 1) {
                 Assert.Equal(products[1].BadgeCode, connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=42"));
                 Assert.True(buyer.Inventory.Badges.HasBadge(products[1].BadgeCode));
@@ -614,24 +615,19 @@ public sealed class CatalogPurchaseServiceTests
             Assert.Equal([ServerPacketHeader.CreditBalanceComposer, .. messages, ServerPacketHeader.PurchaseOKComposer, ServerPacketHeader.FurniListUpdateComposer],
                 sent.Select(packet => packet.Header).ToArray());
 
-            if (forum) {
+            if (forum || products.Length > 1) {
                 group.ForumEnabled = false;
                 sent.Clear();
                 await service.Purchase(client, request);
                 Assert.Equal(80, buyer.Credits);
                 Assert.Equal(2, buyer.Inventory.Furniture.AllItems.Count());
-                Assert.True(group.ForumEnabled);
-                Assert.Contains(sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
-            }
-
-            if (products.Length > 1) {
-                sent.Clear();
-                await service.Purchase(client, request);
-                Assert.Equal(80, buyer.Credits);
-                Assert.Equal(2, buyer.Inventory.Furniture.AllItems.Count());
-                Assert.Single(connection.Query<string>("SELECT badge_id FROM user_badges WHERE user_id=42"));
+                Assert.Equal(forum, group.ForumEnabled);
                 Assert.Contains(sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
                 Assert.DoesNotContain(sent, packet => packet.Header == ServerPacketHeader.BadgesComposer);
+
+                if (products.Length > 1) {
+                    Assert.Single(connection.Query<string>("SELECT badge_id FROM user_badges WHERE user_id=42"));
+                }
             }
         });
 

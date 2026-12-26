@@ -120,7 +120,6 @@ public class PlusEnvironment : IPlusEnvironment
         try {
             if (!Database.IsConnected()) {
                 Logger.LogError("Failed to Connect to the specified MySQL server.");
-                ConsoleWindow.WaitForKey();
 
                 return false;
             }
@@ -129,8 +128,6 @@ public class PlusEnvironment : IPlusEnvironment
 
             // The schema must match this build before anything reads it.
             if (!await _migrator.Run(MigrationMode.Startup, _migrationOptions)) {
-                ConsoleWindow.WaitForKey();
-
                 return false;
             }
 
@@ -148,33 +145,20 @@ public class PlusEnvironment : IPlusEnvironment
             var timeUsed = _uptime.Elapsed;
             Console.WriteLine();
             Logger.LogInformation("EMULATOR -> READY! ({Seconds} s, {Milliseconds} ms)", timeUsed.Seconds, timeUsed.Milliseconds);
-        }
-#pragma warning disable CS0168 // The variable 'e' is declared but never used
-        catch (KeyNotFoundException e)
-#pragma warning restore CS0168 // The variable 'e' is declared but never used
-        {
-            Logger.LogError("Please check your configuration file - some values appear to be missing.");
-            Logger.LogError("Press any key to shut down ...");
-            ConsoleWindow.WaitForKey();
 
-            return false;
+            return true;
+        }
+        catch (KeyNotFoundException) {
+            Logger.LogError("Please check your configuration file - some values appear to be missing.");
         }
         catch (InvalidOperationException e) {
             Logger.LogError(e, "Failed to initialize PlusEmulator");
-            Logger.LogError("Press any key to shut down ...");
-            ConsoleWindow.WaitForKey();
-
-            return false;
         }
         catch (Exception e) {
             Logger.LogError(e, "Fatal error during startup");
-            Logger.LogError("Press a key to exit");
-            ConsoleWindow.WaitForKey();
-
-            return false;
         }
 
-        return true;
+        return false;
     }
 
     private async Task ResetStatistics(bool restarting)

@@ -32,6 +32,7 @@ public static class ConsoleWindow
     public static void WaitForKey()
     {
         if (!Console.IsInputRedirected) {
+            Console.WriteLine("Press a key to exit");
             Console.ReadKey(true);
         }
     }

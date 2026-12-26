@@ -23,7 +23,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
     {
         using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
-        new Thread(ReadConsole) { IsBackground = true, Name = "Console" }.Start();
+        var console = new Thread(ReadConsole) { IsBackground = true, Name = "Console" };
         var restart = new RestartDelay();
         long? lastCrash = null;
         var hotelView = false;
@@ -55,7 +55,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
 
                 using var child = launched.Process;
                 using var pipe = GameMessage.Connect(launched.FromChild, launched.ToChild);
-                var worker = new Worker(pipe, gateway, hotelView, logger, _stop, _start);
+                var worker = new Worker(pipe, gateway, hotelView, logger, _stop, _start, console);
                 _pipe = pipe;
                 pipe.Start(worker);
                 await Watch(child, worker);
@@ -66,6 +66,8 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                 }
 
                 if (!_start.Restarting && worker.ReadyAt == 0) {
+                    ConsoleWindow.WaitForKey();
+
                     return child.ExitCode;
                 }
 
@@ -175,7 +177,8 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
         }
     }
 
-    private sealed class Worker(FrameConnection pipe, GameGateway gateway, bool hotelView, ILogger logger, TaskCompletionSource stop, WorkerStart start) : IFrameHandler
+    private sealed class Worker(FrameConnection pipe, GameGateway gateway, bool hotelView, ILogger logger, TaskCompletionSource stop,
+        WorkerStart start, Thread console) : IFrameHandler
     {
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal volatile bool Debugging;
@@ -202,6 +205,11 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                     Debugging = message.Number != 0;
                     Volatile.Write(ref ReadyAt, Stopwatch.GetTimestamp());
                     gateway.Ready(pipe, hotelView);
+
+                    if (!start.Restarting) {
+                        console.Start();
+                    }
+
                     break;
                 case Operation.Healthy:
                     Debugging = message.Number != 0;

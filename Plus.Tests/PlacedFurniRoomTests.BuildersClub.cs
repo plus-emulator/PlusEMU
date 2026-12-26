@@ -9,6 +9,7 @@ using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.Catalog.BuildersClub;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
@@ -192,6 +193,41 @@ public partial class PlacedFurniRoomTests
 
             return Task.CompletedTask;
         });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildersClubShowsStoredFurniWhenOnPlaceThrows(bool wall)
+    {
+        Viewer();
+        var store = new BuildersClubTestStore();
+        var interactor = Proxy<IFurniInteractor>((method, _) => method == nameof(IFurniInteractor.OnPlace) ? throw new InvalidOperationException() : null);
+        InstallRoomItemStore(store, Proxy<IItemInteractorFactory>((_, _) => interactor));
+        var (service, page) = BuildersClub(store);
+        var definition = page.Offers[BuildersClubOfferId].Product.Definition!;
+        var request = new BuildersClubPlacement(BuildersClubPageId, BuildersClubOfferId, "");
+
+        if (wall) {
+            definition.Type = ItemType.Wall;
+            service.PlaceWallItem(_room, _client, request, ":w=1,1 l=0,0 l", confirmed: true);
+        }
+        else {
+            definition.InteractionType = InteractionType.WiredEffect;
+            definition.WiredType = WiredBoxType.EffectShowMessage;
+            service.PlaceFloorItem(_room, _client, request, 1, 1, 0, confirmed: true);
+        }
+
+        var placed = Assert.Single(_room.GetRoomItemHandler().GetWallAndFloor);
+        Assert.Equal(Assert.Single(store.Created), placed.Id);
+        Assert.Equal(1, store.FurniCount(7));
+        Assert.DoesNotContain(ServerPacketHeader.RoomNotificationComposer, _client.Sent);
+        Assert.Single(_client.Sent, header => header == (wall ? ServerPacketHeader.ItemAddComposer : ServerPacketHeader.ObjectAddComposer));
+        Assert.Equal(1, Assert.Single(CountAndFurniPackets(), packet => packet.Header == ServerPacketHeader.BuildersClubFurniCountComposer).Value);
+
+        if (!wall) {
+            Assert.True(_room.GetWired().TryGet(placed.Id, out _));
+        }
     }
 
     [Fact]
@@ -642,9 +678,9 @@ public partial class PlacedFurniRoomTests
         return (service, store, page);
     }
 
-    private void InstallRoomItemStore(IRoomItemStore store) =>
+    private void InstallRoomItemStore(IRoomItemStore store, IItemInteractorFactory? interactors = null) =>
         Set("_roomItemHandling", new RoomItemHandling(_room, store, TestRoomItemMetadataStore.Instance, TestGameClientManager.Empty, TestLanguageManager.RoomItems,
-            TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
+            interactors ?? TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
 
     private (BuildersClubService Service, CatalogPage Page) BuildersClub(IBuildersClubStore store, string? trialLimit = null)
     {

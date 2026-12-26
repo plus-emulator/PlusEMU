@@ -308,9 +308,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 }
 
                 foreach (var code in offer.AttachedBadges) {
-                    if (_badgeManager.Badges.TryGetValue(code, out var badge) && !attachedBadges.Contains(badge.Code)
-                        && _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), badge.Code)) {
-                        attachedBadges.Add(badge.Code);
+                    if (!attachedBadges.Contains(code, StringComparer.OrdinalIgnoreCase) &&
+                        _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), code)) {
+                        attachedBadges.Add(code);
                     }
                 }
 

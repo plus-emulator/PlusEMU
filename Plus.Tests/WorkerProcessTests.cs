@@ -48,6 +48,12 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
     public Task FailedFirstStartReturnsTheWorkerExitCode() => Recover("start");
 
     [FoundationRuntimeDatabaseFact]
+    public Task SigtermEndsTheStartupPrompt() => OperatingSystem.IsLinux() ? Recover("start", "-TERM") : Task.CompletedTask;
+
+    [FoundationRuntimeDatabaseFact]
+    public Task CtrlCEndsTheStartupPrompt() => OperatingSystem.IsLinux() ? Recover("start", "-INT") : Task.CompletedTask;
+
+    [FoundationRuntimeDatabaseFact]
     public Task ASecondExceptionLetsTheCrashSaveFinish() => Recover("twice");
 
     [FoundationRuntimeDatabaseFact]
@@ -62,7 +68,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
     [FoundationRuntimeDatabaseFact]
     public Task AFailedRestartIsRetried() => OperatingSystem.IsLinux() ? Recover("retry") : Task.CompletedTask;
 
-    private Task Recover(string fault) => FoundationRuntimeDatabase.Run(async (_, connection) =>
+    private Task Recover(string fault, string? signal = null) => FoundationRuntimeDatabase.Run(async (_, connection) =>
     {
         FoundationRuntimeSmokeTests.Seed(connection);
 
@@ -109,6 +115,14 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             File.WriteAllText(Path.Join(root, "fail-start"), "");
         }
 
+        if (signal != null) {
+            start.Environment["PLUS_HOST"] = start.FileName;
+            start.FileName = "script";
+            start.ArgumentList.Add("-qefc");
+            start.ArgumentList.Add("echo $$ > host.pid; exec \"$PLUS_HOST\"");
+            start.ArgumentList.Add("console.log");
+        }
+
         if (fault == "retry") {
             start.FileName += "-" + Guid.NewGuid().ToString("N");
             File.Copy(PluginHarness.Executable, start.FileName);
@@ -122,6 +136,17 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             .Select(id => (Id: id, Room: 100 + id % 4, Socket: new TcpClient())).ToArray();
 
         try {
+            if (signal != null) {
+                var log = Path.Join(root, "console.log");
+                await PluginHarness.Until(() => File.Exists(log) && File.ReadAllText(log).Contains("Press a key to exit"), "startup prompt");
+                using var process = Child("host");
+                await Signal(process, signal);
+                await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(signal == "-INT" ? 130 : 143, host.ExitCode);
+
+                return;
+            }
+
             if (fault == "start") {
                 await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
                 Assert.Equal(37, host.ExitCode);

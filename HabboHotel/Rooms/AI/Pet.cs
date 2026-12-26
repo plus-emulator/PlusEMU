@@ -20,6 +20,7 @@ public class Pet
     public DateTimeOffset? CreatedAt;
     public volatile PetDatabaseUpdateState DbState;
     internal int Placement;
+    internal volatile Task<bool>? Meal;
 
     public int Energy;
     public int Experience;

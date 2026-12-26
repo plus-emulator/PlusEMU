@@ -308,8 +308,9 @@ public partial class PlacedFurniRoomTests
         public override bool IsTransient => true;
     }
 
-    private sealed class DeletingItemStore : IRoomItemStore
+    private sealed class DeletingItemStore : IRoomItemStore, IPetMealStore
     {
+        public Task<bool> FeedPet(PetMeal meal) => Task.FromResult(true);
         public List<(uint ItemId, uint RoomId)> Deleted { get; } = [];
         public void AssignOwner(uint itemId, int userId) { }
         public void ClearRoom(uint itemId) { }

@@ -12,6 +12,22 @@ public partial class PlacedFurniRoomTests
     [WiredChestDatabaseTheory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task AStoredBiteCountCannotConfirmAPetMealOnItsOwn(bool commit)
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var pet = DeployPet(db);
+        db.Connection.Execute("UPDATE items SET extra_data='1' WHERE id=203");
+        var store = new RoomItemStore(new MarketplaceCommitFaultDatabase(db.Database, commit));
+
+        var result = await store.FeedPet(new(203, 1, 1, 42, 1, pet.PetId, pet.OwnerId, 458, 17_602));
+
+        Assert.Equal(commit, result);
+        Assert.Equal(commit ? 17_602 : 0, db.Connection.QuerySingle<int>("SELECT experience FROM bots_petdata"));
+    }
+
+    [WiredChestDatabaseTheory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task ClosingTheRoomCannotUndoAPetMealAfterALostCommitReply(bool canReadBack)
     {
         using var db = new WiredChestDatabaseTests.Fixture();

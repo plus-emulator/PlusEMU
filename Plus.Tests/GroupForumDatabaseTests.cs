@@ -97,9 +97,11 @@ namespace Plus.Tests
             using var fixture = new Fixture();
             var store = fixture.Store;
             Assert.Null(store.Forum(Owner, 12, Now));
-            Assert.True(store.Enable(12));
-            Assert.False(store.Enable(12));
-            Assert.False(store.Enable(99));
+            using var transaction = fixture.Connection.BeginTransaction();
+            Assert.True(store.Enable(12, fixture.Connection, transaction));
+            Assert.False(store.Enable(12, fixture.Connection, transaction));
+            Assert.False(store.Enable(99, fixture.Connection, transaction));
+            transaction.Commit();
             Assert.NotNull(store.Forum(Owner, 12, Now));
             Assert.Equal(3, store.List(Owner, 2, 0, 20, Now).Total);
         }

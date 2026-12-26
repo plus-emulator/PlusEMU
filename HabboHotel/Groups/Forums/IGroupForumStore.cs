@@ -1,3 +1,4 @@
+using System.Data;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups.Forums
@@ -20,6 +21,6 @@ namespace Plus.HabboHotel.Groups.Forums
         /// <summary>The author and text of a thread (messageId 0) or message the viewer can read.</summary>
         ForumReportTarget? ReportTarget(ForumViewer viewer, int groupId, int threadId, int messageId);
         /// <summary>Turns a group's forum on; false when it was on already.</summary>
-        bool Enable(int groupId);
+        bool Enable(int groupId, IDbConnection connection, IDbTransaction transaction);
     }
 }

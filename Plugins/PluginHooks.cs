@@ -271,6 +271,8 @@ internal sealed class PluginEvents : IPluginEvents
 
     public void ClientMessage(int playerId, string name, int request, ReadOnlySpan<byte> body) => _manager.ClientMessage(playerId, name, request, body);
 
+    public Task<IReadOnlyList<PluginPhoto>> PhotoAsync(int playerId) => _manager.PhotoAsync(playerId);
+
     private void Tell<TBody>(PluginEventType type, in TBody body) where TBody : struct, IWireBody<TBody>
     {
         if (_manager.HasSubscribers(type)) {

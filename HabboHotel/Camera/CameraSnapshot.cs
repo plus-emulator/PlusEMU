@@ -82,7 +82,13 @@ public sealed record CameraScene(
 public sealed record CameraBadgeParts(
     ImmutableArray<BadgePartPresentation> Bases,
     ImmutableArray<BadgePartPresentation> Symbols,
-    ImmutableArray<BadgeColourPresentation> Colours);
+    ImmutableArray<BadgeColourPresentation> Colours)
+{
+    public static CameraBadgeParts Capture(IGroupManager groups) => new(
+        [.. groups.BadgeBases.Select(BadgePartPresentation.Capture)],
+        [.. groups.BadgeSymbols.Select(BadgePartPresentation.Capture)],
+        [.. groups.BadgeBaseColours.Select(BadgeColourPresentation.Capture)]);
+}
 
 internal readonly record struct CameraRoomShell(
     uint RoomId,
@@ -149,7 +155,7 @@ public static class CameraSnapshotBuilder
         // GetRoomUsers() leaves out bots and pets, which clients still see.
         var users = room.GetRoomUserManager().GetUserList().ToArray();
 
-        return Compose(shell, items, users, photographer.Blocks.Blocked);
+        return Compose(shell, items, users, photographer.Blocks.Blocked, room.Groups);
     }
 
     internal static CameraScene Compose(CameraRoomShell shell, IReadOnlyList<Item> items, IReadOnlyList<RoomUser> users,
@@ -198,7 +204,10 @@ public static class CameraSnapshotBuilder
             Paint(shell.Landscape),
             0,
             sceneItems,
-            sceneUsers);
+            sceneUsers)
+        {
+            BadgeParts = groups != null && itemCopy.Any(item => item?.Definition is { } definition && GuildFurnitureAppearance.IsGuildFurni(definition)) ? CameraBadgeParts.Capture(groups) : null
+        };
     }
 
     internal static bool TryReadItem(Item? item, out CameraSceneItem sceneItem)
@@ -213,10 +222,12 @@ public static class CameraSnapshotBuilder
             return TryReadAd(item, out sceneItem);
         }
 
+        RoomItemSnapshot snapshot;
         string extra;
 
         try {
-            extra = item.ExtraData?.Serialize() ?? "";
+            snapshot = RoomItemSnapshot.Capture(item);
+            extra = snapshot.Data is FurnitureDataSnapshot.Legacy legacy ? legacy.Value : item.ExtraData?.Serialize() ?? "";
         }
         catch (Exception) {
             return false;
@@ -244,7 +255,11 @@ public static class CameraSnapshotBuilder
             item.Rotation,
             state,
             wallPosition,
-            extra);
+            extra)
+        {
+            Data = snapshot.Data is FurnitureDataSnapshot.Legacy or FurnitureDataSnapshot.Empty ? null : snapshot.Data,
+            Extra = type == "s" ? snapshot.FloorExtra : 0
+        };
 
         return true;
     }

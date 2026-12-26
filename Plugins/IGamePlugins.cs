@@ -583,6 +583,33 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         return Allows(habbo, decision, alert: true);
     }
 
+    public async Task<IReadOnlyList<PluginPhoto>> PhotoAsync(Habbo habbo)
+    {
+        try {
+            if (Running() is not { } events) {
+                return [];
+            }
+
+            Task<IReadOnlyList<PluginPhoto>> photos;
+
+            // The questions go in one order with the events about the player, so a plugin knows the room of the photo.
+            lock (_order) {
+                if (!IsOnline(habbo)) {
+                    return [];
+                }
+
+                photos = events.PhotoAsync(habbo.Id);
+            }
+
+            return await photos;
+        }
+        catch (Exception e) {
+            Report(e);
+
+            return [];
+        }
+    }
+
     /// <summary>The plugin layer when a running plugin answers this question, or null. Nothing of the question is built before.</summary>
     private IPluginEvents? Asking(PluginHookType type)
     {

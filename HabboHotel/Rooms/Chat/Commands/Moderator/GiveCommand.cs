@@ -1,6 +1,3 @@
-using System.Data.Common;
-using Plus.Core;
-using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
@@ -32,15 +29,15 @@ internal class GiveCommand(IUserMaintenanceService maintenance) : ITargetChatCom
             return;
         }
 
-        var (currency, label) = parameters[0].ToLowerInvariant() switch
+        var (currency, label, confirmation) = parameters[0].ToLowerInvariant() switch
         {
-            "coins" or "credits" => (UserCurrency.Credits, "Credit(s)"),
-            "pixels" or "duckets" => (UserCurrency.Duckets, "Ducket(s)"),
-            "diamonds" => (UserCurrency.Diamonds, "Diamond(s)"),
-            "gotw" or "gotwpoints" => (UserCurrency.Gotw, "GOTW Point(s)"),
+            "coins" or "credits" => (UserCurrency.Credits, "Credit(s)", null),
+            "pixels" or "duckets" => (UserCurrency.Duckets, "Ducket(s)", null),
+            "diamonds" => (UserCurrency.Diamonds, "Diamond(s)", null),
+            "gotw" or "gotwpoints" => (UserCurrency.Gotw, "GOTW Point(s)", "GOTW point(s)"),
             var key when int.TryParse(key, out var type) && ActivityPointType.IsValid(type) =>
-                (UserCurrency.From(type), $"activity point(s) of type {type}"),
-            _ => (null, "")
+                (UserCurrency.From(type), $"activity point(s) of type {type}", null),
+            _ => ((UserCurrency?)null, "", (string?)null)
         };
 
         if (currency is not { } value) {
@@ -49,9 +46,8 @@ internal class GiveCommand(IUserMaintenanceService maintenance) : ITargetChatCom
             return;
         }
 
-        var right = value.Type switch
+        var right = value.IsCredits ? PermissionKeys.CommandGiveCoins : value.Type switch
         {
-            -1 => PermissionKeys.CommandGiveCoins,
             ActivityPointType.Duckets => PermissionKeys.CommandGivePixels,
             ActivityPointType.Gotw => PermissionKeys.CommandGiveGotw,
             _ => PermissionKeys.CommandGiveDiamonds
@@ -69,16 +65,7 @@ internal class GiveCommand(IUserMaintenanceService maintenance) : ITargetChatCom
             return;
         }
 
-        GrantOutcome outcome;
-
-        try {
-            outcome = await maintenance.GiveCurrency(target, value, amount);
-        }
-        catch (Exception error) when (error is DbException or MarketplaceOutcomeUnknownException) {
-            ExceptionLogger.LogException(error);
-
-            return;
-        }
+        var outcome = await maintenance.GiveCurrency(target, value, amount);
 
         if (outcome.Code == GrantOutcome.BalanceOverflow) {
             session.SendWhisper("Oops, that amount would go over the maximum balance!");
@@ -92,7 +79,6 @@ internal class GiveCommand(IUserMaintenanceService maintenance) : ITargetChatCom
             target.Client?.SendNotification($"{actor.Username} has given you {amount} {label}!");
         }
 
-        var confirmation = label == "GOTW Point(s)" ? "GOTW point(s)" : label;
-        session.SendWhisper($"Successfully given {amount} {confirmation} to {target.Username}!");
+        session.SendWhisper($"Successfully given {amount} {confirmation ?? label} to {target.Username}!");
     }
 }

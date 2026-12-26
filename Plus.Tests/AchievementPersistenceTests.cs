@@ -334,6 +334,53 @@ public sealed class AchievementPersistenceTests
     }
 
     [RoomComponentDatabaseFact]
+    public async Task AchievementIncomeFailureKeepsThePreviousLevelAndWornBadge()
+    {
+        using var fixture = new Fixture();
+        using var connection = fixture.Database.Connection();
+        connection.Execute("""
+            INSERT INTO badge_definitions(code,required_right) VALUES('ACH_Test2',''),('ACH_Test3','');
+            INSERT INTO user_badges(user_id,badge_id,badge_slot) VALUES(7,'ACH_Test2',2);
+            INSERT INTO user_achievements(userid,`group`,level,progress) VALUES(7,'ACH_Test',2,5);
+            CREATE TRIGGER reject_income BEFORE INSERT ON user_income_rewards FOR EACH ROW
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'income unavailable';
+            """);
+        var badges = new BadgeManager(fixture.Database, TestGameClientManager.Empty, TestLogging.For<BadgeManager>());
+        await badges.Init();
+        var inventory = fixture.Habbo.Inventory!.Badges;
+        inventory.AddBadge(Assert.Single(await badges.LoadBadgesForHabbo(7)));
+        fixture.Habbo.Achievements.TryAdd(Group, new(Group, 2, 5));
+        var manager = fixture.Manager(achievement: Ladder(), badges: badges);
+
+        Assert.Throws<MySqlException>(() => manager.ProgressAchievement(fixture.Client, Group, 5));
+
+        Assert.Equal(("ACH_Test2", 2), connection.QuerySingle<(string, int)>("SELECT badge_id,badge_slot FROM user_badges WHERE user_id=7"));
+        Assert.Equal((2, 5), fixture.Stored());
+        Assert.Equal((0, 0), fixture.StoredAward());
+        Assert.Equal(0, fixture.VaultDuckets());
+        Assert.Equal(2, inventory.GetBadge("ACH_Test2")!.Slot);
+        Assert.False(inventory.HasBadge("ACH_Test3"));
+        var progress = fixture.Habbo.GetAchievementData(Group)!;
+        Assert.Equal((2, 5, 0), (progress.Level, progress.Progress, fixture.Habbo.HabboStats!.AchievementPoints));
+        Assert.Empty(fixture.Sent);
+        Assert.Empty(fixture.Broadcasts);
+    }
+
+    [RoomComponentDatabaseFact]
+    public void AnAlreadyStoredAchievementLevelCannotPayAgain()
+    {
+        using var fixture = new Fixture();
+        using var connection = fixture.Database.Connection();
+        connection.Execute("INSERT INTO user_achievements(userid,`group`,level,progress) VALUES(7,'ACH_Test',1,1)");
+        fixture.Manager().ProgressAchievement(fixture.Client, Group, 1);
+
+        Assert.Equal(0, fixture.VaultDuckets());
+        Assert.Equal((0, 0), fixture.StoredAward());
+        Assert.Empty(fixture.Broadcasts);
+        Assert.DoesNotContain(fixture.Sent, packet => packet.Header == ServerPacketHeader.AchievementUnlockedComposer);
+    }
+
+    [RoomComponentDatabaseFact]
     public async Task LevelBadgeReplacesThePreviousRowAndKeepsItsWornSlot()
     {
         using var fixture = new Fixture();
@@ -375,7 +422,16 @@ public sealed class AchievementPersistenceTests
         Assert.Equal((2, "ACH_Test2"), (worn.ReadInt(), worn.ReadString()));
 
         // The slot keeps following the newest level.
+        fixture.Sent.Clear();
         Assert.True(manager.ProgressAchievement(fixture.Client, Group, 5));
+        Assert.Equal((3, 10), fixture.Stored());
+        Assert.Equal(3, fixture.VaultDuckets());
+        Assert.Equal((0, 20), fixture.StoredAward());
+        Assert.Equal(new[] {
+            ServerPacketHeader.BadgesComposer, ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.FurniListNotificationComposer,
+            ServerPacketHeader.AchievementUnlockedComposer, ServerPacketHeader.IncomeRewardNotificationComposer, ServerPacketHeader.AchievementScoreComposer,
+            ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.AchievementProgressedComposer
+        }, fixture.Sent.Select(packet => packet.Header));
 
         using (var connection = fixture.Database.Connection()) {
             Assert.Equal(new[] { ("ACH_Test3", 2), ("OTHER", 1) },

@@ -505,7 +505,7 @@ public sealed class UserMaintenanceServiceTests
         return user;
     }
 
-    private sealed class RecordingStore(Action? beforeWrite = null) : IUserMaintenanceStore
+    internal sealed class RecordingStore(Action? beforeWrite = null) : IUserMaintenanceStore
     {
         public bool Throw { get; init; }
         public bool Missing { get; init; }

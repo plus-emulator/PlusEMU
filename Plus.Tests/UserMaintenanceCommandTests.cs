@@ -156,6 +156,7 @@ public sealed class UserMaintenanceCommandTests
     {
         public bool Result { get; init; }
         public List<string> Calls { get; } = [];
+        public Task<GrantOutcome> GiveCurrency(Habbo target, UserCurrency currency, int amount) => throw new NotSupportedException();
         public Task<GrantOutcome> GiveCurrency(int userId, string currency, int amount)
         {
             Calls.Add($"give {userId} {currency} {amount}");

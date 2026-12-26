@@ -64,7 +64,7 @@ public sealed class StaffCommandParameterTests
     {
         var (actor, sent) = Giver(100);
 
-        await new GiveCommand().Execute(actor.Client!, null!, actor, [type, amount]);
+        await Give(actor).Execute(actor.Client!, null!, actor, [type, amount]);
 
         Assert.Equal(100, Balance(actor, type));
         Assert.Empty(sent);
@@ -80,7 +80,7 @@ public sealed class StaffCommandParameterTests
     {
         var (actor, sent) = Giver(4870);
 
-        await new GiveCommand().Execute(actor.Client!, null!, actor, [type, int.MaxValue.ToString()]);
+        await Give(actor).Execute(actor.Client!, null!, actor, [type, int.MaxValue.ToString()]);
 
         Assert.Equal(4870, Balance(actor, type));
         Assert.Empty(sent);
@@ -96,7 +96,7 @@ public sealed class StaffCommandParameterTests
     {
         var (actor, _) = Giver(int.MaxValue - 5);
 
-        await new GiveCommand().Execute(actor.Client!, null!, actor, [type, "5"]);
+        await Give(actor).Execute(actor.Client!, null!, actor, [type, "5"]);
 
         Assert.Equal(int.MaxValue, Balance(actor, type));
     }
@@ -121,6 +121,9 @@ public sealed class StaffCommandParameterTests
         Assert.Equal(0, target.TimeMuted);
         Assert.Empty(targetSent);
     }
+
+    internal static GiveCommand Give(Habbo actor) => new(new UserMaintenanceService(new UserMaintenanceServiceTests.RecordingStore(),
+        new AccountSessionGate(), new TestGameClientManager(_ => actor.Client)));
 
     private static (Habbo Actor, List<(uint Header, byte[] Payload)> Sent) Giver(int balance)
     {

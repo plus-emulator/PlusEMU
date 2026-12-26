@@ -103,6 +103,9 @@ export function allowedBrowserRequest(method, href, serviceOrigin, catalogue) {
     return nitroAssetRelative(path) !== null;
 }
 
+// Whether a request that failed also fails the photo.
+export function spoilsPhoto() { return true; }
+
 // Serves Habbo-Stories/<catalogue effect>.png only. Any other trusted asset filename is refused.
 export function cameraEffectAsset(pathname, catalogue) {
     const match = /^\/c_images\/Habbo-Stories\/([A-Za-z][A-Za-z0-9_]*)\.png$/.exec(pathname);

@@ -482,9 +482,10 @@ public sealed class DailyTaskTests
             Assert.True(store.SaveProgress(7, rows[0].Id, 10, DailyTaskStatus.Completed, Now));
             Assert.False(store.SaveProgress(7, rows[0].Id, 10, DailyTaskStatus.Completed, Now));
             var grant = new DailyTaskGrant(3, ImmutableSortedDictionary.CreateRange([new KeyValuePair<int, int>(0, 25)]), ["ACH_Test1"]);
-            Assert.Equal(DailyTaskClaimOutcome.NotClaimable, store.Claim(7, rows[1].Id, grant, Now));
-            Assert.Equal(DailyTaskClaimOutcome.Claimed, store.Claim(7, rows[0].Id, grant, Now));
-            Assert.Equal(DailyTaskClaimOutcome.NotClaimable, store.Claim(7, rows[0].Id, grant, Now));
+            var habbo = new Habbo { Id = 7, Credits = 10 };
+            Assert.Equal(DailyTaskClaimOutcome.NotClaimable, store.Claim(habbo, rows[1].Id, grant, Now));
+            Assert.Equal(DailyTaskClaimOutcome.Claimed, store.Claim(habbo, rows[0].Id, grant, Now));
+            Assert.Equal(DailyTaskClaimOutcome.NotClaimable, store.Claim(habbo, rows[0].Id, grant, Now));
             Assert.Equal(13, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id = 7"));
             Assert.Equal(25, connection.ExecuteScalar<int>("SELECT amount FROM user_currencies WHERE user_id = 7 AND type = 0"));
             Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM user_badges WHERE user_id = 7 AND badge_id = 'ACH_Test1'"));
@@ -646,7 +647,7 @@ public sealed class DailyTaskTests
             return true;
         }
 
-        public DailyTaskClaimOutcome Claim(int userId, long taskId, DailyTaskGrant grant, DateTimeOffset now)
+        public DailyTaskClaimOutcome Claim(Habbo habbo, long taskId, DailyTaskGrant grant, DateTimeOffset now)
         {
             if (FailClaims) {
                 return DailyTaskClaimOutcome.Failed;
@@ -660,6 +661,11 @@ public sealed class DailyTaskTests
 
             row.Status = DailyTaskStatus.Claimed;
             Claims++;
+            habbo.Credits += grant.Credits;
+
+            foreach (var (type, amount) in grant.Points) {
+                habbo.Currencies[type] += amount;
+            }
 
             return DailyTaskClaimOutcome.Claimed;
         }

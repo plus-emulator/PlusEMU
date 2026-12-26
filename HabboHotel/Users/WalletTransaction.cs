@@ -10,19 +10,37 @@ internal static class WalletTransaction
     public static bool Apply(IDatabase database, Habbo user, int credits, int points, int pointsType,
         Func<IDbConnection, IDbTransaction, bool> store)
     {
+        using var connection = database.Connection();
+
+        return Apply(connection, user, credits, points == 0 ? [] : [new(pointsType, points)], store);
+    }
+
+    public static bool Apply(IDbConnection connection, Habbo user, int credits, IReadOnlyCollection<KeyValuePair<int, int>> points,
+        Func<IDbConnection, IDbTransaction, bool> store)
+    {
         lock (user.WalletSync) {
             if (user.WalletClosed) {
                 return false;
             }
 
             var balance = (long)user.Credits + credits;
-            var activity = (long)user.Currencies[pointsType] + points;
 
-            if (balance is < 0 or > int.MaxValue || activity is < 0 or > int.MaxValue) {
+            if (balance is < 0 or > int.MaxValue) {
                 return false;
             }
 
-            using var connection = database.Connection();
+            var balances = new List<KeyValuePair<int, int>>(points.Count);
+
+            foreach (var (type, change) in points) {
+                var amount = (long)user.Currencies[type] + change;
+
+                if (amount is < 0 or > int.MaxValue) {
+                    return false;
+                }
+
+                balances.Add(new(type, (int)amount));
+            }
+
             connection.Open();
             using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
 
@@ -35,15 +53,12 @@ internal static class WalletTransaction
                 connection.Execute("UPDATE users SET credits = @balance WHERE id = @id", new { user.Id, balance }, transaction);
             }
 
-            if (points != 0) {
-                UserCurrencyStore.Set(connection, user.Id, pointsType, (int)activity, transaction);
-            }
-
+            UserCurrencyStore.SetMany(connection, user.Id, balances, transaction);
             Commit(user, transaction);
             user.Credits = (int)balance;
 
-            if (points != 0) {
-                user.Currencies[pointsType] = (int)activity;
+            foreach (var (type, amount) in balances) {
+                user.Currencies[type] = amount;
             }
 
             return true;

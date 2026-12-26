@@ -11,7 +11,6 @@ using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Core;
 using Plus.Core.Settings;
 using Plus.HabboHotel.Badges;
-using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.MysteryBoxes;
 using Plus.HabboHotel.Subscriptions;
@@ -178,7 +177,7 @@ public sealed class DailyTaskManager(IDailyTaskStore store, ISettingsManager set
 
     public void Claim(GameClient session, int taskId)
     {
-        if (session?.GetHabbo() is not { } habbo || !Supports(session, ServerPacketHeader.DailyTaskUpdatedComposer)) {
+        if (session?.GetHabbo() is not { } habbo || habbo.WalletClosed || !Supports(session, ServerPacketHeader.DailyTaskUpdatedComposer)) {
             return;
         }
 
@@ -211,23 +210,7 @@ public sealed class DailyTaskManager(IDailyTaskStore store, ISettingsManager set
                 return;
             }
 
-            DailyTaskClaimOutcome outcome;
-
-            lock (habbo.WalletSync) {
-                if (habbo.WalletClosed) {
-                    return;
-                }
-
-                outcome = MarketplaceCommit.Guard(habbo, () => store.Claim(habbo.Id, task.Id, grant, now));
-
-                if (outcome == DailyTaskClaimOutcome.Claimed) {
-                    habbo.Credits += grant.Credits;
-
-                    foreach (var (type, amount) in grant.Points) {
-                        habbo.Currencies[type] += amount;
-                    }
-                }
-            }
+            var outcome = store.Claim(habbo, task.Id, grant, now);
 
             logger.LogInformation("Daily task claim user {UserId} task {TaskId} ({Code}) outcome {Outcome}", habbo.Id, task.Id, definition.Code, outcome);
 

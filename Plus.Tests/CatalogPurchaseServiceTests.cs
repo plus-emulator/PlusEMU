@@ -400,6 +400,22 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
+    public void AnOwnedBadgeIsRejectedEvenWhenTheOfferUsesAnotherCase()
+    {
+        var badges = new RecordingBadges(stores: false) {
+            Badges = new Dictionary<string, BadgeDefinition> { ["WELCOME"] = new() { Code = "Welcome" } }
+        };
+        var context = Context(product: new CatalogProduct { Type = CatalogProductType.Badge, BadgeCode = "welcome" }, badges: badges);
+        context.Habbo.Inventory!.Badges.AddBadge(new("Welcome", 0));
+
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
+
+        Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
+        Assert.Equal(100, context.Habbo.Credits);
+        Assert.Null(badges.Transaction);
+    }
+
+    [Fact]
     public void BadgeThatCannotBeStoredIsNotCharged()
     {
         var badges = new RecordingBadges(stores: false);
@@ -1097,7 +1113,7 @@ public sealed class CatalogPurchaseServiceTests
         public IDbTransaction? Transaction { get; private set; }
         public List<string> Published { get; } = [];
         public List<string> GivenOutside { get; } = [];
-        public IReadOnlyDictionary<string, BadgeDefinition> Badges { get; } = new Dictionary<string, BadgeDefinition>();
+        public IReadOnlyDictionary<string, BadgeDefinition> Badges { get; init; } = new Dictionary<string, BadgeDefinition>();
         public Task Init() => Task.CompletedTask;
         public Task GiveBadge(Habbo habbo, string code)
         {

@@ -109,6 +109,17 @@ public sealed class RewardManagerMariaDbTests
         Assert.Equal(1, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
         Assert.Equal([ServerPacketHeader.BadgesComposer, ServerPacketHeader.HabboUserBadgesComposer,
             ServerPacketHeader.FurniListNotificationComposer, ServerPacketHeader.BroadcastMessageAlertComposer], sent.Select(packet => packet.Header));
+
+        sent.Clear();
+        connection.Execute("""
+            INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
+            VALUES ('2020-01-01', '2099-01-01', 'badge', 'welcome7', '');
+            """);
+        await manager.Start();
+        manager.CheckRewards(client);
+        Assert.Equal(2, connection.QuerySingle<int>("SELECT COUNT(*) FROM server_reward_logs"));
+        Assert.Equal("WELCOME7", connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
+        Assert.Empty(sent);
     });
 
     [FoundationRuntimeDatabaseFact]

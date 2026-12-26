@@ -5,6 +5,7 @@ using Dapper;
 using MySqlConnector;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
+using Plus.Database;
 using Plus.HabboHotel;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Badges;
@@ -12,6 +13,8 @@ using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Habbicons;
 using Plus.HabboHotel.Permissions;
+using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Messenger;
 using Plus.HabboHotel.Talents;
@@ -439,6 +442,61 @@ public sealed class AchievementPersistenceTests
         }
     }
 
+    [RoomComponentDatabaseFact]
+    public void LostChargeCommitReplyCannotRefundThePurchaseOnLogout()
+    {
+        using var fixture = new Fixture();
+        var user = fixture.Habbo;
+        user.Credits = 20;
+        user.Duckets = 10;
+        var database = new MarketplaceCommitFaultDatabase(fixture.Database, commit: true);
+        var rewards = new ClubRewards(database, null!, null!, null!, null!, TimeProvider.System, null!);
+
+        Assert.Throws<MarketplaceCommitFaultDatabase.CommitFailure>(() => rewards.Charge(user, 5, 3));
+        user.Persistence.Save(user);
+
+        using var connection = fixture.Database.Connection();
+        Assert.Equal(15, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+        Assert.Equal(7, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));
+        Assert.True(fixture.Client.Closed.IsCancellationRequested);
+    }
+
+    [RoomComponentDatabaseFact]
+    public void LostQuestCommitReplyCannotReopenTheQuestOnLogout()
+    {
+        using var fixture = new Fixture();
+        using var connection = fixture.Database.Connection();
+        connection.Execute("CREATE TABLE user_quests (user_id INT, quest_id INT, progress INT); INSERT INTO user_quests VALUES(7,115,0); UPDATE user_statistics SET quest_id=115 WHERE id=7");
+        var user = fixture.Habbo;
+        user.HabboStats!.QuestId = 115;
+        user.Duckets = 5;
+        var quest = new Quest(115, "social", 3, QuestType.SocialFriend, 1, "REQUESTFRIEND", 10, "", 0);
+        var store = new QuestProgressStore(new MarketplaceCommitFaultDatabase(fixture.Database, commit: true));
+
+        Assert.Throws<MarketplaceCommitFaultDatabase.CommitFailure>(() => store.SaveProgress(user, quest, 1, true));
+        user.Persistence.Save(user);
+
+        Assert.Equal(0, connection.QuerySingle<int>("SELECT quest_id FROM user_statistics WHERE id=7"));
+        Assert.Equal(15, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));
+    }
+
+    [RoomComponentDatabaseFact]
+    public void LostLevelCommitReplyCannotEraseTheScoreOnLogout()
+    {
+        using var fixture = new Fixture();
+        var achievement = new Achievement { Id = 1, GroupName = Group, Category = "identity" };
+        achievement.AddLevel(new AchievementLevel(1, 20, 7, 2));
+        var manager = fixture.Manager(achievement: achievement, database: new MarketplaceCommitFaultDatabase(fixture.Database, commit: true));
+        Assert.False(manager.ProgressAchievement(fixture.Client, Group, 1));
+
+        Assert.Throws<MarketplaceCommitFaultDatabase.CommitFailure>(() => manager.ProgressAchievement(fixture.Client, Group, 1));
+        fixture.Habbo.Persistence.Save(fixture.Habbo);
+
+        Assert.Equal((1, 2), fixture.Stored());
+        Assert.Equal((0, 7), fixture.StoredAward());
+        Assert.Equal(20, fixture.VaultDuckets());
+    }
+
     // Cumulative thresholds 1, 5, 10 and 50 with mixed rewards.
     [RoomComponentDatabaseFact]
     public void UncertainRecyclerOutcomeDoesNotOverwritePersistedBalancesOnLogout()
@@ -528,7 +586,7 @@ public sealed class AchievementPersistenceTests
 
         public List<(string Previous, string Badge)> Replaced { get; } = [];
 
-        public AchievementManager Manager(Func<Task>? giveBadge = null, Achievement? achievement = null, IBadgeManager? badges = null)
+        public AchievementManager Manager(Func<Task>? giveBadge = null, Achievement? achievement = null, IBadgeManager? badges = null, IDatabase? database = null)
         {
             badges ??= CatalogSnapshotTestSupport.Proxy<IBadgeManager>((method, args) =>
             {
@@ -552,7 +610,7 @@ public sealed class AchievementPersistenceTests
 
                 return null;
             });
-            var manager = new AchievementManager(null!, Database, badges, CatalogSnapshotTestSupport.Proxy<ITalentTrackProgressionService>((method, _) => method == "Progress" ? null : throw new InvalidOperationException(method)),
+            var manager = new AchievementManager(null!, database ?? Database, badges, CatalogSnapshotTestSupport.Proxy<ITalentTrackProgressionService>((method, _) => method == "Progress" ? null : throw new InvalidOperationException(method)),
                 messenger);
 
             if (achievement == null) {

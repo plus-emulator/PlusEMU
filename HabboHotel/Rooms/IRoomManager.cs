@@ -35,5 +35,5 @@ public interface IRoomManager
         string landscape = "0.0", int wallthick = 0, int floorthick = 0);
 
     ICollection<Room> GetRooms();
-    void Dispose(bool crash = false);
+    void Dispose(TimeSpan timeout);
 }

@@ -443,11 +443,11 @@ public class RoomManager : IRoomManager, IStartable
 
     public ICollection<Room> GetRooms() => _rooms.Values;
 
-    public void Dispose(bool crash = false)
+    public void Dispose(TimeSpan timeout)
     {
         var saving = Task.WhenAll(_rooms.Values.Select(room => Task.Run(() => TryUnload(room))));
 
-        if (!saving.Wait(TimeSpan.FromSeconds(crash ? 5 : 25))) {
+        if (!saving.Wait(timeout)) {
             _logger.LogWarning("Timed out saving rooms during shutdown");
         }
     }

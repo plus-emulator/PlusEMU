@@ -78,17 +78,17 @@ public sealed class RoomScopeCleanupTests
     }
 
     [Fact]
-    public async Task PlannedShutdownWaitsForRoomSavesBeyondTheCrashLimit()
+    public async Task ShutdownWaitsForRoomSavesBeforeTheDeadline()
     {
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         using var fixture = new Fixture(() => { entered.Set(); release.Wait(); });
         fixture.Create(1);
-        var closing = OwnThread(() => fixture.Manager.Dispose());
+        var closing = OwnThread(() => fixture.Manager.Dispose(TimeSpan.FromSeconds(10)));
 
         try {
             Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
-            await Task.Delay(TimeSpan.FromSeconds(5.5));
+            await Task.Delay(100);
             Assert.False(closing.IsCompleted);
         }
         finally {
@@ -117,7 +117,7 @@ public sealed class RoomScopeCleanupTests
 
         try {
             Assert.True(held.Wait(TimeSpan.FromSeconds(10)));
-            await OwnThread(() => fixture.Manager.Dispose(crash: true)).WaitAsync(TimeSpan.FromSeconds(8));
+            await OwnThread(() => fixture.Manager.Dispose(TimeSpan.FromSeconds(1))).WaitAsync(TimeSpan.FromSeconds(4));
             Assert.True(healthy.MDisposed);
             Assert.False(fixture.Manager.TryGetRoom(broken.Id, out _));
         }

@@ -52,8 +52,7 @@ public class RewardManager : IRewardManager, IStartable
         }
 
         var now = _clock.GetUtcNow();
-
-        var rewards = _rewards;
+        var rewards = _rewards.Where(entry => entry.Reward.IsActiveAt(now)).ToArray();
 
         if (rewards.Length == 0) {
             return;
@@ -66,7 +65,7 @@ public class RewardManager : IRewardManager, IStartable
         }
 
         foreach (var (id, reward) in rewards) {
-            if (claimed.Contains(id) || !reward.IsActiveAt(now)) {
+            if (claimed.Contains(id)) {
                 continue;
             }
 

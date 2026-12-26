@@ -1,0 +1,51 @@
+using System.Data;
+using Dapper;
+using Plus.Database;
+
+namespace Plus.HabboHotel.Users;
+
+internal static class WalletTransaction
+{
+    public static bool Apply(IDatabase database, Habbo user, int credits, int points, int pointsType,
+        Func<IDbConnection, IDbTransaction, bool> store)
+    {
+        lock (user.WalletSync) {
+            if (user.WalletClosed) {
+                return false;
+            }
+
+            var balance = checked(user.Credits + credits);
+            var activity = checked(user.Currencies[pointsType] + points);
+
+            if (balance < 0 || activity < 0) {
+                return false;
+            }
+
+            using var connection = database.Connection();
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+
+            if (connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @id FOR UPDATE", new { user.Id }, transaction) == null ||
+                !store(connection, transaction)) {
+                return false;
+            }
+
+            if (credits != 0) {
+                connection.Execute("UPDATE users SET credits = @balance WHERE id = @id", new { user.Id, balance }, transaction);
+            }
+
+            if (points != 0) {
+                UserCurrencyStore.Set(connection, user.Id, pointsType, activity, transaction);
+            }
+
+            transaction.Commit();
+            user.Credits = balance;
+
+            if (points != 0) {
+                user.Currencies[pointsType] = activity;
+            }
+
+            return true;
+        }
+    }
+}

@@ -127,43 +127,13 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
             return false;
         }
 
-        lock (habbo.WalletSync) {
-            if (habbo.WalletClosed || habbo.Credits < credits || habbo.Currencies[pointsType] < points) {
-                return false;
-            }
-
-            using var connection = database.Connection();
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
-
-            if (connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @id FOR UPDATE", new { id = habbo.Id }, transaction) == null) {
-                return false;
-            }
-
-            var remainingCredits = habbo.Credits - credits;
-            var remainingPoints = habbo.Currencies[pointsType] - points;
+        return WalletTransaction.Apply(database, habbo, -credits, -points, pointsType, (connection, transaction) =>
+        {
             var now = clock.GetUtcNow();
-            connection.Execute("UPDATE users SET credits = @remainingCredits WHERE id = @id", new { id = habbo.Id, remainingCredits }, transaction);
-
-            if (points > 0) {
-                UserCurrencyStore.Set(connection, habbo.Id, pointsType, remainingPoints, transaction);
-            }
-
             RecordSpending(connection, transaction, habbo.Id, credits, now, kickbackEligible && habbo.Access.Membership.Active(now));
 
-            if (deliver != null && !deliver(connection, transaction)) {
-                return false;
-            }
-
-            transaction.Commit();
-            habbo.Credits = remainingCredits;
-
-            if (points > 0) {
-                habbo.Currencies[pointsType] = remainingPoints;
-            }
-
-            return true;
-        }
+            return deliver?.Invoke(connection, transaction) ?? true;
+        });
     }
 
     public ClubKickback Kickback(Habbo habbo)

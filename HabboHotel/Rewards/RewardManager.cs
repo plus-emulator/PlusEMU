@@ -53,8 +53,20 @@ public class RewardManager : IRewardManager, IStartable
 
         var now = _clock.GetUtcNow();
 
-        foreach (var (id, reward) in _rewards) {
-            if (!reward.IsActiveAt(now)) {
+        var rewards = _rewards;
+
+        if (rewards.Length == 0) {
+            return Task.CompletedTask;
+        }
+
+        HashSet<int> claimed;
+
+        using (var connection = _database.Connection()) {
+            claimed = connection.Query<int>("SELECT reward_id FROM server_reward_logs WHERE user_id = @Id", new { user.Id }).ToHashSet();
+        }
+
+        foreach (var (id, reward) in rewards) {
+            if (claimed.Contains(id) || !reward.IsActiveAt(now)) {
                 continue;
             }
 

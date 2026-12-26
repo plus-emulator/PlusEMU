@@ -8,7 +8,8 @@ namespace Plus.HabboHotel.Rooms;
 
 public readonly record struct RoomItemSave(uint Id, uint RoomId, uint OwnerId, uint BaseItem, int X, int Y, double Z, int Rotation, string? ExtraData, string? WallPosition, bool SaveWallPosition)
 {
-    internal (Item Item, long Placement, bool Highscore)? Origin { get; init; }
+    internal (Item Item, long Placement, int DirectMoves, ItemDefinition? Board)? Origin { get; init; }
+    public bool SavePosition => Origin is not { } origin || Volatile.Read(ref origin.Item.DirectMoves) == origin.DirectMoves;
 }
 
 [Scoped]
@@ -81,8 +82,8 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
                     continue;
                 }
 
-                if (origin.Highscore && data != null
-                    && !RoomItemHandling.SameScores(FurniExtraData.Load(origin.Item.Definition, stored, true), data)) {
+                if (origin.Board != null && data != null
+                    && !RoomItemHandling.SameScores(FurniExtraData.Load(origin.Board, stored, true), data)) {
                     data = null;
                 }
             }
@@ -92,8 +93,10 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
             }
 
             connection.Execute("""
-                UPDATE items SET x = @X, y = @Y, z = @Z, rot = @Rotation,
-                    extra_data = COALESCE(@ExtraData, extra_data), wall_pos = IF(@SaveWallPosition, @WallPosition, wall_pos)
+                UPDATE items SET x = IF(@SavePosition, @X, x), y = IF(@SavePosition, @Y, y),
+                    z = IF(@SavePosition, @Z, z), rot = IF(@SavePosition, @Rotation, rot),
+                    extra_data = COALESCE(@ExtraData, extra_data),
+                    wall_pos = IF(@SavePosition AND @SaveWallPosition, @WallPosition, wall_pos)
                 WHERE id = @Id AND room_id = @RoomId AND user_id = @OwnerId AND base_item = @BaseItem
                 """, item with { ExtraData = data }, transaction);
         }

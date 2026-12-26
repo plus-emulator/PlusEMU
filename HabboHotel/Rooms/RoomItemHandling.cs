@@ -361,11 +361,6 @@ public partial class RoomItemHandling
                 item.OwnerId = (uint)_room.OwnerId;
             }
 
-            if (MagicTileHeight.IsMagicTile(item.Definition.InteractionType)) {
-                MagicTileHeight.Sync(item);
-                UpdateItem(item);
-            }
-
             if (item.IsFloorItem) {
                 if (!_room.GetGameMap().ValidTile(item.GetX, item.GetY)) {
                     if (Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
@@ -391,6 +386,11 @@ public partial class RoomItemHandling
                 }
 
                 AdmitFloorItem(item);
+
+                if (MagicTileHeight.IsMagicTile(item.Definition.InteractionType)) {
+                    MagicTileHeight.Sync(item);
+                    UpdateItem(item);
+                }
             }
             else if (item.IsWallItem) {
                 if (string.IsNullOrWhiteSpace(item.WallCoordinates)) {
@@ -701,7 +701,8 @@ public partial class RoomItemHandling
                 }
 
                 lock (item.NavSync) {
-                    var move = ToSave(item) with { Origin = (item, item.Placement, item.ExtraData is HighscoreDataFormat) };
+                    var board = item.ExtraData is HighscoreDataFormat ? item.Definition : null;
+                    var move = ToSave(item) with { Origin = (item, item.Placement, Volatile.Read(ref item.DirectMoves), board) };
 
                     // These items commit their own data when it changes.
                     if (item.Definition.InteractionType is InteractionType.MysteryBox or InteractionType.Mannequin
@@ -729,11 +730,7 @@ public partial class RoomItemHandling
                 }
                 catch {
                     foreach (var move in moves) {
-                        var (item, placement, _) = move.Origin!.Value;
-
-                        if (item.Placement == placement && ReferenceEquals(GetItem(move.Id), item)) {
-                            _movedItems.TryAdd(move.Id, item);
-                        }
+                        UpdateItem(move.Origin!.Value.Item);
                     }
 
                     throw;
@@ -1140,6 +1137,7 @@ public partial class RoomItemHandling
         // Wired movement already enters _movedItems through UpdateItem above, like roller moves.
         // Avoid a synchronous SQL round trip for each transient step/reset while owning the room.
         if (!deferPositionSave || newItem) {
+            Interlocked.Increment(ref item.DirectMoves);
             _store.PlaceFloor(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation);
         }
 
@@ -1331,6 +1329,7 @@ public partial class RoomItemHandling
             }
 
             if (!item.IsTemporary) {
+                Interlocked.Increment(ref item.DirectMoves);
                 _store.MoveWall(item.Id, _room.Id, validated);
             }
 
@@ -1353,7 +1352,9 @@ public partial class RoomItemHandling
         }
 
         lock (_payloadGate) {
-            _movedItems[item.Id] = item;
+            if (ReferenceEquals(GetItem(item.Id), item)) {
+                _movedItems[item.Id] = item;
+            }
         }
     }
 

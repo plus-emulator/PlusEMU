@@ -1,4 +1,5 @@
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Items.Interactor;
@@ -11,13 +12,12 @@ internal class InteractorMannequin(IUserProfileService profiles) : IFurniInterac
 
     public void OnTrigger(GameClient? session, Item item, int request, bool hasRights)
     {
-        var fields = item.LegacyDataString.Split((char)5);
-
-        if (session == null || fields.Length < 2) {
+        if (session == null) {
             return;
         }
 
-        profiles.ApplyMannequin(session, new(fields[0], MannequinOutfit.Wear(session.GetHabbo().Look, fields[1])));
+        var (gender, figure) = MannequinDataFormat.Outfit(item.LegacyDataString);
+        profiles.ApplyMannequin(session, new(gender, MannequinOutfit.Wear(session.GetHabbo().Look, figure)));
     }
 
     public void OnWiredTrigger(Item item) { }

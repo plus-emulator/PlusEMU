@@ -12,14 +12,20 @@ public sealed class MannequinDataFormat : LegacyDataFormat
     /// <summary>Without a stored outfit it sends the plain one: the client cannot open a mannequin without a gender and a figure.</summary>
     public ImmutableArray<KeyValuePair<string, string>> WireMap()
     {
-        var fields = Data.Split(Separator);
-        var stored = fields.Length > 1;
+        var (gender, figure) = Outfit(Data);
 
         return
         [
-            new("GENDER", stored ? fields[0].ToUpperInvariant() : "M"),
-            new("FIGURE", stored ? fields[1].Trim('.') : MannequinOutfit.Plain),
-            new("OUTFIT_NAME", fields.Length > 2 ? fields[2] : "")
+            new("GENDER", gender),
+            new("FIGURE", figure),
+            new("OUTFIT_NAME", Data.Split(Separator).ElementAtOrDefault(2) ?? "")
         ];
+    }
+
+    public static (string Gender, string Figure) Outfit(string stored)
+    {
+        var fields = stored.Split(Separator);
+
+        return fields.Length > 1 ? (fields[0].ToUpperInvariant(), fields[1].Trim('.')) : ("M", MannequinOutfit.Plain);
     }
 }

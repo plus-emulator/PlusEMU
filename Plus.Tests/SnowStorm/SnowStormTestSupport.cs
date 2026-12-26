@@ -15,7 +15,7 @@ internal static class SnowStormTestSupport
 
     public static SnowStormArenas Arenas() => new(ArenaDirectory, NullLogger<SnowStormArenas>.Instance);
 
-    /// <summary>A manager whose database work (payments, refunds, scores) runs inline on the tick.</summary>
+    /// <summary>A manager whose database work runs inline on the tick.</summary>
     public static SnowStormManager Manager(ISnowStormStore store, TimeProvider clock, ISnowStormArenas? arenas = null, params (string Key, string Value)[] settings)
     {
         var manager = new SnowStormManager(store, arenas ?? Arenas(), new Settings([("gamecenter.snowwar.enabled", "1"), .. settings]), new Filter(), clock,
@@ -69,7 +69,7 @@ internal static class SnowStormTestSupport
     internal sealed class Store : ISnowStormStore
     {
         public Dictionary<int, SnowStormAccount> Accounts { get; } = [];
-        public List<int> Consumed { get; } = [];
+        public List<int> Reserved { get; } = [];
         public List<int> Refunds { get; } = [];
         public HashSet<int> Broken { get; } = [];
         public List<(DateOnly Week, int UserId, int Score)> Recorded { get; } = [];
@@ -89,7 +89,7 @@ internal static class SnowStormTestSupport
                 return false;
             }
 
-            Consumed.Add(userId);
+            Reserved.Add(userId);
 
             return true;
         }

@@ -46,7 +46,6 @@ public interface ISnowStormStore
     /// <summary>Reserves one of today's free games, else one bought game. False when the player has none left.</summary>
     bool TryReserveGame(SnowStormEntry entry, DateOnly today, int freeGamesPerDay);
 
-    /// <summary>Returns a cancelled entry as a bought game, even if it was free.</summary>
     void RefundGame(SnowStormEntry entry);
 
     void ForfeitGame(SnowStormEntry entry);
@@ -104,7 +103,12 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
         }
     }
 
-    public void RefundGame(SnowStormEntry entry) => Finish([(entry, 0)], refund: true);
+    public void RefundGame(SnowStormEntry entry)
+    {
+        lock (_reserved) {
+            _reserved.Remove(entry);
+        }
+    }
 
     public void ForfeitGame(SnowStormEntry entry) => Finish([(entry, 0)]);
 
@@ -122,7 +126,7 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
 
     public void RecordScores(DateOnly weekStart, IReadOnlyList<(SnowStormEntry Entry, int Score)> scores) => Finish(scores, weekStart);
 
-    private void Finish(IReadOnlyList<(SnowStormEntry Entry, int Score)> scores, DateOnly? weekStart = null, bool refund = false)
+    private void Finish(IReadOnlyList<(SnowStormEntry Entry, int Score)> scores, DateOnly? weekStart = null)
     {
         lock (_reserved) {
             try {
@@ -137,15 +141,15 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
 
                     if (freeDay is { } day) {
                         connection.Execute("""
-                            INSERT INTO snowwar_game_tokens (user_id, free_games_date, free_games_used, games)
-                            VALUES (@UserId, @day, 1, @refund)
-                            ON DUPLICATE KEY UPDATE games = games + @refund,
+                            INSERT INTO snowwar_game_tokens (user_id, free_games_date, free_games_used)
+                            VALUES (@UserId, @day, 1)
+                            ON DUPLICATE KEY UPDATE
                                 free_games_used = CASE WHEN free_games_date > @day THEN free_games_used
                                     WHEN free_games_date = @day THEN free_games_used + 1 ELSE 1 END,
                                 free_games_date = IF(free_games_date > @day, free_games_date, @day)
-                            """, new { entry.UserId, day = Date(day), refund = refund ? 1 : 0 }, transaction);
+                            """, new { entry.UserId, day = Date(day) }, transaction);
                     }
-                    else if (!refund && connection.Execute("UPDATE snowwar_game_tokens SET games = games - 1 WHERE user_id = @UserId AND games > 0",
+                    else if (connection.Execute("UPDATE snowwar_game_tokens SET games = games - 1 WHERE user_id = @UserId AND games > 0",
                         new { entry.UserId }, transaction) != 1) {
                         throw new InvalidOperationException("The reserved SnowStorm game is missing.");
                     }

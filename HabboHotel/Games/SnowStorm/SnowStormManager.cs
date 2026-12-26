@@ -48,7 +48,7 @@ public sealed class SnowStormManager(
 
     public int StartOrder => 80;
 
-    /// <summary>Runs database work (paying for games, refunds, scores) off the ticker; tests run it inline.</summary>
+    /// <summary>Keeps database work off the ticker.</summary>
     internal Action<Action> Background { get; set; } = work => Task.Run(work);
 
     /// <summary>Arena picks and spawns; seeded in tests.</summary>
@@ -193,7 +193,6 @@ public sealed class SnowStormManager(
 
             Run(() => AdvanceLobbies(config, now));
 
-            // Finish starts whose payment already completed (inline in tests).
             while (_commands.TryDequeue(out var command)) {
                 Run(() => command(now));
             }
@@ -406,7 +405,7 @@ public sealed class SnowStormManager(
         var waiting = queued.ToList();
 
         foreach (var lobby in queued) {
-            // Lobbies still paying for their start already hold an arena slot.
+            // Lobbies waiting for reservations already hold an arena slot.
             if (_games.Count(game => game.Phase != SnowStormGamePhase.Ended) + _lobbies.Count(candidate => candidate.Starting) < config.MaxConcurrentGames) {
                 waiting.Remove(lobby);
                 StartGame(lobby, config);
@@ -423,40 +422,38 @@ public sealed class SnowStormManager(
         }
     }
 
-    // Paying for the players' games hits the database, so it runs off the ticker and the start finishes as a command.
     private void StartGame(SnowStormLobby lobby, SnowStormSettings config)
     {
         lobby.Starting = true;
-        var unpaid = lobby.Players.Where(player => player.Entry == null).Select(player => new SnowStormEntry(player.UserId)).ToList();
+        var entries = lobby.Players.Where(player => player.Entry == null).Select(player => new SnowStormEntry(player.UserId)).ToList();
         Background(() =>
         {
-            var paid = new Dictionary<SnowStormEntry, bool?>();
+            var reservations = new Dictionary<SnowStormEntry, bool?>();
 
-            foreach (var entry in unpaid) {
+            foreach (var entry in entries) {
                 try {
-                    paid[entry] = store.TryReserveGame(entry, SnowStormStore.Today(clock.GetUtcNow()), config.FreeGamesPerDay);
+                    reservations[entry] = store.TryReserveGame(entry, SnowStormStore.Today(clock.GetUtcNow()), config.FreeGamesPerDay);
                 }
                 catch (Exception exception) {
-                    logger.LogError(exception, "Unable to use a SnowStorm game of {UserId}", entry.UserId);
-                    paid[entry] = null;
+                    logger.LogError(exception, "Unable to reserve a SnowStorm game of {UserId}", entry.UserId);
+                    reservations[entry] = null;
                 }
             }
 
-            _commands.Enqueue(now => FinishStart(lobby, paid, config, now));
+            _commands.Enqueue(now => FinishStart(lobby, reservations, config, now));
         });
     }
 
-    /// <param name="paid">True for a reserved game, false for none left, null on a database error.</param>
-    private void FinishStart(SnowStormLobby lobby, Dictionary<SnowStormEntry, bool?> paid, SnowStormSettings config, DateTimeOffset now)
+    /// <param name="reservations">True for a reserved game, false for none left, null on a database error.</param>
+    private void FinishStart(SnowStormLobby lobby, Dictionary<SnowStormEntry, bool?> reservations, SnowStormSettings config, DateTimeOffset now)
     {
         lobby.Starting = false;
 
-        foreach (var (entry, result) in paid) {
+        foreach (var (entry, result) in reservations) {
             var userId = entry.UserId;
             var player = lobby.Players.FirstOrDefault(member => member.UserId == userId);
 
             if (player == null) {
-                // Left while paying.
                 if (result == true) {
                     Refund(entry);
                 }
@@ -536,18 +533,7 @@ public sealed class SnowStormManager(
         }
     }
 
-    private void Refund(SnowStormEntry entry)
-    {
-        Background(() =>
-        {
-            try {
-                store.RefundGame(entry);
-            }
-            catch (Exception exception) {
-                logger.LogError(exception, "Unable to refund a SnowStorm game to {UserId}", entry.UserId);
-            }
-        });
-    }
+    private void Refund(SnowStormEntry entry) => Background(() => store.RefundGame(entry));
 
     private static void Broadcast(SnowStormLobby lobby, Communication.Packets.IServerPacket composer) =>
         GameClient.SendBroadcast(composer, lobby.Players.Select(player => player.Session).ToList());

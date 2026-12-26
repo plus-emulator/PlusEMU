@@ -236,6 +236,26 @@ public sealed class UserOnlineFlagTests
         });
     }
 
+    [RoomComponentDatabaseFact]
+    public void RegularSavesStillWorkAfterTheHomeRoomIsDeleted()
+    {
+        InSchema((connection, database) =>
+        {
+            connection.Execute("CREATE TABLE rooms (id INT PRIMARY KEY); INSERT INTO rooms VALUES (42)");
+            var clients = new SharedTestClients();
+            var clock = new FakeTimeProvider();
+            var (player, _) = Session(clients);
+            player.HomeRoom = 42;
+            using var process = StartSaving(player, clock, clients, database);
+            ThreeMinutes(clock);
+            connection.Execute("UPDATE users_settings SET home_room=0; DELETE FROM rooms WHERE id=42");
+            player.Credits = 123;
+            ThreeMinutes(clock);
+            Assert.Equal(123, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=7"));
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT home_room FROM users_settings WHERE user_id=7"));
+        });
+    }
+
     private static void ThreeMinutes(FakeTimeProvider clock)
     {
         for (var i = 0; i < 3; i++) {

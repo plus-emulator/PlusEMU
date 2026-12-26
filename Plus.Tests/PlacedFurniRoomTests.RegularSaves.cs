@@ -1,3 +1,4 @@
+using System.Reflection;
 using Dapper;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
@@ -44,6 +45,7 @@ public partial class PlacedFurniRoomTests
         }
         else {
             await UntilSaved(() => db.Connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=501") == "first");
+            await FinishSave();
             RunThirtySeconds();
             await UntilSaved(() => db.Connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=501") == "second");
             Assert.False(_room.MDisposed);
@@ -79,6 +81,59 @@ public partial class PlacedFurniRoomTests
         CloseRoom();
         Assert.Equal((room, owner, 3, 6, "new"), db.Connection.QuerySingle<(int, int, int, int, string)>(
             "SELECT room_id,user_id,x,rot,extra_data FROM items WHERE id=501"));
+    }
+
+    [Fact]
+    public void RegularSaveIgnoresUpdatesFromDetachedFurniture()
+    {
+        var store = new RecordingRoomItemStore();
+        InstallRoomItemStore(store);
+        var handler = _room.GetRoomItemHandler();
+        var old = SaveItem();
+        var current = SaveItem();
+        handler.LoadFurniture([old]);
+        handler.LoadFurniture([current]);
+        current.LegacyDataString = "new";
+        handler.UpdateItem(current);
+        handler.UpdateItem(old);
+        CloseRoom();
+
+        Assert.Equal("new", Assert.Single(store.Saved).ExtraData);
+    }
+
+    [WiredChestDatabaseTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RegularSavePreservesADirectMoveAfterTheCopy(bool wall)
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        db.Connection.Execute("ALTER TABLE items ADD x INT DEFAULT 0,ADD y INT DEFAULT 0,ADD z DOUBLE DEFAULT 0,ADD rot INT DEFAULT 0,ADD wall_pos TEXT");
+        InstallRoomItemStore(new RoomItemStore(db.Database));
+        var handler = _room.GetRoomItemHandler();
+        var item = wall ? WallSnapshotItem(501, ":w=1,2 l=11,53 l") : SaveItem();
+        item.UserId = 7;
+        item.ExtraData = new LegacyDataFormat { Data = "initial" };
+        SeedBoards(db, handler, [item]);
+        item.LegacyDataString = "changed";
+        handler.UpdateItem(item);
+        var write = handler.CaptureSave()!;
+
+        if (wall) {
+            Assert.True(handler.MoveWallItem(item, ":w=2,1 l=20,80 l"));
+        }
+        else {
+            Assert.True(handler.SetFloorItem(null!, item, 2, 2, 4, false, false, false));
+        }
+
+        write();
+        Assert.Equal("changed", db.Connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=501"));
+
+        if (wall) {
+            Assert.Equal(":w=2,1 l=20,80 l", db.Connection.ExecuteScalar<string>("SELECT wall_pos FROM items WHERE id=501"));
+        }
+        else {
+            Assert.Equal((2, 2, 4), db.Connection.QuerySingle<(int, int, int)>("SELECT x,y,rot FROM items WHERE id=501"));
+        }
     }
 
     [WiredChestDatabaseFact]
@@ -117,6 +172,7 @@ public partial class PlacedFurniRoomTests
         };
         StartRoomSave(db, replacement: new RoomItemStore(db.Database));
         await failed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await FinishSave();
         RunThirtySeconds();
         await UntilSaved(() => db.Connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=501") == "first");
     }
@@ -138,6 +194,48 @@ public partial class PlacedFurniRoomTests
     public async Task RegularSaveWritesPetProgressOnlyInItsRoom()
     {
         using var db = new WiredChestDatabaseTests.Fixture();
+        var pet = DeployPet(db);
+        RunThirtySeconds();
+        await UntilSaved(() => db.Connection.ExecuteScalar<int>("SELECT experience FROM bots_petdata") == 25);
+        Assert.Equal((25, 70, 55, 3), db.Connection.QuerySingle<(int, int, int, int)>("SELECT experience,energy,nutrition,respect FROM bots_petdata"));
+        Assert.Equal(PetDatabaseUpdateState.Updated, pet.DbState);
+        db.Connection.Execute("UPDATE bots SET room_id=0,x=0");
+        pet.Experience = 40;
+        pet.DbState = PetDatabaseUpdateState.NeedsUpdate;
+        RunThirtySeconds();
+        CloseRoom();
+        Assert.Equal(0, db.Connection.ExecuteScalar<int>("SELECT SUM(room_id+x) FROM bots"));
+        Assert.Equal(25, db.Connection.ExecuteScalar<int>("SELECT experience FROM bots_petdata"));
+    }
+
+    [WiredChestDatabaseFact]
+    public async Task RegularSaveRetriesPetProgressAndLeavesCleanPetsAlone()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var pet = DeployPet(db);
+        var writes = 0;
+        db.Database.BeforeConnection = () =>
+        {
+            if (Interlocked.Increment(ref writes) == 1) {
+                throw new IOException();
+            }
+        };
+
+        RunThirtySeconds();
+        await FinishSave();
+        Assert.Equal(1, writes);
+        Assert.Equal(PetDatabaseUpdateState.NeedsUpdate, pet.DbState);
+        RunThirtySeconds();
+        await UntilSaved(() => db.Connection.ExecuteScalar<int>("SELECT experience FROM bots_petdata") == 25);
+        Assert.Equal(PetDatabaseUpdateState.Updated, pet.DbState);
+        db.Connection.Execute("UPDATE bots_petdata SET experience=30");
+        RunThirtySeconds();
+        CloseRoom();
+        Assert.Equal(30, db.Connection.ExecuteScalar<int>("SELECT experience FROM bots_petdata"));
+    }
+
+    private Pet DeployPet(WiredChestDatabaseTests.Fixture db)
+    {
         db.Connection.Execute("""
             ALTER TABLE rooms ADD users_now INT;
             CREATE TABLE bots(id INT PRIMARY KEY,user_id INT,room_id INT,ai_type TEXT,x INT,y INT,z DOUBLE,rotation INT,name TEXT,look TEXT);
@@ -155,16 +253,7 @@ public partial class PlacedFurniRoomTests
         };
         users.DeployBot(new(80, RoomId, "pet", "stand", "Rex", "", "", 1, 2, 0, 0, 0, 0, 0, 0, ref speech, "M", 0, 7, false, 7, false, 0), pet);
 
-        RunThirtySeconds();
-        await UntilSaved(() => db.Connection.ExecuteScalar<int>("SELECT experience FROM bots_petdata") == 25);
-        Assert.Equal((25, 70, 55, 3), db.Connection.QuerySingle<(int, int, int, int)>("SELECT experience,energy,nutrition,respect FROM bots_petdata"));
-        db.Connection.Execute("UPDATE bots SET room_id=0,x=0");
-        pet.Experience = 40;
-        pet.DbState = PetDatabaseUpdateState.NeedsUpdate;
-        RunThirtySeconds();
-        CloseRoom();
-        Assert.Equal(0, db.Connection.ExecuteScalar<int>("SELECT SUM(room_id+x) FROM bots"));
-        Assert.Equal(25, db.Connection.ExecuteScalar<int>("SELECT experience FROM bots_petdata"));
+        return pet;
     }
 
     private (Item Item, BlockingSaveStore Store) StartRoomSave(WiredChestDatabaseTests.Fixture db, Item? board = null, IRoomItemStore? replacement = null)
@@ -203,6 +292,13 @@ public partial class PlacedFurniRoomTests
         _room.UsersWithRights = [];
         Set("_tents", new Dictionary<uint, List<RoomUser>>());
         _room.Dispose();
+    }
+
+    private Task FinishSave()
+    {
+        var save = typeof(Room).GetField("_regularSave", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(_room);
+
+        return Assert.IsAssignableFrom<Task>(save).WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     private void RunThirtySeconds()

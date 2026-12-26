@@ -4,6 +4,7 @@ using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.AreaHide;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.AI;
 using Plus.HabboHotel.Rooms.AI.Speech;
@@ -136,6 +137,30 @@ public partial class PlacedFurniRoomTests
         }
     }
 
+    [Fact]
+    public async Task FailedWiredWallMoveDoesNotWaitForFurnitureSave()
+    {
+        var store = WallSnapshotInstallStore();
+        var handler = _room.GetRoomItemHandler();
+        var wall = WallSnapshotItem(301, ":w=1,2 l=11,53 l");
+        handler.LoadFurniture([wall]);
+        var context = WallSnapshotContext();
+        var movement = new WiredRoomMovement((_, _, _) => { });
+        store.Fail = true;
+        var gate = typeof(RoomItemHandling).GetField("_payloadGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(handler)!;
+        Task move;
+        bool finished;
+
+        lock (gate) {
+            move = Task.Run(() => Assert.Throws<InvalidOperationException>(() => movement.WriteWallBuiltin(context, wall, "@position.x", 2)));
+            finished = SpinWait.SpinUntil(() => move.IsCompleted, TimeSpan.FromSeconds(5));
+        }
+
+        await move;
+        Assert.True(finished);
+        Assert.NotNull(handler.CaptureSave());
+    }
+
     [WiredChestDatabaseFact]
     public void RegularSaveKeepsTheLastWallMoveWhenADirectMoveFails()
     {
@@ -152,6 +177,7 @@ public partial class PlacedFurniRoomTests
         Assert.Throws<IOException>(() => handler.MoveWallItem(wall, ":w=1,2 l=11,53 l"));
         db.Database.BeforeConnection = null;
         write();
+        Assert.Equal(":w=2,1 l=20,80 l", db.Connection.ExecuteScalar<string>("SELECT wall_pos FROM items WHERE id=501"));
         CloseRoom();
 
         Assert.Equal(":w=2,1 l=20,80 l", db.Connection.ExecuteScalar<string>("SELECT wall_pos FROM items WHERE id=501"));

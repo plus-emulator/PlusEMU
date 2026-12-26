@@ -61,13 +61,32 @@ public sealed class RewardTrackCampaignDatabaseTests(CampaignSchema fresh) : ICl
         }
 
         var campaigns = await new CampaignStore(fresh.Database(), NullLogger<CampaignStore>.Instance).LoadAll();
-        var database = new MarketplaceCommitFaultDatabase(fresh.Database(), commit: true, skip: 2);
+        var database = new MarketplaceCommitFaultDatabase(fresh.Database(), commit: true, skip: 3);
         var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, null!, new FixedTimeProvider(Now), new FixedCampaigns(campaigns.ToArray()));
         await manager.Start();
         manager.SendTracks(client);
 
-        var error = premium ? Record.Exception(() => manager.PurchasePremium(client, "introduction"))
-            : await Record.ExceptionAsync(() => manager.Claim(client, "introduction", "credits"));
+        async Task Apply()
+        {
+            if (premium) {
+                manager.PurchasePremium(client, "introduction");
+            }
+            else {
+                await manager.Claim(client, "introduction", "credits");
+            }
+        }
+
+        var lastWrite = premium ? "INSERT ON users_reward_tracks" : "UPDATE ON users";
+        var receipt = premium ? "users_reward_tracks" : "users_reward_track_prizes";
+        connection.Execute($"CREATE TRIGGER reject_reward BEFORE {lastWrite} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='reward failed'");
+        await Apply();
+        Assert.Equal(100, habbo.Credits);
+        Assert.Equal(100, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=@userId", new { userId }));
+        Assert.Equal(0, connection.ExecuteScalar<int>($"SELECT COUNT(*) FROM {receipt} WHERE user_id=@userId", new { userId }));
+        connection.Execute("DROP TRIGGER reject_reward");
+
+        var error = await Record.ExceptionAsync(Apply);
+        Assert.Equal(1, connection.ExecuteScalar<int>($"SELECT COUNT(*) FROM {receipt} WHERE user_id=@userId", new { userId }));
         Assert.Equal(expected, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=@userId", new { userId }));
         new UserPersistenceService(fresh.Database(), TimeProvider.System, TestGameClientManager.Empty).Save(habbo);
         Assert.Equal(expected, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=@userId", new { userId }));

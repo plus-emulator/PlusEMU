@@ -1,3 +1,4 @@
+using Plus.Core;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Communication.Worker;
@@ -10,6 +11,7 @@ internal enum Operation : byte
     Identity,
     Resume,
     ConsoleLine,
+    Schedule,
     Stop,
     Ready,
     CheckHealth,
@@ -39,4 +41,7 @@ internal readonly record struct GameMessage(Operation Kind, Guid Client = defaul
 }
 
 internal sealed record OpenClient(string Address, bool Visitor, bool Flash, bool HotelView, byte[]? State);
-internal sealed record WorkerStart(bool Restarting, Dictionary<uint, DateTimeOffset> BlockedRooms);
+internal sealed record WorkerStart(bool Restarting, Dictionary<uint, DateTimeOffset> BlockedRooms)
+{
+    public ShutdownPlan? Pending { get; set; }
+}

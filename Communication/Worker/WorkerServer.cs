@@ -15,12 +15,18 @@ using Plus.Plugin.Protocol;
 namespace Plus.Communication.Worker;
 
 internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets, IRevisionsCache revisions, FlashPacketFactory factory,
-    ILogger<GameClient> logger, ISsoLoginService login, IRoomManager rooms, WorkerStart start) : IGameServer, IFrameHandler
+    ILogger<GameClient> logger, ISsoLoginService login, IRoomManager rooms, WorkerStart start, PlannedShutdown shutdown) : IGameServer, IFrameHandler
 {
     private readonly Dictionary<Guid, Client> _clients = [];
 
     public bool Start()
     {
+        shutdown.Scheduled += plan => pipe.Send(new GameMessage(Operation.Schedule, Data: JsonSerializer.SerializeToUtf8Bytes(plan)));
+
+        if (start.Pending != null) {
+            shutdown.Resume(start.Pending);
+        }
+
         pipe.Start(this);
 
         return pipe.Send(new GameMessage(Operation.Ready));

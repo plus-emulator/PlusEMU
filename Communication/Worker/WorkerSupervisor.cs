@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Flash;
 using Plus.Communication.Nitro;
+using Plus.Core;
 using Plus.Core.Processes;
 using Plus.Plugin.Protocol;
 
@@ -13,7 +14,7 @@ namespace Plus.Communication.Worker;
 internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, INitroServer nitro, ILogger<WorkerSupervisor> logger)
 {
     private static readonly TimeSpan CrashWindow = TimeSpan.FromMinutes(10);
-    private readonly Dictionary<uint, DateTimeOffset> _blocked = [];
+    private WorkerStart _start = new(false, []);
     private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile FrameConnection? _pipe;
 
@@ -23,7 +24,6 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
         new Thread(ReadConsole) { IsBackground = true, Name = "Console" }.Start();
         var restart = new RestartDelay();
-        var readyOnce = false;
         long? lastCrash = null;
         var hotelView = false;
 
@@ -33,26 +33,31 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
             }
 
             while (!_stop.Task.IsCompleted) {
-                var start = new WorkerStart(readyOnce, _blocked.Where(pair => pair.Value > DateTimeOffset.UtcNow).ToDictionary());
+                foreach (var (id, until) in _start.BlockedRooms) {
+                    if (until <= DateTimeOffset.UtcNow) {
+                        _start.BlockedRooms.Remove(id);
+                    }
+                }
+
                 var (process, input, output) = ChildProcess.Start(new(ChildProcess.Executable),
-                    [.. ChildProcess.Arguments("--worker"), JsonSerializer.Serialize(start), .. arguments]);
+                    [.. ChildProcess.Arguments("--worker"), JsonSerializer.Serialize(_start), .. arguments]);
                 using var child = process;
                 using var pipe = GameMessage.Connect(output, input);
-                var worker = new Worker(pipe, gateway, hotelView, logger, _stop);
+                var worker = new Worker(pipe, gateway, hotelView, logger, _stop, _start);
                 _pipe = pipe;
                 pipe.Start(worker);
                 await Watch(child, worker);
                 _pipe = null;
-                readyOnce |= worker.ReadyAt != 0;
 
                 if (_stop.Task.IsCompleted || child.ExitCode == 0) {
                     return 0;
                 }
 
-                if (!readyOnce) {
+                if (!_start.Restarting && worker.ReadyAt == 0) {
                     return child.ExitCode;
                 }
 
+                _start = _start with { Restarting = true };
                 var now = Stopwatch.GetTimestamp();
                 hotelView = lastCrash.HasValue && Stopwatch.GetElapsedTime(lastCrash.Value, now) < CrashWindow;
                 var stable = worker.ReadyAt != 0 && Stopwatch.GetElapsedTime(worker.ReadyAt, now) >= RestartDelay.StableAfter;
@@ -90,7 +95,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
             if (worker.Stuck.Task.IsCompleted) {
                 var room = await worker.Stuck.Task;
                 logger.LogError("Room {Id} ran for over 15 seconds. Closing it for 10 minutes", room);
-                _blocked[room] = DateTimeOffset.UtcNow + CrashWindow;
+                _start.BlockedRooms[room] = DateTimeOffset.UtcNow + CrashWindow;
 
                 break;
             }
@@ -150,7 +155,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
         }
     }
 
-    private sealed class Worker(FrameConnection pipe, GameGateway gateway, bool hotelView, ILogger logger, TaskCompletionSource stop) : IFrameHandler
+    private sealed class Worker(FrameConnection pipe, GameGateway gateway, bool hotelView, ILogger logger, TaskCompletionSource stop, WorkerStart start) : IFrameHandler
     {
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal long ReadyAt;
@@ -182,6 +187,9 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                     break;
                 case Operation.StuckRoom:
                     Stuck.TrySetResult(message.Number);
+                    break;
+                case Operation.Schedule:
+                    start.Pending = JsonSerializer.Deserialize<ShutdownPlan>(message.Data.Span);
                     break;
                 case Operation.Stop:
                     stop.TrySetResult();

@@ -14,6 +14,7 @@ namespace Plus.Communication.Worker;
 internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, INitroServer nitro, ILogger<WorkerSupervisor> logger)
 {
     private static readonly TimeSpan CrashWindow = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(15);
     private WorkerStart _start = new(false, []);
     private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile FrameConnection? _pipe;
@@ -81,11 +82,12 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
     }
 
     internal static bool MissedCheck(TimeSpan elapsed, bool hostDebugging, bool workerDebugging) =>
-        !hostDebugging && !workerDebugging && elapsed > TimeSpan.FromSeconds(15);
+        !hostDebugging && !workerDebugging && elapsed > HealthTimeout;
 
     private async Task Watch(Process child, Worker worker)
     {
         var exited = child.WaitForExitAsync();
+        var lastPoll = Stopwatch.GetTimestamp();
 
         while (!exited.IsCompleted) {
             if (_stop.Task.IsCompleted) {
@@ -108,12 +110,18 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
             }
 
             if (Volatile.Read(ref worker.ReadyAt) != 0) {
-                if (MissedCheck(Stopwatch.GetElapsedTime(Volatile.Read(ref worker.LastAnswer)), Debugger.IsAttached, worker.Debugging)) {
+                var now = Stopwatch.GetTimestamp();
+                var asked = Interlocked.CompareExchange(ref worker.AskedAt, now, 0);
+
+                // After a host pause, give the worker a poll to answer an in-flight check.
+                if (asked != 0 && Stopwatch.GetElapsedTime(lastPoll, now) < HealthTimeout
+                    && MissedCheck(Stopwatch.GetElapsedTime(asked, now), Debugger.IsAttached, worker.Debugging)) {
                     logger.LogError("Worker {Pid} missed its health check", child.Id);
 
                     break;
                 }
 
+                lastPoll = now;
                 _pipe!.Send(new GameMessage(Operation.CheckHealth, Number: Debugger.IsAttached ? 1u : 0));
             }
 
@@ -161,7 +169,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal volatile bool Debugging;
         internal long ReadyAt;
-        internal long LastAnswer;
+        internal long AskedAt;
         internal readonly TaskCompletionSource Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void OnClosed(Exception? error)
@@ -181,13 +189,12 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
             switch (message.Kind) {
                 case Operation.Ready:
                     Debugging = message.Number != 0;
-                    LastAnswer = Stopwatch.GetTimestamp();
-                    Volatile.Write(ref ReadyAt, LastAnswer);
+                    Volatile.Write(ref ReadyAt, Stopwatch.GetTimestamp());
                     gateway.Ready(pipe, hotelView);
                     break;
                 case Operation.Healthy:
                     Debugging = message.Number != 0;
-                    Volatile.Write(ref LastAnswer, Stopwatch.GetTimestamp());
+                    Volatile.Write(ref AskedAt, 0);
                     break;
                 case Operation.StuckRoom:
                     start.BlockedRooms[message.Number] = DateTimeOffset.UtcNow + CrashWindow;

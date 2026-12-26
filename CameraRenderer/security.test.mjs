@@ -192,7 +192,7 @@ test('an empty effect catalogue still accepts a capture with no effects', () => 
 test('a render job is capped at 20 seconds and nitro paths stay inside the asset root', () => {
     assert.equal(JOB_DEADLINE_MS, 20000);
     assert.ok(JOB_DEADLINE_MS < 30000);
-    assert.equal(MAX_BODY, 1024 * 1024);
+    assert.equal(MAX_BODY, 2 * 1024 * 1024);
     assert.equal(MAX_ACTIVE, 2);
     assert.equal(MAX_QUEUE, 4);
     assert.equal(QUEUE_WAIT_MS, 5000);
@@ -250,4 +250,11 @@ test('a preparation carries a validated scene and optionally its validated viewp
     assert.throws(() => validatePreparation({ scene: { ...scene(), roomId: 0 } }), /Invalid server scene/);
     assert.throws(() => validatePreparation({ scene: { ...scene(), items: Array(5001).fill({}) } }), /Invalid server scene/);
     assert.throws(() => validatePreparation({ scene: { ...scene(), wallpaper: 'https://evil.example/a.png' } }), /URL in scene/);
+});
+
+test('a plugin drawing with a web address stays out of the photo', () => {
+    const scene = plugins => ({ ...job(320, 320), scene: { ...job(320, 320).scene, plugins } });
+    const lamps = { id: 'lampglow', data: { room: 1, lamps: [7] } };
+    assert.deepEqual(validateJob(scene([lamps, { id: 'other', data: { image: 'https://evil.example/a.png' } }]), catalogue).scene.plugins, [lamps]);
+    for (const bad of [{}, [null], [{ id: '../page', data: {} }], [{ id: 'lampglow', data: 'text' }], Array(65).fill(lamps)]) assert.throws(() => validateJob(scene(bad), catalogue), /Invalid plugin drawing/, JSON.stringify(bad).slice(0, 60));
 });

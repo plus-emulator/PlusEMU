@@ -373,6 +373,27 @@ public sealed class GamePluginsTests
     }
 
     [Fact]
+    public async Task PluginsAreAskedForAPhotoOfAPlayerWhoIsOnline()
+    {
+        var frank = Player();
+
+        Assert.Empty(await ((IGamePlugins)_plugins).PhotoAsync(frank));
+        LoggedInAndInLobby(frank);
+        Assert.Equal("lamps", Assert.Single(await ((IGamePlugins)_plugins).PhotoAsync(frank)).Id);
+        Assert.Equal(["photo 42"], _events.Seen);
+    }
+
+    [Fact]
+    public async Task AFaultInThePluginLayerGivesAPhotoWithoutPlugins()
+    {
+        var frank = Player();
+        LoggedInAndInLobby(frank);
+        _events.Fail = true;
+
+        Assert.Empty(await ((IGamePlugins)_plugins).PhotoAsync(frank));
+    }
+
+    [Fact]
     public void AClientMessageWhileNoPluginProcessRunsDoesNotWaitForThePlayerEvents()
     {
         var frank = Player();

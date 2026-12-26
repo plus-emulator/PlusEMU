@@ -11,7 +11,6 @@ namespace Plus.Communication.Flash;
 public class FlashOutgoingPacket : IOutgoingPacket
 {
     private readonly RecyclableMemoryStream _stream;
-    public int MessageId { get; set; }
 
     public FlashOutgoingPacket(RecyclableMemoryStream stream)
     {

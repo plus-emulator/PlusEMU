@@ -146,7 +146,6 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 
     public async Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet)
     {
-        packet.MessageId = messageId;
         await packets.TryExecutePacket(client, messageId, packet);
 
         if (messageId == ClientPacketHeader.UniqueIdEvent && !client.IsAuthenticated) {

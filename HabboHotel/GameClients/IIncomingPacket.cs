@@ -4,7 +4,6 @@ namespace Plus.HabboHotel.GameClients;
 
 public interface IIncomingPacket
 {
-    uint MessageId { get; set; }
     RecyclableMemoryStream Stream { get; }
     Memory<byte> Buffer { get; }
     byte ReadByte();

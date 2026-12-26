@@ -546,7 +546,6 @@ public abstract class GameClient
     {
         using var stream = PlusMemoryStream.GetStream();
         var packet = _packetFactory.CreateOutgoingPacket(stream);
-        packet.MessageId = checked((int)composer.MessageId);
         composer.Compose(packet);
 
         var memory = stream.GetBuffer().AsMemory(0, (int)stream.Length);

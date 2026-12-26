@@ -1109,7 +1109,7 @@ public sealed class CatalogPurchaseServiceTests
         }
         public void PublishBadge(Habbo habbo, string code) => Published.Add(code);
         public Task RemoveBadge(Habbo habbo, string badge) => throw new NotSupportedException();
-        public Task<bool> ReplaceBadge(Habbo habbo, string? previous, string code) => throw new NotSupportedException();
+        public BadgeReplacement? PrepareReplacement(Habbo habbo, string? previous, string code) => throw new NotSupportedException();
         public Task<List<Plus.HabboHotel.Users.Badges.Badge>> LoadBadgesForHabbo(int userId) => throw new NotSupportedException();
     }
 

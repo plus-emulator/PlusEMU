@@ -614,7 +614,7 @@ public sealed class DailyTaskTests
         public bool StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code) => false;
         public void PublishBadge(Habbo habbo, string code) { }
         public Task RemoveBadge(Habbo habbo, string badge) => Task.CompletedTask;
-        public Task<bool> ReplaceBadge(Habbo habbo, string? previous, string code) => Task.FromResult(false);
+        public BadgeReplacement? PrepareReplacement(Habbo habbo, string? previous, string code) => null;
         public Task<List<Badge>> LoadBadgesForHabbo(int userId) => Task.FromResult(new List<Badge>());
     }
 

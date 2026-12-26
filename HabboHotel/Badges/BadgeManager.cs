@@ -81,66 +81,30 @@ public class BadgeManager : IBadgeManager, IStartable
         }
 
         inventory.Badges.AddBadge(new Badge(code, 0));
-        habbo.Client.SendBadgeInventory(habbo.Id, inventory.Badges.Badges.Values);
+        AnnounceBadge(habbo);
+    }
+
+    internal static void AnnounceBadge(Habbo habbo)
+    {
+        habbo.Client.SendBadgeInventory(habbo.Id, habbo.Inventory!.Badges.Badges.Values);
         habbo.Client?.Send(new FurniListNotificationComposer(1, 4));
     }
 
-    // An achievement level's badge replaces the badge of the level before: the old row is deleted, not just hidden for the session,
-    // and a worn old badge hands its slot to the new one. Returns whether the worn badges changed.
-    public async Task<bool> ReplaceBadge(Habbo habbo, string? previous, string code)
+    public BadgeReplacement? PrepareReplacement(Habbo habbo, string? previous, string code)
     {
-        if (habbo.Inventory is not { } inventory) {
-            return false;
-        }
-
-        if (!_badges.TryGetValue(code.ToUpper(), out var definition) || definition.RequiredRight.Length > 0 && !habbo.Access.Can(definition.RequiredRight)) {
-            return false;
+        if (habbo.Inventory is not { } inventory || !_badges.TryGetValue(code.ToUpper(), out var definition)
+            || definition.RequiredRight.Length > 0 && !habbo.Access.Can(definition.RequiredRight)) {
+            return null;
         }
 
         if (string.Equals(previous, code, StringComparison.OrdinalIgnoreCase)) {
             previous = null;
         }
 
-        bool wornChanged;
-        await inventory.Badges.EquipmentGate.WaitAsync();
+        var old = string.IsNullOrEmpty(previous) ? null : inventory.Badges.GetBadge(previous);
+        var current = inventory.Badges.GetBadge(code);
 
-        try {
-            var old = string.IsNullOrEmpty(previous) ? null : inventory.Badges.GetBadge(previous);
-            var current = inventory.Badges.GetBadge(code);
-            var slot = current is { Slot: > 0 } ? current.Slot : old?.Slot ?? 0;
-            wornChanged = old is { Slot: > 0 };
-            using var connection = _database.Connection();
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
-
-            if (!string.IsNullOrEmpty(previous)) {
-                await connection.ExecuteAsync("DELETE FROM user_badges WHERE user_id = @userId AND badge_id = @previous",
-                    new { userId = habbo.Id, previous }, transaction);
-            }
-
-            await connection.ExecuteAsync("INSERT INTO user_badges (user_id, badge_id, badge_slot) VALUES (@userId, @badge, @slot) " +
-                "ON DUPLICATE KEY UPDATE badge_slot = @slot", new { userId = habbo.Id, badge = definition.Code, slot }, transaction);
-            transaction.Commit();
-
-            if (!string.IsNullOrEmpty(previous)) {
-                inventory.Badges.RemoveBadge(previous);
-            }
-
-            if (current != null) {
-                current.Slot = slot;
-            }
-            else {
-                inventory.Badges.AddBadge(new Badge(code, slot));
-            }
-        }
-        finally {
-            inventory.Badges.EquipmentGate.Release();
-        }
-
-        habbo.Client.SendBadgeInventory(habbo.Id, inventory.Badges.Badges.Values);
-        habbo.Client?.Send(new FurniListNotificationComposer(1, 4));
-
-        return wornChanged;
+        return new(previous, definition.Code, current is { Slot: > 0 } ? current.Slot : old?.Slot ?? 0, old is { Slot: > 0 });
     }
 
     public async Task RemoveBadge(Habbo habbo, string badge)
@@ -244,6 +208,34 @@ public class BadgeManager : IBadgeManager, IStartable
         }
         finally {
             inventory.EquipmentGate.Release();
+        }
+    }
+}
+
+public sealed record BadgeReplacement(string? Previous, string Code, int Slot, bool WornChanged)
+{
+    internal void Store(IDbConnection connection, IDbTransaction transaction, int userId)
+    {
+        if (!string.IsNullOrEmpty(Previous)) {
+            connection.Execute("DELETE FROM user_badges WHERE user_id = @userId AND badge_id = @Previous",
+                new { userId, Previous }, transaction);
+        }
+
+        connection.Execute("INSERT INTO user_badges (user_id, badge_id, badge_slot) VALUES (@userId, @Code, @Slot) " +
+            "ON DUPLICATE KEY UPDATE badge_slot = @Slot", new { userId, Code, Slot }, transaction);
+    }
+
+    internal void Apply(BadgesInventoryComponent badges)
+    {
+        if (!string.IsNullOrEmpty(Previous)) {
+            badges.RemoveBadge(Previous);
+        }
+
+        if (badges.GetBadge(Code) is { } current) {
+            current.Slot = Slot;
+        }
+        else {
+            badges.AddBadge(new Badge(Code, Slot));
         }
     }
 }

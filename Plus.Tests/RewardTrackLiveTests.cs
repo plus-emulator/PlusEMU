@@ -994,7 +994,7 @@ public class RewardTrackLiveTests
         public bool StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code) => throw new NotSupportedException();
         public void PublishBadge(Habbo habbo, string code) => throw new NotSupportedException();
         public Task RemoveBadge(Habbo habbo, string badge) => throw new NotSupportedException();
-        public Task<bool> ReplaceBadge(Habbo habbo, string? previous, string code) => throw new NotSupportedException();
+        public BadgeReplacement? PrepareReplacement(Habbo habbo, string? previous, string code) => throw new NotSupportedException();
         public Task<List<Badge>> LoadBadgesForHabbo(int userId) => throw new NotSupportedException();
     }
 

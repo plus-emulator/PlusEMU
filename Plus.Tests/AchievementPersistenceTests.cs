@@ -532,13 +532,15 @@ public sealed class AchievementPersistenceTests
         {
             badges ??= CatalogSnapshotTestSupport.Proxy<IBadgeManager>((method, args) =>
             {
-                if (method != "ReplaceBadge") {
+                if (method != "PrepareReplacement") {
                     throw new InvalidOperationException(method);
                 }
 
                 Replaced.Add(((string)args[1]!, (string)args[2]!));
 
-                return Replace(giveBadge?.Invoke() ?? Task.CompletedTask);
+                giveBadge?.Invoke().GetAwaiter().GetResult();
+
+                return null;
             });
             var messenger = CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((method, args) =>
             {
@@ -561,13 +563,6 @@ public sealed class AchievementPersistenceTests
             manager.Achievements.Add(Group, achievement);
 
             return manager;
-        }
-
-        private static async Task<bool> Replace(Task badge)
-        {
-            await badge;
-
-            return false;
         }
 
         public int StoredLevels()

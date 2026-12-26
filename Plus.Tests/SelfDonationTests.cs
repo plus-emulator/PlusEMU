@@ -37,11 +37,10 @@ public class SelfDonationTests
     }
 
     [Fact]
-    public async Task AmountsAboveOneGrantAreGivenInFullGrants()
+    public async Task TheLargestDonationIsOneGrant()
     {
         Assert.Equal(SelfDonationResult.Success, await Donate(Allowed(), false, FloorSprite, "", SelfDonationService.MaxAmount));
-        Assert.Equal(SelfDonationService.MaxAmount, _given.Sum(given => given.Amount));
-        Assert.All(_given, given => Assert.InRange(given.Amount, 1, GrantBundle.MaxFurnitureAmount));
+        Assert.Equal([(7, 120u, 500, "")], _given);
     }
 
     [Fact]

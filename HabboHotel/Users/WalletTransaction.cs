@@ -24,7 +24,7 @@ internal static class WalletTransaction
 
             using var connection = database.Connection();
             connection.Open();
-            using var transaction = connection.BeginTransaction();
+            using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
 
             if (connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @id FOR UPDATE", new { user.Id }, transaction) == null ||
                 !store(connection, transaction)) {

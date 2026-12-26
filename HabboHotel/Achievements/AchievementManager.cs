@@ -1,3 +1,4 @@
+using System.Data;
 using Dapper;
 using Plus.Communication.Packets.Outgoing.Earnings;
 using Plus.Communication.Packets.Outgoing.Inventory.Achievements;
@@ -127,7 +128,7 @@ public class AchievementManager : IAchievementManager, IStartable
                 var row = new { habbo.Id, group = userData.AchievementGroup, unlock.Level, total, score };
                 using var connection = _database.Connection();
                 connection.Open();
-                using var transaction = connection.BeginTransaction();
+                using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
                 connection.ExecuteScalar<int>("SELECT id FROM users WHERE id = @Id FOR UPDATE", row, transaction);
 
                 if (connection.ExecuteScalar<int?>("SELECT level FROM user_achievements WHERE userid = @Id AND `group` = @group", row, transaction) >= unlock.Level) {

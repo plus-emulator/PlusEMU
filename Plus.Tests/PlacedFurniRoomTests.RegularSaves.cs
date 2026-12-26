@@ -107,7 +107,7 @@ public partial class PlacedFurniRoomTests
     public void RegularSavePreservesADirectMoveAfterTheCopy(bool wall)
     {
         using var db = new WiredChestDatabaseTests.Fixture();
-        db.Connection.Execute("ALTER TABLE items ADD x INT DEFAULT 0,ADD y INT DEFAULT 0,ADD z DOUBLE DEFAULT 0,ADD rot INT DEFAULT 0,ADD wall_pos TEXT");
+        AddPlacementColumns(db);
         InstallRoomItemStore(new RoomItemStore(db.Database));
         var handler = _room.GetRoomItemHandler();
         var item = wall ? WallSnapshotItem(501, ":w=1,2 l=11,53 l") : SaveItem();
@@ -134,6 +134,26 @@ public partial class PlacedFurniRoomTests
         else {
             Assert.Equal((2, 2, 4), db.Connection.QuerySingle<(int, int, int)>("SELECT x,y,rot FROM items WHERE id=501"));
         }
+    }
+
+    [WiredChestDatabaseFact]
+    public void RegularSaveKeepsANewerStickyNote()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        AddPlacementColumns(db);
+        InstallRoomItemStore(new RoomItemStore(db.Database));
+        var handler = _room.GetRoomItemHandler();
+        var note = WallSnapshotItem(501, ":w=1,2 l=11,53 l");
+        note.Definition.InteractionType = InteractionType.Postit;
+        note.UserId = 7;
+        note.ExtraData = new LegacyDataFormat { Data = "FFFFFF old" };
+        SeedBoards(db, handler, [note]);
+        handler.UpdateItem(note);
+        var write = handler.CaptureSave()!;
+        new RoomInteractionStore(db.Database).UpdateSticky(note.Id, RoomId, "FFFFFF new");
+        write();
+
+        Assert.Equal("FFFFFF new", db.Connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=501"));
     }
 
     [WiredChestDatabaseFact]
@@ -258,7 +278,7 @@ public partial class PlacedFurniRoomTests
 
     private (Item Item, BlockingSaveStore Store) StartRoomSave(WiredChestDatabaseTests.Fixture db, Item? board = null, IRoomItemStore? replacement = null)
     {
-        db.Connection.Execute("ALTER TABLE items ADD x INT DEFAULT 0,ADD y INT DEFAULT 0,ADD z DOUBLE DEFAULT 0,ADD rot INT DEFAULT 0,ADD wall_pos TEXT");
+        AddPlacementColumns(db);
         var store = new BlockingSaveStore(new RoomItemStore(db.Database));
         InstallRoomItemStore(replacement ?? store);
         var handler = _room.GetRoomItemHandler();
@@ -275,6 +295,9 @@ public partial class PlacedFurniRoomTests
 
         return (item, store);
     }
+
+    private static void AddPlacementColumns(WiredChestDatabaseTests.Fixture db) =>
+        db.Connection.Execute("ALTER TABLE items ADD x INT DEFAULT 0,ADD y INT DEFAULT 0,ADD z DOUBLE DEFAULT 0,ADD rot INT DEFAULT 0,ADD wall_pos TEXT");
 
     private static Item SaveItem()
     {

@@ -54,10 +54,6 @@ internal static class RoomCycle
                     pass();
                 }
                 finally {
-                    if (IsOverdue(room)) {
-                        room.PassTimedOut?.Invoke(room);
-                    }
-
                     Volatile.Write(ref room.PassStarted, -1);
                     Volatile.Write(ref room.CycleSlot, Idle);
                 }

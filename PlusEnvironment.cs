@@ -180,6 +180,7 @@ public class PlusEnvironment : IPlusEnvironment
     private async Task ResetStatistics(bool restarting)
     {
         using var connection = Database.Connection();
+
         if (!restarting) {
             await connection.ExecuteAsync("TRUNCATE `catalog_marketplace_data`");
         }
@@ -290,7 +291,7 @@ public class PlusEnvironment : IPlusEnvironment
         var exitCode = crash ? 1 : 0;
         new Thread(() =>
         {
-            Thread.Sleep(TimeSpan.FromSeconds(crash ? 10 : 25));
+            Thread.Sleep(TimeSpan.FromSeconds(crash ? 10 : 29));
             Environment.Exit(exitCode);
         })
         { IsBackground = true, Name = "Shutdown deadline" }.Start();
@@ -308,9 +309,15 @@ public class PlusEnvironment : IPlusEnvironment
 
             var web = WebServer.Stop();
             CurrentGame.StopGameLoop();
+
+            if (!crash) {
+                Thread.Sleep(2500);
+            }
+
             Clients.CloseAll();
-            Rooms.Dispose();
-            _plugins?.StopAsync().Wait(TimeSpan.FromSeconds(20));
+            var plugins = _plugins?.StopAsync();
+            Rooms.Dispose(crash);
+            plugins?.Wait(TimeSpan.FromSeconds(20));
             web.Wait(TimeSpan.FromSeconds(5));
 
             if (!crash && !Debugger.IsAttached) {

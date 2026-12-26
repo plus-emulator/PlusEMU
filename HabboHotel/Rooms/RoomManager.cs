@@ -19,7 +19,6 @@ public class RoomManager : IRoomManager, IStartable
     private readonly object _roomLoadingSync;
     private readonly ConcurrentDictionary<uint, Room> _unloadingRooms = new();
     private readonly ConcurrentDictionary<uint, DateTimeOffset> _blockedRooms = new();
-    private volatile Room? _timedOutRoom;
     private Action? _healthCheck;
     private readonly TimeProvider _clock;
     private readonly IRoomFactory _roomFactory;
@@ -62,7 +61,7 @@ public class RoomManager : IRoomManager, IStartable
             }
         }
 
-        return _timedOutRoom?.Id;
+        return null;
     }
 
     public void OnCycle()
@@ -349,8 +348,6 @@ public class RoomManager : IRoomManager, IStartable
             }
 
             var myInstance = _roomFactory.Create(data);
-            // A pass can exceed the limit and finish between two health checks.
-            myInstance.PassTimedOut = overdue => _timedOutRoom = overdue;
 
             if (_rooms.TryAdd(roomId, myInstance)) {
                 myInstance.GetWired().ObserveFastWork(required =>
@@ -472,7 +469,7 @@ public class RoomManager : IRoomManager, IStartable
     {
         var saving = Task.WhenAll(_rooms.Values.Select(room => Task.Run(() => TryUnload(room))));
 
-        if (!saving.Wait(TimeSpan.FromSeconds(5))) {
+        if (!saving.Wait(TimeSpan.FromSeconds(crash ? 5 : 25))) {
             _logger.LogWarning("Timed out saving rooms during shutdown");
         }
     }

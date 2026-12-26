@@ -276,6 +276,7 @@ public class PlusEnvironment : IPlusEnvironment
         new Thread(() =>
         {
             Thread.Sleep(TimeSpan.FromSeconds(crash ? 10 : 29));
+            Logger.LogWarning("Shutdown deadline reached. Some changes may not have been saved.");
             Environment.Exit(exitCode);
         })
         { IsBackground = true, Name = "Shutdown deadline" }.Start();

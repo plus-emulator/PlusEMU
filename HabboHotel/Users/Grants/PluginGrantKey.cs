@@ -1,12 +1,11 @@
 using System.Data;
 using Dapper;
-using MySqlConnector;
 
 namespace Plus.HabboHotel.Users.Grants;
 
 public sealed record PluginGrantKey(string PluginId, byte[] Hash, string Text, bool KeepForever, DateTime CreatedAt)
 {
-    internal sealed class Duplicate : Exception;
+    internal sealed class ClaimFailed(Exception cause) : Exception("Could not claim the plugin key.", cause);
 
     internal void Claim(IDbTransaction transaction)
     {
@@ -16,8 +15,8 @@ public sealed record PluginGrantKey(string PluginId, byte[] Hash, string Text, b
                 VALUES (@PluginId, @Hash, @Text, @KeepForever, @CreatedAt)
                 """, this, transaction);
         }
-        catch (MySqlException error) when (error.ErrorCode == MySqlErrorCode.DuplicateKeyEntry) {
-            throw new Duplicate();
+        catch (Exception error) {
+            throw new ClaimFailed(error);
         }
     }
 }

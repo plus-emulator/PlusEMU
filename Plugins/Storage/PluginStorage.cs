@@ -19,6 +19,7 @@ internal sealed partial class PluginStorage : IPluginStorage
 {
     private const int PlayerChunk = 500;
     private const int KeyTextLength = 191;
+    private const string ClaimKey = "claim a once-only key";
 
     private const int OldKeysPerDelete = 5000;
 
@@ -200,7 +201,7 @@ internal sealed partial class PluginStorage : IPluginStorage
         var hash = KeyHash(key);
 
         // A replay must succeed even if the player can no longer afford the action.
-        var done = await Guard(pluginId, "check a once-only key", async () =>
+        var done = await Guard(pluginId, ClaimKey, async () =>
         {
             await using var connection = await OpenAsync();
 
@@ -217,8 +218,12 @@ internal sealed partial class PluginStorage : IPluginStorage
         try {
             return await apply(new PluginGrantKey(pluginId, hash, text, keepForever, _clock.GetUtcNow().UtcDateTime));
         }
-        catch (PluginGrantKey.Duplicate) {
-            return CallStatus.AlreadyDone;
+        catch (PluginGrantKey.ClaimFailed error) {
+            if (error.InnerException is MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry }) {
+                return CallStatus.AlreadyDone;
+            }
+
+            throw StorageError(pluginId, ClaimKey, error);
         }
     }
 
@@ -287,12 +292,17 @@ internal sealed partial class PluginStorage : IPluginStorage
             return await work();
         }
         catch (Exception e) when (e is not PluginStorageException) {
-            _logger.LogWarning(e, "Plugin {Plugin} storage could not {Action}", pluginId, action);
-
-            throw new PluginStorageException(TookTooLong(e)
-                ? $"The storage could not {action}. The query took too long and was stopped."
-                : $"The storage could not {action}.");
+            throw StorageError(pluginId, action, e);
         }
+    }
+
+    private PluginStorageException StorageError(string pluginId, string action, Exception error)
+    {
+        _logger.LogWarning(error, "Plugin {Plugin} storage could not {Action}", pluginId, action);
+
+        return new PluginStorageException(TookTooLong(error)
+            ? $"The storage could not {action}. The query took too long and was stopped."
+            : $"The storage could not {action}.");
     }
 
     private static bool TookTooLong(Exception e) => e switch

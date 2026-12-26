@@ -56,8 +56,24 @@ internal static class StartupHook
             case "failfast":
                 Environment.FailFast("FailFast");
                 break;
+            case "pause":
+                RunRoomPass(() =>
+                {
+                    File.Delete(path);
+
+                    while (!File.Exists(path)) {
+                        Thread.Sleep(10);
+                    }
+                });
+                break;
             case "room":
-                HoldRoomPass();
+                var visitor = Player(100);
+                visitor.CustomBubbleId = 88;
+                var items = visitor.CurrentRoom!.GetRoomItemHandler();
+                var chair = items.GetItem(501)!;
+                chair.Rotation = 2;
+                items.UpdateItem(chair);
+                RunRoomPass(() => Thread.Sleep(Timeout.Infinite));
                 break;
             case "hang":
                 ThreadPool.SetMinThreads(1, 1);
@@ -69,17 +85,11 @@ internal static class StartupHook
 
     private static Plus.HabboHotel.Users.Habbo Player(int id) => Plus.PlusEnvironment.GetHabboById(id)!;
 
-    private static void HoldRoomPass()
+    private static void RunRoomPass(Action pass)
     {
-        var visitor = Player(100);
-        visitor.CustomBubbleId = 88;
-        var items = visitor.CurrentRoom!.GetRoomItemHandler();
-        var chair = items.GetItem(501)!;
-        chair.Rotation = 2;
-        items.UpdateItem(chair);
         var room = Player(7).CurrentRoom!;
 
-        while (!Plus.HabboHotel.Rooms.RoomCycle.TryStart(room, () => room.RunFastPass(() => Thread.Sleep(Timeout.Infinite)))) {
+        while (!Plus.HabboHotel.Rooms.RoomCycle.TryStart(room, () => room.RunFastPass(pass))) {
             Thread.Sleep(10);
         }
     }

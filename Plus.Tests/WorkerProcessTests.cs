@@ -156,26 +156,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             host.Refresh();
             output.WriteLine($"Host working set {host.WorkingSet64} bytes");
 
-            if (fault == "pause") {
-                await Signal(host, "-STOP");
-
-                try {
-                    await Signal(worker, "-STOP");
-                    await Task.Delay(TimeSpan.FromSeconds(16));
-                }
-                finally {
-                    await Signal(worker, "-CONT");
-                    await Signal(host, "-CONT");
-                }
-
-                await Task.Delay(TimeSpan.FromSeconds(2));
-                Assert.False(worker.HasExited);
-                await client.Send(LatencyPingRequestEvent, 17);
-                Assert.Equal(17, (await client.Receive(LatencyPingResponseComposer)).ReadInt());
-                await Stop();
-
-                return;
-            }
+            var path = Path.Join(root, $"fault-{worker.Id}");
 
             if (fault == "retry") {
                 File.Delete(start.FileName);
@@ -188,7 +169,6 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                 worker.Kill();
             }
             else {
-                var path = Path.Join(root, $"fault-{worker.Id}");
                 File.WriteAllText(Path.Join(root, "fault"), fault);
                 File.Move(Path.Join(root, "fault"), path);
 
@@ -202,6 +182,30 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                         await Signal(host, "-TERM");
                     }
                 }
+            }
+
+            if (fault == "pause") {
+                await PluginHarness.Until(() => !File.Exists(path), "room pass started");
+                await Signal(host, "-STOP");
+
+                try {
+                    await Signal(worker, "-STOP");
+                    await Task.Delay(TimeSpan.FromSeconds(16));
+                }
+                finally {
+                    await Signal(worker, "-CONT");
+                    await Signal(host, "-CONT");
+                }
+
+                await Task.Delay(500);
+                File.WriteAllText(path, "");
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                Assert.False(worker.HasExited);
+                await client.Send(LatencyPingRequestEvent, 17);
+                Assert.Equal(17, (await client.Receive(LatencyPingResponseComposer)).ReadInt());
+                await Stop();
+
+                return;
             }
 
             await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));

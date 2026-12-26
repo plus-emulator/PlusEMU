@@ -1,0 +1,195 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Plus.Communication.Flash;
+using Plus.Communication.Nitro;
+using Plus.Core.Processes;
+using Plus.Plugin.Protocol;
+
+namespace Plus.Communication.Worker;
+
+internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, INitroServer nitro, ILogger<WorkerSupervisor> logger)
+{
+    private static readonly TimeSpan CrashWindow = TimeSpan.FromMinutes(10);
+    private readonly Dictionary<uint, DateTimeOffset> _blocked = [];
+    private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private volatile FrameConnection? _pipe;
+
+    internal async Task<int> Run(string[] arguments)
+    {
+        using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
+        using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
+        new Thread(ReadConsole) { IsBackground = true, Name = "Console" }.Start();
+        var restart = new RestartDelay();
+        var readyOnce = false;
+        long? lastCrash = null;
+        var hotelView = false;
+
+        try {
+            if (!flash.Start() || !nitro.Start()) {
+                return 1;
+            }
+
+            while (!_stop.Task.IsCompleted) {
+                var start = new WorkerStart(readyOnce, _blocked.Where(pair => pair.Value > DateTimeOffset.UtcNow).ToDictionary());
+                var (process, input, output) = ChildProcess.Start(new(ChildProcess.Executable),
+                    [.. ChildProcess.Arguments("--worker"), JsonSerializer.Serialize(start), .. arguments]);
+                using var child = process;
+                using var pipe = GameMessage.Connect(output, input);
+                var worker = new Worker(pipe, gateway, hotelView, logger, _stop);
+                _pipe = pipe;
+                pipe.Start(worker);
+                await Watch(child, worker);
+                _pipe = null;
+                readyOnce |= worker.ReadyAt != 0;
+
+                if (_stop.Task.IsCompleted || child.ExitCode == 0) {
+                    return 0;
+                }
+
+                if (!readyOnce) {
+                    return child.ExitCode;
+                }
+
+                var now = Stopwatch.GetTimestamp();
+                hotelView = lastCrash.HasValue && Stopwatch.GetElapsedTime(lastCrash.Value, now) < CrashWindow;
+                var stable = worker.ReadyAt != 0 && Stopwatch.GetElapsedTime(worker.ReadyAt, now) >= RestartDelay.StableAfter;
+                var delay = lastCrash == null || stable ? TimeSpan.Zero : restart.Take();
+
+                if (stable) {
+                    restart = new();
+                }
+
+                lastCrash = now;
+                logger.LogWarning("Worker {Pid} exited with code {Code}. Restarting in {Delay}", child.Id, child.ExitCode, delay);
+                await Task.WhenAny(Task.Delay(delay), _stop.Task);
+            }
+
+            return 0;
+        }
+        finally {
+            flash.Stop();
+            nitro.Stop();
+        }
+    }
+
+    private async Task Watch(Process child, Worker worker)
+    {
+        var exited = child.WaitForExitAsync();
+
+        while (!exited.IsCompleted) {
+            if (_stop.Task.IsCompleted) {
+                _pipe!.Send(new GameMessage(Operation.Stop));
+                await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(30)));
+
+                break;
+            }
+
+            if (worker.Stuck.Task.IsCompleted) {
+                var room = await worker.Stuck.Task;
+                logger.LogError("Room {Id} ran for over 15 seconds. Closing it for 10 minutes", room);
+                _blocked[room] = DateTimeOffset.UtcNow + CrashWindow;
+
+                break;
+            }
+
+            if (worker.Closed.Task.IsCompleted) {
+                await Task.WhenAny(exited, Task.Delay(1000));
+
+                break;
+            }
+
+            if (Volatile.Read(ref worker.ReadyAt) != 0) {
+                if (Stopwatch.GetElapsedTime(Volatile.Read(ref worker.LastAnswer)) > TimeSpan.FromSeconds(15)) {
+                    logger.LogError("Worker {Pid} missed its health check", child.Id);
+
+                    break;
+                }
+
+                _pipe!.Send(new GameMessage(Operation.CheckHealth));
+            }
+
+            await Task.WhenAny(exited, _stop.Task, worker.Closed.Task, worker.Stuck.Task, Task.Delay(1000));
+        }
+
+        ChildProcess.Kill(child);
+
+        await exited;
+        await Task.WhenAny(worker.Closed.Task, Task.Delay(1000));
+    }
+
+    private void Stop(PosixSignalContext context)
+    {
+        context.Cancel = true;
+        _stop.TrySetResult();
+    }
+
+    private void ReadConsole()
+    {
+        try {
+            while (true) {
+                if (!Console.IsInputRedirected) {
+                    if (Console.ReadKey(true).Key != ConsoleKey.Enter) {
+                        continue;
+                    }
+
+                    Console.Write("plus> ");
+                }
+
+                if (Console.ReadLine() is not { } line) {
+                    return;
+                }
+
+                _pipe?.Send(new GameMessage(Operation.ConsoleLine, Data: Encoding.UTF8.GetBytes(line)));
+            }
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException) {
+            logger.LogWarning(e, "Console input stopped");
+        }
+    }
+
+    private sealed class Worker(FrameConnection pipe, GameGateway gateway, bool hotelView, ILogger logger, TaskCompletionSource stop) : IFrameHandler
+    {
+        internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal long ReadyAt;
+        internal long LastAnswer;
+        internal readonly TaskCompletionSource<uint> Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void OnClosed(Exception? error)
+        {
+            if (error != null) {
+                logger.LogError(error, "Worker channel closed");
+            }
+
+            gateway.Unavailable(pipe);
+            Closed.TrySetResult();
+        }
+
+        public void OnFrame(MessageKind kind, ReadOnlySpan<byte> body)
+        {
+            var message = WireCodec.Decode<GameMessage>(body);
+
+            switch (message.Kind) {
+                case Operation.Ready:
+                    LastAnswer = Stopwatch.GetTimestamp();
+                    Volatile.Write(ref ReadyAt, LastAnswer);
+                    gateway.Ready(pipe, hotelView);
+                    break;
+                case Operation.Healthy:
+                    Volatile.Write(ref LastAnswer, Stopwatch.GetTimestamp());
+                    break;
+                case Operation.StuckRoom:
+                    Stuck.TrySetResult(message.Number);
+                    break;
+                case Operation.Stop:
+                    stop.TrySetResult();
+                    break;
+                default:
+                    gateway.Deliver(message);
+                    break;
+            }
+        }
+    }
+}

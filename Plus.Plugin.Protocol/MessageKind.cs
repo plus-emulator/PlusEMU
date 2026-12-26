@@ -32,6 +32,7 @@ internal enum MessageKind : byte
     /// <summary>How many events and invokes of the emulator a plugin has handled so far, so the emulator knows how far behind it is.</summary>
     Handled = 58,
     Shutdown = 60,
+    Game = 61,
 }
 
 internal enum RegistrationKind : byte

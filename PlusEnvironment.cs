@@ -6,11 +6,7 @@ using System.Text;
 using Dapper;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging;
-using Plus.Communication.Encryption;
-using Plus.Communication.Encryption.Keys;
-using Plus.Communication.Flash;
 using Plus.Communication.Http;
-using Plus.Communication.Nitro;
 using Plus.Communication.Packets.Outgoing.Moderation;
 using Plus.Communication.RCON;
 using Plus.Core;
@@ -54,9 +50,6 @@ public class PlusEnvironment : IPlusEnvironment
     private static IDatabase Database => Constructed(_database);
     private static IRconSocket? _rcon;
     private static IPluginService? _plugins;
-    private static IFlashServer? _flashServer;
-    private static IFlashServer FlashServer => Constructed(_flashServer);
-    private readonly INitroServer _nitroServer;
     private static IWebServer? _webServer;
     private static IWebServer WebServer => Constructed(_webServer);
     private static IFigureDataManager? _figureManager;
@@ -69,7 +62,6 @@ public class PlusEnvironment : IPlusEnvironment
 
     private readonly IEnumerable<IStartable> _startableTasks;
     private readonly RconConfiguration _rconConfiguration;
-    private readonly IHandshakeRsaKeyProvider _handshakeKey;
     private readonly ISchemaMigrator _migrator;
     private readonly MigrationRunOptions _migrationOptions;
 
@@ -83,11 +75,8 @@ public class PlusEnvironment : IPlusEnvironment
         IEnumerable<IStartable> startableTasks,
         IRconSocket rconSocket,
         IOptions<RconConfiguration> rconConfiguration,
-        IFlashServer flashServer,
-        INitroServer nitroServer,
         IWebServer webServer,
         ILogger<PlusEnvironment> logger, IServerUptime uptime,
-        IHandshakeRsaKeyProvider handshakeKey,
         ISchemaMigrator migrator,
         MigrationRunOptions migrationOptions,
         IPluginService? plugins = null)
@@ -95,7 +84,6 @@ public class PlusEnvironment : IPlusEnvironment
         _plugins = plugins;
         _migrator = migrator;
         _migrationOptions = migrationOptions;
-        _handshakeKey = handshakeKey;
         _database = database;
         _languageManager = languageManager;
         _settingsManager = settingsManager;
@@ -105,15 +93,13 @@ public class PlusEnvironment : IPlusEnvironment
         _roomManager = roomManager;
         _startableTasks = startableTasks;
         _rcon = rconSocket;
-        _flashServer = flashServer;
-        _nitroServer = nitroServer;
         _webServer = webServer;
         _rconConfiguration = rconConfiguration.Value;
         _logger = logger;
         _uptime = uptime;
     }
 
-    public async Task<bool> Start()
+    public async Task<bool> Start(bool restarting = false)
     {
         _uptime.Start();
         Console.ForegroundColor = ConsoleColor.DarkGreen;
@@ -148,22 +134,14 @@ public class PlusEnvironment : IPlusEnvironment
                 return false;
             }
 
-            //Reset our statistics first.
-            await ResetStatistics();
+            await ResetStatistics(restarting);
 
-            //Get the configuration & Game set.
             await LanguageManager.Reload();
             await SettingsManager.Reload();
 
-            //Have our encryption ready.
-            HabboEncryptionV2.Initialize(_handshakeKey.Key);
-
             await StartupSequence.Start(_startableTasks);
 
-            // Managers are ready before any listener accepts requests.
             RconSocket.Init(_rconConfiguration);
-            FlashServer.Start();
-            _nitroServer.Start();
             await WebServer.Start();
             Logger.LogInformation("Web server listening on {Urls}", string.Join(", ", WebServer.Urls));
             CurrentGame.StartGameLoop();
@@ -199,10 +177,13 @@ public class PlusEnvironment : IPlusEnvironment
         return true;
     }
 
-    private async Task ResetStatistics()
+    private async Task ResetStatistics(bool restarting)
     {
         using var connection = Database.Connection();
-        await connection.ExecuteAsync("TRUNCATE `catalog_marketplace_data`");
+        if (!restarting) {
+            await connection.ExecuteAsync("TRUNCATE `catalog_marketplace_data`");
+        }
+
         await connection.ExecuteAsync("UPDATE `rooms` SET `users_now` = '0' WHERE `users_now` > '0';");
         await connection.ExecuteAsync("UPDATE `users` SET `online` = false WHERE `online` = true");
     }
@@ -292,36 +273,69 @@ public class PlusEnvironment : IPlusEnvironment
     }
 
 
-    public static void PerformShutDown()
+    private static int _stopping;
+    internal static bool Stopping => Volatile.Read(ref _stopping) != 0;
+    internal static bool Crashed => Volatile.Read(ref _stopping) == 2;
+
+    public static void PerformShutDown() => ShutDown(false, null);
+
+    internal static void ShutDownAfterCrash(Exception? error) => ShutDown(true, error);
+
+    private static void ShutDown(bool crash, Exception? error)
     {
-        ConsoleWindow.Clear();
-        Logger.LogInformation("Server shutting down...");
-        ConsoleWindow.SetTitle("PLUS EMULATOR: SHUTTING DOWN!");
-        // Stop the web server with the hotel.
-        WebServer.Stop().Wait(TimeSpan.FromSeconds(5));
-        Clients.SendPacket(new BroadcastMessageAlertComposer(LanguageManager.TryGetValue("server.shutdown.message")));
-        CurrentGame.StopGameLoop();
-        Thread.Sleep(2500);
-        FlashServer.Stop();
-        Clients.CloseAll(); //Close all connections
-        Rooms.Dispose(); //Stop the game loop.
-
-        // Plugins save and stop while the database is still there.
-        _plugins?.StopAsync().Wait(TimeSpan.FromSeconds(20));
-
-        if (!Debugger.IsAttached) {
-            using var connection = Database.Connection();
-            connection.Execute("TRUNCATE catalog_marketplace_data");
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
-            connection.Execute("UPDATE users SET online=false,auth_ticket='',auth_ticket_expires_at=NULL", transaction: transaction);
-            connection.Execute("UPDATE rooms SET users_now=0 WHERE users_now>0", transaction: transaction);
-            transaction.Commit();
+        if (Interlocked.CompareExchange(ref _stopping, crash ? 2 : 1, 0) != 0) {
+            return;
         }
 
-        Logger.LogInformation("Plus Emulator has successfully shutdown.");
-        Thread.Sleep(1000);
-        Environment.Exit(0);
+        var exitCode = crash ? 1 : 0;
+        new Thread(() =>
+        {
+            Thread.Sleep(TimeSpan.FromSeconds(crash ? 10 : 25));
+            Environment.Exit(exitCode);
+        })
+        { IsBackground = true, Name = "Shutdown deadline" }.Start();
+
+        try {
+            if (error != null) {
+                ExceptionLogger.LogCriticalException(error);
+            }
+
+            Logger.LogInformation("Server shutting down...");
+
+            if (!crash) {
+                Clients.SendPacket(new BroadcastMessageAlertComposer(LanguageManager.TryGetValue("server.shutdown.message")));
+            }
+
+            var web = WebServer.Stop();
+            CurrentGame.StopGameLoop();
+            Clients.CloseAll();
+            Rooms.Dispose();
+            _plugins?.StopAsync().Wait(TimeSpan.FromSeconds(20));
+            web.Wait(TimeSpan.FromSeconds(5));
+
+            if (!crash && !Debugger.IsAttached) {
+                ResetHotel();
+            }
+
+            Logger.LogInformation("Plus Emulator has successfully shutdown.");
+        }
+        catch (Exception e) {
+            Console.Error.WriteLine(e);
+        }
+        finally {
+            Environment.Exit(exitCode);
+        }
+    }
+
+    private static void ResetHotel()
+    {
+        using var connection = Database.Connection();
+        connection.Execute("TRUNCATE catalog_marketplace_data");
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        connection.Execute("UPDATE users SET online=false,auth_ticket='',auth_ticket_expires_at=NULL", transaction: transaction);
+        connection.Execute("UPDATE rooms SET users_now=0 WHERE users_now>0", transaction: transaction);
+        transaction.Commit();
     }
 
     public static Encoding GetDefaultEncoding() => _defaultEncoding;

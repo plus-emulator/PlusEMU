@@ -2,5 +2,5 @@ namespace Plus;
 
 public interface IPlusEnvironment
 {
-    Task<bool> Start();
+    Task<bool> Start(bool restarting = false);
 }

@@ -1,0 +1,154 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Plus.Communication.Flash;
+using Plus.Communication.Packets;
+using Plus.Communication.Packets.Incoming;
+using Plus.Communication.Revisions;
+using Plus.Core;
+using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users.Authentication;
+using Plus.Plugin.Protocol;
+
+namespace Plus.Communication.Worker;
+
+internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets, IRevisionsCache revisions, FlashPacketFactory factory,
+    ILogger<GameClient> logger, ISsoLoginService login, IRoomManager rooms, WorkerStart start) : IGameServer, IFrameHandler
+{
+    private readonly Dictionary<Guid, Client> _clients = [];
+
+    public bool Start()
+    {
+        pipe.Start(this);
+
+        return pipe.Send(new GameMessage(Operation.Ready));
+    }
+
+    public bool Stop()
+    {
+        pipe.Dispose();
+
+        return true;
+    }
+
+    public void OnClosed(Exception? error) => PlusEnvironment.ShutDownAfterCrash(error);
+
+    public void OnFrame(MessageKind kind, ReadOnlySpan<byte> body)
+    {
+        if (PlusEnvironment.Stopping) {
+            if (!PlusEnvironment.Crashed) {
+                pipe.Send(new GameMessage(Operation.Stop));
+            }
+
+            return;
+        }
+
+        var message = WireCodec.Decode<GameMessage>(body);
+
+        switch (message.Kind) {
+            case Operation.Open:
+                Open(message.Client, JsonSerializer.Deserialize<OpenClient>(message.Data.Span)!);
+                break;
+            case Operation.Packet:
+                if (_clients.TryGetValue(message.Client, out var client)) {
+                    client.QueuePacket(message.Data.Length, async () =>
+                    {
+                        using var stream = PlusMemoryStream.GetStream(message.Data.Span);
+                        await PacketReceived(client, message.Number, factory.CreateIncomingPacket(stream));
+                    });
+                }
+
+                break;
+            case Operation.Close:
+                if (_clients.Remove(message.Client, out var closed)) {
+                    closed.OnTransportDisconnected();
+                }
+
+                break;
+            case Operation.CheckHealth:
+                rooms.CheckHealth(room => pipe.Send(room.HasValue
+                    ? new GameMessage(Operation.StuckRoom, Number: room.Value)
+                    : new GameMessage(Operation.Healthy)));
+                break;
+            case Operation.ConsoleLine:
+                _ = Task.Run(() => ConsoleCommands.InvokeCommand(Encoding.UTF8.GetString(message.Data.Span)));
+                break;
+            case Operation.Stop:
+                PlusEnvironment.PerformShutDown();
+                break;
+        }
+    }
+
+    private void Open(Guid id, OpenClient open)
+    {
+        var client = new Client(this, factory, logger, open.Flash)
+        {
+            Id = id,
+            Revision = revisions.InternalRevision,
+            RemoteAddress = new(IPAddress.Parse(open.Address), open.Visitor),
+        };
+        _clients.Add(id, client);
+        client.SendCallback = args =>
+        {
+            if (args.Count > GameClient.SendBufferLimit) {
+                client.CloseOverLimit("send buffer");
+            }
+            else {
+                Send(new(Operation.Packet, id, Data: args.MemoryBuffer));
+            }
+
+            return false;
+        };
+        client.DisconnectRequested = () => Send(new(Operation.Close, id));
+
+        if (open.State == null) {
+            return;
+        }
+
+        var state = JsonSerializer.Deserialize<Session>(open.State)!;
+        client.RecordMachineId(state.MachineId);
+        client.TryStartHandshakeStep(HandshakeStep.UniqueId);
+
+        if (state.UserId > 0) {
+            var blocked = start.BlockedRooms.TryGetValue(state.RoomId, out var until) && until > DateTimeOffset.UtcNow;
+            client.QueuePacket(0, () => login.Resume(client, state.UserId, open.HotelView || blocked ? 0 : state.RoomId));
+        }
+    }
+
+    public async Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet)
+    {
+        packet.MessageId = messageId;
+        await packets.TryExecutePacket(client, messageId, packet);
+
+        if (messageId == ClientPacketHeader.UniqueIdEvent && !client.IsAuthenticated) {
+            client.UpdateResumeState();
+        }
+    }
+
+    public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
+    public bool HasOutgoingPacketInjectors(uint messageId) => false;
+
+    private void Send(GameMessage message)
+    {
+        if (!PlusEnvironment.Crashed) {
+            pipe.Send(message);
+        }
+    }
+
+    private sealed record Session(int UserId, string MachineId, uint RoomId);
+
+    private sealed class Client(WorkerServer server, FlashPacketFactory factory, ILogger<GameClient> logger, bool flash)
+        : FlashGameClient(server, factory, logger)
+    {
+        internal override bool SkipsClientExtensions => flash;
+
+        internal override void UpdateResumeState()
+        {
+            var user = GetHabbo();
+            var state = new Session(user?.Id ?? 0, RecordedMachineId, user?.CurrentRoom?.Id ?? 0);
+            server.Send(new(user == null ? Operation.Identity : Operation.Resume, Id, Data: JsonSerializer.SerializeToUtf8Bytes(state)));
+        }
+    }
+}

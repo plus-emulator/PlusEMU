@@ -113,6 +113,29 @@ public sealed class QuestProgressStoreDatabaseTests
     });
 
     [RoomComponentDatabaseFact]
+    public void RewardTypeMinusOneCompletesTheQuestWithoutPayingCurrency() => WithSchema((database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type)
+                VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', -1)
+            """);
+        var (manager, service) = Quests(database);
+        var (client, sent) = Login();
+        service.Start(client, RequestFriend.Id);
+        sent.Clear();
+
+        manager.ProgressUserQuest(client, QuestType.SocialFriend);
+
+        Assert.Equal(1, SavedProgress(connection, RequestFriend.Id));
+        Assert.Equal(0, ActiveQuest(connection));
+        Assert.Equal(0, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=7"));
+        Assert.Empty(UserCurrencyStore.Load(connection, UserId));
+        Assert.Equal(0, client.GetHabbo().Credits);
+        Assert.Empty(client.GetHabbo().Currencies.Snapshot());
+        Assert.Equal([ServerPacketHeader.QuestCompletedComposer, ServerPacketHeader.QuestListComposer], sent.Select(packet => packet.Header));
+    });
+
+    [RoomComponentDatabaseFact]
     public void CompletedQuestPaysItsRewardOnlyOnceInTheSameSessionAndAfterARelog() => WithSchema((database, connection) =>
     {
         connection.Execute("""

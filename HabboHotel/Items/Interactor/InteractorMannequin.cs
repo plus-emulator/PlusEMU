@@ -1,8 +1,6 @@
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
 
-using Plus.HabboHotel.Rooms;
-
 namespace Plus.HabboHotel.Items.Interactor;
 
 internal class InteractorMannequin(IUserProfileService profiles) : IFurniInteractor
@@ -13,38 +11,13 @@ internal class InteractorMannequin(IUserProfileService profiles) : IFurniInterac
 
     public void OnTrigger(GameClient? session, Item item, int request, bool hasRights)
     {
-        if (item.LegacyDataString.Contains(Convert.ToChar(5).ToString())) {
-            var stuff = item.LegacyDataString.Split(Convert.ToChar(5));
-            var newFig = new Dictionary<string, string>();
-            newFig.Clear();
+        var fields = item.LegacyDataString.Split((char)5);
 
-            foreach (var man in stuff[1].Split('.')) {
-                foreach (var fig in session.GetHabbo().Look.Split('.')) {
-                    if (fig.Split('-')[0] == man.Split('-')[0]) {
-                        if (newFig.ContainsKey(fig.Split('-')[0]) && !newFig.ContainsValue(man)) {
-                            newFig.Remove(fig.Split('-')[0]);
-                            newFig.Add(fig.Split('-')[0], man);
-                        }
-                        else if (!newFig.ContainsKey(fig.Split('-')[0]) && !newFig.ContainsValue(man)) {
-                            newFig.Add(fig.Split('-')[0], man);
-                        }
-                    }
-                    else {
-                        if (!newFig.ContainsKey(fig.Split('-')[0])) {
-                            newFig.Add(fig.Split('-')[0], fig);
-                        }
-                    }
-                }
-            }
-
-            var final = "";
-
-            foreach (var str in newFig.Values) {
-                final += $"{str}.";
-            }
-
-            profiles.ApplyMannequin(session, new(stuff[0], final.TrimEnd('.')));
+        if (session == null || fields.Length < 2) {
+            return;
         }
+
+        profiles.ApplyMannequin(session, new(fields[0], MannequinOutfit.Wear(session.GetHabbo().Look, fields[1])));
     }
 
     public void OnWiredTrigger(Item item) { }

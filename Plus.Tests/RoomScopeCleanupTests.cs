@@ -16,10 +16,8 @@ namespace Plus.Tests;
 [Collection("Placed furni room")]
 public sealed class RoomScopeCleanupTests
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task HealthReportsAStuckPassOnlyAfterFifteenSeconds(bool full)
+    [Fact]
+    public async Task HealthReportsAStuckPassOnlyAfterFifteenSeconds()
     {
         var clock = new CycleClock();
         var data = CatalogSnapshotTestSupport.Proxy<IRoomDataLoader>((_, args) =>
@@ -34,7 +32,7 @@ public sealed class RoomScopeCleanupTests
         Assert.True(rooms.TryLoadRoom(17, out var room));
         using var started = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        Assert.True(RoomCycle.TryStart(room, () => { started.Set(); release.Wait(); }, full));
+        Assert.True(RoomCycle.TryStart(room, () => { started.Set(); release.Wait(); }));
 
         try {
             Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
@@ -284,7 +282,7 @@ public sealed class RoomScopeCleanupTests
                 started.Set();
                 gate.Wait();
             }
-        }, full: true));
+        }));
         Assert.True(started.Wait(TimeSpan.FromSeconds(30)));
 
         try {

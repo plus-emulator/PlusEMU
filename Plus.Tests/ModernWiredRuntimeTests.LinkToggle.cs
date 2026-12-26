@@ -165,7 +165,7 @@ public partial class ModernWiredRuntimeTests
         using var _a = a;
         var (b, receiver, sent) = ReceivingRoom(a, store);
         using var _b = b;
-        Interlocked.Exchange(ref b.Room.CycleSlot, 2);
+        Interlocked.Exchange(ref b.Room.CycleSlot, 1);
 
         a.Fire(land: false);
         Thread.Sleep(100);

@@ -64,7 +64,6 @@ public class Room
     private int _saveTick;
     private Task? _regularSave;
 
-    // RoomCycle's task slot: 0 idle, else the kind of pass holding it.
     internal int CycleSlot;
     internal long PassStarted = -1;
     internal TimeProvider PassClock => _interactionClock ?? TimeProvider.System;
@@ -150,7 +149,6 @@ public class Room
     internal void SetRuntime(Gamemap gamemap, RoomItemHandling items, RoomUserManager users,
         WiredComponent wired, IRoomUserSnapshotService userSnapshots, TimeProvider interactionClock)
     {
-        IsLagging = 0;
         Unloaded = false;
         IdleTime = 0;
         RoomMuted = false;
@@ -256,7 +254,6 @@ public class Room
     public bool HasActivePromotion => Data.HasActivePromotion;
     public void EndPromotion() => Data.EndPromotion();
 
-    public int IsLagging { get; set; }
     public bool Unloaded { get; set; }
     public int IdleTime { get; set; }
 

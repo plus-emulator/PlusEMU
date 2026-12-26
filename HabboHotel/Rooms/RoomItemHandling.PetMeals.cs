@@ -5,22 +5,18 @@ namespace Plus.HabboHotel.Rooms;
 
 public partial class RoomItemHandling
 {
-    internal bool TryFeedPet(Item food, Pet pet, int taken, int bites, int energy, int experience, Action publish)
+    internal bool TryFeedPet(Item food, Pet pet, int bites, int energy, int experience, Action publish)
     {
-        if (_store is not IPetMealStore meals || !TryReserveTransfers([food], out var transfer)) {
-            return false;
-        }
+        RoomItemTransfer? transfer;
 
         lock (pet) {
-            if (pet.Meal != null || !pet.PlacedInRoom || pet.RoomId != _room.Id) {
-                CancelUnstartedTransfer(transfer!);
-
+            if (pet.Meal != null || !pet.PlacedInRoom || pet.RoomId != _room.Id || !TryReserveTransfers([food], out transfer, invalidateSaves: true)) {
                 return false;
             }
 
             Interlocked.Increment(ref pet.Placement);
-            pet.Meal = meals.FeedPet(new(food.Id, food.OwnerId, food.Definition.Id, _room.Id, taken, bites,
-                pet.PetId, pet.OwnerId, pet.Energy + energy, Math.Min(150000, pet.Experience + experience)));
+            pet.Meal = _store.FeedPet(new(food.Id, food.OwnerId, food.Definition.Id, _room.Id, bites,
+                pet.PetId, pet.OwnerId, pet.Energy + energy, Math.Min(Pet.MaxExperience, pet.Experience + experience)));
         }
 
         _ = FinishMeal();

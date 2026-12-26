@@ -319,7 +319,7 @@ public partial class PlacedFurniRoomTests
         public override bool IsTransient => true;
     }
 
-    private sealed class DeletingItemStore : IRoomItemStore, IPetMealStore
+    private sealed class DeletingItemStore : IRoomItemStore
     {
         public Task<bool?> FeedPet(PetMeal meal)
         {

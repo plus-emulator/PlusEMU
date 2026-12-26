@@ -24,17 +24,13 @@ public interface IRoomItemStore
     void PlaceFloor(uint itemId, uint roomId, int x, int y, double z, int rotation);
     void PlaceWall(uint itemId, uint roomId, int x, int y, double z, int rotation, string wallPosition);
     void DeleteConsumed(uint roomId, IReadOnlyCollection<uint> itemIds) => throw new NotSupportedException("Deleting furni is unavailable.");
+    Task<bool?> FeedPet(PetMeal meal) => throw new NotSupportedException("Feeding pets is unavailable.");
 }
 
-public readonly record struct PetMeal(uint ItemId, uint OwnerId, uint BaseItem, uint RoomId, int Taken, int Bites,
+public readonly record struct PetMeal(uint ItemId, uint OwnerId, uint BaseItem, uint RoomId, int Bites,
     int PetId, int PetOwner, int Energy, int Experience);
 
-public interface IPetMealStore
-{
-    Task<bool?> FeedPet(PetMeal meal);
-}
-
-public sealed class RoomItemStore(IDatabase database) : IRoomItemStore, IPetMealStore
+public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
 {
     public Task<bool?> FeedPet(PetMeal meal) => Task.Run<bool?>(() =>
     {
@@ -48,7 +44,6 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore, IPetMeal
 
             if (connection.Execute(food + """
                      WHERE id = @ItemId AND user_id = @OwnerId AND base_item = @BaseItem AND room_id = @RoomId
-                         AND COALESCE(NULLIF(extra_data,''),'0') = @Taken
                     """, meal, transaction) != 1) {
                 return false;
             }
@@ -143,11 +138,6 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore, IPetMeal
             if (item.Origin is { } origin) {
                 if (origin.Item.Placement != origin.Placement) {
                     continue;
-                }
-
-                if (data != stored && int.TryParse(stored, out var bites) && int.TryParse(data, out var old)
-                    && old < bites && AI.PetFood.Of(origin.Item.Definition) != null) {
-                    data = null;
                 }
 
                 if (origin.Board != null && data != null

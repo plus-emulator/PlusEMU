@@ -503,7 +503,7 @@ public class PetBot : BotAi
         var energy = eaten * values.BiteEnergy;
         var experience = eaten * values.BiteExperience;
 
-        return room.GetRoomItemHandler().TryFeedPet(food, petData, bites - eaten, bites, energy, experience,
+        return room.GetRoomItemHandler().TryFeedPet(food, petData, bites, energy, experience,
             () => FinishMeal(food, pet, petData, bites, energy, experience));
     }
 

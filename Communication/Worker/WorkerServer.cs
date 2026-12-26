@@ -19,6 +19,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
     ILogger<GameClient> logger, ISsoLoginService login, IRoomManager rooms, WorkerStart start, PlannedShutdown shutdown) : IGameServer, IFrameHandler
 {
     private readonly Dictionary<Guid, Client> _clients = [];
+    private readonly SemaphoreSlim _resumes = new(4);
 
     public bool Start()
     {
@@ -119,7 +120,19 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 
         if (state is { UserId: > 0 }) {
             var blocked = start.BlockedRooms.TryGetValue(state.RoomId, out var until) && until > DateTimeOffset.UtcNow;
-            client.QueuePacket(0, () => login.Resume(client, state.UserId, open.HotelView || blocked ? 0 : state.RoomId));
+            client.QueuePacket(0, async () =>
+            {
+                await _resumes.WaitAsync();
+
+                try {
+                    if (!client.Closed.IsCancellationRequested) {
+                        await login.Resume(client, state.UserId, open.HotelView || blocked ? 0 : state.RoomId);
+                    }
+                }
+                finally {
+                    _resumes.Release();
+                }
+            });
         }
         else {
             Send(new(Operation.Open, id));

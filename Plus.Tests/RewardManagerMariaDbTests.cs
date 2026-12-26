@@ -12,6 +12,69 @@ namespace Plus.Tests;
 
 public sealed class RewardManagerMariaDbTests
 {
+    [FoundationRuntimeDatabaseFact]
+    public Task OverlappingLoginsGiveTheSameRewardOnlyOnce() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO users (id, username) VALUES (7, 'player');
+            INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
+            VALUES ('2039-01-01', '2041-01-01', 'badge', 'LOGIN', '')
+            """);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var grants = 0;
+        var badges = CatalogSnapshotTestSupport.Proxy<IBadgeManager>((_, _) =>
+        {
+            grants++;
+
+            return release.Task;
+        });
+        var manager = new RewardManager(database, badges, new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        await manager.Start();
+        var first = manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
+        await manager.Start();
+        var second = manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
+        release.SetResult();
+        await Task.WhenAll(first, second);
+        Assert.Equal(1, grants);
+    });
+
+    [FoundationRuntimeDatabaseFact]
+    public Task AClosedWalletLeavesTheRewardForTheCurrentLogin() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO users (id, username) VALUES (7, 'player');
+            INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
+            VALUES ('2039-01-01', '2041-01-01', 'credits', '5', '')
+            """);
+        var manager = new RewardManager(database, Proxy<IBadgeManager>(), new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        await manager.Start();
+        var current = new Habbo { Id = 7 };
+        await manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, CurrencyPersistenceUncertain = true }).Client);
+        await manager.CheckRewards(HabbiconTestSupport.Client(current).Client);
+        Assert.Equal(5, current.Credits);
+    });
+
+    [FoundationRuntimeDatabaseFact]
+    public Task ReloadHonorsRemovedClaims() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO users (id, username) VALUES (7, 'player');
+            INSERT INTO server_rewards (id, reward_start, reward_end, reward_type, reward_data, message)
+            VALUES (1, '2039-01-01', '2041-01-01', 'credits', '5', '');
+            INSERT INTO server_reward_logs (user_id, reward_id) VALUES (7, 1)
+            """);
+        var manager = new RewardManager(database, Proxy<IBadgeManager>(), new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = 7 });
+        await manager.Start();
+        await manager.CheckRewards(client);
+        Assert.Equal(0, client.GetHabbo().Credits);
+
+        connection.Execute("DELETE FROM server_reward_logs WHERE user_id = 7 AND reward_id = 1");
+        await manager.Start();
+        await manager.CheckRewards(client);
+        Assert.Equal(5, client.GetHabbo().Credits);
+    });
+
     [RoomComponentDatabaseFact]
     public async Task LoadsDateTime6AndAppliesExactBoundaryUsingCapturedUtcClock()
     {

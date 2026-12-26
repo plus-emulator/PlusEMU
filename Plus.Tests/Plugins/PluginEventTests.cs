@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using Plus.HabboHotel.Users.Authentication;
 using Plus.Plugin.Protocol;
 using Plus.Plugins;
 using Xunit;
@@ -50,6 +51,24 @@ public sealed class PluginEventTests
         Assert.Equal("chat Frank in 15: hello (Talk)", Seen(harness));
         Assert.Equal("leave Frank room=15 now=none", Seen(harness));
         Assert.Equal("logout Frank online=False known=False", Seen(harness));
+    }
+
+    [Fact]
+    public async Task ResumeRestoresPluginPlayersWithoutSendingAnotherLoginEvent()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var plugins = new GamePlugins();
+        plugins.Attach(new PluginEvents(harness.Manager));
+        using var world = new SsoLoginServiceTests.LoginWorld(Task.CompletedTask, plugins: plugins);
+        world.Habbo.Id = Reader.Id;
+        world.Habbo.Username = Reader.Name;
+        ISsoLoginService service = world.Service;
+
+        await service.Resume(world.Client, Reader.Id, 0);
+
+        Assert.Equal((42, "Reader@none"), RunWho(harness));
+        plugins.PlayerLoggedOut(world.Habbo);
+        Assert.Equal((42, "nobody"), RunWho(harness));
     }
 
     [Fact]

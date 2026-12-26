@@ -29,7 +29,11 @@ public partial class RoomItemHandling
 
         async Task FinishMeal()
         {
-            var committed = await pet.Meal.ConfigureAwait(false);
+            // An unconfirmed meal keeps the pet and its food reserved until the room reloads.
+            if (await pet.Meal.ConfigureAwait(false) is not { } committed) {
+                return;
+            }
+
             _room.RunFastPass(() =>
             {
                 try {

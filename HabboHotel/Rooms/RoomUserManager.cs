@@ -774,7 +774,7 @@ public partial class RoomUserManager
         List<RoomPetSave>? changes = null;
 
         foreach (var (_, user) in _pets) {
-            if (user.PetData is not { PetId: > 0 } pet || pet.Meal is { } meal && (!closing || meal.GetAwaiter().GetResult())
+            if (user.PetData is not { PetId: > 0 } pet || pet.Meal is { } meal && (!closing || meal.GetAwaiter().GetResult() != false)
                 || pet.DbState == PetDatabaseUpdateState.Updated) {
                 continue;
             }

@@ -143,7 +143,7 @@ internal sealed class TestLanguageManager(IReadOnlyDictionary<string, string> va
 
 internal sealed class TestRoomItemStore : IRoomItemStore, IPetMealStore
 {
-    public Task<bool> FeedPet(PetMeal meal) => Task.FromResult(true);
+    public Task<bool?> FeedPet(PetMeal meal) => Task.FromResult<bool?>(true);
     internal static TestRoomItemStore Instance { get; } = new();
     public void AssignOwner(uint itemId, int userId) { }
     public void ClearRoom(uint itemId) { }

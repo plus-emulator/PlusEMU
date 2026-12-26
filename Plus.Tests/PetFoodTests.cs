@@ -321,13 +321,13 @@ public partial class PlacedFurniRoomTests
 
     private sealed class DeletingItemStore : IRoomItemStore, IPetMealStore
     {
-        public Task<bool> FeedPet(PetMeal meal)
+        public Task<bool?> FeedPet(PetMeal meal)
         {
             if (meal.Bites == PetFood.Bites) {
                 Deleted.Add((meal.ItemId, meal.RoomId));
             }
 
-            return Task.FromResult(true);
+            return Task.FromResult<bool?>(true);
         }
         public List<(uint ItemId, uint RoomId)> Deleted { get; } = [];
         public void AssignOwner(uint itemId, int userId) { }

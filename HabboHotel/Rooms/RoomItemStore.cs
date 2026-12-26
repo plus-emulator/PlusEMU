@@ -31,13 +31,15 @@ public readonly record struct PetMeal(uint ItemId, uint OwnerId, uint BaseItem, 
 
 public interface IPetMealStore
 {
-    Task<bool> FeedPet(PetMeal meal);
+    Task<bool?> FeedPet(PetMeal meal);
 }
 
 public sealed class RoomItemStore(IDatabase database) : IRoomItemStore, IPetMealStore
 {
-    public Task<bool> FeedPet(PetMeal meal) => Task.Run(() =>
+    public Task<bool?> FeedPet(PetMeal meal) => Task.Run<bool?>(() =>
     {
+        var committing = false;
+
         try {
             using var connection = database.Connection();
             connection.Open();
@@ -59,6 +61,7 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore, IPetMeal
                 return false;
             }
 
+            committing = true;
             transaction.Commit();
 
             return true;
@@ -66,7 +69,25 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore, IPetMeal
         catch (Exception error) {
             Core.ExceptionLogger.LogException(error);
 
-            return false;
+            if (!committing) {
+                return false;
+            }
+        }
+
+        try {
+            using var connection = database.Connection();
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+            var state = connection.QuerySingleOrDefault<int?>("SELECT COALESCE(NULLIF(extra_data,''),'0') FROM items WHERE id = @ItemId FOR UPDATE", meal, transaction);
+
+            int? expected = meal.Bites == AI.PetFood.Bites ? null : meal.Bites;
+
+            return state == expected;
+        }
+        catch (Exception error) {
+            Core.ExceptionLogger.LogException(error);
+
+            return null;
         }
     });
 

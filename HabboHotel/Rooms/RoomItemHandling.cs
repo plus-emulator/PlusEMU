@@ -357,6 +357,8 @@ public partial class RoomItemHandling
 
             if (item.UserId == 0) {
                 _store.AssignOwner(item.Id, _room.OwnerId);
+                item.UserId = _room.OwnerId;
+                item.OwnerId = (uint)_room.OwnerId;
             }
 
             if (MagicTileHeight.IsMagicTile(item.Definition.InteractionType)) {
@@ -680,6 +682,63 @@ public partial class RoomItemHandling
 
         if (controller != null) {
             InteractorRollerSpeed.AnimateStep(_room, controller);
+        }
+    }
+
+    internal Action? CaptureSave()
+    {
+        lock (_payloadGate) {
+            if (_movedItems.IsEmpty && _consumedItems.Count == 0) {
+                return null;
+            }
+
+            var consumed = _consumedItems.ToArray();
+            var moves = new List<RoomItemSave>(_movedItems.Count);
+
+            foreach (var (id, item) in _movedItems) {
+                if (PayloadBlocked(id) || !ReferenceEquals(GetItem(id), item)) {
+                    continue;
+                }
+
+                lock (item.NavSync) {
+                    var move = ToSave(item) with { Origin = (item, item.Placement, item.ExtraData is HighscoreDataFormat) };
+
+                    // These items commit their own data when it changes.
+                    if (item.Definition.InteractionType is InteractionType.MysteryBox or InteractionType.Mannequin
+                        or InteractionType.Lovelock or InteractionType.FootballGate or InteractionType.Background
+                        || Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
+                        move = move with { ExtraData = null };
+                    }
+
+                    moves.Add(move);
+                }
+            }
+
+            foreach (var move in moves) {
+                _movedItems.TryRemove(move.Id, out _);
+            }
+
+            return () =>
+            {
+                try {
+                    DeleteConsumed(consumed);
+
+                    if (moves.Count > 0) {
+                        _store.SaveMoved(moves);
+                    }
+                }
+                catch {
+                    foreach (var move in moves) {
+                        var (item, placement, _) = move.Origin!.Value;
+
+                        if (item.Placement == placement && ReferenceEquals(GetItem(move.Id), item)) {
+                            _movedItems.TryAdd(move.Id, item);
+                        }
+                    }
+
+                    throw;
+                }
+            };
         }
     }
 
@@ -1293,8 +1352,8 @@ public partial class RoomItemHandling
             return;
         }
 
-        if (!_movedItems.ContainsKey(item.Id)) {
-            _movedItems.TryAdd(item.Id, item);
+        lock (_payloadGate) {
+            _movedItems[item.Id] = item;
         }
     }
 
@@ -1638,6 +1697,24 @@ public partial class RoomItemHandling
 
     public ICollection<Item> GetRollers() => _rollers.Values;
 
+    private void DeleteConsumed(uint[] consumed)
+    {
+        if (consumed.Length == 0) {
+            return;
+        }
+
+        try {
+            _store.DeleteConsumed(_room.RoomId, consumed);
+        }
+        catch (System.Data.Common.DbException error) when (error.IsTransient) {
+            _store.DeleteConsumed(_room.RoomId, consumed);
+        }
+
+        lock (_payloadGate) {
+            _consumedItems.ExceptWith(consumed);
+        }
+    }
+
     public void Dispose()
     {
         uint[] consumed;
@@ -1646,19 +1723,7 @@ public partial class RoomItemHandling
             consumed = _consumedItems.ToArray();
         }
 
-        if (consumed.Length > 0) {
-            try {
-                _store.DeleteConsumed(_room.RoomId, consumed);
-            }
-            catch (System.Data.Common.DbException error) when (error.IsTransient) {
-                _store.DeleteConsumed(_room.RoomId, consumed);
-            }
-
-            lock (_payloadGate) {
-                _consumedItems.ExceptWith(consumed);
-            }
-        }
-
+        DeleteConsumed(consumed);
         SaveFurniture();
 
         if (_restoreOnDispose) {

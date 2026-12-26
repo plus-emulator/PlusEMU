@@ -60,6 +60,10 @@ public class Room
 
     public Task ProcessTask;
 
+    private static readonly int SaveInterval = (int)(TimeSpan.FromSeconds(30) / RoomCycle.Interval);
+    private int _saveTick;
+    private Task? _regularSave;
+
     // RoomCycle's task slot: 0 idle, else the kind of pass holding it.
     internal int CycleSlot;
     private object? _navigationSync;
@@ -499,11 +503,38 @@ public class Room
             RunRoomPhase(() => _gameItemHandler?.OnCycle());
             RunRoomPhase(() => _banzai?.OnCycle());
             RunRoomPhase(CycleWired);
+
+            if (++_saveTick % SaveInterval == Id % SaveInterval) {
+                RunRoomPhase(SaveChanges);
+            }
         }
         catch (Exception error) {
             ExceptionLogger.LogException(error);
             OnRoomCrash(error);
         }
+    }
+
+    private void SaveChanges()
+    {
+        if (_regularSave is { IsCompleted: false }) {
+            return;
+        }
+
+        var furniture = _roomItemHandling.CaptureSave();
+
+        if (furniture == null) {
+            return;
+        }
+
+        _regularSave = Task.Run(() =>
+        {
+            try {
+                furniture();
+            }
+            catch (Exception error) {
+                ExceptionLogger.LogException(error);
+            }
+        });
     }
 
     private void CycleComponents()
@@ -1145,6 +1176,7 @@ public class Room
 
             IsCrashed = false;
             MDisposed = true;
+            _regularSave?.GetAwaiter().GetResult();
             _gamemap?.Navigation?.Shutdown();
             _gamemap?.ClosePlacementUpdates();
             RemoveRemainingUsers();

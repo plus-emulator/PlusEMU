@@ -212,9 +212,13 @@ public sealed class QuestWiredProgressTests
             return true;
         }
         public void Cancel(int userId, Quest quest) => throw new NotSupportedException();
-        public bool SaveProgress(int userId, Quest quest, int progress, bool completed)
+        public bool SaveProgress(Habbo user, Quest quest, int progress, bool completed)
         {
-            Saved.Add((userId, quest.Id, progress, completed));
+            Saved.Add((user.Id, quest.Id, progress, completed));
+
+            if (completed && ActivityPointType.IsValid(quest.RewardType)) {
+                user.Currencies[quest.RewardType] += quest.Reward;
+            }
 
             return true;
         }

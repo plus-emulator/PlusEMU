@@ -208,7 +208,7 @@ public sealed class QuestProgressStoreDatabaseTests
         connection.Execute("INSERT INTO user_quests (user_id, quest_id, progress) VALUES (7, 115, 0); UPDATE user_statistics SET quest_id = 101 WHERE id = 7");
         var store = new QuestProgressStore(database);
 
-        Assert.True(store.SaveProgress(UserId, RequestFriend, 1, completed: true));
+        Assert.True(store.SaveProgress(new Habbo { Id = UserId }, RequestFriend, 1, completed: true));
         Assert.Equal(MoveItem.Id, ActiveQuest(connection));
 
         store.Cancel(UserId, RequestFriend);

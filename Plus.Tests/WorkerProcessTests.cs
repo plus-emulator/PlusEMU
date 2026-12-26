@@ -120,7 +120,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             start.Environment["PLUS_HOST"] = start.FileName;
             start.FileName = "script";
             start.ArgumentList.Add("-qefc");
-            start.ArgumentList.Add("echo $$ > host.pid; exec \"$PLUS_HOST\"");
+            start.ArgumentList.Add("echo $$ > host.pid; exec env --default-signal=INT \"$PLUS_HOST\"");
             start.ArgumentList.Add("console.log");
         }
 

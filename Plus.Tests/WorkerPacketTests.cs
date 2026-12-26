@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming;
@@ -31,11 +32,15 @@ public sealed class WorkerPacketTests
         using var handshake = new PacketManager([], NullLogger<PacketManager>.Instance);
         var gateway = new GameGateway(handshake, NullLogger<GameGateway>.Instance);
         var client = Client();
+        var clock = new FakeTimeProvider();
+        client.StartLoginDeadline(clock);
         client.RemoteAddress = new(IPAddress.Loopback, false);
         gateway.Ready(dying.Left, false);
         await Send(ClientPacketHeader.UniqueIdEvent);
         await Send(ClientPacketHeader.SSOTicketEvent);
         gateway.Unavailable(dying.Left);
+        clock.Advance(GameClient.LoginDeadline);
+        Assert.False(client.Closed.IsCancellationRequested);
         await Send(ClientPacketHeader.LatencyPingRequestEvent);
         gateway.Ready(next.Left, false);
         Assert.Equal(Operation.Open, Receive().Kind);
@@ -44,6 +49,8 @@ public sealed class WorkerPacketTests
         Assert.Equal(ClientPacketHeader.UniqueIdEvent, Receive().Number);
         Assert.Equal(ClientPacketHeader.SSOTicketEvent, Receive().Number);
         Assert.Equal(ClientPacketHeader.InfoRetrieveEvent, Receive().Number);
+        gateway.Unavailable(next.Left);
+        Assert.True(client.Closed.IsCancellationRequested);
 
         Task Send(uint header) => gateway.TryExecutePacket(client, header, HabbiconTestSupport.Incoming("data"));
         GameMessage Receive() => WireCodec.Decode<GameMessage>(next.RightReceived.Take(TestTimeouts.Token()).Body);

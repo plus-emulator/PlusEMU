@@ -1,8 +1,10 @@
 using Dapper;
 using MySqlConnector;
+using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Games.SnowStorm;
 using Plus.HabboHotel.Users;
 using Xunit;
+using static Plus.Tests.SnowStorm.SnowStormTestSupport;
 
 namespace Plus.Tests.SnowStorm;
 
@@ -11,6 +13,79 @@ public class SnowStormStoreDatabaseTests
     private const string Variable = "PLUS_SNOWWAR_TEST_CONNECTION_STRING";
     private static readonly DateTimeOffset Now = new(2026, 10, 7, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Today = DateOnly.FromDateTime(Now.UtcDateTime);
+
+    [SnowStormDatabaseFact]
+    public void InterruptedSnowStormStartKeepsThePlayersGames()
+    {
+        WithSchema(connectionString =>
+        {
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var store = new SnowStormStore(database);
+            store.RefundGame(1);
+            Assert.True(store.TryConsumeGame(1, Today, 0));
+            Assert.True(store.TryConsumeGame(2, Today, 1));
+            Assert.Equal(0, store.GetAccount(1, Today).Tokens);
+            Assert.Equal(1, store.GetAccount(2, Today).FreeGamesUsedToday);
+
+            var restarted = new SnowStormStore(database);
+            Assert.Equal(1, restarted.GetAccount(1, Today).Tokens);
+            Assert.Equal(0, restarted.GetAccount(2, Today).FreeGamesUsedToday);
+            store.RefundGame(1);
+            Assert.Equal(1, restarted.GetAccount(1, Today).Tokens);
+        });
+    }
+
+    [SnowStormDatabaseFact]
+    public void SnowStormCommitsEntriesWithTheWholeResult()
+    {
+        WithSchema(connectionString =>
+        {
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var store = new SnowStormStore(database);
+            using var connection = new MySqlConnection(connectionString);
+            connection.Execute("""
+                INSERT INTO snowwar_game_tokens (user_id,games) VALUES (1,1),(2,1);
+                CREATE TRIGGER reject_score BEFORE INSERT ON snowwar_scores FOR EACH ROW
+                BEGIN
+                    IF NEW.user_id = 2 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='reject second score'; END IF;
+                END;
+                """);
+
+            void Play()
+            {
+                var clock = new TestClock();
+                using var manager = Manager(store, clock, null, ("gamecenter.games.free.daily", "0"), ("gamecenter.snowwar.game.length.seconds", "10"));
+                var ann = Player(1, "Ann");
+                var bo = Player(2, "Bo");
+                manager.QuickJoin(ann.Client);
+                manager.QuickJoin(bo.Client);
+                manager.Tick();
+                clock.Advance(TimeSpan.FromSeconds(15));
+                manager.Tick();
+                Assert.Equal(ServerPacketHeader.Game2StageLoadComposer, ann.Sent[^1].Header);
+                manager.LoadStageReady(ann.Client);
+                manager.LoadStageReady(bo.Client);
+                manager.Tick();
+                clock.Advance(TimeSpan.FromSeconds(5));
+                manager.Tick();
+                clock.Advance(TimeSpan.FromSeconds(11));
+
+                for (var tick = 0; tick < 7; tick++) {
+                    manager.Tick();
+                }
+
+                Assert.Equal(ServerPacketHeader.Game2GameEndingComposer, ann.Sent[^1].Header);
+            }
+
+            Play();
+            Assert.Equal(2, connection.ExecuteScalar<int>("SELECT SUM(games) FROM snowwar_game_tokens"));
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM snowwar_scores"));
+            connection.Execute("DROP TRIGGER reject_score");
+            Play();
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT SUM(games) FROM snowwar_game_tokens"));
+            Assert.Equal(2, connection.ExecuteScalar<int>("SELECT SUM(matches) FROM snowwar_scores"));
+        });
+    }
 
     [SnowStormDatabaseFact]
     public void GamesTokensScoresAndLeaderboardsRoundTrip()

@@ -53,6 +53,9 @@ public abstract class GameClient
     // The handshake records the machine id without going through the deprecated property.
     public void RecordMachineId(string machineId) => _machineId = machineId;
 
+    internal string RecordedMachineId => _machineId;
+    internal virtual void UpdateResumeState() { }
+
     private int _pingCount;
 
     [Obsolete("Will be removed")]
@@ -242,7 +245,7 @@ public abstract class GameClient
         lock (_lifecycle) {
             _loggingIn = false;
 
-            if (!_loginDeadlinePassed || _habbo != null) {
+            if (!_loginDeadlinePassed || IsAuthenticated) {
                 return;
             }
 
@@ -257,7 +260,7 @@ public abstract class GameClient
     {
         try {
             lock (_lifecycle) {
-                if (_habbo != null) {
+                if (IsAuthenticated) {
                     return;
                 }
 
@@ -288,14 +291,29 @@ public abstract class GameClient
         }
     }
 
-    internal void QueuePacket(int size, Func<Task> handler) => throw new NotImplementedException();
-
     internal abstract (bool Complete, bool Malformed, uint MessageId, int HeaderLength, int Length) GetMessageIdAndPacketLength(ReadOnlyMemory<byte> buffer);
     /// <summary>
     /// Runs on a transport thread as async void, where an escaping exception ends the process. A receive that
     /// fails closes this connection only.
     /// </summary>
-    internal virtual async void OnReceived(byte[] buffer, long offset, long size)
+    internal virtual void OnReceived(byte[] buffer, long offset, long size) =>
+        Receive(size, () => ReceiveAsync(buffer, offset, size));
+
+    internal void QueuePacket(int size, Func<Task> handler) => Receive(size, async () =>
+    {
+        await _receiveLock.WaitAsync();
+
+        try {
+            if (!Closed.IsCancellationRequested) {
+                await Task.Run(handler);
+            }
+        }
+        finally {
+            _receiveLock.Release();
+        }
+    });
+
+    private async void Receive(long size, Func<Task> receive)
     {
         // Each chunk waits until the one before it is handled, so a slow handler must not let the queue grow without end.
         var cost = size + WaitingChunkOverhead;
@@ -307,7 +325,7 @@ public abstract class GameClient
                 return;
             }
 
-            await ReceiveAsync(buffer, offset, size);
+            await receive();
         }
         catch (Exception exception) {
             _logger.LogError(exception, "Receive failed for connection {ConnectionId}; closing it", Id);
@@ -444,7 +462,7 @@ public abstract class GameClient
     }
 
     // The official hotel sends no such message, so a Flash socket session gets none.
-    internal bool SkipsClientExtensions => _server is Plus.Communication.Flash.FlashServer;
+    internal virtual bool SkipsClientExtensions => _server is Plus.Communication.Flash.FlashServer;
 
     public void Send(IServerPacket composer) => Send(composer, countPing: false);
 
@@ -567,7 +585,7 @@ public abstract class GameClient
         }
     }
 
-    private void SendEncoded(byte[] buffer, Func<bool>? canSend = null)
+    internal void SendEncoded(byte[] buffer, Func<bool>? canSend = null)
     {
         if (!SupportsLegacyCrypto || _outgoingRc4 == null) {
             SendEncodedCore(buffer, canSend);

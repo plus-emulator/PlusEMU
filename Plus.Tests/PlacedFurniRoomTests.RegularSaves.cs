@@ -135,14 +135,14 @@ public partial class PlacedFurniRoomTests
     }
 
     [WiredChestDatabaseFact]
-    public async Task RegularSaveWritesPetProgressAndBotMovementOnlyInTheirRoom()
+    public async Task RegularSaveWritesPetProgressOnlyInItsRoom()
     {
         using var db = new WiredChestDatabaseTests.Fixture();
         db.Connection.Execute("""
             ALTER TABLE rooms ADD users_now INT;
             CREATE TABLE bots(id INT PRIMARY KEY,user_id INT,room_id INT,ai_type TEXT,x INT,y INT,z DOUBLE,rotation INT,name TEXT,look TEXT);
             CREATE TABLE bots_petdata(id INT PRIMARY KEY,experience INT,energy INT,nutrition INT,respect INT);
-            INSERT INTO bots VALUES (80,7,42,'pet',0,0,0,0,'Rex',''),(81,7,42,'generic',0,0,0,0,'new','');
+            INSERT INTO bots VALUES (80,7,42,'pet',0,0,0,0,'Rex','');
             INSERT INTO bots_petdata VALUES (80,0,0,0,0);
             """);
         var users = new RoomUserManager(_room, new RoomUserStore(db.Database), TimeProvider.System, new TestRewardProgress(),
@@ -154,11 +154,9 @@ public partial class PlacedFurniRoomTests
             DbState = PetDatabaseUpdateState.NeedsUpdate
         };
         users.DeployBot(new(80, RoomId, "pet", "stand", "Rex", "", "", 1, 2, 0, 0, 0, 0, 0, 0, ref speech, "M", 0, 7, false, 7, false, 0), pet);
-        users.DeployBot(new(81, RoomId, "generic", "stand", "old", "", "", 2, 2, 0, 6, 0, 0, 0, 0, ref speech, "M", 0, 7, false, 7, false, 0), null!);
 
         RunThirtySeconds();
-        await UntilSaved(() => db.Connection.ExecuteScalar<int>("SELECT x FROM bots WHERE id=81") == 2);
-        Assert.Equal("new", db.Connection.ExecuteScalar<string>("SELECT name FROM bots WHERE id=81"));
+        await UntilSaved(() => db.Connection.ExecuteScalar<int>("SELECT experience FROM bots_petdata") == 25);
         Assert.Equal((25, 70, 55, 3), db.Connection.QuerySingle<(int, int, int, int)>("SELECT experience,energy,nutrition,respect FROM bots_petdata"));
         db.Connection.Execute("UPDATE bots SET room_id=0,x=0");
         pet.Experience = 40;

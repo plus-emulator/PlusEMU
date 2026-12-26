@@ -29,6 +29,11 @@ test('a change of the configuration counts for the next photo', () => withFile(a
     assert.deepEqual(ids(await enabled(drawings)), ['fishing']);
 }));
 
+test('without a list every plugin that runs draws in a photo', () => withFile(async (enabled, save) => {
+    await save('{ "camera.url": "/camera/" }');
+    assert.deepEqual(ids(await enabled(drawings)), ['lampglow', 'fishing']);
+}));
+
 test('a file that cannot be read now keeps the last list', () => withFile(async (enabled, save) => {
     await save('{ "plugins.enabled": ["lampglow"] }');
     await enabled(drawings);

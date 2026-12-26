@@ -7,6 +7,8 @@ public interface IRoomManager
 {
     int Count { get; }
     void OnCycle();
+    void CheckHealth(Action<uint?> answer) => throw new NotImplementedException();
+    void BlockRoom(uint roomId, DateTimeOffset until) => throw new NotImplementedException();
     void LoadModels();
     IReadOnlyList<RoomModel> GetCreatableModels(Plus.HabboHotel.Permissions.UserAccess access);
     bool LoadModel(string id);

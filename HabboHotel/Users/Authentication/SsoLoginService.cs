@@ -35,6 +35,7 @@ namespace Plus.HabboHotel.Users.Authentication;
 public interface ISsoLoginService
 {
     Task Login(GameClient session, string sso);
+    Task Resume(GameClient session, int userId, uint roomId) => throw new NotImplementedException();
 }
 
 public sealed class SsoLoginService : ISsoLoginService

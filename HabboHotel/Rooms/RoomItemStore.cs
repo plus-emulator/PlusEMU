@@ -77,7 +77,8 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
 
             int? expected = meal.Bites == AI.PetFood.Bites ? null : meal.Bites;
 
-            return state == expected;
+            return state == expected && connection.QuerySingle<bool>(
+                "SELECT experience = @Experience AND energy = @Energy FROM bots_petdata WHERE id = @PetId FOR UPDATE", meal, transaction);
         }
         catch (Exception error) {
             Core.ExceptionLogger.LogException(error);

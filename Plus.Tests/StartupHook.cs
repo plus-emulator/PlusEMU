@@ -11,6 +11,11 @@ internal static class StartupHook
 
         if (Environment.GetCommandLineArgs().Contains("--worker")) {
             File.WriteAllText("worker.pid", Environment.ProcessId.ToString());
+
+            if (File.Exists("fail-start")) {
+                Environment.Exit(37);
+            }
+
             new Thread(WaitForFault) { IsBackground = true }.Start();
         }
     }
@@ -23,20 +28,52 @@ internal static class StartupHook
             Thread.Sleep(20);
         }
 
-        switch (File.ReadAllText(path)) {
+        var fault = File.ReadAllText(path);
+
+        if (fault is "host" or "term" or "twice" or "room") {
+            Player(7).CustomBubbleId = 87;
+            File.Delete(path);
+        }
+
+        switch (fault) {
             case "stack":
                 Overflow();
                 break;
             case "memory":
                 GC.KeepAlive(new byte[128 * 1024 * 1024]);
                 break;
+            case "twice":
+                lock (Player(7).WalletSync) {
+                    new Thread(() => throw new InvalidOperationException("First crash")).Start();
+                    SpinWait.SpinUntil(() => Plus.PlusEnvironment.Stopping);
+                    new Thread(() => throw new InvalidOperationException("Second crash")).Start();
+                    Thread.Sleep(500);
+                }
+
+                break;
             case "exception":
                 throw new InvalidOperationException("Unhandled exception");
             case "failfast":
                 Environment.FailFast("FailFast");
                 break;
+            case "pause":
+                RunRoomPass(() =>
+                {
+                    File.Delete(path);
+
+                    while (!File.Exists(path)) {
+                        Thread.Sleep(10);
+                    }
+                });
+                break;
             case "room":
-                HoldRoomPass();
+                var visitor = Player(100);
+                visitor.CustomBubbleId = 88;
+                var items = visitor.CurrentRoom!.GetRoomItemHandler();
+                var chair = items.GetItem(501)!;
+                chair.Rotation = 2;
+                items.UpdateItem(chair);
+                RunRoomPass(() => Thread.Sleep(Timeout.Infinite));
                 break;
             case "hang":
                 ThreadPool.SetMinThreads(1, 1);
@@ -46,11 +83,13 @@ internal static class StartupHook
         }
     }
 
-    private static void HoldRoomPass()
-    {
-        var room = Plus.PlusEnvironment.GetHabboById(7)!.CurrentRoom!;
+    private static Plus.HabboHotel.Users.Habbo Player(int id) => Plus.PlusEnvironment.GetHabboById(id)!;
 
-        while (!Plus.HabboHotel.Rooms.RoomCycle.TryStart(room, () => Thread.Sleep(Timeout.Infinite))) {
+    private static void RunRoomPass(Action pass)
+    {
+        var room = Player(7).CurrentRoom!;
+
+        while (!Plus.HabboHotel.Rooms.RoomCycle.TryStart(room, () => room.RunFastPass(pass))) {
             Thread.Sleep(10);
         }
     }

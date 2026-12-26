@@ -177,7 +177,7 @@ public sealed class SsoLoginService : ISsoLoginService
 
         var habbo = session.GetHabbo();
         StartSession(habbo, resumed: true);
-        _plugins?.PlayerLoggedIn(habbo, resumed: true);
+        _plugins?.PlayerLoggedIn(habbo);
         session.UpdateResumeState();
         habbo.AdmittedRoomId = roomId;
         session.Send(roomId == 0 ? new CloseConnectionComposer() : new RoomForwardComposer(roomId));

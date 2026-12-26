@@ -9,6 +9,4 @@ internal sealed class TestGameServer : IGameServer
     public bool Start() => true;
     public bool Stop() => true;
     public Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet) => Task.CompletedTask;
-    public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
-    public bool HasOutgoingPacketInjectors(uint messageId) => false;
 }

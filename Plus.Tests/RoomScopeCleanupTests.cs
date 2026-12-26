@@ -16,10 +16,8 @@ namespace Plus.Tests;
 [Collection("Placed furni room")]
 public sealed class RoomScopeCleanupTests
 {
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task HealthReportsAStuckPassOnlyAfterFifteenSeconds(bool full)
+    [Fact]
+    public async Task HealthReportsAStuckPassOnlyAfterFifteenSeconds()
     {
         var clock = new CycleClock();
         var data = CatalogSnapshotTestSupport.Proxy<IRoomDataLoader>((_, args) =>
@@ -34,7 +32,7 @@ public sealed class RoomScopeCleanupTests
         Assert.True(rooms.TryLoadRoom(17, out var room));
         using var started = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        Assert.True(RoomCycle.TryStart(room, () => { started.Set(); release.Wait(); }, full));
+        Assert.True(RoomCycle.TryStart(room, () => { started.Set(); release.Wait(); }));
 
         try {
             Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
@@ -80,17 +78,17 @@ public sealed class RoomScopeCleanupTests
     }
 
     [Fact]
-    public async Task PlannedShutdownWaitsForRoomSavesBeyondTheCrashLimit()
+    public async Task ShutdownWaitsForRoomSavesBeforeTheDeadline()
     {
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         using var fixture = new Fixture(() => { entered.Set(); release.Wait(); });
         fixture.Create(1);
-        var closing = OwnThread(() => fixture.Manager.Dispose());
+        var closing = OwnThread(() => fixture.Manager.Dispose(TimeSpan.FromSeconds(10)));
 
         try {
             Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
-            await Task.Delay(TimeSpan.FromSeconds(5.5));
+            await Task.Delay(100);
             Assert.False(closing.IsCompleted);
         }
         finally {
@@ -119,7 +117,7 @@ public sealed class RoomScopeCleanupTests
 
         try {
             Assert.True(held.Wait(TimeSpan.FromSeconds(10)));
-            await OwnThread(() => fixture.Manager.Dispose(crash: true)).WaitAsync(TimeSpan.FromSeconds(8));
+            await OwnThread(() => fixture.Manager.Dispose(TimeSpan.FromSeconds(1))).WaitAsync(TimeSpan.FromSeconds(4));
             Assert.True(healthy.MDisposed);
             Assert.False(fixture.Manager.TryGetRoom(broken.Id, out _));
         }
@@ -268,7 +266,7 @@ public sealed class RoomScopeCleanupTests
     }
 
     [Fact]
-    public async Task ACrashedRoomDoesNotBlockTheRoomLoopAndUnloadsWhenItsPassEnds()
+    public async Task ABusyRoomDoesNotBlockOtherRoomsOrCrashFromMissedTicks()
     {
         var clock = new CycleClock();
         using var fixture = new Fixture(initialize: room => Set(room, "_roomUserManager", new RoomUserManager(room, new TeardownUserStore(null, []),
@@ -284,17 +282,17 @@ public sealed class RoomScopeCleanupTests
                 started.Set();
                 gate.Wait();
             }
-        }, full: true));
+        }));
         Assert.True(started.Wait(TimeSpan.FromSeconds(30)));
 
         try {
-            for (var tick = 0; tick <= RoomCycle.MissesUntilCrash; tick++) {
+            for (var tick = 0; tick <= 30; tick++) {
                 clock.Now += RoomCycle.Interval;
                 await OwnThread(fixture.Manager.OnCycle).WaitAsync(TimeSpan.FromSeconds(30));
                 await other.ProcessTask.WaitAsync(TimeSpan.FromSeconds(30));
             }
 
-            Assert.True(stuck.IsCrashed);
+            Assert.False(stuck.IsCrashed);
             Assert.True(fixture.Manager.TryGetRoom(stuck.Id, out _));
             var otherPass = other.ProcessTask;
             clock.Now += RoomCycle.Interval;
@@ -308,15 +306,8 @@ public sealed class RoomScopeCleanupTests
             gate.Set();
         }
 
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-
-        while (fixture.Manager.TryGetRoom(stuck.Id, out _) && DateTime.UtcNow < deadline) {
-            await Task.Delay(10);
-        }
-
-        Assert.False(fixture.Manager.TryGetRoom(stuck.Id, out _));
-        Assert.True(stuck.MDisposed);
-        Assert.False(other.MDisposed);
+        await stuck.ProcessTask.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(fixture.Manager.TryGetRoom(stuck.Id, out _));
     }
 
     // A room pass or unload can sit on a busy thread pool for seconds, so each test side gets its own thread.

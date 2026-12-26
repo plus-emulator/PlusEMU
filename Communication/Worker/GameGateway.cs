@@ -102,14 +102,14 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
         try {
             switch (message.Kind) {
                 case Operation.Packet:
-                    client.SendEncoded(message.Data.ToArray());
+                    client.SendEncoded(message.Data);
                     break;
                 case Operation.Close:
                     client.Disconnect();
                     break;
                 case Operation.Resume:
                 case Operation.Identity:
-                    connection.State = message.Data.ToArray();
+                    connection.State = message.Data;
 
                     if (message.Kind == Operation.Resume) {
                         client.IsAuthenticated = true;
@@ -128,7 +128,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
     private sealed class Connection(GameClient client)
     {
         internal GameClient Client => client;
-        internal byte[]? State;
+        internal ReadOnlyMemory<byte>? State;
         private List<GameMessage>? _login;
 
         internal bool HoldingTicket => _login?.Any(packet => packet.Number == ClientPacketHeader.SSOTicketEvent) == true;

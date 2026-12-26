@@ -462,9 +462,6 @@ public class AirHandshakeTests
 
             return Task.CompletedTask;
         }
-
-        public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
-        public bool HasOutgoingPacketInjectors(uint messageId) => false;
     }
 
     private sealed class TestComposer : IServerPacket

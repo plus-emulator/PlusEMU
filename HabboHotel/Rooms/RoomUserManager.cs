@@ -779,17 +779,16 @@ public partial class RoomUserManager
                 continue;
             }
 
-            var insert = pet.DbState == PetDatabaseUpdateState.NeedsInsert;
             var placement = Volatile.Read(ref pet.Placement);
 
-            if (insert && !closing || !TryGetPet(pet.PetId, out var current) || !ReferenceEquals(current, user)) {
+            if (!TryGetPet(pet.PetId, out var current) || !ReferenceEquals(current, user)) {
                 continue;
             }
 
             pet.DbState = PetDatabaseUpdateState.Updated;
             changes ??= [];
-            changes.Add(new(pet.PetId, pet.OwnerId, _room.Id, pet.Name, pet.Type, pet.Race, pet.Color,
-                pet.CreatedAt, user.X, user.Y, user.Z, pet.Experience, pet.Energy, pet.Nutrition, pet.Respect, insert)
+            changes.Add(new(pet.PetId, pet.OwnerId, _room.Id, user.X, user.Y, user.Z,
+                pet.Experience, pet.Energy, pet.Nutrition, pet.Respect)
             {
                 Origin = (pet, placement)
             });
@@ -806,7 +805,7 @@ public partial class RoomUserManager
                     _store.SavePet(change);
                 }
                 catch (Exception error) {
-                    change.Origin!.Value.Pet.DbState = change.Insert ? PetDatabaseUpdateState.NeedsInsert : PetDatabaseUpdateState.NeedsUpdate;
+                    change.Origin!.Value.Pet.DbState = PetDatabaseUpdateState.NeedsUpdate;
                     ExceptionLogger.LogException(error);
                 }
             }

@@ -41,11 +41,29 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
     [FoundationRuntimeDatabaseFact]
     public Task FortyPlayersReturnToTheirOwnRoomsWhileANewPlayerLogsIn() => Recover("crowd");
 
+    [FoundationRuntimeDatabaseFact]
+    public Task FailedFirstStartReturnsTheWorkerExitCode() => Recover("start");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task ASecondExceptionLetsTheCrashSaveFinish() => Recover("twice");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task HostDeathSavesPlayersAndEndsTheWorker() => Recover("host");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task SigtermSavesPlayersAndStopsTheHotel() => OperatingSystem.IsWindows() ? Task.CompletedTask : Recover("term");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task PausingTheHotelKeepsTheSameWorker() => OperatingSystem.IsLinux() ? Recover("pause") : Task.CompletedTask;
+
+    [FoundationRuntimeDatabaseFact]
+    public Task AFailedRestartIsRetried() => OperatingSystem.IsLinux() ? Recover("retry") : Task.CompletedTask;
+
     private Task Recover(string fault) => FoundationRuntimeDatabase.Run(async (_, connection) =>
     {
         FoundationRuntimeSmokeTests.Seed(connection);
 
-        if (fault == "crowd") {
+        if (fault is "crowd" or "room") {
             connection.Execute("""
                 INSERT INTO users (id, username, look, motto, account_created, last_online)
                     SELECT seq, CONCAT('visitor', seq), 'hd-180-1', '', UTC_TIMESTAMP(), UTC_TIMESTAMP() FROM seq_100_to_138;
@@ -53,6 +71,10 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                 INSERT INTO users_settings (user_id) SELECT seq FROM seq_100_to_138;
                 INSERT INTO rooms (id, owner, model_name) SELECT seq, 7, 'model_a' FROM seq_100_to_103;
                 """);
+        }
+
+        if (fault == "room") {
+            connection.Execute("INSERT INTO items (id, user_id, room_id, base_item, x, y, extra_data) VALUES (501, 7, 100, 5, 1, 1, '')");
         }
 
         connection.Execute("""
@@ -78,14 +100,30 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             start.Environment["DOTNET_GCHeapHardLimit"] = (96 * 1024 * 1024).ToString("X");
         }
 
+        if (fault == "start") {
+            File.WriteAllText(Path.Join(root, "fail-start"), "");
+        }
+
+        if (fault == "retry") {
+            start.FileName += "-" + Guid.NewGuid().ToString("N");
+            File.Copy(PluginHarness.Executable, start.FileName);
+        }
+
         using var host = Process.Start(start)!;
         var stdout = host.StandardOutput.ReadToEndAsync();
         var stderr = host.StandardError.ReadToEndAsync();
 
-        var visitors = Enumerable.Range(100, fault == "crowd" ? 39 : 0)
+        var visitors = Enumerable.Range(100, fault switch { "crowd" => 39, "room" => 1, _ => 0 })
             .Select(id => (Id: id, Room: 100 + id % 4, Socket: new TcpClient())).ToArray();
 
         try {
+            if (fault == "start") {
+                await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                Assert.Equal(37, host.ExitCode);
+
+                return;
+            }
+
             using var socket = new TcpClient();
             await PluginHarness.Until(() =>
             {
@@ -118,15 +156,75 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             host.Refresh();
             output.WriteLine($"Host working set {host.WorkingSet64} bytes");
 
-            if (fault is "kill" or "crowd") {
+            var path = Path.Join(root, $"fault-{worker.Id}");
+
+            if (fault == "retry") {
+                File.Delete(start.FileName);
+                worker.Kill();
+                await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                File.Copy(PluginHarness.Executable, start.FileName);
+            }
+            else if (fault is "kill" or "crowd") {
                 worker.Kill();
             }
             else {
                 File.WriteAllText(Path.Join(root, "fault"), fault);
-                File.Move(Path.Join(root, "fault"), Path.Join(root, $"fault-{worker.Id}"));
+                File.Move(Path.Join(root, "fault"), path);
+
+                if (fault is "host" or "term") {
+                    await PluginHarness.Until(() => !File.Exists(path), "player change in memory");
+
+                    if (fault == "host") {
+                        host.Kill();
+                    }
+                    else {
+                        await Signal(host, "-TERM");
+                    }
+                }
+            }
+
+            if (fault == "pause") {
+                await PluginHarness.Until(() => !File.Exists(path), "room pass started");
+                await Signal(host, "-STOP");
+
+                try {
+                    await Signal(worker, "-STOP");
+                    await Task.Delay(TimeSpan.FromSeconds(16));
+                }
+                finally {
+                    await Signal(worker, "-CONT");
+                    await Signal(host, "-CONT");
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                File.WriteAllText(path, "");
+                await Task.Delay(500);
+                Assert.False(worker.HasExited);
+                await client.Send(LatencyPingRequestEvent, 17);
+                Assert.Equal(17, (await client.Receive(LatencyPingResponseComposer)).ReadInt());
+                await Stop();
+
+                return;
             }
 
             await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));
+
+            if (fault is "host" or "term" or "twice" or "room") {
+                Assert.Equal(87, connection.QuerySingle<int>("SELECT bubble_id FROM users WHERE id=7"));
+            }
+
+            if (fault is "host" or "term") {
+                await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                await plugin.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+                if (fault == "term") {
+                    Assert.Equal(0, host.ExitCode);
+                    Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM users WHERE online OR auth_ticket <> ''"));
+                }
+
+                return;
+            }
 
             var watch = Stopwatch.StartNew();
             using var newcomer = fault == "crowd" ? new TcpClient() : null;
@@ -145,6 +243,8 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             }
 
             if (fault == "room") {
+                Assert.Equal(88, connection.QuerySingle<int>("SELECT bubble_id FROM users WHERE id=100"));
+                Assert.Equal(2, connection.QuerySingle<int>("SELECT rot FROM items WHERE id=501"));
                 await client.Receive(CloseConnectionComposer);
                 await client.Send(OpenFlatConnectionEvent, 42, "");
                 await client.Receive(CloseConnectionComposer);
@@ -189,13 +289,18 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                 await PluginHarness.Until(() => !connection.QuerySingle<bool>("SELECT online FROM users WHERE id=8"), "normal logout");
             }
 
-            var stopping = Stopwatch.StartNew();
-            await host.StandardInput.WriteLineAsync("stop");
-            await client.Receive(BroadcastMessageAlertComposer);
-            await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45));
-            Assert.True(stopping.Elapsed >= TimeSpan.FromSeconds(2.5), "Players need time to read the shutdown message.");
-            Assert.Equal(0, host.ExitCode);
-            Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM users WHERE online OR auth_ticket <> ''"));
+            await Stop();
+
+            async Task Stop()
+            {
+                var stopping = Stopwatch.StartNew();
+                await host.StandardInput.WriteLineAsync("stop");
+                await client.Receive(BroadcastMessageAlertComposer);
+                await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45));
+                Assert.True(stopping.Elapsed >= TimeSpan.FromSeconds(2.5), "Players need time to read the shutdown message.");
+                Assert.Equal(0, host.ExitCode);
+                Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM users WHERE online OR auth_ticket <> ''"));
+            }
         }
         catch {
             if (!host.HasExited) {
@@ -209,6 +314,10 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             throw;
         }
         finally {
+            if (fault == "retry") {
+                File.Delete(start.FileName);
+            }
+
             foreach (var visitor in visitors) {
                 visitor.Socket.Dispose();
             }
@@ -216,6 +325,13 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
 
         Process Child(string name) => Process.GetProcessById(int.Parse(File.ReadAllText(Path.Join(root, name + ".pid"))));
     });
+
+    private static async Task Signal(Process process, string signal)
+    {
+        using var kill = Process.Start("kill", [signal, process.Id.ToString()]);
+        await kill.WaitForExitAsync();
+        Assert.Equal(0, kill.ExitCode);
+    }
 
     private static int Configure(string root, MySqlConnection connection)
     {

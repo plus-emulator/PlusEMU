@@ -703,17 +703,7 @@ public partial class RoomItemHandling
                 lock (item.NavSync) {
                     var board = item.ExtraData is HighscoreDataFormat ? item.Definition : null;
                     var origin = (item, item.Placement, Volatile.Read(ref item.DirectMoves), board);
-                    var move = ToSave(item) with { Origin = origin };
-
-                    // These items commit their own data when it changes.
-                    if (item.Definition.InteractionType is InteractionType.MysteryBox or InteractionType.Mannequin
-                        or InteractionType.Lovelock or InteractionType.FootballGate or InteractionType.Background
-                        or InteractionType.Postit or InteractionType.Toner or InteractionType.AreaHide
-                        || Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
-                        move = move with { ExtraData = null };
-                    }
-
-                    moves.Add(move);
+                    moves.Add(ToSave(item, !InteractionTypes.SavesOwnData(item.Definition)) with { Origin = origin });
                 }
             }
 
@@ -726,8 +716,8 @@ public partial class RoomItemHandling
                 try {
                     DeleteConsumed(consumed);
 
-                    if (moves.Count > 0) {
-                        _store.SaveMoved(moves);
+                    foreach (var batch in moves.Chunk(100)) {
+                        _store.SaveMoved(batch);
                     }
                 }
                 catch (Exception error) {
@@ -746,7 +736,7 @@ public partial class RoomItemHandling
         try {
             lock (_payloadGate) {
                 if (_movedItems.Count > 0) {
-                    _store.SaveMoved(_movedItems.Values.Where(item => ReferenceEquals(GetItem(item.Id), item)).Select(ToSave).ToArray());
+                    _store.SaveMoved(_movedItems.Values.Where(item => ReferenceEquals(GetItem(item.Id), item)).Select(item => ToSave(item)).ToArray());
                 }
             }
         }
@@ -756,10 +746,10 @@ public partial class RoomItemHandling
     }
 
     // Scores of a high score board are never reset, so its restore point carries no payload.
-    private RoomItemSave RestorePoint(Item item) => item.ExtraData is Plus.HabboHotel.Items.DataFormat.HighscoreDataFormat ? ToSave(item) with { ExtraData = null } : ToSave(item);
+    private RoomItemSave RestorePoint(Item item) => ToSave(item, item.ExtraData is not HighscoreDataFormat);
 
-    private RoomItemSave ToSave(Item item) => new(
-        item.Id, _room.Id, item.OwnerId, item.Definition.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, SavePayload(item), item.WallCoordinates,
+    private RoomItemSave ToSave(Item item, bool saveData = true) => new(
+        item.Id, _room.Id, item.OwnerId, item.Definition.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, saveData ? SavePayload(item) : null, item.WallCoordinates,
         item.IsWallItem && (!item.Definition.ItemName.Contains("wallpaper_single") || !item.Definition.ItemName.Contains("floor_single") ||
             !item.Definition.ItemName.Contains("landscape_single")));
 
@@ -1748,7 +1738,7 @@ public partial class RoomItemHandling
 
         if (_restoreOnDispose) {
             try {
-                _store.Restore(_room.Id, _restorePoint.Values.ToArray());
+                _store.Restore(_restorePoint.Values.ToArray());
             }
             catch (Exception e) {
                 ExceptionLogger.LogCriticalException(e);

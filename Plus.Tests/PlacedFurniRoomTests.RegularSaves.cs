@@ -87,6 +87,58 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void RegularSaveWritesAtMostOneHundredItemsAtATime()
+    {
+        var batches = new List<IReadOnlyList<RoomItemSave>>();
+        InstallRoomItemStore(Proxy<IRoomItemStore>((_, args) =>
+        {
+            batches.Add((IReadOnlyList<RoomItemSave>)args[0]!);
+
+            return null;
+        }));
+        var handler = _room.GetRoomItemHandler();
+        var items = Enumerable.Range(1, 201).Select(id => SaveItem((uint)id)).ToArray();
+        handler.LoadFurniture(items);
+
+        foreach (var item in items) {
+            handler.UpdateItem(item);
+        }
+
+        handler.CaptureSave()!();
+
+        Assert.Equal([100, 100, 1], batches.Select(batch => batch.Count));
+        Assert.Equal(items.Select(item => item.Id), batches.SelectMany(batch => batch).Select(move => move.Id).Order());
+        Assert.Null(handler.CaptureSave());
+    }
+
+    [Theory]
+    [InlineData(InteractionType.MysteryBox)]
+    [InlineData(InteractionType.Mannequin)]
+    [InlineData(InteractionType.Lovelock)]
+    [InlineData(InteractionType.FootballGate)]
+    [InlineData(InteractionType.Background)]
+    [InlineData(InteractionType.Postit)]
+    [InlineData(InteractionType.Toner)]
+    [InlineData(InteractionType.AreaHide)]
+    [InlineData(InteractionType.Jukebox)]
+    [InlineData(InteractionType.None, "sound_machine")]
+    [InlineData(InteractionType.None, "jukebox_big")]
+    public void RegularSaveSkipsDataThatFurnitureSavesItself(InteractionType type, string name = "")
+    {
+        var store = new RecordingRoomItemStore();
+        InstallRoomItemStore(store);
+        var handler = _room.GetRoomItemHandler();
+        var item = SaveItem();
+        handler.LoadFurniture([item]);
+        item.Definition.InteractionType = type;
+        item.Definition.ItemName = name;
+        handler.UpdateItem(item);
+        handler.CaptureSave()!();
+
+        Assert.Null(Assert.Single(store.Saved).ExtraData);
+    }
+
+    [Fact]
     public void RegularSaveIgnoresUpdatesFromDetachedFurniture()
     {
         var store = new RecordingRoomItemStore();
@@ -372,9 +424,9 @@ public partial class PlacedFurniRoomTests
         return (item, store);
     }
 
-    private static Item SaveItem()
+    private static Item SaveItem(uint id = 501)
     {
-        var item = Furni(501, InteractionType.None, WiredBoxType.None);
+        var item = Furni(id, InteractionType.None, WiredBoxType.None);
         item.RoomId = RoomId;
         item.UserId = 7;
         item.ExtraData = new LegacyDataFormat { Data = "initial" };

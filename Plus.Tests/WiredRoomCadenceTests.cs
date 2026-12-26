@@ -18,7 +18,6 @@ public class WiredRoomCadenceTests
         var originalTask = room.ProcessTask;
         Assert.False(RoomCycle.TryStart(room, () => throw new InvalidOperationException("overlap")));
         Assert.Same(originalTask, room.ProcessTask);
-        Assert.Equal(0, room.IsLagging);
         release.SetResult();
         await originalTask.WaitAsync(TimeSpan.FromSeconds(5));
         var calls = 0;
@@ -48,42 +47,19 @@ public class WiredRoomCadenceTests
             Interlocked.Decrement(ref running);
         }
 
-        void Hammer(bool full)
+        void Hammer()
         {
             while (DateTime.UtcNow < stop) {
-                RoomCycle.TryStart(room, Pass, full);
+                RoomCycle.TryStart(room, Pass);
             }
         }
 
-        await Task.WhenAll(Task.Factory.StartNew(() => Hammer(false), TaskCreationOptions.LongRunning),
-            Task.Factory.StartNew(() => Hammer(true), TaskCreationOptions.LongRunning));
+        await Task.WhenAll(Task.Factory.StartNew(Hammer, TaskCreationOptions.LongRunning),
+            Task.Factory.StartNew(Hammer, TaskCreationOptions.LongRunning));
         await room.ProcessTask.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(passes > 0);
         Assert.Equal(0, overlaps);
-    }
-
-    [Fact]
-    public async Task AWiredPassHoldingTheSlotIsNotAMissedFullTick()
-    {
-        var room = (Room)RuntimeHelpers.GetUninitializedObject(typeof(Room));
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Assert.True(RoomCycle.TryStart(room, () => release.Task.GetAwaiter().GetResult()));
-
-        Assert.False(RoomCycle.FullPassRunning(room));
-        Assert.True(RoomCycle.Next(RoomCycle.FullPassRunning(room), RoomCycle.MissesUntilCrash - 1).Start);
-        Assert.False(RoomCycle.TryStart(room, () => { }, full: true));
-
-        release.SetResult();
-        await room.ProcessTask.WaitAsync(TimeSpan.FromSeconds(5));
-
-        var fullRelease = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Assert.True(RoomCycle.TryStart(room, () => fullRelease.Task.GetAwaiter().GetResult(), full: true));
-        Assert.True(RoomCycle.FullPassRunning(room));
-        Assert.True(RoomCycle.Next(RoomCycle.FullPassRunning(room), RoomCycle.MissesUntilCrash - 1).Crashed);
-
-        fullRelease.SetResult();
-        await room.ProcessTask.WaitAsync(TimeSpan.FromSeconds(5));
     }
 
     [Fact]
@@ -124,11 +100,10 @@ public class WiredRoomCadenceTests
     }
 
     [Fact]
-    public void FastCadenceDoesNotChangeLegacyTickOrCrashDuration()
+    public void FastCadenceDoesNotChangeTheRoomTick()
     {
         Assert.Equal(TimeSpan.FromMilliseconds(50), RoomCycle.WiredInterval);
         Assert.Equal(TimeSpan.FromMilliseconds(500), RoomCycle.Interval);
-        Assert.Equal(TimeSpan.FromSeconds(15), RoomCycle.Interval * RoomCycle.MissesUntilCrash);
         var last = DateTimeOffset.UnixEpoch;
         Assert.False(RoomCycle.IsDue(last, last.AddMilliseconds(50)));
         Assert.True(RoomCycle.IsDue(last, last.AddMilliseconds(500)));

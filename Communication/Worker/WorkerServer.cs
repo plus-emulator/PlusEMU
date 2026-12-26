@@ -20,6 +20,8 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 {
     private readonly Dictionary<Guid, Client> _clients = [];
     private readonly SemaphoreSlim _resumes = new(4);
+    private long _lastCheck = Stopwatch.GetTimestamp();
+    private long _lastPause;
 
     public bool Start()
     {
@@ -61,11 +63,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
                 break;
             case Operation.Packet:
                 if (_clients.TryGetValue(message.Client, out var client)) {
-                    client.QueuePacket(message.Data.Length, async () =>
-                    {
-                        using var stream = PlusMemoryStream.GetStream(message.Data.Span);
-                        await PacketReceived(client, message.Number, factory.CreateIncomingPacket(stream));
-                    });
+                    client.QueuePacket(message.Data.Length, () => client.HandlePacket(message.Number, message.Data));
                 }
 
                 break;
@@ -76,9 +74,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 
                 break;
             case Operation.CheckHealth:
-                rooms.CheckHealth(room => pipe.Send(room.HasValue
-                    ? new GameMessage(Operation.StuckRoom, Number: room.Value)
-                    : new GameMessage(Operation.Healthy, Number: Debugger.IsAttached ? 1u : 0)));
+                rooms.CheckHealth(room => AnswerHealthCheck(room, message.Number != 0));
                 break;
             case Operation.ConsoleLine:
                 _ = Task.Run(() => ConsoleCommands.InvokeCommand(Encoding.UTF8.GetString(message.Data.Span)));
@@ -86,6 +82,27 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
             case Operation.Stop:
                 PlusEnvironment.PerformShutDown();
                 break;
+        }
+    }
+
+    private void AnswerHealthCheck(uint? room, bool hostDebugging)
+    {
+        var now = Stopwatch.GetTimestamp();
+        var previous = Interlocked.Exchange(ref _lastCheck, now);
+
+        // A suspended process cannot finish a pass. Give it a full interval after it wakes.
+        if (Stopwatch.GetElapsedTime(previous, now) >= WorkerSupervisor.HealthTimeout) {
+            Volatile.Write(ref _lastPause, now);
+        }
+
+        var awake = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastPause), now);
+
+        if (room.HasValue && !hostDebugging && !Debugger.IsAttached && awake > WorkerSupervisor.HealthTimeout) {
+            pipe.Send(new GameMessage(Operation.StuckRoom, Number: room.Value));
+            PlusEnvironment.ShutDownAfterCrash(null);
+        }
+        else {
+            pipe.Send(new GameMessage(Operation.Healthy, Number: Debugger.IsAttached ? 1u : 0));
         }
     }
 
@@ -111,7 +128,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
         };
         client.DisconnectRequested = () => Send(new(Operation.Close, id));
 
-        var state = open.State == null ? null : JsonSerializer.Deserialize<Session>(open.State);
+        var state = open.State is { } saved ? JsonSerializer.Deserialize<Session>(saved.Span) : null;
 
         if (state != null) {
             client.RecordMachineId(state.MachineId);
@@ -148,9 +165,6 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
             client.UpdateResumeState();
         }
     }
-
-    public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
-    public bool HasOutgoingPacketInjectors(uint messageId) => false;
 
     private void Send(GameMessage message)
     {

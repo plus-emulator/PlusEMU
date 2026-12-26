@@ -86,29 +86,11 @@ public class RoomManager : IRoomManager, IStartable
                         continue;
                     }
 
-                    // Only a full pass still running is a missed tick; a wired pass holding the slot defers the tick without counting.
-                    var tick = RoomCycle.Next(RoomCycle.FullPassRunning(room), room.IsLagging);
-
-                    if (tick.Start) {
-                        if (RoomCycle.TryStart(room, room.ProcessRoom, full: true)) {
-                            room.IsLagging = 0;
-                            _pendingFullRooms.TryRemove(new KeyValuePair<uint, Room>(room.Id, room));
-                        }
-                        else {
-                            _pendingFullRooms[room.Id] = room;
-                        }
+                    if (RoomCycle.TryStart(room, room.ProcessRoom)) {
+                        _pendingFullRooms.TryRemove(new KeyValuePair<uint, Room>(room.Id, room));
                     }
                     else {
-                        room.IsLagging = tick.Lag;
                         _pendingFullRooms[room.Id] = room;
-
-                        if (tick.Crashed) {
-                            room.IsCrashed = true;
-                            _logger.LogError("Room {RoomId} crashed after its pass missed {Misses} ticks; it unloads when that pass ends", room.Id,
-                                RoomCycle.MissesUntilCrash);
-                            // Unloading waits for the room's lock, which the stuck pass holds; waiting here would stop every room.
-                            room.ProcessTask.ContinueWith(_ => TryUnload(room), TaskScheduler.Default);
-                        }
                     }
                 }
             }
@@ -118,11 +100,7 @@ public class RoomManager : IRoomManager, IStartable
             foreach (var pair in _pendingFullRooms) {
                 var room = pair.Value;
 
-                if (room.IsCrashed || room.MDisposed) {
-                    _pendingFullRooms.TryRemove(pair);
-                }
-                else if (RoomCycle.TryStart(room, room.ProcessRoom, full: true)) {
-                    room.IsLagging = 0;
+                if (room.IsCrashed || room.MDisposed || RoomCycle.TryStart(room, room.ProcessRoom)) {
                     _pendingFullRooms.TryRemove(pair);
                 }
             }
@@ -465,11 +443,11 @@ public class RoomManager : IRoomManager, IStartable
 
     public ICollection<Room> GetRooms() => _rooms.Values;
 
-    public void Dispose(bool crash = false)
+    public void Dispose(TimeSpan timeout)
     {
         var saving = Task.WhenAll(_rooms.Values.Select(room => Task.Run(() => TryUnload(room))));
 
-        if (!saving.Wait(TimeSpan.FromSeconds(crash ? 5 : 25))) {
+        if (!saving.Wait(timeout)) {
             _logger.LogWarning("Timed out saving rooms during shutdown");
         }
     }

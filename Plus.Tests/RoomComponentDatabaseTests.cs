@@ -268,13 +268,10 @@ public sealed class RoomComponentDatabaseTests
             var userStore = new RoomUserStore(new ProbeDatabase(databaseConnection));
             userStore.UpdateUserCount(42, 7);
             userStore.SaveBot(new(10, 8, 9, 1.5, "updated", "look", 4));
-            userStore.SavePet(new(11, 8, 42, "pet", 2, "3", "ffffff", DateTimeOffset.FromUnixTimeSeconds(2_200_000_000), 6, 7, 2.25, 40, 50, 60, 70, false));
-            userStore.SavePet(new(13, 9, 42, "inserted", 4, "5", "000000", null, 0, 0, 0, 0, 100, 0, 0, true));
-            Assert.Throws<MySqlException>(() =>
-                userStore.SavePet(new(14, 9, 42, "rollback", 4, "5", "000000", null, 0, 0, 0, 0, 100, 0, 0, true)));
+            userStore.SavePet(new(11, 8, 42, 6, 7, 2.25, 40, 50, 60, 70));
+            userStore.SavePet(new(14, 9, 42, 0, 0, 0, 0, 100, 0, 0));
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM bots WHERE id = 14"));
-            Assert.Throws<MySqlException>(() =>
-                userStore.SavePet(new(11, 8, 42, "pet", 2, "3", "ffffff", DateTimeOffset.FromUnixTimeSeconds(2_200_000_000), 60, 70, 20.25, -1, 50, 60, 70, false)));
+            Assert.Throws<MySqlException>(() => userStore.SavePet(new(11, 8, 42, 60, 70, 20.25, -1, 50, 60, 70)));
             Assert.Equal((42u, 6, 7, 2.25),
                 connection.QuerySingle<(uint, int, int, double)>("SELECT room_id, x, y, z FROM bots WHERE id = 11"));
             var exitedAt = DateTimeOffset.FromUnixTimeSeconds(2_200_007_200);
@@ -290,7 +287,6 @@ public sealed class RoomComponentDatabaseTests
             Assert.Equal((6, 7, 2.25), connection.QuerySingle<(int, int, double)>("SELECT x, y, z FROM bots WHERE id = 11"));
             Assert.Equal((40, 50, 60, 70), connection.QuerySingle<(int, int, int, int)>(
                 "SELECT experience, energy, nutrition, respect FROM bots_petdata WHERE id = 11"));
-            Assert.Equal("pet", connection.QuerySingle<string>("SELECT ai_type FROM bots WHERE id = 13"));
             Assert.Throws<InvalidOperationException>(() => new RoomUserStore(new FailingDatabase()).UpdateUserCount(42, 0));
             var definition = new Plus.HabboHotel.Items.ItemDefinition
             {

@@ -116,8 +116,6 @@ internal interface IPluginEvents
 {
     void PlayerLoggedIn(in PlayerSnapshot player);
 
-    void PlayerResumed(in PlayerSnapshot player) { }
-
     void PlayerLoggedOut(in PlayerSnapshot player);
 
     void PlayerEnteredRoom(int playerId, int roomId, string roomName, int ownerId, string ownerName);
@@ -189,14 +187,10 @@ internal sealed class PluginEvents : IPluginEvents
 
     public PluginEvents(PluginManager manager) => _manager = manager;
 
-    public void PlayerLoggedIn(in PlayerSnapshot player) => Connect(player, PluginEventType.PlayerLoggedIn);
-
-    public void PlayerResumed(in PlayerSnapshot player) => Connect(player, PluginEventType.PlayerResumed);
-
-    private void Connect(in PlayerSnapshot player, PluginEventType type)
+    public void PlayerLoggedIn(in PlayerSnapshot player)
     {
         if (_manager.HasProcesses) {
-            _manager.Publish(type, WireCodec.Encode(player));
+            _manager.Publish(PluginEventType.PlayerLoggedIn, WireCodec.Encode(player));
         }
 
         _manager.ClientLoggedIn(player.Id);

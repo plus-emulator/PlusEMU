@@ -41,6 +41,7 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
 
 - The emulator sends a plugin only the events that it has a handler for.
 - The events of one plugin come in the order in which they happened.
+- When the emulator recovers from a crash, your plugin receives `PlayerLoggedIn` again for each player whose session resumes.
 - When the plugin restarts, the emulator keeps the events and sends them after the start. Only `PlayerStepped` is different: the emulator drops step events when the plugin is slow or down.
 - A handler that throws is a failed handler. The other handlers of the event still run.
 - `e.Player` stays up to date. `e.Player.IsOnline` is false after the logout.

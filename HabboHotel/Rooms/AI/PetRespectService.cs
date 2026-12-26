@@ -102,10 +102,7 @@ public sealed class PetRespectService(IAchievementManager achievements, IQuestMa
         plants.Save(treated);
         pet.Plant = treated;
         pet.Respect++;
-
-        if (pet.DbState != PetDatabaseUpdateState.NeedsInsert) {
-            pet.DbState = PetDatabaseUpdateState.NeedsUpdate;
-        }
+        pet.DbState = PetDatabaseUpdateState.NeedsUpdate;
 
         room.SendPacket(new PetTreatedComposer(pet.Respect, pet.OwnerId, pet.PetId, pet.Name, pet.Type,
             int.TryParse(pet.Race, out var race) ? race : 0, pet.Color, pet.CustomParts, treated.Level(now), treated.Rarity));

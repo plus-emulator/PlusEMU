@@ -153,10 +153,7 @@ public class Pet
         Respect++;
         Nutrition = Math.Min(MaxNutrition, Nutrition + 10);
         Room.SendPacket(new RespectPetNotificationComposer(VirtualId, PetId, Name, Color));
-
-        if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-            DbState = PetDatabaseUpdateState.NeedsUpdate;
-        }
+        DbState = PetDatabaseUpdateState.NeedsUpdate;
 
         if (Experience <= 150000) {
             Addexperience(10);
@@ -176,9 +173,7 @@ public class Pet
             }
         }
         else {
-            if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-                DbState = PetDatabaseUpdateState.NeedsUpdate;
-            }
+            DbState = PetDatabaseUpdateState.NeedsUpdate;
 
             if (Room != null) {
                 Room.SendPacket(new AddExperiencePointsComposer(PetId, VirtualId, amount));
@@ -223,10 +218,7 @@ public class Pet
             }
 
             Energy++;
-
-            if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-                DbState = PetDatabaseUpdateState.NeedsUpdate;
-            }
+            DbState = PetDatabaseUpdateState.NeedsUpdate;
 
             return;
         }
@@ -238,18 +230,12 @@ public class Pet
     public void Feed(int energy)
     {
         Energy += energy;
-
-        if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-            DbState = PetDatabaseUpdateState.NeedsUpdate;
-        }
+        DbState = PetDatabaseUpdateState.NeedsUpdate;
     }
 
     public void SpendEnergy(int amount)
     {
         Energy = Math.Max(0, Energy - amount);
-
-        if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-            DbState = PetDatabaseUpdateState.NeedsUpdate;
-        }
+        DbState = PetDatabaseUpdateState.NeedsUpdate;
     }
 }

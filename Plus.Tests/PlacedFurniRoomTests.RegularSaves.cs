@@ -1,6 +1,7 @@
 using System.Reflection;
 using Dapper;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.AreaHide;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Rooms;
@@ -68,6 +69,7 @@ public partial class PlacedFurniRoomTests
 
         try {
             Assert.True(new RoomItemPickupStore(db.Database).PickUp(new(item.Id, RoomId, 7, owner, InteractionType.None, false)));
+
             if (room == RoomId && owner == 7) {
                 Assert.True(_room.GetRoomItemHandler().RemoveFurniture(_client, item));
             }
@@ -107,9 +109,7 @@ public partial class PlacedFurniRoomTests
     public void RegularSavePreservesADirectMoveAfterTheCopy(bool wall)
     {
         using var db = new WiredChestDatabaseTests.Fixture();
-        AddPlacementColumns(db);
-        InstallRoomItemStore(new RoomItemStore(db.Database));
-        var handler = _room.GetRoomItemHandler();
+        var handler = DurableHandler(db);
         var item = wall ? WallSnapshotItem(501, ":w=1,2 l=11,53 l") : SaveItem();
         item.UserId = 7;
         item.ExtraData = new LegacyDataFormat { Data = "initial" };
@@ -137,12 +137,48 @@ public partial class PlacedFurniRoomTests
     }
 
     [WiredChestDatabaseFact]
+    public void RegularSaveKeepsTheLastWallMoveWhenADirectMoveFails()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var handler = DurableHandler(db);
+        var wall = WallSnapshotItem(501, ":w=1,2 l=11,53 l");
+        wall.UserId = 7;
+        wall.ExtraData = new LegacyDataFormat();
+        SeedBoards(db, handler, [wall]);
+        wall.WallCoordinates = ":w=2,1 l=20,80 l";
+        handler.UpdateItem(wall);
+        var write = handler.CaptureSave()!;
+        db.Database.BeforeConnection = () => throw new IOException();
+        Assert.Throws<IOException>(() => handler.MoveWallItem(wall, ":w=1,2 l=11,53 l"));
+        db.Database.BeforeConnection = null;
+        write();
+        CloseRoom();
+
+        Assert.Equal(":w=2,1 l=20,80 l", db.Connection.ExecuteScalar<string>("SELECT wall_pos FROM items WHERE id=501"));
+    }
+
+    [WiredChestDatabaseFact]
+    public void RegularSaveKeepsANewerHiddenArea()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var handler = DurableHandler(db);
+        var item = SaveItem();
+        item.Definition.InteractionType = InteractionType.AreaHide;
+        item.ExtraData = AreaHideState.Fresh();
+        SeedBoards(db, handler, [item]);
+        handler.UpdateItem(item);
+        var write = handler.CaptureSave()!;
+        Assert.True(AreaHideState.Set(_room, item, 3, 5));
+        write();
+
+        Assert.Equal(item.ExtraData.Serialize(), db.Connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=501"));
+    }
+
+    [WiredChestDatabaseFact]
     public void RegularSaveKeepsANewerStickyNote()
     {
         using var db = new WiredChestDatabaseTests.Fixture();
-        AddPlacementColumns(db);
-        InstallRoomItemStore(new RoomItemStore(db.Database));
-        var handler = _room.GetRoomItemHandler();
+        var handler = DurableHandler(db);
         var note = WallSnapshotItem(501, ":w=1,2 l=11,53 l");
         note.Definition.InteractionType = InteractionType.Postit;
         note.UserId = 7;
@@ -229,6 +265,20 @@ public partial class PlacedFurniRoomTests
     }
 
     [WiredChestDatabaseFact]
+    public void RegularSaveCannotChangeAPetPlacedBackAfterAKick()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var pet = DeployPet(db);
+        var users = _room.GetRoomUserManager();
+        var write = users.CapturePetSave()!;
+        users.RemoveBot(pet.VirtualId, false);
+        db.Connection.Execute("UPDATE bots SET room_id=0; UPDATE bots SET room_id=42,x=3; UPDATE bots_petdata SET experience=50");
+        write();
+
+        Assert.Equal((3, 50), db.Connection.QuerySingle<(int, int)>("SELECT x,experience FROM bots JOIN bots_petdata USING(id)"));
+    }
+
+    [WiredChestDatabaseFact]
     public async Task RegularSaveRetriesPetProgressAndLeavesCleanPetsAlone()
     {
         using var db = new WiredChestDatabaseTests.Fixture();
@@ -278,7 +328,7 @@ public partial class PlacedFurniRoomTests
 
     private (Item Item, BlockingSaveStore Store) StartRoomSave(WiredChestDatabaseTests.Fixture db, Item? board = null, IRoomItemStore? replacement = null)
     {
-        AddPlacementColumns(db);
+        db.Connection.Execute("ALTER TABLE items ADD x INT DEFAULT 0,ADD y INT DEFAULT 0,ADD z DOUBLE DEFAULT 0,ADD rot INT DEFAULT 0,ADD wall_pos TEXT");
         var store = new BlockingSaveStore(new RoomItemStore(db.Database));
         InstallRoomItemStore(replacement ?? store);
         var handler = _room.GetRoomItemHandler();
@@ -295,9 +345,6 @@ public partial class PlacedFurniRoomTests
 
         return (item, store);
     }
-
-    private static void AddPlacementColumns(WiredChestDatabaseTests.Fixture db) =>
-        db.Connection.Execute("ALTER TABLE items ADD x INT DEFAULT 0,ADD y INT DEFAULT 0,ADD z DOUBLE DEFAULT 0,ADD rot INT DEFAULT 0,ADD wall_pos TEXT");
 
     private static Item SaveItem()
     {

@@ -9,7 +9,7 @@ namespace Plus.HabboHotel.Rooms;
 public readonly record struct RoomItemSave(uint Id, uint RoomId, uint OwnerId, uint BaseItem, int X, int Y, double Z, int Rotation, string? ExtraData, string? WallPosition, bool SaveWallPosition)
 {
     internal (Item Item, long Placement, int DirectMoves, ItemDefinition? Board)? Origin { get; init; }
-    public bool SavePosition => Origin is not { } origin || Volatile.Read(ref origin.Item.DirectMoves) == origin.DirectMoves;
+    public bool SavePosition { get; init; }
 }
 
 [Scoped]
@@ -20,7 +20,7 @@ public interface IRoomItemStore
     void SaveWallPosition(uint itemId, string wallPosition);
     void MoveWall(uint itemId, uint roomId, string wallPosition) => throw new NotSupportedException("Atomic wall movement is unavailable.");
     void SaveMoved(IReadOnlyList<RoomItemSave> items);
-    void Restore(uint roomId, IReadOnlyList<RoomItemSave> items) => throw new NotSupportedException("Restoring loaded furni is unavailable.");
+    void Restore(IReadOnlyList<RoomItemSave> items) => throw new NotSupportedException("Restoring loaded furni is unavailable.");
     void PlaceFloor(uint itemId, uint roomId, int x, int y, double z, int rotation);
     void PlaceWall(uint itemId, uint roomId, int x, int y, double z, int rotation, string wallPosition);
     void DeleteConsumed(uint roomId, IReadOnlyCollection<uint> itemIds) => throw new NotSupportedException("Deleting furni is unavailable.");
@@ -55,11 +55,11 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
         Execute("UPDATE items SET room_id = @roomId, x = @x, y = @y, z = @z, rot = @rotation, wall_pos = @wallPosition WHERE id = @itemId LIMIT 1",
             new { roomId, x, y, z, rotation, wallPosition, itemId });
 
-    public void SaveMoved(IReadOnlyList<RoomItemSave> items) => Write(items, restoreRoom: null);
+    public void SaveMoved(IReadOnlyList<RoomItemSave> items) => Write(items, saveEmptyData: false);
 
-    public void Restore(uint roomId, IReadOnlyList<RoomItemSave> items) => Write(items, roomId);
+    public void Restore(IReadOnlyList<RoomItemSave> items) => Write(items, saveEmptyData: true);
 
-    private void Write(IReadOnlyList<RoomItemSave> items, uint? restoreRoom)
+    private void Write(IReadOnlyList<RoomItemSave> items, bool saveEmptyData)
     {
         using var connection = database.Connection();
         connection.Open();
@@ -71,16 +71,19 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
             new { ids = items.Select(item => item.Id) }, transaction).ToDictionary(row => row.Id, row => row.Data);
 
         foreach (var item in items) {
-            if (!rows.TryGetValue(item.Id, out var stored) || restoreRoom != null && item.RoomId != restoreRoom) {
+            if (!rows.TryGetValue(item.Id, out var stored)) {
                 continue;
             }
 
             var data = item.ExtraData;
+            var savePosition = true;
 
             if (item.Origin is { } origin) {
                 if (origin.Item.Placement != origin.Placement) {
                     continue;
                 }
+
+                savePosition = Volatile.Read(ref origin.Item.DirectMoves) == origin.DirectMoves;
 
                 if (origin.Board != null && data != null
                     && !RoomItemHandling.SameScores(FurniExtraData.Load(origin.Board, stored, true), data)) {
@@ -88,7 +91,7 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
                 }
             }
 
-            if (restoreRoom == null && data == "") {
+            if (!saveEmptyData && data == "") {
                 data = null;
             }
 
@@ -98,7 +101,7 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
                     extra_data = COALESCE(@ExtraData, extra_data),
                     wall_pos = IF(@SavePosition AND @SaveWallPosition, @WallPosition, wall_pos)
                 WHERE id = @Id AND room_id = @RoomId AND user_id = @OwnerId AND base_item = @BaseItem
-                """, item with { ExtraData = data }, transaction);
+                """, item with { ExtraData = data, SavePosition = savePosition }, transaction);
         }
 
         transaction.Commit();

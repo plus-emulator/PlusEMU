@@ -1742,7 +1742,7 @@ public partial class RoomItemHandling
 
         if (_restoreOnDispose) {
             try {
-                _store.Restore(_room.Id, _restorePoint.Values.ToArray());
+                _store.Restore(_restorePoint.Values.ToArray());
             }
             catch (Exception e) {
                 ExceptionLogger.LogCriticalException(e);

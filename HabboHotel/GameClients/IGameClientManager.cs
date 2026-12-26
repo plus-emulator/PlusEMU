@@ -23,5 +23,5 @@ public interface IGameClientManager
     void LogClonesOut(int userId);
     void RegisterClient(GameClient client, int userId, string username);
     void UnregisterClient(GameClient? client, int userId, string username);
-    void CloseAll();
+    void CloseAll(TimeSpan timeout);
 }

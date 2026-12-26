@@ -39,10 +39,19 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
     public Task AStuckRoomStaysClosedInTheNewWorker() => Recover("room");
 
     [FoundationRuntimeDatabaseFact]
+    public Task ALockedWalletDoesNotBlockOtherCrashSaves() => Recover("wallet");
+
+    [FoundationRuntimeDatabaseFact]
     public Task FortyPlayersReturnToTheirOwnRoomsWhileANewPlayerLogsIn() => Recover("crowd");
 
     [FoundationRuntimeDatabaseFact]
     public Task FailedFirstStartReturnsTheWorkerExitCode() => Recover("start");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task SigtermEndsTheStartupPrompt() => OperatingSystem.IsLinux() ? Recover("start", "-TERM") : Task.CompletedTask;
+
+    [FoundationRuntimeDatabaseFact]
+    public Task CtrlCEndsTheStartupPrompt() => OperatingSystem.IsLinux() ? Recover("start", "-INT") : Task.CompletedTask;
 
     [FoundationRuntimeDatabaseFact]
     public Task ASecondExceptionLetsTheCrashSaveFinish() => Recover("twice");
@@ -59,11 +68,13 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
     [FoundationRuntimeDatabaseFact]
     public Task AFailedRestartIsRetried() => OperatingSystem.IsLinux() ? Recover("retry") : Task.CompletedTask;
 
-    private Task Recover(string fault) => FoundationRuntimeDatabase.Run(async (_, connection) =>
+    private Task Recover(string fault, string? signal = null) => FoundationRuntimeDatabase.Run(async (_, connection) =>
     {
         FoundationRuntimeSmokeTests.Seed(connection);
 
-        if (fault is "crowd" or "room") {
+        var saveRoom = fault is "room" or "wallet";
+
+        if (fault == "crowd" || saveRoom) {
             connection.Execute("""
                 INSERT INTO users (id, username, look, motto, account_created, last_online)
                     SELECT seq, CONCAT('visitor', seq), 'hd-180-1', '', UTC_TIMESTAMP(), UTC_TIMESTAMP() FROM seq_100_to_138;
@@ -73,7 +84,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                 """);
         }
 
-        if (fault == "room") {
+        if (saveRoom) {
             connection.Execute("INSERT INTO items (id, user_id, room_id, base_item, x, y, extra_data) VALUES (501, 7, 100, 5, 1, 1, '')");
         }
 
@@ -104,6 +115,15 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             File.WriteAllText(Path.Join(root, "fail-start"), "");
         }
 
+        if (signal != null) {
+            start.Environment["SHELL"] = "/bin/sh";
+            start.Environment["PLUS_HOST"] = start.FileName;
+            start.FileName = "script";
+            start.ArgumentList.Add("-qefc");
+            start.ArgumentList.Add("echo $$ > host.pid; exec \"$PLUS_HOST\"");
+            start.ArgumentList.Add("console.log");
+        }
+
         if (fault == "retry") {
             start.FileName += "-" + Guid.NewGuid().ToString("N");
             File.Copy(PluginHarness.Executable, start.FileName);
@@ -113,10 +133,21 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
         var stdout = host.StandardOutput.ReadToEndAsync();
         var stderr = host.StandardError.ReadToEndAsync();
 
-        var visitors = Enumerable.Range(100, fault switch { "crowd" => 39, "room" => 1, _ => 0 })
+        var visitors = Enumerable.Range(100, fault switch { "crowd" => 39, "room" or "wallet" => 1, _ => 0 })
             .Select(id => (Id: id, Room: 100 + id % 4, Socket: new TcpClient())).ToArray();
 
         try {
+            if (signal != null) {
+                var log = Path.Join(root, "console.log");
+                await PluginHarness.Until(() => File.Exists(log) && File.ReadAllText(log).Contains("Press a key to exit"), "startup prompt");
+                using var process = Child("host");
+                await Signal(process, signal);
+                await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal(signal == "-INT" ? 130 : 143, host.ExitCode);
+
+                return;
+            }
+
             if (fault == "start") {
                 await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
                 Assert.Equal(37, host.ExitCode);
@@ -190,7 +221,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
 
                 try {
                     await Signal(worker, "-STOP");
-                    await Task.Delay(TimeSpan.FromSeconds(16));
+                    await Task.Delay(TimeSpan.FromSeconds(46));
                 }
                 finally {
                     await Signal(worker, "-CONT");
@@ -208,7 +239,13 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                 return;
             }
 
-            await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));
+            var exited = worker.WaitForExitAsync();
+
+            if (fault is "hang" or "room") {
+                Assert.NotSame(exited, await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(30))));
+            }
+
+            await exited.WaitAsync(TimeSpan.FromSeconds(40));
 
             if (fault is "host" or "term" or "twice" or "room") {
                 Assert.Equal(87, connection.QuerySingle<int>("SELECT bubble_id FROM users WHERE id=7"));
@@ -242,9 +279,12 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                 }).Append(joining.Receive(AuthenticationOkComposer)));
             }
 
-            if (fault == "room") {
+            if (saveRoom) {
                 Assert.Equal(88, connection.QuerySingle<int>("SELECT bubble_id FROM users WHERE id=100"));
                 Assert.Equal(2, connection.QuerySingle<int>("SELECT rot FROM items WHERE id=501"));
+            }
+
+            if (fault == "room") {
                 await client.Receive(CloseConnectionComposer);
                 await client.Send(OpenFlatConnectionEvent, 42, "");
                 await client.Receive(CloseConnectionComposer);

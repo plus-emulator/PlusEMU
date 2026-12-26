@@ -6,13 +6,14 @@ internal static class RoomCycle
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
     public static readonly TimeSpan WiredInterval = TimeSpan.FromMilliseconds(50);
-    private static readonly TimeSpan PassTimeout = TimeSpan.FromSeconds(15);
+    public const int HealthCheckLimit = 45;
 
-    public static bool IsOverdue(Room room)
+    public static bool CheckPass(Room room)
     {
-        var started = Volatile.Read(ref room.PassStarted);
+        var checks = Volatile.Read(ref room.PassChecks);
+        var next = checks + 1;
 
-        return started >= 0 && room.PassClock.GetElapsedTime(started) > PassTimeout;
+        return checks >= 0 && Interlocked.CompareExchange(ref room.PassChecks, next, checks) == checks && next > HealthCheckLimit;
     }
 
     public static bool IsDue(DateTimeOffset lastRun, DateTimeOffset now) =>
@@ -41,11 +42,11 @@ internal static class RoomCycle
             void Run()
             {
                 try {
-                    Volatile.Write(ref room.PassStarted, room.PassClock.GetTimestamp());
+                    Volatile.Write(ref room.PassChecks, 0);
                     pass();
                 }
                 finally {
-                    Volatile.Write(ref room.PassStarted, -1);
+                    Volatile.Write(ref room.PassChecks, -1);
                     Volatile.Write(ref room.CycleSlot, 0);
                 }
             }

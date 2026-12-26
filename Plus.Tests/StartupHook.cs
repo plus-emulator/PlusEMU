@@ -67,12 +67,21 @@ internal static class StartupHook
                 });
                 break;
             case "room":
+            case "wallet":
                 var visitor = Player(100);
                 visitor.CustomBubbleId = 88;
                 var items = visitor.CurrentRoom!.GetRoomItemHandler();
                 var chair = items.GetItem(501)!;
                 chair.Rotation = 2;
                 items.UpdateItem(chair);
+
+                if (fault == "wallet") {
+                    lock (Player(7).WalletSync) {
+                        new Thread(() => Plus.PlusEnvironment.ShutDownAfterCrash(null)).Start();
+                        Thread.Sleep(Timeout.Infinite);
+                    }
+                }
+
                 RunRoomPass(() => Thread.Sleep(Timeout.Infinite));
                 break;
             case "hang":

@@ -28,10 +28,6 @@ public abstract class WebsocketGameServer<TGameServerOptions> : WsServer, IGameS
 
     protected override WsSession CreateSession() => _clientFactory.Create(this);
 
-    public Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet)
-    {
-        packet.MessageId = messageId;
-
-        return _packetManager.TryExecutePacket(client, messageId, packet);
-    }
+    public Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet) =>
+        _packetManager.TryExecutePacket(client, messageId, packet);
 }

@@ -26,12 +26,8 @@ public abstract class TcpGameServer<TGameServerOptions> : TcpServer, IGameServer
 
     protected override TcpSession CreateSession() => _clientFactory.Create(this);
 
-    public Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet)
-    {
-        packet.MessageId = messageId;
-
-        return _packetManager.TryExecutePacket(client, messageId, packet);
-    }
+    public Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet) =>
+        _packetManager.TryExecutePacket(client, messageId, packet);
 }
 
 public interface IGameClientFactory<TGameClient, TServer> : IGameClientFactory

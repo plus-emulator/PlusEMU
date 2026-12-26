@@ -55,8 +55,8 @@ public class RoomManager : IRoomManager, IStartable
 
     private uint? StuckRoom()
     {
-        foreach (var (id, room) in _rooms.Concat(_unloadingRooms)) {
-            if (RoomCycle.IsOverdue(room)) {
+        foreach (var (id, room) in _unloadingRooms.Concat(_rooms)) {
+            if (RoomCycle.CheckPass(room)) {
                 return id;
             }
         }
@@ -81,17 +81,8 @@ public class RoomManager : IRoomManager, IStartable
             if (fullPass) {
                 _cycleLastExecution = RoomCycle.Boundary(now, monotonicMs);
 
-                foreach (var room in _rooms.Values.ToList()) {
-                    if (room.IsCrashed) {
-                        continue;
-                    }
-
-                    if (RoomCycle.TryStart(room, room.ProcessRoom)) {
-                        _pendingFullRooms.TryRemove(new KeyValuePair<uint, Room>(room.Id, room));
-                    }
-                    else {
-                        _pendingFullRooms[room.Id] = room;
-                    }
+                foreach (var (id, room) in _rooms) {
+                    _pendingFullRooms[id] = room;
                 }
             }
 

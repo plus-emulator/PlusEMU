@@ -6,7 +6,6 @@ using Dapper;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Plus.Communication.Packets;
-using Plus.Core;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Database;
 using Plus.HabboHotel.Users.Messenger;
@@ -262,44 +261,25 @@ public class GameClientManager : IGameClientManager
         return !_clients.TryGetValue(stored.Id, out var live) || !ReferenceEquals(live, stored);
     }
 
-    public void CloseAll()
+    public void CloseAll(TimeSpan timeout)
     {
-        foreach (var client in GetClients.ToList()) {
-            if (client.GetHabbo() != null) {
-                try {
-                    client.GetHabbo().Save();
-                    ConsoleWindow.Clear();
-                    _logger.LogInformation("<<- SERVER SHUTDOWN ->> IVNENTORY IS SAVING");
-                }
-                catch { }
+        var saving = Task.WhenAll(GetClients.Select(client => Task.Run(() =>
+        {
+            var player = client.GetHabbo();
+
+            try {
+                player?.Save();
             }
+            catch (Exception error) {
+                _logger.LogError(error, "Failed to save player {UserId}", player?.Id);
+            }
+        })));
+
+        if (!saving.Wait(timeout)) {
+            _logger.LogWarning("Timed out saving players during shutdown");
         }
 
-        _logger.LogInformation("Done saving users inventory!");
-        _logger.LogInformation("Closing server connections...");
-
-        //try
-        //{
-        //    foreach (var client in GetClients.ToList())
-        //    {
-        //        try
-        //        {
-        //            client.Dispose();
-        //        }
-        //        catch { }
-        //        Console.Clear();
-        //        Log.Info("<<- SERVER SHUTDOWN ->> CLOSING CONNECTIONS");
-        //    }
-        //}
-        //catch (Exception e)
-        //{
-        //    ExceptionLogger.LogException(e);
-        //}
-        if (_clients.Count > 0) {
-            _clients.Clear();
-        }
-
-        _logger.LogInformation("Connections closed!");
+        _clients.Clear();
     }
 
     /// <summary>

@@ -122,7 +122,6 @@ public class IndustryPracticeTests
     private sealed class RecordingPacket : Plus.HabboHotel.GameClients.IOutgoingPacket
     {
         public List<object> Writes { get; } = new();
-        public int MessageId { get; set; }
         public ReadOnlyMemory<byte> Buffer => ReadOnlyMemory<byte>.Empty;
         public void WriteByte(byte value) => Writes.Add(value);
         public void WriteShort(short value) => Writes.Add(value);

@@ -214,7 +214,6 @@ public class RecolorableFurniTests
     private sealed class Packet : IOutgoingPacket
     {
         private readonly MemoryStream _stream = new();
-        public int MessageId { get; set; }
         public ReadOnlyMemory<byte> Buffer => _stream.ToArray();
         public byte[] Bytes() => _stream.ToArray();
         public void WriteByte(byte value) => _stream.WriteByte(value);

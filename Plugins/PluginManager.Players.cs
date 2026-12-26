@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 using Plus.Plugins.Storage;
 
@@ -37,7 +38,7 @@ internal sealed partial class PluginManager
                 }
 
                 return await OnceAsync(member, currency.OnceKey, currency.KeepForever,
-                    () => _environment.ChangeCurrencyAsync(currency.PlayerId, currency.Type, currency.Amount),
+                    key => _environment.ChangeCurrencyAsync(currency.PlayerId, currency.Type, currency.Amount, key),
                     currency.Amount > 0
                         ? $"gave {currency.Amount} of currency {currency.Type} to player {currency.PlayerId}"
                         : $"took {-(long)currency.Amount} of currency {currency.Type} from player {currency.PlayerId}");
@@ -45,7 +46,7 @@ internal sealed partial class PluginManager
                 var badge = WireCodec.Decode<BadgeChange>(call.Body);
 
                 return await OnceAsync(member, badge.OnceKey, badge.KeepForever,
-                    () => _environment.ChangeBadgeAsync(badge.PlayerId, badge.Badge, badge.Take),
+                    key => _environment.ChangeBadgeAsync(badge.PlayerId, badge.Badge, badge.Take, key),
                     badge.Take ? $"took the badge {badge.Badge} from player {badge.PlayerId}" : $"gave the badge {badge.Badge} to player {badge.PlayerId}");
             case CallKind.PlayerFurni:
                 var furni = WireCodec.Decode<FurniGift>(call.Body);
@@ -55,7 +56,7 @@ internal sealed partial class PluginManager
                 }
 
                 return await OnceAsync(member, furni.OnceKey, furni.KeepForever,
-                    () => _environment.GiveFurniAsync(furni.PlayerId, furni.DefinitionId, furni.Amount),
+                    key => _environment.GiveFurniAsync(furni.PlayerId, furni.DefinitionId, furni.Amount, key),
                     $"gave {furni.Amount} of furni {furni.DefinitionId} to player {furni.PlayerId}");
             case CallKind.PlayerLook:
                 var look = WireCodec.Decode<LookChange>(call.Body);
@@ -274,11 +275,7 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <summary>
-    /// Does something for a plugin at most once per key. The key is taken first. When the hotel then refuses or fails,
-    /// the key is given back, so the plugin can try again. A crash between the two leaves the key taken: nothing is ever given twice.
-    /// </summary>
-    private async Task<(CallOutcome Outcome, byte[] Answer)> OnceAsync(Entry member, string key, bool keepForever, Func<Task<CallOutcome>> action, string whatForTheOwner)
+    private async Task<(CallOutcome Outcome, byte[] Answer)> OnceAsync(Entry member, string key, bool keepForever, Func<PluginGrantKey?, Task<CallOutcome>> action, string whatForTheOwner)
     {
         if (key.Length == 0) {
             return (new(CallStatus.Invalid, "A call that gives or takes needs a once-only key, for example \"reward:42:level10\"."), []);
@@ -297,25 +294,10 @@ internal sealed partial class PluginManager
         }
 
         try {
-            if (!await storage.TryClaimAsync(plugin, key, keepForever)) {
-                return (CallStatus.AlreadyDone, AlreadyDone);
-            }
-
-            CallOutcome outcome;
-
-            try {
-                outcome = await action();
-            }
-            catch {
-                await ReleaseAsync(storage, plugin, key);
-
-                throw;
-            }
+            var outcome = await storage.GrantAsync(plugin, key, keepForever, action);
 
             if (outcome.Status != CallStatus.Ok) {
-                await ReleaseAsync(storage, plugin, key);
-
-                return (outcome, []);
+                return (outcome, outcome.Status == CallStatus.AlreadyDone ? AlreadyDone : []);
             }
 
             Audit(plugin, $"{whatForTheOwner} (key {key})");
@@ -325,17 +307,6 @@ internal sealed partial class PluginManager
         finally {
             _onceCalls.TryRemove(new KeyValuePair<(string, string), TaskCompletionSource>((plugin, key), mine));
             mine.SetResult();
-        }
-    }
-
-    /// <summary>Gives a once-only key back. When that fails the key stays taken, and the log says so, because nothing was given for it.</summary>
-    private async Task ReleaseAsync(IPluginStorage storage, string plugin, string key)
-    {
-        try {
-            await storage.ReleaseAsync(plugin, key);
-        }
-        catch (Exception e) {
-            _logger.LogError(e, "The once-only key {Key} of the plugin {Plugin} could not be given back. It stays taken, but nothing was given for it", key, plugin);
         }
     }
 }

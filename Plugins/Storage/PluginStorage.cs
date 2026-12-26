@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MySqlConnector;
 using Plus.Database;
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins.Storage;
@@ -193,40 +194,32 @@ internal sealed partial class PluginStorage : IPluginStorage
         });
     }
 
-    public async Task<bool> TryClaimAsync(string pluginId, string key, bool keepForever)
+    public async Task<CallOutcome> GrantAsync(string pluginId, string key, bool keepForever, Func<PluginGrantKey?, Task<CallOutcome>> apply)
     {
         PluginTable.CheckPluginId(pluginId);
         var hash = KeyHash(key);
+
+        // A replay must succeed even if the player can no longer afford the action.
+        var done = await Guard(pluginId, "check a once-only key", async () =>
+        {
+            await using var connection = await OpenAsync();
+
+            return await connection.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT 1 FROM plugin_once_keys WHERE plugin_id = @pluginId AND key_hash = @hash)",
+                new { pluginId, hash });
+        });
+
+        if (done) {
+            return CallStatus.AlreadyDone;
+        }
+
         var text = key.Length <= KeyTextLength ? key : key[..(char.IsHighSurrogate(key[KeyTextLength - 1]) ? KeyTextLength - 1 : KeyTextLength)];
 
-        return await Guard(pluginId, "claim a once-only key", async () =>
-        {
-            await using var connection = await OpenAsync();
-
-            try {
-                await connection.ExecuteAsync("INSERT INTO plugin_once_keys (plugin_id, key_hash, key_text, keep_forever, created_at) " +
-                                              "VALUES (@pluginId, @hash, @text, @keepForever, @now)",
-                    new { pluginId, hash, text, keepForever, now = _clock.GetUtcNow().UtcDateTime });
-
-                return true;
-            }
-            catch (MySqlException e) when (e.ErrorCode == MySqlErrorCode.DuplicateKeyEntry) {
-                return false;
-            }
-        });
-    }
-
-    public async Task ReleaseAsync(string pluginId, string key)
-    {
-        PluginTable.CheckPluginId(pluginId);
-        var hash = KeyHash(key);
-
-        await Guard(pluginId, "give back a once-only key", async () =>
-        {
-            await using var connection = await OpenAsync();
-
-            return await connection.ExecuteAsync("DELETE FROM plugin_once_keys WHERE plugin_id = @pluginId AND key_hash = @hash", new { pluginId, hash });
-        });
+        try {
+            return await apply(new PluginGrantKey(pluginId, hash, text, keepForever, _clock.GetUtcNow().UtcDateTime));
+        }
+        catch (PluginGrantKey.Duplicate) {
+            return CallStatus.AlreadyDone;
+        }
     }
 
     /// <summary>Deletes the once-only keys that are older than <see cref="PluginOptions.OnceKeyDays"/> and not kept for ever. Returns how many.</summary>

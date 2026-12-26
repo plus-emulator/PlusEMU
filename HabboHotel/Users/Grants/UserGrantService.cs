@@ -25,14 +25,14 @@ namespace Plus.HabboHotel.Users.Grants;
 public interface IUserGrantService
 {
     Task<GrantOutcome> GrantBundle(int userId, string? key, string? payloadBase64);
-    Task<GrantOutcome> GiveBadge(int userId, string? code);
-    Task<GrantOutcome> TakeBadge(int userId, string? code);
+    Task<GrantOutcome> GiveBadge(int userId, string? code, PluginGrantKey? key = null);
+    Task<GrantOutcome> TakeBadge(int userId, string? code, PluginGrantKey? key = null);
 
     /// <summary>Takes a badge also from a player who is online: the session loses it and the client is told. For a player who is offline it works as <see cref="TakeBadge"/>.</summary>
-    Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code);
+    Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code, PluginGrantKey? key = null);
 
     /// <summary>Gives furni of one definition to the inventory, online or offline. The rules of a bundle decide which furni may be given.</summary>
-    Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount, string extraData = "", bool selfDonation = false);
+    Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount, string extraData = "", bool selfDonation = false, PluginGrantKey? key = null);
 
     /// <summary>Sets the settings the logout save writes from memory (home room, friend bar state), online or offline.</summary>
     Task<GrantOutcome> UpdateSettings(int userId, string? payloadBase64);
@@ -79,7 +79,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
             ?? (store.FindReceipt(key!) is { } claimed ? Replay(claimed, userId, bundle) : GrantOutcome.Fail(GrantOutcome.InternalError));
     }
 
-    public async Task<GrantOutcome> GiveBadge(int userId, string? code)
+    public async Task<GrantOutcome> GiveBadge(int userId, string? code, PluginGrantKey? key = null)
     {
         if (string.IsNullOrEmpty(code) || code.Length > Bundle.MaxBadgeCodeLength) {
             return GrantOutcome.Fail(GrantOutcome.InvalidPayload);
@@ -101,7 +101,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
             return GrantOutcome.Fail(GrantOutcome.RestrictedBadge, code);
         }
 
-        var granted = store.InsertBadge(userId, definition.Code);
+        var granted = store.InsertBadge(userId, definition.Code, key);
 
         // The badge is already stored; an online user whose inventory is not loaded picks it up from storage later.
         if (habbo?.Inventory is { } inventory && !inventory.Badges.HasBadge(definition.Code)) {
@@ -114,7 +114,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         return GrantOutcome.Success(new { userId, badge = definition.Code, granted, online = habbo != null });
     }
 
-    public async Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount, string extraData = "", bool selfDonation = false)
+    public async Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount, string extraData = "", bool selfDonation = false, PluginGrantKey? key = null)
     {
         var limit = selfDonation ? SelfDonationService.MaxAmount : Bundle.MaxFurnitureAmount;
 
@@ -140,7 +140,9 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         List<Item> created;
 
         try {
-            created = items.CreateMultipleItems(definition!, userId, extraData, amount);
+            created = key == null
+                ? items.CreateMultipleItems(definition!, userId, extraData, amount)
+                : store.Apply(key, (connection, transaction) => items.CreateMultipleItems(connection, transaction, definition!, userId, extraData, amount));
         }
         catch (Exception e) when (selfDonation) {
             logger?.LogError(e, "Could not donate furni to user {UserId}", userId);
@@ -184,7 +186,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
             : null;
     }
 
-    public async Task<GrantOutcome> TakeBadge(int userId, string? code)
+    public async Task<GrantOutcome> TakeBadge(int userId, string? code, PluginGrantKey? key = null)
     {
         if (string.IsNullOrEmpty(code) || code.Length > Bundle.MaxBadgeCodeLength) {
             return GrantOutcome.Fail(GrantOutcome.InvalidPayload);
@@ -200,10 +202,10 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
             return GrantOutcome.Fail(GrantOutcome.UserNotFound);
         }
 
-        return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code) });
+        return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code, key) });
     }
 
-    public async Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code)
+    public async Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code, PluginGrantKey? key = null)
     {
         if (string.IsNullOrEmpty(code) || code.Length > Bundle.MaxBadgeCodeLength) {
             return GrantOutcome.Fail(GrantOutcome.InvalidPayload);
@@ -218,7 +220,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
 
         // An online player whose inventory is not loaded yet reads the badges from storage later.
         if (habbo?.Inventory is not { } inventory) {
-            return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code), online = habbo != null });
+            return GrantOutcome.Success(new { userId, badge = code, removed = store.DeleteBadge(userId, code, key), online = habbo != null });
         }
 
         bool removed;
@@ -226,7 +228,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         await inventory.Badges.EquipmentGate.WaitAsync();
 
         try {
-            removed = store.DeleteBadge(userId, code);
+            removed = store.DeleteBadge(userId, code, key);
             owned = inventory.Badges.Badges.Values.FirstOrDefault(badge => string.Equals(badge.Code, code, StringComparison.OrdinalIgnoreCase));
 
             if (owned != null) {

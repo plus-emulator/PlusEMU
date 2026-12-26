@@ -1,3 +1,4 @@
+using System.Data;
 using System.Text;
 using System.Text.Json;
 using Dapper;
@@ -694,9 +695,10 @@ public sealed class UserGrantDatabaseTests : IDisposable
             return inner.ApplyBundle(userId, key, bundle, hasRight);
         }
         public BadgeDefinitionRow? FindBadge(string code) => inner.FindBadge(code);
-        public bool InsertBadge(int userId, string code) => inner.InsertBadge(userId, code);
+        public T Apply<T>(PluginGrantKey? key, Func<IDbConnection, IDbTransaction, T> write) => inner.Apply(key, write);
+        public bool InsertBadge(int userId, string code, PluginGrantKey? key = null) => inner.InsertBadge(userId, code, key);
         public bool UserExists(int userId) => inner.UserExists(userId);
-        public bool DeleteBadge(int userId, string code) => inner.DeleteBadge(userId, code);
+        public bool DeleteBadge(int userId, string code, PluginGrantKey? key = null) => inner.DeleteBadge(userId, code, key);
         public (string? Error, uint HomeRoom, int FriendBarState) UpdateSettings(int userId, uint? homeRoom, int? friendBarState) =>
             inner.UpdateSettings(userId, homeRoom, friendBarState);
     }

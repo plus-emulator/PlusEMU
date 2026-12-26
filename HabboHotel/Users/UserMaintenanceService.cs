@@ -41,10 +41,10 @@ public interface IUserMaintenanceService
     Task<GrantOutcome> TakeCurrency(int userId, string currency, int amount);
 
     /// <summary>Gives any currency of the hotel by its client number: -1 for credits, otherwise an activity point type.</summary>
-    Task<GrantOutcome> GiveCurrency(int userId, int type, int amount);
+    Task<GrantOutcome> GiveCurrency(int userId, int type, int amount, PluginGrantKey? key = null);
 
     /// <summary>Takes any currency of the hotel by its client number: -1 for credits, otherwise an activity point type.</summary>
-    Task<GrantOutcome> TakeCurrency(int userId, int type, int amount);
+    Task<GrantOutcome> TakeCurrency(int userId, int type, int amount, PluginGrantKey? key = null);
     Task<bool> SyncCurrency(int userId, string currency);
     Task<bool> ReloadCurrency(int userId, string currency);
     Task<bool> ReloadMotto(int userId);
@@ -59,9 +59,9 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
 
     public Task<GrantOutcome> TakeCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, Alias(currency), currency, amount, -1);
 
-    public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, 1);
+    public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount, PluginGrantKey? key = null) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, 1, key: key);
 
-    public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, -1);
+    public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount, PluginGrantKey? key = null) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, -1, key: key);
 
     public async Task<bool> SyncCurrency(int userId, string currency)
     {
@@ -150,7 +150,7 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
         return true;
     }
 
-    private async Task<GrantOutcome> ChangeCurrency(int userId, UserCurrency? known, string currency, int amount, int sign, Habbo? target = null)
+    private async Task<GrantOutcome> ChangeCurrency(int userId, UserCurrency? known, string currency, int amount, int sign, Habbo? target = null, PluginGrantKey? key = null)
     {
         if (known is not { } type) {
             return GrantOutcome.Fail(GrantOutcome.InvalidPayload, "Unknown currency.");
@@ -171,7 +171,7 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
                         return GrantOutcome.Fail(error);
                     }
 
-                    if (!store.TryWriteCurrency(userId, type, (int)next)) {
+                    if (!store.TryWriteCurrency(userId, type, (int)next, key)) {
                         return GrantOutcome.Fail(GrantOutcome.UserNotFound);
                     }
 
@@ -187,7 +187,7 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
             return GrantOutcome.Fail(GrantOutcome.UserNotFound);
         }
 
-        var (failure, balance) = store.ChangeCurrency(userId, type, delta);
+        var (failure, balance) = store.ChangeCurrency(userId, type, delta, key);
 
         return failure != null ? GrantOutcome.Fail(failure) : GrantOutcome.Success(new { userId, currency, balance, online = false });
     }

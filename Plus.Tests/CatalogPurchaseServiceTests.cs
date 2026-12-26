@@ -538,12 +538,20 @@ public sealed class CatalogPurchaseServiceTests
             ServerPacketHeader.FurniListNotificationComposer, ServerPacketHeader.BadgesComposer,
             ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.FurniListNotificationComposer);
 
+    [FoundationRuntimeDatabaseFact]
+    public Task MixedCaseBadgeCommitsOnceAndRestrictedBadgesDoNotBlockFurniture() =>
+        CheckExtra("INSERT ON user_badges", "", [new() { Type = CatalogProductType.Furni, Definition = BundleDefinition(50) },
+                new() { Type = CatalogProductType.Badge, BadgeCode = "Football_PT" }, new() { Type = CatalogProductType.Badge, BadgeCode = "STAFF_ONLY" }],
+            ServerPacketHeader.FurniListNotificationComposer, ServerPacketHeader.BadgesComposer,
+            ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.FurniListNotificationComposer);
+
     private static Task CheckExtra(string write, string input, CatalogProduct[] products, params uint[] messages) =>
         FoundationRuntimeDatabase.Run(async (database, connection) =>
         {
             connection.Execute($"""
                 INSERT INTO users (id, username, credits) VALUES (42, 'buyer', 100);
                 INSERT INTO `groups` (id, name, `desc`, badge, owner_id) VALUES (4, 'Plus', '', '', 42);
+                INSERT INTO badge_definitions (code, required_right) VALUES ('STAFF_ONLY', 'staff.only');
                 CREATE TRIGGER reject_extra BEFORE {write} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='extra failed'
                 """);
             var group = Group(42, [], false);
@@ -595,12 +603,26 @@ public sealed class CatalogPurchaseServiceTests
             Assert.Single(buyer.Inventory.Furniture.AllItems);
             Assert.Equal(pet ? 1 : 0, connection.QuerySingle<int>("SELECT COUNT(*) FROM bots_petdata"));
             Assert.Equal(pet ? 1 : 0, buyer.Inventory.Pets.Pets.Count);
-            Assert.Equal(products.Length == 2, connection.QuerySingle<bool>("SELECT EXISTS(SELECT 1 FROM user_badges WHERE user_id=42 AND badge_id='RADZZ')"));
-            Assert.Equal(products.Length == 2, buyer.Inventory.Badges.HasBadge("RADZZ"));
+            if (products.Length > 1) {
+                Assert.Equal(products[1].BadgeCode, connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=42"));
+                Assert.True(buyer.Inventory.Badges.HasBadge(products[1].BadgeCode));
+                Assert.Single(buyer.Inventory.Badges.Badges);
+            }
+
             Assert.Equal(forum, connection.QuerySingle<bool>("SELECT forum_enabled FROM `groups` WHERE id=4"));
             Assert.Equal(forum, group.ForumEnabled);
             Assert.Equal([ServerPacketHeader.CreditBalanceComposer, .. messages, ServerPacketHeader.PurchaseOKComposer, ServerPacketHeader.FurniListUpdateComposer],
                 sent.Select(packet => packet.Header).ToArray());
+
+            if (products.Length > 1) {
+                sent.Clear();
+                await service.Purchase(client, request);
+                Assert.Equal(80, buyer.Credits);
+                Assert.Equal(2, buyer.Inventory.Furniture.AllItems.Count());
+                Assert.Single(connection.Query<string>("SELECT badge_id FROM user_badges WHERE user_id=42"));
+                Assert.Contains(sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
+                Assert.DoesNotContain(sent, packet => packet.Header == ServerPacketHeader.BadgesComposer);
+            }
         });
 
     [Fact]

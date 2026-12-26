@@ -80,6 +80,9 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
         }
     }
 
+    internal static bool MissedCheck(TimeSpan elapsed, bool hostDebugging, bool workerDebugging) =>
+        elapsed > TimeSpan.FromSeconds(15);
+
     private async Task Watch(Process child, Worker worker)
     {
         var exited = child.WaitForExitAsync();

@@ -468,7 +468,7 @@ public class RoomManager : IRoomManager, IStartable
 
     public ICollection<Room> GetRooms() => _rooms.Values;
 
-    public void Dispose()
+    public void Dispose(bool crash = false)
     {
         var saving = Task.WhenAll(_rooms.Values.Select(room => Task.Run(() => TryUnload(room))));
 

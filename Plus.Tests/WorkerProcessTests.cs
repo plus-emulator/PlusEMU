@@ -93,6 +93,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             }
 
             await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));
+
             if (fault == "room") {
                 await client.Receive(CloseConnectionComposer);
                 await client.Send(OpenFlatConnectionEvent, 42, "");
@@ -131,8 +132,11 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
                 await PluginHarness.Until(() => !connection.QuerySingle<bool>("SELECT online FROM users WHERE id=8"), "normal logout");
             }
 
+            var stopping = Stopwatch.StartNew();
             await host.StandardInput.WriteLineAsync("stop");
+            await client.Receive(BroadcastMessageAlertComposer);
             await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.True(stopping.Elapsed >= TimeSpan.FromSeconds(2.5), "Players need time to read the shutdown message.");
             Assert.Equal(0, host.ExitCode);
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM users WHERE online OR auth_ticket <> ''"));
         }

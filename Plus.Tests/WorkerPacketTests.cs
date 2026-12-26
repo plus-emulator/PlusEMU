@@ -1,12 +1,54 @@
+using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plus.Communication.Flash;
+using Plus.Communication.Packets;
+using Plus.Communication.Packets.Incoming;
+using Plus.Communication.Worker;
 using Plus.HabboHotel.GameClients;
+using Plus.Plugin.Protocol;
+using Plus.Tests.Plugins;
 using Xunit;
 
 namespace Plus.Tests;
 
 public sealed class WorkerPacketTests
 {
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    public void DebuggingEitherProcessSuspendsTheHealthDeadline(bool host, bool worker, bool expired)
+    {
+        Assert.False(WorkerSupervisor.MissedCheck(TimeSpan.FromSeconds(15), host, worker));
+        Assert.Equal(expired, WorkerSupervisor.MissedCheck(TimeSpan.FromSeconds(16), host, worker));
+    }
+
+    [Fact]
+    public async Task LoginWaitsForTheWorkerToAcceptTheConnection()
+    {
+        using var dying = new FrameConnectionTests.Link(4096);
+        using var next = new FrameConnectionTests.Link(4096);
+        using var handshake = new PacketManager([], NullLogger<PacketManager>.Instance);
+        var gateway = new GameGateway(handshake, NullLogger<GameGateway>.Instance);
+        var client = Client();
+        client.RemoteAddress = new(IPAddress.Loopback, false);
+        gateway.Ready(dying.Left, false);
+        await Send(ClientPacketHeader.UniqueIdEvent);
+        await Send(ClientPacketHeader.SSOTicketEvent);
+        gateway.Unavailable(dying.Left);
+        await Send(ClientPacketHeader.LatencyPingRequestEvent);
+        gateway.Ready(next.Left, false);
+        Assert.Equal(Operation.Open, Receive().Kind);
+        gateway.Deliver(new GameMessage(Operation.Open, client.Id));
+        await Send(ClientPacketHeader.InfoRetrieveEvent);
+        Assert.Equal(ClientPacketHeader.UniqueIdEvent, Receive().Number);
+        Assert.Equal(ClientPacketHeader.SSOTicketEvent, Receive().Number);
+        Assert.Equal(ClientPacketHeader.InfoRetrieveEvent, Receive().Number);
+
+        Task Send(uint header) => gateway.TryExecutePacket(client, header, HabbiconTestSupport.Incoming("data"));
+        GameMessage Receive() => WireCodec.Decode<GameMessage>(next.RightReceived.Take(TestTimeouts.Token()).Body);
+    }
+
     [Fact]
     public async Task ABlockedHandlerOnlyDelaysItsOwnConnection()
     {

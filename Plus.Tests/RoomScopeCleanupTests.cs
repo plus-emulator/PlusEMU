@@ -22,9 +22,16 @@ public sealed class RoomScopeCleanupTests
     public async Task HealthReportsAStuckPassOnlyAfterFifteenSeconds(bool full)
     {
         var clock = new CycleClock();
-        using var fixture = new Fixture(initialize: room => Set(room, "_interactionClock", clock), clock: clock);
+        var data = CatalogSnapshotTestSupport.Proxy<IRoomDataLoader>((_, args) =>
+        {
+            args[1] = new RoomData { Id = 17 };
+
+            return true;
+        });
+        var loader = CatalogSnapshotTestSupport.Proxy<IRoomDataLoaderFactory>((_, _) => data);
+        using var fixture = new Fixture(initialize: room => Set(room, "_interactionClock", clock), clock: clock, loader: loader);
         IRoomManager rooms = fixture.Manager;
-        var room = fixture.Create(17);
+        Assert.True(rooms.TryLoadRoom(17, out var room));
         using var started = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         Assert.True(RoomCycle.TryStart(room, () => { started.Set(); release.Wait(); }, full));
@@ -40,6 +47,8 @@ public sealed class RoomScopeCleanupTests
             release.Set();
             await room.ProcessTask.WaitAsync(TimeSpan.FromSeconds(10));
         }
+
+        Assert.Null(await Check());
 
         async Task<uint?> Check()
         {
@@ -71,6 +80,26 @@ public sealed class RoomScopeCleanupTests
     }
 
     [Fact]
+    public async Task PlannedShutdownWaitsForRoomSavesBeyondTheCrashLimit()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var fixture = new Fixture(() => { entered.Set(); release.Wait(); });
+        fixture.Create(1);
+        var closing = OwnThread(() => fixture.Manager.Dispose());
+
+        try {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            await Task.Delay(TimeSpan.FromSeconds(5.5));
+            Assert.False(closing.IsCompleted);
+        }
+        finally {
+            release.Set();
+            await closing.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
     public async Task ShutdownSavesOtherRoomsWhenOneFailsAndOneHoldsItsLock()
     {
         using var fixture = new Fixture();
@@ -90,7 +119,7 @@ public sealed class RoomScopeCleanupTests
 
         try {
             Assert.True(held.Wait(TimeSpan.FromSeconds(10)));
-            await OwnThread(fixture.Manager.Dispose).WaitAsync(TimeSpan.FromSeconds(8));
+            await OwnThread(() => fixture.Manager.Dispose(crash: true)).WaitAsync(TimeSpan.FromSeconds(8));
             Assert.True(healthy.MDisposed);
             Assert.False(fixture.Manager.TryGetRoom(broken.Id, out _));
         }
@@ -339,7 +368,7 @@ public sealed class RoomScopeCleanupTests
         private readonly ScopedRoomFactory _factory;
         public int Disposed;
         public RoomManager Manager { get; }
-        public Fixture(Action? dispose = null, Action<Room>? initialize = null, TimeProvider? clock = null)
+        public Fixture(Action? dispose = null, Action<Room>? initialize = null, TimeProvider? clock = null, IRoomDataLoaderFactory? loader = null)
         {
             var services = new ServiceCollection();
             services.AddSingleton<Plus.HabboHotel.Achievements.IAchievementManager>(TestRoomAchievements.Unused);
@@ -348,7 +377,7 @@ public sealed class RoomScopeCleanupTests
             services.AddScoped<IRoomComponent>(provider => new MinimalComponent(provider.GetRequiredService<Probe>(), initialize));
             _provider = services.BuildServiceProvider();
             _factory = new ScopedRoomFactory(_provider.GetRequiredService<IServiceScopeFactory>(), TestLogging.Navigation, TestLogging.Factory);
-            Manager = new RoomManager(NullLogger<RoomManager>.Instance, null!, null!, clock ?? TimeProvider.System, _factory, new TestRoomDataLoaderFactory());
+            Manager = new RoomManager(NullLogger<RoomManager>.Instance, null!, null!, clock ?? TimeProvider.System, _factory, loader ?? new TestRoomDataLoaderFactory());
         }
         public Room Create(uint id)
         {

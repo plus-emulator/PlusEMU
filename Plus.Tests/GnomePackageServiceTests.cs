@@ -305,6 +305,48 @@ public sealed class GnomePackageServiceTests
         Assert.Null(world.Room.GetRoomItemHandler().GetItem(13));
     }
 
+    [FoundationRuntimeDatabaseFact]
+    public Task GnomeFoodCommitsWithThePetAndOpenedPackage() => FoundationRuntimeDatabase.Run((database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO users (id, username) VALUES (1, 'owner');
+            INSERT INTO rooms (id, owner, model_name) VALUES (42, 1, 'model_a');
+            INSERT INTO items (id, user_id, room_id, base_item, extra_data) VALUES (7, 1, 42, 100, '');
+            CREATE TRIGGER reject_food BEFORE INSERT ON items FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='food failed'
+            """);
+        var world = World();
+        var food = new ItemDefinition { Id = 320, ItemName = "petfood3", Type = ItemType.Floor };
+        var definitions = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((_, _) => new Dictionary<uint, ItemDefinition> { [320] = food });
+        var service = new GnomePackageService(new GnomePackageStore(database, NullLogger<GnomePackageStore>.Instance), definitions,
+            new ItemFactory(database), world.Clock);
+
+        try {
+            service.Open(world.Room, world.Client, 7, "Pixel");
+        }
+        catch (MySqlException error) when (error.SqlState == "45000") { }
+
+        Assert.Equal(7, connection.QuerySingle<int>("SELECT id FROM items"));
+        Assert.Empty(connection.Query<int>("SELECT id FROM bots"));
+        Assert.Empty(connection.Query<int>("SELECT id FROM bots_petdata"));
+        Assert.Same(world.Item, world.Room.GetRoomItemHandler().GetItem(7));
+        Assert.Empty(world.Client.GetHabbo().Inventory!.Furniture.AllItems);
+        Assert.DoesNotContain(world.Packets, packet => packet.Header == ServerPacketHeader.CheckGnomeNameComposer);
+
+        connection.Execute("DROP TRIGGER reject_food");
+        world.Packets.Clear();
+        service.Open(world.Room, world.Client, 7, "Pixel");
+
+        Assert.Null(world.Room.GetRoomItemHandler().GetItem(7));
+        Assert.Equal(320, connection.QuerySingle<int>("SELECT base_item FROM items WHERE user_id=1 AND room_id=0"));
+        Assert.Single(world.Client.GetHabbo().Inventory!.Furniture.AllItems);
+        var petId = connection.QuerySingle<int>("SELECT id FROM bots WHERE user_id=1 AND room_id=42 AND name='Pixel'");
+        Assert.True(world.Room.GetRoomUserManager().TryGetPet(petId, out _));
+        var order = new[] { ServerPacketHeader.CheckGnomeNameComposer, ServerPacketHeader.FurniListNotificationComposer };
+        Assert.Equal(order, world.Packets.Select(packet => packet.Header).Where(order.Contains).ToArray());
+
+        return Task.CompletedTask;
+    });
+
     [PetPlacementDatabaseFact]
     public void StoreCommitsPetAndPackageTogetherAndRollsBackExactMismatchOrSecondWriteFailure()
     {

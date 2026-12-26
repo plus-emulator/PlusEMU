@@ -89,6 +89,27 @@ public sealed class UserGrantDatabaseTests : IDisposable
     }
 
     [RconGrantDatabaseFact]
+    public async Task ARejectedPluginKeyReturnsTheStorageErrorWithoutPaying()
+    {
+        var launcher = new FakeLauncher();
+        await using var harness = new PluginHarness(launcher: launcher).Add("echo");
+        await using var manager = PluginManagerFor(harness);
+        await manager.StartAsync();
+        Sql("CREATE TRIGGER reject_plugin_key BEFORE INSERT ON plugin_once_keys FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Rejected key'");
+
+        try {
+            var gift = WireCodec.Encode(new CurrencyChange(User, -1, 50, "gift", true));
+            var result = await launcher.Current.CallAsync(0, CallKind.PlayerCurrency, gift).WaitAsync(Pause);
+            Assert.Equal(CallStatus.Invalid, result.Status);
+            Assert.Equal("The storage could not claim a once-only key.", result.Error);
+            AssertUntouched();
+        }
+        finally {
+            Sql("DROP TRIGGER reject_plugin_key");
+        }
+    }
+
+    [RconGrantDatabaseFact]
     public async Task APluginRetryAfterAFailedBalancePacketDoesNotPayTwice()
     {
         var (habbo, client) = Online(User, 100);

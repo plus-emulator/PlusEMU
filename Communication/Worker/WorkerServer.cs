@@ -107,7 +107,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
         };
         client.DisconnectRequested = () => Send(new(Operation.Close, id));
 
-        var state = open.State == null ? null : JsonSerializer.Deserialize<Session>(open.State);
+        var state = open.State is { } saved ? JsonSerializer.Deserialize<Session>(saved.Span) : null;
 
         if (state != null) {
             client.RecordMachineId(state.MachineId);

@@ -587,7 +587,7 @@ public abstract class GameClient
         }
     }
 
-    internal void SendEncoded(byte[] buffer, Func<bool>? canSend = null)
+    internal void SendEncoded(Memory<byte> buffer, Func<bool>? canSend = null)
     {
         if (!SupportsLegacyCrypto || _outgoingRc4 == null) {
             SendEncodedCore(buffer, canSend);
@@ -600,10 +600,10 @@ public abstract class GameClient
         }
     }
 
-    private void SendEncodedCore(byte[] buffer, Func<bool>? canSend)
+    private void SendEncodedCore(Memory<byte> buffer, Func<bool>? canSend)
     {
         var args = new SocketAsyncEventArgs();
-        args.SetBuffer(buffer.AsMemory());
+        args.SetBuffer(buffer);
         args.Completed += static (_, completed) => completed.Dispose();
 
         try {
@@ -617,8 +617,8 @@ public abstract class GameClient
 
             if (SupportsLegacyCrypto && _outgoingRc4 != null) {
                 buffer = buffer.ToArray();
-                _outgoingRc4.Transform(buffer);
-                args.SetBuffer(buffer.AsMemory());
+                _outgoingRc4.Transform(buffer.Span);
+                args.SetBuffer(buffer);
             }
 
             // Without an attached transport nothing is pending, so the args are released like a completed send.

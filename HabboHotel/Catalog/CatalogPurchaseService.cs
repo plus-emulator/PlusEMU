@@ -248,7 +248,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                 break;
             case CatalogProductType.Badge:
-                if (inventory.Badges.HasBadge(product.BadgeCode)) {
+                if (_badgeManager.Badges.TryGetValue(product.BadgeCode.ToUpper(), out var definition) && inventory.Badges.HasBadge(definition.Code)) {
                     session.Send(new PurchaseErrorComposer(PurchaseError.Rejected));
 
                     return false;

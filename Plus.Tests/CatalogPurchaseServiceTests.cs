@@ -402,7 +402,8 @@ public sealed class CatalogPurchaseServiceTests
     [Fact]
     public void AnOwnedBadgeIsRejectedEvenWhenTheOfferUsesAnotherCase()
     {
-        var badges = new RecordingBadges(stores: false) {
+        var badges = new RecordingBadges(stores: false)
+        {
             Badges = new Dictionary<string, BadgeDefinition> { ["WELCOME"] = new() { Code = "Welcome" } }
         };
         var context = Context(product: new CatalogProduct { Type = CatalogProductType.Badge, BadgeCode = "welcome" }, badges: badges);

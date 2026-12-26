@@ -82,10 +82,11 @@ public class RewardManager : IRewardManager, IStartable
                         return false;
                     }
 
-                    if (reward.Type == RewardType.Badge && user.Inventory?.Badges.HasBadge(reward.RewardData) != true) {
+                    if (reward.Type == RewardType.Badge) {
                         badge = _badgeManager.StoreBadge(connection, transaction, user, reward.RewardData);
 
-                        return badge != null;
+                        return badge != null || _badgeManager.Badges.TryGetValue(reward.RewardData.ToUpper(), out var definition)
+                            && user.Inventory?.Badges.HasBadge(definition.Code) == true;
                     }
 
                     return true;

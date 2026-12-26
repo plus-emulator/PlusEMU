@@ -309,8 +309,8 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                 foreach (var code in offer.AttachedBadges) {
                     if (!attachedBadges.Contains(code, StringComparer.OrdinalIgnoreCase) &&
-                        _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), code)) {
-                        attachedBadges.Add(code);
+                        _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), code) is { } stored) {
+                        attachedBadges.Add(stored);
                     }
                 }
 
@@ -459,11 +459,14 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     break;
                 }
             case CatalogProductType.Badge: {
-                    if (!ChargePurchase((connection, transaction) => _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), product.BadgeCode))) {
+                    string? badge = null;
+
+                    if (!ChargePurchase((connection, transaction) =>
+                        (badge = _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), product.BadgeCode)) != null)) {
                         return false;
                     }
 
-                    _badgeManager.PublishBadge(session.GetHabbo(), product.BadgeCode);
+                    _badgeManager.PublishBadge(session.GetHabbo(), badge!);
                     session.Send(new FurniListNotificationComposer(0, 4));
                     break;
                 }

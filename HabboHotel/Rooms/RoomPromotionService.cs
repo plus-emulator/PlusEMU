@@ -81,7 +81,7 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
     public Task Purchase(GameClient session, PurchaseRoomPromotionRequest request)
     {
         var habbo = session.GetHabbo();
-        var publishBadge = false;
+        string? badge = null;
         RoomData data;
         RoomEventSnapshot snapshot;
         string name;
@@ -115,7 +115,7 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
             if (!rewards.Charge(habbo, offer.CostCredits, offer.CostPoints, offer.PointsType, (connection, transaction) =>
                 {
                     store.Save(connection, transaction, data.Id, habbo.Id, promotion);
-                    publishBadge = habbo.Inventory?.Badges.HasBadge("RADZZ") == false && badges.StoreBadge(connection, transaction, habbo, "RADZZ");
+                    badge = badges.StoreBadge(connection, transaction, habbo, "RADZZ");
 
                     return true;
                 }, ClubRewards.EligibleCatalogPurchase(offer.LocalizationKey))) {
@@ -126,8 +126,8 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
             snapshot = RoomEventSnapshot.Capture(data, promotion);
         }
 
-        if (publishBadge) {
-            badges.PublishBadge(habbo, "RADZZ");
+        if (badge != null) {
+            badges.PublishBadge(habbo, badge);
         }
 
         if (offer.CostCredits > 0) {

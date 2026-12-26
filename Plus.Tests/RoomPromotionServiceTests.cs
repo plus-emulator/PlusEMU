@@ -64,6 +64,12 @@ public sealed class RoomPromotionServiceTests
         Assert.Equal(1, context.StatusUpdates);
         Assert.Equal([ServerPacketHeader.BadgesComposer, ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.FurniListNotificationComposer,
             ServerPacketHeader.CreditBalanceComposer, ServerPacketHeader.PurchaseOKComposer], context.Sent.Select(packet => packet.Header).ToArray());
+
+        connection.Execute("CREATE TRIGGER reject_badge BEFORE INSERT ON user_badges FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='duplicate grant'");
+        context.Sent.Clear();
+        await context.Service.Purchase(context.Client, request);
+        Assert.Equal(94, context.Habbo.Credits);
+        Assert.Equal([ServerPacketHeader.CreditBalanceComposer, ServerPacketHeader.PurchaseOKComposer], context.Sent.Select(packet => packet.Header).ToArray());
     });
 
     [Fact]
@@ -344,7 +350,7 @@ public sealed class RoomPromotionServiceTests
             Service = new(Loader, Proxy<IRoomManager>((_, args) => { args[1] = null; return false; }), store ?? Store,
                 Proxy<IWordFilterManager>((_, args) => args[0]),
                 Proxy<ISettingsManager>((_, _) => "120"),
-                badges ?? Proxy<IBadgeManager>((_, _) => throw new InvalidOperationException("Unexpected badge write.")),
+                badges ?? new BadgeManager(null!, null!, NullLogger<BadgeManager>.Instance),
                 Proxy<IMessengerDataLoader>((method, _) =>
                 {
                     if (method == nameof(IMessengerDataLoader.BroadcastStatusUpdate)) {

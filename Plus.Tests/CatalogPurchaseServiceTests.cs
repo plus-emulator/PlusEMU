@@ -1110,11 +1110,11 @@ public sealed class CatalogPurchaseServiceTests
 
             return Task.CompletedTask;
         }
-        public bool StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code)
+        public string? StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code)
         {
             Transaction = transaction;
 
-            return stores;
+            return stores ? code : null;
         }
         public void PublishBadge(Habbo habbo, string code) => Published.Add(code);
         public Task RemoveBadge(Habbo habbo, string badge) => throw new NotSupportedException();

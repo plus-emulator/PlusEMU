@@ -46,23 +46,20 @@ public class BadgeManager : IBadgeManager, IStartable
         connection.Open();
         using var transaction = connection.BeginTransaction();
 
-        if (StoreBadge(connection, transaction, habbo, code)) {
+        if (StoreBadge(connection, transaction, habbo, code) is { } stored) {
             transaction.Commit();
-            PublishBadge(habbo, code);
+            PublishBadge(habbo, stored);
         }
 
         return Task.CompletedTask;
     }
 
     // Badges are given to and taken from the loaded inventory; without one nothing is written.
-    public bool StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code)
+    public string? StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code)
     {
-        if (habbo.Inventory is not { } inventory || inventory.Badges.HasBadge(code)) {
-            return false;
-        }
-
-        if (!_badges.TryGetValue(code.ToUpper(), out var badge) || badge.RequiredRight.Length > 0 && !habbo.Access.Can(badge.RequiredRight)) {
-            return false;
+        if (habbo.Inventory is not { } inventory || !_badges.TryGetValue(code.ToUpper(), out var badge)
+            || inventory.Badges.HasBadge(badge.Code) || badge.RequiredRight.Length > 0 && !habbo.Access.Can(badge.RequiredRight)) {
+            return null;
         }
 
         connection.Execute("REPLACE INTO `user_badges` (`user_id`,`badge_id`,`badge_slot`) VALUES (@userId, @badge, '0');", new
@@ -71,7 +68,7 @@ public class BadgeManager : IBadgeManager, IStartable
             badge = badge.Code
         }, transaction);
 
-        return true;
+        return badge.Code;
     }
 
     public void PublishBadge(Habbo habbo, string code)

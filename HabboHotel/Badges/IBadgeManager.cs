@@ -9,8 +9,8 @@ public interface IBadgeManager
     Task Init();
     Task GiveBadge(Habbo habbo, string code);
 
-    // Checks and writes the badge row inside the caller's transaction; false when the user cannot be given the badge.
-    bool StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code);
+    // Returns the badge code as stored, or null if no badge was granted.
+    string? StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code);
 
     // Adds a stored badge to the loaded inventory and tells the client.
     void PublishBadge(Habbo habbo, string code);

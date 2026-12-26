@@ -128,7 +128,7 @@ public sealed class RewardManagerMariaDbTests
                 storing.Set();
                 Assert.True(release.Wait(TimeSpan.FromSeconds(10)));
 
-                return true;
+                return "LOGIN";
             }
 
             Assert.Equal(nameof(IBadgeManager.PublishBadge), method);

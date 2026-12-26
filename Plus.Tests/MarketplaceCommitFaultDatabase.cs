@@ -5,13 +5,19 @@ using Plus.Database;
 
 namespace Plus.Tests;
 
-internal sealed class MarketplaceCommitFaultDatabase(IDatabase source, bool commit, bool recoveryAvailable = true, bool plainError = false) : IDatabase
+internal sealed class MarketplaceCommitFaultDatabase(IDatabase source, bool commit, bool recoveryAvailable = true, bool plainError = false, int skip = 0) : IDatabase
 {
     private int _connections;
     public bool IsConnected() => source.IsConnected();
     public IDbConnection Connection()
     {
-        if (Interlocked.Increment(ref _connections) > 1) {
+        var number = Interlocked.Increment(ref _connections) - skip;
+
+        if (number <= 0) {
+            return source.Connection();
+        }
+
+        if (number > 1) {
             return recoveryAvailable ? source.Connection() : throw new CommitFailure();
         }
 

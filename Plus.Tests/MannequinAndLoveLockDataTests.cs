@@ -61,7 +61,16 @@ public sealed class MannequinAndLoveLockDataTests
     [InlineData("hd-180-1.ch-1-1.lg-2-2", "ch-9-9.cc-8-8", "hd-180-1.ch-9-9.cc-8-8")]
     [InlineData("hd-180-1.hr-3-3.wa-4-4.ca-5-5.ea-6-6", "ch-9-9.lg-7-7", "hd-180-1.hr-3-3.ea-6-6.ch-9-9.lg-7-7")]
     [InlineData("hd-180-1.hr-3-3", "hd-99-9.hr-88-8.ch-9-9", "hd-180-1.hr-3-3.ch-9-9")]
-    public void WearingAMannequinChangesAllClothesAndNothingElse(string look, string outfit, string expected)
+    public void WearingAMannequinChangesAllClothesAndNothingElse(string look, string outfit, string expected) =>
+        Assert.Equal(("M", expected), Worn(look, $"m\u0005{outfit}\u0005Summer"));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("0")]
+    public void AMannequinWithoutAnOutfitGivesThePlainOneItShows(string stored) =>
+        Assert.Equal(("M", "hd-180-1.ch-210-1321.lg-285-92"), Worn("hd-180-1.ch-1-1", stored));
+
+    private static (string Gender, string Figure)? Worn(string look, string stored)
     {
         FigureUpdateRequest? worn = null;
         var profiles = CatalogSnapshotTestSupport.Proxy<IUserProfileService>((method, args) =>
@@ -72,11 +81,11 @@ public sealed class MannequinAndLoveLockDataTests
             return null;
         });
         var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = 7, Look = look, Gender = "M" });
-        var item = new Item { Id = 5, Definition = Definition(InteractionType.Mannequin), ExtraData = FurniExtraData.Load(Definition(InteractionType.Mannequin), $"m\u0005{outfit}\u0005Summer", keepLegacy: true) };
+        var item = new Item { Id = 5, Definition = Definition(InteractionType.Mannequin), ExtraData = FurniExtraData.Load(Definition(InteractionType.Mannequin), stored, keepLegacy: true) };
 
         new InteractorMannequin(profiles).OnTrigger(client, item, 0, false);
 
-        Assert.Equal(new("m", expected), worn);
+        return worn is { } request ? (request.Gender.ToUpperInvariant(), request.Figure) : null;
     }
 
     private static (string, string)[] Map(FurnitureDataSnapshot data) => [.. Assert.IsType<FurnitureDataSnapshot.Map>(data).Values.Select(pair => (pair.Key, pair.Value))];

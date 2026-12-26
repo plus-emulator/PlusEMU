@@ -116,6 +116,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
         }
 
         if (signal != null) {
+            start.Environment["SHELL"] = "/bin/sh";
             start.Environment["PLUS_HOST"] = start.FileName;
             start.FileName = "script";
             start.ArgumentList.Add("-qefc");
@@ -220,7 +221,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
 
                 try {
                     await Signal(worker, "-STOP");
-                    await Task.Delay(TimeSpan.FromSeconds(16));
+                    await Task.Delay(TimeSpan.FromSeconds(46));
                 }
                 finally {
                     await Signal(worker, "-CONT");

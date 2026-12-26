@@ -20,7 +20,8 @@ public sealed class RoomScopeCleanupTests
     public async Task HealthChecksCountOnlyTheCurrentPass()
     {
         var clock = new CycleClock();
-        using var fixture = new Fixture(initialize: room => Set(room, "_interactionClock", clock), clock: clock);
+        using var fixture = new Fixture(initialize: room => Set(room, "_interactionClock", clock), clock: new CycleClock());
+        fixture.Manager.OnCycle();
         var room = fixture.Create(17);
 
         for (var pass = 0; pass < 2; pass++) {

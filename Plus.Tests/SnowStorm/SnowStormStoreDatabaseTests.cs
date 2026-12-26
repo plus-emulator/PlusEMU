@@ -36,6 +36,19 @@ public class SnowStormStoreDatabaseTests
     }
 
     [SnowStormDatabaseFact]
+    public void SnowStormRefundOnlyReturnsAReservedGameOnce()
+    {
+        WithSchema(connectionString =>
+        {
+            var store = new SnowStormStore(new HabbiconDatabaseTests.TestDatabase(connectionString));
+            Assert.True(store.TryConsumeGame(1, Today, 1));
+            store.RefundGame(1);
+            store.RefundGame(1);
+            Assert.Equal(new SnowStormAccount(0, 1, 1), store.GetAccount(1, Today));
+        });
+    }
+
+    [SnowStormDatabaseFact]
     public void SnowStormCommitsEntriesWithTheWholeResult()
     {
         WithSchema(connectionString =>

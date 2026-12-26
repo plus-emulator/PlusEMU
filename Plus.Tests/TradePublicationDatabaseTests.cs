@@ -32,7 +32,7 @@ public sealed class TradePublicationDatabaseTests
             OwnerId = 7,
             Definition = new ItemDefinition { Type = ItemType.Floor, InteractionType = InteractionType.Exchange, BehaviourData = 10 }
         };
-        var inventory = sender.Habbo.Inventory.Furniture;
+        var inventory = sender.Habbo.Inventory!.Furniture;
         Assert.True(inventory.AddItem(coin));
         var settings = new TestRoomSettings(new() { ["trading.auto_exchange_redeemables"] = "1" });
         var beforeReturn = new List<(bool OwnsCoin, int Credits)>();

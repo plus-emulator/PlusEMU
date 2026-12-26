@@ -1,9 +1,7 @@
 using System.Collections.Immutable;
-using System.Data;
 using System.Globalization;
 using Dapper;
 using Plus.Database;
-using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Games.SnowStorm;
@@ -216,51 +214,22 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
 
     public SnowStormTokenOffer? Purchase(Habbo habbo, int offerId)
     {
-        lock (habbo.WalletSync) {
-            return MarketplaceCommit.Guard(habbo, Buy);
+        if (habbo.WalletClosed) {
+            return null;
         }
 
-        SnowStormTokenOffer? Buy()
-        {
-            if (habbo.WalletClosed) {
-                return null;
-            }
+        using var connection = database.Connection();
+        var offer = connection.QuerySingleOrDefault<SnowStormTokenOffer>(OfferSelect + " WHERE id = @offerId AND enabled = 1", new { offerId });
 
-            using var connection = database.Connection();
-            connection.Open();
-            // The locked writes must see rows committed after the offer read; REPEATABLE READ refuses that on MariaDB 11.6 and newer.
-            using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
-            var offer = connection.QuerySingleOrDefault<SnowStormTokenOffer>(OfferSelect + " WHERE id = @offerId AND enabled = 1", new { offerId }, transaction);
-
-            if (offer == null || offer.Games <= 0 || offer.PriceCredits < 0 || offer.PricePoints < 0 || offer.PricePoints > 0 && !ActivityPointType.IsValid(offer.PointsType)) {
-                return null;
-            }
-
-            var credits = (long)habbo.Credits - offer.PriceCredits;
-            var points = offer.PricePoints > 0 ? (long)habbo.Currencies[offer.PointsType] - offer.PricePoints : 0;
-
-            if (credits < 0 || points < 0 ||
-                connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @id FOR UPDATE", new { id = habbo.Id }, transaction) == null) {
-                return null;
-            }
-
-            connection.Execute("UPDATE users SET credits = @credits WHERE id = @id", new { id = habbo.Id, credits }, transaction);
-
-            if (offer.PricePoints > 0) {
-                UserCurrencyStore.Set(connection, habbo.Id, offer.PointsType, (int)points, transaction);
-            }
-
-            connection.Execute("INSERT INTO snowwar_game_tokens (user_id, games) VALUES (@id, @games) ON DUPLICATE KEY UPDATE games = games + VALUES(games)",
-                new { id = habbo.Id, games = offer.Games }, transaction);
-            UserMaintenanceStore.CommitWallet(transaction);
-            habbo.Credits = (int)credits;
-
-            if (offer.PricePoints > 0) {
-                habbo.Currencies[offer.PointsType] = (int)points;
-            }
-
-            return offer;
+        if (offer == null || offer.Games <= 0 || offer.PriceCredits < 0 || offer.PricePoints < 0 || offer.PricePoints > 0 && !ActivityPointType.IsValid(offer.PointsType)) {
+            return null;
         }
+
+        var paid = WalletTransaction.Apply(connection, habbo, -offer.PriceCredits, offer.PricePoints == 0 ? [] : [new(offer.PointsType, -offer.PricePoints)],
+            (db, transaction) => db.Execute("INSERT INTO snowwar_game_tokens (user_id, games) VALUES (@id, @games) ON DUPLICATE KEY UPDATE games = games + VALUES(games)",
+                new { habbo.Id, offer.Games }, transaction) > 0);
+
+        return paid ? offer : null;
     }
 
     /// <summary>Free games and weeks are counted in UTC days.</summary>

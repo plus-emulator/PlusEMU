@@ -508,7 +508,7 @@ public sealed class GnomePackageServiceTests
 
         public Action<GnomePackageRequest>? Before;
         public bool Fail;
-        public Pet? Open(GnomePackageRequest request)
+        public Pet? Open(GnomePackageRequest request, Action<IDbConnection, IDbTransaction>? storeFood)
         {
             Before?.Invoke(request);
             Requests.Add(request);

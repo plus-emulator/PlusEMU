@@ -584,6 +584,7 @@ public sealed class UserGrantDatabaseTests : IDisposable
 
             inner.Save(habbo);
         }
+        public void SaveOnline(Habbo habbo) => inner.SaveOnline(habbo);
         public void MarkOnline(GameClient session, int userId) => inner.MarkOnline(session, userId);
         public void SetProfileValue(int userId, string column, object? value) => inner.SetProfileValue(userId, column, value);
     }

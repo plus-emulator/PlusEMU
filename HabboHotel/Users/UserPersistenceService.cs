@@ -7,7 +7,7 @@ namespace Plus.HabboHotel.Users;
 public interface IUserPersistenceService
 {
     void Save(Habbo habbo);
-    void SaveOnline(Habbo habbo) => throw new NotSupportedException();
+    void SaveOnline(Habbo habbo);
 
     /// <summary>Marks the account online for a session that just registered, unless it already closed or was replaced.</summary>
     void MarkOnline(GameClient session, int userId);
@@ -30,7 +30,7 @@ public sealed class UserPersistenceService(IDatabase database, TimeProvider cloc
             lock (Presence(habbo.Id)) {
                 var current = clients.GetClientByUserId(habbo.Id);
 
-                if (current != null && !ReferenceEquals(current, habbo.Client)) {
+                if (current != null && !ReferenceEquals(current.GetHabbo(), habbo)) {
                     return;
                 }
 

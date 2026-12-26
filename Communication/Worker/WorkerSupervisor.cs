@@ -40,10 +40,21 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                     }
                 }
 
-                var (process, input, output) = ChildProcess.Start(new(ChildProcess.Executable),
-                    [.. ChildProcess.Arguments("--worker"), JsonSerializer.Serialize(_start), .. arguments]);
-                using var child = process;
-                using var pipe = GameMessage.Connect(output, input);
+                (Process Process, Stream ToChild, Stream FromChild) launched;
+
+                try {
+                    launched = ChildProcess.Start(new(ChildProcess.Executable),
+                        [.. ChildProcess.Arguments("--worker"), JsonSerializer.Serialize(_start), .. arguments]);
+                }
+                catch (Exception error) when (_start.Restarting) {
+                    var retry = restart.Take();
+                    logger.LogError(error, "Could not start worker. Retrying in {Delay}", retry);
+                    await Task.WhenAny(Task.Delay(retry), _stop.Task);
+                    continue;
+                }
+
+                using var child = launched.Process;
+                using var pipe = GameMessage.Connect(launched.FromChild, launched.ToChild);
                 var worker = new Worker(pipe, gateway, hotelView, logger, _stop, _start);
                 _pipe = pipe;
                 pipe.Start(worker);

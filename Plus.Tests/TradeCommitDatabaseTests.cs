@@ -32,23 +32,21 @@ public sealed class TradeCommitDatabaseTests
             var swap = new TradeTransfer[] { new(1, 10, 20, false), new(3, 20, 10, false) };
             (int, int, int, int, int) State() => connection.QuerySingle<(int, int, int, int, int)>(
                 "SELECT (SELECT user_id FROM items WHERE id=1),(SELECT user_id FROM items WHERE id=3),(SELECT credits FROM users WHERE id=10),(SELECT credits FROM users WHERE id=20),(SELECT COUNT(*) FROM logs_client_trade)");
-            var applied = 0;
 
-            // the in-memory step refuses: the rows, the credits and the log roll back together
-            Assert.False(store.Commit(swap, 10, 20, 150, 250, "1;", "3;", () => { applied++; return false; }));
+            connection.Execute("CREATE TRIGGER refuse BEFORE INSERT ON logs_client_trade FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'");
+            Assert.Throws<MySqlException>(() => store.Commit(swap, 10, 20, 150, 250, "1;", "3;"));
             Assert.Equal((10, 20, 100, 200, 0), State());
+            connection.Execute("DROP TRIGGER refuse");
 
-            // an item the sender no longer owns: nothing is written and the in-memory step never runs
-            Assert.False(store.Commit([new(2, 20, 10, false)], 10, 20, 150, 250, "", "2;", () => { applied++; return true; }));
+            Assert.False(store.Commit([new(2, 20, 10, false)], 10, 20, 150, 250, "", "2;"));
             Assert.Equal((10, 20, 100, 200, 0), State());
-            Assert.Equal(1, applied);
 
             // a credit row that does not exist: the transfers roll back
-            Assert.False(store.Commit(swap, 10, 99, 150, 250, "1;", "3;", () => true));
+            Assert.False(store.Commit(swap, 10, 99, 150, 250, "1;", "3;"));
             Assert.Equal((10, 20, 100, 200, 0), State());
 
             // a redeemed item is deleted from the sender, a traded one changes owner, credits are set and the log is written
-            Assert.True(store.Commit([new(1, 10, 20, false), new(3, 20, 10, true)], 10, 20, 130, 170, "1;", "3;", () => true));
+            Assert.True(store.Commit([new(1, 10, 20, false), new(3, 20, 10, true)], 10, 20, 130, 170, "1;", "3;"));
             Assert.Equal((20, 130, 170, 1), connection.QuerySingle<(int, int, int, int)>(
                 "SELECT (SELECT user_id FROM items WHERE id=1),(SELECT credits FROM users WHERE id=10),(SELECT credits FROM users WHERE id=20),(SELECT COUNT(*) FROM logs_client_trade)"));
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM items WHERE id=3"));

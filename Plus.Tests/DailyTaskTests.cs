@@ -530,6 +530,14 @@ public sealed class DailyTaskTests
         new(id, $"task{id}_G", action, DailyTaskDefinition.ParseParameters(parameters), action, repeats, "", "", bonus, weight,
             rewards ?? [new DailyTaskReward(DailyTaskReward.Currency, "0", "", 25)]);
 
+    internal static void CompleteDailyQuests(GameClient client, IMysteryBoxService service, TestMysteryBoxStore boxes)
+    {
+        var (manager, store, _) = Manager([Definition(1, "wave")], mysteryBoxes: service);
+        store.Boxes = boxes;
+        manager.Progress(client, "wave");
+        manager.Dispose();
+    }
+
     private static (DailyTaskManager Manager, FakeStore Store, Clock Clock) Manager(IReadOnlyList<DailyTaskDefinition>? regular = null,
         List<GameClient>? clients = null, IMysteryBoxService? mysteryBoxes = null)
     {
@@ -588,6 +596,7 @@ public sealed class DailyTaskTests
     {
         private long _nextId = 1;
         public List<UserDailyTask> Rows { get; } = [];
+        public TestMysteryBoxStore? Boxes { get; set; }
         public bool FailClaims { get; set; }
         public int Claims { get; private set; }
 
@@ -621,6 +630,10 @@ public sealed class DailyTaskTests
 
             row.Progress = progress;
             row.Status = status;
+
+            if (key != null) {
+                Boxes?.GiveKey(userId, key);
+            }
 
             return true;
         }

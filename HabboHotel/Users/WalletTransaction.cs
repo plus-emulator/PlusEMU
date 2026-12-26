@@ -6,6 +6,7 @@ namespace Plus.HabboHotel.Users;
 
 internal static class WalletTransaction
 {
+    /// <summary>Commits the store writes and balance changes together, then updates the live wallet.</summary>
     public static bool Apply(IDatabase database, Habbo user, int credits, int points, int pointsType,
         Func<IDbConnection, IDbTransaction, bool> store)
     {
@@ -14,10 +15,10 @@ internal static class WalletTransaction
                 return false;
             }
 
-            var balance = checked(user.Credits + credits);
-            var activity = checked(user.Currencies[pointsType] + points);
+            var balance = (long)user.Credits + credits;
+            var activity = (long)user.Currencies[pointsType] + points;
 
-            if (balance < 0 || activity < 0) {
+            if (balance is < 0 or > int.MaxValue || activity is < 0 or > int.MaxValue) {
                 return false;
             }
 
@@ -35,14 +36,14 @@ internal static class WalletTransaction
             }
 
             if (points != 0) {
-                UserCurrencyStore.Set(connection, user.Id, pointsType, activity, transaction);
+                UserCurrencyStore.Set(connection, user.Id, pointsType, (int)activity, transaction);
             }
 
             Commit(user, transaction);
-            user.Credits = balance;
+            user.Credits = (int)balance;
 
             if (points != 0) {
-                user.Currencies[pointsType] = activity;
+                user.Currencies[pointsType] = (int)activity;
             }
 
             return true;

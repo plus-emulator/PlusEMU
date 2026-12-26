@@ -370,6 +370,29 @@ public sealed class AchievementPersistenceTests
     }
 
     [RoomComponentDatabaseFact]
+    public async Task AFirstLevelDoesNotBlockTheFirstLevelOfAnotherPlayer()
+    {
+        using var fixture = new Fixture();
+        using var other = fixture.Database.Connection();
+        other.Open();
+        other.Execute("""
+            CREATE TRIGGER hold_level BEFORE INSERT ON user_achievements FOR EACH ROW
+                SET @held = IF(NEW.userid = 7, GET_LOCK(DATABASE(), 10), 0);
+            SELECT GET_LOCK(DATABASE(), 0);
+            SET innodb_lock_wait_timeout = 0;
+            """);
+        var level = Task.Run(() => fixture.Manager().ProgressAchievement(fixture.Client, Group, 1));
+
+        while (!level.IsCompleted && other.ExecuteScalar<int>("SELECT COUNT(*) FROM information_schema.processlist WHERE db = DATABASE() AND state = 'User lock'") == 0) {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(1, other.Execute("INSERT INTO user_achievements(userid,`group`,level,progress) VALUES(8,'ACH_Test',1,1)"));
+        other.Execute("DO RELEASE_LOCK(DATABASE())");
+        Assert.True(await level);
+    }
+
+    [RoomComponentDatabaseFact]
     public void AnAlreadyStoredAchievementLevelCannotPayAgain()
     {
         using var fixture = new Fixture();

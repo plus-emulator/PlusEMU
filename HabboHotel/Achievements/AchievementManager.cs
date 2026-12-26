@@ -130,7 +130,7 @@ public class AchievementManager : IAchievementManager, IStartable
                 using var transaction = connection.BeginTransaction();
                 connection.ExecuteScalar<int>("SELECT id FROM users WHERE id = @Id FOR UPDATE", row, transaction);
 
-                if (connection.ExecuteScalar<int?>("SELECT level FROM user_achievements WHERE userid = @Id AND `group` = @group FOR UPDATE", row, transaction) >= unlock.Level) {
+                if (connection.ExecuteScalar<int?>("SELECT level FROM user_achievements WHERE userid = @Id AND `group` = @group", row, transaction) >= unlock.Level) {
                     return false;
                 }
 

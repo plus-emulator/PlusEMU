@@ -23,7 +23,7 @@ internal sealed class SnowStormParticipant(GameClient session, int userId, strin
     public int TeamId { get; set; }
 
     /// <summary>A game was already used for the next match (kept when a start is aborted, so it is not charged twice).</summary>
-    public bool Paid { get; set; }
+    public SnowStormEntry? Entry { get; set; }
 
     public SnowStormLobbyPlayer LobbyPlayer() =>
         new(UserId, Name, Figure, Gender, TeamId, SnowStormSkill.Level(TotalScore), TotalScore, SnowStormSkill.ScoreToNextLevel(TotalScore));

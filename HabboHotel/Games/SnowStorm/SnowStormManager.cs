@@ -287,6 +287,7 @@ public sealed class SnowStormManager(
             member.Session.Send(new Game2UserJoinedGameComposer(player.LobbyPlayer(), false));
         }
 
+        player.Entry = null;
         lobby.Players.Add(player);
         _lobbyOf[player.UserId] = lobby;
         player.Session.Send(created ? new Game2GameCreatedComposer(lobby.Snapshot()) : new Game2GameLongDataComposer(lobby.Snapshot()));
@@ -321,8 +322,8 @@ public sealed class SnowStormManager(
             RemoveFromLobby(lobby, leaver);
 
             // A player already charged for a start that was aborted gets the game back.
-            if (leaver.Paid) {
-                Refund(userId);
+            if (leaver.Entry is { } entry) {
+                Refund(entry);
             }
         }
 
@@ -427,18 +428,18 @@ public sealed class SnowStormManager(
     private void StartGame(SnowStormLobby lobby, SnowStormSettings config)
     {
         lobby.Starting = true;
-        var unpaid = lobby.Players.Where(player => !player.Paid).Select(player => player.UserId).ToList();
+        var unpaid = lobby.Players.Where(player => player.Entry == null).Select(player => new SnowStormEntry(player.UserId)).ToList();
         Background(() =>
         {
-            var paid = new Dictionary<int, bool?>();
+            var paid = new Dictionary<SnowStormEntry, bool?>();
 
-            foreach (var userId in unpaid) {
+            foreach (var entry in unpaid) {
                 try {
-                    paid[userId] = store.TryConsumeGame(userId, SnowStormStore.Today(clock.GetUtcNow()), config.FreeGamesPerDay);
+                    paid[entry] = store.TryReserveGame(entry, SnowStormStore.Today(clock.GetUtcNow()), config.FreeGamesPerDay);
                 }
                 catch (Exception exception) {
-                    logger.LogError(exception, "Unable to use a SnowStorm game of {UserId}", userId);
-                    paid[userId] = null;
+                    logger.LogError(exception, "Unable to use a SnowStorm game of {UserId}", entry.UserId);
+                    paid[entry] = null;
                 }
             }
 
@@ -447,24 +448,25 @@ public sealed class SnowStormManager(
     }
 
     /// <param name="paid">Per unpaid player: true when a game was used, false when none was left, null on a database error.</param>
-    private void FinishStart(SnowStormLobby lobby, Dictionary<int, bool?> paid, SnowStormSettings config, DateTimeOffset now)
+    private void FinishStart(SnowStormLobby lobby, Dictionary<SnowStormEntry, bool?> paid, SnowStormSettings config, DateTimeOffset now)
     {
         lobby.Starting = false;
 
-        foreach (var (userId, result) in paid) {
+        foreach (var (entry, result) in paid) {
+            var userId = entry.UserId;
             var player = lobby.Players.FirstOrDefault(member => member.UserId == userId);
 
             if (player == null) {
                 // Left while paying.
                 if (result == true) {
-                    Refund(userId);
+                    Refund(entry);
                 }
 
                 continue;
             }
 
             if (result == true) {
-                player.Paid = true;
+                player.Entry = entry;
 
                 continue;
             }
@@ -501,7 +503,7 @@ public sealed class SnowStormManager(
             foreach (var player in lobby.Players.ToList()) {
                 RemoveFromLobby(lobby, player, notifyOthers: false);
                 player.Session.Send(new Game2StartingGameFailedComposer(JoinFailedGeneric));
-                Refund(player.UserId);
+                Refund(player.Entry!);
                 Untrack(player.UserId);
             }
 
@@ -512,7 +514,6 @@ public sealed class SnowStormManager(
         _games.Add(game);
 
         foreach (var player in game.Participants) {
-            player.Paid = false;
             _lobbyOf.Remove(player.UserId);
             _gameOf[player.UserId] = game;
         }
@@ -536,19 +537,15 @@ public sealed class SnowStormManager(
         }
     }
 
-    private void Refund(int userId)
+    private void Refund(SnowStormEntry entry)
     {
-        if (SnowStormSettings.Read(settings).FreeGamesPerDay < 0) {
-            return;
-        }
-
         Background(() =>
         {
             try {
-                store.RefundGame(userId);
+                store.RefundGame(entry);
             }
             catch (Exception exception) {
-                logger.LogError(exception, "Unable to refund a SnowStorm game to {UserId}", userId);
+                logger.LogError(exception, "Unable to refund a SnowStorm game to {UserId}", entry.UserId);
             }
         });
     }

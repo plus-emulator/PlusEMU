@@ -312,19 +312,6 @@ public partial class PlacedFurniRoomTests
     }
 
     [WiredChestDatabaseFact]
-    public async Task RegularSaveRemovesConsumedFoodWithoutAnyMoves()
-    {
-        using var db = new WiredChestDatabaseTests.Fixture();
-        InstallRoomItemStore(new RoomItemStore(db.Database));
-        var handler = _room.GetRoomItemHandler();
-        var item = SaveItem();
-        SeedBoards(db, handler, [item]);
-        Assert.True(handler.DeleteFurniture(item));
-        RunThirtySeconds();
-        await UntilSaved(() => db.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items WHERE id=501") == 0);
-    }
-
-    [WiredChestDatabaseFact]
     public async Task RegularSaveWritesPetProgressOnlyInItsRoom()
     {
         using var db = new WiredChestDatabaseTests.Fixture();

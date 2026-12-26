@@ -163,7 +163,6 @@ public partial class RoomItemHandling
         return true;
     }
 
-    private readonly HashSet<uint> _consumedItems = [];
     private readonly ConcurrentDictionary<uint, Item> _movedItems;
     private readonly ConcurrentDictionary<uint, Item> _rollers;
     private readonly Room _room;
@@ -584,21 +583,6 @@ public partial class RoomItemHandling
         return true;
     }
 
-    /// <summary>Takes a used-up furni out of the room and deletes it, as when a pet eats the last bite of its food.</summary>
-    public bool DeleteFurniture(Item item)
-    {
-        if (item.IsTemporary || !ReferenceEquals(GetItem(item.Id), item)) {
-            return false;
-        }
-
-        return RemoveRoomItemCore(item, true, () =>
-        {
-            lock (_payloadGate) {
-                _consumedItems.Add(item.Id);
-            }
-        });
-    }
-
     private bool RemoveRoomItem(Item item) => RemoveRoomItemCore(item, true);
 
     // Remove Temporary Furni sends its own batch, so its removals are not announced one by one.
@@ -688,11 +672,10 @@ public partial class RoomItemHandling
     internal Action? CaptureSave()
     {
         lock (_payloadGate) {
-            if (_movedItems.IsEmpty && _consumedItems.Count == 0) {
+            if (_movedItems.IsEmpty) {
                 return null;
             }
 
-            var consumed = _consumedItems.ToArray();
             var moves = new List<RoomItemSave>(_movedItems.Count);
 
             foreach (var (id, item) in _movedItems) {
@@ -714,8 +697,6 @@ public partial class RoomItemHandling
             return () =>
             {
                 try {
-                    DeleteConsumed(consumed);
-
                     foreach (var batch in moves.Chunk(100)) {
                         _store.SaveMoved(batch);
                     }
@@ -1707,33 +1688,8 @@ public partial class RoomItemHandling
 
     public ICollection<Item> GetRollers() => _rollers.Values;
 
-    private void DeleteConsumed(uint[] consumed)
-    {
-        if (consumed.Length == 0) {
-            return;
-        }
-
-        try {
-            _store.DeleteConsumed(_room.RoomId, consumed);
-        }
-        catch (System.Data.Common.DbException error) when (error.IsTransient) {
-            _store.DeleteConsumed(_room.RoomId, consumed);
-        }
-
-        lock (_payloadGate) {
-            _consumedItems.ExceptWith(consumed);
-        }
-    }
-
     public void Dispose()
     {
-        uint[] consumed;
-
-        lock (_payloadGate) {
-            consumed = _consumedItems.ToArray();
-        }
-
-        DeleteConsumed(consumed);
         SaveFurniture();
 
         if (_restoreOnDispose) {

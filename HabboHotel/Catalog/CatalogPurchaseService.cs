@@ -55,11 +55,11 @@ public sealed record CatalogPrice(int Credits, int Points, int PointsType)
 [Singleton]
 public interface ICatalogPurchaseService
 {
-    Task Purchase(GameClient session, CatalogPurchaseRequest request);
+    void Purchase(GameClient session, CatalogPurchaseRequest request);
 
     /// <summary>Sells the offer amount times for the total price. The claim runs in the charge transaction before delivery,
     /// and a failed claim takes nothing. True only when the products were delivered.</summary>
-    Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+    bool PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
         Func<IDbConnection, IDbTransaction, bool> claim);
 }
 
@@ -127,10 +127,10 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         _clock = clock;
         _logger = logger;
     }
-    public Task Purchase(GameClient session, CatalogPurchaseRequest request)
+    public void Purchase(GameClient session, CatalogPurchaseRequest request)
     {
         if (!CatalogOpen(session)) {
-            return Task.CompletedTask;
+            return;
         }
 
         var utcNow = _clock.GetUtcNow();
@@ -140,32 +140,32 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         var amount = request.Amount;
 
         if (!_catalogManager.TryGetPage(pageId, out var page)) {
-            return Task.CompletedTask;
+            return;
         }
 
         // Builders Club pages are placed from, never bought from.
         if (!page.CanOpen(session.GetHabbo()) || page.IsBuildersClub) {
-            return Task.CompletedTask;
+            return;
         }
 
         if (page.Layout is "club_buy" or "vip_buy" or "loyalty_vip_buy") {
             if (amount != 1 || _plannedShutdown?.IsPending == true) {
                 session.Send(new PurchaseErrorComposer(PurchaseError.Unavailable));
 
-                return Task.CompletedTask;
+                return;
             }
 
             PurchaseClubOffer(session, pageId, offerId, utcNow);
 
-            return Task.CompletedTask;
+            return;
         }
 
         if (!page.Offers.TryGetValue(offerId, out var offer) || !offer.Enabled || !offer.CanPurchase(session.GetHabbo())) {
-            return Task.CompletedTask;
+            return;
         }
 
         if (ClosedForShutdown(session, offer)) {
-            return Task.CompletedTask;
+            return;
         }
 
         var product = offer.Product;
@@ -177,7 +177,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 }
 
                 if (WouldSellHabbicon(session.GetHabbo(), offer, product.HabbiconId) && !MayBuy(session, pageId, offerId, offer.LocalizationKey, 1)) {
-                    return Task.CompletedTask;
+                    return;
                 }
 
                 var change = _habbicons.BuyCatalog(session.GetHabbo(), product.HabbiconId, offer.CostCredits, offer.CostPoints, offer.PointsType);
@@ -194,7 +194,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 session.Send(new PurchaseErrorComposer(PurchaseError.DeliveryFailed));
             }
 
-            return Task.CompletedTask;
+            return;
         }
 
         if (amount is < 1 or > MostPerPurchase || !ItemUtility.CanSelectAmount(offer)) {
@@ -202,26 +202,18 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         }
 
         if (new CatalogPrice(offer.CostCredits, offer.CostPoints, offer.PointsType).Times(amount - amount / 6) is not { } total) {
-            return Task.CompletedTask;
+            return;
         }
 
         Deliver(session, pageId, offer, amount, extraData, total, null, utcNow);
-
-        return Task.CompletedTask;
     }
 
-    public Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+    public bool PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
         Func<IDbConnection, IDbTransaction, bool> claim)
     {
-        if (!CatalogOpen(session) || ClosedForShutdown(session, offer)) {
-            return Task.FromResult(false);
-        }
-
-        if (amount < 1 || amount > TargetedOfferRules.MostPerPurchase(offer)) {
-            return Task.FromResult(false);
-        }
-
-        return Task.FromResult(Deliver(session, page.Id, offer, amount, "", total, claim, _clock.GetUtcNow()));
+        return CatalogOpen(session) && !ClosedForShutdown(session, offer)
+            && amount >= 1 && amount <= TargetedOfferRules.MostPerPurchase(offer)
+            && Deliver(session, page.Id, offer, amount, "", total, claim, _clock.GetUtcNow());
     }
 
     private bool Deliver(GameClient session, int pageId, CatalogOffer offer, int amount, string extraData, CatalogPrice total,

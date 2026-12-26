@@ -49,11 +49,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task DisabledCatalogDoesNotChargeOrCreateFurniture()
+    public void DisabledCatalogDoesNotChargeOrCreateFurniture()
     {
         var context = Context(enabled: false);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Equal(0, context.Factory.Creates);
@@ -62,11 +62,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task FailedWalletChargeDoesNotCreateOrPublishFurniture()
+    public void FailedWalletChargeDoesNotCreateOrPublishFurniture()
     {
         var context = Context(chargeSucceeds: false);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(1, context.Rewards.Charges);
         Assert.Equal(0, context.Factory.Creates);
@@ -76,11 +76,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task OrdinaryPurchaseChargesCreatesAndPublishesInventoryItem()
+    public void OrdinaryPurchaseChargesCreatesAndPublishesInventoryItem()
     {
         var context = Context();
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(90, context.Habbo.Credits);
         Assert.Equal(1, context.Factory.Creates);
@@ -92,11 +92,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task ABulkPurchaseWhoseTotalDoesNotFitIsRefused()
+    public void ABulkPurchaseWhoseTotalDoesNotFitIsRefused()
     {
         var context = Context(credits: 51_130_564);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 100));
+        context.Service.Purchase(context.Client, new(1, 2, "", 100));
 
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Equal(0, context.Factory.Creates);
@@ -106,11 +106,11 @@ public sealed class CatalogPurchaseServiceTests
     [Theory]
     [InlineData(InteractionType.Teleport)]
     [InlineData(InteractionType.WiredRoomLinker)]
-    public async Task TeleportersAndRoomLinkersAreBoughtAsOneLinkedPair(InteractionType interaction)
+    public void TeleportersAndRoomLinkersAreBoughtAsOneLinkedPair(InteractionType interaction)
     {
         var context = Context(interaction: interaction);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(1, context.Factory.LinkedPairs);
         Assert.Empty(context.Factory.ExtraData);
@@ -125,11 +125,11 @@ public sealed class CatalogPurchaseServiceTests
     [InlineData("2.10", "999", "2.10")]
     [InlineData("", "205", "205")]
     [InlineData("", "", "0")]
-    public async Task RoomDecorationPurchaseStoresTheOfferPattern(string offerParam, string clientData, string stored)
+    public void RoomDecorationPurchaseStoresTheOfferPattern(string offerParam, string clientData, string stored)
     {
         var context = Context(interaction: InteractionType.Floor, extraParam: offerParam);
 
-        await context.Service.Purchase(context.Client, new(1, 2, clientData, 1));
+        context.Service.Purchase(context.Client, new(1, 2, clientData, 1));
 
         Assert.Equal(stored, Assert.Single(context.Factory.ExtraData));
     }
@@ -141,41 +141,41 @@ public sealed class CatalogPurchaseServiceTests
     [InlineData("bc_block_0_recolorable", "", "255,255,255")]
     [InlineData("bc_block_grass_recolorable", "106,177,142", "106,177,142")]
     [InlineData("bc_block_grass_recolorable", "255,255,255", "176,177,174")]
-    public async Task RecolorablePurchaseKeepsOnlyAColourFromTheClassPalette(string itemName, string clientData, string stored)
+    public void RecolorablePurchaseKeepsOnlyAColourFromTheClassPalette(string itemName, string clientData, string stored)
     {
         var context = Context(interaction: InteractionType.Recolorable, itemName: itemName);
 
-        await context.Service.Purchase(context.Client, new(1, 2, clientData, 1));
+        context.Service.Purchase(context.Client, new(1, 2, clientData, 1));
 
         Assert.Equal(stored, Assert.Single(context.Factory.ExtraData));
     }
 
     [Fact]
-    public async Task ABoughtPosterStartsWithTheOfferPosterId()
+    public void ABoughtPosterStartsWithTheOfferPosterId()
     {
         var context = Context(itemName: "poster", itemType: ItemType.Wall, extraParam: "12");
 
-        await context.Service.Purchase(context.Client, new(1, 2, "999", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "999", 1));
 
         Assert.Equal("12", Assert.Single(context.Factory.ExtraData));
     }
 
     [Fact]
-    public async Task OtherBoughtWallItemsIgnoreTheOfferParam()
+    public void OtherBoughtWallItemsIgnoreTheOfferParam()
     {
         var context = Context(itemName: "shelf", itemType: ItemType.Wall, extraParam: "12");
 
-        await context.Service.Purchase(context.Client, new(1, 2, "999", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "999", 1));
 
         Assert.Equal("", Assert.Single(context.Factory.ExtraData));
     }
 
     [Fact]
-    public async Task ABoughtStandingEffectFurniStartsInStateZero()
+    public void ABoughtStandingEffectFurniStartsInStateZero()
     {
         var context = Context(interaction: InteractionType.StandingEffect);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Equal("0", Assert.Single(context.Factory.ExtraData));
     }
@@ -185,48 +185,48 @@ public sealed class CatalogPurchaseServiceTests
     [InlineData("line one\nline two", "line one\nline two")]
     [InlineData("a\u0001b\u007Fc", "abc")]
     [InlineData("you badword", "you bobba")]
-    public async Task TrophyTextIsEscapedAndFiltered(string text, string stored)
+    public void TrophyTextIsEscapedAndFiltered(string text, string stored)
     {
         var context = Context(interaction: InteractionType.Trophy);
 
-        await context.Service.Purchase(context.Client, new(1, 2, text, 1));
+        context.Service.Purchase(context.Client, new(1, 2, text, 1));
 
         Assert.Equal($"Dennis\t3-2-2040\t{stored}", Assert.Single(context.Factory.ExtraData));
     }
 
     [Fact]
-    public async Task TrophyTextIsCutAtTheInscriptionLimit()
+    public void TrophyTextIsCutAtTheInscriptionLimit()
     {
         var context = Context(interaction: InteractionType.Trophy);
 
-        await context.Service.Purchase(context.Client, new(1, 2, new string('T', 600), 1));
+        context.Service.Purchase(context.Client, new(1, 2, new string('T', 600), 1));
 
         Assert.Equal($"Dennis\t3-2-2040\t{new string('T', 300)}", Assert.Single(context.Factory.ExtraData));
     }
 
     [Fact]
-    public async Task APetWithAFilteredNameIsNotCharged()
+    public void APetWithAFilteredNameIsNotCharged()
     {
         var context = Context(chargeSucceeds: false, product: new CatalogProduct { Type = CatalogProductType.Pet });
 
-        await context.Service.Purchase(context.Client, new(1, 2, "badword\n1\nFFFFFF", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "badword\n1\nFFFFFF", 1));
 
         Assert.Equal(0, context.Rewards.Charges);
     }
 
     [Fact]
-    public async Task SeasonalCurrencyOfferChargesItsOwnTypeAndPublishesThatBalance()
+    public void SeasonalCurrencyOfferChargesItsOwnTypeAndPublishesThatBalance()
     {
         var context = Context(points: 4, pointsType: 104);
         context.Habbo.Currencies[104] = 3;
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Equal((100, 3), (context.Habbo.Credits, context.Habbo.Currencies[104]));
         context.Habbo.Currencies[104] = 10;
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal((90, 6, 0, 0), (context.Habbo.Credits, context.Habbo.Currencies[104], context.Habbo.Duckets, context.Habbo.Diamonds));
         var notification = new FlashIncomingPacket { Buffer = context.Sent.Single(packet => packet.Header == ServerPacketHeader.HabboActivityPointNotificationComposer).Payload };
@@ -236,11 +236,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task FurnitureBatchRewardsOnceAfterChargeAndInventoryPublication()
+    public void FurnitureBatchRewardsOnceAfterChargeAndInventoryPublication()
     {
         var context = Context();
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 3));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 3));
 
         Assert.Equal(70, context.Habbo.Credits);
         Assert.Equal(3, context.Factory.Creates);
@@ -250,11 +250,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task FactoryFailureDoesNotPublishFurniture()
+    public void FactoryFailureDoesNotPublishFurniture()
     {
         var context = Context(factorySucceeds: false);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(1, context.Factory.Creates);
         Assert.Empty(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.AllItems);
@@ -263,7 +263,7 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task BotPurchaseCreatesInsideChargeBeforePublishingInOrder()
+    public void BotPurchaseCreatesInsideChargeBeforePublishingInOrder()
     {
         var context = Context(bot: true);
         context.BotStore.BeforeCreate = () =>
@@ -273,7 +273,7 @@ public sealed class CatalogPurchaseServiceTests
             Assert.Empty(context.Sent);
         };
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(1, context.Rewards.Charges);
         Assert.Same(context.Rewards.Connection, context.BotStore.Connection);
@@ -298,11 +298,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task BotAmountIsIgnoredSoOneBotCostsOneBot()
+    public void BotAmountIsIgnoredSoOneBotCostsOneBot()
     {
         var context = Context(bot: true);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 7));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 7));
 
         Assert.Equal(90, context.Habbo.Credits);
         Assert.Equal(1, context.BotStore.Creates);
@@ -312,11 +312,11 @@ public sealed class CatalogPurchaseServiceTests
     [Theory]
     [InlineData(InteractionType.None)]
     [InlineData(InteractionType.Teleport)]
-    public async Task FurnitureIsCreatedInsideTheCharge(InteractionType interaction)
+    public void FurnitureIsCreatedInsideTheCharge(InteractionType interaction)
     {
         var context = Context(interaction: interaction);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(1, context.Rewards.Charges);
         Assert.Same(context.Rewards.Transaction, context.Factory.Transaction);
@@ -325,7 +325,7 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task BundleFurnitureIsCreatedInsideTheCharge()
+    public void BundleFurnitureIsCreatedInsideTheCharge()
     {
         var context = Context(products:
         [
@@ -333,18 +333,18 @@ public sealed class CatalogPurchaseServiceTests
             new CatalogProduct { Type = CatalogProductType.Furni, Definition = BundleDefinition(52) }
         ]);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Same(context.Rewards.Transaction, context.Factory.Transaction);
         Assert.Equal(2, Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.AllItems.Count());
     }
 
     [Fact]
-    public async Task FurnitureThatCannotBeCreatedIsNotCharged()
+    public void FurnitureThatCannotBeCreatedIsNotCharged()
     {
         var context = Context(factorySucceeds: false);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(100, context.Habbo.Credits);
         Assert.Empty(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.AllItems);
@@ -353,13 +353,13 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task NewEffectIsCreatedInsideTheCharge()
+    public void NewEffectIsCreatedInsideTheCharge()
     {
         var effects = new RecordingEffects();
         var context = Context(effect: true, effects: effects);
         context.Habbo.Effects = new EffectsComponent(TimeProvider.System);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Same(context.Rewards.Transaction, effects.Transaction);
         Assert.Equal(90, context.Habbo.Credits);
@@ -368,7 +368,7 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task OwnedEffectGainsItsQuantityInsideTheCharge()
+    public void OwnedEffectGainsItsQuantityInsideTheCharge()
     {
         var effects = new RecordingEffects();
         var context = Context(effect: true, effects: effects);
@@ -376,7 +376,7 @@ public sealed class CatalogPurchaseServiceTests
         var owned = new AvatarEffect(5, 42, 108, 3600, false, null, 1, effects);
         context.Habbo.Effects.TryAdd(owned);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Same(context.Rewards.Transaction, effects.Transaction);
         Assert.Equal(new[] { 5 }, effects.AddedQuantities);
@@ -386,12 +386,12 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task BadgeIsStoredInsideTheChargeAndPublishedAfterIt()
+    public void BadgeIsStoredInsideTheChargeAndPublishedAfterIt()
     {
         var badges = new RecordingBadges(stores: true);
         var context = Context(product: new CatalogProduct { Type = CatalogProductType.Badge, BadgeCode = "ACH_Bought" }, badges: badges);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Same(context.Rewards.Transaction, badges.Transaction);
         Assert.Equal(new[] { "ACH_Bought" }, badges.Published);
@@ -400,12 +400,12 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task BadgeThatCannotBeStoredIsNotCharged()
+    public void BadgeThatCannotBeStoredIsNotCharged()
     {
         var badges = new RecordingBadges(stores: false);
         var context = Context(product: new CatalogProduct { Type = CatalogProductType.Badge, BadgeCode = "ACH_Restricted" }, badges: badges);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Equal(100, context.Habbo.Credits);
         Assert.Empty(badges.Published);
@@ -413,12 +413,12 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task FurniturePurchaseWithoutLoadedInventoryDoesNotCharge()
+    public void FurniturePurchaseWithoutLoadedInventoryDoesNotCharge()
     {
         var context = Context();
         context.Habbo.Inventory = null;
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Equal(100, context.Habbo.Credits);
@@ -426,11 +426,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task EffectPurchaseWithoutLoadedEffectsDoesNotCharge()
+    public void EffectPurchaseWithoutLoadedEffectsDoesNotCharge()
     {
         var context = Context(effect: true);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Null(context.Habbo.Effects);
         Assert.Equal(0, context.Rewards.Charges);
@@ -439,11 +439,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task MissingBotPresetDoesNotChargeOrPublishSuccess()
+    public void MissingBotPresetDoesNotChargeOrPublishSuccess()
     {
         var context = Context(bot: true, botPreset: false);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Equal(0, context.BotStore.Creates);
@@ -459,11 +459,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task RefusedBotChargeNeverCreatesOrPublishes()
+    public void RefusedBotChargeNeverCreatesOrPublishes()
     {
         var context = Context(bot: true, chargeSucceeds: false);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "ignored", 1));
 
         Assert.Equal(1, context.Rewards.Charges);
         Assert.Equal(0, context.BotStore.Creates);
@@ -472,11 +472,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task BotStoreFailurePropagatesBeforeWalletOrPublication()
+    public void BotStoreFailurePropagatesBeforeWalletOrPublication()
     {
         var context = Context(bot: true, botStoreFails: true);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        Assert.Throws<InvalidOperationException>(() =>
             context.Service.Purchase(context.Client, new(1, 2, "ignored", 1)));
 
         Assert.Equal(1, context.BotStore.Creates);
@@ -486,11 +486,11 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task ClubPurchasePublishesPreparedOfferAndMembershipResponses()
+    public void ClubPurchasePublishesPreparedOfferAndMembershipResponses()
     {
         var context = Context(club: true);
 
-        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+        context.Service.Purchase(context.Client, new(1, 9, "", 1));
 
         Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
         Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.HabboClubOffersComposer);
@@ -498,7 +498,7 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task BuyingHabboClubAddsItsDaysToTheHabboClubAchievement()
+    public void BuyingHabboClubAddsItsDaysToTheHabboClubAchievement()
     {
         var progress = new List<(string Group, int Amount)>();
         var achievements = CatalogSnapshotTestSupport.Proxy<IAchievementManager>((method, args) =>
@@ -511,7 +511,7 @@ public sealed class CatalogPurchaseServiceTests
         });
         var context = Context(club: true, achievements: achievements);
 
-        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+        context.Service.Purchase(context.Client, new(1, 9, "", 1));
 
         Assert.Equal([("ACH_HC", 31)], progress);
     }
@@ -575,7 +575,7 @@ public sealed class CatalogPurchaseServiceTests
             var request = new CatalogPurchaseRequest(1, 2, input, 1);
 
             try {
-                await service.Purchase(client, request);
+                service.Purchase(client, request);
             }
             catch (MySqlException error) when (error.SqlState == "45000") { }
 
@@ -593,7 +593,7 @@ public sealed class CatalogPurchaseServiceTests
 
             connection.Execute("DROP TRIGGER reject_extra");
             sent.Clear();
-            await service.Purchase(client, request);
+            service.Purchase(client, request);
 
             Assert.Equal(90, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=42"));
             Assert.Equal(90, buyer.Credits);
@@ -621,7 +621,7 @@ public sealed class CatalogPurchaseServiceTests
             if (forum || products.Length > 1) {
                 group.ForumEnabled = false;
                 sent.Clear();
-                await service.Purchase(client, request);
+                service.Purchase(client, request);
                 Assert.Equal(80, buyer.Credits);
                 Assert.Equal(2, buyer.Inventory.Furniture.AllItems.Count());
                 Assert.Equal(forum, group.ForumEnabled);
@@ -635,13 +635,13 @@ public sealed class CatalogPurchaseServiceTests
         });
 
     [Fact]
-    public async Task OwnerBuyingTheFirstForumTerminalOpensTheGroupForum()
+    public void OwnerBuyingTheFirstForumTerminalOpensTheGroupForum()
     {
         var group = Group(owner: 42, members: [], forum: false);
         var enabled = new List<int>();
         var context = Context(interaction: InteractionType.GuildForum, groups: Groups(group), forums: Forums(enabled));
 
-        await context.Service.Purchase(context.Client, new(1, 2, "4", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "4", 1));
 
         Assert.Equal([4], context.Factory.GroupIds);
         Assert.Equal([4], enabled);
@@ -654,12 +654,12 @@ public sealed class CatalogPurchaseServiceTests
     [InlineData(InteractionType.GuildForum, true, true)]
     [InlineData(InteractionType.GuildItem, false, true)]
     [InlineData(InteractionType.GuildGate, false, true)]
-    public async Task MembersBuyGroupFurnitureButOnlyTheOwnerOpensAForum(InteractionType interaction, bool forum, bool bought)
+    public void MembersBuyGroupFurnitureButOnlyTheOwnerOpensAForum(InteractionType interaction, bool forum, bool bought)
     {
         var enabled = new List<int>();
         var context = Context(interaction: interaction, groups: Groups(Group(owner: 7, members: [42], forum)), forums: Forums(enabled));
 
-        await context.Service.Purchase(context.Client, new(1, 2, "4", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "4", 1));
 
         Assert.Equal(bought ? [4] : [], context.Factory.GroupIds);
         Assert.Equal(bought ? 1 : 0, context.Rewards.Charges);
@@ -672,11 +672,11 @@ public sealed class CatalogPurchaseServiceTests
     [InlineData(InteractionType.GuildItem, 2)]
     [InlineData(InteractionType.GuildGate, 1)]
     [InlineData(InteractionType.GuildForum, 1)]
-    public async Task BoughtGroupFurnitureStartsInStateZero(InteractionType interaction, int amount)
+    public void BoughtGroupFurnitureStartsInStateZero(InteractionType interaction, int amount)
     {
         var context = Context(interaction: interaction, groups: Groups(Group(owner: 42, members: [], forum: true)), forums: Forums([]));
 
-        await context.Service.Purchase(context.Client, new(1, 2, "4", amount));
+        context.Service.Purchase(context.Client, new(1, 2, "4", amount));
 
         Assert.Equal(Enumerable.Repeat(4, amount), context.Factory.GroupIds);
         Assert.Equal(Enumerable.Repeat("0", amount), context.Factory.ExtraData);
@@ -688,11 +688,11 @@ public sealed class CatalogPurchaseServiceTests
     [InlineData("abc")]
     [InlineData("-4")]
     [InlineData(" 4")]
-    public async Task GroupFurnitureNeedsAnExistingGroupTheBuyerBelongsTo(string extraData)
+    public void GroupFurnitureNeedsAnExistingGroupTheBuyerBelongsTo(string extraData)
     {
         var context = Context(interaction: InteractionType.GuildItem, groups: Groups(Group(owner: 7, members: [], forum: true)), forums: Forums([]));
 
-        await context.Service.Purchase(context.Client, new(1, 2, extraData, 1));
+        context.Service.Purchase(context.Client, new(1, 2, extraData, 1));
 
         Assert.Equal(0, context.Factory.Creates);
         Assert.Equal(0, context.Rewards.Charges);
@@ -905,7 +905,7 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task CatalogHabbiconOnlyReconcilesAfterItsOwnershipHasCommittedAndBeenAnswered()
+    public void CatalogHabbiconOnlyReconcilesAfterItsOwnershipHasCommittedAndBeenAnswered()
     {
         bool committed = false;
         List<(uint Header, byte[] Payload)> sent = [];
@@ -937,11 +937,11 @@ public sealed class CatalogPurchaseServiceTests
         var context = Context(product: new CatalogProduct { Type = CatalogProductType.Habbicon, HabbiconId = 61 },
             habbicons: store, habbiconAchievements: achievements);
         sent = context.Sent;
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
         Assert.Equal(1, reconciliations);
         Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
         context.Sent.Clear();
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
         Assert.Equal(1, reconciliations);
         Assert.DoesNotContain(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
         Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
@@ -966,13 +966,13 @@ public sealed class CatalogPurchaseServiceTests
         where TProxy : DispatchProxy => DispatchProxy.Create<TInterface, TProxy>();
 
     [Fact]
-    public async Task BuildersClubMembershipIsDeliveredInTheChargeAndItsStatusGoesOutAtOnce()
+    public void BuildersClubMembershipIsDeliveredInTheChargeAndItsStatusGoesOutAtOnce()
     {
         var buildersClub = new RecordingBuildersClub(canBuy: true);
         var membership = new CatalogProduct { Type = CatalogProductType.BuildersClub, Amount = 31, ExtraParam = "1000" };
         var context = Context(product: membership, buildersClub: buildersClub);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 5));
+        context.Service.Purchase(context.Client, new(1, 2, "", 5));
 
         Assert.Equal(1, context.Rewards.Charges);
         Assert.Equal(90, context.Habbo.Credits);
@@ -984,12 +984,12 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task ABuildersClubPurchaseTheUserMayNotMakeIsRefusedBeforeCharging()
+    public void ABuildersClubPurchaseTheUserMayNotMakeIsRefusedBeforeCharging()
     {
         var buildersClub = new RecordingBuildersClub(canBuy: false);
         var context = Context(product: new CatalogProduct { Type = CatalogProductType.BuildersClubAddon, Amount = 45 }, buildersClub: buildersClub);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Empty(buildersClub.Delivered);
@@ -1032,13 +1032,8 @@ public sealed class CatalogPurchaseServiceTests
     private sealed class RecordingPurchaseService : ICatalogPurchaseService
     {
         public CatalogPurchaseRequest? Request { get; private set; }
-        public Task Purchase(GameClient session, CatalogPurchaseRequest request)
-        {
-            Request = request;
-
-            return Task.CompletedTask;
-        }
-        public Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+        public void Purchase(GameClient session, CatalogPurchaseRequest request) => Request = request;
+        public bool PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
             Func<IDbConnection, IDbTransaction, bool> claim) => throw new NotSupportedException();
     }
 
@@ -1238,36 +1233,36 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task ACatalogPurchaseIsToldToThePluginsWithTheAmountAndTheTotalPrice()
+    public void ACatalogPurchaseIsToldToThePluginsWithTheAmountAndTheTotalPrice()
     {
         var (plugins, events) = Plugins();
         var one = OnlineForPlugins(Context(plugins: plugins), plugins, events);
-        await one.Service.Purchase(one.Client, new(1, 2, "", 1));
+        one.Service.Purchase(one.Client, new(1, 2, "", 1));
 
         Assert.Equal(["purchase 42 page 1 offer 2 chair x1 credits 10 points 0 type 0"], events.Seen);
 
         var six = OnlineForPlugins(Context(plugins: plugins, points: 2, pointsType: 5), plugins, events);
         six.Habbo.Currencies[5] = 100;
 
-        await six.Service.Purchase(six.Client, new(1, 2, "", 6));
+        six.Service.Purchase(six.Client, new(1, 2, "", 6));
 
         // Every sixth item of a bulk purchase is free.
         Assert.Equal(["purchase 42 page 1 offer 2 chair x6 credits 50 points 10 type 5"], events.Seen);
     }
 
     [Fact]
-    public async Task ARefusedPurchaseIsNotToldToThePlugins()
+    public void ARefusedPurchaseIsNotToldToThePlugins()
     {
         var (plugins, events) = Plugins();
         var context = OnlineForPlugins(Context(chargeSucceeds: false, plugins: plugins), plugins, events);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Empty(events.Seen);
     }
 
     [Fact]
-    public async Task AHabbiconPurchaseIsToldToThePlugins()
+    public void AHabbiconPurchaseIsToldToThePlugins()
     {
         var snapshot = HabbiconTestSupport.Snapshot();
         var store = CatalogSnapshotTestSupport.Proxy<IHabbiconService>((_, _) => new HabbiconChange(snapshot, [snapshot.RequireItem(61)], null));
@@ -1275,18 +1270,18 @@ public sealed class CatalogPurchaseServiceTests
         var context = OnlineForPlugins(Context(product: new CatalogProduct { Type = CatalogProductType.Habbicon, HabbiconId = 61 }, habbicons: store, plugins: plugins),
             plugins, events);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Equal(["purchase 42 page 1 offer 2 chair x1 credits 10 points 0 type 0"], events.Seen);
     }
 
     [Fact]
-    public async Task AClubPurchaseIsToldToThePluginsWithTheClubOffer()
+    public void AClubPurchaseIsToldToThePluginsWithTheClubOffer()
     {
         var (plugins, events) = Plugins();
         var context = OnlineForPlugins(Context(club: true, plugins: plugins), plugins, events);
 
-        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+        context.Service.Purchase(context.Client, new(1, 9, "", 1));
 
         Assert.Equal(["purchase 42 page 1 offer 9 HC_31 x1 credits 0 points 0 type 0"], events.Seen);
     }
@@ -1308,14 +1303,14 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task APluginIsAskedBeforeAPurchaseAndAStoppedPurchaseTakesNothing()
+    public void APluginIsAskedBeforeAPurchaseAndAStoppedPurchaseTakesNothing()
     {
         var (plugins, events) = PluginsThatStopPurchases();
         var context = OnlineForPlugins(Context(plugins: plugins, points: 2, pointsType: 5), plugins, events);
         context.Habbo.Currencies[5] = 100;
         context.Habbo.Client = context.Client;
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 6));
+        context.Service.Purchase(context.Client, new(1, 2, "", 6));
 
         Assert.Equal(["purchasing 42 page 1 offer 2 chair x6"], events.Seen);
         Assert.Equal(0, context.Rewards.Charges);
@@ -1326,38 +1321,38 @@ public sealed class CatalogPurchaseServiceTests
 
         events.Answer = null;
         events.Forget();
-        await context.Service.Purchase(context.Client, new(1, 2, "", 6));
+        context.Service.Purchase(context.Client, new(1, 2, "", 6));
 
         Assert.Equal(["purchasing 42 page 1 offer 2 chair x6", "purchase 42 page 1 offer 2 chair x6 credits 50 points 10 type 5"], events.Seen);
     }
 
     [Fact]
-    public async Task AStoppedPurchaseWithoutAReasonShowsNoAlert()
+    public void AStoppedPurchaseWithoutAReasonShowsNoAlert()
     {
         var (plugins, events) = PluginsThatStopPurchases("");
         var context = OnlineForPlugins(Context(plugins: plugins), plugins, events);
         context.Habbo.Client = context.Client;
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         AssertStoppedLikeARefusedPurchase(context);
         Assert.DoesNotContain(context.Sent, packet => packet.Header == ServerPacketHeader.BroadcastMessageAlertComposer);
     }
 
     [Fact]
-    public async Task APurchaseThatTheHotelRefusesIsNotAskedAbout()
+    public void APurchaseThatTheHotelRefusesIsNotAskedAbout()
     {
         var (plugins, events) = PluginsThatStopPurchases();
         var context = OnlineForPlugins(Context(plugins: plugins), plugins, events);
         context.Habbo.Credits = 5;
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Empty(events.Seen);
     }
 
     [Fact]
-    public async Task AStoppedHabbiconPurchaseIsNotBought()
+    public void AStoppedHabbiconPurchaseIsNotBought()
     {
         var bought = 0;
         var store = CatalogSnapshotTestSupport.Proxy<IHabbiconService>((method, _) =>
@@ -1374,7 +1369,7 @@ public sealed class CatalogPurchaseServiceTests
         var context = OnlineForPlugins(Context(product: new CatalogProduct { Type = CatalogProductType.Habbicon, HabbiconId = 62 }, habbicons: store, plugins: plugins),
             plugins, events);
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Equal(["purchasing 42 page 1 offer 2 chair x1"], events.Seen);
         Assert.Equal(0, bought);
@@ -1384,7 +1379,7 @@ public sealed class CatalogPurchaseServiceTests
     [Theory]
     [InlineData(61, 100)]
     [InlineData(62, 5)]
-    public async Task AHabbiconThatThePlayerOwnsOrCannotPayIsNotAskedAbout(int habbicon, int credits)
+    public void AHabbiconThatThePlayerOwnsOrCannotPayIsNotAskedAbout(int habbicon, int credits)
     {
         var store = CatalogSnapshotTestSupport.Proxy<IHabbiconService>((method, _) => method == nameof(IHabbiconService.Load)
             ? HabbiconTestSupport.Snapshot()
@@ -1394,20 +1389,20 @@ public sealed class CatalogPurchaseServiceTests
             plugins, events);
         context.Habbo.Credits = credits;
 
-        await context.Service.Purchase(context.Client, new(1, 2, "", 1));
+        context.Service.Purchase(context.Client, new(1, 2, "", 1));
 
         Assert.Empty(events.Seen);
         Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
     }
 
     [Fact]
-    public async Task AClubPurchaseThatThePlayerCannotPayIsNotAskedAbout()
+    public void AClubPurchaseThatThePlayerCannotPayIsNotAskedAbout()
     {
         var memberships = new RecordingMembership { Refuses = true };
         var (plugins, events) = PluginsThatStopPurchases();
         var context = OnlineForPlugins(Context(club: true, memberships: memberships, plugins: plugins, clubCredits: 500), plugins, events);
 
-        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+        context.Service.Purchase(context.Client, new(1, 9, "", 1));
 
         Assert.Equal(0, memberships.Purchases);
         Assert.Empty(events.Seen);
@@ -1415,13 +1410,13 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task AClubPurchaseThatThePlayerCannotPayIsNotBoughtWithoutTheQuestion()
+    public void AClubPurchaseThatThePlayerCannotPayIsNotBoughtWithoutTheQuestion()
     {
         var memberships = new RecordingMembership();
         var (plugins, events) = PluginsThatStopPurchases();
         var context = OnlineForPlugins(Context(club: true, memberships: memberships, plugins: plugins, clubCredits: 500), plugins, events);
 
-        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+        context.Service.Purchase(context.Client, new(1, 9, "", 1));
 
         Assert.Equal(0, memberships.Purchases);
         Assert.Empty(events.Seen);
@@ -1429,13 +1424,13 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task AStoppedClubPurchaseIsNotBought()
+    public void AStoppedClubPurchaseIsNotBought()
     {
         var memberships = new RecordingMembership();
         var (plugins, events) = PluginsThatStopPurchases();
         var context = OnlineForPlugins(Context(club: true, memberships: memberships, plugins: plugins), plugins, events);
 
-        await context.Service.Purchase(context.Client, new(1, 9, "", 1));
+        context.Service.Purchase(context.Client, new(1, 9, "", 1));
 
         Assert.Equal(["purchasing 42 page 1 offer 9 HC_31 x1"], events.Seen);
         Assert.Equal(0, memberships.Purchases);
@@ -1486,13 +1481,13 @@ public sealed class CatalogPurchaseServiceTests
 
 
     [Fact]
-    public async Task ATargetedPurchaseChargesTheGivenTotalAndClaimsBeforeDelivery()
+    public void ATargetedPurchaseChargesTheGivenTotalAndClaimsBeforeDelivery()
     {
         var context = Context();
         var (page, offer) = Targeted(TargetedFurni());
         List<(IDbTransaction Transaction, int CreatesBefore)> claims = [];
 
-        var sold = await context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(45, 0, 0), (_, transaction) =>
+        var sold = context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(45, 0, 0), (_, transaction) =>
         {
             claims.Add((transaction, context.Factory.Creates));
 
@@ -1512,13 +1507,13 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task ATargetedPurchaseChargesItsOwnPointsType()
+    public void ATargetedPurchaseChargesItsOwnPointsType()
     {
         var context = Context();
         context.Habbo.Currencies[104] = 30;
         var (page, offer) = Targeted(TargetedFurni());
 
-        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(4, 20, 104), (_, _) => true));
+        Assert.True(context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(4, 20, 104), (_, _) => true));
 
         Assert.Equal(96, context.Habbo.Credits);
         Assert.Equal(10, context.Habbo.Currencies[104]);
@@ -1526,25 +1521,25 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task ATargetedPurchaseOfAMultiItemProductDeliversItsAmountForEachOffer()
+    public void ATargetedPurchaseOfAMultiItemProductDeliversItsAmountForEachOffer()
     {
         var context = Context();
         var (page, offer) = Targeted(TargetedFurni(amount: 2));
 
-        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(30, 0, 0), (_, _) => true));
+        Assert.True(context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(30, 0, 0), (_, _) => true));
 
         Assert.Equal(6, context.Factory.Creates);
     }
 
     [Fact]
-    public async Task ATargetedBundleIsDeliveredOnceForEachOffer()
+    public void ATargetedBundleIsDeliveredOnceForEachOffer()
     {
         var context = Context();
         var (page, offer) = Targeted(
             new CatalogProduct { Type = CatalogProductType.Furni, Definition = BundleDefinition(51) },
             new CatalogProduct { Type = CatalogProductType.Furni, Definition = BundleDefinition(52) });
 
-        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => true));
+        Assert.True(context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => true));
 
         Assert.Equal(4, context.Factory.Creates);
         Assert.Equal(new[] { 51u, 51u, 52u, 52u },
@@ -1552,12 +1547,12 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task AFailedClaimTakesNothing()
+    public void AFailedClaimTakesNothing()
     {
         var context = Context();
         var (page, offer) = Targeted(TargetedFurni());
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => false));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => false));
 
         Assert.Equal(100, context.Habbo.Credits);
         Assert.Equal(0, context.Factory.Creates);
@@ -1566,40 +1561,40 @@ public sealed class CatalogPurchaseServiceTests
     }
 
     [Fact]
-    public async Task AFailedDeliveryTellsTheCallerNothingWasSold()
+    public void AFailedDeliveryTellsTheCallerNothingWasSold()
     {
         var context = Context(factorySucceeds: false);
         var (page, offer) = Targeted(TargetedFurni());
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
 
         Assert.Equal(100, context.Habbo.Credits);
         Assert.DoesNotContain(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
     }
 
     [Fact]
-    public async Task ATargetedOfferOfAnythingButFurniIsOnlySoldOneAtATime()
+    public void ATargetedOfferOfAnythingButFurniIsOnlySoldOneAtATime()
     {
         var context = Context();
         var (page, offer) = Targeted(new CatalogProduct { Type = CatalogProductType.Badge, BadgeCode = "ACH_Targeted" });
         var claims = 0;
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => ++claims > 0));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => ++claims > 0));
         Assert.Equal((0, 0), (context.Rewards.Charges, claims));
 
-        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => ++claims > 0));
+        Assert.True(context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => ++claims > 0));
         Assert.Equal((1, 1, 90), (context.Rewards.Charges, claims, context.Habbo.Credits));
         Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseOKComposer);
     }
 
     [Fact]
-    public async Task ALimitedOfferIsOnlySoldOneAtATime()
+    public void ALimitedOfferIsOnlySoldOneAtATime()
     {
         var context = Context();
         var (page, offer) = Targeted(TargetedFurni());
         offer.LimitedStack = 10;
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => true));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 2, new(20, 0, 0), (_, _) => true));
 
         Assert.Equal(0, context.Rewards.Charges);
     }
@@ -1608,85 +1603,85 @@ public sealed class CatalogPurchaseServiceTests
     [Theory]
     [InlineData(CatalogProductType.Pet)]
     [InlineData(CatalogProductType.Habbicon)]
-    public async Task PetsAndHabbiconsAreNotSoldAsTargetedOffers(CatalogProductType type)
+    public void PetsAndHabbiconsAreNotSoldAsTargetedOffers(CatalogProductType type)
     {
         var context = Context();
         var (page, offer) = Targeted(new CatalogProduct { Type = type, PetType = 1, HabbiconId = 61 });
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
 
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Equal(100, context.Habbo.Credits);
     }
 
     [Fact]
-    public async Task ATargetedPurchaseCreatesNoMoreFurniThanTheCatalogDoes()
+    public void ATargetedPurchaseCreatesNoMoreFurniThanTheCatalogDoes()
     {
         var context = Context();
         var (page, offer) = Targeted(TargetedFurni(amount: 2));
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 51, new(10, 0, 0), (_, _) => true));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 51, new(10, 0, 0), (_, _) => true));
         Assert.Equal((0, 0), (context.Rewards.Charges, context.Factory.Creates));
-        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 50, new(10, 0, 0), (_, _) => true));
+        Assert.True(context.Service.PurchaseTargeted(context.Client, page, offer, 50, new(10, 0, 0), (_, _) => true));
         Assert.Equal(100, context.Factory.Creates);
     }
 
     [Fact]
-    public async Task ATargetedPurchaseTheUserCannotPayIsRefused()
+    public void ATargetedPurchaseTheUserCannotPayIsRefused()
     {
         var context = Context();
         var (page, offer) = Targeted(TargetedFurni());
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(101, 0, 0), (_, _) => true));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(101, 0, 0), (_, _) => true));
 
         Assert.Equal(0, context.Rewards.Charges);
     }
 
     [Fact]
-    public async Task ADisabledCatalogSellsNoTargetedOffer()
+    public void ADisabledCatalogSellsNoTargetedOffer()
     {
         var context = Context(enabled: false);
         var (page, offer) = Targeted(TargetedFurni());
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
 
         Assert.Equal(0, context.Rewards.Charges);
     }
 
     [Fact]
-    public async Task APendingShutdownSellsNoTargetedFurni()
+    public void APendingShutdownSellsNoTargetedFurni()
     {
         var context = Context(plannedShutdown: TestPlannedShutdown.Pending);
         var (page, offer) = Targeted(TargetedFurni());
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => true));
 
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.PurchaseErrorComposer);
     }
 
     [Fact]
-    public async Task ATargetedPurchaseIsAskedAndToldToThePlugins()
+    public void ATargetedPurchaseIsAskedAndToldToThePlugins()
     {
         var (plugins, events) = Plugins();
         var context = OnlineForPlugins(Context(plugins: plugins), plugins, events);
         context.Habbo.Currencies[5] = 10;
         var (page, offer) = Targeted(TargetedFurni());
 
-        Assert.True(await context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(45, 6, 5), (_, _) => true));
+        Assert.True(context.Service.PurchaseTargeted(context.Client, page, offer, 3, new(45, 6, 5), (_, _) => true));
 
         Assert.Equal(["purchase 42 page 1 offer 2 chair x3 credits 45 points 6 type 5"], events.Seen);
     }
 
     [Fact]
-    public async Task APluginCanStopATargetedPurchaseBeforeTheClaim()
+    public void APluginCanStopATargetedPurchaseBeforeTheClaim()
     {
         var (plugins, events) = PluginsThatStopPurchases();
         var context = OnlineForPlugins(Context(plugins: plugins), plugins, events);
         var (page, offer) = Targeted(TargetedFurni());
         var claimed = false;
 
-        Assert.False(await context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => claimed = true));
+        Assert.False(context.Service.PurchaseTargeted(context.Client, page, offer, 1, new(10, 0, 0), (_, _) => claimed = true));
 
         Assert.False(claimed);
         AssertStoppedLikeARefusedPurchase(context);

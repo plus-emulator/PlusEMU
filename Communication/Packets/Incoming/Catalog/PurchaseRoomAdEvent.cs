@@ -15,6 +15,8 @@ public class PurchaseRoomAdEvent(IRoomPromotionService promotions) : IPacketEven
         var description = packet.ReadString();
         var categoryId = packet.ReadInt();
 
-        return promotions.Purchase(session, new(pageId, offerId, roomId, name, description, categoryId));
+        promotions.Purchase(session, new(pageId, offerId, roomId, name, description, categoryId));
+
+        return Task.CompletedTask;
     }
 }

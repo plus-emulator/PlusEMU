@@ -68,7 +68,7 @@ public sealed class RoomPromotionStore(IDatabase database) : IRoomPromotionStore
 [Singleton]
 public interface IRoomPromotionService
 {
-    Task Purchase(GameClient session, PurchaseRoomPromotionRequest request);
+    void Purchase(GameClient session, PurchaseRoomPromotionRequest request);
     void Edit(GameClient session, EditRoomPromotionRequest request);
 }
 
@@ -78,7 +78,7 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
 {
     private readonly object _sync = new();
 
-    public Task Purchase(GameClient session, PurchaseRoomPromotionRequest request)
+    public void Purchase(GameClient session, PurchaseRoomPromotionRequest request)
     {
         var habbo = session.GetHabbo();
         string? badge = null;
@@ -93,12 +93,12 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
             || request.Name.Length is < 5 or > 25 || request.Description.Length > 100
             || navigator.EventCategories.All(category => category.Id != request.CategoryId)
             || habbo.Credits < offer.CostCredits || habbo.Currencies[offer.PointsType] < offer.CostPoints) {
-            return Task.CompletedTask;
+            return;
         }
 
         lock (_sync) {
             if (!dataLoader.TryGetData(request.RoomId, out var loaded) || loaded.OwnerId != habbo.Id) {
-                return Task.CompletedTask;
+                return;
             }
 
             data = loaded;
@@ -119,7 +119,7 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
 
                     return true;
                 }, ClubRewards.EligibleCatalogPurchase(offer.LocalizationKey))) {
-                return Task.CompletedTask;
+                return;
             }
 
             data.Promotion = promotion;
@@ -145,8 +145,6 @@ public sealed class RoomPromotionService(IRoomDataLoader dataLoader, IRoomManage
         }
 
         messenger.BroadcastStatusUpdate(habbo, MessengerEventTypes.EventStarted, name);
-
-        return Task.CompletedTask;
     }
 
     public void Edit(GameClient session, EditRoomPromotionRequest request)

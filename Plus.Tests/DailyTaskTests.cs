@@ -611,7 +611,7 @@ public sealed class DailyTaskTests
             return Rows.Where(row => row.Day == day && definitionIds.Contains(row.DefinitionId)).Select(Copy).ToList();
         }
 
-        public bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now)
+        public bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now, MysteryBoxColors? key = null)
         {
             var row = Row(taskId);
 
@@ -701,7 +701,8 @@ public sealed class DailyTaskTests
     private sealed class RecordingMysteryBoxes : IMysteryBoxService
     {
         public List<GameClient> Completed { get; } = [];
-        public void CompleteDailyQuests(GameClient session) => Completed.Add(session);
+        public MysteryBoxColors DailyKey(int userId) => new("blue", "red");
+        public void PublishDailyKey(GameClient session, MysteryBoxColors colors) => Completed.Add(session);
         public bool TryUse(Room room, GameClient session, uint itemId) => throw new NotSupportedException();
         public void CancelWait(Room room, GameClient session, int boxOwnerId) => throw new NotSupportedException();
         public void SendKeys(GameClient session) => throw new NotSupportedException();

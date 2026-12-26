@@ -117,7 +117,7 @@ public sealed class DailyTaskManager(IDailyTaskStore store, ISettingsManager set
             return;
         }
 
-        var chainDone = false;
+        MysteryBoxColors? dailyKey = null;
 
         lock (Gate(habbo.Id)) {
             var now = clock.GetUtcNow();
@@ -131,7 +131,6 @@ public sealed class DailyTaskManager(IDailyTaskStore store, ISettingsManager set
             }
 
             var completed = false;
-            var completedRegular = false;
 
             foreach (var task in state.Tasks.Where(task => task.Day == state.Day && task.Status == DailyTaskStatus.InProgress).ToList()) {
                 if (!definitions.ById.TryGetValue(task.DefinitionId, out var definition) || !definition.Matches(actionType, parameter)
@@ -139,31 +138,39 @@ public sealed class DailyTaskManager(IDailyTaskStore store, ISettingsManager set
                     continue;
                 }
 
-                if (!Try(() => store.SaveProgress(habbo.Id, task.Id, plan.Progress, plan.Status, now), "saving daily task progress", habbo.Id)) {
+                try {
+                    var key = plan.Status == DailyTaskStatus.Completed && !definition.Bonus && DailyTaskRules.RegularDone(Today(state, definitions), task)
+                        ? mysteryBoxes?.DailyKey(habbo.Id) : null;
+
+                    if (!store.SaveProgress(habbo.Id, task.Id, plan.Progress, plan.Status, now, key)) {
+                        continue;
+                    }
+
+                    dailyKey ??= key;
+                }
+                catch (Exception exception) {
+                    logger.LogError(exception, "Saving daily task progress for user {UserId} failed", habbo.Id);
+
                     continue;
                 }
 
                 task.Progress = plan.Progress;
                 task.Status = plan.Status;
                 completed |= plan.Status == DailyTaskStatus.Completed;
-                completedRegular |= plan.Status == DailyTaskStatus.Completed && !definition.Bonus;
                 session.Send(new DailyTaskUpdatedComposer(task.Id, task.Progress, task.Status, DailyTaskRules.SecondsLeft(task, now)));
             }
-
-            // Each regular task completes once, so the day's chain completes once.
-            chainDone = completedRegular && DailyTaskRules.RegularDone(Today(state, definitions));
 
             if (completed && OpenBonus(habbo.Id, state) is { Count: > 0 } bonus) {
                 session.Send(new DailyTasksAddedComposer(bonus.Select(task => DailyTaskRules.Wire(task, definitions.ById[task.DefinitionId], now)).ToList()));
             }
         }
 
-        if (chainDone && mysteryBoxes != null) {
+        if (dailyKey != null && mysteryBoxes != null) {
             try {
-                mysteryBoxes.CompleteDailyQuests(session);
+                mysteryBoxes.PublishDailyKey(session, dailyKey);
             }
             catch (Exception exception) {
-                logger.LogError(exception, "Giving the mystery box key of user {UserId} failed", habbo.Id);
+                logger.LogError(exception, "Showing the mystery box key of user {UserId} failed", habbo.Id);
             }
         }
     }
@@ -428,18 +435,6 @@ public sealed class DailyTaskManager(IDailyTaskStore store, ISettingsManager set
 
     private void SendUpdate(GameClient session, UserDailyTask task, DateTimeOffset now) =>
         session.Send(new DailyTaskUpdatedComposer(task.Id, task.Progress, task.Status, DailyTaskRules.SecondsLeft(task, now)));
-
-    private bool Try(Func<bool> write, string what, int userId)
-    {
-        try {
-            return write();
-        }
-        catch (Exception exception) {
-            logger.LogError(exception, "Failed {What} for user {UserId}", what, userId);
-
-            return false;
-        }
-    }
 
     private static List<UserDailyTask> Add(List<UserDailyTask> tasks, IEnumerable<UserDailyTask> rows)
     {

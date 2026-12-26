@@ -94,20 +94,33 @@ public sealed class RewardManagerMariaDbTests
             INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
             VALUES ('2039-01-01', '2041-01-01', 'badge', 'LOGIN', '')
             """);
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var storing = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
         var grants = 0;
-        var badges = CatalogSnapshotTestSupport.Proxy<IBadgeManager>((_, _) =>
+        var badges = CatalogSnapshotTestSupport.Proxy<IBadgeManager>((method, _) =>
         {
-            grants++;
+            if (method == nameof(IBadgeManager.StoreBadge)) {
+                storing.Set();
+                Assert.True(release.Wait(TimeSpan.FromSeconds(10)));
 
-            return release.Task;
+                return true;
+            }
+
+            Assert.Equal(nameof(IBadgeManager.PublishBadge), method);
+            Interlocked.Increment(ref grants);
+
+            return null;
         });
         var manager = new RewardManager(database, badges, new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
         await manager.Start();
-        var first = manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
+
+        Task Login() => manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
+
+        var first = Task.Run(Login);
+        Assert.True(storing.Wait(TimeSpan.FromSeconds(10)));
         await manager.Start();
-        var second = manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7, Inventory = new() }).Client);
-        release.SetResult();
+        var second = Task.Run(Login);
+        release.Set();
         await Task.WhenAll(first, second);
         Assert.Equal(1, grants);
     });
@@ -162,6 +175,7 @@ public sealed class RewardManagerMariaDbTests
             var boundary = new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero).AddTicks(1234560);
 
             using (var connection = database.Connection()) {
+                connection.Execute("CREATE TABLE users (id INT PRIMARY KEY, credits INT); INSERT INTO users VALUES (7,10)");
                 connection.Execute("CREATE TABLE server_rewards(id INT PRIMARY KEY,reward_start DECIMAL(20,6) NULL,reward_end DECIMAL(20,6) NULL,reward_type VARCHAR(20) NOT NULL,reward_data VARCHAR(255) NOT NULL,message VARCHAR(255) NOT NULL,enabled BOOL NOT NULL)");
                 connection.Execute("CREATE TABLE server_reward_logs(user_id INT NOT NULL,reward_id INT NOT NULL)");
                 var epoch = boundary.ToUnixTimeSeconds() + boundary.Millisecond / 1000m + boundary.Microsecond / 1_000_000m;

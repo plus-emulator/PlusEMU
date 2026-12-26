@@ -3,6 +3,7 @@ using System.Data;
 using System.Globalization;
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Games.SnowStorm;
@@ -45,7 +46,7 @@ public interface ISnowStormStore
     /// <summary>Reserves one of today's free games, else one bought game. False when the player has none left.</summary>
     bool TryReserveGame(SnowStormEntry entry, DateOnly today, int freeGamesPerDay);
 
-    /// <summary>Gives back a used game as a bought one, for a player who paid but never got to play.</summary>
+    /// <summary>Returns a cancelled entry as a bought game, even if it was free.</summary>
     void RefundGame(SnowStormEntry entry);
 
     void ForfeitGame(SnowStormEntry entry);
@@ -212,6 +213,11 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
     public SnowStormTokenOffer? Purchase(Habbo habbo, int offerId)
     {
         lock (habbo.WalletSync) {
+            return MarketplaceCommit.Guard(habbo, Buy);
+        }
+
+        SnowStormTokenOffer? Buy()
+        {
             if (habbo.WalletClosed) {
                 return null;
             }
@@ -234,7 +240,6 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
                 return null;
             }
 
-            // Debit first, then credit the games, in one transaction (Polaris credited before charging).
             connection.Execute("UPDATE users SET credits = @credits WHERE id = @id", new { id = habbo.Id, credits }, transaction);
 
             if (offer.PricePoints > 0) {
@@ -243,7 +248,7 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
 
             connection.Execute("INSERT INTO snowwar_game_tokens (user_id, games) VALUES (@id, @games) ON DUPLICATE KEY UPDATE games = games + VALUES(games)",
                 new { id = habbo.Id, games = offer.Games }, transaction);
-            transaction.Commit();
+            UserMaintenanceStore.CommitWallet(transaction);
             habbo.Credits = (int)credits;
 
             if (offer.PricePoints > 0) {

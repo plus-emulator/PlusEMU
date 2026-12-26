@@ -427,7 +427,11 @@ public sealed class DailyTaskTests
 
         connection.Execute("DROP TRIGGER reject_payout");
         habbo.Duckets = int.MaxValue;
+        var connections = 0;
+        db.Database.BeforeConnection = () => connections++;
         manager.Claim(client, taskId);
+        db.Database.BeforeConnection = null;
+        Assert.Equal(0, connections);
         Assert.Equal(1, connection.ExecuteScalar<int>("SELECT status FROM user_daily_tasks WHERE task_id=5"));
         Assert.Equal(int.MaxValue, habbo.Duckets);
         Assert.Equal(0, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));

@@ -50,6 +50,25 @@ public sealed class RewardTrackCampaignDatabaseTests(CampaignSchema fresh) : ICl
     [RoomComponentDatabaseFact]
     public Task LostPremiumReplyKeepsTheChargeAtLogout() => LostTrackReply(9, premium: true, 75);
 
+    [RoomComponentDatabaseFact]
+    public async Task PremiumUsesUnsavedEarnings()
+    {
+        using var connection = fresh.Open();
+        var habbo = Player(connection, 10);
+        connection.Execute("UPDATE users SET credits = 5 WHERE id = 10");
+        var (client, _) = HabbiconTestSupport.Client(habbo);
+        var database = fresh.Database();
+        var campaigns = await new CampaignStore(database, NullLogger<CampaignStore>.Instance).LoadAll();
+        var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, null!, new FixedTimeProvider(Now), new FixedCampaigns(campaigns.ToArray()));
+        await manager.Start();
+
+        manager.PurchasePremium(client, "introduction");
+
+        Assert.Equal(75, habbo.Credits);
+        Assert.Equal(75, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id = 10"));
+        Assert.True(connection.QuerySingle<bool>("SELECT premium FROM users_reward_tracks WHERE user_id = 10 AND track_id = 'introduction'"));
+    }
+
     private async Task LostTrackReply(int userId, bool premium, int expected)
     {
         using var connection = fresh.Open();

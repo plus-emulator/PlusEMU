@@ -203,7 +203,7 @@ public class SnowStormStoreDatabaseTests
         WithSchema(connectionString =>
         {
             var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
-            var store = new SnowStormStore(new MarketplaceCommitFaultDatabase(database, commit: true, recoveryAvailable: false));
+            var store = new SnowStormStore(new MarketplaceCommitFaultDatabase(database, commit: true, skip: 1));
             var habbo = new Habbo { Id = 1, Credits = 50 };
             using var connection = new MySqlConnection(connectionString);
             connection.Execute("CREATE TRIGGER reject_tokens BEFORE INSERT ON snowwar_game_tokens FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='tokens failed'");
@@ -213,11 +213,11 @@ public class SnowStormStoreDatabaseTests
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM snowwar_game_tokens WHERE user_id=1"));
             connection.Execute("DROP TRIGGER reject_tokens");
 
-            Assert.NotNull(Record.Exception(() => store.Purchase(habbo, 1)));
-            Assert.Equal(40, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=1"));
-            Assert.Equal(10, connection.QuerySingle<int>("SELECT games FROM snowwar_game_tokens WHERE user_id=1"));
+            Assert.Throws<MarketplaceCommitFaultDatabase.CommitFailure>(() => store.Purchase(habbo, 1));
             Assert.True(habbo.CurrencyPersistenceUncertain);
             Assert.Null(store.Purchase(habbo, 1));
+            Assert.Equal(40, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=1"));
+            Assert.Equal(10, connection.QuerySingle<int>("SELECT games FROM snowwar_game_tokens WHERE user_id=1"));
         });
     }
 

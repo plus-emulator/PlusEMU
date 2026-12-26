@@ -178,6 +178,20 @@ public sealed class RewardManagerMariaDbTests
     });
 
     [FoundationRuntimeDatabaseFact]
+    public Task InactiveRewardsNeedNoDatabaseAtLogin() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO server_rewards (reward_start, reward_end, reward_type, reward_data, message)
+            VALUES ('2038-01-01', '2039-01-01', 'credits', '5', ''), ('2041-01-01', '2042-01-01', 'credits', '5', '')
+            """);
+        var manager = new RewardManager(database, Proxy<IBadgeManager>(), new FixedTimeProvider(new DateTimeOffset(2040, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+        await manager.Start();
+        Assert.IsType<HabbiconDatabaseTests.TestDatabase>(database).BeforeConnection = () => Assert.Fail("No rewards are active.");
+
+        manager.CheckRewards(HabbiconTestSupport.Client(new Habbo { Id = 7 }).Client);
+    });
+
+    [FoundationRuntimeDatabaseFact]
     public Task ReloadHonorsRemovedClaims() => FoundationRuntimeDatabase.Run(async (database, connection) =>
     {
         connection.Execute("""

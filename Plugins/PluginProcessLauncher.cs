@@ -109,13 +109,7 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
                 return;
             }
 
-            try {
-                if (!_process.HasExited) {
-                    _process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException or NotSupportedException) {
-            }
+            ChildProcess.Kill(_process);
         }
 
         public void Dispose()

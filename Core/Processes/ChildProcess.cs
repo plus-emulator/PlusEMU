@@ -13,6 +13,21 @@ internal static class ChildProcess
             ? [Assembly.GetEntryAssembly()!.Location, mode]
             : [mode];
 
+    internal static void Kill(Process process, bool tree = true)
+    {
+        try {
+            if (!process.HasExited) {
+                process.Kill(entireProcessTree: tree);
+            }
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException or NotSupportedException) {
+            // A process in the tree can exit during the walk.
+            if (tree && e is not InvalidOperationException) {
+                Kill(process, tree: false);
+            }
+        }
+    }
+
     internal static (Process Process, Stream ToChild, Stream FromChild) Start(ProcessStartInfo start, IEnumerable<string> arguments)
     {
         start.UseShellExecute = false;

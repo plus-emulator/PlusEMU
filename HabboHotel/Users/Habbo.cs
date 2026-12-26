@@ -293,9 +293,15 @@ public class Habbo
 
     public bool InitProcess(IUserProcessFactory factory)
     {
-        Process = factory.Create();
+        lock (WalletSync) {
+            if (WalletClosed) {
+                return false;
+            }
 
-        return Process.Init(this);
+            Process = factory.Create();
+
+            return Process.Init(this);
+        }
     }
 
     [Obsolete("Each loading task should be moved to their own IUserDataLoadingTask")]

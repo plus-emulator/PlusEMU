@@ -38,9 +38,23 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
     [FoundationRuntimeDatabaseFact]
     public Task AStuckRoomStaysClosedInTheNewWorker() => Recover("room");
 
+    [FoundationRuntimeDatabaseFact]
+    public Task FortyPlayersReturnToTheirOwnRoomsWhileANewPlayerLogsIn() => Recover("crowd");
+
     private Task Recover(string fault) => FoundationRuntimeDatabase.Run(async (_, connection) =>
     {
         FoundationRuntimeSmokeTests.Seed(connection);
+
+        if (fault == "crowd") {
+            connection.Execute("""
+                INSERT INTO users (id, username, look, motto, account_created, last_online)
+                    SELECT seq, CONCAT('visitor', seq), 'hd-180-1', '', UTC_TIMESTAMP(), UTC_TIMESTAMP() FROM seq_100_to_138;
+                INSERT INTO user_statistics (id) SELECT seq FROM seq_100_to_138;
+                INSERT INTO users_settings (user_id) SELECT seq FROM seq_100_to_138;
+                INSERT INTO rooms (id, owner, model_name) SELECT seq, 7, 'model_a' FROM seq_100_to_103;
+                """);
+        }
+
         connection.Execute("""
             INSERT INTO users_settings (user_id) VALUES (8);
             INSERT INTO user_statistics (id) VALUES (8);
@@ -68,6 +82,9 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
         var stdout = host.StandardOutput.ReadToEndAsync();
         var stderr = host.StandardError.ReadToEndAsync();
 
+        var visitors = Enumerable.Range(100, fault == "crowd" ? 39 : 0)
+            .Select(id => (Id: id, Room: 100 + id % 4, Socket: new TcpClient())).ToArray();
+
         try {
             using var socket = new TcpClient();
             await PluginHarness.Until(() =>
@@ -87,13 +104,21 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
             await client.Send(SSOTicketEvent, "single-use-ticket-7");
             await client.Receive(AuthenticationOkComposer);
             await client.EnterRoom();
+            await Task.WhenAll(visitors.Select(async visitor =>
+            {
+                await visitor.Socket.ConnectAsync(IPAddress.Loopback, port);
+                var player = new Player(visitor.Socket.GetStream());
+                await player.Send(SSOTicketEvent, $"single-use-ticket-{visitor.Id}");
+                await player.Receive(AuthenticationOkComposer);
+                await player.EnterRoom(visitor.Room);
+            }));
             Assert.True(File.Exists(Path.Join(root, "worker.pid")), "The hotel needs a separate game worker.");
             using var worker = Child("worker");
             using var plugin = Child("plugin");
             host.Refresh();
             output.WriteLine($"Host working set {host.WorkingSet64} bytes");
 
-            if (fault == "kill") {
+            if (fault is "kill" or "crowd") {
                 worker.Kill();
             }
             else {
@@ -103,22 +128,45 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
 
             await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));
 
+            var watch = Stopwatch.StartNew();
+            using var newcomer = fault == "crowd" ? new TcpClient() : null;
+            var returns = Task.CompletedTask;
+
+            if (newcomer != null) {
+                await newcomer.ConnectAsync(IPAddress.Loopback, port);
+                var joining = new Player(newcomer.GetStream());
+                await joining.Send(SSOTicketEvent, "single-use-ticket-8");
+                returns = Task.WhenAll(visitors.Select(async visitor =>
+                {
+                    var player = new Player(visitor.Socket.GetStream());
+                    Assert.Equal(visitor.Room, (await player.Receive(RoomForwardComposer)).ReadInt());
+                    await player.EnterRoom(visitor.Room);
+                }).Append(joining.Receive(AuthenticationOkComposer)));
+            }
+
             if (fault == "room") {
                 await client.Receive(CloseConnectionComposer);
                 await client.Send(OpenFlatConnectionEvent, 42, "");
                 await client.Receive(CloseConnectionComposer);
             }
             else {
-                var watch = Stopwatch.StartNew();
                 var forward = await client.Receive(RoomForwardComposer);
                 output.WriteLine($"Room forward after {watch.ElapsedMilliseconds} ms");
                 Assert.Equal(42, forward.ReadInt());
                 await client.EnterRoom();
+                await returns;
                 output.WriteLine($"Back in room after {watch.ElapsedMilliseconds} ms");
             }
 
             await plugin.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal("single-use-ticket-8", connection.QuerySingle<string>("SELECT auth_ticket FROM users WHERE id=8"));
+
+            if (fault == "crowd") {
+                await PluginHarness.Until(() => connection.QuerySingle<int>("SELECT SUM(users_now) FROM rooms") == 40, "all players back in their rooms");
+                Assert.Equal(41, connection.QuerySingle<int>("SELECT COUNT(*) FROM users WHERE online"));
+            }
+            else {
+                Assert.Equal("single-use-ticket-8", connection.QuerySingle<string>("SELECT auth_ticket FROM users WHERE id=8"));
+            }
 
             if (fault == "kill") {
                 using var replacement = Child("worker");
@@ -160,6 +208,11 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
 
             throw;
         }
+        finally {
+            foreach (var visitor in visitors) {
+                visitor.Socket.Dispose();
+            }
+        }
 
         Process Child(string name) => Process.GetProcessById(int.Parse(File.ReadAllText(Path.Join(root, name + ".pid"))));
     });
@@ -181,6 +234,7 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
         settings["Database"]!["Username"] = database.UserID;
         settings["Database"]!["Password"] = database.Password;
         settings["Flash"]!["Port"] = port;
+        settings["Flash"]!["MaxConnectionsPerIp"] = 41;
         settings["Nitro"]!["Port"] = 0;
         settings["Rcon"]!["Port"] = 0;
         settings["WebServer"]!["Port"] = 0;
@@ -193,12 +247,12 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
 
     private sealed class Player(NetworkStream stream)
     {
-        public async Task EnterRoom()
+        public async Task EnterRoom(int room = 42)
         {
-            await Send(OpenFlatConnectionEvent, 42, "");
+            await Send(OpenFlatConnectionEvent, room, "");
             await Receive(RoomReadyComposer);
             await Send(GetRoomEntryDataEvent);
-            Assert.Equal(42, (await Receive(RoomEntryInfoComposer)).ReadInt());
+            Assert.Equal(room, (await Receive(RoomEntryInfoComposer)).ReadInt());
         }
 
         public async Task Send(uint header, params object[] fields)

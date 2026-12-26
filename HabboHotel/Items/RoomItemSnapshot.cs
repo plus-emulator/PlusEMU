@@ -25,6 +25,8 @@ public abstract record FurnitureDataSnapshot(FurniDataStructure Structure)
         EmptyDataFormat => new Empty(),
         RecolorableDataFormat value => new Map(value.WireMap(value.Data)),
         GiftDataFormat value => new Map(value.WireMap()),
+        MannequinDataFormat value => new Map(value.WireMap()),
+        LoveLockDataFormat value => new Strings(value.WireValues()),
         LegacyDataFormat value => new Legacy(value.Data),
         MapDataFormat value => new Map(value.Data.ToImmutableArray()),
         StringArrayDataFormat value => new Strings(value.Data.ToImmutableArray()),
@@ -40,12 +42,13 @@ public static class FurnitureWireData
 {
     /// <summary>
     /// The data an ObjectDataUpdate carries for a state: legacy for ordinary furni, the full map for a recolorable, whose client
-    /// logic paints legacy data white.
+    /// logic paints legacy data white. A mannequin and a love lock have no other state than their data.
     /// </summary>
     public static FurnitureDataSnapshot ForState(IFurniObjectData data, string state) => data switch
     {
         RecolorableDataFormat recolorable => new FurnitureDataSnapshot.Map(recolorable.WireMap(state)),
         HighscoreDataFormat board => new FurnitureDataSnapshot.Highscore(state, board.ScoreType, board.ClearType) { Entries = board.CaptureEntries() },
+        MannequinDataFormat or LoveLockDataFormat => FurnitureDataSnapshot.Capture(data),
         _ => new FurnitureDataSnapshot.Legacy(state)
     };
 }

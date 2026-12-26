@@ -65,6 +65,22 @@ public sealed class RoomItemMetadataServiceTests
         Assert.Equal($"f{(char)5}ch-3.lg-4{(char)5}display name", store.Data);
     }
 
+    [Fact]
+    public void AMannequinKeepsOnlyTheClothesOfALook()
+    {
+        var (room, client) = Context();
+        var item = AddItem(room, InteractionType.Mannequin);
+        item.LegacyDataString = $"m{(char)5}old{(char)5}name";
+        client.GetHabbo().Gender = "M";
+        client.GetHabbo().Look = "hd-1.fa-2.ch-3.cc-4.cp-5.lg-6.sh-7.wa-8.ca-9.ha-10.he-11";
+        client.GetHabbo().Clothing = new();
+        var store = new RecordingStore();
+
+        new RoomItemMetadataService(store, Figures()).SetMannequinFigure(client, item.Id);
+
+        Assert.Equal($"m{(char)5}ch-3.cc-4.lg-6.sh-7.wa-8.ca-9{(char)5}name", store.Data);
+    }
+
     [Theory]
     [InlineData(InteractionType.Background)]
     [InlineData(InteractionType.Gate)]

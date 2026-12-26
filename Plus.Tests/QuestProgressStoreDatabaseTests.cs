@@ -88,6 +88,31 @@ public sealed class QuestProgressStoreDatabaseTests
     });
 
     [RoomComponentDatabaseFact]
+    public void QuestRewardWriteFailureLeavesTheQuestOpen() => WithSchema((database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO quests (id, type, level_num, goal_type, goal_data, action, pixel_reward, data_bit, reward_type)
+                VALUES (115, 'social', 3, 10, 1, 'REQUESTFRIEND', 10, '', 0);
+            CREATE TRIGGER reject_currency BEFORE INSERT ON user_currencies FOR EACH ROW
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'currency unavailable';
+            """);
+        var (manager, service) = Quests(database);
+        var (client, sent) = Login();
+        service.Start(client, RequestFriend.Id);
+        sent.Clear();
+
+        Assert.Throws<MySqlException>(() => manager.ProgressUserQuest(client, QuestType.SocialFriend));
+
+        Assert.Equal(0, SavedProgress(connection, RequestFriend.Id));
+        Assert.Equal(RequestFriend.Id, ActiveQuest(connection));
+        Assert.Equal(0, UserCurrencyStore.Get(connection, UserId, 0));
+        Assert.Equal(RequestFriend.Id, client.GetHabbo().HabboStats!.QuestId);
+        Assert.Equal(0, client.GetHabbo().GetQuestProgress(RequestFriend.Id));
+        Assert.Equal(0, client.GetHabbo().Duckets);
+        Assert.Empty(sent);
+    });
+
+    [RoomComponentDatabaseFact]
     public void CompletedQuestPaysItsRewardOnlyOnceInTheSameSessionAndAfterARelog() => WithSchema((database, connection) =>
     {
         connection.Execute("""
@@ -99,10 +124,16 @@ public sealed class QuestProgressStoreDatabaseTests
         manager.Init();
         var service = new QuestProgressService(store, manager);
 
-        var (first, _) = Login();
+        var (first, packets) = Login();
         service.Start(first, RequestFriend.Id);
+        packets.Clear();
         manager.ProgressUserQuest(first, QuestType.SocialFriend);
         Assert.Equal(10, first.GetHabbo().Duckets);
+        Assert.Equal(10, UserCurrencyStore.Get(connection, UserId, 0));
+        Assert.Equal(new[] { ServerPacketHeader.QuestCompletedComposer, ServerPacketHeader.QuestListComposer,
+            ServerPacketHeader.HabboActivityPointNotificationComposer }, packets.Select(packet => packet.Header));
+        var reward = new FlashIncomingPacket { Buffer = packets[^1].Payload };
+        Assert.Equal((10, 10, 0), (reward.ReadInt(), reward.ReadInt(), reward.ReadInt()));
 
         service.Start(first, RequestFriend.Id);
         manager.ProgressUserQuest(first, QuestType.SocialFriend);
@@ -113,6 +144,7 @@ public sealed class QuestProgressStoreDatabaseTests
         manager.ProgressUserQuest(relogged, QuestType.SocialFriend);
 
         Assert.Equal(0, relogged.GetHabbo().Duckets);
+        Assert.Equal(10, UserCurrencyStore.Get(connection, UserId, 0));
         Assert.Equal(0, relogged.GetHabbo().HabboStats!.QuestId);
         Assert.DoesNotContain(sent, packet => packet.Header == ServerPacketHeader.QuestStartedComposer);
         Assert.Equal(1, SavedProgress(connection, RequestFriend.Id));
@@ -312,6 +344,9 @@ public sealed class QuestProgressStoreDatabaseTests
                 CREATE TABLE user_quests (
                     user_id INT NOT NULL, quest_id INT UNSIGNED NOT NULL, progress INT DEFAULT 0,
                     PRIMARY KEY (user_id, quest_id));
+                CREATE TABLE users (id INT PRIMARY KEY, credits INT NOT NULL DEFAULT 0);
+                INSERT INTO users (id) VALUES (7);
+                CREATE TABLE user_currencies (user_id INT, type INT, amount INT, PRIMARY KEY (user_id, type));
                 CREATE TABLE user_statistics (id INT PRIMARY KEY, quest_id INT UNSIGNED NOT NULL DEFAULT 0);
                 INSERT INTO user_statistics (id) VALUES (7);
                 """);

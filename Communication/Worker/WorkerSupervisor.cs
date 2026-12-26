@@ -96,9 +96,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
             }
 
             if (worker.Stuck.Task.IsCompleted) {
-                var room = await worker.Stuck.Task;
-                logger.LogError("Room {Id} ran for over 15 seconds. Closing it for 10 minutes", room);
-                _start.BlockedRooms[room] = DateTimeOffset.UtcNow + CrashWindow;
+                await Task.WhenAny(exited, Task.Delay(TimeSpan.FromSeconds(10)));
 
                 break;
             }
@@ -116,7 +114,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                     break;
                 }
 
-                _pipe!.Send(new GameMessage(Operation.CheckHealth));
+                _pipe!.Send(new GameMessage(Operation.CheckHealth, Number: Debugger.IsAttached ? 1u : 0));
             }
 
             await Task.WhenAny(exited, _stop.Task, worker.Closed.Task, worker.Stuck.Task, Task.Delay(1000));
@@ -164,7 +162,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
         internal volatile bool Debugging;
         internal long ReadyAt;
         internal long LastAnswer;
-        internal readonly TaskCompletionSource<uint> Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void OnClosed(Exception? error)
         {
@@ -192,7 +190,9 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                     Volatile.Write(ref LastAnswer, Stopwatch.GetTimestamp());
                     break;
                 case Operation.StuckRoom:
-                    Stuck.TrySetResult(message.Number);
+                    start.BlockedRooms[message.Number] = DateTimeOffset.UtcNow + CrashWindow;
+                    logger.LogError("Room {Id} ran for over 15 seconds. Closing it for 10 minutes", message.Number);
+                    Stuck.TrySetResult();
                     break;
                 case Operation.Schedule:
                     start.Pending = JsonSerializer.Deserialize<ShutdownPlan>(message.Data.Span);

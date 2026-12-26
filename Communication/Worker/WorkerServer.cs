@@ -72,9 +72,16 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 
                 break;
             case Operation.CheckHealth:
-                rooms.CheckHealth(room => pipe.Send(room.HasValue
-                    ? new GameMessage(Operation.StuckRoom, Number: room.Value)
-                    : new GameMessage(Operation.Healthy, Number: Debugger.IsAttached ? 1u : 0)));
+                rooms.CheckHealth(room =>
+                {
+                    if (room.HasValue && message.Number == 0 && !Debugger.IsAttached) {
+                        pipe.Send(new GameMessage(Operation.StuckRoom, Number: room.Value));
+                        PlusEnvironment.ShutDownAfterCrash(null);
+                    }
+                    else {
+                        pipe.Send(new GameMessage(Operation.Healthy, Number: Debugger.IsAttached ? 1u : 0));
+                    }
+                });
                 break;
             case Operation.ConsoleLine:
                 _ = Task.Run(() => ConsoleCommands.InvokeCommand(Encoding.UTF8.GetString(message.Data.Span)));

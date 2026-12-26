@@ -54,7 +54,7 @@ public sealed class PluginEventTests
     }
 
     [Fact]
-    public async Task ResumeRestoresPluginPlayersWithoutSendingAnotherLoginEvent()
+    public async Task ResumeSendsTheLoginEventToTheNewPluginProcess()
     {
         await using var harness = await new PluginHarness().Add("watcher").Started();
         var plugins = new GamePlugins();
@@ -65,8 +65,10 @@ public sealed class PluginEventTests
         ISsoLoginService service = world.Service;
 
         await service.Resume(world.Client, Reader.Id, 0);
+        harness.Run("watcher", "who");
 
-        Assert.Equal((42, "Reader@none"), RunWho(harness));
+        Assert.Equal("login Reader look=look online=True", Seen(harness));
+        Assert.Equal((42, "Reader@none"), harness.Hotel.NextWhisper());
         plugins.PlayerLoggedOut(world.Habbo);
         Assert.Equal((42, "nobody"), RunWho(harness));
     }

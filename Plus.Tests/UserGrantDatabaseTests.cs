@@ -364,6 +364,19 @@ public sealed class UserGrantDatabaseTests : IDisposable
     }
 
     [RconGrantDatabaseFact]
+    public async Task ALostCurrencyCommitReplyCannotLetLogoutUndoTheGrant()
+    {
+        var (habbo, _) = Online(User, 100);
+        var database = new MarketplaceCommitFaultDatabase(_database, commit: true, recoveryAvailable: false);
+        var service = new UserMaintenanceService(new UserMaintenanceStore(database), _gate, _clients);
+        Assert.NotNull(await Record.ExceptionAsync(() => service.GiveCurrency(habbo, UserCurrency.Credits, 50)));
+        Assert.Equal(150, Scalar("SELECT credits FROM users WHERE id = 962001"));
+        habbo.Save();
+        Assert.Equal(150, Scalar("SELECT credits FROM users WHERE id = 962001"));
+        Assert.True(habbo.CurrencyPersistenceUncertain);
+    }
+
+    [RconGrantDatabaseFact]
     public async Task AReplacedSessionsDelayedLogoutCannotOverwriteAnOfflineGrant()
     {
         var (old, oldClient) = Online(User, 100);

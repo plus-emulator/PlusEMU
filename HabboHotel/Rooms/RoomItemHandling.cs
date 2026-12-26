@@ -764,11 +764,11 @@ public partial class RoomItemHandling
             !item.Definition.ItemName.Contains("landscape_single")));
 
     // announcing runs once the item is placed, just before the clients hear about it.
-    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null, bool tellPlugins = true)
+    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null, bool tellPlugins = true, Action? create = null)
     {
         var (fromX, fromY, fromRotation) = (item.GetX, item.GetY, item.Rotation);
         var duplicate = newItem && _floorItems.ContainsKey(item.Id);
-        var placed = PlaceFloor(session, item, newX, newY, newRot, newItem, onRoller, sendMessage, updateRoomUserStatuses, height, wiredCollision, null, deferPositionSave, announcing);
+        var placed = PlaceFloor(session, item, newX, newY, newRot, newItem, onRoller, sendMessage, updateRoomUserStatuses, height, wiredCollision, null, deferPositionSave, announcing, create: create);
 
         if (placed && session != null && (newItem || fromX != item.GetX || fromY != item.GetY)) {
             _movedByUser[item.Id] = 0;
@@ -866,7 +866,7 @@ public partial class RoomItemHandling
         return false;
     }
 
-    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false)
+    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false, Action? create = null)
     {
         // A user's move or placement stores only a direction the furni has (FurnitureDirections.Place). A republish in place, such as a
         // data save, is not a move: it keeps the stored rotation (a background saved at 2 keeps 2 though its asset lacks it).
@@ -986,6 +986,7 @@ public partial class RoomItemHandling
                     // Initialize private geometry before membership or navigation publication.
                     item.SetPlacementState(newX, newY, newZ, newRot);
                     item.RoomId = _room.RoomId;
+                    create?.Invoke();
 
                     if (item.IsFloorItem) {
                         duplicate = !AdmitFloorItem(item);
@@ -1142,7 +1143,7 @@ public partial class RoomItemHandling
 
         // Wired movement already enters _movedItems through UpdateItem above, like roller moves.
         // Avoid a synchronous SQL round trip for each transient step/reset while owning the room.
-        if (!deferPositionSave || newItem) {
+        if (create == null && (!deferPositionSave || newItem)) {
             _store.PlaceFloor(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation);
         }
 
@@ -1263,7 +1264,7 @@ public partial class RoomItemHandling
         => Gamemap.GetAffectedTiles(item.Definition.Length, item.Definition.Width, x, y, item.Rotation)
             .Values.Select(tile => new Point(tile.X, tile.Y)).Append(new Point(x, y)).Distinct();
 
-    public bool SetWallItem(GameClient session, Item item)
+    public bool SetWallItem(GameClient session, Item item, Action? create = null)
     {
         if (!item.IsWallItem || _wallItems.ContainsKey(item.Id)) {
             return false;
@@ -1280,6 +1281,8 @@ public partial class RoomItemHandling
         }
 
         item.RoomId = _room.RoomId;
+        create?.Invoke();
+
         item.Attach(_room, _interactors, _travelStore, _rewards);
 
         // The item is in the room before OnPlace, so the placement can change the item itself.
@@ -1298,9 +1301,11 @@ public partial class RoomItemHandling
                 LoadMoodlightState(item);
             }
 
-            _store.PlaceWall(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates);
+            if (create == null) {
+                _store.PlaceWall(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates);
+            }
         }
-        catch {
+        catch when (create == null) {
             _wallItems.TryRemove(new KeyValuePair<uint, Item>(item.Id, item));
             item.Detach(_room);
             throw;

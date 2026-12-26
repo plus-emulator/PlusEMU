@@ -512,15 +512,15 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public void AFailedPlacementDeletesTheStoredFurni()
+    public void ARefusedPlacementNeverCreatesStoredFurni()
     {
         Viewer();
         var (service, store, _) = BuildersClub();
 
         service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 40, 40, 0, confirmed: true);
 
-        Assert.Single(store.Created);
-        Assert.Equal(store.Created, store.Deleted);
+        Assert.Empty(store.Created);
+        Assert.Empty(store.Deleted);
         Assert.Empty(_room.GetRoomItemHandler().GetWallAndFloor);
     }
 
@@ -687,8 +687,6 @@ public partial class PlacedFurniRoomTests
         (System.Collections.Concurrent.ConcurrentDictionary<int, RoomUser>)typeof(RoomUserManager)
             .GetField("_users", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(_room.GetRoomUserManager())!;
 
-    // Counts like BuildersClubStore.FurniCount: only furni whose stored row names a room, which the room item store writes when the
-    // furni is placed. A new furni is stored without a room.
     private sealed class BuildersClubTestStore : IBuildersClubStore, IRoomItemStore
     {
         // Far from the ids other tests give ordinary furni: a Builders Club furni's band id is process-wide.
@@ -709,11 +707,11 @@ public partial class PlacedFurniRoomTests
         public int FurniCount(int userId) => FailFurniCountWhilePlaced && Created.Count > Deleted.Count
             ? throw new InvalidOperationException("The database is gone")
             : Standing + _roomIds.Count(row => row.Value != 0);
-        public uint Create(uint definitionId, int userId, string extraData)
+        public uint Create(Item item, string extraData)
         {
             Created.Add(_nextId);
             ExtraData[_nextId] = extraData;
-            _roomIds[_nextId] = 0;
+            _roomIds[_nextId] = item.RoomId;
 
             return _nextId++;
         }

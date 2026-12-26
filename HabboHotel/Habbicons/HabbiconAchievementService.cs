@@ -44,12 +44,8 @@ public sealed class HabbiconAchievementService(IAchievementManager achievements,
         try {
             achievements.ProgressAchievement(session, group, amount, fromBeginning: absolute);
         }
-        catch (Exception exception) when (IsDatabaseFailure(exception)) {
+        catch (DbException exception) {
             logger?.LogError(exception, "Unable to update Habbicon achievement {Group} for user {UserId}", group, session.GetHabbo().Id);
         }
     }
-
-    // The badge store is awaited with .Result, which wraps its database error in an AggregateException.
-    private static bool IsDatabaseFailure(Exception exception) => exception is DbException ||
-        exception is AggregateException aggregate && aggregate.Flatten().InnerExceptions.All(inner => inner is DbException);
 }

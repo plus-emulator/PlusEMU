@@ -9,6 +9,8 @@ public sealed class PurchaseTargetedOfferEvent(ITargetedOfferService offers) : I
     {
         var offerId = packet.ReadInt();
 
-        return offers.Purchase(session, offerId, packet.ReadInt());
+        offers.Purchase(session, offerId, packet.ReadInt());
+
+        return Task.CompletedTask;
     }
 }

@@ -767,14 +767,15 @@ public partial class RoomUserManager
         return null;
     }
 
-    public void UpdatePets() => CapturePetSave()?.Invoke();
+    public void UpdatePets() => CapturePetSave(closing: true)?.Invoke();
 
-    internal Action? CapturePetSave()
+    internal Action? CapturePetSave(bool closing = false)
     {
         List<RoomPetSave>? changes = null;
 
         foreach (var (_, user) in _pets) {
-            if (user.PetData is not { PetId: > 0 } pet || pet.DbState == PetDatabaseUpdateState.Updated) {
+            if (user.PetData is not { PetId: > 0 } pet || pet.Meal is { } meal && (!closing || meal.GetAwaiter().GetResult() != false)
+                || pet.DbState == PetDatabaseUpdateState.Updated) {
                 continue;
             }
 

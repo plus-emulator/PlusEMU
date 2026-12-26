@@ -1,3 +1,4 @@
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins.Storage;
@@ -42,10 +43,5 @@ internal interface IPluginStorage
     /// <summary>The event number of the last save of this plugin, or 0.</summary>
     Task<ulong> LastEventAsync(string pluginId);
 
-    /// <summary>Takes a once-only key for a plugin. Returns false when the key is already taken.</summary>
-    /// <param name="keepForever">False for a key that may be forgotten after the keep time.</param>
-    Task<bool> TryClaimAsync(string pluginId, string key, bool keepForever);
-
-    /// <summary>Gives a key back, because the action it guarded failed.</summary>
-    Task ReleaseAsync(string pluginId, string key);
+    Task<CallOutcome> GrantAsync(string pluginId, string key, bool keepForever, Func<PluginGrantKey?, Task<CallOutcome>> apply);
 }

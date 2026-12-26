@@ -34,13 +34,13 @@ public sealed class ScheduledRewardTests
     }
 
     [Fact]
-    public async Task ManagerSamplesClockOncePerCheckBatch()
+    public void ManagerSamplesClockOncePerCheckBatch()
     {
         var clock = new CountingTimeProvider(Start);
         var manager = new RewardManager(Proxy<IDatabase>(), Proxy<IBadgeManager>(), clock);
         var (client, _) = HabbiconTestSupport.Client(new Habbo());
 
-        await manager.CheckRewards(client);
+        manager.CheckRewards(client);
 
         Assert.Equal(1, clock.Reads);
     }

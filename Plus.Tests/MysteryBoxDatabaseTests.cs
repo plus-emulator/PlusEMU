@@ -73,8 +73,11 @@ public sealed class MysteryBoxDatabaseTests
                 """);
             var store = new MysteryBoxStore(new RawDatabase(connectionString), null!);
 
-            store.GiveKey(7, new("blue", "red"));
-            store.GiveKey(7, new("blue", "green"));
+            foreach (var key in new[] { "red", "green" }) {
+                using var transaction = connection.BeginTransaction();
+                MysteryBoxStore.GiveKey(connection, transaction, 7, new("blue", key));
+                transaction.Commit();
+            }
 
             Assert.Equal(new MysteryBoxColors("blue", "green"), store.Colors(7));
             Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM user_mystery_boxes"));

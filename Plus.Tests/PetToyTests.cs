@@ -112,7 +112,7 @@ public partial class PlacedFurniRoomTests
         var handler = _room.GetRoomItemHandler();
         var ball = Ball(95, 3, 3);
         handler.PlayPetBall(ball);
-        Assert.True(handler.DeleteFurniture(ball));
+        Assert.True(handler.RemoveFurniture(_client, ball));
 
         for (var tick = 0; tick < 7; tick++) {
             handler.OnCycle();

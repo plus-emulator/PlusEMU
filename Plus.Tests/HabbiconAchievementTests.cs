@@ -173,7 +173,7 @@ public sealed class HabbiconAchievementTests
     private static AchievementManager FailingBadgeManager(Exception failure)
     {
         var badges = CatalogSnapshotTestSupport.Proxy<IBadgeManager>((method, _) =>
-            method == nameof(IBadgeManager.ReplaceBadge) ? Task.FromException<bool>(failure) : throw new InvalidOperationException(method));
+            throw (method == nameof(IBadgeManager.PrepareReplacement) ? failure : new InvalidOperationException(method)));
         var talents = CatalogSnapshotTestSupport.Proxy<ITalentTrackProgressionService>((method, _) =>
             method == "Progress" ? null : throw new InvalidOperationException(method));
         var manager = new AchievementManager(null!, null!, badges, talents, null!);

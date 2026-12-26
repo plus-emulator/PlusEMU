@@ -9,6 +9,7 @@ using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.Catalog.BuildersClub;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Interactor;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
@@ -141,6 +142,92 @@ public partial class PlacedFurniRoomTests
             Assert.Equal([(ServerPacketHeader.BuildersClubFurniCountComposer, 0), (ServerPacketHeader.ObjectRemoveComposer, wire)], CountAndFurniPackets());
             Assert.Equal(0, store.FurniCount(7));
         });
+    }
+
+    [RoomComponentDatabaseFact]
+    public async Task BuildersClubCommitsThePositionWithTheClubRecord()
+    {
+        Viewer();
+        await BuildersClubDatabaseTests.InSchemaAsync((connection, connectionString) =>
+        {
+            BuildersClubDatabaseTests.Migrate(connection);
+            connection.Execute("ALTER TABLE items AUTO_INCREMENT = 1960100000");
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            InstallRoomItemStore(new RoomItemStore(database));
+            var (service, page) = BuildersClub(new BuildersClubStore(database));
+            var wall = Furni(0, InteractionType.None, WiredBoxType.None, ItemType.Wall).Definition;
+            wall.Id = 4001;
+            page.Offers[18498] = new CatalogOffer
+            {
+                Id = 18498,
+                Products = [new CatalogProduct { Type = CatalogProductType.Furni, Definition = wall, Amount = 1 }]
+            };
+
+            void PlaceBoth()
+            {
+                service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 1, 1, 2, confirmed: true);
+                service.PlaceWallItem(_room, _client, new(BuildersClubPageId, 18498, ""), ":w=1,1 l=0,0 l", confirmed: true);
+            }
+
+            connection.Execute("CREATE TRIGGER reject_mark AFTER INSERT ON items_builders_club FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='mark failed'");
+            PlaceBoth();
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items"));
+            Assert.Empty(_room.GetRoomItemHandler().GetWallAndFloor);
+            Assert.Empty(CountAndFurniPackets());
+            Assert.Equal(2, _client.Sent.Count(header => header == ServerPacketHeader.RoomNotificationComposer));
+
+            connection.Execute("""
+                DROP TRIGGER reject_mark;
+                CREATE TRIGGER check_position BEFORE INSERT ON items_builders_club FOR EACH ROW
+                BEGIN
+                    IF (SELECT room_id FROM items WHERE id=NEW.item_id) = 0 THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='missing room';
+                    END IF;
+                END
+                """);
+            PlaceBoth();
+            Assert.Equal(2, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items_builders_club"));
+            Assert.Equal((RoomId, 1, 1, 2), connection.QuerySingle<(uint, int, int, int)>("SELECT room_id,x,y,rot FROM items WHERE base_item=19348"));
+            Assert.Equal((RoomId, ":w=1,1 l=0,0 l"), connection.QuerySingle<(uint, string)>("SELECT room_id,wall_pos FROM items WHERE base_item=4001"));
+            Assert.Equal([1, 2], CountAndFurniPackets().Where(packet => packet.Header == ServerPacketHeader.BuildersClubFurniCountComposer).Select(packet => packet.Value));
+
+            return Task.CompletedTask;
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildersClubShowsStoredFurniWhenOnPlaceThrows(bool wall)
+    {
+        Viewer();
+        var store = new BuildersClubTestStore();
+        var interactor = Proxy<IFurniInteractor>((method, _) => method == nameof(IFurniInteractor.OnPlace) ? throw new InvalidOperationException() : null);
+        InstallRoomItemStore(store, Proxy<IItemInteractorFactory>((_, _) => interactor));
+        var (service, page) = BuildersClub(store);
+        var definition = page.Offers[BuildersClubOfferId].Product.Definition!;
+        var request = new BuildersClubPlacement(BuildersClubPageId, BuildersClubOfferId, "");
+
+        if (wall) {
+            definition.Type = ItemType.Wall;
+            service.PlaceWallItem(_room, _client, request, ":w=1,1 l=0,0 l", confirmed: true);
+        }
+        else {
+            definition.InteractionType = InteractionType.WiredEffect;
+            definition.WiredType = WiredBoxType.EffectShowMessage;
+            service.PlaceFloorItem(_room, _client, request, 1, 1, 0, confirmed: true);
+        }
+
+        var placed = Assert.Single(_room.GetRoomItemHandler().GetWallAndFloor);
+        Assert.Equal(Assert.Single(store.Created), placed.Id);
+        Assert.Equal(1, store.FurniCount(7));
+        Assert.DoesNotContain(ServerPacketHeader.RoomNotificationComposer, _client.Sent);
+        Assert.Single(_client.Sent, header => header == (wall ? ServerPacketHeader.ItemAddComposer : ServerPacketHeader.ObjectAddComposer));
+        Assert.Equal(1, Assert.Single(CountAndFurniPackets(), packet => packet.Header == ServerPacketHeader.BuildersClubFurniCountComposer).Value);
+
+        if (!wall) {
+            Assert.True(_room.GetWired().TryGet(placed.Id, out _));
+        }
     }
 
     [Fact]
@@ -461,15 +548,15 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
-    public void AFailedPlacementDeletesTheStoredFurni()
+    public void ARefusedPlacementNeverCreatesStoredFurni()
     {
         Viewer();
         var (service, store, _) = BuildersClub();
 
         service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 40, 40, 0, confirmed: true);
 
-        Assert.Single(store.Created);
-        Assert.Equal(store.Created, store.Deleted);
+        Assert.Empty(store.Created);
+        Assert.Empty(store.Deleted);
         Assert.Empty(_room.GetRoomItemHandler().GetWallAndFloor);
     }
 
@@ -591,9 +678,9 @@ public partial class PlacedFurniRoomTests
         return (service, store, page);
     }
 
-    private void InstallRoomItemStore(IRoomItemStore store) =>
+    private void InstallRoomItemStore(IRoomItemStore store, IItemInteractorFactory? interactors = null) =>
         Set("_roomItemHandling", new RoomItemHandling(_room, store, TestRoomItemMetadataStore.Instance, TestGameClientManager.Empty, TestLanguageManager.RoomItems,
-            TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
+            interactors ?? TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
 
     private (BuildersClubService Service, CatalogPage Page) BuildersClub(IBuildersClubStore store, string? trialLimit = null)
     {
@@ -636,8 +723,6 @@ public partial class PlacedFurniRoomTests
         (System.Collections.Concurrent.ConcurrentDictionary<int, RoomUser>)typeof(RoomUserManager)
             .GetField("_users", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(_room.GetRoomUserManager())!;
 
-    // Counts like BuildersClubStore.FurniCount: only furni whose stored row names a room, which the room item store writes when the
-    // furni is placed. A new furni is stored without a room.
     private sealed class BuildersClubTestStore : IBuildersClubStore, IRoomItemStore
     {
         // Far from the ids other tests give ordinary furni: a Builders Club furni's band id is process-wide.
@@ -658,11 +743,11 @@ public partial class PlacedFurniRoomTests
         public int FurniCount(int userId) => FailFurniCountWhilePlaced && Created.Count > Deleted.Count
             ? throw new InvalidOperationException("The database is gone")
             : Standing + _roomIds.Count(row => row.Value != 0);
-        public uint Create(uint definitionId, int userId, string extraData)
+        public uint Create(Item item, string extraData)
         {
             Created.Add(_nextId);
             ExtraData[_nextId] = extraData;
-            _roomIds[_nextId] = 0;
+            _roomIds[_nextId] = item.RoomId;
 
             return _nextId++;
         }

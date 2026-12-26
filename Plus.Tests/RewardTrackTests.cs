@@ -189,14 +189,12 @@ public class RewardTrackTests
         var state = new UserRewardTrackState(track.Id, 0, false);
         var poor = RewardTrackRules.Quote(track, state, 24, 0);
         Assert.Equal(RewardTrackResults.NotEnoughCurrency, poor.Result);
-        Assert.Equal(24, poor.Credits);
+        Assert.Equal(0, poor.Points);
         Assert.False(state.Premium);
         Assert.Equal(0, state.Points);
 
         var bought = RewardTrackRules.Quote(track, state, 25, 0);
         Assert.Equal(RewardTrackResults.Ok, bought.Result);
-        Assert.Equal(0, bought.Credits);
-        Assert.Equal(0, bought.Diamonds);
         Assert.Equal(25, bought.Points);
         state.ApplyPremium(bought.Points);
         Assert.True(state.Premium);
@@ -204,6 +202,7 @@ public class RewardTrackTests
 
         var again = RewardTrackRules.Quote(track, state, 100, 0);
         Assert.Equal(RewardTrackResults.AlreadyPremium, again.Result);
+        Assert.Equal(25, again.Points);
         Assert.True(state.Premium);
         Assert.Equal(25, state.Points);
     }

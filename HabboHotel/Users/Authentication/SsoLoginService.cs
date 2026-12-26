@@ -152,7 +152,7 @@ public sealed class SsoLoginService : ISsoLoginService
                 session.Send(new MOTDNotificationComposer(_languageManager.TryGetValue("user.login.message")));
             }
 
-            await _rewardManager.CheckRewards(session);
+            _rewardManager.CheckRewards(session);
             _rewardTracks.SendTracks(session);
             // The client never asks for its daily tasks at login, yet the toolbar counts the claimable ones (DailyTasksController.updateUnseenTasks).
             _dailyTasks?.SendActive(session);

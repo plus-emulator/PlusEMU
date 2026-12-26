@@ -148,7 +148,7 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
             _ => LogLevel.Information,
         }, "{Message}", message);
 
-    public async Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount)
+    public async Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount, PluginGrantKey? key = null)
     {
         if (_maintenance == null) {
             return CallStatus.Unavailable;
@@ -158,23 +158,23 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
             return new(CallStatus.Invalid, $"This hotel has no currency with the number {type}.");
         }
 
-        return Outcome(amount > 0 ? await _maintenance.GiveCurrency(playerId, type, amount) : await _maintenance.TakeCurrency(playerId, type, -amount));
+        return Outcome(amount > 0 ? await _maintenance.GiveCurrency(playerId, type, amount, key) : await _maintenance.TakeCurrency(playerId, type, -amount, key));
     }
 
-    public async Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take)
+    public async Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take, PluginGrantKey? key = null)
     {
         if (_grants == null) {
             return CallStatus.Unavailable;
         }
 
         if (!take) {
-            return Outcome(await _grants.GiveBadge(playerId, badge));
+            return Outcome(await _grants.GiveBadge(playerId, badge, key));
         }
 
         // The take of RCON refuses a player who is online. A plugin takes the badge from the session too.
-        var taken = await _grants.TakeBadge(playerId, badge);
+        var taken = await _grants.TakeBadge(playerId, badge, key);
 
-        return Outcome(taken.Code == GrantOutcome.UserOnline ? await _grants.TakeBadgeFromSession(playerId, badge) : taken);
+        return Outcome(taken.Code == GrantOutcome.UserOnline ? await _grants.TakeBadgeFromSession(playerId, badge, key) : taken);
     }
 
     private static CallOutcome Outcome(GrantOutcome outcome) => outcome.Code switch
@@ -191,8 +191,8 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
         _ => CallStatus.Failed,
     };
 
-    public async Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount) =>
-        _grants == null ? CallStatus.Unavailable : playerId <= 0 ? CallStatus.NotFound : Outcome(await _grants.GiveFurni(playerId, (uint)definitionId, amount));
+    public async Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount, PluginGrantKey? key = null) =>
+        _grants == null ? CallStatus.Unavailable : playerId <= 0 ? CallStatus.NotFound : Outcome(await _grants.GiveFurni(playerId, (uint)definitionId, amount, key: key));
 
     public Task<(CallOutcome Outcome, bool Deleted)> DeleteFurniAsync(int playerId, IReadOnlyList<uint> furniIds)
     {

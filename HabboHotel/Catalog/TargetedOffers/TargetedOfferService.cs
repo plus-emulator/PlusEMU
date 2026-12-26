@@ -25,7 +25,7 @@ public interface ITargetedOfferService
     void SaveState(GameClient session, int offerId, int trackingState);
 
     /// <summary>Sells an available offer amount times, up to what the user may still buy.</summary>
-    Task Purchase(GameClient session, int offerId, int amount);
+    void Purchase(GameClient session, int offerId, int amount);
 }
 
 public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogManager catalog, ICatalogPurchaseService purchases, TimeProvider clock,
@@ -54,7 +54,7 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
         }
     }
 
-    public async Task Purchase(GameClient session, int offerId, int amount)
+    public void Purchase(GameClient session, int offerId, int amount)
     {
         var habbo = session.GetHabbo();
         var now = clock.GetUtcNow();
@@ -64,7 +64,7 @@ public sealed class TargetedOfferService(ITargetedOfferStore store, ICatalogMana
             return;
         }
 
-        await purchases.PurchaseTargeted(session, sale.Page, sale.CatalogOffer, amount, total,
+        purchases.PurchaseTargeted(session, sale.Page, sale.CatalogOffer, amount, total,
             (connection, transaction) => store.Claim(connection, transaction, habbo.Id, offerId, amount, now));
 
         // The client closes an offer that it sold up to the shown limit, so the user gets its bubble back while more can be bought.

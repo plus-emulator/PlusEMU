@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Dapper;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Incoming.Groups;
 using Plus.Communication.Packets.Outgoing;
@@ -39,14 +40,6 @@ public class GroupPurchaseTests
     public GroupPurchaseTests()
     {
         _client.SetHabbo(new Habbo { Id = 7, Credits = 1000, Access = Plus.HabboHotel.Permissions.UserAccess.Create([], [new(Plus.HabboHotel.Permissions.PermissionKeys.ClubAccess, false)]) });
-        var roomLoader = Proxy<IRoomDataLoader>((method, args) =>
-        {
-            Assert.Equal(nameof(IRoomDataLoader.TryGetData), method);
-            Assert.Equal((uint)42, args[0]);
-            args[1] = _room;
-
-            return true;
-        });
         var groups = Proxy<IGroupManager>((method, args) =>
         {
             if (method == "get_BadgePartIds") {
@@ -69,18 +62,78 @@ public class GroupPurchaseTests
                 throw new InvalidOperationException("write failed");
             }
 
-            args[7] = _group;
+            if (_createSucceeds) {
+                _client.GetHabbo().Credits -= (int)args[7]!;
+            }
+
+            args[8] = _group;
 
             return _createSucceeds;
         });
+        _handler = Handler(groups);
+    }
+
+    private PurchaseGroupEvent Handler(IGroupManager groups)
+    {
+        var roomLoader = Proxy<IRoomDataLoader>((method, args) =>
+        {
+            Assert.Equal(nameof(IRoomDataLoader.TryGetData), method);
+            Assert.Equal((uint)42, args[0]);
+            args[1] = _room;
+
+            return true;
+        });
         var filter = Proxy<IWordFilterManager>((_, args) => _filter((string)args[0]!));
         var settings = Proxy<ISettingsManager>((_, _) => _cost);
-        _handler = new PurchaseGroupEvent(new GroupPurchaseService(
+
+        return new PurchaseGroupEvent(new GroupPurchaseService(
             groups, roomLoader, filter, settings, new AccountSessionGate(), new TestGroupLimits(),
             Proxy<IGroupParticipationStore>((method, _) => method == nameof(IGroupParticipationStore.CountMemberships) ? _memberships : throw new NotSupportedException(method)),
             Proxy<IRoomManager>((method, _) => method == nameof(IRoomManager.TryGetRoom) ? false : throw new NotSupportedException(method)), null!,
             TestLogging.For<GroupPurchaseService>()));
     }
+
+    [FoundationRuntimeDatabaseFact]
+    public Task GroupPurchaseCommitsTheChargeWithMembershipAndRoomRights() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        FoundationRuntimeSmokeTests.Seed(connection);
+        connection.Execute("""
+            UPDATE users SET credits = 1000 WHERE id = 7;
+            INSERT INTO room_rights (room_id, user_id) VALUES (42, 8)
+            """);
+        var groups = new GroupManager(TestLogging.For<GroupManager>(), database, new GroupMembershipLoader(database), TimeProvider.System);
+        await groups.Start();
+        var handler = Handler(groups);
+
+        foreach (var write in new[] { "DELETE ON room_rights", "UPDATE ON users" }) {
+            connection.Execute($"CREATE TRIGGER refuse BEFORE {write} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'");
+            await handler.Parse(_client, PurchasePacket(3, 1));
+            Assert.Equal(1000, connection.QuerySingle<int>("SELECT credits FROM users WHERE id = 7"));
+            Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM `groups` WHERE room_id = 42"));
+            Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM group_memberships WHERE user_id = 7"));
+            Assert.Equal(0, connection.QuerySingle<int>("SELECT group_id FROM rooms WHERE id = 42"));
+            Assert.Equal(8, connection.QuerySingle<int>("SELECT user_id FROM room_rights WHERE room_id = 42"));
+            Assert.Equal(1000, _client.GetHabbo().Credits);
+            Assert.Null(_room.Group);
+            Assert.Equal([ServerPacketHeader.BroadcastMessageAlertComposer], _client.Sent);
+            _client.Sent.Clear();
+            connection.Execute("DROP TRIGGER refuse");
+        }
+
+        await handler.Parse(_client, PurchasePacket(3, 1));
+        Assert.Equal(850, connection.QuerySingle<int>("SELECT credits FROM users WHERE id = 7"));
+        Assert.Equal(850, _client.GetHabbo().Credits);
+        Assert.NotNull(_room.Group);
+        Assert.Equal(_room.Group.Id, connection.QuerySingle<int>("SELECT group_id FROM rooms WHERE id = 42"));
+        Assert.Equal(_room.Group.Id, connection.QuerySingle<int>("SELECT group_id FROM group_memberships WHERE user_id = 7 AND `rank` = 1"));
+        Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM room_rights WHERE room_id = 42"));
+        Assert.Equal([
+            ServerPacketHeader.CreditBalanceComposer,
+            ServerPacketHeader.PurchaseOKComposer,
+            ServerPacketHeader.RoomForwardComposer,
+            ServerPacketHeader.NewGroupInfoComposer
+        ], _client.Sent);
+    });
 
     [Theory]
     [InlineData(1)]

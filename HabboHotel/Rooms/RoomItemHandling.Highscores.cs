@@ -272,7 +272,7 @@ public partial class RoomItemHandling
         && (!ReferenceEquals(GetItem(item.Id), item) || !ReferenceEquals(item.GetRoom(), _room) || item.RoomId != _room.Id)
         ? null : WiredCounterController.StoredState(item) ?? item.ExtraData?.Serialize();
 
-    internal bool TryReserveTransfers(IReadOnlyList<Item> items, out RoomItemTransfer? transfer)
+    internal bool TryReserveTransfers(IReadOnlyList<Item> items, out RoomItemTransfer? transfer, bool invalidateSaves = false)
     {
         lock (_payloadGate) {
             transfer = null;
@@ -281,6 +281,13 @@ public partial class RoomItemHandling
                 || items.Any(item => item.IsTemporary || !ReferenceEquals(GetItem(item.Id), item)
                     || !ReferenceEquals(item.GetRoom(), _room) || item.RoomId != _room.Id || PayloadBlocked(item.Id))) {
                 return false;
+            }
+
+            if (invalidateSaves) {
+                foreach (var item in items) {
+                    item.AdvancePlacement();
+                    _movedItems[item.Id] = item;
+                }
             }
 
             transfer = new(this, items.Select(item => new RoomItemTransferEntry(item, item.Placement, item.Definition, _room.Id, item.OwnerId)).ToArray());

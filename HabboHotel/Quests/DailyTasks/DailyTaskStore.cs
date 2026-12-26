@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
+using System.Data;
 using Dapper;
 using Microsoft.Extensions.Logging;
 using Plus.Database;
+using Plus.HabboHotel.Items.MysteryBoxes;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Quests.DailyTasks;
@@ -24,10 +26,10 @@ public interface IDailyTaskStore
     IReadOnlyList<UserDailyTask> Assign(int userId, DateOnly day, DateTimeOffset expiresAt, IReadOnlyList<int> definitionIds);
 
     /// <summary>Stores progress of a task still in progress; false when nothing was written.</summary>
-    bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now);
+    bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now, MysteryBoxColors? key = null);
 
     /// <summary>Marks a completed task claimed and pays the grant in one transaction.</summary>
-    DailyTaskClaimOutcome Claim(int userId, long taskId, DailyTaskGrant grant, DateTimeOffset now);
+    DailyTaskClaimOutcome Claim(Habbo habbo, long taskId, DailyTaskGrant grant, DateTimeOffset now);
 }
 
 public sealed class DailyTaskStore(IDatabase database, ILogger<DailyTaskStore> logger) : IDailyTaskStore
@@ -84,40 +86,48 @@ public sealed class DailyTaskStore(IDatabase database, ILogger<DailyTaskStore> l
             .Select(row => row.ToTask()).ToList();
     }
 
-    public bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now)
+    public bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now, MysteryBoxColors? key = null)
     {
         using var connection = database.Connection();
-
-        return connection.Execute(
+        connection.Open();
+        using var transaction = key == null ? null : connection.BeginTransaction();
+        var saved = connection.Execute(
             """
             UPDATE user_daily_tasks SET progress = @progress, status = @status,
                    completed_at = CASE WHEN @status = 1 THEN @now ELSE completed_at END
             WHERE id = @taskId AND user_id = @userId AND status = 0
             """,
-            new { userId, taskId, progress, status = (int)status, now = now.UtcDateTime }) == 1;
+            new { userId, taskId, progress, status = (int)status, now = now.UtcDateTime }, transaction) == 1;
+
+        if (saved && transaction != null) {
+            MysteryBoxStore.GiveKey(connection, transaction, userId, key!);
+            transaction.Commit();
+        }
+
+        return saved;
     }
 
-    public DailyTaskClaimOutcome Claim(int userId, long taskId, DailyTaskGrant grant, DateTimeOffset now)
+    public DailyTaskClaimOutcome Claim(Habbo habbo, long taskId, DailyTaskGrant grant, DateTimeOffset now)
     {
-        try {
-            using var connection = database.Connection();
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
+        var userId = habbo.Id;
+        var refused = DailyTaskClaimOutcome.Failed;
 
-            // The status guard makes a second claim (or a double click racing the first) change nothing.
+        try {
+            return WalletTransaction.Apply(database, habbo, grant.Credits, grant.Points, Store) ? DailyTaskClaimOutcome.Claimed : refused;
+        }
+        catch (Exception exception) when (!habbo.CurrencyPersistenceUncertain) {
+            logger.LogError(exception, "Claiming daily task {TaskId} for user {UserId} failed", taskId, userId);
+
+            return DailyTaskClaimOutcome.Failed;
+        }
+
+        bool Store(IDbConnection connection, IDbTransaction transaction)
+        {
             if (connection.Execute("UPDATE user_daily_tasks SET status = 2, claimed_at = @now WHERE id = @taskId AND user_id = @userId AND status = 1",
                     new { userId, taskId, now = now.UtcDateTime }, transaction) != 1) {
-                transaction.Rollback();
+                refused = DailyTaskClaimOutcome.NotClaimable;
 
-                return DailyTaskClaimOutcome.NotClaimable;
-            }
-
-            if (grant.Credits != 0) {
-                connection.Execute("UPDATE users SET credits = credits + @credits WHERE id = @userId", new { userId, credits = grant.Credits }, transaction);
-            }
-
-            foreach (var (type, amount) in grant.Points) {
-                UserCurrencyStore.Add(connection, userId, type, amount, transaction);
+                return false;
             }
 
             foreach (var badge in grant.Badges) {
@@ -126,14 +136,7 @@ public sealed class DailyTaskStore(IDatabase database, ILogger<DailyTaskStore> l
                     new { userId, badge }, transaction);
             }
 
-            transaction.Commit();
-
-            return DailyTaskClaimOutcome.Claimed;
-        }
-        catch (Exception exception) {
-            logger.LogError(exception, "Claiming daily task {TaskId} for user {UserId} failed", taskId, userId);
-
-            return DailyTaskClaimOutcome.Failed;
+            return true;
         }
     }
 

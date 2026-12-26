@@ -133,51 +133,50 @@ public class GroupManager : IGroupManager, IStartable
         return false;
     }
 
-    public bool TryCreateGroup(Habbo player, string name, string description, uint roomId, string badge, int colour1, int colour2, [NotNullWhen(true)] out Group? @group)
+    public bool TryCreateGroup(Habbo player, string name, string description, uint roomId, string badge, int colour1, int colour2, int cost, [NotNullWhen(true)] out Group? @group)
     {
         group = null;
 
-        if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(badge)) {
-            return false;
-        }
-
-        using var connection = _database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-        var ownsAvailableRoom = connection.QuerySingleOrDefault<int?>(
-            "SELECT id FROM rooms WHERE id=@roomId AND owner=@ownerId AND group_id=0 FOR UPDATE",
-            new { roomId, ownerId = player.Id }, transaction);
-
-        if (ownsAvailableRoom == null) {
-            transaction.Rollback();
-
+        if (cost < 0 || string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(badge)) {
             return false;
         }
 
         var createdAt = _clock.GetUtcNow();
-        connection.Execute("INSERT INTO `groups` (`name`,`desc`,badge,owner_id,created,room_id,state,colour1,colour2,admindeco) VALUES (@name,@description,@badge,@ownerId,@createdAt,@roomId,'0',@colour1,@colour2,0)", new { name, description, badge, ownerId = player.Id, createdAt = createdAt.UtcDateTime, roomId, colour1, colour2 }, transaction);
-        var id = connection.ExecuteScalar<int>("SELECT LAST_INSERT_ID()", transaction: transaction);
-        connection.Execute("INSERT INTO group_memberships (user_id,group_id,`rank`,joined_at) VALUES (@userId,@id,1,@createdAt)", new { userId = player.Id, id, createdAt = createdAt.UtcDateTime }, transaction);
-        var updated = connection.Execute(
-            "UPDATE rooms SET group_id=@id WHERE id=@roomId AND owner=@ownerId AND group_id=0 LIMIT 1",
-            new { id, roomId, ownerId = player.Id }, transaction);
+        var id = 0;
 
-        if (updated != 1) {
-            transaction.Rollback();
-
+        if (!WalletTransaction.Apply(_database, player, -cost, 0, ActivityPointType.Duckets, Store)) {
             return false;
         }
 
-        connection.Execute("DELETE FROM room_rights WHERE room_id=@roomId", new { roomId }, transaction);
-        transaction.Commit();
-        group = new(id, name, description, badge, roomId, player.Id, createdAt, 0, colour1, colour2, 0,
-            false, GroupMembershipSnapshot.ForOwner(player.Id));
-
-        if (!_groups.TryAdd(group.Id, group)) {
-            return false;
-        }
+        group = _groups.GetOrAdd(id, new Group(id, name, description, badge, roomId, player.Id, createdAt, 0, colour1, colour2, 0,
+            false, GroupMembershipSnapshot.ForOwner(player.Id)));
 
         return true;
+
+        bool Store(IDbConnection connection, IDbTransaction transaction)
+        {
+            var ownerId = player.Id;
+
+            if (connection.QuerySingleOrDefault<int?>("SELECT id FROM rooms WHERE id=@roomId AND owner=@ownerId AND group_id=0 FOR UPDATE",
+                    new { roomId, ownerId }, transaction) == null) {
+                return false;
+            }
+
+            id = connection.ExecuteScalar<int>("INSERT INTO `groups` (`name`,`desc`,badge,owner_id,created,room_id,state,colour1,colour2,admindeco) " +
+                "VALUES (@name,@description,@badge,@ownerId,@createdAt,@roomId,'0',@colour1,@colour2,0); SELECT LAST_INSERT_ID()",
+                new { name, description, badge, ownerId, createdAt = createdAt.UtcDateTime, roomId, colour1, colour2 }, transaction);
+            connection.Execute("INSERT INTO group_memberships (user_id,group_id,`rank`,joined_at) VALUES (@ownerId,@id,1,@createdAt)",
+                new { ownerId, id, createdAt = createdAt.UtcDateTime }, transaction);
+
+            if (connection.Execute("UPDATE rooms SET group_id=@id WHERE id=@roomId AND owner=@ownerId AND group_id=0 LIMIT 1",
+                    new { id, roomId, ownerId }, transaction) != 1) {
+                return false;
+            }
+
+            connection.Execute("DELETE FROM room_rights WHERE room_id=@roomId", new { roomId }, transaction);
+
+            return true;
+        }
     }
 
     public string GetColourCode(int id, bool colourOne)

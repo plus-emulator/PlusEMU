@@ -21,7 +21,7 @@ public sealed class ModeratorTargetHierarchyTests
         foreach (var command in new ITargetChatCommand[] {
             new DisconnectCommand(), new FlagUserCommand(null!), new MakeSayCommand(),
             new ForceSitCommand(), new UnFreezeCommand(null!), new AlertCommand(),
-            new GiveCommand(), new GiveBadgeCommand(null!), new FreezeCommand(null!),
+            new GiveCommand(null!), new GiveBadgeCommand(null!), new FreezeCommand(null!),
             new KickCommand(), new SummonCommand(null!), new MuteCommand(null!),
             new UnmuteCommand(null!), new TradeBanCommand(null!), new BanCommand(null!, TimeProvider.System),
             new IpBanCommand(null!, TimeProvider.System), new MipCommand(null!, TimeProvider.System) }) {
@@ -57,7 +57,7 @@ public sealed class ModeratorTargetHierarchyTests
         var actor = new Habbo { Id = 1, Access = EditorTestSupport.Access([PermissionKeys.CommandGiveCoins], 50) };
         var (session, sent) = HabbiconTestSupport.Client(actor);
         actor.Client = session;
-        await new GiveCommand().Execute(session, null!, actor, ["coins", "10"]);
+        await StaffCommandParameterTests.Give(actor).Execute(session, null!, actor, ["coins", "10"]);
         Assert.Equal(10, actor.Credits);
         Assert.Single(sent);
     }
@@ -68,7 +68,7 @@ public sealed class ModeratorTargetHierarchyTests
         var actor = new Habbo { Id = 1, Access = EditorTestSupport.Access([PermissionKeys.CommandGiveDiamonds], 50) };
         var (session, _) = HabbiconTestSupport.Client(actor);
         actor.Client = session;
-        await new GiveCommand().Execute(session, null!, actor, ["diamonds", "100000"]);
+        await StaffCommandParameterTests.Give(actor).Execute(session, null!, actor, ["diamonds", "100000"]);
         Assert.Equal(100000, actor.Diamonds);
     }
 
@@ -78,7 +78,7 @@ public sealed class ModeratorTargetHierarchyTests
         var actor = new Habbo { Id = 1, Access = EditorTestSupport.Access([PermissionKeys.CommandGiveDiamonds], 50) };
         var (session, _) = HabbiconTestSupport.Client(actor);
         actor.Client = session;
-        await new GiveCommand().Execute(session, null!, actor, ["diamonds"]);
+        await StaffCommandParameterTests.Give(actor).Execute(session, null!, actor, ["diamonds"]);
         Assert.Equal(0, actor.Diamonds);
     }
 

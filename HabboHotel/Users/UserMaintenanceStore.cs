@@ -1,4 +1,3 @@
-using System.Data;
 using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.Users.Grants;
@@ -8,10 +7,10 @@ namespace Plus.HabboHotel.Users;
 public interface IUserMaintenanceStore
 {
     int? ReadCurrency(int userId, UserCurrency currency);
-    bool TryWriteCurrency(int userId, UserCurrency currency, int value);
+    bool TryWriteCurrency(Habbo habbo, UserCurrency currency, int value, PluginGrantKey? key = null);
 
     /// <summary>Adds a signed delta to an offline balance in one locked transaction; the error is a <see cref="GrantOutcome"/> code.</summary>
-    (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta);
+    (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta, PluginGrantKey? key = null);
     string? ReadMotto(int userId);
 }
 
@@ -31,11 +30,13 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
     }
 
     // Existence is the row contract: the row is locked, must exist exactly once, and an identical value still succeeds.
-    public bool TryWriteCurrency(int userId, UserCurrency currency, int value)
+    public bool TryWriteCurrency(Habbo habbo, UserCurrency currency, int value, PluginGrantKey? key = null)
     {
+        var userId = habbo.Id;
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
+        key?.Claim(transaction);
 
         if (connection.Query<int>("SELECT id FROM users WHERE id = @userId FOR UPDATE", new { userId }, transaction).Count() != 1) {
             return false;
@@ -48,16 +49,17 @@ public sealed class UserMaintenanceStore(IDatabase database) : IUserMaintenanceS
             UserCurrencyStore.Set(connection, userId, currency.Type, value, transaction);
         }
 
-        transaction.Commit();
+        WalletTransaction.Commit(habbo, transaction);
 
         return true;
     }
 
-    public (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta)
+    public (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta, PluginGrantKey? key = null)
     {
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
+        key?.Claim(transaction);
 
         if (connection.QuerySingleOrDefault<int?>("SELECT credits FROM users WHERE id = @userId FOR UPDATE", new { userId }, transaction) is not { } credits) {
             return (GrantOutcome.UserNotFound, 0);

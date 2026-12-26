@@ -2,6 +2,7 @@ using Dapper;
 using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Quests;
 
@@ -9,7 +10,7 @@ public interface IQuestProgressStore
 {
     bool TryStart(int userId, Quest quest, out int progress);
     void Cancel(int userId, Quest quest);
-    bool SaveProgress(int userId, Quest quest, int progress, bool completed);
+    bool SaveProgress(Habbo user, Quest quest, int progress, bool completed);
 }
 
 public sealed class QuestProgressStore(IDatabase database) : IQuestProgressStore
@@ -56,25 +57,31 @@ public sealed class QuestProgressStore(IDatabase database) : IQuestProgressStore
         transaction.Commit();
     }
 
-    public bool SaveProgress(int userId, Quest quest, int progress, bool completed)
+    public bool SaveProgress(Habbo user, Quest quest, int progress, bool completed)
     {
-        var questId = quest.Id;
-        using var connection = database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
+        var state = new { userId = user.Id, questId = quest.Id, progress, goal = OpenBelow(quest) };
+        const string update = "UPDATE user_quests SET progress=@progress WHERE user_id=@userId AND quest_id=@questId AND COALESCE(progress,0) < @goal LIMIT 1";
 
-        if (connection.Execute("UPDATE user_quests SET progress=@progress WHERE user_id=@userId AND quest_id=@questId AND COALESCE(progress,0) < @goal LIMIT 1",
-                new { userId, questId, progress, goal = OpenBelow(quest) }, transaction) != 1) {
-            return false;
+        if (!completed) {
+            using var connection = database.Connection();
+
+            return connection.Execute(update, state) == 1;
         }
 
-        if (completed && connection.Execute("UPDATE user_statistics SET quest_id=IF(quest_id=@questId,0,quest_id) WHERE id=@userId LIMIT 1", new { userId, questId }, transaction) != 1) {
-            throw new InvalidOperationException("Quest completion was not persisted.");
-        }
+        var pays = ActivityPointType.IsValid(quest.RewardType);
 
-        transaction.Commit();
+        return WalletTransaction.Apply(database, user, 0, pays ? quest.Reward : 0, quest.RewardType, (connection, transaction) =>
+        {
+            if (connection.Execute(update, state, transaction) != 1) {
+                return false;
+            }
 
-        return true;
+            if (connection.Execute("UPDATE user_statistics SET quest_id=IF(quest_id=@questId,0,quest_id) WHERE id=@userId LIMIT 1", state, transaction) != 1) {
+                throw new InvalidOperationException("Quest completion was not persisted.");
+            }
+
+            return true;
+        });
     }
 
     // A saved row stays open until its progress reaches the goal. A row without progress is always open, so a quest with goal 0 pays once.

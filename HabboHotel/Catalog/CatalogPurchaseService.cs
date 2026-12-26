@@ -2,6 +2,7 @@ using Plus.HabboHotel.Users.Inventory.Bots;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets;
 using Plus.HabboHotel.Rooms.AI;
+using System.Data;
 using System.Globalization;
 using Plus.Communication.Packets.Outgoing.Catalog;
 using Plus.Communication.Packets.Outgoing.Inventory.AvatarEffect;
@@ -54,12 +55,12 @@ public sealed record CatalogPrice(int Credits, int Points, int PointsType)
 [Singleton]
 public interface ICatalogPurchaseService
 {
-    Task Purchase(GameClient session, CatalogPurchaseRequest request);
+    void Purchase(GameClient session, CatalogPurchaseRequest request);
 
     /// <summary>Sells the offer amount times for the total price. The claim runs in the charge transaction before delivery,
     /// and a failed claim takes nothing. True only when the products were delivered.</summary>
-    Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
-        Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool> claim);
+    bool PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+        Func<IDbConnection, IDbTransaction, bool> claim);
 }
 
 public sealed class CatalogPurchaseService : ICatalogPurchaseService
@@ -126,7 +127,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         _clock = clock;
         _logger = logger;
     }
-    public async Task Purchase(GameClient session, CatalogPurchaseRequest request)
+    public void Purchase(GameClient session, CatalogPurchaseRequest request)
     {
         if (!CatalogOpen(session)) {
             return;
@@ -204,25 +205,19 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
             return;
         }
 
-        await Deliver(session, pageId, offer, amount, extraData, total, null, utcNow);
+        Deliver(session, pageId, offer, amount, extraData, total, null, utcNow);
     }
 
-    public async Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
-        Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool> claim)
+    public bool PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+        Func<IDbConnection, IDbTransaction, bool> claim)
     {
-        if (!CatalogOpen(session) || ClosedForShutdown(session, offer)) {
-            return false;
-        }
-
-        if (amount < 1 || amount > TargetedOfferRules.MostPerPurchase(offer)) {
-            return false;
-        }
-
-        return await Deliver(session, page.Id, offer, amount, "", total, claim, _clock.GetUtcNow());
+        return CatalogOpen(session) && !ClosedForShutdown(session, offer)
+            && amount >= 1 && amount <= TargetedOfferRules.MostPerPurchase(offer)
+            && Deliver(session, page.Id, offer, amount, "", total, claim, _clock.GetUtcNow());
     }
 
-    private async Task<bool> Deliver(GameClient session, int pageId, CatalogOffer offer, int amount, string extraData, CatalogPrice total,
-        Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool>? claim, DateTimeOffset utcNow)
+    private bool Deliver(GameClient session, int pageId, CatalogOffer offer, int amount, string extraData, CatalogPrice total,
+        Func<IDbConnection, IDbTransaction, bool>? claim, DateTimeOffset utcNow)
     {
         // Bought products are delivered into the loaded inventory; without it nothing is charged.
         if (session.GetHabbo().Inventory is not { } inventory) {
@@ -253,7 +248,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                 break;
             case CatalogProductType.Badge:
-                if (inventory.Badges.HasBadge(product.BadgeCode)) {
+                if (_badgeManager.Badges.TryGetValue(product.BadgeCode.ToUpper(), out var definition) && inventory.Badges.HasBadge(definition.Code)) {
                     session.Send(new PurchaseErrorComposer(PurchaseError.Rejected));
 
                     return false;
@@ -267,8 +262,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         }
 
         var stopped = false;
+        List<string> attachedBadges = [];
 
-        bool ChargePurchase(Func<System.Data.IDbConnection, System.Data.IDbTransaction, bool>? deliver = null)
+        bool ChargePurchase(Func<IDbConnection, IDbTransaction, bool> deliver)
         {
             var soldOut = false;
 
@@ -299,11 +295,18 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     limitedEditionStack = offer.LimitedStack;
                 }
 
-                if (claim?.Invoke(connection, transaction) == false) {
+                if (claim?.Invoke(connection, transaction) == false || !deliver(connection, transaction)) {
                     return false;
                 }
 
-                return deliver?.Invoke(connection, transaction) ?? true;
+                foreach (var code in offer.AttachedBadges) {
+                    if (!attachedBadges.Contains(code, StringComparer.OrdinalIgnoreCase) &&
+                        _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), code) is { } stored) {
+                        attachedBadges.Add(stored);
+                    }
+                }
+
+                return true;
             }, ClubRewards.EligibleCatalogPurchase(offer.LocalizationKey))) {
                 if (soldOut) {
                     offer.LimitedSells = offer.LimitedStack;
@@ -333,6 +336,12 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         switch (product.Type) {
             case CatalogProductType.Furni: {
                     List<Item> generatedGenericItems = [];
+                    Group? forum = null;
+
+                    if (!offer.IsBundle && product.Definition!.InteractionType == InteractionType.GuildForum &&
+                        int.TryParse(extraData, NumberStyles.None, CultureInfo.InvariantCulture, out var groupId)) {
+                        _groups.TryGetGroup(groupId, out forum);
+                    }
 
                     if (!ChargePurchase((connection, transaction) =>
                         {
@@ -341,6 +350,10 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                                     .SelectMany(bundled => FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), bundled.Definition!, "", bundled.Amount * amount, 0, 0)).ToList()
                                 : FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), product.Definition!, extraData,
                                     Math.Max(product.Amount, 1) * amount, limitedEditionSells, limitedEditionStack);
+
+                            if (forum is { ForumEnabled: false }) {
+                                _forums.Enable(forum.Id, connection, transaction);
+                            }
 
                             return generatedGenericItems.Count > 0;
                         })) {
@@ -353,8 +366,8 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                         }
                     }
 
-                    if (!offer.IsBundle && product.Definition!.InteractionType == InteractionType.GuildForum) {
-                        EnableBoughtForum(extraData);
+                    if (forum != null) {
+                        forum.ForumEnabled = true;
                     }
 
                     _rewardTracks.Progress(session, RewardTrackActions.BuyFromCatalogue);
@@ -438,11 +451,14 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     break;
                 }
             case CatalogProductType.Badge: {
-                    if (!ChargePurchase((connection, transaction) => _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), product.BadgeCode))) {
+                    string? badge = null;
+
+                    if (!ChargePurchase((connection, transaction) =>
+                        (badge = _badgeManager.StoreBadge(connection, transaction, session.GetHabbo(), product.BadgeCode)) != null)) {
                         return false;
                     }
 
-                    _badgeManager.PublishBadge(session.GetHabbo(), product.BadgeCode);
+                    _badgeManager.PublishBadge(session.GetHabbo(), badge!);
                     session.Send(new FurniListNotificationComposer(0, 4));
                     break;
                 }
@@ -451,10 +467,26 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                         return false;
                     }
 
-                    Plus.HabboHotel.Rooms.AI.Pet? pet = null;
+                    Pet? pet = null;
+                    Item? food = null;
 
-                    if (!ChargePurchase((connection, transaction) => (pet = PetUtility.CreatePet(connection, transaction,
-                            utcNow, session.GetHabbo().Username, session.GetHabbo().Id, petName, product.PetType, race, color)) != null)) {
+                    if (!ChargePurchase((connection, transaction) =>
+                        {
+                            pet = PetUtility.CreatePet(connection, transaction, utcNow, session.GetHabbo().Username,
+                                session.GetHabbo().Id, petName, product.PetType, race, color);
+
+                            if (pet == null) {
+                                return false;
+                            }
+
+                            if (_itemManager.Items.TryGetValue(320, out var petFood)) {
+                                food = _itemFactory.CreateSingleItemNullable(connection, transaction, petFood, session.GetHabbo(), "");
+
+                                return food != null;
+                            }
+
+                            return true;
+                        })) {
                         if (!stopped) {
                             session.SendNotification("Oops! There was an error whilst purchasing this pet.");
                         }
@@ -468,13 +500,9 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                     session.Send(new FurniListNotificationComposer((uint)pet.PetId, 3));
                     session.Send(new PetInventoryComposer(PetAppearanceSnapshots.Inventory(inventory.Pets.Pets.Values.ToList())));
 
-                    if (_itemManager.Items.TryGetValue(320, out var petFood)) {
-                        var food = _itemFactory.CreateSingleItemNullable(petFood, session.GetHabbo(), "", "")?.ToInventoryItem();
-
-                        if (food != null) {
-                            inventory.Furniture.AddItem(food);
-                            session.Send(new FurniListNotificationComposer(food.Id, 1));
-                        }
+                    if (food != null) {
+                        inventory.Furniture.AddItem(food.ToInventoryItem());
+                        session.Send(new FurniListNotificationComposer(food.Id, 1));
                     }
 
                     _achievementManager.ProgressAchievement(session, "ACH_PetLover", 1);
@@ -482,11 +510,8 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 }
         }
 
-        foreach (var badgeCode in offer.AttachedBadges) {
-            if (_badgeManager.Badges.TryGetValue(badgeCode, out var badge) &&
-                (string.IsNullOrEmpty(badge.RequiredRight) || session.GetHabbo().Access.Can(badge.RequiredRight))) {
-                await _badgeManager.GiveBadge(session.GetHabbo(), badge.Code);
-            }
+        foreach (var badgeCode in attachedBadges) {
+            _badgeManager.PublishBadge(session.GetHabbo(), badgeCode);
         }
 
         session.Send(new PurchaseOKComposer(CatalogPurchaseConfirmation.Capture(offer)));
@@ -537,15 +562,6 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         && offer.CostCredits >= 0 && offer.CostPoints >= 0 && ActivityPointType.IsValid(offer.PointsType)
         && habbo.Credits >= offer.CostCredits && habbo.Currencies[offer.PointsType] >= offer.CostPoints
         && _habbicons.Load(habbo.Id).RequireItem(habbiconId).State == HabbiconState.NotOwned;
-
-    // Buying a group's first forum terminal is what gives the group its forum.
-    private void EnableBoughtForum(string extraData)
-    {
-        if (int.TryParse(extraData, NumberStyles.None, CultureInfo.InvariantCulture, out var groupId) && _groups.TryGetGroup(groupId, out var group)
-            && !group.ForumEnabled && _forums.Enable(groupId)) {
-            group.ForumEnabled = true;
-        }
-    }
 
     private void PurchaseClubOffer(GameClient session, int pageId, int offerId, DateTimeOffset utcNow)
     {

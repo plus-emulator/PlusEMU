@@ -40,7 +40,7 @@ public sealed class PluginGameEventServiceTests
         var (client, _) = HabbiconTestSupport.Client(habbo);
         habbo.Client = client;
         var database = Proxy<IDatabase>((method, _) => method == "Connection" ? new PlacedFurniRoomTests.NoOpConnection() : throw new InvalidOperationException(method));
-        var badges = Proxy<IBadgeManager>((method, _) => method == nameof(IBadgeManager.ReplaceBadge) ? Task.FromResult(false) : throw new InvalidOperationException(method));
+        var badges = Proxy<IBadgeManager>((method, _) => method == nameof(IBadgeManager.PrepareReplacement) ? null : throw new InvalidOperationException(method));
         var talents = Proxy<ITalentTrackProgressionService>((method, _) => method == "Progress" ? null : throw new InvalidOperationException(method));
         var messenger = Proxy<IMessengerDataLoader>((method, _) => method == "BroadcastStatusUpdate" ? null : throw new InvalidOperationException(method));
         var manager = new AchievementManager(null!, database, badges, talents, messenger, _plugins);

@@ -27,15 +27,17 @@ public interface IUserGrantStore
     /// Returns null when another grant claimed the key first; nothing is applied then.</summary>
     GrantOutcome? ApplyBundle(int userId, string key, GrantBundle bundle, Func<string, bool> hasRight);
 
+    T Apply<T>(PluginGrantKey? key, Func<IDbConnection, IDbTransaction, T> write);
+
     BadgeDefinitionRow? FindBadge(string code);
 
     /// <summary>Inserts the badge row; false when the account already owns it.</summary>
-    bool InsertBadge(int userId, string code);
+    bool InsertBadge(int userId, string code, PluginGrantKey? key = null);
 
     bool UserExists(int userId);
 
     /// <summary>Deletes an owned badge row; false when the account does not own it.</summary>
-    bool DeleteBadge(int userId, string code);
+    bool DeleteBadge(int userId, string code, PluginGrantKey? key = null);
 
     /// <summary>Writes the given settings (null keeps the stored value) in one locked transaction and returns the stored result.</summary>
     (string? Error, uint HomeRoom, int FriendBarState) UpdateSettings(int userId, uint? homeRoom, int? friendBarState);
@@ -171,12 +173,20 @@ public sealed class UserGrantStore(IDatabase database) : IUserGrantStore
         return connection.QuerySingleOrDefault<BadgeDefinitionRow>("SELECT code AS Code, required_right AS RequiredRight FROM badge_definitions WHERE code = @code", new { code });
     }
 
-    public bool InsertBadge(int userId, string code)
+    public T Apply<T>(PluginGrantKey? key, Func<IDbConnection, IDbTransaction, T> write)
     {
         using var connection = database.Connection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        key?.Claim(transaction);
+        var result = write(connection, transaction);
+        transaction.Commit();
 
-        return InsertBadge(connection, userId, code, null);
+        return result;
     }
+
+    public bool InsertBadge(int userId, string code, PluginGrantKey? key = null) =>
+        Apply(key, (connection, transaction) => InsertBadge(connection, userId, code, transaction));
 
     public bool UserExists(int userId)
     {
@@ -185,12 +195,8 @@ public sealed class UserGrantStore(IDatabase database) : IUserGrantStore
         return connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @userId", new { userId }) != null;
     }
 
-    public bool DeleteBadge(int userId, string code)
-    {
-        using var connection = database.Connection();
-
-        return connection.Execute("DELETE FROM user_badges WHERE user_id = @userId AND badge_id = @code", new { userId, code }) > 0;
-    }
+    public bool DeleteBadge(int userId, string code, PluginGrantKey? key = null) =>
+        Apply(key, (connection, transaction) => connection.Execute("DELETE FROM user_badges WHERE user_id = @userId AND badge_id = @code", new { userId, code }, transaction) > 0);
 
     public (string? Error, uint HomeRoom, int FriendBarState) UpdateSettings(int userId, uint? homeRoom, int? friendBarState)
     {

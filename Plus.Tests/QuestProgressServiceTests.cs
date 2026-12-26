@@ -538,14 +538,18 @@ public sealed class QuestProgressServiceTests
 
             Cancels.Add(quest.Id);
         }
-        public bool SaveProgress(int userId, Quest quest, int progress, bool completed)
+        public bool SaveProgress(Habbo user, Quest quest, int progress, bool completed)
         {
             if (Fail) {
                 throw new InvalidOperationException("forced failure");
             }
 
             OnSave?.Invoke();
-            Progress.Add((userId, quest.Id, progress, completed));
+            Progress.Add((user.Id, quest.Id, progress, completed));
+
+            if (Saves && completed && ActivityPointType.IsValid(quest.RewardType)) {
+                user.Currencies[quest.RewardType] += quest.Reward;
+            }
 
             return Saves;
         }

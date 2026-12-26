@@ -1,12 +1,11 @@
-using Plus.HabboHotel.Permissions;
-using Plus.Communication.Packets.Outgoing.Inventory.Purse;
-using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Grants;
 
 namespace Plus.HabboHotel.Rooms.Chat.Commands.Moderator;
 
-internal class GiveCommand : ITargetChatCommand
+internal class GiveCommand(IUserMaintenanceService maintenance) : ITargetChatCommand
 {
     public string Key => "give";
 
@@ -16,194 +15,70 @@ internal class GiveCommand : ITargetChatCommand
 
     public bool MustBeInSameRoom => false;
 
-    public Task Execute(GameClient session, Room room, Habbo target, string[] parameters)
+    public async Task Execute(GameClient session, Room room, Habbo target, string[] parameters)
     {
-        if (target.Id != session.GetHabbo().Id && !session.GetHabbo().Access.Outranks(target.Access)) {
-            return Task.CompletedTask;
+        var actor = session.GetHabbo();
+
+        if (target.Id != actor.Id && !actor.Access.Outranks(target.Access)) {
+            return;
         }
 
-        if (!parameters.Any()) {
+        if (parameters.Length == 0) {
             session.SendWhisper("Please enter a currency type! (coins, duckets, diamonds, gotw or an activity point type number)");
 
-            return Task.CompletedTask;
+            return;
         }
 
-        var updateVal = parameters[0];
-        var amountText = parameters.ElementAtOrDefault(1);
+        var (currency, label, confirmation) = parameters[0].ToLowerInvariant() switch
+        {
+            "coins" or "credits" => (UserCurrency.Credits, "Credit(s)", null),
+            "pixels" or "duckets" => (UserCurrency.Duckets, "Ducket(s)", null),
+            "diamonds" => (UserCurrency.Diamonds, "Diamond(s)", null),
+            "gotw" or "gotwpoints" => (UserCurrency.Gotw, "GOTW Point(s)", "GOTW point(s)"),
+            var key when int.TryParse(key, out var type) && ActivityPointType.IsValid(type) =>
+                (UserCurrency.From(type), $"activity point(s) of type {type}", null),
+            _ => ((UserCurrency?)null, "", (string?)null)
+        };
 
-        switch (updateVal.ToLower()) {
-            case "coins":
-            case "credits": {
-                    if (!session.GetHabbo().Access.Can(PermissionKeys.CommandGiveCoins)) {
-                        session.SendWhisper("Oops, it appears that you do not have the permissions to use this command!");
-                        break;
-                    }
+        if (currency is not { } value) {
+            session.SendWhisper($"'{parameters[0]}' is not a valid currency!");
 
-                    if (int.TryParse(amountText, out var amount) && amount > 0) {
-                        lock (target.WalletSync) {
-                            if (target.WalletClosed) {
-                                break;
-                            }
-
-                            if (!FitsBalance(target.Credits, amount)) {
-                                session.SendWhisper("Oops, that amount would go over the maximum balance!");
-                                break;
-                            }
-
-                            target.Credits += amount;
-                            target.Client?.Send(new CreditBalanceComposer(target.Credits));
-                        }
-
-                        if (target.Id != session.GetHabbo().Id) {
-                            target.Client?.SendNotification($"{session.GetHabbo().Username} has given you {amount} Credit(s)!");
-                        }
-
-                        session.SendWhisper($"Successfully given {amount} Credit(s) to {target.Username}!");
-                        break;
-                    }
-
-                    session.SendWhisper("Oops, that appears to be an invalid amount!");
-                    break;
-                }
-            case "pixels":
-            case "duckets": {
-                    if (!session.GetHabbo().Access.Can(PermissionKeys.CommandGivePixels)) {
-                        session.SendWhisper("Oops, it appears that you do not have the permissions to use this command!");
-                        break;
-                    }
-
-                    if (int.TryParse(amountText, out var amount) && amount > 0) {
-                        lock (target.WalletSync) {
-                            if (target.WalletClosed) {
-                                break;
-                            }
-
-                            if (!FitsBalance(target.Duckets, amount)) {
-                                session.SendWhisper("Oops, that amount would go over the maximum balance!");
-                                break;
-                            }
-
-                            target.Duckets += amount;
-                            target.Client?.Send(new HabboActivityPointNotificationComposer(target.Duckets, amount));
-                        }
-
-                        if (target.Id != session.GetHabbo().Id) {
-                            target.Client?.SendNotification($"{session.GetHabbo().Username} has given you {amount} Ducket(s)!");
-                        }
-
-                        session.SendWhisper($"Successfully given {amount} Ducket(s) to {target.Username}!");
-                        break;
-                    }
-
-                    session.SendWhisper("Oops, that appears to be an invalid amount!");
-                    break;
-                }
-            case "diamonds": {
-                    if (!session.GetHabbo().Access.Can(PermissionKeys.CommandGiveDiamonds)) {
-                        session.SendWhisper("Oops, it appears that you do not have the permissions to use this command!");
-                        break;
-                    }
-
-                    if (int.TryParse(amountText, out var amount) && amount > 0) {
-                        lock (target.WalletSync) {
-                            if (target.WalletClosed) {
-                                break;
-                            }
-
-                            if (!FitsBalance(target.Diamonds, amount)) {
-                                session.SendWhisper("Oops, that amount would go over the maximum balance!");
-                                break;
-                            }
-
-                            target.Diamonds += amount;
-                            target.Client?.Send(new HabboActivityPointNotificationComposer(target.Diamonds, amount, 5));
-                        }
-
-                        if (target.Id != session.GetHabbo().Id) {
-                            target.Client?.SendNotification($"{session.GetHabbo().Username} has given you {amount} Diamond(s)!");
-                        }
-
-                        session.SendWhisper($"Successfully given {amount} Diamond(s) to {target.Username}!");
-                        break;
-                    }
-
-                    session.SendWhisper("Oops, that appears to be an invalid amount!");
-                    break;
-                }
-            case "gotw":
-            case "gotwpoints": {
-                    if (!session.GetHabbo().Access.Can(PermissionKeys.CommandGiveGotw)) {
-                        session.SendWhisper("Oops, it appears that you do not have the permissions to use this command!");
-                        break;
-                    }
-
-                    if (int.TryParse(amountText, out var amount) && amount > 0) {
-                        if (!FitsBalance(target.GotwPoints, amount)) {
-                            session.SendWhisper("Oops, that amount would go over the maximum balance!");
-                            break;
-                        }
-
-                        target.GotwPoints += amount;
-                        target.Client?.Send(new HabboActivityPointNotificationComposer(target.GotwPoints, amount, 103));
-
-                        if (target.Id != session.GetHabbo().Id) {
-                            target.Client?.SendNotification($"{session.GetHabbo().Username} has given you {amount} GOTW Point(s)!");
-                        }
-
-                        session.SendWhisper($"Successfully given {amount} GOTW point(s) to {target.Username}!");
-                        break;
-                    }
-
-                    session.SendWhisper("Oops, that appears to be an invalid amount!");
-                    break;
-                }
-            case var points when int.TryParse(points, out var pointsType) && ActivityPointType.IsValid(pointsType): {
-                    // Any activity point type by its number, e.g. a seasonal currency; types other than duckets and GOTW use the diamonds right.
-                    var right = pointsType switch
-                    {
-                        ActivityPointType.Duckets => PermissionKeys.CommandGivePixels,
-                        ActivityPointType.Gotw => PermissionKeys.CommandGiveGotw,
-                        _ => PermissionKeys.CommandGiveDiamonds
-                    };
-
-                    if (!session.GetHabbo().Access.Can(right)) {
-                        session.SendWhisper("Oops, it appears that you do not have the permissions to use this command!");
-                        break;
-                    }
-
-                    if (int.TryParse(amountText, out var amount) && amount > 0) {
-                        lock (target.WalletSync) {
-                            if (target.WalletClosed) {
-                                break;
-                            }
-
-                            if (!FitsBalance(target.Currencies[pointsType], amount)) {
-                                session.SendWhisper("Oops, that amount would go over the maximum balance!");
-                                break;
-                            }
-
-                            target.Currencies[pointsType] += amount;
-                            target.Client?.Send(new HabboActivityPointNotificationComposer(target.Currencies[pointsType], amount, pointsType));
-                        }
-
-                        if (target.Id != session.GetHabbo().Id) {
-                            target.Client?.SendNotification($"{session.GetHabbo().Username} has given you {amount} activity point(s) of type {pointsType}!");
-                        }
-
-                        session.SendWhisper($"Successfully given {amount} activity point(s) of type {pointsType} to {target.Username}!");
-                        break;
-                    }
-
-                    session.SendWhisper("Oops, that appears to be an invalid amount!");
-                    break;
-                }
-            default:
-                session.SendWhisper($"'{updateVal}' is not a valid currency!");
-                break;
+            return;
         }
 
-        return Task.CompletedTask;
+        var right = value.IsCredits ? PermissionKeys.CommandGiveCoins : value.Type switch
+        {
+            ActivityPointType.Duckets => PermissionKeys.CommandGivePixels,
+            ActivityPointType.Gotw => PermissionKeys.CommandGiveGotw,
+            _ => PermissionKeys.CommandGiveDiamonds
+        };
+
+        if (!actor.Access.Can(right)) {
+            session.SendWhisper("Oops, it appears that you do not have the permissions to use this command!");
+
+            return;
+        }
+
+        if (!int.TryParse(parameters.ElementAtOrDefault(1), out var amount) || amount <= 0) {
+            session.SendWhisper("Oops, that appears to be an invalid amount!");
+
+            return;
+        }
+
+        var outcome = await maintenance.GiveCurrency(target, value, amount);
+
+        if (outcome.Code == GrantOutcome.BalanceOverflow) {
+            session.SendWhisper("Oops, that amount would go over the maximum balance!");
+        }
+
+        if (!outcome.Succeeded) {
+            return;
+        }
+
+        if (target.Id != actor.Id) {
+            target.Client?.SendNotification($"{actor.Username} has given you {amount} {label}!");
+        }
+
+        session.SendWhisper($"Successfully given {amount} {confirmation ?? label} to {target.Username}!");
     }
-
-    private static bool FitsBalance(int balance, int amount) => (long)balance + amount <= int.MaxValue;
 }

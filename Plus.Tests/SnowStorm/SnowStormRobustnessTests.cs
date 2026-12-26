@@ -58,23 +58,23 @@ public class SnowStormRobustnessTests
     }
 
     [Fact]
-    public void AnAbortedStartKeepsThePaymentAndRefundsItWhenThePlayerLeaves()
+    public void AnAbortedStartHoldsTheReservationUntilThePlayerLeaves()
     {
         var manager = Manager(_store, _clock, null, ("gamecenter.snowwar.players.min", "3"));
         var players = Join(manager, 3);
         _store.Accounts[3] = new SnowStormAccount(0, 10, 0);
         _clock.Advance(TimeSpan.FromSeconds(15));
         manager.Tick();
-        Assert.Equal([1, 2], _store.Consumed);
+        Assert.Equal([1, 2], _store.Reserved);
         Assert.Equal(ServerPacketHeader.Game2StopCounterComposer, players[0].Sent[^1].Header);
 
-        // A new player fills the lobby again: only they pay at the next start.
+        // Only the new player needs a reservation.
         var dee = Player(4, "Dee");
         manager.QuickJoin(dee.Client);
         manager.Tick();
         _clock.Advance(TimeSpan.FromSeconds(15));
         manager.Tick();
-        Assert.Equal([1, 2, 4], _store.Consumed);
+        Assert.Equal([1, 2, 4], _store.Reserved);
         Assert.Contains(dee.Sent, packet => packet.Header == ServerPacketHeader.Game2GameStartedComposer);
         Assert.Empty(_store.Refunds);
 

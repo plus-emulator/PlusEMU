@@ -1,3 +1,4 @@
+using System.Data;
 using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plus.Communication.Flash;
@@ -226,16 +227,21 @@ public sealed class PluginPlayerServiceTests
             [121] = Definition(121, gift: false),
             [122] = Definition(122, gift: true, InteractionType.Teleport),
         };
-        var store = Proxy<IUserGrantStore>((method, args) => method == "UserExists" ? (int)args[0]! is 7 or 8 : throw new InvalidOperationException(method));
+        var store = Proxy<IUserGrantStore>((method, args) => method switch
+        {
+            "UserExists" => (int)args[0]! is 7 or 8,
+            "Apply" => ((Func<IDbConnection, IDbTransaction, List<Item>>)args[1]!)(null!, null!),
+            _ => throw new InvalidOperationException(method)
+        });
         var clients = Proxy<IGameClientManager>((method, args) => method == "GetClientByUserId" && (int)args[0]! == 7 ? _client : null);
         var items = Proxy<IItemFactory>((method, args) =>
         {
-            if (method != "CreateMultipleItems" || args[1] is not int owner) {
+            if (method != "CreateMultipleItems" || args[3] is not int owner) {
                 throw new InvalidOperationException(method);
             }
 
-            var definition = (ItemDefinition)args[0]!;
-            var amount = (int)args[3]!;
+            var definition = (ItemDefinition)args[2]!;
+            var amount = (int)args[5]!;
             created.Add((owner, definition.Id, amount));
 
             return Enumerable.Range(0, amount).Select(index => new Item { Id = (uint)(900 + created.Count * 10 + index), OwnerId = (uint)owner, Definition = definition }).ToList();
@@ -269,6 +275,17 @@ public sealed class PluginPlayerServiceTests
         Assert.Equal(3, _habbo.Inventory.Furniture.AllItems.Count(item => item.Definition.Id == 120));
         Assert.Equal(3, _sent.Count(packet => packet.Header == ServerPacketHeader.FurniListNotificationComposer));
         Assert.Contains(_sent, packet => packet.Header == ServerPacketHeader.FurniListUpdateComposer);
+    }
+
+    [Fact]
+    public async Task AFullDonationSendsAnInventoryUpdateAfterEveryHundredItems()
+    {
+        _habbo.Inventory = new InventoryComponent();
+        Assert.True((await Grants([]).GiveFurni(7, 120, 500, limit: SelfDonationService.MaxAmount)).Succeeded);
+
+        var batch = Enumerable.Repeat(ServerPacketHeader.FurniListNotificationComposer, 100).Append(ServerPacketHeader.FurniListUpdateComposer);
+        Assert.Equal(Enumerable.Repeat(batch, 5).SelectMany(headers => headers), _sent.Select(packet => packet.Header));
+        Assert.Equal(500, _habbo.Inventory.Furniture.AllItems.Count());
     }
 
     [Fact]

@@ -13,6 +13,8 @@ public sealed class PurchaseFromCatalogEvent(ICatalogPurchaseService purchases) 
             packet.ReadString(),
             packet.ReadInt());
 
-        return purchases.Purchase(session, request);
+        purchases.Purchase(session, request);
+
+        return Task.CompletedTask;
     }
 }

@@ -101,11 +101,11 @@ public static class DailyTaskRules
     }
 
     /// <summary>True when the day has regular tasks and every one of them is completed.</summary>
-    public static bool RegularDone(IEnumerable<(UserDailyTask Task, DailyTaskDefinition Definition)> today)
+    public static bool RegularDone(IEnumerable<(UserDailyTask Task, DailyTaskDefinition Definition)> today, UserDailyTask? completing = null)
     {
         var regular = today.Where(entry => !entry.Definition.Bonus).ToList();
 
-        return regular.Count > 0 && regular.All(entry => entry.Task.Status != DailyTaskStatus.InProgress);
+        return regular.Count > 0 && regular.All(entry => entry.Task == completing || entry.Task.Status != DailyTaskStatus.InProgress);
     }
 
     /// <summary>

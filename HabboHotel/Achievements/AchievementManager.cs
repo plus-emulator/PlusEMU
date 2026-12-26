@@ -1,3 +1,4 @@
+using System.Data;
 using Dapper;
 using Plus.Communication.Packets.Outgoing.Earnings;
 using Plus.Communication.Packets.Outgoing.Inventory.Achievements;
@@ -57,55 +58,47 @@ public class AchievementManager : IAchievementManager, IStartable
         }
 
         var userData = habbo.Achievements.GetOrAdd(group, name => new(name, 0, 0));
-        List<AchievementLevel> reached;
-        AchievementProgressSnapshot? progressed = null;
-
-        lock (habbo.WalletSync) {
-            if (habbo.AccessClosed) {
-                return false;
-            }
-
-            var total = fromBeginning ? Math.Max(0, progress) : (int)Math.Clamp((long)userData.Progress + progress, 0, int.MaxValue);
-            // Levels unlock in order; the first threshold out of reach stops the run.
-            reached = data.Levels.Values.Where(level => level.Level > userData.Level).OrderBy(level => level.Level)
-                .TakeWhile(level => level.Requirement <= total).ToList();
-
-            // The reward points land in the loaded statistics and the badge in the loaded inventory, so a user without them is not advanced.
-            if (reached.Count > 0 && (habbo.HabboStats == null || habbo.Inventory == null)) {
-                return false;
-            }
-
-            // Plain progress is saved with the session instead of a write per call; a level-up commits it at once.
-            userData.Progress = total;
-            userData.ProgressUnsaved = true;
-
-            if (reached.Count == 0 && data.Visible) {
-                progressed = AchievementProgressSnapshot.Capture(data, userData);
-            }
-        }
-
-        if (reached.Count == 0) {
-            if (progressed != null) {
-                session.Send(new AchievementProgressedComposer(progressed));
-            }
-
-            _talents.Progress(habbo, Achievements);
-
-            return false;
-        }
-
         var unlocked = false;
 
-        foreach (var level in reached) {
-            if (!Unlock(session, habbo, data, userData, level)) {
-                break;
+        while (true) {
+            AchievementUnlockSnapshot unlock;
+
+            lock (userData) {
+                if (habbo.AccessClosed || data.NextLevel(userData.Level) is not { } level) {
+                    break;
+                }
+
+                var total = unlocked ? userData.Progress : fromBeginning ? Math.Max(0, progress)
+                    : (int)Math.Clamp((long)userData.Progress + progress, 0, int.MaxValue);
+
+                if (total < level.Requirement) {
+                    if (!unlocked) {
+                        lock (habbo.WalletSync) {
+                            if (habbo.AccessClosed) {
+                                return false;
+                            }
+
+                            userData.Progress = total;
+                            userData.ProgressUnsaved = true;
+                        }
+                    }
+
+                    break;
+                }
+
+                unlock = AchievementUnlockSnapshot.Capture(data, level);
+
+                if (!Unlock(session, habbo, userData, unlock, total)) {
+                    return unlocked;
+                }
             }
 
             unlocked = true;
+            _messenger.BroadcastStatusUpdate(habbo, MessengerEventTypes.AchievementUnlocked, unlock.Badge);
+            _plugins?.AchievementUnlocked(habbo, userData.AchievementGroup, unlock.Level);
         }
 
-        // AIR builds the achievement list once per session; the new state of a listed achievement arrives as AchievementProgressed.
-        if (unlocked && data.Visible && AchievementProgressSnapshot.Capture(data, userData) is { } next) {
+        if (data.Visible && AchievementProgressSnapshot.Capture(data, userData) is { } next) {
             session.Send(new AchievementProgressedComposer(next));
         }
 
@@ -114,50 +107,69 @@ public class AchievementManager : IAchievementManager, IStartable
         return unlocked;
     }
 
-    // One level: its badge replaces the previous level's, then the level and its rewards are committed together.
-    private bool Unlock(GameClient session, Habbo habbo, Achievement data, UserAchievement userData, AchievementLevel level)
+    private bool Unlock(GameClient session, Habbo habbo, UserAchievement userData, AchievementUnlockSnapshot unlock, int total)
     {
         if (habbo.HabboStats is not { } stats || habbo.Inventory is not { } inventory) {
             return false;
         }
 
-        var unlock = AchievementUnlockSnapshot.Capture(data, level);
-        var wornChanged = _badgeManager.ReplaceBadge(habbo, unlock.PreviousBadge, unlock.Badge).Result;
+        BadgeReplacement? badge;
+        inventory.Badges.EquipmentGate.Wait();
 
-        lock (habbo.WalletSync) {
-            if (habbo.AccessClosed) {
-                return false;
-            }
+        try {
+            badge = _badgeManager.PrepareReplacement(habbo, unlock.PreviousBadge, unlock.Badge);
 
-            // A concurrent call already committed this level.
-            if (userData.Level >= level.Level) {
-                return true;
-            }
+            lock (habbo.WalletSync) {
+                if (habbo.AccessClosed) {
+                    return false;
+                }
 
-            using (var connection = _database.Connection()) {
+                var score = checked(stats.AchievementPoints + unlock.PointReward);
+                var row = new { habbo.Id, group = userData.AchievementGroup, unlock.Level, total, score };
+                using var connection = _database.Connection();
                 connection.Open();
-                using var transaction = connection.BeginTransaction();
-                connection.Execute("REPLACE INTO `user_achievements` (`userid`,`group`,`level`,`progress`) VALUES (@habboId, @group, @level, @progress)",
-                    new { habboId = habbo.Id, group = userData.AchievementGroup, level = level.Level, progress = userData.Progress }, transaction);
-                IncomeRewardStore.Add(connection, transaction, habbo.Id, IncomeRewardCategory.Achievements, IncomeRewardType.Duckets, level.RewardPixels);
-                transaction.Commit();
+                using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+                connection.ExecuteScalar<int>("SELECT id FROM users WHERE id = @Id FOR UPDATE", row, transaction);
+
+                if (connection.ExecuteScalar<int?>("SELECT level FROM user_achievements WHERE userid = @Id AND `group` = @group", row, transaction) >= unlock.Level) {
+                    return false;
+                }
+
+                connection.Execute("INSERT INTO user_achievements (userid, `group`, level, progress) VALUES (@Id, @group, @Level, @total) " +
+                    "ON DUPLICATE KEY UPDATE level = @Level, progress = @total", row, transaction);
+                badge?.Store(connection, transaction, habbo.Id);
+                IncomeRewardStore.Add(connection, transaction, habbo.Id, IncomeRewardCategory.Achievements, IncomeRewardType.Duckets, unlock.PixelReward);
+
+                if (unlock.PointReward != 0 && connection.Execute("UPDATE user_statistics SET AchievementScore = @score WHERE id = @Id", row, transaction) != 1) {
+                    return false;
+                }
+
+                WalletTransaction.Commit(habbo, transaction);
+                userData.Level = unlock.Level;
+                userData.Progress = total;
+                userData.ProgressUnsaved = false;
+                stats.AchievementPoints = score;
+                badge?.Apply(inventory.Badges);
             }
-
-            userData.Level = level.Level;
-            userData.ProgressUnsaved = false;
-            // A synchronous disconnect during Send must save the score.
-            stats.AchievementPoints += level.RewardPoints;
-            session.Send(new AchievementUnlockedComposer(unlock));
-
-            if (level.RewardPixels > 0) {
-                session.Send(new IncomeRewardNotificationComposer(IncomeRewardCategory.Achievements));
-            }
-
-            session.Send(new AchievementScoreComposer(stats.AchievementPoints));
+        }
+        finally {
+            inventory.Badges.EquipmentGate.Release();
         }
 
+        if (badge != null) {
+            BadgeManager.AnnounceBadge(habbo);
+        }
+
+        session.Send(new AchievementUnlockedComposer(unlock));
+
+        if (unlock.PixelReward > 0) {
+            session.Send(new IncomeRewardNotificationComposer(IncomeRewardCategory.Achievements));
+        }
+
+        session.Send(new AchievementScoreComposer(stats.AchievementPoints));
+
         // The unlock packet stops the client wearing the new badge, so the worn badges follow it.
-        if (wornChanged) {
+        if (badge is { WornChanged: true }) {
             var worn = new HabboUserBadgesComposer(habbo.Id, BadgeInventorySnapshot.Capture(inventory.Badges.EquippedBadges).Equipped);
 
             if (habbo.CurrentRoom is { } room) {
@@ -167,10 +179,6 @@ public class AchievementManager : IAchievementManager, IStartable
                 session.Send(worn);
             }
         }
-
-        // Only a committed level reaches friends; the friend bar shows the badge code as "earned an achievement".
-        _messenger.BroadcastStatusUpdate(habbo, MessengerEventTypes.AchievementUnlocked, unlock.Badge);
-        _plugins?.AchievementUnlocked(habbo, userData.AchievementGroup, level.Level);
 
         return true;
     }

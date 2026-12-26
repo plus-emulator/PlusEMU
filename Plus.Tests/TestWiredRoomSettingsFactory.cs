@@ -42,7 +42,7 @@ internal sealed class TestGroupManager(Func<int, Group?>? lookup = null, Func<in
         return group != null;
     }
     public bool TryCreateGroup(Habbo player, string name, string description, uint roomId, string badge, int colour1,
-        int colour2, [NotNullWhen(true)] out Group? group)
+        int colour2, int cost, [NotNullWhen(true)] out Group? group)
     {
         group = null;
         throw Unused();

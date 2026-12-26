@@ -29,27 +29,28 @@ public sealed class UserMaintenanceDatabaseTests
                 """);
             var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")) { Database = schema, Pooling = false, AllowZeroDateTime = true, ConvertZeroDateTime = true };
             var store = new UserMaintenanceStore(new ProbeDatabase(options.ConnectionString));
+            var habbo = new Habbo { Id = 9 };
 
             Assert.Equal(100, store.ReadCurrency(9, UserCurrency.Credits));
-            Assert.True(store.TryWriteCurrency(9, UserCurrency.Credits, 150));
+            Assert.True(store.TryWriteCurrency(habbo, UserCurrency.Credits, 150));
             Assert.Equal(150, store.ReadCurrency(9, UserCurrency.Credits));
             Assert.Equal(20, store.ReadCurrency(9, UserCurrency.Duckets));
-            Assert.True(store.TryWriteCurrency(9, UserCurrency.Credits, 150));
-            Assert.True(store.TryWriteCurrency(9, UserCurrency.Diamonds, 31));
-            Assert.True(store.TryWriteCurrency(9, UserCurrency.Gotw, 41));
+            Assert.True(store.TryWriteCurrency(habbo, UserCurrency.Credits, 150));
+            Assert.True(store.TryWriteCurrency(habbo, UserCurrency.Diamonds, 31));
+            Assert.True(store.TryWriteCurrency(habbo, UserCurrency.Gotw, 41));
             Assert.Equal(150, connection.QuerySingle<int>("SELECT credits FROM users WHERE id = 9"));
             Assert.Equal([(0, 20), (5, 31), (103, 41)], connection.Query<(int, int)>("SELECT type, amount FROM user_currencies WHERE user_id = 9 ORDER BY type"));
 
             // A balance the user never had reads 0 and is created on write.
             connection.Execute("DELETE FROM user_currencies WHERE user_id = 9 AND type = 103");
             Assert.Equal(0, store.ReadCurrency(9, UserCurrency.Gotw));
-            Assert.True(store.TryWriteCurrency(9, UserCurrency.Gotw, 5));
+            Assert.True(store.TryWriteCurrency(habbo, UserCurrency.Gotw, 5));
             Assert.Equal(5, store.ReadCurrency(9, UserCurrency.Gotw));
 
-            Assert.False(store.TryWriteCurrency(99, UserCurrency.Credits, 1));
+            Assert.False(store.TryWriteCurrency(new() { Id = 99 }, UserCurrency.Credits, 1));
             Assert.Null(store.ReadCurrency(99, UserCurrency.Credits));
             Assert.Null(store.ReadCurrency(99, UserCurrency.Duckets));
-            Assert.False(store.TryWriteCurrency(99, UserCurrency.Duckets, 1));
+            Assert.False(store.TryWriteCurrency(new() { Id = 99 }, UserCurrency.Duckets, 1));
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM user_currencies WHERE user_id = 99"));
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM users WHERE id = 99"));
 
@@ -57,7 +58,7 @@ public sealed class UserMaintenanceDatabaseTests
             Assert.Null(store.ReadMotto(10));
             Assert.Null(store.ReadMotto(99));
 
-            Assert.Throws<MySqlException>(() => store.TryWriteCurrency(10, UserCurrency.Duckets, 77));
+            Assert.Throws<MySqlException>(() => store.TryWriteCurrency(new() { Id = 10 }, UserCurrency.Duckets, 77));
             Assert.Equal(2, connection.QuerySingle<int>("SELECT amount FROM user_currencies WHERE user_id = 10 AND type = 0"));
             Assert.Equal(1, connection.QuerySingle<int>("SELECT credits FROM users WHERE id = 10"));
         }

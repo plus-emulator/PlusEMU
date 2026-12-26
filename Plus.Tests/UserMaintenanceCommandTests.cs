@@ -156,6 +156,7 @@ public sealed class UserMaintenanceCommandTests
     {
         public bool Result { get; init; }
         public List<string> Calls { get; } = [];
+        public Task<GrantOutcome> GiveCurrency(Habbo target, UserCurrency currency, int amount) => throw new NotSupportedException();
         public Task<GrantOutcome> GiveCurrency(int userId, string currency, int amount)
         {
             Calls.Add($"give {userId} {currency} {amount}");
@@ -168,8 +169,8 @@ public sealed class UserMaintenanceCommandTests
 
             return Task.FromResult(Result ? GrantOutcome.Success(new { }) : GrantOutcome.Fail(GrantOutcome.InvalidPayload));
         }
-        public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount) => throw new NotSupportedException();
-        public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount) => throw new NotSupportedException();
+        public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount, PluginGrantKey? key = null) => throw new NotSupportedException();
+        public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount, PluginGrantKey? key = null) => throw new NotSupportedException();
         public Task<bool> SyncCurrency(int userId, string currency)
         {
             Calls.Add($"sync {userId} {currency}");

@@ -113,9 +113,7 @@ public sealed class DailyTaskStore(IDatabase database, ILogger<DailyTaskStore> l
         var refused = DailyTaskClaimOutcome.Failed;
 
         try {
-            using var connection = database.Connection();
-
-            return WalletTransaction.Apply(connection, habbo, grant.Credits, grant.Points, Store) ? DailyTaskClaimOutcome.Claimed : refused;
+            return WalletTransaction.Apply(database, habbo, grant.Credits, grant.Points, Store) ? DailyTaskClaimOutcome.Claimed : refused;
         }
         catch (Exception exception) when (!habbo.CurrencyPersistenceUncertain) {
             logger.LogError(exception, "Claiming daily task {TaskId} for user {UserId} failed", taskId, userId);

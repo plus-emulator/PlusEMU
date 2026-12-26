@@ -214,10 +214,6 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
 
     public SnowStormTokenOffer? Purchase(Habbo habbo, int offerId)
     {
-        if (habbo.WalletClosed) {
-            return null;
-        }
-
         using var connection = database.Connection();
         var offer = connection.QuerySingleOrDefault<SnowStormTokenOffer>(OfferSelect + " WHERE id = @offerId AND enabled = 1", new { offerId });
 
@@ -225,7 +221,7 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
             return null;
         }
 
-        var paid = WalletTransaction.Apply(connection, habbo, -offer.PriceCredits, offer.PricePoints == 0 ? [] : [new(offer.PointsType, -offer.PricePoints)],
+        var paid = WalletTransaction.Apply(database, habbo, -offer.PriceCredits, -offer.PricePoints, offer.PointsType,
             (db, transaction) => db.Execute("INSERT INTO snowwar_game_tokens (user_id, games) VALUES (@id, @games) ON DUPLICATE KEY UPDATE games = games + VALUES(games)",
                 new { habbo.Id, offer.Games }, transaction) > 0);
 

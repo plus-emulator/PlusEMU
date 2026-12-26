@@ -8,14 +8,10 @@ internal static class WalletTransaction
 {
     /// <summary>Commits the store writes and balance changes together, then updates the live wallet.</summary>
     public static bool Apply(IDatabase database, Habbo user, int credits, int points, int pointsType,
-        Func<IDbConnection, IDbTransaction, bool> store)
-    {
-        using var connection = database.Connection();
+        Func<IDbConnection, IDbTransaction, bool> store) =>
+        Apply(database, user, credits, points == 0 ? [] : [new(pointsType, points)], store);
 
-        return Apply(connection, user, credits, points == 0 ? [] : [new(pointsType, points)], store);
-    }
-
-    public static bool Apply(IDbConnection connection, Habbo user, int credits, IReadOnlyCollection<KeyValuePair<int, int>> points,
+    public static bool Apply(IDatabase database, Habbo user, int credits, IReadOnlyCollection<KeyValuePair<int, int>> points,
         Func<IDbConnection, IDbTransaction, bool> store)
     {
         lock (user.WalletSync) {
@@ -41,6 +37,7 @@ internal static class WalletTransaction
                 balances.Add(new(type, (int)amount));
             }
 
+            using var connection = database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
 

@@ -138,11 +138,22 @@ public partial class PlacedFurniRoomTests
 
         Assert.Null(_room.GetRoomItemHandler().GetItem(70));
         Assert.Contains(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectRemoveComposer);
+        Assert.Equal([(70u, RoomId)], store.Deleted);
+        _room.GetRoomItemHandler().Dispose();
+        Assert.Equal([(70u, RoomId)], store.Deleted);
+        Assert.Equal(20 + 5 * 38, pet.Energy);
+    }
+
+    [Fact]
+    public void DeferredFurnitureDeletionRetriesATransientFailure()
+    {
+        var store = UseRecordingItemStore();
+        var food = PlaceFood(70, "petfood1", "375,10,0", 3, 3);
+        Assert.True(_room.GetRoomItemHandler().DeleteFurniture(food));
         Assert.Empty(store.Deleted);
         store.FailNextDelete = true;
         _room.GetRoomItemHandler().Dispose();
         Assert.Equal([(70u, RoomId)], store.Deleted);
-        Assert.Equal(20 + 5 * 38, pet.Energy);
     }
 
     [Fact]
@@ -310,7 +321,14 @@ public partial class PlacedFurniRoomTests
 
     private sealed class DeletingItemStore : IRoomItemStore, IPetMealStore
     {
-        public Task<bool> FeedPet(PetMeal meal) => Task.FromResult(true);
+        public Task<bool> FeedPet(PetMeal meal)
+        {
+            if (meal.Bites == PetFood.Bites) {
+                Deleted.Add((meal.ItemId, meal.RoomId));
+            }
+
+            return Task.FromResult(true);
+        }
         public List<(uint ItemId, uint RoomId)> Deleted { get; } = [];
         public void AssignOwner(uint itemId, int userId) { }
         public void ClearRoom(uint itemId) { }

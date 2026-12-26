@@ -7,6 +7,7 @@ namespace Plus.HabboHotel.Users;
 public interface IUserPersistenceService
 {
     void Save(Habbo habbo);
+    void SaveOnline(Habbo habbo);
 
     /// <summary>Marks the account online for a session that just registered, unless it already closed or was replaced.</summary>
     void MarkOnline(GameClient session, int userId);
@@ -16,15 +17,29 @@ public interface IUserPersistenceService
 
 public sealed class UserPersistenceService(IDatabase database, TimeProvider clock, IGameClientManager clients) : IUserPersistenceService
 {
-    // A replaced session logs out off-thread while its successor logs in. The online flag is written under one lock
-    // per account together with the registered-session check, so the older logout never clears the newer login.
+    // A login and the previous session's logout must agree on which session owns the account.
     private readonly object[] _presence = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
 
-    public void Save(Habbo habbo)
+    public void Save(Habbo habbo) => Save(habbo, logout: true);
+
+    public void SaveOnline(Habbo habbo) => Save(habbo, logout: false);
+
+    private void Save(Habbo habbo, bool logout)
     {
-        lock (Presence(habbo.Id)) {
-            SaveCore(habbo);
-        }
+        lock (habbo.WalletSync)
+            lock (Presence(habbo.Id)) {
+                var current = clients.GetClientByUserId(habbo.Id);
+
+                if (current != null && !ReferenceEquals(current.GetHabbo(), habbo)) {
+                    return;
+                }
+
+                if (!logout && (habbo.WalletClosed || current == null || current.Closed.IsCancellationRequested)) {
+                    return;
+                }
+
+                SaveCore(habbo, logout);
+            }
     }
 
     public void MarkOnline(GameClient session, int userId)
@@ -41,21 +56,26 @@ public sealed class UserPersistenceService(IDatabase database, TimeProvider cloc
 
     private object Presence(int userId) => _presence[(uint)userId % (uint)_presence.Length];
 
-    private void SaveCore(Habbo habbo)
+    private void SaveCore(Habbo habbo, bool logout)
     {
         // A session whose statistics never loaded must not overwrite the saved row with nothing.
         var stats = habbo.HabboStats ?? throw new InvalidOperationException($"User {habbo.Id} has no loaded statistics to save.");
-        // A newer session of this account owns the online flag; its own logout clears it.
-        var replaced = clients.GetClientByUserId(habbo.Id) is { } current && !ReferenceEquals(current, habbo.Client);
         var now = clock.GetUtcNow();
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
+
+        if (habbo.HomeRoom != 0 && connection.QuerySingleOrDefault<uint>(
+            "SELECT id FROM rooms WHERE id = @HomeRoom LOCK IN SHARE MODE", new { habbo.HomeRoom }, transaction) == 0) {
+            habbo.HomeRoom = 0;
+        }
+
         connection.Execute(
-            "UPDATE `users` SET `online` = `online` AND @replaced, `last_online` = @now, `credits` = IF(@uncertain, `credits`, @Credits), " +
+            "UPDATE `users` SET `online` = IF(@logout, false, `online`), `last_online` = IF(@logout, @now, `last_online`), " +
+            "`credits` = IF(@uncertain, `credits`, @Credits), " +
             "`time_muted` = @TimeMuted, `bubble_id` = @CustomBubbleId WHERE `id` = @Id; " +
             "UPDATE `users_settings` SET `home_room` = @HomeRoom, `friend_bar_state` = @UiFlags WHERE `user_id` = @Id; " +
-            "UPDATE `user_statistics` SET `roomvisits` = @RoomVisits, `onlineTime` = `onlineTime` + @SessionSeconds, " +
+            "UPDATE `user_statistics` SET `roomvisits` = @RoomVisits, `onlineTime` = GREATEST(`onlineTime`, @OnlineTime), " +
             "`respect` = @Respect, `respectGiven` = @RespectGiven, " +
             "`dailyRespectPoints` = @DailyRespectPoints, `dailyPetRespectPoints` = @DailyPetRespectPoints, " +
             "`AchievementScore` = @AchievementPoints, `quest_id` = @QuestId, " +
@@ -70,7 +90,7 @@ public sealed class UserPersistenceService(IDatabase database, TimeProvider cloc
                 habbo.HomeRoom,
                 habbo.UiFlags,
                 stats.RoomVisits,
-                SessionSeconds = Math.Max(0L, (long)(now - habbo.SessionStartedAt).TotalSeconds),
+                OnlineTime = (long)stats.OnlineTime + Math.Max(0L, (long)(now - habbo.SessionStartedAt).TotalSeconds),
                 stats.Respect,
                 stats.RespectGiven,
                 stats.DailyRespectPoints,
@@ -79,7 +99,7 @@ public sealed class UserPersistenceService(IDatabase database, TimeProvider cloc
                 stats.QuestId,
                 stats.FavouriteGroupId,
                 now = now.UtcDateTime,
-                replaced
+                logout
             }, transaction);
 
         if (!habbo.CurrencyPersistenceUncertain) {

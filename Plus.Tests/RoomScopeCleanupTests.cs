@@ -250,7 +250,7 @@ public sealed class RoomScopeCleanupTests
         var failure = Record.Exception(() => fixture.Manager.UnloadRoom(room.Id));
 
         Assert.True(items.Saved.Count == 1, $"Pending wall item was not flushed. Unload failure: {failure}");
-        Assert.Equal(new RoomItemSave(50, 0, 0, 0, 0, "changed", ":w=2,2 l=3,4 r", true), items.Saved[0]);
+        Assert.Equal(new RoomItemSave(50, 1, 7, 0, 0, 0, 0, 0, "changed", ":w=2,2 l=3,4 r", true), items.Saved[0]);
         Assert.Null(failure);
         Assert.Equal(new[] { nameof(IRoomUserStore.SavePet), nameof(IRoomUserStore.UpdateUserCount), "SaveMoved", "scope" }, calls);
         Assert.Empty(handler.GetWallAndFloor);

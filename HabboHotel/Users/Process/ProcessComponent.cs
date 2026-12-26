@@ -8,9 +8,11 @@ namespace Plus.HabboHotel.Users.Process;
 public sealed class ProcessComponent(ILogger<ProcessComponent> logger, TimeProvider clock,
     IUserProcessStore store, IAchievementManager achievements, ISettingsManager settings) : IDisposable
 {
+    private const int SaveIntervalMinutes = 3;
     private readonly object _timerGate = new();
     private Habbo? _player;
     private ITimer? _timer;
+    private int _minutesUntilSave;
     private int _running;
     private bool _disposed;
 
@@ -26,6 +28,7 @@ public sealed class ProcessComponent(ILogger<ProcessComponent> logger, TimeProvi
             }
 
             _player = player;
+            _minutesUntilSave = 1 + player.Id % SaveIntervalMinutes;
             player.CreditsUpdateTick = int.TryParse(settings.TryGetValue("user.currency_scheduler.tick"), out var interval) ? interval : 0;
             _timer = clock.CreateTimer(Run, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
 
@@ -105,6 +108,11 @@ public sealed class ProcessComponent(ILogger<ProcessComponent> logger, TimeProvi
 
             if (player.Effects is { } effects) {
                 effects.CheckEffectExpiryAt(player, now);
+            }
+
+            if (--_minutesUntilSave == 0) {
+                _minutesUntilSave = SaveIntervalMinutes;
+                player.Persistence.SaveOnline(player);
             }
         }
         catch (Exception exception) {

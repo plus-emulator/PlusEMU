@@ -1,3 +1,7 @@
+using Microsoft.Extensions.Time.Testing;
+using Plus.Core.Settings;
+using Plus.HabboHotel.Achievements;
+using Plus.HabboHotel.Users.Process;
 using System.Text.RegularExpressions;
 using Dapper;
 using MySqlConnector;
@@ -146,6 +150,133 @@ public sealed class UserOnlineFlagTests
         });
     }
 
+    [RoomComponentDatabaseFact]
+    public void RegularSavesKeepThePlayerOnlineAndCountEachSecondOnce()
+    {
+        InSchema((connection, database) =>
+        {
+            connection.Execute("CREATE TABLE rooms (id INT PRIMARY KEY); INSERT INTO rooms VALUES (42); UPDATE user_statistics SET onlineTime=40 WHERE id=7");
+            var clients = new SharedTestClients();
+            var clock = new FakeTimeProvider();
+            var (player, session) = Session(clients);
+            player.HabboStats!.OnlineTime = 40;
+            player.HabboStats.RoomVisits = 8;
+            player.HomeRoom = 42;
+            player.Duckets = 23;
+            player.Achievements["walk"] = new("walk", 0, 17) { ProgressUnsaved = true };
+            using var process = StartSaving(player, clock, clients, database);
+
+            for (var minute = 1; minute <= 9; minute++) {
+                player.Credits = minute;
+                clock.Advance(TimeSpan.FromMinutes(1));
+
+                if (minute % 3 == 0) {
+                    var (credits, seconds) = connection.QuerySingle<(int, long)>(
+                        "SELECT credits, onlineTime FROM users JOIN user_statistics USING(id) WHERE id=7");
+                    Assert.InRange(credits, minute - 2, minute);
+                    Assert.Equal(40 + credits * 60, seconds);
+                    Assert.Equal((true, false), State(connection));
+                    Assert.False(player.WalletClosed);
+                }
+            }
+
+            Assert.Same(session, clients.GetClientByUserId(UserId));
+            Assert.Equal(8, connection.QuerySingle<int>("SELECT roomvisits FROM user_statistics WHERE id=7"));
+            Assert.Equal(42, connection.QuerySingle<int>("SELECT home_room FROM users_settings WHERE user_id=7"));
+            Assert.Equal(23, UserCurrencyStore.Get(connection, UserId, ActivityPointType.Duckets));
+            Assert.Equal(17, connection.QuerySingle<int>("SELECT progress FROM user_achievements WHERE userid=7"));
+            clock.Advance(TimeSpan.FromMilliseconds(12750));
+            player.Save();
+            Assert.Equal((false, true), State(connection));
+            Assert.Equal(592, connection.QuerySingle<int>("SELECT onlineTime FROM user_statistics WHERE id=7"));
+        });
+    }
+
+    [RoomComponentDatabaseFact]
+    public void RegularSavesAndLogoutCannotOverwriteAReplacement()
+    {
+        InSchema((connection, database) =>
+        {
+            var clients = new SharedTestClients();
+            var clock = new FakeTimeProvider();
+            var (old, _) = Session(clients);
+            using var process = StartSaving(old, clock, clients, database);
+            Session(clients);
+            connection.Execute("UPDATE users SET credits=900 WHERE id=7");
+            old.Credits = 1;
+            ThreeMinutes(clock);
+            old.Save();
+            Assert.Equal(900, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+            Assert.Equal((true, false), State(connection));
+        });
+    }
+
+    [RoomComponentDatabaseFact]
+    public void RegularSavesIgnoreUncertainAndClosedWallets()
+    {
+        InSchema((connection, database) =>
+        {
+            var clients = new SharedTestClients();
+            var clock = new FakeTimeProvider();
+            var (player, _) = Session(clients);
+            using var process = StartSaving(player, clock, clients, database);
+            player.Credits = 100;
+            ThreeMinutes(clock);
+            Assert.Equal(100, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+
+            player.CurrencyPersistenceUncertain = true;
+            player.Credits = 200;
+            ThreeMinutes(clock);
+            Assert.Equal(100, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+            player.Save();
+            player.CurrencyPersistenceUncertain = false;
+            ThreeMinutes(clock);
+            Assert.Equal(100, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+            Assert.False(State(connection).Online);
+        });
+    }
+
+    [RoomComponentDatabaseFact]
+    public void RegularSavesStillWorkAfterTheHomeRoomIsDeleted()
+    {
+        InSchema((connection, database) =>
+        {
+            connection.Execute("CREATE TABLE rooms (id INT PRIMARY KEY); INSERT INTO rooms VALUES (42)");
+            var clients = new SharedTestClients();
+            var clock = new FakeTimeProvider();
+            var (player, _) = Session(clients);
+            player.HomeRoom = 42;
+            using var process = StartSaving(player, clock, clients, database);
+            ThreeMinutes(clock);
+            connection.Execute("UPDATE users_settings SET home_room=0; DELETE FROM rooms WHERE id=42");
+            player.Credits = 123;
+            ThreeMinutes(clock);
+            Assert.Equal(123, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=7"));
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT home_room FROM users_settings WHERE user_id=7"));
+        });
+    }
+
+    private static void ThreeMinutes(FakeTimeProvider clock)
+    {
+        for (var i = 0; i < 3; i++) {
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+    }
+
+    private static ProcessComponent StartSaving(Habbo player, FakeTimeProvider clock, SharedTestClients clients, HabbiconDatabaseTests.TestDatabase database)
+    {
+        player.Access = UserAccess.Empty;
+        player.SessionStartedAt = clock.GetUtcNow();
+        player.Persistence = new UserPersistenceService(database, clock, clients);
+        player.Persistence.MarkOnline(player.Client!, player.Id);
+        var process = new ProcessComponent(TestLogging.For<ProcessComponent>(), clock, new UserProcessStore(database),
+            CatalogSnapshotTestSupport.Proxy<IAchievementManager>((_, _) => false),
+            CatalogSnapshotTestSupport.Proxy<ISettingsManager>((_, _) => "0"));
+        Assert.True(process.Init(player));
+
+        return process;
+    }
+
     private static Authenticator Login(IGameClientManager clients, IUserPersistenceService persistence, Action<Habbo> loaded)
     {
         var tickets = CatalogSnapshotTestSupport.Proxy<ISsoTicketStore>((name, _) => name == nameof(ISsoTicketStore.Consume)
@@ -214,7 +345,7 @@ public sealed class UserOnlineFlagTests
             // Only these tables are copied, so their keys to rooms and groups have nothing to check against.
             connection.Execute("SET FOREIGN_KEY_CHECKS = 0");
 
-            foreach (var table in new[] { "users", "users_settings", "user_statistics", "user_currencies" }) {
+            foreach (var table in new[] { "users", "users_settings", "user_statistics", "user_currencies", "user_achievements" }) {
                 connection.Execute(Regex.Match(install, $@"CREATE TABLE `{table}` \([\s\S]*?\) ENGINE=[^;]+;").Value);
             }
 

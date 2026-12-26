@@ -357,11 +357,8 @@ public partial class RoomItemHandling
 
             if (item.UserId == 0) {
                 _store.AssignOwner(item.Id, _room.OwnerId);
-            }
-
-            if (MagicTileHeight.IsMagicTile(item.Definition.InteractionType)) {
-                MagicTileHeight.Sync(item);
-                UpdateItem(item);
+                item.UserId = _room.OwnerId;
+                item.OwnerId = (uint)_room.OwnerId;
             }
 
             if (item.IsFloorItem) {
@@ -389,6 +386,11 @@ public partial class RoomItemHandling
                 }
 
                 AdmitFloorItem(item);
+
+                if (MagicTileHeight.IsMagicTile(item.Definition.InteractionType)) {
+                    MagicTileHeight.Sync(item);
+                    UpdateItem(item);
+                }
             }
             else if (item.IsWallItem) {
                 if (string.IsNullOrWhiteSpace(item.WallCoordinates)) {
@@ -683,12 +685,68 @@ public partial class RoomItemHandling
         }
     }
 
+    internal Action? CaptureSave()
+    {
+        lock (_payloadGate) {
+            if (_movedItems.IsEmpty && _consumedItems.Count == 0) {
+                return null;
+            }
+
+            var consumed = _consumedItems.ToArray();
+            var moves = new List<RoomItemSave>(_movedItems.Count);
+
+            foreach (var (id, item) in _movedItems) {
+                if (PayloadBlocked(id) || !ReferenceEquals(GetItem(id), item)) {
+                    continue;
+                }
+
+                lock (item.NavSync) {
+                    var board = item.ExtraData is HighscoreDataFormat ? item.Definition : null;
+                    var origin = (item, item.Placement, Volatile.Read(ref item.DirectMoves), board);
+                    var move = ToSave(item) with { Origin = origin };
+
+                    // These items commit their own data when it changes.
+                    if (item.Definition.InteractionType is InteractionType.MysteryBox or InteractionType.Mannequin
+                        or InteractionType.Lovelock or InteractionType.FootballGate or InteractionType.Background
+                        or InteractionType.Postit or InteractionType.Toner or InteractionType.AreaHide
+                        || Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
+                        move = move with { ExtraData = null };
+                    }
+
+                    moves.Add(move);
+                }
+            }
+
+            foreach (var move in moves) {
+                _movedItems.TryRemove(move.Id, out _);
+            }
+
+            return () =>
+            {
+                try {
+                    DeleteConsumed(consumed);
+
+                    if (moves.Count > 0) {
+                        _store.SaveMoved(moves);
+                    }
+                }
+                catch (Exception error) {
+                    foreach (var move in moves) {
+                        UpdateItem(move.Origin!.Value.Item);
+                    }
+
+                    ExceptionLogger.LogException(error);
+                }
+            };
+        }
+    }
+
     private void SaveFurniture()
     {
         try {
             lock (_payloadGate) {
                 if (_movedItems.Count > 0) {
-                    _store.SaveMoved(_movedItems.Values.Where(item => !item.IsTemporary).Select(ToSave).ToArray());
+                    _store.SaveMoved(_movedItems.Values.Where(item => ReferenceEquals(GetItem(item.Id), item)).Select(ToSave).ToArray());
                 }
             }
         }
@@ -701,7 +759,7 @@ public partial class RoomItemHandling
     private RoomItemSave RestorePoint(Item item) => item.ExtraData is Plus.HabboHotel.Items.DataFormat.HighscoreDataFormat ? ToSave(item) with { ExtraData = null } : ToSave(item);
 
     private RoomItemSave ToSave(Item item) => new(
-        item.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, SavePayload(item), item.WallCoordinates,
+        item.Id, _room.Id, item.OwnerId, item.Definition.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, SavePayload(item), item.WallCoordinates,
         item.IsWallItem && (!item.Definition.ItemName.Contains("wallpaper_single") || !item.Definition.ItemName.Contains("floor_single") ||
             !item.Definition.ItemName.Contains("landscape_single")));
 
@@ -1046,6 +1104,10 @@ public partial class RoomItemHandling
             EffectFurni.Moved(_room, item, usersOnBefore, EffectFurni.UsersOn(_room, item));
         }
 
+        if (!deferPositionSave || newItem) {
+            Interlocked.Increment(ref item.DirectMoves);
+        }
+
         UpdateItem(item);
 
         // The height map of an animated Wired move goes out with the next room tick.
@@ -1272,7 +1334,16 @@ public partial class RoomItemHandling
             }
 
             if (!item.IsTemporary) {
-                _store.MoveWall(item.Id, _room.Id, validated);
+                Interlocked.Increment(ref item.DirectMoves);
+
+                try {
+                    _store.MoveWall(item.Id, _room.Id, validated);
+                }
+                catch {
+                    Interlocked.Decrement(ref item.DirectMoves);
+                    _movedItems.TryAdd(item.Id, item);
+                    throw;
+                }
             }
 
             item.WallCoordinates = validated;
@@ -1293,8 +1364,10 @@ public partial class RoomItemHandling
             return;
         }
 
-        if (!_movedItems.ContainsKey(item.Id)) {
-            _movedItems.TryAdd(item.Id, item);
+        lock (_payloadGate) {
+            if (ReferenceEquals(GetItem(item.Id), item)) {
+                _movedItems[item.Id] = item;
+            }
         }
     }
 
@@ -1638,6 +1711,24 @@ public partial class RoomItemHandling
 
     public ICollection<Item> GetRollers() => _rollers.Values;
 
+    private void DeleteConsumed(uint[] consumed)
+    {
+        if (consumed.Length == 0) {
+            return;
+        }
+
+        try {
+            _store.DeleteConsumed(_room.RoomId, consumed);
+        }
+        catch (System.Data.Common.DbException error) when (error.IsTransient) {
+            _store.DeleteConsumed(_room.RoomId, consumed);
+        }
+
+        lock (_payloadGate) {
+            _consumedItems.ExceptWith(consumed);
+        }
+    }
+
     public void Dispose()
     {
         uint[] consumed;
@@ -1646,19 +1737,7 @@ public partial class RoomItemHandling
             consumed = _consumedItems.ToArray();
         }
 
-        if (consumed.Length > 0) {
-            try {
-                _store.DeleteConsumed(_room.RoomId, consumed);
-            }
-            catch (System.Data.Common.DbException error) when (error.IsTransient) {
-                _store.DeleteConsumed(_room.RoomId, consumed);
-            }
-
-            lock (_payloadGate) {
-                _consumedItems.ExceptWith(consumed);
-            }
-        }
-
+        DeleteConsumed(consumed);
         SaveFurniture();
 
         if (_restoreOnDispose) {

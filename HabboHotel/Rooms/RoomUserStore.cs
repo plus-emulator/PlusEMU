@@ -5,7 +5,10 @@ using Plus.Utilities.DependencyInjection;
 namespace Plus.HabboHotel.Rooms;
 
 public readonly record struct RoomPetSave(int Id, int OwnerId, uint RoomId, string Name, int Type, string Race, string Color,
-    DateTimeOffset? CreatedAt, int X, int Y, double Z, int Experience, int Energy, int Nutrition, int Respect, bool Insert);
+    DateTimeOffset? CreatedAt, int X, int Y, double Z, int Experience, int Energy, int Nutrition, int Respect, bool Insert)
+{
+    internal (AI.Pet Pet, int Placement)? Origin { get; init; }
+}
 public readonly record struct RoomBotSave(int Id, int X, int Y, double Z, string Name, string Look, int Rotation);
 
 [Scoped]
@@ -54,7 +57,21 @@ public sealed class RoomUserStore(IDatabase database) : IRoomUserStore
             return;
         }
 
-        connection.Execute("UPDATE bots SET room_id = @RoomId, x = @X, y = @Y, z = @Z WHERE id = @Id LIMIT 1", pet, transaction);
+        var placed = connection.QuerySingleOrDefault<int>("""
+            SELECT id FROM bots WHERE id = @Id AND room_id = @RoomId AND user_id = @OwnerId AND ai_type = 'pet' FOR UPDATE
+            """, pet, transaction);
+
+        if (placed == 0) {
+            return;
+        }
+
+        if (pet.Origin is { } origin && Volatile.Read(ref origin.Pet.Placement) != origin.Placement) {
+            origin.Pet.DbState = AI.PetDatabaseUpdateState.NeedsUpdate;
+
+            return;
+        }
+
+        connection.Execute("UPDATE bots SET x = @X, y = @Y, z = @Z WHERE id = @Id AND room_id = @RoomId", pet, transaction);
         connection.Execute("""
             UPDATE bots_petdata SET experience = @Experience, energy = @Energy, nutrition = @Nutrition, respect = @Respect
             WHERE id = @Id LIMIT 1

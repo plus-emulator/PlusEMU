@@ -31,7 +31,7 @@ internal sealed record RoomItemTransferEntry(Item Item, long Placement, ItemDefi
 
 public partial class RoomItemHandling
 {
-    // This gate precedes item NavSync; no room/engine/packet callback is invoked while it is held.
+    // Take _payloadGate before item.NavSync. Keep callbacks outside the gate.
     private readonly object _payloadGate = new();
     private readonly Dictionary<uint, HighscoreBatch> _pendingHighscores = [];
     private readonly Dictionary<uint, RoomItemTransfer> _payloadTransfers = [];
@@ -123,7 +123,7 @@ public partial class RoomItemHandling
     }
 
     // The saved row must hold the live scores. Its display state may lag, and a bought board keeps an empty row until the room saves it.
-    private static bool SameScores(IFurniObjectData saved, string live)
+    internal static bool SameScores(IFurniObjectData saved, string live)
     {
         var current = new HighscoreDataFormat();
         current.Store(live);

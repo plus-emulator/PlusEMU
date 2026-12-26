@@ -18,7 +18,8 @@ public class Pet
     public bool AllowBreeding;
     public string Color;
     public DateTimeOffset? CreatedAt;
-    public PetDatabaseUpdateState DbState;
+    public volatile PetDatabaseUpdateState DbState;
+    internal int Placement;
 
     public int Energy;
     public int Experience;
@@ -95,6 +96,7 @@ public class Pet
             return;
         }
 
+        Interlocked.Increment(ref Placement);
         _room = null;
         _clients = null;
         _rewards = null;

@@ -299,7 +299,7 @@ public class PlusEnvironment : IPlusEnvironment
                 Thread.Sleep(2500);
             }
 
-            Clients.CloseAll();
+            Clients.CloseAll(TimeSpan.FromSeconds(crash ? 4 : 10));
             var plugins = _plugins?.StopAsync();
             Rooms.Dispose(TimeSpan.FromSeconds(crash ? 5 : 25));
             plugins?.Wait(TimeSpan.FromSeconds(20));

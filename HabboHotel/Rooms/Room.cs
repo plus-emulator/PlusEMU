@@ -586,6 +586,7 @@ public class Room
             }
 
             _closingIdle = true;
+            Volatile.Write(ref PassChecks, -1);
         }
 
         _rooms.UnloadRoom(Id);

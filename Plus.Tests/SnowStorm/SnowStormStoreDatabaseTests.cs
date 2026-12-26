@@ -38,7 +38,7 @@ public class SnowStormStoreDatabaseTests
     }
 
     [SnowStormDatabaseFact]
-    public void SnowStormRefundOnlyReturnsAReservedGameOnce()
+    public void CancellingAFreeGameRestoresOnlyTodaysAllowance()
     {
         WithSchema(connectionString =>
         {
@@ -47,7 +47,8 @@ public class SnowStormStoreDatabaseTests
             Assert.True(store.TryReserveGame(entry, Today, 1));
             store.RefundGame(entry);
             store.RefundGame(entry);
-            Assert.Equal(new SnowStormAccount(0, 1, 1), store.GetAccount(1, Today));
+            Assert.Equal(new SnowStormAccount(0, 0, 0), store.GetAccount(1, Today));
+            Assert.Equal(1, store.GetAccount(1, Today.AddDays(1)).GamesLeft(1));
         });
     }
 
@@ -67,40 +68,64 @@ public class SnowStormStoreDatabaseTests
                 END;
                 """);
 
-            void Play()
-            {
-                var clock = new TestClock();
-                using var manager = Manager(store, clock, null, ("gamecenter.games.free.daily", "0"), ("gamecenter.snowwar.game.length.seconds", "10"));
-                var ann = Player(1, "Ann");
-                var bo = Player(2, "Bo");
-                manager.QuickJoin(ann.Client);
-                manager.QuickJoin(bo.Client);
-                manager.Tick();
-                clock.Advance(TimeSpan.FromSeconds(15));
-                manager.Tick();
-                Assert.Equal(ServerPacketHeader.Game2StageLoadComposer, ann.Sent[^1].Header);
-                manager.LoadStageReady(ann.Client);
-                manager.LoadStageReady(bo.Client);
-                manager.Tick();
-                clock.Advance(TimeSpan.FromSeconds(5));
-                manager.Tick();
-                clock.Advance(TimeSpan.FromSeconds(11));
-
-                for (var tick = 0; tick < 7; tick++) {
-                    manager.Tick();
-                }
-
-                Assert.Equal(ServerPacketHeader.Game2GameEndingComposer, ann.Sent[^1].Header);
-            }
-
-            Play();
+            Play(store);
             Assert.Equal(2, connection.ExecuteScalar<int>("SELECT SUM(games) FROM snowwar_game_tokens"));
             Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM snowwar_scores"));
             connection.Execute("DROP TRIGGER reject_score");
-            Play();
+            Play(store);
             Assert.Equal(0, connection.ExecuteScalar<int>("SELECT SUM(games) FROM snowwar_game_tokens"));
             Assert.Equal(2, connection.ExecuteScalar<int>("SELECT SUM(matches) FROM snowwar_scores"));
         });
+    }
+
+    [SnowStormDatabaseFact]
+    public void LeavingARunningSnowStormGameCostsOneGameAndStoresNoScoreForTheLeaver()
+    {
+        WithSchema(connectionString =>
+        {
+            using var connection = new MySqlConnection(connectionString);
+            connection.Execute("INSERT INTO snowwar_game_tokens (user_id,games) VALUES (1,2),(2,1)");
+            Play(new SnowStormStore(new HabbiconDatabaseTests.TestDatabase(connectionString)), leave: true);
+            Assert.Equal(1, connection.QuerySingle<int>("SELECT games FROM snowwar_game_tokens WHERE user_id=1"));
+            Assert.Equal(2, connection.QuerySingle<int>("SELECT user_id FROM snowwar_scores"));
+        });
+    }
+
+    private static void Play(SnowStormStore store, bool leave = false)
+    {
+        var clock = new TestClock();
+        using var manager = Manager(store, clock, null, ("gamecenter.games.free.daily", "0"), ("gamecenter.snowwar.game.length.seconds", "10"));
+        var ann = Player(1, "Ann");
+        var bo = Player(2, "Bo");
+        manager.QuickJoin(ann.Client);
+        manager.QuickJoin(bo.Client);
+        manager.Tick();
+        clock.Advance(TimeSpan.FromSeconds(15));
+        manager.Tick();
+        Assert.Equal(ServerPacketHeader.Game2StageLoadComposer, ann.Sent[^1].Header);
+        manager.LoadStageReady(ann.Client);
+        manager.LoadStageReady(bo.Client);
+        manager.Tick();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        manager.Tick();
+
+        if (leave) {
+            manager.ExitGame(ann.Client);
+            manager.Tick();
+            manager.ExitGame(ann.Client);
+            manager.Tick();
+            Assert.Contains(ann.Sent, packet => packet.Header == ServerPacketHeader.Game2UserBlockedComposer);
+
+            return;
+        }
+
+        clock.Advance(TimeSpan.FromSeconds(11));
+
+        for (var tick = 0; tick < 7; tick++) {
+            manager.Tick();
+        }
+
+        Assert.Equal(ServerPacketHeader.Game2GameEndingComposer, ann.Sent[^1].Header);
     }
 
     [SnowStormDatabaseFact]
@@ -131,7 +156,7 @@ public class SnowStormStoreDatabaseTests
             store.RefundGame(bought);
             store.RefundGame(free);
             Assert.Equal(new SnowStormAccount(0, 2, 10), store.GetAccount(1, Today));
-            Assert.Equal(1, store.GetAccount(3, Today).Tokens);
+            Assert.Equal(new SnowStormAccount(0, 0, 0), store.GetAccount(3, Today));
             Assert.Equal(0, store.GetAccount(1, Today.AddDays(1)).FreeGamesUsedToday);
             Assert.Null(store.Purchase(habbo, 99));
             Assert.Equal(["GET_SNOWWAR_TOKENS", "GET_SNOWWAR_TOKENS2", "GET_SNOWWAR_TOKENS3"], store.GetOffers().Select(offer => offer.LocalizationId));
@@ -229,7 +254,7 @@ public class SnowStormStoreDatabaseTests
     }
 
     [SnowStormDatabaseFact]
-    public void PurchaseKeepsAGameRefundedWhileItWaitsForTheWallet()
+    public void PurchaseKeepsAForfeitWhileItWaitsForTheWallet()
     {
         WithSchema(connectionString =>
         {
@@ -237,13 +262,14 @@ public class SnowStormStoreDatabaseTests
             var habbo = new Habbo { Id = 1, Credits = 50 };
             var first = new SnowStormEntry(1);
             var second = new SnowStormEntry(1);
-            Assert.True(store.TryReserveGame(first, Today, 2));
-            Assert.True(store.TryReserveGame(second, Today, 2));
-            store.RefundGame(first);
-
-            // Holding the account row lets the purchase read its offer before a cancelled game gives its token back.
             using var gate = new MySqlConnection(connectionString);
             gate.Open();
+            gate.Execute("INSERT INTO snowwar_game_tokens (user_id,games) VALUES (1,2)");
+            Assert.True(store.TryReserveGame(first, Today, 0));
+            Assert.True(store.TryReserveGame(second, Today, 0));
+            store.RefundGame(first);
+
+            // The purchase reads its offer before the other game ends.
             using var hold = gate.BeginTransaction();
             gate.Execute("SELECT id FROM users WHERE id = 1 FOR UPDATE", transaction: hold);
             var purchase = Task.Run(() => store.Purchase(habbo, 1));
@@ -258,11 +284,11 @@ public class SnowStormStoreDatabaseTests
                     """, new { blocker = gate.ServerThread });
             }
 
-            store.RefundGame(second);
+            store.ForfeitGame(second);
             hold.Rollback();
             Assert.Equal(10, purchase.GetAwaiter().GetResult()!.Games);
             Assert.Equal(1, waiting);
-            Assert.Equal(12, store.GetAccount(1, Today).Tokens);
+            Assert.Equal(11, store.GetAccount(1, Today).Tokens);
             Assert.Equal(40, habbo.Credits);
             Assert.Equal(40, observer.QuerySingle<int>("SELECT credits FROM users WHERE id = 1"));
         });

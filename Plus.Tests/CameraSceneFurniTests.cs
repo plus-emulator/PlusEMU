@@ -78,6 +78,47 @@ public sealed class CameraSceneFurniTests
         Assert.False(item.TryGetProperty("extra", out _));
     }
 
+    [Theory]
+    [InlineData(InteractionType.Gift, "7\u0005Look at https://hotel.example\u00057\u000550\u00053\u00054\u00055\u0005Alice\u0005hd-180-1")]
+    [InlineData(InteractionType.Trophy, "Alice\t26-12-2026\tVisit https://hotel.example")]
+    [InlineData(InteractionType.MusicDisc, "Alice\n26\n12\n2026\n90\nhttps://hotel.example\n512")]
+    public void AFurniWhoseTextIsNotDrawnStaysWithoutThatText(InteractionType type, string stored)
+    {
+        var item = Floor(new LegacyDataFormat());
+        item.Definition.InteractionType = type;
+        item.ExtraData = FurniExtraData.Load(item.Definition, stored, keepLegacy: true);
+
+        var shown = Assert.Single(Scene(item).GetProperty("items").EnumerateArray());
+
+        Assert.DoesNotContain("hotel.example", shown.GetRawText());
+        Assert.DoesNotContain("Alice", shown.GetRawText());
+        Assert.Equal(type switch { InteractionType.Gift => GiftWrap.Style(stored), InteractionType.MusicDisc => 512, _ => 0 }, shown.TryGetProperty("extra", out var extra) ? extra.GetInt32() : 0);
+    }
+
+    [Fact]
+    public void AStickyNoteShowsItsColourWithoutItsText()
+    {
+        var note = Floor(new LegacyDataFormat { Data = "FFFF33 Look at https://hotel.example" });
+        note.Definition.InteractionType = InteractionType.Postit;
+        note.Definition.Type = ItemType.Wall;
+        note.WallCoordinates = ":w=3,3 l=1,1 l";
+
+        var shown = Assert.Single(Scene(note).GetProperty("items").EnumerateArray());
+
+        Assert.Equal("FFFF33", shown.GetProperty("extraData").GetString());
+    }
+
+    [Fact]
+    public void AWebAddressInOneFieldLeavesOnlyThatFieldOut()
+    {
+        var item = Floor(new MapDataFormat(new() { ["state"] = "1", ["name"] = "https://hotel.example" }));
+
+        var shown = Assert.Single(Scene(item).GetProperty("items").EnumerateArray());
+
+        Assert.Equal("""[{"key":"state","value":"1"}]""", shown.GetProperty("data").GetProperty("values").GetRawText());
+        Assert.DoesNotContain("hotel.example", shown.GetRawText());
+    }
+
     [Fact]
     public void ARollerIsShownAsInTheRoom()
     {

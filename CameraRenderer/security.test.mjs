@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedBrowserRequest, assetLayout, buildEffectCatalogue, cameraEffectAsset, containedPath, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, QUEUE_WAIT_MS, renderedPngSize, SMALL_PNG_SIZE, validateJob, validatePreparation } from './security.mjs';
+import { allowedBrowserRequest, assetLayout, buildEffectCatalogue, cameraEffectAsset, containedPath, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, QUEUE_WAIT_MS, renderedPngSize, SMALL_PNG_SIZE, spoilsPhoto, validateJob, validatePreparation } from './security.mjs';
 
 const configured = [
     { name: 'dark_sepia', colorMatrix: [1, 0, 0, 0, 0], minLevel: 0, enabled: true },
@@ -257,4 +257,18 @@ test('a plugin drawing with a web address stays out of the photo', () => {
     const lamps = { id: 'lampglow', data: { room: 1, lamps: [7] } };
     assert.deepEqual(validateJob(scene([lamps, { id: 'other', data: { image: 'https://evil.example/a.png' } }]), catalogue).scene.plugins, [lamps]);
     for (const bad of [{}, [null], [{ id: '../page', data: {} }], [{ id: 'lampglow', data: 'text' }], Array(65).fill(lamps)]) assert.throws(() => validateJob(scene(bad), catalogue), /Invalid plugin drawing/, JSON.stringify(bad).slice(0, 60));
+});
+
+test('a failed request fails the photo', () => {
+    assert.equal(spoilsPhoto('http://camera.local/assets/furniture/chair.nitro', false), true);
+    assert.equal(spoilsPhoto('https://elsewhere.example/lamp.png', false), true);
+});
+
+test('a failed request of a plugin that draws does not fail the photo', () => {
+    assert.equal(spoilsPhoto('https://elsewhere.example/lamp.png', true), false);
+    assert.equal(spoilsPhoto('http://camera.local/page/plugins/lampglow/lamp.png', true), false);
+});
+
+test('the image of a photo effect always counts', () => {
+    assert.equal(spoilsPhoto('http://camera.local/c_images/Habbo-Stories/frame_gold.png', true), true);
 });

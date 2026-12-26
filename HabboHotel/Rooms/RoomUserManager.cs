@@ -779,13 +779,13 @@ public partial class RoomUserManager
             }
 
             var insert = pet.DbState == PetDatabaseUpdateState.NeedsInsert;
+            var placement = Volatile.Read(ref pet.Placement);
 
-            if (insert && !closing) {
+            if (insert && !closing || !TryGetPet(pet.PetId, out var current) || !ReferenceEquals(current, user)) {
                 continue;
             }
 
             pet.DbState = PetDatabaseUpdateState.Updated;
-            var placement = Volatile.Read(ref pet.Placement);
             changes ??= [];
             changes.Add(new(pet.PetId, pet.OwnerId, _room.Id, pet.Name, pet.Type, pet.Race, pet.Color,
                 pet.CreatedAt, user.X, user.Y, user.Z, pet.Experience, pet.Energy, pet.Nutrition, pet.Respect, insert)

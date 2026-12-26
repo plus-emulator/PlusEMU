@@ -96,6 +96,7 @@ public class Pet
             return;
         }
 
+        Interlocked.Increment(ref Placement);
         _room = null;
         _clients = null;
         _rewards = null;

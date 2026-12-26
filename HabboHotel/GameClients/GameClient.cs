@@ -288,6 +288,8 @@ public abstract class GameClient
         }
     }
 
+    internal void QueuePacket(int size, Func<Task> handler) => throw new NotImplementedException();
+
     internal abstract (bool Complete, bool Malformed, uint MessageId, int HeaderLength, int Length) GetMessageIdAndPacketLength(ReadOnlyMemory<byte> buffer);
     /// <summary>
     /// Runs on a transport thread as async void, where an escaping exception ends the process. A receive that

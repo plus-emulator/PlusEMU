@@ -26,8 +26,71 @@ public interface IRoomItemStore
     void DeleteConsumed(uint roomId, IReadOnlyCollection<uint> itemIds) => throw new NotSupportedException("Deleting furni is unavailable.");
 }
 
-public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
+public readonly record struct PetMeal(uint ItemId, uint OwnerId, uint BaseItem, uint RoomId, int Taken, int Bites,
+    int PetId, int PetOwner, int Energy, int Experience);
+
+public interface IPetMealStore
 {
+    Task<bool?> FeedPet(PetMeal meal);
+}
+
+public sealed class RoomItemStore(IDatabase database) : IRoomItemStore, IPetMealStore
+{
+    public Task<bool?> FeedPet(PetMeal meal) => Task.Run<bool?>(() =>
+    {
+        var committing = false;
+
+        try {
+            using var connection = database.Connection();
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+            var food = meal.Bites == AI.PetFood.Bites ? "DELETE FROM items" : "UPDATE items SET extra_data = @Bites";
+
+            if (connection.Execute(food + """
+                     WHERE id = @ItemId AND user_id = @OwnerId AND base_item = @BaseItem AND room_id = @RoomId
+                         AND COALESCE(NULLIF(extra_data,''),'0') = @Taken
+                    """, meal, transaction) != 1) {
+                return false;
+            }
+
+            if (connection.Execute("""
+                    UPDATE bots b JOIN bots_petdata p ON p.id = b.id
+                    SET p.experience = @Experience, p.energy = @Energy
+                    WHERE b.id = @PetId AND b.user_id = @PetOwner AND b.room_id = @RoomId AND b.ai_type = 'pet'
+                    """, meal, transaction) != 1) {
+                return false;
+            }
+
+            committing = true;
+            transaction.Commit();
+
+            return true;
+        }
+        catch (Exception error) {
+            Core.ExceptionLogger.LogException(error);
+
+            if (!committing) {
+                return false;
+            }
+        }
+
+        try {
+            using var connection = database.Connection();
+            connection.Open();
+            using var transaction = connection.BeginTransaction();
+            var state = connection.QuerySingleOrDefault<int?>("SELECT COALESCE(NULLIF(extra_data,''),'0') FROM items WHERE id = @ItemId FOR UPDATE", meal, transaction);
+
+            int? expected = meal.Bites == AI.PetFood.Bites ? null : meal.Bites;
+
+            return state == expected;
+        }
+        catch (Exception error) {
+            Core.ExceptionLogger.LogException(error);
+
+            return null;
+        }
+    });
+
     public void AssignOwner(uint itemId, int userId) => Execute("UPDATE items SET user_id = @userId WHERE id = @itemId LIMIT 1", new { userId, itemId });
     public void ClearRoom(uint itemId) => Execute("UPDATE items SET room_id = 0 WHERE id = @itemId LIMIT 1", new { itemId });
     public void SaveWallPosition(uint itemId, string wallPosition) => Execute("UPDATE items SET wall_pos = @wallPosition WHERE id = @itemId LIMIT 1", new { wallPosition, itemId });
@@ -80,6 +143,11 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
             if (item.Origin is { } origin) {
                 if (origin.Item.Placement != origin.Placement) {
                     continue;
+                }
+
+                if (data != stored && int.TryParse(stored, out var bites) && int.TryParse(data, out var old)
+                    && old < bites && AI.PetFood.Of(origin.Item.Definition) != null) {
+                    data = null;
                 }
 
                 if (origin.Board != null && data != null

@@ -4,6 +4,10 @@ using MySqlConnector;
 using Plus.Database;
 using Plus.Database.Migrator;
 using Plus.HabboHotel.Campaigns;
+using Plus.HabboHotel.Permissions;
+using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Quests.DailyTasks;
+using Plus.HabboHotel.Users;
 using Plus.Plugin;
 using Xunit;
 
@@ -13,6 +17,100 @@ public sealed class RewardTrackCampaignDatabaseTests(CampaignSchema fresh) : ICl
 {
     public const string Migration = "Database/Migrations/214_RewardTracksOnCampaigns.sql";
     private static readonly DateTimeOffset Now = new(2026, 12, 7, 12, 0, 0, TimeSpan.Zero);
+
+    [RoomComponentDatabaseFact]
+    public void LostDailyClaimReplyKeepsTheDucketsAtLogout()
+    {
+        using var connection = fresh.Open();
+        var habbo = Player(connection, 7);
+        var (client, _) = HabbiconTestSupport.Client(habbo);
+        connection.Execute("""
+            INSERT INTO user_daily_tasks (id,user_id,task_id,day,expires_at,progress,status)
+            VALUES (71,7,5,'2026-12-07','2026-12-08',1,1),(72,7,18,'2026-12-07','2026-12-08',0,0)
+            """);
+        var database = new MarketplaceCommitFaultDatabase(fresh.Database(), commit: true, skip: 2);
+        var store = new DailyTaskStore(database, NullLogger<DailyTaskStore>.Instance);
+        using var manager = new DailyTaskManager(store, TestRoomSettings.Empty, TestGameClientManager.Empty, null!, new DailyTaskTests.Clock(Now, TimeZoneInfo.Utc),
+            NullLogger<DailyTaskManager>.Instance);
+        manager.Load();
+        manager.SendActive(client);
+
+        var error = Record.Exception(() => manager.Claim(client, 71));
+        Assert.Equal(2, connection.ExecuteScalar<int>("SELECT status FROM user_daily_tasks WHERE id=71"));
+        Assert.Equal(35, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));
+        new UserPersistenceService(fresh.Database(), TimeProvider.System, TestGameClientManager.Empty).Save(habbo);
+        Assert.Equal(35, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));
+        Assert.True(habbo.CurrencyPersistenceUncertain);
+        Assert.NotNull(error);
+    }
+
+    [RoomComponentDatabaseFact]
+    public Task LostTrackClaimReplyKeepsTheCreditsAtLogout() => LostTrackReply(8, premium: false, 125);
+
+    [RoomComponentDatabaseFact]
+    public Task LostPremiumReplyKeepsTheChargeAtLogout() => LostTrackReply(9, premium: true, 75);
+
+    private async Task LostTrackReply(int userId, bool premium, int expected)
+    {
+        using var connection = fresh.Open();
+        var habbo = Player(connection, userId);
+        var (client, _) = HabbiconTestSupport.Client(habbo);
+
+        if (!premium) {
+            connection.Execute("INSERT INTO reward_track_prizes (track_id,id,product_item_type_id,reward_type,reward_amount) VALUES ('introduction','credits',8,'-1',25)");
+        }
+
+        var campaigns = await new CampaignStore(fresh.Database(), NullLogger<CampaignStore>.Instance).LoadAll();
+        var database = new MarketplaceCommitFaultDatabase(fresh.Database(), commit: true, skip: 3);
+        var manager = new RewardTrackManager(NullLogger<RewardTrackManager>.Instance, database, null!, new FixedTimeProvider(Now), new FixedCampaigns(campaigns.ToArray()));
+        await manager.Start();
+        manager.SendTracks(client);
+
+        async Task Apply()
+        {
+            if (premium) {
+                manager.PurchasePremium(client, "introduction");
+            }
+            else {
+                await manager.Claim(client, "introduction", "credits");
+            }
+        }
+
+        var lastWrite = premium ? "INSERT ON users_reward_tracks" : "UPDATE ON users";
+        var receipt = premium ? "users_reward_tracks" : "users_reward_track_prizes";
+        connection.Execute($"CREATE TRIGGER reject_reward BEFORE {lastWrite} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='reward failed'");
+        await Apply();
+        Assert.Equal(100, habbo.Credits);
+        Assert.Equal(100, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=@userId", new { userId }));
+        Assert.Equal(0, connection.ExecuteScalar<int>($"SELECT COUNT(*) FROM {receipt} WHERE user_id=@userId", new { userId }));
+        connection.Execute("DROP TRIGGER reject_reward");
+
+        var error = await Record.ExceptionAsync(Apply);
+        Assert.Equal(1, connection.ExecuteScalar<int>($"SELECT COUNT(*) FROM {receipt} WHERE user_id=@userId", new { userId }));
+        Assert.Equal(expected, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=@userId", new { userId }));
+        new UserPersistenceService(fresh.Database(), TimeProvider.System, TestGameClientManager.Empty).Save(habbo);
+        Assert.Equal(expected, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=@userId", new { userId }));
+        Assert.True(habbo.CurrencyPersistenceUncertain);
+        Assert.NotNull(error);
+    }
+
+    private static Habbo Player(MySqlConnection connection, int userId)
+    {
+        connection.Execute("""
+            INSERT INTO users (id,username,credits) VALUES (@userId, CONCAT('player',@userId),100);
+            INSERT INTO user_currencies (user_id,type,amount) VALUES (@userId,0,10);
+            """, new { userId });
+
+        return new Habbo
+        {
+            Id = userId,
+            Credits = 100,
+            Duckets = 10,
+            Access = UserAccess.Empty,
+            SessionStartedAt = DateTimeOffset.UtcNow,
+            HabboStats = new(0, 0, 0, 0, 0, 0, 0, 0, 0, "")
+        };
+    }
 
     [RoomComponentDatabaseFact]
     public async Task TheFreshInstallGivesEveryTrackALiveCampaignWithItsCode()

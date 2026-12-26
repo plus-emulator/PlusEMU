@@ -2,6 +2,8 @@ using System.Collections.Immutable;
 using Dapper;
 using Microsoft.Extensions.Logging;
 using Plus.Database;
+using Plus.HabboHotel.Catalog.Marketplace;
+using Plus.HabboHotel.Items.MysteryBoxes;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Quests.DailyTasks;
@@ -24,7 +26,7 @@ public interface IDailyTaskStore
     IReadOnlyList<UserDailyTask> Assign(int userId, DateOnly day, DateTimeOffset expiresAt, IReadOnlyList<int> definitionIds);
 
     /// <summary>Stores progress of a task still in progress; false when nothing was written.</summary>
-    bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now);
+    bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now, MysteryBoxColors? key = null);
 
     /// <summary>Marks a completed task claimed and pays the grant in one transaction.</summary>
     DailyTaskClaimOutcome Claim(int userId, long taskId, DailyTaskGrant grant, DateTimeOffset now);
@@ -84,17 +86,25 @@ public sealed class DailyTaskStore(IDatabase database, ILogger<DailyTaskStore> l
             .Select(row => row.ToTask()).ToList();
     }
 
-    public bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now)
+    public bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now, MysteryBoxColors? key = null)
     {
         using var connection = database.Connection();
-
-        return connection.Execute(
+        connection.Open();
+        using var transaction = key == null ? null : connection.BeginTransaction();
+        var saved = connection.Execute(
             """
             UPDATE user_daily_tasks SET progress = @progress, status = @status,
                    completed_at = CASE WHEN @status = 1 THEN @now ELSE completed_at END
             WHERE id = @taskId AND user_id = @userId AND status = 0
             """,
-            new { userId, taskId, progress, status = (int)status, now = now.UtcDateTime }) == 1;
+            new { userId, taskId, progress, status = (int)status, now = now.UtcDateTime }, transaction) == 1;
+
+        if (saved && transaction != null) {
+            MysteryBoxStore.GiveKey(connection, transaction, userId, key!);
+            transaction.Commit();
+        }
+
+        return saved;
     }
 
     public DailyTaskClaimOutcome Claim(int userId, long taskId, DailyTaskGrant grant, DateTimeOffset now)
@@ -126,11 +136,11 @@ public sealed class DailyTaskStore(IDatabase database, ILogger<DailyTaskStore> l
                     new { userId, badge }, transaction);
             }
 
-            transaction.Commit();
+            UserMaintenanceStore.CommitWallet(transaction, grant.Credits != 0 || !grant.Points.IsEmpty);
 
             return DailyTaskClaimOutcome.Claimed;
         }
-        catch (Exception exception) {
+        catch (Exception exception) when (exception is not MarketplaceOutcomeUnknownException) {
             logger.LogError(exception, "Claiming daily task {TaskId} for user {UserId} failed", taskId, userId);
 
             return DailyTaskClaimOutcome.Failed;

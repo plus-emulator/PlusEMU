@@ -118,7 +118,7 @@ public sealed class PetPlacementService(
         }
 
         lock (data) {
-            if (data.RoomId != room.RoomId || !data.PlacedInRoom || !store.TryMove(Move(data, 0, 0, 0, 0))) {
+            if (data.Meal != null || data.RoomId != room.RoomId || !data.PlacedInRoom || !store.TryMove(Move(data, 0, 0, 0, 0))) {
                 return;
             }
 
@@ -155,7 +155,7 @@ public sealed class PetPlacementService(
         RoomUnitPlacement.Place(room, pet, x, y, direction % 8, z =>
         {
             lock (data) {
-                if (data.RoomId != room.RoomId || !data.PlacedInRoom) {
+                if (data.Meal != null || data.RoomId != room.RoomId || !data.PlacedInRoom) {
                     return false;
                 }
 

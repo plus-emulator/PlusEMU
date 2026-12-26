@@ -65,21 +65,14 @@ public sealed partial class SelfDonationService(IUserGrantService grants, IItemD
         }
 
         var extraData = definition.IsPoster ? posterId : "";
-        var given = 0;
 
-        for (; given < amount; given += GrantBundle.MaxFurnitureAmount) {
-            if (!(await grants.GiveFurni(habbo.Id, definition.Id, Math.Min(amount - given, GrantBundle.MaxFurnitureAmount), extraData)).Succeeded) {
-                break;
-            }
+        if (!(await grants.GiveFurni(habbo.Id, definition.Id, amount, extraData, selfDonation: true)).Succeeded) {
+            return SelfDonationResult.Failed;
         }
 
-        given = Math.Min(given, amount);
+        commands.LogCommand(habbo.Id, $"SelfDonation {definition.ItemName} x{amount}{(definition.IsPoster ? $" poster {posterId}" : "")}", habbo.MachineId);
 
-        if (given > 0) {
-            commands.LogCommand(habbo.Id, $"SelfDonation {definition.ItemName} x{given}{(definition.IsPoster ? $" poster {posterId}" : "")}", habbo.MachineId);
-        }
-
-        return given == amount ? SelfDonationResult.Success : SelfDonationResult.Failed;
+        return SelfDonationResult.Success;
     }
 
     private bool IsLimitedEdition(ItemDefinition definition) =>

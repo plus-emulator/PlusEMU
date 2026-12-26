@@ -81,6 +81,30 @@ public sealed class SelfDonationDatabaseTests : IDisposable
     }
 
     [RconGrantDatabaseFact]
+    public async Task FailureAfterOneHundredItemsLeavesNoDonation()
+    {
+        Sql("""
+            CREATE TRIGGER reject_donation BEFORE INSERT ON items FOR EACH ROW
+            IF NEW.user_id = 963001 AND (SELECT COUNT(*) FROM items WHERE user_id = 963001) >= 100 THEN
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Rejected item';
+            END IF
+            """);
+
+        try {
+            Assert.Equal(SelfDonationResult.Failed, await Donate(Staff, false, ChairSprite, "", 500));
+        }
+        finally {
+            Sql("DROP TRIGGER reject_donation");
+            Assert.Equal(0, Scalar("SELECT COUNT(*) FROM items WHERE user_id = 963001"));
+            Assert.Equal(0, Scalar("SELECT COUNT(*) FROM logs_client_staff WHERE user_id = 963001"));
+        }
+
+        Assert.Equal(SelfDonationResult.Success, await Donate(Staff, false, ChairSprite, "", 500));
+        Assert.Equal(500, Scalar("SELECT COUNT(*) FROM items WHERE user_id = 963001"));
+        Assert.Equal(1, Scalar("SELECT COUNT(*) FROM logs_client_staff WHERE user_id = 963001"));
+    }
+
+    [RconGrantDatabaseFact]
     public async Task APosterIsStoredWithItsPosterId()
     {
         Assert.Equal(SelfDonationResult.Success, await Donate(Staff, true, PosterSprite, "12", 3));

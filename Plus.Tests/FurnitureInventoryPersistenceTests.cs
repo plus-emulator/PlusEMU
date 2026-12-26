@@ -8,6 +8,7 @@ using Plus.Communication.Packets.Outgoing;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Wired.Chests;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
@@ -452,6 +453,44 @@ public sealed class FurnitureInventoryPersistenceTests
         finally {
             await server.ExecuteAsync($"DROP DATABASE IF EXISTS `{schema}`");
         }
+    }
+
+    [WiredChestDatabaseTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALostRefundReplyCannotLeaveTheOldWalletOpen(bool clear)
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        db.Connection.Execute("""
+            ALTER TABLE room_music_playlist ADD player_id INT;
+            INSERT INTO wired_chests (item_id,kind,coins,capacity_level,settings) VALUES (201,1,25,0,'{}')
+            """);
+        var context = Context(1, 201);
+        context.Habbo.Credits = 100;
+        var store = new InventoryClearStore(new MarketplaceCommitFaultDatabase(db.Database, commit: true), db.Definitions);
+        var service = new InventoryClearService(store, context.Gate, TestGameClientManager.Empty);
+        Assert.NotNull(Record.Exception(() => clear ? service.TryClear(context.Client, context.Room) : service.TryDelete(context.Client, [201])));
+        Assert.Equal(0, db.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items WHERE id=201"));
+        Assert.Equal(125, db.Connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=1"));
+        Assert.True(context.Habbo.WalletClosed);
+    }
+
+    [WiredChestDatabaseFact]
+    public void ALostChestUpgradeReplyKeepsTheCharge()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var chest = db.Chest(101, 1, WiredChestKind.Coins);
+        var context = Context();
+        context.Habbo.Credits = context.Habbo.Diamonds = 100;
+        var store = new DatabaseWiredChestStore(new MarketplaceCommitFaultDatabase(db.Database, commit: true, skip: 1), db.Definitions);
+        var chests = new WiredChestRoom(context.Room, store, TimeProvider.System, _ => { }, TestGameClientManager.Empty);
+        chests.Upgrade(context.Client, chest, 1);
+        Assert.Equal(1, db.Store.Load(chest)!.Level);
+        Assert.Equal(90, db.Connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=1"));
+        Assert.Equal(90, UserCurrencyStore.Get(db.Connection, 1, ActivityPointType.Diamonds));
+        Assert.Equal((90, 90), (context.Habbo.Credits, context.Habbo.Diamonds));
+        Assert.Equal([ServerPacketHeader.CreditBalanceComposer, ServerPacketHeader.ActivityPointsComposer, ServerPacketHeader.WiredChestUpgradeComposer],
+            context.Sent.Select(packet => packet.Header));
     }
 
     [RoomComponentDatabaseFact]

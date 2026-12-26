@@ -1,6 +1,8 @@
+using System.Data;
 using System.Text;
 using System.Text.Json;
 using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -10,6 +12,10 @@ using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Authentication.Tasks;
 using Plus.HabboHotel.Users.Grants;
 using Plus.HabboHotel.Users.UserData;
+using Plus.Plugin.Protocol;
+using Plus.Plugins;
+using Plus.Plugins.Storage;
+using Plus.Tests.Plugins;
 using Xunit;
 
 namespace Plus.Tests;
@@ -70,6 +76,109 @@ public sealed class UserGrantDatabaseTests : IDisposable
             "INSERT INTO badge_definitions (code, required_right) VALUES ('RCONT1', ''), ('RCONOWN', ''), ('RCONSTAFF', 'moderation.tool'); " +
             "INSERT INTO user_badges (user_id, badge_id, badge_slot) VALUES (962001, 'RCONOWN', 0); " +
             "INSERT INTO rooms (id, caption, owner, model_name) VALUES (962101, 'rcon grant room', 962001, 'model_a')");
+    }
+
+    private PluginManager PluginManagerFor(PluginHarness harness)
+    {
+        var storage = new PluginStorage(Environment.GetEnvironmentVariable(RconGrantDatabaseFactAttribute.Variable)!, harness.Options, NullLogger<PluginStorage>.Instance, TimeProvider.System);
+        var grants = new UserGrantService(_store, _gate, _clients, _items, _access, TestRoomSettings.Empty, new ItemFactory(_database));
+        var hotel = new HotelPluginEnvironment(null!, _clients, TestRoomSettings.Empty, TestLanguageManager.RoomItems, NullLoggerFactory.Instance,
+            storage: storage, maintenance: Maintenance(), grants: grants);
+
+        return new PluginManager(harness.Options, harness.Launcher, hotel, NullLogger.Instance, TimeProvider.System);
+    }
+
+    [RconGrantDatabaseFact]
+    public async Task ARejectedPluginKeyReturnsTheStorageErrorWithoutPaying()
+    {
+        var launcher = new FakeLauncher();
+        await using var harness = new PluginHarness(launcher: launcher).Add("echo");
+        await using var manager = PluginManagerFor(harness);
+        await manager.StartAsync();
+        Sql("CREATE TRIGGER reject_plugin_key BEFORE INSERT ON plugin_once_keys FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Rejected key'");
+
+        try {
+            var gift = WireCodec.Encode(new CurrencyChange(User, -1, 50, "gift", true));
+            var result = await launcher.Current.CallAsync(0, CallKind.PlayerCurrency, gift).WaitAsync(Pause);
+            Assert.Equal(CallStatus.Invalid, result.Status);
+            Assert.Equal("The storage could not claim a once-only key.", result.Error);
+            AssertUntouched();
+        }
+        finally {
+            Sql("DROP TRIGGER reject_plugin_key");
+        }
+    }
+
+    [RconGrantDatabaseFact]
+    public async Task APluginRetryAfterAFailedBalancePacketDoesNotPayTwice()
+    {
+        var (habbo, client) = Online(User, 100);
+        client.SendCallback = _ => throw new IOException();
+        var launcher = new FakeLauncher();
+        await using var harness = new PluginHarness(launcher: launcher).Add("echo");
+        await using var manager = PluginManagerFor(harness);
+        await manager.StartAsync();
+        var gift = WireCodec.Encode(new CurrencyChange(User, -1, 50, "gift", true));
+        Assert.Equal(CallStatus.Failed, (await launcher.Current.CallAsync(0, CallKind.PlayerCurrency, gift).WaitAsync(Pause)).Status);
+        Assert.Equal(150, habbo.Credits);
+        Assert.Equal(CallStatus.AlreadyDone, (await launcher.Current.CallAsync(0, CallKind.PlayerCurrency, gift).WaitAsync(Pause)).Status);
+        Assert.Equal(150, habbo.Credits);
+        Assert.Equal(150, Scalar("SELECT credits FROM users WHERE id = 962001"));
+    }
+
+    [RconGrantDatabaseFact]
+    public async Task PluginKeysCommitWithTheGrantEvenWhenCleanupCannotRun()
+    {
+        var launcher = new FakeLauncher();
+        await using var harness = new PluginHarness(launcher: launcher).Add("echo");
+        await using var manager = PluginManagerFor(harness);
+        await manager.StartAsync();
+        var calls = new (CallKind Kind, byte[] Body)[]
+        {
+            (CallKind.PlayerCurrency, WireCodec.Encode(new CurrencyChange(User, -1, -80, "charge", true))),
+            (CallKind.PlayerBadge, WireCodec.Encode(new BadgeChange(User, "RCONT1", false, "badge", false))),
+            (CallKind.PlayerBadge, WireCodec.Encode(new BadgeChange(User, "RCONOWN", true, "remove", false))),
+            (CallKind.PlayerFurni, WireCodec.Encode(new FurniGift(User, (int)Chair, 2, "furni", false)))
+        };
+        var writes = new[] { "UPDATE ON users", "INSERT ON user_badges", "DELETE ON user_badges", "INSERT ON items", "DELETE ON plugin_once_keys" };
+
+        try {
+            for (var i = 0; i < writes.Length; i++) {
+                Sql($"CREATE TRIGGER reject_grant_{i} BEFORE {writes[i]} FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Rejected grant'");
+            }
+
+            foreach (var (kind, body) in calls) {
+                Assert.Equal(CallStatus.Failed, (await launcher.Current.CallAsync(0, kind, body).WaitAsync(Pause)).Status);
+            }
+
+            AssertUntouched();
+            Assert.Equal(0, Scalar("SELECT COUNT(*) FROM plugin_once_keys WHERE plugin_id = 'echo'"));
+        }
+        finally {
+            for (var i = 0; i < writes.Length; i++) {
+                Sql($"DROP TRIGGER IF EXISTS reject_grant_{i}");
+            }
+        }
+
+        foreach (var (kind, body) in calls) {
+            var result = await launcher.Current.CallAsync(0, kind, body).WaitAsync(Pause);
+            Assert.Equal(CallStatus.Ok, result.Status);
+            Assert.Equal([1], result.Body);
+        }
+
+        await manager.RestartAsync("echo");
+
+        foreach (var (kind, body) in calls) {
+            var replay = await launcher.Current.CallAsync(0, kind, body).WaitAsync(Pause);
+            Assert.Equal(CallStatus.AlreadyDone, replay.Status);
+            Assert.Equal([0], replay.Body);
+        }
+
+        Assert.Equal(4, Scalar("SELECT COUNT(*) FROM plugin_once_keys WHERE plugin_id = 'echo'"));
+        Assert.Equal(20, Scalar("SELECT credits FROM users WHERE id = 962001"));
+        Assert.Equal(2, Scalar("SELECT COUNT(*) FROM items WHERE user_id = 962001"));
+        Assert.Equal(1, Scalar("SELECT COUNT(*) FROM user_badges WHERE user_id = 962001 AND badge_id = 'RCONT1'"));
+        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM user_badges WHERE user_id = 962001 AND badge_id = 'RCONOWN'"));
     }
 
     [RconGrantDatabaseFact]
@@ -273,6 +382,19 @@ public sealed class UserGrantDatabaseTests : IDisposable
 
         Assert.Equal(GrantOutcome.UserOnline, (await grant.WaitAsync(Pause)).Code);
         Assert.Equal(100, Scalar("SELECT credits FROM users WHERE id = 962001"));
+    }
+
+    [RconGrantDatabaseFact]
+    public async Task ALostCurrencyCommitReplyCannotLetLogoutUndoTheGrant()
+    {
+        var (habbo, _) = Online(User, 100);
+        var database = new MarketplaceCommitFaultDatabase(_database, commit: true, recoveryAvailable: false);
+        var service = new UserMaintenanceService(new UserMaintenanceStore(database), _gate, _clients);
+        Assert.NotNull(await Record.ExceptionAsync(() => service.GiveCurrency(habbo, UserCurrency.Credits, 50)));
+        Assert.Equal(150, Scalar("SELECT credits FROM users WHERE id = 962001"));
+        habbo.Save();
+        Assert.Equal(150, Scalar("SELECT credits FROM users WHERE id = 962001"));
+        Assert.True(habbo.CurrencyPersistenceUncertain);
     }
 
     [RconGrantDatabaseFact]
@@ -548,7 +670,7 @@ public sealed class UserGrantDatabaseTests : IDisposable
 
     private static string Payload(object payload) => Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload)));
 
-    private void Clean() => Sql("DELETE FROM rcon_grants WHERE user_id IN (962001, 962002) OR idempotency_key LIKE 'order-%'; " +
+    private void Clean() => Sql("DELETE FROM plugin_once_keys WHERE plugin_id = 'echo'; DELETE FROM rcon_grants WHERE user_id IN (962001, 962002) OR idempotency_key LIKE 'order-%'; " +
         "DELETE FROM items WHERE user_id IN (962001, 962002); DELETE FROM furniture WHERE id IN (962201, 962202); DELETE FROM user_badges WHERE user_id IN (962001, 962002); " +
         "DELETE FROM user_roles WHERE user_id IN (962001, 962002); DELETE FROM acl_audit_log WHERE target_id IN (962001, 962002); " +
         "DELETE FROM user_currencies WHERE user_id IN (962001, 962002); DELETE FROM users_settings WHERE user_id IN (962001, 962002); " +
@@ -607,9 +729,10 @@ public sealed class UserGrantDatabaseTests : IDisposable
             return inner.ApplyBundle(userId, key, bundle, hasRight);
         }
         public BadgeDefinitionRow? FindBadge(string code) => inner.FindBadge(code);
-        public bool InsertBadge(int userId, string code) => inner.InsertBadge(userId, code);
+        public T Apply<T>(PluginGrantKey? key, Func<IDbConnection, IDbTransaction, T> write) => inner.Apply(key, write);
+        public bool InsertBadge(int userId, string code, PluginGrantKey? key = null) => inner.InsertBadge(userId, code, key);
         public bool UserExists(int userId) => inner.UserExists(userId);
-        public bool DeleteBadge(int userId, string code) => inner.DeleteBadge(userId, code);
+        public bool DeleteBadge(int userId, string code, PluginGrantKey? key = null) => inner.DeleteBadge(userId, code, key);
         public (string? Error, uint HomeRoom, int FriendBarState) UpdateSettings(int userId, uint? homeRoom, int? friendBarState) =>
             inner.UpdateSettings(userId, homeRoom, friendBarState);
     }

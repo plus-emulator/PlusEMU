@@ -2,6 +2,7 @@ using System.Globalization;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users.Authentication;
@@ -36,14 +37,15 @@ public readonly record struct UserCurrency
 /// </summary>
 public interface IUserMaintenanceService
 {
+    Task<GrantOutcome> GiveCurrency(Habbo target, UserCurrency currency, int amount);
     Task<GrantOutcome> GiveCurrency(int userId, string currency, int amount);
     Task<GrantOutcome> TakeCurrency(int userId, string currency, int amount);
 
     /// <summary>Gives any currency of the hotel by its client number: -1 for credits, otherwise an activity point type.</summary>
-    Task<GrantOutcome> GiveCurrency(int userId, int type, int amount);
+    Task<GrantOutcome> GiveCurrency(int userId, int type, int amount, PluginGrantKey? key = null);
 
     /// <summary>Takes any currency of the hotel by its client number: -1 for credits, otherwise an activity point type.</summary>
-    Task<GrantOutcome> TakeCurrency(int userId, int type, int amount);
+    Task<GrantOutcome> TakeCurrency(int userId, int type, int amount, PluginGrantKey? key = null);
     Task<bool> SyncCurrency(int userId, string currency);
     Task<bool> ReloadCurrency(int userId, string currency);
     Task<bool> ReloadMotto(int userId);
@@ -51,13 +53,16 @@ public interface IUserMaintenanceService
 
 public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccountSessionGate sessionGate, IGameClientManager clients) : IUserMaintenanceService
 {
+    public Task<GrantOutcome> GiveCurrency(Habbo target, UserCurrency currency, int amount) =>
+        ChangeCurrency(target.Id, currency, currency.Type.ToString(CultureInfo.InvariantCulture), amount, 1, target);
+
     public Task<GrantOutcome> GiveCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, Alias(currency), currency, amount, 1);
 
     public Task<GrantOutcome> TakeCurrency(int userId, string currency, int amount) => ChangeCurrency(userId, Alias(currency), currency, amount, -1);
 
-    public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, 1);
+    public Task<GrantOutcome> GiveCurrency(int userId, int type, int amount, PluginGrantKey? key = null) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, 1, key: key);
 
-    public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, -1);
+    public Task<GrantOutcome> TakeCurrency(int userId, int type, int amount, PluginGrantKey? key = null) => ChangeCurrency(userId, UserCurrency.From(type), type.ToString(CultureInfo.InvariantCulture), amount, -1, key: key);
 
     public async Task<bool> SyncCurrency(int userId, string currency)
     {
@@ -146,7 +151,7 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
         return true;
     }
 
-    private async Task<GrantOutcome> ChangeCurrency(int userId, UserCurrency? known, string currency, int amount, int sign)
+    private async Task<GrantOutcome> ChangeCurrency(int userId, UserCurrency? known, string currency, int amount, int sign, Habbo? target = null, PluginGrantKey? key = null)
     {
         if (known is not { } type) {
             return GrantOutcome.Fail(GrantOutcome.InvalidPayload, "Unknown currency.");
@@ -157,7 +162,7 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
         var client = clients.GetClientByUserId(userId);
         var habbo = client?.GetHabbo();
 
-        if (client != null && habbo != null) {
+        if (client != null && habbo != null && (target == null || ReferenceEquals(target, habbo))) {
             lock (habbo.WalletSync) {
                 // A closed wallet has been saved for the last time; the account is written offline below.
                 if (!habbo.WalletClosed) {
@@ -167,19 +172,23 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
                         return GrantOutcome.Fail(error);
                     }
 
-                    if (!store.TryWriteCurrency(userId, type, (int)next)) {
+                    if (!MarketplaceCommit.Guard(habbo, () => store.TryWriteCurrency(userId, type, (int)next, key))) {
                         return GrantOutcome.Fail(GrantOutcome.UserNotFound);
                     }
 
                     SetBalance(habbo, type, (int)next);
-                    Publish(client, habbo, type, amount);
+                    Publish(client, habbo, type, amount, target != null);
 
                     return GrantOutcome.Success(new { userId, currency, balance = (int)next, online = true });
                 }
             }
         }
 
-        var (failure, balance) = store.ChangeCurrency(userId, type, delta);
+        if (target != null) {
+            return GrantOutcome.Fail(GrantOutcome.UserNotFound);
+        }
+
+        var (failure, balance) = store.ChangeCurrency(userId, type, delta, key);
 
         return failure != null ? GrantOutcome.Fail(failure) : GrantOutcome.Success(new { userId, currency, balance, online = false });
     }
@@ -226,16 +235,13 @@ public sealed class UserMaintenanceService(IUserMaintenanceStore store, IAccount
     }
 
     // The duckets notification carries the signed change for give and take, and the loaded value for reload; take keeps its legacy positive amount.
-    private static void Publish(GameClient client, Habbo habbo, UserCurrency currency, int pixelAmount)
+    private static void Publish(GameClient client, Habbo habbo, UserCurrency currency, int amount, bool notify = false)
     {
         if (currency.IsCredits) {
             client.Send(new CreditBalanceComposer(habbo.Credits));
         }
-        else if (currency == UserCurrency.Duckets) {
-            client.Send(new HabboActivityPointNotificationComposer(habbo.Duckets, pixelAmount));
-        }
         else {
-            client.Send(new HabboActivityPointNotificationComposer(habbo.Currencies[currency.Type], 0, currency.Type));
+            client.Send(new HabboActivityPointNotificationComposer(habbo.Currencies[currency.Type], notify || currency == UserCurrency.Duckets ? amount : 0, currency.Type));
         }
     }
 }

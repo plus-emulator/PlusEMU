@@ -138,7 +138,7 @@ public class PetBot : BotAi
             return;
         }
 
-        if (_visitId != 0 && Visit(botRoom, pet, petData)) {
+        if (petData.Meal != null || _visitId != 0 && Visit(botRoom, pet, petData)) {
             return;
         }
 
@@ -500,11 +500,16 @@ public class PetBot : BotAi
             eaten++;
         } while (bites < PetFood.Bites && petData.Energy + eaten * values.BiteEnergy < petData.MaxEnergy);
 
-        if (bites == PetFood.Bites && !room.GetRoomItemHandler().DeleteFurniture(food)) {
-            return false;
-        }
+        var energy = eaten * values.BiteEnergy;
+        var experience = eaten * values.BiteExperience;
 
-        petData.Feed(eaten * values.BiteEnergy);
+        return room.GetRoomItemHandler().TryFeedPet(food, petData, bites - eaten, bites, energy, experience,
+            () => FinishMeal(food, pet, petData, bites, energy, experience));
+    }
+
+    private void FinishMeal(Item food, RoomUser pet, Pet petData, int bites, int energy, int experience)
+    {
+        petData.Feed(energy);
         RemovePetStatus();
         pet.Statusses["eat"] = TextHandling.GetString(pet.Z);
         pet.UpdateNeeded = true;
@@ -520,9 +525,7 @@ public class PetBot : BotAi
             food.UpdateUsedState();
         }
 
-        petData.Addexperience(eaten * values.BiteExperience);
-
-        return true;
+        petData.Addexperience(experience);
     }
 
     private void Obey(Room room, RoomUser pet, RoomUser user, int commandId)

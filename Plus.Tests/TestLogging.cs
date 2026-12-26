@@ -141,8 +141,9 @@ internal sealed class TestLanguageManager(IReadOnlyDictionary<string, string> va
     public Task Reload() => throw new NotSupportedException();
 }
 
-internal sealed class TestRoomItemStore : IRoomItemStore
+internal sealed class TestRoomItemStore : IRoomItemStore, IPetMealStore
 {
+    public Task<bool?> FeedPet(PetMeal meal) => Task.FromResult<bool?>(true);
     internal static TestRoomItemStore Instance { get; } = new();
     public void AssignOwner(uint itemId, int userId) { }
     public void ClearRoom(uint itemId) { }

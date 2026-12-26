@@ -77,8 +77,10 @@ internal static class SnowStormTestSupport
 
         public SnowStormAccount GetAccount(int userId, DateOnly today) => Accounts.GetValueOrDefault(userId) ?? new SnowStormAccount(0, 0, 0);
 
-        public bool TryConsumeGame(int userId, DateOnly today, int freeGamesPerDay)
+        public bool TryReserveGame(SnowStormEntry entry, DateOnly today, int freeGamesPerDay)
         {
+            var userId = entry.UserId;
+
             if (Broken.Contains(userId)) {
                 throw new InvalidOperationException("database down");
             }
@@ -92,12 +94,14 @@ internal static class SnowStormTestSupport
             return true;
         }
 
-        public void RefundGame(int userId) => Refunds.Add(userId);
+        public void RefundGame(SnowStormEntry entry) => Refunds.Add(entry.UserId);
+
+        public void ForfeitGame(SnowStormEntry entry) { }
 
         public IReadOnlyDictionary<int, int> GetTotalScores(IReadOnlyCollection<int> userIds) => userIds.ToDictionary(id => id, id => 120);
 
-        public void RecordScores(DateOnly weekStart, IReadOnlyList<(int UserId, int Score)> scores) =>
-            Recorded.AddRange(scores.Select(score => (weekStart, score.UserId, score.Score)));
+        public void RecordScores(DateOnly weekStart, IReadOnlyList<(SnowStormEntry Entry, int Score)> scores) =>
+            Recorded.AddRange(scores.Select(score => (weekStart, score.Entry.UserId, score.Score)));
 
         public SnowStormLeaderboardPage LoadLeaderboard(SnowStormLeaderboardRequest request, DateTimeOffset now)
         {

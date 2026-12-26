@@ -3,6 +3,7 @@ using System.Data;
 using System.Globalization;
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Games.SnowStorm;
@@ -33,19 +34,26 @@ public sealed record SnowStormLeaderboardRequest(SnowStormLeaderboardKind Kind, 
     public bool Group => Kind is SnowStormLeaderboardKind.TotalGroup or SnowStormLeaderboardKind.WeeklyGroup;
 }
 
+public sealed class SnowStormEntry(int userId)
+{
+    public int UserId { get; } = userId;
+}
+
 public interface ISnowStormStore
 {
     SnowStormAccount GetAccount(int userId, DateOnly today);
 
-    /// <summary>Uses one of today's free games, else one bought game. False when the player has none left.</summary>
-    bool TryConsumeGame(int userId, DateOnly today, int freeGamesPerDay);
+    /// <summary>Reserves one of today's free games, else one bought game. False when the player has none left.</summary>
+    bool TryReserveGame(SnowStormEntry entry, DateOnly today, int freeGamesPerDay);
 
-    /// <summary>Gives back a used game as a bought one, for a player who paid but never got to play.</summary>
-    void RefundGame(int userId);
+    /// <summary>Returns a cancelled entry as a bought game, even if it was free.</summary>
+    void RefundGame(SnowStormEntry entry);
+
+    void ForfeitGame(SnowStormEntry entry);
 
     IReadOnlyDictionary<int, int> GetTotalScores(IReadOnlyCollection<int> userIds);
 
-    void RecordScores(DateOnly weekStart, IReadOnlyList<(int UserId, int Score)> scores);
+    void RecordScores(DateOnly weekStart, IReadOnlyList<(SnowStormEntry Entry, int Score)> scores);
 
     SnowStormLeaderboardPage LoadLeaderboard(SnowStormLeaderboardRequest request, DateTimeOffset now);
 
@@ -60,51 +68,45 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
     private const int GameTypeId = 0;
     private const int MaxPageSize = 50;
 
+    // A match exists only in this worker. Its reservations disappear with it. Null means a bought game.
+    private readonly Dictionary<SnowStormEntry, DateOnly?> _reserved = [];
+
     public SnowStormAccount GetAccount(int userId, DateOnly today)
     {
-        using var connection = database.Connection();
-        var tokens = connection.QuerySingleOrDefault<TokenRow>(TokenSelect + " WHERE user_id = @userId", new { userId, today = Date(today) });
-        var played = connection.ExecuteScalar<long?>("SELECT SUM(matches) FROM snowwar_scores WHERE user_id = @userId", new { userId }) ?? 0;
+        lock (_reserved) {
+            using var connection = database.Connection();
+            var tokens = connection.QuerySingleOrDefault<TokenRow>(TokenSelect + " WHERE user_id = @userId", new { userId, today = Date(today) }) ?? new();
+            var played = connection.ExecuteScalar<long?>("SELECT SUM(matches) FROM snowwar_scores WHERE user_id = @userId", new { userId }) ?? 0;
 
-        return new((int)Math.Min(int.MaxValue, played), tokens?.FreeGamesUsed ?? 0, tokens?.Games ?? 0);
+            tokens.FreeGamesUsed += _reserved.Count(pair => pair.Key.UserId == userId && pair.Value == today);
+            tokens.Games -= _reserved.Count(pair => pair.Key.UserId == userId && pair.Value == null);
+
+            return new((int)Math.Min(int.MaxValue, played), tokens.FreeGamesUsed, tokens.Games);
+        }
     }
 
-    public bool TryConsumeGame(int userId, DateOnly today, int freeGamesPerDay)
+    public bool TryReserveGame(SnowStormEntry entry, DateOnly today, int freeGamesPerDay)
     {
         if (freeGamesPerDay < 0) {
             return true;
         }
 
-        using var connection = database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-        connection.Execute("INSERT IGNORE INTO snowwar_game_tokens (user_id) VALUES (@userId)", new { userId }, transaction);
-        var row = connection.QuerySingle<TokenRow>(TokenSelect + " WHERE user_id = @userId FOR UPDATE", new { userId, today = Date(today) }, transaction);
-        var used = row.FreeGamesUsed;
-        var games = row.Games;
+        lock (_reserved) {
+            var account = GetAccount(entry.UserId, today);
 
-        if (used < freeGamesPerDay) {
-            used++;
-        }
-        else if (games > 0) {
-            games--;
-        }
-        else {
-            return false;
-        }
+            if (account.GamesLeft(freeGamesPerDay) <= 0) {
+                return false;
+            }
 
-        connection.Execute("UPDATE snowwar_game_tokens SET games = @games, free_games_date = @today, free_games_used = @used WHERE user_id = @userId",
-            new { userId, games, used, today = Date(today) }, transaction);
-        transaction.Commit();
+            _reserved.Add(entry, account.FreeGamesUsedToday < freeGamesPerDay ? today : null);
 
-        return true;
+            return true;
+        }
     }
 
-    public void RefundGame(int userId)
-    {
-        using var connection = database.Connection();
-        connection.Execute("INSERT INTO snowwar_game_tokens (user_id, games) VALUES (@userId, 1) ON DUPLICATE KEY UPDATE games = games + 1", new { userId });
-    }
+    public void RefundGame(SnowStormEntry entry) => Finish([(entry, 0)], refund: true);
+
+    public void ForfeitGame(SnowStormEntry entry) => Finish([(entry, 0)]);
 
     public IReadOnlyDictionary<int, int> GetTotalScores(IReadOnlyCollection<int> userIds)
     {
@@ -118,15 +120,50 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
             .ToDictionary(row => row.UserId, row => Clamp(row.Score));
     }
 
-    public void RecordScores(DateOnly weekStart, IReadOnlyList<(int UserId, int Score)> scores)
-    {
-        if (scores.Count == 0) {
-            return;
-        }
+    public void RecordScores(DateOnly weekStart, IReadOnlyList<(SnowStormEntry Entry, int Score)> scores) => Finish(scores, weekStart);
 
-        using var connection = database.Connection();
-        connection.Execute("INSERT INTO snowwar_scores (user_id, week_start, score, matches) VALUES (@UserId, @week, @Score, 1) ON DUPLICATE KEY UPDATE score = score + VALUES(score), matches = matches + 1",
-            scores.Select(score => new { score.UserId, Score = Math.Max(0, score.Score), week = Date(weekStart) }));
+    private void Finish(IReadOnlyList<(SnowStormEntry Entry, int Score)> scores, DateOnly? weekStart = null, bool refund = false)
+    {
+        lock (_reserved) {
+            try {
+                using var connection = database.Connection();
+                connection.Open();
+                using var transaction = connection.BeginTransaction();
+
+                foreach (var (entry, _) in scores) {
+                    if (!_reserved.TryGetValue(entry, out var freeDay)) {
+                        continue;
+                    }
+
+                    if (freeDay is { } day) {
+                        connection.Execute("""
+                            INSERT INTO snowwar_game_tokens (user_id, free_games_date, free_games_used, games)
+                            VALUES (@UserId, @day, 1, @refund)
+                            ON DUPLICATE KEY UPDATE games = games + @refund,
+                                free_games_used = CASE WHEN free_games_date > @day THEN free_games_used
+                                    WHEN free_games_date = @day THEN free_games_used + 1 ELSE 1 END,
+                                free_games_date = IF(free_games_date > @day, free_games_date, @day)
+                            """, new { entry.UserId, day = Date(day), refund = refund ? 1 : 0 }, transaction);
+                    }
+                    else if (!refund && connection.Execute("UPDATE snowwar_game_tokens SET games = games - 1 WHERE user_id = @UserId AND games > 0",
+                        new { entry.UserId }, transaction) != 1) {
+                        throw new InvalidOperationException("The reserved SnowStorm game is missing.");
+                    }
+                }
+
+                if (weekStart is { } week) {
+                    connection.Execute("INSERT INTO snowwar_scores (user_id, week_start, score, matches) VALUES (@UserId, @week, @Score, 1) ON DUPLICATE KEY UPDATE score = score + VALUES(score), matches = matches + 1",
+                        scores.Select(score => new { score.Entry.UserId, Score = Math.Max(0, score.Score), week = Date(week) }), transaction);
+                }
+
+                transaction.Commit();
+            }
+            finally {
+                foreach (var (entry, _) in scores) {
+                    _reserved.Remove(entry);
+                }
+            }
+        }
     }
 
     public SnowStormLeaderboardPage LoadLeaderboard(SnowStormLeaderboardRequest request, DateTimeOffset now)
@@ -176,6 +213,11 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
     public SnowStormTokenOffer? Purchase(Habbo habbo, int offerId)
     {
         lock (habbo.WalletSync) {
+            return MarketplaceCommit.Guard(habbo, Buy);
+        }
+
+        SnowStormTokenOffer? Buy()
+        {
             if (habbo.WalletClosed) {
                 return null;
             }
@@ -198,7 +240,6 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
                 return null;
             }
 
-            // Debit first, then credit the games, in one transaction (Polaris credited before charging).
             connection.Execute("UPDATE users SET credits = @credits WHERE id = @id", new { id = habbo.Id, credits }, transaction);
 
             if (offer.PricePoints > 0) {
@@ -207,7 +248,7 @@ public sealed class SnowStormStore(IDatabase database) : ISnowStormStore
 
             connection.Execute("INSERT INTO snowwar_game_tokens (user_id, games) VALUES (@id, @games) ON DUPLICATE KEY UPDATE games = games + VALUES(games)",
                 new { id = habbo.Id, games = offer.Games }, transaction);
-            transaction.Commit();
+            UserMaintenanceStore.CommitWallet(transaction);
             habbo.Credits = (int)credits;
 
             if (offer.PricePoints > 0) {

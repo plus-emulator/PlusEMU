@@ -1,3 +1,4 @@
+using System.Data;
 using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.Items.DataFormat;
@@ -47,13 +48,9 @@ public sealed class MysteryBoxStore(IDatabase database, IItemDataManager items) 
         return new(ownerPrize, guestPrize);
     }
 
-    public void GiveKey(int userId, MysteryBoxColors colors)
+    internal static void GiveKey(IDbConnection connection, IDbTransaction transaction, int userId, MysteryBoxColors colors)
     {
         var color = MysteryBoxColor.IndexOf(colors.Box);
-        using var connection = database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-
         connection.Execute("""
             INSERT INTO user_mystery_boxes (user_id, box_color, key_color) VALUES (@userId, @box, @key)
             ON DUPLICATE KEY UPDATE box_color=VALUES(box_color), key_color=VALUES(key_color)
@@ -63,10 +60,9 @@ public sealed class MysteryBoxStore(IDatabase database, IItemDataManager items) 
             SET i.extra_data=@locked
             WHERE i.user_id=@userId AND f.interaction_type='mystery_box' AND i.extra_data NOT IN (@locked, @unlocked)
             """, new { userId, locked = MysteryBoxColor.Locked(color).ToString(), unlocked = MysteryBoxColor.Unlocked(color).ToString() }, transaction);
-        transaction.Commit();
     }
 
-    private static InventoryItem Insert(System.Data.IDbConnection connection, System.Data.IDbTransaction transaction, int userId, ItemDefinition prize)
+    private static InventoryItem Insert(IDbConnection connection, IDbTransaction transaction, int userId, ItemDefinition prize)
     {
         var id = connection.ExecuteScalar<uint>("INSERT INTO items(user_id,base_item,extra_data) VALUES(@userId,@baseId,''); SELECT LAST_INSERT_ID()",
             new { userId, baseId = prize.Id }, transaction);

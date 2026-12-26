@@ -760,16 +760,16 @@ public sealed class PluginStorageTests : IDisposable
     {
         var storage = Storage();
 
-        Assert.True(await storage.TryClaimAsync(Shop, "reward:42:level10", false));
-        Assert.False(await storage.TryClaimAsync(Shop, "reward:42:level10", true));
-        Assert.True(await storage.TryClaimAsync(Game, "reward:42:level10", false));
-        await storage.ReleaseAsync(Shop, "reward:42:level10");
-        Assert.True(await storage.TryClaimAsync(Shop, "reward:42:level10", false));
+        Assert.True(await TryClaimAsync(storage, Shop, "reward:42:level10", false));
+        Assert.False(await TryClaimAsync(storage, Shop, "reward:42:level10", true));
+        Assert.True(await TryClaimAsync(storage, Game, "reward:42:level10", false));
+        Assert.True(await TryClaimAsync(storage, Shop, "retry", false, rollback: true));
+        Assert.True(await TryClaimAsync(storage, Shop, "retry", false));
 
         var start = "reward:" + new string('x', 300);
-        Assert.True(await storage.TryClaimAsync(Shop, start + "a", false));
-        Assert.True(await storage.TryClaimAsync(Shop, start + "b", false));
-        Assert.False(await storage.TryClaimAsync(Shop, start + "a", false));
+        Assert.True(await TryClaimAsync(storage, Shop, start + "a", false));
+        Assert.True(await TryClaimAsync(storage, Shop, start + "b", false));
+        Assert.False(await TryClaimAsync(storage, Shop, start + "a", false));
         Assert.All(Db().Query<string>("SELECT key_text FROM plugin_once_keys WHERE key_text LIKE 'reward:x%'"), text => Assert.Equal(start[..191], text));
     }
 
@@ -778,7 +778,7 @@ public sealed class PluginStorageTests : IDisposable
     {
         var storage = Storage();
 
-        var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => storage.TryClaimAsync(Shop, "daily:7", false))));
+        var results = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => TryClaimAsync(storage, Shop, "daily:7", false))));
 
         Assert.Single(results, won => won);
     }
@@ -787,16 +787,16 @@ public sealed class PluginStorageTests : IDisposable
     public async Task OldOnceOnlyKeysAreDeletedUnlessKeptForever()
     {
         var storage = Storage();
-        await storage.TryClaimAsync(Shop, "old", false);
-        await storage.TryClaimAsync(Shop, "forever", true);
+        await TryClaimAsync(storage, Shop, "old", false);
+        await TryClaimAsync(storage, Shop, "forever", true);
         _clock.Advance(TimeSpan.FromDays(91));
-        await storage.TryClaimAsync(Shop, "new", false);
+        await TryClaimAsync(storage, Shop, "new", false);
 
         Assert.Equal(1, await storage.DeleteOldOnceKeysAsync());
 
-        Assert.True(await storage.TryClaimAsync(Shop, "old", false));
-        Assert.False(await storage.TryClaimAsync(Shop, "forever", false));
-        Assert.False(await storage.TryClaimAsync(Shop, "new", false));
+        Assert.True(await TryClaimAsync(storage, Shop, "old", false));
+        Assert.False(await TryClaimAsync(storage, Shop, "forever", false));
+        Assert.False(await TryClaimAsync(storage, Shop, "new", false));
     }
 
     [FoundationSchemaDatabaseFact]
@@ -843,6 +843,25 @@ public sealed class PluginStorageTests : IDisposable
         using var services = Services();
 
         Assert.IsType<PluginStorage>(services.GetRequiredService<IPluginStorage>());
+    }
+
+    private async Task<bool> TryClaimAsync(PluginStorage storage, string pluginId, string key, bool forever, bool rollback = false)
+    {
+        var result = await storage.GrantAsync(pluginId, key, forever, async grant =>
+        {
+            await using var db = Db();
+            await db.OpenAsync();
+            await using var transaction = await db.BeginTransactionAsync();
+            grant!.Claim(transaction);
+
+            if (!rollback) {
+                await transaction.CommitAsync();
+            }
+
+            return CallStatus.Ok;
+        });
+
+        return result.Status == CallStatus.Ok;
     }
 
     private PluginStorage Storage(PluginOptions? options = null) =>

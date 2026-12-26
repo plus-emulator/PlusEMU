@@ -3,6 +3,7 @@ using Dapper;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
 using Plus.Database;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Rooms;
@@ -104,7 +105,7 @@ public sealed class InventoryClearStore(IDatabase database, IItemDataManager def
         var map = definitions.Items;
         var released = discs.Where(disc => map.TryGetValue(disc.BaseItem, out var definition) && RoomMusicDefinition.IsDisc(definition))
             .Select(disc => RoomMusicDefinition.Inventory(disc.Id, disc.OwnerId, map[disc.BaseItem], disc.ExtraData, disc.LimitedNumber, disc.LimitedStack)).ToArray();
-        transaction.Commit();
+        UserMaintenanceStore.CommitWallet(transaction, credits != liveCredits);
 
         return new(ids, released, (int)credits, credits - liveCredits, refunded.Count, kept.Count);
     }
@@ -196,7 +197,7 @@ public sealed class InventoryClearService(IInventoryClearStore store, IAccountSe
                             reserved.Add(item);
                         }
 
-                        deleted = store.Delete(habbo.Id, habbo.Credits, reserved.Select(item => item.Id).ToArray());
+                        deleted = MarketplaceCommit.Guard(habbo, () => store.Delete(habbo.Id, habbo.Credits, reserved.Select(item => item.Id).ToArray()));
 
                         if (deleted == null) {
                             return false;
@@ -251,7 +252,7 @@ public sealed class InventoryClearService(IInventoryClearStore store, IAccountSe
                     return false;
                 }
 
-                cleared = store.DeleteAll(habbo.Id, habbo.Credits);
+                cleared = MarketplaceCommit.Guard(habbo, () => store.DeleteAll(habbo.Id, habbo.Credits));
                 habbo.Credits = cleared.Credits;
 
                 foreach (var id in cleared.Deleted) {

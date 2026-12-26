@@ -261,6 +261,17 @@ public sealed class PluginPlayerServiceTests
     }
 
     [Fact]
+    public async Task AFullDonationSendsAnInventoryUpdateAfterEveryHundredItems()
+    {
+        _habbo.Inventory = new InventoryComponent();
+        Assert.True((await Grants([]).GiveFurni(7, 120, 500, selfDonation: true)).Succeeded);
+
+        var batch = Enumerable.Repeat(ServerPacketHeader.FurniListNotificationComposer, 100).Append(ServerPacketHeader.FurniListUpdateComposer);
+        Assert.Equal(Enumerable.Repeat(batch, 5).SelectMany(headers => headers), _sent.Select(packet => packet.Header));
+        Assert.Equal(500, _habbo.Inventory.Furniture.AllItems.Count());
+    }
+
+    [Fact]
     public async Task FurniForAPlayerWhoIsOfflineIsStored()
     {
         var created = new List<(int, uint, int)>();

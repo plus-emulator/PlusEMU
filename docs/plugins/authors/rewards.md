@@ -50,7 +50,7 @@ public sealed class FirstVisitCommand(IPlayers players) : ICommand
 
 ## When the hotel refuses
 
-The emulator takes the key first. When the hotel then refuses, it gives the key back, and the call throws `PluginCallException`. The plugin can try again with the same key. For example:
+The emulator saves the key and the reward together. If the hotel refuses the call, it leaves the key free and the call throws `PluginCallException`. If you lose the reply, retry with the same key.
 
 - `TakeCurrencyAsync` when the player has too little: `CallError.Invalid`.
 - A player who does not exist: `CallError.NotFound`.

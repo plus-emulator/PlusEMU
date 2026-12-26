@@ -1,8 +1,10 @@
 using Dapper;
 using MySqlConnector;
+using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Games.SnowStorm;
 using Plus.HabboHotel.Users;
 using Xunit;
+using static Plus.Tests.SnowStorm.SnowStormTestSupport;
 
 namespace Plus.Tests.SnowStorm;
 
@@ -13,6 +15,95 @@ public class SnowStormStoreDatabaseTests
     private static readonly DateOnly Today = DateOnly.FromDateTime(Now.UtcDateTime);
 
     [SnowStormDatabaseFact]
+    public void InterruptedSnowStormStartKeepsThePlayersGames()
+    {
+        WithSchema(connectionString =>
+        {
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var store = new SnowStormStore(database);
+            using var connection = new MySqlConnection(connectionString);
+            connection.Execute("INSERT INTO snowwar_game_tokens (user_id,games) VALUES (1,1)");
+            var bought = new SnowStormEntry(1);
+            Assert.True(store.TryReserveGame(bought, Today, 0));
+            Assert.True(store.TryReserveGame(new(2), Today, 1));
+            Assert.Equal(0, store.GetAccount(1, Today).Tokens);
+            Assert.Equal(1, store.GetAccount(2, Today).FreeGamesUsedToday);
+
+            var restarted = new SnowStormStore(database);
+            Assert.Equal(1, restarted.GetAccount(1, Today).Tokens);
+            Assert.Equal(0, restarted.GetAccount(2, Today).FreeGamesUsedToday);
+            store.RefundGame(bought);
+            Assert.Equal(1, restarted.GetAccount(1, Today).Tokens);
+        });
+    }
+
+    [SnowStormDatabaseFact]
+    public void SnowStormRefundOnlyReturnsAReservedGameOnce()
+    {
+        WithSchema(connectionString =>
+        {
+            var store = new SnowStormStore(new HabbiconDatabaseTests.TestDatabase(connectionString));
+            var entry = new SnowStormEntry(1);
+            Assert.True(store.TryReserveGame(entry, Today, 1));
+            store.RefundGame(entry);
+            store.RefundGame(entry);
+            Assert.Equal(new SnowStormAccount(0, 1, 1), store.GetAccount(1, Today));
+        });
+    }
+
+    [SnowStormDatabaseFact]
+    public void SnowStormCommitsEntriesWithTheWholeResult()
+    {
+        WithSchema(connectionString =>
+        {
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var store = new SnowStormStore(database);
+            using var connection = new MySqlConnection(connectionString);
+            connection.Execute("""
+                INSERT INTO snowwar_game_tokens (user_id,games) VALUES (1,1),(2,1);
+                CREATE TRIGGER reject_score BEFORE INSERT ON snowwar_scores FOR EACH ROW
+                BEGIN
+                    IF NEW.user_id = 2 THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='reject second score'; END IF;
+                END;
+                """);
+
+            void Play()
+            {
+                var clock = new TestClock();
+                using var manager = Manager(store, clock, null, ("gamecenter.games.free.daily", "0"), ("gamecenter.snowwar.game.length.seconds", "10"));
+                var ann = Player(1, "Ann");
+                var bo = Player(2, "Bo");
+                manager.QuickJoin(ann.Client);
+                manager.QuickJoin(bo.Client);
+                manager.Tick();
+                clock.Advance(TimeSpan.FromSeconds(15));
+                manager.Tick();
+                Assert.Equal(ServerPacketHeader.Game2StageLoadComposer, ann.Sent[^1].Header);
+                manager.LoadStageReady(ann.Client);
+                manager.LoadStageReady(bo.Client);
+                manager.Tick();
+                clock.Advance(TimeSpan.FromSeconds(5));
+                manager.Tick();
+                clock.Advance(TimeSpan.FromSeconds(11));
+
+                for (var tick = 0; tick < 7; tick++) {
+                    manager.Tick();
+                }
+
+                Assert.Equal(ServerPacketHeader.Game2GameEndingComposer, ann.Sent[^1].Header);
+            }
+
+            Play();
+            Assert.Equal(2, connection.ExecuteScalar<int>("SELECT SUM(games) FROM snowwar_game_tokens"));
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM snowwar_scores"));
+            connection.Execute("DROP TRIGGER reject_score");
+            Play();
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT SUM(games) FROM snowwar_game_tokens"));
+            Assert.Equal(2, connection.ExecuteScalar<int>("SELECT SUM(matches) FROM snowwar_scores"));
+        });
+    }
+
+    [SnowStormDatabaseFact]
     public void GamesTokensScoresAndLeaderboardsRoundTrip()
     {
         WithSchema(connectionString =>
@@ -21,19 +112,24 @@ public class SnowStormStoreDatabaseTests
 
             // Two free games a day, then bought games; the purchase debits before it credits, in one transaction.
             Assert.Equal(new SnowStormAccount(0, 0, 0), store.GetAccount(1, Today));
-            Assert.True(store.TryConsumeGame(1, Today, 2));
-            Assert.True(store.TryConsumeGame(1, Today, 2));
-            Assert.False(store.TryConsumeGame(1, Today, 2));
+            var first = new SnowStormEntry(1);
+            var second = new SnowStormEntry(1);
+            Assert.True(store.TryReserveGame(first, Today, 2));
+            Assert.True(store.TryReserveGame(second, Today, 2));
+            Assert.False(store.TryReserveGame(new(1), Today, 2));
             var poor = new Habbo { Id = 2, Credits = 5 };
             Assert.Null(store.Purchase(poor, 1));
             Assert.Equal(5, poor.Credits);
             var habbo = new Habbo { Id = 1, Credits = 50, Duckets = 7 };
             Assert.Equal(10, store.Purchase(habbo, 1)!.Games);
             Assert.Equal(40, habbo.Credits);
-            Assert.True(store.TryConsumeGame(1, Today, 2));
+            var bought = new SnowStormEntry(1);
+            var free = new SnowStormEntry(3);
+            Assert.True(store.TryReserveGame(bought, Today, 2));
+            Assert.True(store.TryReserveGame(free, Today, 1));
             Assert.Equal(new SnowStormAccount(0, 2, 9), store.GetAccount(1, Today));
-            store.RefundGame(1);
-            store.RefundGame(3);
+            store.RefundGame(bought);
+            store.RefundGame(free);
             Assert.Equal(new SnowStormAccount(0, 2, 10), store.GetAccount(1, Today));
             Assert.Equal(1, store.GetAccount(3, Today).Tokens);
             Assert.Equal(0, store.GetAccount(1, Today.AddDays(1)).FreeGamesUsedToday);
@@ -46,9 +142,9 @@ public class SnowStormStoreDatabaseTests
             }
 
             var week = SnowStormStore.WeekStart(Now);
-            store.RecordScores(week, [(1, 30), (2, 50), (3, 10)]);
-            store.RecordScores(week, [(1, 5)]);
-            store.RecordScores(week.AddDays(-7), [(4, 100)]);
+            store.RecordScores(week, [(first, 30), (new(2), 50), (new(3), 10)]);
+            store.RecordScores(week, [(second, 5)]);
+            store.RecordScores(week.AddDays(-7), [(new(4), 100)]);
             Assert.Equal(2, store.GetAccount(1, Today).GamesPlayed);
             Assert.Equal(new Dictionary<int, int> { [1] = 35, [4] = 100 }, store.GetTotalScores([1, 4]));
 
@@ -73,6 +169,30 @@ public class SnowStormStoreDatabaseTests
             var groups = store.LoadLeaderboard(new(SnowStormLeaderboardKind.TotalGroup, 1, 0, -1, 8, 50), Now);
             Assert.Equal(new SnowStormLeaderboardEntry(7, 45, 1, "Snow", "b1", "g"), Assert.Single(groups.Entries));
             Assert.Equal(7, groups.FavouriteGroupId);
+        });
+    }
+
+    [SnowStormDatabaseFact]
+    public void ALostSnowStormPurchaseReplyCannotReopenTheOldWallet()
+    {
+        WithSchema(connectionString =>
+        {
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            var store = new SnowStormStore(new MarketplaceCommitFaultDatabase(database, commit: true, recoveryAvailable: false));
+            var habbo = new Habbo { Id = 1, Credits = 50 };
+            using var connection = new MySqlConnection(connectionString);
+            connection.Execute("CREATE TRIGGER reject_tokens BEFORE INSERT ON snowwar_game_tokens FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='tokens failed'");
+            Assert.Throws<MySqlException>(() => new SnowStormStore(database).Purchase(habbo, 1));
+            Assert.Equal(50, habbo.Credits);
+            Assert.Equal(50, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=1"));
+            Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM snowwar_game_tokens WHERE user_id=1"));
+            connection.Execute("DROP TRIGGER reject_tokens");
+
+            Assert.NotNull(Record.Exception(() => store.Purchase(habbo, 1)));
+            Assert.Equal(40, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=1"));
+            Assert.Equal(10, connection.QuerySingle<int>("SELECT games FROM snowwar_game_tokens WHERE user_id=1"));
+            Assert.True(habbo.CurrencyPersistenceUncertain);
+            Assert.Null(store.Purchase(habbo, 1));
         });
     }
 
@@ -115,7 +235,11 @@ public class SnowStormStoreDatabaseTests
         {
             var store = new SnowStormStore(new HabbiconDatabaseTests.TestDatabase(connectionString));
             var habbo = new Habbo { Id = 1, Credits = 50 };
-            store.RefundGame(1);
+            var first = new SnowStormEntry(1);
+            var second = new SnowStormEntry(1);
+            Assert.True(store.TryReserveGame(first, Today, 2));
+            Assert.True(store.TryReserveGame(second, Today, 2));
+            store.RefundGame(first);
 
             // Holding the account row lets the purchase read its offer before a cancelled game gives its token back.
             using var gate = new MySqlConnection(connectionString);
@@ -134,7 +258,7 @@ public class SnowStormStoreDatabaseTests
                     """, new { blocker = gate.ServerThread });
             }
 
-            store.RefundGame(1);
+            store.RefundGame(second);
             hold.Rollback();
             Assert.Equal(10, purchase.GetAwaiter().GetResult()!.Games);
             Assert.Equal(1, waiting);

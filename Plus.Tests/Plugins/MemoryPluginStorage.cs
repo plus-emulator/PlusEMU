@@ -1,4 +1,6 @@
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
+using Plus.Plugins;
 using Plus.Plugins.Storage;
 
 namespace Plus.Tests.Plugins;
@@ -219,20 +221,23 @@ internal sealed class MemoryPluginStorage : IPluginStorage
 
     public Task<ulong> LastEventAsync(string pluginId) => Task.FromResult(LastEvent(pluginId));
 
-    public Task<bool> TryClaimAsync(string pluginId, string key, bool keepForever)
+    public async Task<CallOutcome> GrantAsync(string pluginId, string key, bool keepForever, Func<PluginGrantKey?, Task<CallOutcome>> apply)
     {
         lock (_lock) {
-            return Task.FromResult(_keys.Add((pluginId, key)));
-        }
-    }
-
-    public Task ReleaseAsync(string pluginId, string key)
-    {
-        lock (_lock) {
-            _keys.Remove((pluginId, key));
+            if (_keys.Contains((pluginId, key))) {
+                return CallStatus.AlreadyDone;
+            }
         }
 
-        return Task.CompletedTask;
+        var result = await apply(null);
+
+        if (result.Status == CallStatus.Ok) {
+            lock (_lock) {
+                _keys.Add((pluginId, key));
+            }
+        }
+
+        return result;
     }
 
     private Dictionary<string, Table> Open(string pluginId, uint transaction) =>

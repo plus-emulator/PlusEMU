@@ -50,7 +50,7 @@ public class SnowStormLifecycleTests
             ServerPacketHeader.Game2ArenaEnteredComposer, ServerPacketHeader.Game2StageLoadComposer];
         Assert.Equal(start, Headers(_ann));
         Assert.Equal(start, Headers(_bo));
-        Assert.Equal([1, 2], _store.Consumed);
+        Assert.Equal([1, 2], _store.Reserved);
         var enter = Read(Last(_ann, ServerPacketHeader.Game2EnterArenaComposer));
         Assert.Equal(new[] { 0, 8, 2, 2 }, new[] { enter.ReadInt(), enter.ReadInt(), enter.ReadInt(), enter.ReadInt() });
         Assert.Equal((1, "Ann", 1), (enter.ReadInt(), enter.ReadString(), SkipTo(enter)));

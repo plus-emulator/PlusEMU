@@ -16,6 +16,157 @@ namespace Plus.Tests;
 [Collection("Placed furni room")]
 public sealed class RoomScopeCleanupTests
 {
+    [Fact]
+    public async Task HealthChecksCountOnlyTheCurrentPass()
+    {
+        var clock = new CycleClock();
+        using var fixture = new Fixture(initialize: room => Set(room, "_interactionClock", clock), clock: new CycleClock());
+        fixture.Manager.OnCycle();
+        var room = fixture.Create(17);
+
+        for (var pass = 0; pass < 2; pass++) {
+            using var started = new ManualResetEventSlim();
+            using var release = new ManualResetEventSlim();
+            Assert.True(RoomCycle.TryStart(room, () => { started.Set(); release.Wait(); }));
+
+            try {
+                Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+                clock.Now += TimeSpan.FromMinutes(2);
+
+                for (var check = 0; check < 45; check++) {
+                    Assert.Null(await CheckHealth(fixture.Manager));
+                }
+
+                if (pass == 1) {
+                    Assert.Equal(room.Id, await CheckHealth(fixture.Manager));
+                }
+            }
+            finally {
+                release.Set();
+                await room.ProcessTask.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+
+        Assert.Null(await CheckHealth(fixture.Manager));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HealthIgnoresIdleCloseButDetectsAPassBlockingUnload(bool idle)
+    {
+        var clock = new CycleClock();
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var fixture = new Fixture(() => { entered.Set(); release.Wait(); }, InitializeUsers, clock);
+        var room = fixture.Create(1);
+        Set(room, "_interactionClock", clock);
+        Set(room, "_rooms", fixture.Manager);
+        room.IdleTime = 65;
+        Assert.True(RoomCycle.TryStart(room, idle ? room.ProcessRoom : () => room.RunFastPass(() => { entered.Set(); release.Wait(); })));
+        var unload = Task.CompletedTask;
+
+        try {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+
+            if (!idle) {
+                unload = OwnThread(() => fixture.Manager.UnloadRoom(room.Id));
+                Assert.True(SpinWait.SpinUntil(() => fixture.Manager.Count == 0, TimeSpan.FromSeconds(10)));
+            }
+
+            Assert.Equal(0, fixture.Manager.Count);
+            clock.Now += TimeSpan.FromMinutes(2);
+
+            for (var check = 0; check < 45; check++) {
+                Assert.Null(await CheckHealth(fixture.Manager));
+            }
+
+            Assert.Equal(idle ? null : (uint?)room.Id, await CheckHealth(fixture.Manager));
+        }
+        finally {
+            release.Set();
+            await Task.WhenAll(room.ProcessTask, unload).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    private static async Task<uint?> CheckHealth(IRoomManager rooms)
+    {
+        var reply = new TaskCompletionSource<(uint? Room, bool OnPool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        rooms.CheckHealth(id => reply.SetResult((id, Thread.CurrentThread.IsThreadPoolThread)));
+        Assert.False(reply.Task.IsCompleted);
+        await OwnThread(rooms.OnCycle);
+        var result = await reply.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(result.OnPool);
+
+        return result.Room;
+    }
+
+    [Fact]
+    public void OnlyTheStuckRoomIsClosedUntilItsDeadline()
+    {
+        var clock = new CycleClock();
+        using var fixture = new Fixture(clock: clock);
+        IRoomManager rooms = fixture.Manager;
+        var blocked = fixture.Create(1);
+        var other = fixture.Create(2);
+        rooms.BlockRoom(blocked.Id, clock.Now.AddMinutes(10));
+        clock.Now += TimeSpan.FromSeconds(599);
+        Assert.False(rooms.TryLoadRoom(blocked.Id, out _));
+        Assert.True(rooms.TryLoadRoom(other.Id, out _));
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.True(rooms.TryLoadRoom(blocked.Id, out _));
+    }
+
+    [Fact]
+    public async Task ShutdownWaitsForRoomSavesBeforeTheDeadline()
+    {
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var fixture = new Fixture(() => { entered.Set(); release.Wait(); });
+        fixture.Create(1);
+        var closing = OwnThread(() => fixture.Manager.Dispose(TimeSpan.FromSeconds(10)));
+
+        try {
+            Assert.True(entered.Wait(TimeSpan.FromSeconds(10)));
+            await Task.Delay(100);
+            Assert.False(closing.IsCompleted);
+        }
+        finally {
+            release.Set();
+            await closing.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
+    public async Task ShutdownSavesOtherRoomsWhenOneFailsAndOneHoldsItsLock()
+    {
+        using var fixture = new Fixture();
+        var stuck = fixture.Create(1);
+        var broken = fixture.Create(2);
+        var healthy = fixture.Create(3);
+        broken.MutedUsers = null!;
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var pass = OwnThread(() =>
+        {
+            lock (stuck.NavigationSync) {
+                held.Set();
+                release.Wait();
+            }
+        });
+
+        try {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(10)));
+            await OwnThread(() => fixture.Manager.Dispose(TimeSpan.FromSeconds(1))).WaitAsync(TimeSpan.FromSeconds(4));
+            Assert.True(healthy.MDisposed);
+            Assert.False(fixture.Manager.TryGetRoom(broken.Id, out _));
+        }
+        finally {
+            release.Set();
+            await pass;
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -73,7 +224,7 @@ public sealed class RoomScopeCleanupTests
         Assert.Throws<InvalidOperationException>(() => fixture.Manager.UnloadRoom(1));
         // No stale scope remains, even when disposing its service failed.
         Assert.Equal(1u, fixture.Create(1).Id);
-        var marker = (HashSet<uint>)typeof(RoomManager).GetField("_unloadingRooms", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(fixture.Manager)!;
+        var marker = (System.Collections.IEnumerable)typeof(RoomManager).GetField("_unloadingRooms", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(fixture.Manager)!;
         Assert.Empty(marker);
     }
 
@@ -137,7 +288,7 @@ public sealed class RoomScopeCleanupTests
         var failure = Record.Exception(() => fixture.Manager.UnloadRoom(room.Id));
 
         Assert.True(items.Saved.Count == 1, $"Pending wall item was not flushed. Unload failure: {failure}");
-        Assert.Equal(new RoomItemSave(50, 0, 0, 0, 0, "changed", ":w=2,2 l=3,4 r", true), items.Saved[0]);
+        Assert.Equal(new RoomItemSave(50, 1, 7, 0, 0, 0, 0, 0, "changed", ":w=2,2 l=3,4 r", true), items.Saved[0]);
         Assert.Null(failure);
         Assert.Equal(new[] { nameof(IRoomUserStore.SavePet), nameof(IRoomUserStore.UpdateUserCount), "SaveMoved", "scope" }, calls);
         Assert.Empty(handler.GetWallAndFloor);
@@ -149,18 +300,16 @@ public sealed class RoomScopeCleanupTests
         fixture.Manager.UnloadRoom(room.Id);
         Assert.Equal(1, fixture.Disposed);
         Assert.Single(items.Saved);
-        var marker = (HashSet<uint>)typeof(RoomManager).GetField("_unloadingRooms", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Manager)!;
+        var marker = (System.Collections.IEnumerable)typeof(RoomManager).GetField("_unloadingRooms", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Manager)!;
         Assert.Empty(marker);
         Assert.NotSame(room, fixture.Create(room.Id));
     }
 
     [Fact]
-    public async Task ACrashedRoomDoesNotBlockTheRoomLoopAndUnloadsWhenItsPassEnds()
+    public async Task ABusyRoomDoesNotBlockOtherRoomsOrCrashFromMissedTicks()
     {
         var clock = new CycleClock();
-        using var fixture = new Fixture(initialize: room => Set(room, "_roomUserManager", new RoomUserManager(room, new TeardownUserStore(null, []),
-            TimeProvider.System, TestRewardProgress.Unused, TestChatEmotions.Unused, TestBotAiFactory.Inert, TestGameClientManager.Empty, TestItemRuntime.Travel,
-            TestItemRuntime.Settings)), clock: clock);
+        using var fixture = new Fixture(initialize: InitializeUsers, clock: clock);
         var stuck = fixture.Create(1);
         var other = fixture.Create(2);
         using var started = new ManualResetEventSlim();
@@ -171,17 +320,17 @@ public sealed class RoomScopeCleanupTests
                 started.Set();
                 gate.Wait();
             }
-        }, full: true));
+        }));
         Assert.True(started.Wait(TimeSpan.FromSeconds(30)));
 
         try {
-            for (var tick = 0; tick <= RoomCycle.MissesUntilCrash; tick++) {
+            for (var tick = 0; tick <= 30; tick++) {
                 clock.Now += RoomCycle.Interval;
                 await OwnThread(fixture.Manager.OnCycle).WaitAsync(TimeSpan.FromSeconds(30));
                 await other.ProcessTask.WaitAsync(TimeSpan.FromSeconds(30));
             }
 
-            Assert.True(stuck.IsCrashed);
+            Assert.False(stuck.IsCrashed);
             Assert.True(fixture.Manager.TryGetRoom(stuck.Id, out _));
             var otherPass = other.ProcessTask;
             clock.Now += RoomCycle.Interval;
@@ -195,16 +344,13 @@ public sealed class RoomScopeCleanupTests
             gate.Set();
         }
 
-        var deadline = DateTime.UtcNow.AddSeconds(30);
-
-        while (fixture.Manager.TryGetRoom(stuck.Id, out _) && DateTime.UtcNow < deadline) {
-            await Task.Delay(10);
-        }
-
-        Assert.False(fixture.Manager.TryGetRoom(stuck.Id, out _));
-        Assert.True(stuck.MDisposed);
-        Assert.False(other.MDisposed);
+        await stuck.ProcessTask.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(fixture.Manager.TryGetRoom(stuck.Id, out _));
     }
+
+    private static void InitializeUsers(Room room) => Set(room, "_roomUserManager", new RoomUserManager(room, new TeardownUserStore(null, []),
+        TimeProvider.System, TestRewardProgress.Unused, TestChatEmotions.Unused, TestBotAiFactory.Inert, TestGameClientManager.Empty, TestItemRuntime.Travel,
+        TestItemRuntime.Settings));
 
     // A room pass or unload can sit on a busy thread pool for seconds, so each test side gets its own thread.
     private static Task OwnThread(Action work) =>

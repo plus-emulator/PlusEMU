@@ -48,9 +48,10 @@ public class Item
     private long _stateGeneration;
     // Bumped when the stored state value changes and by every UpdateState; lets queued approach intents notice state changes that never reach a nav record.
     internal long StateGeneration => Volatile.Read(ref _stateGeneration);
+    internal int DirectMoves;
     private long _placement;
-    // Changes on every attach and detach, so writes from an earlier placement of this instance are never reported.
     internal long Placement => Volatile.Read(ref _placement);
+    internal void AdvancePlacement() => Interlocked.Increment(ref _placement);
 
     public uint Id { get; set; }
     public bool IsTemporary { get; internal init; }
@@ -1502,7 +1503,7 @@ public class Item
         }
 
         _room = room;
-        Interlocked.Increment(ref _placement);
+        AdvancePlacement();
         _interactionClock = room.InteractionClock;
         _interactors = interactors;
         _travelStore = travelStore;
@@ -1521,7 +1522,7 @@ public class Item
         }
 
         _room = null;
-        Interlocked.Increment(ref _placement);
+        AdvancePlacement();
         _interactionClock = null;
         _interactors = null;
         _travelStore = null;

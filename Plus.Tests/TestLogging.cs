@@ -126,7 +126,7 @@ internal sealed class TestGameClientManager(Func<int, GameClient?> lookup, List<
     public void LogClonesOut(int userId) => throw new NotSupportedException();
     public void RegisterClient(GameClient client, int userId, string username) => throw new NotSupportedException();
     public void UnregisterClient(GameClient? client, int userId, string username) => throw new NotSupportedException();
-    public void CloseAll() => throw new NotSupportedException();
+    public void CloseAll(TimeSpan timeout) => throw new NotSupportedException();
 }
 
 internal sealed class TestLanguageManager(IReadOnlyDictionary<string, string> values) : ILanguageManager
@@ -143,6 +143,7 @@ internal sealed class TestLanguageManager(IReadOnlyDictionary<string, string> va
 
 internal sealed class TestRoomItemStore : IRoomItemStore
 {
+    public Task<bool?> FeedPet(PetMeal meal) => Task.FromResult<bool?>(true);
     internal static TestRoomItemStore Instance { get; } = new();
     public void AssignOwner(uint itemId, int userId) { }
     public void ClearRoom(uint itemId) { }

@@ -216,7 +216,6 @@ public sealed class WiredNativeAuxiliaryTests
     private sealed class RecordingPacket : Plus.HabboHotel.GameClients.IOutgoingPacket
     {
         public List<object> Values { get; } = [];
-        public int MessageId { get; set; }
         public ReadOnlyMemory<byte> Buffer => default;
         public void WriteByte(byte value) => Values.Add(value);
         public void WriteShort(short value) => Values.Add(value);

@@ -31,9 +31,6 @@ public interface IMysteryBoxStore
 
     /// <summary>Returns null when the guest no longer holds that key.</summary>
     MysteryBoxOpened? Open(MysteryBoxOpening opening);
-
-    /// <summary>Saves the user's colours and locks every box of the user that no guest has unlocked.</summary>
-    void GiveKey(int userId, MysteryBoxColors colors);
 }
 
 [Singleton]
@@ -47,11 +44,9 @@ public interface IMysteryBoxService
     /// <summary>Sends the user's box and key colours when they have either.</summary>
     void SendKeys(GameClient session);
 
-    /// <summary>
-    /// Runs when the user completes the day's daily quests: the user gets a box colour when they have none, a new key of another
-    /// colour, and their boxes lock again with that box colour.
-    /// </summary>
-    void CompleteDailyQuests(GameClient session);
+    MysteryBoxColors DailyKey(int userId);
+
+    void PublishDailyKey(GameClient session, MysteryBoxColors colors);
 }
 
 /// <summary>
@@ -183,10 +178,9 @@ public sealed class MysteryBoxService(IMysteryBoxStore store, IRoomManager? room
         }
     }
 
-    public void CompleteDailyQuests(GameClient session)
+    public MysteryBoxColors DailyKey(int userId)
     {
-        var habbo = session.GetHabbo();
-        var box = MysteryBoxColor.IndexOf(store.Colors(habbo.Id).Box);
+        var box = MysteryBoxColor.IndexOf(store.Colors(userId).Box);
 
         if (box < 0) {
             box = Random.Shared.Next(MysteryBoxColor.Names.Count);
@@ -198,9 +192,13 @@ public sealed class MysteryBoxService(IMysteryBoxStore store, IRoomManager? room
             key++;
         }
 
-        var colors = new MysteryBoxColors(MysteryBoxColor.Names[box], MysteryBoxColor.Names[key]);
-        store.GiveKey(habbo.Id, colors);
-        LockPlacedBoxes(habbo.Id, box);
+        return new(MysteryBoxColor.Names[box], MysteryBoxColor.Names[key]);
+    }
+
+    public void PublishDailyKey(GameClient session, MysteryBoxColors colors)
+    {
+        var box = MysteryBoxColor.IndexOf(colors.Box);
+        LockPlacedBoxes(session.GetHabbo().Id, box);
         LockInventoryBoxes(session, box);
         session.Send(new MysteryBoxKeysComposer(colors));
     }

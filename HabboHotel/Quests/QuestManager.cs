@@ -285,17 +285,32 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
             return;
         }
 
-        // Only a write that moves an open saved row counts, so a completed quest never pays again.
-        if (!_progressStore.SaveProgress(session.GetHabbo().Id, quest, totalProgress, completeQuest)) {
-            stats.TryClearQuest(quest.Id);
-            GetList(session, null);
+        var habbo = session.GetHabbo();
+        QuestWireData? completion = null;
+        var startNext = false;
 
-            return;
+        lock (habbo.WalletSync) {
+            if (habbo.WalletClosed) {
+                return;
+            }
+
+            if (!_progressStore.SaveProgress(habbo, quest, totalProgress, completeQuest)) {
+                stats.TryClearQuest(quest.Id);
+                GetList(session, null);
+
+                return;
+            }
+
+            habbo.Quests[quest.Id] = totalProgress;
+
+            if (completeQuest) {
+                completion = Wire(session, quest, QuestWireKind.Completed);
+                habbo.QuestLastCompleted = quest.Id;
+                startNext = stats.TryClearQuest(quest.Id);
+            }
         }
 
-        session.GetHabbo().Quests[quest.Id] = totalProgress;
-
-        if (!completeQuest) {
+        if (completion == null) {
             // The quest timer may end the quest while the save runs; the client then must not see it as active again.
             if (stats.QuestId == quest.Id) {
                 session.Send(new QuestStartedComposer(Wire(session, quest)));
@@ -304,17 +319,18 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
             return;
         }
 
-        _messengerDataLoader.BroadcastStatusUpdate(session.GetHabbo(), MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
-        session.Send(new QuestCompletedComposer(Wire(session, quest, QuestWireKind.Completed)));
-        session.GetHabbo().QuestLastCompleted = quest.Id;
+        _messengerDataLoader.BroadcastStatusUpdate(habbo, MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
+        session.Send(new QuestCompletedComposer(completion));
 
-        // A quest that the player started during the save stays active.
-        if (stats.TryClearQuest(quest.Id)) {
+        if (startNext && stats.QuestId == 0) {
             StartNextInChain(session, stats, quest);
         }
 
         GetList(session, null);
-        PayReward(session, quest);
+
+        if (ActivityPointType.IsValid(quest.RewardType)) {
+            session.Send(new HabboActivityPointNotificationComposer(habbo.Currencies[quest.RewardType], quest.Reward, quest.RewardType));
+        }
     }
 
     // A seasonal chain moves on by itself: the next quest of the chain is accepted as soon as one is completed.
@@ -336,23 +352,6 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
 
         session.GetHabbo().Quests[next.Id] = progress;
         stats.QuestId = next.Id;
-    }
-
-    // The reward is paid in the quest's activity point type. A negative type pays no currency, just like Habbo.
-    private static void PayReward(GameClient session, Quest quest)
-    {
-        var habbo = session.GetHabbo();
-
-        if (!ActivityPointType.IsValid(quest.RewardType)) {
-            return;
-        }
-
-        lock (habbo.WalletSync) {
-            if (!habbo.WalletClosed) {
-                habbo.Currencies[quest.RewardType] += quest.Reward;
-                session.Send(new HabboActivityPointNotificationComposer(habbo.Currencies[quest.RewardType], quest.Reward, quest.RewardType));
-            }
-        }
     }
 
     public Quest? GetNextQuestInSeries(string category, int number)

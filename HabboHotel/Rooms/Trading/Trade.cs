@@ -8,6 +8,7 @@ using Plus.HabboHotel.Items;
 using Plus.Core;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Rooms.Trading;
@@ -154,56 +155,43 @@ public sealed class Trade
     {
         var userOne = Users[0].OfferedItems.Values.ToList();
         var userTwo = Users[1].OfferedItems.Values.ToList();
-        var roomUserOne = Users[0].RoomUser;
-        var roomUserTwo = Users[1].RoomUser;
+        var clientOne = Users[0].RoomUser?.GetClient();
+        var clientTwo = Users[1].RoomUser?.GetClient();
 
-        if (roomUserOne == null || roomUserOne.GetClient() == null || roomUserOne.GetClient().GetHabbo() == null || roomUserOne.GetClient().GetHabbo().Inventory == null) {
-            return false;
-        }
-
-        if (roomUserTwo == null || roomUserTwo.GetClient() == null || roomUserTwo.GetClient().GetHabbo() == null || roomUserTwo.GetClient().GetHabbo().Inventory == null) {
-            return false;
-        }
-
-        var clientOne = roomUserOne.GetClient();
-        var clientTwo = roomUserTwo.GetClient();
-        var habboOne = clientOne.GetHabbo();
-        var habboTwo = clientTwo.GetHabbo();
-
-        if (!OwnsAll(habboOne, userOne) || !OwnsAll(habboTwo, userTwo) || HasAny(habboTwo, userOne) || HasAny(habboOne, userTwo)) {
-            SendPacket(new BroadcastMessageAlertComposer("Error! Trading Failed!"));
-
+        if (clientOne?.GetHabbo() is not { } habboOne || clientTwo?.GetHabbo() is not { } habboTwo) {
             return false;
         }
 
         var autoRedeem = _settings.TryGetValue("trading.auto_exchange_redeemables") == "1";
         var firstWallet = habboOne.Id < habboTwo.Id ? habboOne.WalletSync : habboTwo.WalletSync;
         var secondWallet = habboOne.Id < habboTwo.Id ? habboTwo.WalletSync : habboOne.WalletSync;
-        var applied = new List<(Plus.HabboHotel.Users.Habbo Sender, Plus.HabboHotel.Users.Habbo Recipient, InventoryItem Item, bool Redeemed)>();
 
         lock (firstWallet)
             lock (secondWallet) {
-                // a session that disconnected, saved or was unregistered while this waited on the wallet locks has its wallet row written already: committing now would overwrite it
-                if (habboOne.WalletClosed || habboTwo.WalletClosed) {
-                    SendPacket(new BroadcastMessageAlertComposer("Error! Trading Failed!"));
+                var firstInventory = habboOne.Inventory?.Furniture;
+                var secondInventory = habboTwo.Inventory?.Furniture;
 
+                if (firstInventory == null || secondInventory == null) {
                     return false;
+                }
+
+                if (habboOne.WalletClosed || habboTwo.WalletClosed ||
+                    !CanTransfer(firstInventory, secondInventory, userOne) || !CanTransfer(secondInventory, firstInventory, userTwo)) {
+                    return FailTrade();
                 }
 
                 var transfers = userOne.Select(item => Transfer(habboOne, habboTwo, item, autoRedeem))
                     .Concat(userTwo.Select(item => Transfer(habboTwo, habboOne, item, autoRedeem))).ToArray();
+                int firstBalance;
+                int secondBalance;
 
                 try {
-                    var firstBalance = checked(habboOne.Credits + RedeemedCredits(habboOne, userTwo, autoRedeem));
-                    var secondBalance = checked(habboTwo.Credits + RedeemedCredits(habboTwo, userOne, autoRedeem));
+                    firstBalance = checked(habboOne.Credits + RedeemedCredits(userTwo, autoRedeem));
+                    secondBalance = checked(habboTwo.Credits + RedeemedCredits(userOne, autoRedeem));
 
                     if (!_store.Commit(transfers, habboOne.Id, habboTwo.Id, firstBalance, secondBalance,
-                        string.Concat(userOne.Select(item => $"{item.Id};")), string.Concat(userTwo.Select(item => $"{item.Id};")),
-                        () => ApplyItems(habboOne, habboTwo, userOne, autoRedeem, applied) && ApplyItems(habboTwo, habboOne, userTwo, autoRedeem, applied))) {
-                        RestoreItems(applied);
-                        SendPacket(new BroadcastMessageAlertComposer("Error! Trading Failed!"));
-
-                        return false;
+                        string.Concat(userOne.Select(item => $"{item.Id};")), string.Concat(userTwo.Select(item => $"{item.Id};")))) {
+                        return FailTrade();
                     }
                 }
                 catch (MarketplaceOutcomeUnknownException) {
@@ -215,12 +203,13 @@ public sealed class Trade
                     return false;
                 }
                 catch {
-                    RestoreItems(applied);
-                    SendPacket(new BroadcastMessageAlertComposer("Error! Trading Failed!"));
-
-                    return false;
+                    return FailTrade();
                 }
 
+                habboOne.Credits = firstBalance;
+                habboTwo.Credits = secondBalance;
+                ApplyItems(firstInventory, secondInventory, habboTwo.Id, userOne, autoRedeem);
+                ApplyItems(secondInventory, firstInventory, habboOne.Id, userTwo, autoRedeem);
                 PublishTransfers(clientOne, clientTwo, userOne, autoRedeem);
                 PublishTransfers(clientTwo, clientOne, userTwo, autoRedeem);
             }
@@ -228,67 +217,37 @@ public sealed class Trade
         return true;
     }
 
-    private static bool OwnsAll(Plus.HabboHotel.Users.Habbo owner, IEnumerable<InventoryItem> items) =>
-        items.All(item => ReferenceEquals(owner.Inventory.Furniture.GetItem(item.Id), item));
-
-    private static bool HasAny(Plus.HabboHotel.Users.Habbo recipient, IEnumerable<InventoryItem> items) =>
-        items.Any(item => recipient.Inventory.Furniture.HasItem(item.Id));
-
-    private static bool ShouldRedeem(Plus.HabboHotel.Users.Habbo recipient, InventoryItem item, bool autoRedeem) =>
-        autoRedeem && item.Definition.RedeemableForCredits && item.Definition.BehaviourData > 0 && !recipient.WalletClosed;
-
-    private static int RedeemedCredits(Plus.HabboHotel.Users.Habbo recipient, IEnumerable<InventoryItem> items, bool autoRedeem) =>
-        items.Where(item => ShouldRedeem(recipient, item, autoRedeem)).Sum(item => item.Definition.BehaviourData);
-
-    private static TradeTransfer Transfer(Plus.HabboHotel.Users.Habbo sender, Plus.HabboHotel.Users.Habbo recipient, InventoryItem item, bool autoRedeem) =>
-        new(item.Id, sender.Id, recipient.Id, ShouldRedeem(recipient, item, autoRedeem));
-
-    private static bool ApplyItems(Plus.HabboHotel.Users.Habbo sender, Plus.HabboHotel.Users.Habbo recipient, IEnumerable<InventoryItem> items,
-        bool autoRedeem, ICollection<(Plus.HabboHotel.Users.Habbo Sender, Plus.HabboHotel.Users.Habbo Recipient, InventoryItem Item, bool Redeemed)> applied)
+    private bool FailTrade()
     {
-        foreach (var item in items) {
-            if (!sender.Inventory.Furniture.RemoveItem(item.Id)) {
-                return false;
-            }
+        SendPacket(new BroadcastMessageAlertComposer("Error! Trading Failed!"));
 
-            var redeem = ShouldRedeem(recipient, item, autoRedeem);
-
-            if (redeem) {
-                recipient.Credits += item.Definition.BehaviourData;
-            }
-            else if (!recipient.Inventory.Furniture.AddItem(item)) {
-                sender.Inventory.Furniture.AddItem(item);
-
-                return false;
-            }
-
-            if (!redeem) {
-                item.OwnerId = (uint)recipient.Id;
-            }
-
-            applied.Add((sender, recipient, item, redeem));
-        }
-
-        return true;
+        return false;
     }
 
-    private static void RestoreItems(IList<(Plus.HabboHotel.Users.Habbo Sender, Plus.HabboHotel.Users.Habbo Recipient, InventoryItem Item, bool Redeemed)> applied)
+    private static bool CanTransfer(FurnitureInventoryComponent sender, FurnitureInventoryComponent recipient, IEnumerable<InventoryItem> items) =>
+        items.All(item => !item.IsBuildersClub && (item.IsFloorItem || item.IsWallItem) &&
+            ReferenceEquals(sender.GetItem(item.Id), item) && !recipient.HasItem(item.Id));
+
+    private static bool ShouldRedeem(InventoryItem item, bool autoRedeem) =>
+        autoRedeem && item.Definition.RedeemableForCredits && item.Definition.BehaviourData > 0;
+
+    private static int RedeemedCredits(IEnumerable<InventoryItem> items, bool autoRedeem) =>
+        items.Where(item => ShouldRedeem(item, autoRedeem)).Sum(item => item.Definition.BehaviourData);
+
+    private static TradeTransfer Transfer(Habbo sender, Habbo recipient, InventoryItem item, bool autoRedeem) =>
+        new(item.Id, sender.Id, recipient.Id, ShouldRedeem(item, autoRedeem));
+
+    private static void ApplyItems(FurnitureInventoryComponent sender, FurnitureInventoryComponent recipient, int recipientId,
+        IEnumerable<InventoryItem> items, bool autoRedeem)
     {
-        for (var index = applied.Count - 1; index >= 0; index--) {
-            var transfer = applied[index];
+        foreach (var item in items) {
+            sender.RemoveItem(item.Id);
 
-            if (transfer.Redeemed) {
-                transfer.Recipient.Credits -= transfer.Item.Definition.BehaviourData;
+            if (!ShouldRedeem(item, autoRedeem)) {
+                item.OwnerId = (uint)recipientId;
+                recipient.AddItem(item);
             }
-            else {
-                transfer.Recipient.Inventory.Furniture.RemoveItem(transfer.Item.Id);
-                transfer.Item.OwnerId = (uint)transfer.Sender.Id;
-            }
-
-            transfer.Sender.Inventory.Furniture.AddItem(transfer.Item);
         }
-
-        applied.Clear();
     }
 
     internal InventoryItemSnapshot CaptureGroupItem(InventoryItem item) => InventoryItemSnapshot.Capture(item, _instance.FindGuildAppearance(item.GroupId));
@@ -300,7 +259,7 @@ public sealed class Trade
         foreach (var item in items) {
             PublishCommitted(() => sender.Send(new FurniListRemoveComposer(item.Id)));
 
-            if (ShouldRedeem(recipient.GetHabbo(), item, autoRedeem)) {
+            if (ShouldRedeem(item, autoRedeem)) {
                 creditsChanged = true;
                 continue;
             }
@@ -329,7 +288,7 @@ public sealed class Trade
     {
         var habbo = recipient.GetHabbo();
 
-        if (item.Definition.RedeemableForCredits && item.Definition.BehaviourData > 0 && autoRedeem) {
+        if (ShouldRedeem(item, autoRedeem)) {
             lock (habbo.WalletSync) {
                 if (!habbo.WalletClosed) {
                     var balance = checked(habbo.Credits + item.Definition.BehaviourData);

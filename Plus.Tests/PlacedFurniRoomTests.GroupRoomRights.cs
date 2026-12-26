@@ -115,7 +115,7 @@ public partial class PlacedFurniRoomTests
                     return GroupBadgeTestIds.Habbo;
                 }
 
-                args[7] = GroupWithAdmins();
+                args[8] = GroupWithAdmins();
 
                 return true;
             }),

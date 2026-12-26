@@ -505,7 +505,7 @@ public sealed class UserMaintenanceServiceTests
         return user;
     }
 
-    private sealed class RecordingStore(Action? beforeWrite = null) : IUserMaintenanceStore
+    internal sealed class RecordingStore(Action? beforeWrite = null) : IUserMaintenanceStore
     {
         public bool Throw { get; init; }
         public bool Missing { get; init; }
@@ -514,7 +514,7 @@ public sealed class UserMaintenanceServiceTests
         public int Reads { get; private set; }
         public List<(UserCurrency Currency, int Value)> Written { get; } = [];
         public List<(UserCurrency Currency, long Delta)> Changed { get; } = [];
-        public (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta)
+        public (string? Error, int Balance) ChangeCurrency(int userId, UserCurrency currency, long delta, PluginGrantKey? key = null)
         {
             Changed.Add((currency, delta));
 
@@ -526,7 +526,7 @@ public sealed class UserMaintenanceServiceTests
 
             return Read;
         }
-        public bool TryWriteCurrency(int userId, UserCurrency currency, int value)
+        public bool TryWriteCurrency(Habbo habbo, UserCurrency currency, int value, PluginGrantKey? key = null)
         {
             beforeWrite?.Invoke();
 

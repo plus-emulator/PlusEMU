@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Dapper;
+using Microsoft.Extensions.Logging;
 using Plus.Database;
 using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
@@ -41,7 +42,8 @@ public sealed class SelfDonationStore(IDatabase database) : ISelfDonationStore
 /// The wired sandbox donation tool: a user with <see cref="PermissionKeys.CatalogSelfDonation"/> gives himself furni of one type.
 /// Limited edition furni is refused, so its serial numbers stay unique. A furni type counts as limited when a catalog offer or any item has a limited stack. Every donation goes to the staff log.
 /// </summary>
-public sealed partial class SelfDonationService(IUserGrantService grants, IItemDataManager itemData, ICatalogManager catalog, ICommandManager commands, ISelfDonationStore store) : ISelfDonationService
+public sealed partial class SelfDonationService(IUserGrantService grants, IItemDataManager itemData, ICatalogManager catalog, ICommandManager commands,
+    ISelfDonationStore store, ILogger<SelfDonationService>? logger = null) : ISelfDonationService
 {
     public const int MaxAmount = 500;
 
@@ -65,21 +67,21 @@ public sealed partial class SelfDonationService(IUserGrantService grants, IItemD
         }
 
         var extraData = definition.IsPoster ? posterId : "";
-        var given = 0;
 
-        for (; given < amount; given += GrantBundle.MaxFurnitureAmount) {
-            if (!(await grants.GiveFurni(habbo.Id, definition.Id, Math.Min(amount - given, GrantBundle.MaxFurnitureAmount), extraData)).Succeeded) {
-                break;
+        try {
+            if (!(await grants.GiveFurni(habbo.Id, definition.Id, amount, extraData, MaxAmount)).Succeeded) {
+                return SelfDonationResult.Failed;
             }
         }
+        catch (Exception error) {
+            logger?.LogError(error, "Could not donate furni to user {UserId}", habbo.Id);
 
-        given = Math.Min(given, amount);
-
-        if (given > 0) {
-            commands.LogCommand(habbo.Id, $"SelfDonation {definition.ItemName} x{given}{(definition.IsPoster ? $" poster {posterId}" : "")}", habbo.MachineId);
+            return SelfDonationResult.Failed;
         }
 
-        return given == amount ? SelfDonationResult.Success : SelfDonationResult.Failed;
+        commands.LogCommand(habbo.Id, $"SelfDonation {definition.ItemName} x{amount}{(definition.IsPoster ? $" poster {posterId}" : "")}", habbo.MachineId);
+
+        return SelfDonationResult.Success;
     }
 
     private bool IsLimitedEdition(ItemDefinition definition) =>

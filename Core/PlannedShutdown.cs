@@ -5,6 +5,8 @@ using Plus.Utilities.DependencyInjection;
 
 namespace Plus.Core;
 
+internal sealed record ShutdownPlan(DateTimeOffset Deadline, int DurationMinutes);
+
 [Singleton]
 public interface IPlannedShutdown
 {
@@ -37,6 +39,8 @@ public sealed class PlannedShutdown : IPlannedShutdown
         _shutdown = shutdown;
     }
 
+    internal event Action<ShutdownPlan>? Scheduled;
+
     public bool IsPending => Volatile.Read(ref _scheduled) == 1;
 
     public static bool TryParse(IReadOnlyList<string> arguments, out int minutes, out int durationMinutes)
@@ -58,17 +62,31 @@ public sealed class PlannedShutdown : IPlannedShutdown
             return false;
         }
 
-        // The client hides the trade button while onShutDown is set.
+        var delay = TimeSpan.FromMinutes(minutes);
+        Scheduled?.Invoke(new(_clock.GetUtcNow() + delay, durationMinutes));
         _clients.SendPacket(new AvailabilityStatusComposer(true));
         Warn(minutes, durationMinutes);
-
-        if (minutes > 1) {
-            Start(TimeSpan.FromMinutes(minutes - 1), () => Warn(1, durationMinutes));
-        }
-
-        Start(TimeSpan.FromMinutes(minutes), _shutdown);
+        StartCountdown(delay, durationMinutes);
 
         return true;
+    }
+
+    internal void Resume(ShutdownPlan plan)
+    {
+        Interlocked.Exchange(ref _scheduled, 1);
+        var remaining = plan.Deadline - _clock.GetUtcNow();
+        StartCountdown(remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero, plan.DurationMinutes);
+    }
+
+    private void StartCountdown(TimeSpan delay, int durationMinutes)
+    {
+        var reminder = delay - TimeSpan.FromMinutes(1);
+
+        if (reminder > TimeSpan.Zero) {
+            Start(reminder, () => Warn(1, durationMinutes));
+        }
+
+        Start(delay, _shutdown);
     }
 
     private void Warn(int minutes, int durationMinutes) => _clients.SendPacket(new MaintenanceStatusComposer(true, minutes, durationMinutes));

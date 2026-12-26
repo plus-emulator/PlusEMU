@@ -105,20 +105,20 @@ public static class RewardTrackRules
     public static PremiumQuote Quote(RewardTrack? track, UserRewardTrackState? state, int credits, int diamonds)
     {
         if (track == null || state == null || !track.HasPremium) {
-            return new PremiumQuote(RewardTrackResults.Unknown, credits, diamonds, state?.Points ?? 0);
+            return new PremiumQuote(RewardTrackResults.Unknown, state?.Points ?? 0);
         }
 
         if (state.Premium) {
-            return new PremiumQuote(RewardTrackResults.AlreadyPremium, credits, diamonds, state.Points);
+            return new PremiumQuote(RewardTrackResults.AlreadyPremium, state.Points);
         }
 
         var costCredits = Math.Max(0, track.PremiumCostCredits);
         var costDiamonds = Math.Max(0, track.PremiumCostDiamonds);
 
         if (credits < costCredits || diamonds < costDiamonds) {
-            return new PremiumQuote(RewardTrackResults.NotEnoughCurrency, credits, diamonds, state.Points);
+            return new PremiumQuote(RewardTrackResults.NotEnoughCurrency, state.Points);
         }
 
-        return new PremiumQuote(RewardTrackResults.Ok, credits - costCredits, diamonds - costDiamonds, state.Points + Math.Max(0, track.PremiumInstantPoints));
+        return new PremiumQuote(RewardTrackResults.Ok, state.Points + Math.Max(0, track.PremiumInstantPoints));
     }
 }

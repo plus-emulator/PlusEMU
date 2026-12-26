@@ -104,7 +104,7 @@ public sealed class CreditFurniRedeemWalletTests
         public void TransferItem(uint itemId, uint senderId, int userId) => throw new InvalidOperationException("forced");
         public void Log(int firstUserId, int secondUserId, string firstItems, string secondItems) { }
         public bool Commit(IReadOnlyList<TradeTransfer> transfers, int firstUserId, int secondUserId, int firstCredits, int secondCredits,
-            string firstItems, string secondItems, Func<bool> apply) => false;
+            string firstItems, string secondItems) => false;
     }
 
     private sealed class ConvertStore : IItemRedemptionStore

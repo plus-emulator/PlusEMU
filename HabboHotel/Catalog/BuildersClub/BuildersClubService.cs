@@ -100,7 +100,7 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
     public void PlaceFloorItem(Room room, GameClient session, BuildersClubPlacement request, int x, int y, int rotation, bool confirmed = false)
     {
         if (Prepare(room, session, request, ItemType.Floor, confirmed,
-                () => BuildersClubPlacementWarningComposer.Floor(request.PageId, request.OfferId, request.ExtraParam, x, y, rotation)) is not var (item, extraData)) {
+                () => BuildersClubPlacementWarningComposer.Floor(request.PageId, request.OfferId, request.ExtraParam, x, y, rotation)) is not var (item, extraData, count)) {
             return;
         }
 
@@ -110,24 +110,8 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
             return;
         }
 
-        Store(item, extraData);
-        bool placed;
-
-        try {
-            // The count that includes the new furni comes before its ObjectAdd. The
-            // stored row counts only once the room saves its position, after ObjectAdd, so the new furni is added here.
-            var count = new BuildersClubFurniCountComposer(store.FurniCount(item.UserId) + 1);
-            placed = room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true, announcing: () => session.Send(count));
-        }
-        catch (Exception exception) {
-            logger.LogError(exception, "Failed to place Builders Club furni {ItemId} in room {RoomId}", item.Id, room.Id);
-            placed = false;
-        }
-
-        if (!placed) {
-            Delete(item.Id);
-            PlacementError(session);
-
+        if (!TryPlace(room, session, item, count, announce => room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true,
+            announcing: announce, create: () => Store(item, extraData)))) {
             return;
         }
 
@@ -144,7 +128,7 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
     public void PlaceWallItem(Room room, GameClient session, BuildersClubPlacement request, string wallLocation, bool confirmed = false)
     {
         if (Prepare(room, session, request, ItemType.Wall, confirmed,
-                () => BuildersClubPlacementWarningComposer.Wall(request.PageId, request.OfferId, request.ExtraParam, wallLocation)) is not var (item, extraData)) {
+                () => BuildersClubPlacementWarningComposer.Wall(request.PageId, request.OfferId, request.ExtraParam, wallLocation)) is not var (item, extraData, count)) {
             return;
         }
 
@@ -164,26 +148,9 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
             return;
         }
 
-        Store(item, extraData);
-        bool placed;
+        item.WallCoordinates = position;
 
-        try {
-            item.WallCoordinates = position;
-            placed = room.GetRoomItemHandler().SetWallItem(session, item);
-        }
-        catch (Exception exception) {
-            logger.LogError(exception, "Failed to place Builders Club wall furni {ItemId} in room {RoomId}", item.Id, room.Id);
-            placed = false;
-        }
-
-        if (!placed) {
-            Delete(item.Id);
-            PlacementError(session);
-
-            return;
-        }
-
-        SendFurniCount(session);
+        TryPlace(room, session, item, count, announce => room.GetRoomItemHandler().SetWallItem(session, item, () => Store(item, extraData), announce));
     }
 
     public bool TryPickUp(GameClient session, Room room, Item item)
@@ -235,10 +202,7 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
         return placers.Any(userId => store.Membership(userId) is not { } membership || membership.ExpiresAt + grace <= now);
     }
 
-    // The furni a valid placement creates, stored but not yet in the room; null when the placement is refused or waits for the
-    // placer to confirm that it hides the room.
-    /// <summary>The furni to place and its stored data, after every check of the hotel. It gets its id and stored row in <see cref="Store"/>.</summary>
-    private (Item Item, string ExtraData)? Prepare(Room room, GameClient session, BuildersClubPlacement request, ItemType type, bool confirmed, Func<IServerPacket> warning)
+    private (Item Item, string ExtraData, int Count)? Prepare(Room room, GameClient session, BuildersClubPlacement request, ItemType type, bool confirmed, Func<IServerPacket> warning)
     {
         var habbo = session.GetHabbo();
 
@@ -265,7 +229,9 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
             return null;
         }
 
-        if (store.FurniCount(habbo.Id) >= status.FurniLimit ||
+        var count = store.FurniCount(habbo.Id);
+
+        if (count >= status.FurniLimit ||
             room.GetRoomItemHandler().GetWallAndFloor.Count() > Setting("room.item.placement_limit", int.MaxValue)) {
             PlacementError(session);
 
@@ -290,12 +256,50 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
             IsBuildersClub = true
         };
 
-        return (item, extraData);
+        return (item, extraData, count + 1);
+    }
+
+    private bool TryPlace(Room room, GameClient session, Item item, int count, Action<Action> place)
+    {
+        var announced = false;
+
+        void Announce()
+        {
+            if (item.IsFloorItem) {
+                session.Send(new BuildersClubFurniCountComposer(count));
+            }
+
+            announced = true;
+        }
+
+        try {
+            place(Announce);
+        }
+        catch (Exception exception) {
+            logger.LogError(exception, "Failed to place Builders Club furni {ItemId} in room {RoomId}", item.Id, room.Id);
+        }
+
+        if (item.Id == 0) {
+            PlacementError(session);
+
+            return false;
+        }
+
+        if (!announced) {
+            Announce();
+            room.SendObject(item);
+        }
+
+        if (item.IsWallItem) {
+            session.Send(new BuildersClubFurniCountComposer(count));
+        }
+
+        return true;
     }
 
     private void Store(Item item, string extraData)
     {
-        item.Id = store.Create(item.Definition.Id, item.UserId, extraData);
+        item.Id = store.Create(item, extraData);
         BuildersClubItemIds.Assign(item.Id);
     }
 

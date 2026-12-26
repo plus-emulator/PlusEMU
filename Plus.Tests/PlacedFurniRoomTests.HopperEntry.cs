@@ -179,6 +179,29 @@ public partial class PlacedFurniRoomTests
         Assert.Equal([ServerPacketHeader.CantConnectComposer, ServerPacketHeader.CloseConnectionComposer], _client.Sent);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ResumeOpensOnlyTheSavedDoorOnceAndKeepsRoomBans(bool banned)
+    {
+        var habbo = LockedRoomVisitor();
+        habbo.AdmittedRoomId = RoomId;
+
+        if (banned) {
+            _room.SetBans(new BansComponent(_room, new RecordingModerationBans(), TimeProvider.System, [new RoomBan(habbo.Id, DateTimeOffset.MaxValue)]));
+        }
+
+        int Door() => GuestRoomInfoService.Capture(_room.Data, habbo, false, true, TimeProvider.System).Access;
+        Assert.Equal(0, Door());
+        habbo.PrepareRoom(RoomId, "");
+        Assert.Equal(2, Door());
+        Assert.Equal(!banned, habbo.InRoom);
+
+        if (banned) {
+            Assert.Contains(ServerPacketHeader.CantConnectComposer, _client.Sent);
+        }
+    }
+
     private Habbo LockedRoomVisitor()
     {
         _room.OwnerId = 99;

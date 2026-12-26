@@ -204,7 +204,7 @@ public sealed class LoginDeadlineTests
     private static FlashGameClient NewClient() => new(TestGameServer.Instance, new FlashPacketFactory(), TestLogging.GameClient) { Revision = new Revision() };
 
     private sealed class ObservedFlashServer(TimeProvider clock) : FlashServer(Options.Create(new FlashServerConfiguration { Hostname = "127.0.0.1", Port = 0 }),
-        new FlashClientFactory(new FlashPacketFactory(), NoRevisions, TestLogging.GameClient, clock), NoPackets, [], [], NullLogger<FlashServer>.Instance)
+        new FlashClientFactory(new FlashPacketFactory(), NoRevisions, TestLogging.GameClient, clock), NoPackets, NullLogger<FlashServer>.Instance)
     {
         public TaskCompletionSource Connected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -216,7 +216,7 @@ public sealed class LoginDeadlineTests
     }
 
     private sealed class ObservedNitroServer(TimeProvider clock) : NitroServer(Options.Create(new NitroServerConfiguration { Hostname = "127.0.0.1", Port = 0 }),
-        new NitroClientFactory(new FlashPacketFactory(), NoRevisions, TestLogging.GameClient, clock), NoPackets, [], [], NullLogger<NitroServer>.Instance)
+        new NitroClientFactory(new FlashPacketFactory(), NoRevisions, TestLogging.GameClient, clock), NoPackets, NullLogger<NitroServer>.Instance)
     {
         public TaskCompletionSource Connected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 

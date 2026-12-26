@@ -68,8 +68,15 @@ public sealed class GnomePackageService(
                 return;
             }
 
+            definitions.Items.TryGetValue(320, out var foodDefinition);
+            InventoryItem? food = null;
             var pet = store.Open(new(item.Id, item.Definition.Id, habbo.Id, habbo.Username, room.RoomId,
-                item.GetX, item.GetY, item.GetZ, petName, RandomClothing(), clock.GetUtcNow()));
+                item.GetX, item.GetY, item.GetZ, petName, RandomClothing(), clock.GetUtcNow()), (connection, transaction) =>
+            {
+                if (foodDefinition != null) {
+                    food = items.CreateSingleItemNullable(connection, transaction, foodDefinition, habbo, "").ToInventoryItem();
+                }
+            });
 
             if (pet == null) {
                 session.SendNotification("Oops, an error occoured. Please report this!");
@@ -83,14 +90,9 @@ public sealed class GnomePackageService(
             room.GetRoomUserManager().DeployBot(new(pet.PetId, pet.RoomId, "pet", "freeroam", pet.Name, "", pet.Look,
                 pet.X, pet.Y, pet.Z, 0, 0, 0, 0, 0, ref speeches, "", 0, pet.OwnerId, false, 0, false, 0), pet);
 
-            if (definitions.Items.TryGetValue(320, out var foodDefinition)) {
-                var foodItem = items.CreateSingleItemNullable(foodDefinition, habbo, "", "");
-
-                if (foodItem != null) {
-                    var food = foodItem.ToInventoryItem();
-                    inventory.Furniture.AddItem(food);
-                    session.Send(new FurniListNotificationComposer(food.Id, 1));
-                }
+            if (food != null) {
+                inventory.Furniture.AddItem(food);
+                session.Send(new FurniListNotificationComposer(food.Id, 1));
             }
         }
     }

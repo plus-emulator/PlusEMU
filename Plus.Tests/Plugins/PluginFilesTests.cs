@@ -31,6 +31,16 @@ public sealed class PluginFilesTests : IDisposable
     }
 
     [Fact]
+    public void APluginNamesTheRequestThatItsClientPartDrawsInPhotos()
+    {
+        const string json = """{ "id": "levels", "name": "Level System", "version": "1.2.0", "sdk": "1.0", "photo": "#" }""";
+
+        Assert.Equal("levels.lamps", Parse(json.Replace("#", "levels.lamps")).Photo);
+        Assert.Null(Parse(Manifest()).Photo);
+        Assert.Contains("photo", Assert.Throws<PluginRejectedException>(() => Parse(json.Replace("#", "other.lamps"))).Message);
+    }
+
+    [Fact]
     public void AManifestWithoutAMessagesNumberHasZero() => Assert.Equal(0, Parse(Manifest()).Messages);
 
     [Theory]

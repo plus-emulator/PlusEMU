@@ -1,23 +1,29 @@
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Configuration;
-using NLog;
-using NLog.Extensions.Logging;
-using Plus.Core;
+using System.IO.Pipes;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using NLog;
+using NLog.Extensions.Logging;
 using Plus.Communication.Encryption;
 using Plus.Communication.Encryption.Keys;
 using Plus.Communication.Flash;
 using Plus.Communication.Http;
 using Plus.Communication.Http.Air;
 using Plus.Communication.Nitro;
+using Plus.Communication.Packets;
+using Plus.Communication.Packets.Incoming.Handshake;
 using Plus.Communication.RCON;
 using Plus.Communication.Revisions;
+using Plus.Communication.Worker;
+using Plus.Core;
 using Plus.Database;
 using Plus.Database.Migrator;
 using Plus.HabboHotel.Camera;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.PluginHost;
 using Plus.Plugins;
@@ -54,19 +60,25 @@ public static class Program
             return;
         }
 
+        var worker = args is ["--worker", ..];
+        using var term = worker ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal => signal.Cancel = true) : null;
+        using var interrupt = worker ? PosixSignalRegistration.Create(PosixSignal.SIGINT, signal => signal.Cancel = true) : null;
+
+        if (worker && args.Length < 4) {
+            Console.Error.WriteLine("--worker requires the host's startup data and pipe handles.");
+            Environment.ExitCode = 2;
+
+            return;
+        }
+
         if (!TryParseMigrationArguments(args, out var migrationMode, out var migrationOptions)) {
             Environment.Exit(2);
 
             return;
         }
 
-        Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
-
         var services = new ServiceCollection();
-        _defaultTypes[ServiceLifetime.Singleton] = typeof(Program).Assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<SingletonAttribute>().Any());
-        _defaultTypes[ServiceLifetime.Scoped] = typeof(Program).Assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<ScopedAttribute>().Any());
-
-        // Configuration
+        services.AddSingleton(TimeProvider.System);
         var configuration = new ConfigurationBuilder()
             .SetBasePath(Path.Join(Directory.GetCurrentDirectory(), "Config"))
             .AddJsonFile("config.json")
@@ -74,22 +86,7 @@ public static class Program
 
         services.AddConfiguration<FlashServerConfiguration>(configuration.GetSection("Flash"));
         services.AddConfiguration<NitroServerConfiguration>(configuration.GetSection("Nitro"));
-        services.AddConfiguration<DatabaseConfiguration>(configuration.GetSection("Database"));
-        services.AddConfiguration<RconConfiguration>(configuration.GetSection("Rcon"));
-        services.AddConfiguration<CameraConfiguration>(configuration.GetSection("Camera"));
-        services.AddConfiguration<WebServerConfiguration>(configuration.GetSection("WebServer"));
         services.AddConfiguration<EncryptionConfiguration>(configuration.GetSection("Encryption"));
-        services.AddConfiguration<AirClientConfiguration>(configuration.GetSection("AirClient"));
-        services.AddConfiguration<LoginThrottleConfiguration>(configuration.GetSection("LoginThrottle"));
-        services.AddConfiguration<ConnectionCheckConfiguration>(configuration.GetSection("ConnectionCheck"));
-        services.AddConfiguration<PluginOptions>(configuration.GetSection("Plugins"));
-
-        // Dependency Injection
-        services.AddDefaultRules(typeof(Program).Assembly);
-        services.AddSingleton(TimeProvider.System);
-        services.AddSingleton(migrationOptions);
-
-        // Configuration
         LogManager.LoadConfiguration(Path.Join(Directory.GetCurrentDirectory(), "Config", "nlog.config"));
         services.AddLogging(loggingBuilder =>
         {
@@ -97,6 +94,35 @@ public static class Program
             loggingBuilder.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Trace);
             loggingBuilder.AddNLog();
         });
+
+        if (!worker && migrationMode == MigrationMode.Startup) {
+            Environment.ExitCode = await StartHost(services, args);
+
+            return;
+        }
+
+        Dapper.DefaultTypeMap.MatchNamesWithUnderscores = true;
+        _defaultTypes[ServiceLifetime.Singleton] = typeof(Program).Assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<SingletonAttribute>().Any());
+        _defaultTypes[ServiceLifetime.Scoped] = typeof(Program).Assembly.GetTypes().Where(t => t.IsInterface && t.GetCustomAttributes<ScopedAttribute>().Any());
+
+        services.AddConfiguration<DatabaseConfiguration>(configuration.GetSection("Database"));
+        services.AddConfiguration<RconConfiguration>(configuration.GetSection("Rcon"));
+        services.AddConfiguration<CameraConfiguration>(configuration.GetSection("Camera"));
+        services.AddConfiguration<WebServerConfiguration>(configuration.GetSection("WebServer"));
+        services.AddConfiguration<AirClientConfiguration>(configuration.GetSection("AirClient"));
+        services.AddConfiguration<LoginThrottleConfiguration>(configuration.GetSection("LoginThrottle"));
+        services.AddConfiguration<ConnectionCheckConfiguration>(configuration.GetSection("ConnectionCheck"));
+        services.AddConfiguration<PluginOptions>(configuration.GetSection("Plugins"));
+
+        services.AddDefaultRules(typeof(Program).Assembly);
+        services.AddSingleton(migrationOptions);
+
+        if (worker) {
+            services.AddSingleton(JsonSerializer.Deserialize<WorkerStart>(args[1])!);
+            services.AddSingleton(GameMessage.Connect(new AnonymousPipeClientStream(PipeDirection.In, args[^2]),
+                new AnonymousPipeClientStream(PipeDirection.Out, args[^1])));
+            services.AddSingleton<WorkerServer>();
+        }
 
         var serviceProvider = services.BuildServiceProvider();
         var loggerFactory = serviceProvider.GetRequiredService<ILoggerFactory>();
@@ -116,41 +142,42 @@ public static class Program
             return;
         }
 
-        // Start
-        var environment = serviceProvider.GetRequiredService<IPlusEnvironment>();
-        var started = await environment.Start();
+        var start = serviceProvider.GetRequiredService<WorkerStart>();
+        var rooms = serviceProvider.GetRequiredService<IRoomManager>();
 
-        if (!started) {
+        foreach (var (id, until) in start.BlockedRooms) {
+            rooms.BlockRoom(id, until);
+        }
+
+        if (!await serviceProvider.GetRequiredService<IPlusEnvironment>().Start(start.Restarting) ||
+            !serviceProvider.GetRequiredService<WorkerServer>().Start()) {
             Environment.Exit(1);
-
-            return;
         }
 
-        // docker stop sends SIGTERM: run the normal shutdown (save state, stop listeners, exit)
-        // instead of dying mid-write or being kept alive by a listener's signal handler.
-        using var sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnStopSignal);
-        using var sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnStopSignal);
+        await Task.Delay(Timeout.Infinite);
+    }
 
-        if (Console.IsInputRedirected) {
-            await Task.Delay(Timeout.Infinite);
+    private static async Task<int> StartHost(IServiceCollection services, string[] args)
+    {
+        services.AddSingleton<IRevisionsCache, RevisionsCache>();
+        services.AddSingleton<IHandshakeRsaKeyProvider, HandshakeRsaKeyProvider>();
+        services.AddSingleton<FlashPacketFactory>();
+        services.AddSingleton<FlashClientFactory>();
+        services.AddSingleton<NitroClientFactory>();
+        services.AddSingleton<IFlashServer, FlashServer>();
+        services.AddSingleton<INitroServer, NitroServer>();
+        services.AddSingleton<IPacketEvent, ClientHelloEvent>();
+        services.AddSingleton<IPacketEvent, InitDiffieHandshakeEvent>();
+        services.AddSingleton<IPacketEvent, CompleteDiffieHandshakeEvent>();
+        services.AddSingleton<PacketManager>();
+        services.AddSingleton<GameGateway>();
+        services.AddSingleton<IPacketManager>(provider => provider.GetRequiredService<GameGateway>());
+        services.AddSingleton<WorkerSupervisor>();
 
-            return;
-        }
+        using var host = services.BuildServiceProvider();
+        HabboEncryptionV2.Initialize(host.GetRequiredService<IHandshakeRsaKeyProvider>().Key);
 
-        while (true) {
-            if (Console.ReadKey(true).Key != ConsoleKey.Enter) {
-                continue;
-            }
-
-            Console.Write("plus> ");
-            var input = Console.ReadLine();
-
-            if (string.IsNullOrEmpty(input)) {
-                continue;
-            }
-
-            ConsoleCommands.InvokeCommand(input);
-        }
+        return await host.GetRequiredService<WorkerSupervisor>().Run(args);
     }
 
     public static IServiceCollection AddAssignableTo<T>(this IServiceCollection services, Assembly assembly, ServiceLifetime lifetime = ServiceLifetime.Singleton) => services.AddAssignableTo(new[] { assembly }, typeof(T), lifetime);
@@ -264,21 +291,9 @@ public static class Program
         return services;
     }
 
-    private static int _stopRequested;
-
-    private static void OnStopSignal(PosixSignalContext context)
-    {
-        context.Cancel = true;
-
-        if (Interlocked.Exchange(ref _stopRequested, 1) == 0) {
-            new Thread(PlusEnvironment.PerformShutDown) { Name = "Shutdown" }.Start();
-        }
-    }
-
     private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs args)
     {
-        var e = (Exception)args.ExceptionObject;
-        ExceptionLogger.LogCriticalException(e);
-        PlusEnvironment.PerformShutDown();
+        PlusEnvironment.ShutDownAfterCrash((Exception)args.ExceptionObject);
+        Thread.Sleep(Timeout.Infinite);
     }
 }

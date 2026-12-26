@@ -249,12 +249,8 @@ namespace Plus.HabboHotel.Groups.Forums
                     ? new ForumReportTarget(message.AuthorId, message.AuthorName, message.Body, forum.RoomId) : null;
             });
 
-        public bool Enable(int groupId)
-        {
-            using var connection = database.Connection();
-
-            return connection.Execute("UPDATE `groups` SET forum_enabled=TRUE WHERE id=@groupId AND forum_enabled=FALSE LIMIT 1", new { groupId }) > 0;
-        }
+        public bool Enable(int groupId, IDbConnection connection, IDbTransaction transaction) =>
+            connection.Execute("UPDATE `groups` SET forum_enabled=TRUE WHERE id=@groupId AND forum_enabled=FALSE LIMIT 1", new { groupId }, transaction) > 0;
 
         private T? WithForum<T>(ForumViewer viewer, int groupId, bool write, Func<IDbConnection, IDbTransaction, ForumRow, T?> operation) where T : class
         {

@@ -1,6 +1,5 @@
 using System.Data;
 using Dapper;
-using Plus.Database;
 using Plus.HabboHotel.Items.Data.Toner;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Users;
@@ -9,17 +8,6 @@ namespace Plus.HabboHotel.Items;
 
 public class ItemFactory : IItemFactory
 {
-    private readonly IDatabase _database;
-    public static ItemFactory Instance { get; set; }
-
-    public ItemFactory(IDatabase database)
-    {
-        _database = database;
-    }
-
-    public Item CreateSingleItemNullable(ItemDefinition definition, Habbo habbo, string extraData, string displayFlags, int groupId = 0, uint limitedNumber = 0, uint limitedStack = 0) =>
-        InTransaction((connection, transaction) => CreateSingleItemNullable(connection, transaction, definition, habbo, extraData, groupId, limitedNumber, limitedStack));
-
     public Item CreateSingleItemNullable(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, Habbo habbo, string extraData, int groupId = 0,
         uint limitedNumber = 0, uint limitedStack = 0)
     {
@@ -47,57 +35,6 @@ public class ItemFactory : IItemFactory
 
         return item;
     }
-
-    public Item CreateSingleItem(ItemDefinition definition, Habbo habbo, string extraData, string displayFlags, uint itemId, uint limitedNumber = 0, uint limitedStack = 0)
-    {
-        if (definition == null) {
-            throw new InvalidOperationException("Data cannot be null.");
-        }
-
-        var item = new Item()
-        {
-            Id = itemId,
-            OwnerId = (uint)habbo.Id,
-            Definition = definition,
-            ExtraData = FurniExtraData.Load(definition, extraData, keepLegacy: true),
-            UniqueNumber = limitedNumber,
-            UniqueSeries = limitedStack
-        };
-        using var connection = _database.Connection();
-        connection.Execute(
-            "INSERT INTO `items` (`id`,base_item,user_id,room_id,x,y,z,wall_pos,rot,extra_data,`limited_number`,`limited_stack`) VALUES (@itemId,@did,@uid,0,0,0,0,'',0,@extraData,@limitedNumber,@limitedStack)",
-            new { itemId, did = definition.Id, uid = habbo.Id, extraData, limitedNumber, limitedStack });
-
-        return item;
-    }
-
-    public Item CreateGiftItem(ItemDefinition definition, Habbo habbo, string extraData, string displayFlags, int itemId, uint limitedNumber = 0, uint limitedStack = 0)
-    {
-        if (definition == null) {
-            throw new InvalidOperationException("Data cannot be null.");
-        }
-
-        var item = new Item()
-        {
-            OwnerId = (uint)habbo.Id,
-            Definition = definition,
-            ExtraData = FurniExtraData.Load(definition, extraData, keepLegacy: true),
-            UniqueNumber = limitedNumber,
-            UniqueSeries = limitedStack,
-        };
-        using var connection = _database.Connection();
-        connection.Execute(
-            "INSERT INTO `items` (`id`,base_item,user_id,room_id,x,y,z,wall_pos,rot,extra_data,`limited_number`,`limited_stack`) VALUES (@itemId,@did,@uid,0,0,0,0,'',0,@extraData,@limitedNumber,@limitedStack)",
-            new { itemId, did = definition.Id, uid = habbo.Id, extraData, limitedNumber, limitedStack });
-
-        return item;
-    }
-
-    public List<Item> CreateMultipleItems(ItemDefinition definition, Habbo habbo, string extraData, int amount, int groupId = 0) =>
-        CreateMultipleItems(definition, habbo.Id, extraData, amount, groupId);
-
-    public List<Item> CreateMultipleItems(ItemDefinition definition, int ownerId, string extraData, int amount, int groupId = 0) =>
-        InTransaction((connection, transaction) => CreateMultipleItems(connection, transaction, definition, ownerId, extraData, amount, groupId));
 
     public List<Item> CreateMultipleItems(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, int ownerId, string extraData, int amount, int groupId = 0)
     {
@@ -170,15 +107,4 @@ public class ItemFactory : IItemFactory
     public void CreateTonerData(IDbConnection connection, IDbTransaction transaction, Item item) =>
         connection.Execute("INSERT INTO `room_items_toner` (`id`, `data1`, `data2`, `data3`, `enabled`) VALUES (@id,@Hue,@Saturation,@Lightness,@Enabled)",
             new { id = item.Id, TonerRecord.New.Hue, TonerRecord.New.Saturation, TonerRecord.New.Lightness, TonerRecord.New.Enabled }, transaction);
-
-    private T InTransaction<T>(Func<IDbConnection, IDbTransaction, T> write)
-    {
-        using var connection = _database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-        var result = write(connection, transaction);
-        transaction.Commit();
-
-        return result;
-    }
 }

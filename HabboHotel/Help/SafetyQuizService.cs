@@ -82,7 +82,7 @@ namespace Plus.HabboHotel.Help
 
                 session.Send(new QuizDataComposer(code, ids));
             }
-            catch (Exception exception) when (exception is DbException or AggregateException) {
+            catch (DbException exception) {
                 logger.LogError(exception, "Could not start safety quiz {QuizCode} for user {UserId}", code, habbo.Id);
             }
         }
@@ -134,7 +134,7 @@ namespace Plus.HabboHotel.Help
 
                 session.Send(new QuizResultsComposer(code, wrong));
             }
-            catch (Exception exception) when (exception is DbException or AggregateException) {
+            catch (DbException exception) {
                 logger.LogError(exception, "Could not finish safety quiz {QuizCode} for user {UserId}", code, habbo.Id);
             }
         }

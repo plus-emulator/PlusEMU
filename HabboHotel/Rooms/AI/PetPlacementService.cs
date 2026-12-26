@@ -67,7 +67,7 @@ public sealed class PetPlacementService(
 
             var z = room.GetGameMap().SqAbsoluteHeight(x, y);
 
-            if (!store.TryMove(Move(pet, room.RoomId, x, y, z))) {
+            if (!store.TryMove(AdvancePlacement(pet, room.RoomId, x, y, z))) {
                 return;
             }
 
@@ -118,7 +118,7 @@ public sealed class PetPlacementService(
         }
 
         lock (data) {
-            if (data.RoomId != room.RoomId || !data.PlacedInRoom || !store.TryMove(Move(data, 0, 0, 0, 0))) {
+            if (data.Meal != null || data.RoomId != room.RoomId || !data.PlacedInRoom || !store.TryMove(AdvancePlacement(data, 0, 0, 0, 0))) {
                 return;
             }
 
@@ -155,12 +155,12 @@ public sealed class PetPlacementService(
         RoomUnitPlacement.Place(room, pet, x, y, direction % 8, z =>
         {
             lock (data) {
-                if (data.RoomId != room.RoomId || !data.PlacedInRoom) {
+                if (data.Meal != null || data.RoomId != room.RoomId || !data.PlacedInRoom) {
                     return false;
                 }
 
                 // Pets keep no saved facing, so only a new tile is stored.
-                if ((pet.X != x || pet.Y != y) && !store.TryMove(Move(data, room.RoomId, x, y, z))) {
+                if ((pet.X != x || pet.Y != y) && !store.TryMove(AdvancePlacement(data, room.RoomId, x, y, z))) {
                     return false;
                 }
 
@@ -173,9 +173,13 @@ public sealed class PetPlacementService(
         });
     }
 
-    private static PetRoomMove Move(Pet pet, uint roomId, int x, int y, double z) => new(
-        pet.PetId, pet.OwnerId, pet.RoomId, roomId, x, y, z,
-        pet.Experience, pet.Energy, pet.Nutrition, pet.Respect);
+    private static PetRoomMove AdvancePlacement(Pet pet, uint roomId, int x, int y, double z)
+    {
+        Interlocked.Increment(ref pet.Placement);
+
+        return new(pet.PetId, pet.OwnerId, pet.RoomId, roomId, x, y, z,
+            pet.Experience, pet.Energy, pet.Nutrition, pet.Respect);
+    }
 
     private static void DetachRider(Room room, RoomUser pet)
     {

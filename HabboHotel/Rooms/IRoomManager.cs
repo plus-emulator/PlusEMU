@@ -7,6 +7,8 @@ public interface IRoomManager
 {
     int Count { get; }
     void OnCycle();
+    void CheckHealth(Action<uint?> answer);
+    void BlockRoom(uint roomId, DateTimeOffset until);
     void LoadModels();
     IReadOnlyList<RoomModel> GetCreatableModels(Plus.HabboHotel.Permissions.UserAccess access);
     bool LoadModel(string id);
@@ -33,5 +35,5 @@ public interface IRoomManager
         string landscape = "0.0", int wallthick = 0, int floorthick = 0);
 
     ICollection<Room> GetRooms();
-    void Dispose();
+    void Dispose(TimeSpan timeout);
 }

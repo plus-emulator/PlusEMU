@@ -1,6 +1,7 @@
 using System.Data;
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Items;
 
 namespace Plus.HabboHotel.Catalog.BuildersClub;
 
@@ -18,8 +19,7 @@ public interface IBuildersClubStore
     bool AddFurni(IDbConnection connection, IDbTransaction transaction, int userId, int furni, DateTimeOffset now);
     // Builders Club furni the user has standing in rooms.
     int FurniCount(int userId);
-    // Stores a new Builders Club furni for the user, not yet in a room, and returns its id.
-    uint Create(uint definitionId, int userId, string extraData);
+    uint Create(Item item, string extraData);
     void Delete(uint itemId);
 }
 
@@ -66,15 +66,16 @@ public sealed class BuildersClubStore(IDatabase database) : IBuildersClubStore
             """, new { userId });
     }
 
-    public uint Create(uint definitionId, int userId, string extraData)
+    public uint Create(Item item, string extraData)
     {
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
         connection.Execute("INSERT INTO items (base_item, user_id, room_id, x, y, z, wall_pos, rot, extra_data, limited_number, limited_stack) " +
-            "VALUES (@definitionId, @userId, 0, 0, 0, 0, '', 0, @extraData, 0, 0)", new { definitionId, userId, extraData }, transaction);
+            "VALUES (@definitionId, @UserId, @RoomId, @x, @y, @z, @WallCoordinates, @Rotation, @extraData, 0, 0)",
+            new { definitionId = item.Definition.Id, item.UserId, item.RoomId, x = item.GetX, y = item.GetY, z = item.GetZ, item.WallCoordinates, item.Rotation, extraData }, transaction);
         var itemId = connection.QuerySingle<uint>("SELECT LAST_INSERT_ID()", transaction: transaction);
-        connection.Execute("INSERT INTO items_builders_club (item_id, user_id) VALUES (@itemId, @userId)", new { itemId, userId }, transaction);
+        connection.Execute("INSERT INTO items_builders_club (item_id, user_id) VALUES (@itemId, @UserId)", new { itemId, item.UserId }, transaction);
         transaction.Commit();
 
         return itemId;

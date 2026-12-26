@@ -20,7 +20,6 @@ public class FlashIncomingPacket : IIncomingPacket
             Stream.Position = 0;
         }
     }
-    public uint MessageId { get; set; }
 
     public byte ReadByte()
     {

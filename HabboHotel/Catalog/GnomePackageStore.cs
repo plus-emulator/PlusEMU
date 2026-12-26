@@ -1,3 +1,4 @@
+using System.Data;
 using System.Globalization;
 using Dapper;
 using Microsoft.Extensions.Logging;
@@ -21,7 +22,7 @@ public sealed record PetPackageOpening(Pet Pet, uint? FurniId);
 [Singleton]
 public interface IGnomePackageStore
 {
-    Pet? Open(GnomePackageRequest request);
+    Pet? Open(GnomePackageRequest request, Action<IDbConnection, IDbTransaction>? storeFood = null);
 
     /// <summary>Creates the pet, deletes the package and adds its furni, if any, in one transaction; null when nothing was written.</summary>
     PetPackageOpening? OpenPetPackage(PetPackageRequest request);
@@ -29,7 +30,7 @@ public interface IGnomePackageStore
 
 public sealed class GnomePackageStore(IDatabase database, ILogger<GnomePackageStore> logger) : IGnomePackageStore
 {
-    public Pet? Open(GnomePackageRequest request)
+    public Pet? Open(GnomePackageRequest request, Action<IDbConnection, IDbTransaction>? storeFood = null)
     {
         try {
             using var connection = database.Connection();
@@ -43,6 +44,7 @@ public sealed class GnomePackageStore(IDatabase database, ILogger<GnomePackageSt
                 return null;
             }
 
+            storeFood?.Invoke(connection, transaction);
             transaction.Commit();
 
             return pet;

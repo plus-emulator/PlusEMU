@@ -14,7 +14,7 @@ public interface IGroupManager
     ICollection<GroupColours> BadgeBackColours { get; }
     void Init();
     bool TryGetGroup(int id, [NotNullWhen(true)] out Group? group);
-    bool TryCreateGroup(Habbo player, string name, string description, uint roomId, string badge, int colour1, int colour2, [NotNullWhen(true)] out Group? group);
+    bool TryCreateGroup(Habbo player, string name, string description, uint roomId, string badge, int colour1, int colour2, int cost, [NotNullWhen(true)] out Group? group);
     string GetColourCode(int id, bool colourOne);
     void DeleteGroup(int id);
     List<Group> GetGroupsForUser(int userId);

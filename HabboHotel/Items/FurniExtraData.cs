@@ -216,6 +216,14 @@ internal static class FurniExtraData
             return new GiftDataFormat { Data = stored };
         }
 
+        if (definition.InteractionType == InteractionType.Mannequin) {
+            return new MannequinDataFormat { Data = stored };
+        }
+
+        if (definition.InteractionType == InteractionType.Lovelock) {
+            return new LoveLockDataFormat { Data = stored };
+        }
+
         switch (definition.InteractionType) {
             case InteractionType.CrackableEgg: {
                     var data = definition.CreateData();

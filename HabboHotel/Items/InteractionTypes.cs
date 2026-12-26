@@ -1,4 +1,5 @@
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Rooms.Music;
 
 namespace Plus.HabboHotel.Items;
 
@@ -6,6 +7,11 @@ public static class InteractionTypes
 {
     /// <summary>Furni sold as two linked halves (room_items_tele_links): teleporters and the WIRED Room Linker.</summary>
     public static bool IsLinkedPair(InteractionType type) => type is InteractionType.Teleport or InteractionType.WiredRoomLinker;
+
+    public static bool SavesOwnData(ItemDefinition definition) => definition.InteractionType is
+        InteractionType.MysteryBox or InteractionType.Mannequin or InteractionType.Lovelock or InteractionType.FootballGate
+        or InteractionType.Background or InteractionType.Postit or InteractionType.Toner or InteractionType.AreaHide
+        || RoomMusicDefinition.IsPlayer(definition);
 
     public static InteractionType GetTypeFromString(string type)
     {

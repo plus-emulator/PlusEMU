@@ -53,6 +53,9 @@ public abstract class GameClient
     // The handshake records the machine id without going through the deprecated property.
     public void RecordMachineId(string machineId) => _machineId = machineId;
 
+    internal string RecordedMachineId => _machineId;
+    internal virtual void UpdateResumeState() { }
+
     private int _pingCount;
 
     [Obsolete("Will be removed")]
@@ -242,7 +245,7 @@ public abstract class GameClient
         lock (_lifecycle) {
             _loggingIn = false;
 
-            if (!_loginDeadlinePassed || _habbo != null) {
+            if (!_loginDeadlinePassed || IsAuthenticated) {
                 return;
             }
 
@@ -257,7 +260,7 @@ public abstract class GameClient
     {
         try {
             lock (_lifecycle) {
-                if (_habbo != null) {
+                if (IsAuthenticated) {
                     return;
                 }
 
@@ -293,7 +296,24 @@ public abstract class GameClient
     /// Runs on a transport thread as async void, where an escaping exception ends the process. A receive that
     /// fails closes this connection only.
     /// </summary>
-    internal virtual async void OnReceived(byte[] buffer, long offset, long size)
+    internal virtual void OnReceived(byte[] buffer, long offset, long size) =>
+        Receive(size, () => ReceiveAsync(buffer, offset, size));
+
+    internal void QueuePacket(int size, Func<Task> handler) => Receive(size, async () =>
+    {
+        await _receiveLock.WaitAsync();
+
+        try {
+            if (!Closed.IsCancellationRequested) {
+                await Task.Run(handler);
+            }
+        }
+        finally {
+            _receiveLock.Release();
+        }
+    });
+
+    private async void Receive(long size, Func<Task> receive)
     {
         // Each chunk waits until the one before it is handled, so a slow handler must not let the queue grow without end.
         var cost = size + WaitingChunkOverhead;
@@ -305,7 +325,7 @@ public abstract class GameClient
                 return;
             }
 
-            await ReceiveAsync(buffer, offset, size);
+            await receive();
         }
         catch (Exception exception) {
             _logger.LogError(exception, "Receive failed for connection {ConnectionId}; closing it", Id);
@@ -376,17 +396,8 @@ public abstract class GameClient
                     break;
                 }
 
-                try {
-                    if (RequiredRevision.IncomingIdToInternalIdMapping.TryGetValue(messageId, out var internalMessageId)) {
-                        await using var packetStream = PlusMemoryStream.GetStream(memory.Slice(headerLength, length).Span);
-                        await _server.PacketReceived(this, internalMessageId, _packetFactory.CreateIncomingPacket(packetStream));
-                    }
-                    else {
-                        // TODO @80O: Add logging unknown packet received.
-                    }
-                }
-                catch (Exception e) {
-                    _logger.LogError(e, "Error handling packet {MessageId}", messageId);
+                if (RequiredRevision.IncomingIdToInternalIdMapping.TryGetValue(messageId, out var internalMessageId)) {
+                    await HandlePacket(internalMessageId, memory.Slice(headerLength, length));
                 }
 
                 memory = memory.Slice(headerLength + length);
@@ -410,6 +421,17 @@ public abstract class GameClient
         }
         finally {
             _receiveLock.Release();
+        }
+    }
+
+    internal async Task HandlePacket(uint messageId, ReadOnlyMemory<byte> data)
+    {
+        try {
+            using var stream = PlusMemoryStream.GetStream(data.Span);
+            await _server.PacketReceived(this, messageId, _packetFactory.CreateIncomingPacket(stream));
+        }
+        catch (Exception e) {
+            _logger.LogError(e, "Error handling packet {MessageId}", messageId);
         }
     }
 
@@ -442,7 +464,7 @@ public abstract class GameClient
     }
 
     // The official hotel sends no such message, so a Flash socket session gets none.
-    internal bool SkipsClientExtensions => _server is Plus.Communication.Flash.FlashServer;
+    internal virtual bool SkipsClientExtensions => _server is Plus.Communication.Flash.FlashServer;
 
     public void Send(IServerPacket composer) => Send(composer, countPing: false);
 
@@ -454,10 +476,6 @@ public abstract class GameClient
 
         var outgoingMessageId = RequiredRevision.InternalIdToOutgoingIdMapping[composer.MessageId];
         var encoded = EncodePacket(composer, outgoingMessageId);
-
-        if (encoded == null) {
-            return;
-        }
 
         // Start waiting only once the packet is ready, before the transport can deliver a reply.
         if (countPing) {
@@ -481,18 +499,10 @@ public abstract class GameClient
 
             var outgoingMessageId = revision.InternalIdToOutgoingIdMapping[composer.MessageId];
             var key = (revision, client._packetFactory, client.GetType(), outgoingMessageId);
-            byte[] buffer;
 
-            if (client._server.HasOutgoingPacketInjectors(composer.MessageId) || !encodedPackets.TryGetValue(key, out buffer!)) {
-                buffer = client.EncodePacket(composer, outgoingMessageId)!;
-
-                if (buffer == null) {
-                    continue;
-                }
-
-                if (!client._server.HasOutgoingPacketInjectors(composer.MessageId)) {
-                    encodedPackets.Add(key, buffer);
-                }
+            if (!encodedPackets.TryGetValue(key, out var buffer)) {
+                buffer = client.EncodePacket(composer, outgoingMessageId);
+                encodedPackets.Add(key, buffer);
             }
 
             client.SendEncoded(buffer, canSend == null ? null : () => canSend(client));
@@ -517,10 +527,7 @@ public abstract class GameClient
                 }
 
                 var outgoingMessageId = revision.InternalIdToOutgoingIdMapping[composer.MessageId];
-
-                if (client.EncodePacket(composer, outgoingMessageId) is { } buffer) {
-                    buffers.Add((composer, outgoingMessageId, buffer));
-                }
+                buffers.Add((composer, outgoingMessageId, client.EncodePacket(composer, outgoingMessageId)));
             }
 
             if (buffers.Count == 0) {
@@ -535,16 +542,11 @@ public abstract class GameClient
         }
     }
 
-    private byte[]? EncodePacket(IServerPacket composer, uint outgoingMessageId)
+    private byte[] EncodePacket(IServerPacket composer, uint outgoingMessageId)
     {
         using var stream = PlusMemoryStream.GetStream();
         var packet = _packetFactory.CreateOutgoingPacket(stream);
-        packet.MessageId = checked((int)composer.MessageId);
         composer.Compose(packet);
-
-        if (!_server.ModifyOutgoingPacket(this, packet)) {
-            return null;
-        }
 
         var memory = stream.GetBuffer().AsMemory(0, (int)stream.Length);
         CreateHeader(memory, outgoingMessageId);
@@ -565,7 +567,7 @@ public abstract class GameClient
         }
     }
 
-    private void SendEncoded(byte[] buffer, Func<bool>? canSend = null)
+    internal void SendEncoded(Memory<byte> buffer, Func<bool>? canSend = null)
     {
         if (!SupportsLegacyCrypto || _outgoingRc4 == null) {
             SendEncodedCore(buffer, canSend);
@@ -578,10 +580,10 @@ public abstract class GameClient
         }
     }
 
-    private void SendEncodedCore(byte[] buffer, Func<bool>? canSend)
+    private void SendEncodedCore(Memory<byte> buffer, Func<bool>? canSend)
     {
         var args = new SocketAsyncEventArgs();
-        args.SetBuffer(buffer.AsMemory());
+        args.SetBuffer(buffer);
         args.Completed += static (_, completed) => completed.Dispose();
 
         try {
@@ -595,8 +597,8 @@ public abstract class GameClient
 
             if (SupportsLegacyCrypto && _outgoingRc4 != null) {
                 buffer = buffer.ToArray();
-                _outgoingRc4.Transform(buffer);
-                args.SetBuffer(buffer.AsMemory());
+                _outgoingRc4.Transform(buffer.Span);
+                args.SetBuffer(buffer);
             }
 
             // Without an attached transport nothing is pending, so the args are released like a completed send.

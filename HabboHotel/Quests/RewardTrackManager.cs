@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data;
 using Dapper;
 using Microsoft.Extensions.Logging;
@@ -40,10 +41,8 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     private readonly IHabbiconService? _habbicons;
     private readonly IHabbiconAchievementService? _habbiconAchievements;
     private readonly object _definitions = new();
-    private readonly object _gates = new();
-    private readonly Dictionary<int, object> _userGates = new();
-    private readonly Dictionary<int, Dictionary<string, UserRewardTrackState>> _users = new();
-    private readonly HashSet<int> _loaded = new();
+    private readonly ConcurrentDictionary<int, object> _userGates = new();
+    private readonly ConcurrentDictionary<int, Dictionary<string, UserRewardTrackState>> _users = new();
     private List<RewardTrack> _tracks = new();
 
     public RewardTrackManager(ILogger<RewardTrackManager> logger, IDatabase database, IBadgeManager badgeManager, TimeProvider clock, ICampaigns campaigns,
@@ -344,7 +343,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 var costCredits = Math.Max(0, track.PremiumCostCredits);
                 var costDiamonds = Math.Max(0, track.PremiumCostDiamonds);
 
-                var bought = BuyPremium(habbo.Id, track, costCredits, costDiamonds, quote.Points, now);
+                var bought = BuyPremium(habbo, track, costCredits, costDiamonds, quote.Points, now);
 
                 if (bought == null) {
                     return;
@@ -357,8 +356,6 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                     return;
                 }
 
-                habbo.Credits = quote.Credits;
-                habbo.Diamonds = quote.Diamonds;
                 state.ApplyPremium(quote.Points);
 
                 if (costCredits > 0) {
@@ -451,65 +448,34 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
 
     private Delivered? StoreClaim(Habbo habbo, RewardTrack track, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
     {
-        if (grant is not RewardTrackCurrencyGrant currency) {
-            return InsertClaim(habbo, track, prizeId, grant, claimedAt);
-        }
-
-        lock (habbo.WalletSync) {
-            if (habbo.WalletClosed) {
-                _logger.LogError("Reward track claim skipped because the wallet is closed for user {UserId}", habbo.Id);
-
-                return null;
-            }
-
-            var balance = currency.Type == ProductItemType.Credits ? habbo.Credits : habbo.Currencies[currency.Type];
-
-            if ((long)balance + currency.Amount > int.MaxValue) {
-                return null;
-            }
-
-            if (InsertClaim(habbo, track, prizeId, grant, claimedAt) is not { } delivered) {
-                return null;
-            }
-
-            if (currency.Type == ProductItemType.Credits) {
-                habbo.Credits += currency.Amount;
-            }
-            else {
-                habbo.Currencies[currency.Type] += currency.Amount;
-            }
-
-            return delivered;
-        }
-    }
-
-    private Delivered? InsertClaim(Habbo habbo, RewardTrack track, string prizeId, RewardTrackGrant grant, DateTimeOffset claimedAt)
-    {
         var userId = habbo.Id;
         var trackId = track.Id;
+        var delivered = new Delivered([], [], null);
+        var currency = grant as RewardTrackCurrencyGrant;
+        var credits = currency?.Type == ProductItemType.Credits ? currency.Amount : 0;
+        var points = currency != null && currency.Type != ProductItemType.Credits ? currency.Amount : 0;
 
         try {
-            using var connection = _database.Connection();
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
+            return WalletTransaction.Apply(_database, habbo, credits, points, currency?.Type ?? 0, Store) ? delivered : null;
+        }
+        catch (Exception exception) when (!habbo.CurrencyPersistenceUncertain) {
+            _logger.LogError(exception, "Reward track claim write failed for user {UserId} prize {PrizeId}", userId, prizeId);
 
+            return null;
+        }
+
+        bool Store(IDbConnection connection, IDbTransaction transaction)
+        {
             // The shared row lock makes a staff disable wait until this claim commits, so a claim never pays after it.
             if (!_campaigns.LockLive(track.CampaignId, claimedAt, connection, transaction)) {
-                return null;
+                return false;
             }
 
             connection.Execute(
                 "INSERT INTO users_reward_track_prizes (user_id, track_id, prize_id, claimed_at) VALUES (@userId, @trackId, @prizeId, @claimedAt)",
                 new { userId, trackId, prizeId, claimedAt = claimedAt.UtcDateTime }, transaction);
-            var delivered = new Delivered([], [], null);
 
             switch (grant) {
-                case RewardTrackCurrencyGrant { Type: ProductItemType.Credits } credits:
-                    connection.Execute("UPDATE users SET credits = credits + @amount WHERE id = @userId", new { userId, amount = credits.Amount }, transaction);
-                    break;
-                case RewardTrackCurrencyGrant points:
-                    UserCurrencyStore.Add(connection, userId, points.Type, points.Amount, transaction);
-                    break;
                 case RewardTrackBadgeGrant badge:
                     // An owned badge keeps its slot.
                     connection.Execute(
@@ -520,7 +486,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                     delivered = delivered with { Items = FurniDelivery.Create(_itemFactory!, connection, transaction, habbo, furni.Definition, furni.ExtraData, furni.Amount, 0, 0) };
 
                     if (delivered.Items.Count == 0) {
-                        return null;
+                        return false;
                     }
 
                     break;
@@ -535,14 +501,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                     break;
             }
 
-            transaction.Commit();
-
-            return delivered;
-        }
-        catch (Exception exception) {
-            _logger.LogError(exception, "Reward track claim write failed for user {UserId} prize {PrizeId}", userId, prizeId);
-
-            return null;
+            return true;
         }
     }
 
@@ -584,28 +543,29 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
     }
 
     /// <summary>Ok, NotEnoughCurrency, or Unknown when the campaign is no longer live. Null when the write failed.</summary>
-    private RewardTrackResults? BuyPremium(int userId, RewardTrack track, int credits, int diamonds, int points, DateTimeOffset now)
+    private RewardTrackResults? BuyPremium(Habbo habbo, RewardTrack track, int credits, int diamonds, int points, DateTimeOffset now)
     {
+        var userId = habbo.Id;
         var trackId = track.Id;
+        var refused = RewardTrackResults.NotEnoughCurrency;
 
         try {
-            using var connection = _database.Connection();
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
+            return WalletTransaction.Apply(_database, habbo, -credits, -diamonds, ActivityPointType.Diamonds, Store) ? RewardTrackResults.Ok : refused;
+        }
+        catch (Exception exception) when (!habbo.CurrencyPersistenceUncertain) {
+            _logger.LogError(exception, "Reward track premium write failed for user {UserId} track {TrackId}", userId, trackId);
 
+            return null;
+        }
+
+        bool Store(IDbConnection connection, IDbTransaction transaction)
+        {
             if (!_campaigns.LockLive(track.CampaignId, now, connection, transaction)) {
-                return RewardTrackResults.Unknown;
+                refused = RewardTrackResults.Unknown;
+
+                return false;
             }
 
-            var balance = connection.QuerySingleOrDefault<int?>("SELECT credits FROM users WHERE id = @userId FOR UPDATE", new { userId }, transaction);
-
-            if (balance == null || balance < credits ||
-                UserCurrencyStore.Get(connection, userId, ActivityPointType.Diamonds, transaction, forUpdate: true) < diamonds) {
-                return RewardTrackResults.NotEnoughCurrency;
-            }
-
-            connection.Execute("UPDATE users SET credits = credits - @credits WHERE id = @userId", new { userId, credits }, transaction);
-            UserCurrencyStore.Add(connection, userId, ActivityPointType.Diamonds, -diamonds, transaction);
             connection.Execute(
                 """
                 INSERT INTO users_reward_tracks (user_id, track_id, points, premium)
@@ -613,14 +573,8 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
                 ON DUPLICATE KEY UPDATE points = VALUES(points), premium = 1
                 """,
                 new { userId, trackId, points }, transaction);
-            transaction.Commit();
 
-            return RewardTrackResults.Ok;
-        }
-        catch (Exception exception) {
-            _logger.LogError(exception, "Reward track premium write failed for user {UserId} track {TrackId}", userId, trackId);
-
-            return null;
+            return true;
         }
     }
 
@@ -661,7 +615,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
 
     private bool EnsureUser(int userId)
     {
-        if (_loaded.Contains(userId)) {
+        if (_users.ContainsKey(userId)) {
             return true;
         }
 
@@ -702,7 +656,6 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
             }
 
             _users[userId] = states;
-            _loaded.Add(userId);
 
             return true;
         }
@@ -796,10 +749,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
 
     private UserRewardTrackState StateFor(int userId, string trackId)
     {
-        if (!_users.TryGetValue(userId, out var states)) {
-            states = new Dictionary<string, UserRewardTrackState>(StringComparer.Ordinal);
-            _users[userId] = states;
-        }
+        var states = _users[userId];
 
         if (!states.TryGetValue(trackId, out var state)) {
             state = new UserRewardTrackState(trackId, 0, false);
@@ -809,17 +759,7 @@ public sealed class RewardTrackManager : IRewardTrackManager, IStartable
         return state;
     }
 
-    private object Gate(int userId)
-    {
-        lock (_gates) {
-            if (!_userGates.TryGetValue(userId, out var gate)) {
-                gate = new object();
-                _userGates[userId] = gate;
-            }
-
-            return gate;
-        }
-    }
+    private object Gate(int userId) => _userGates.GetOrAdd(userId, static _ => new object());
 
     // A session without reward-track headers can't take these packets; sending one would throw
     // inside the login handler and drop the client.

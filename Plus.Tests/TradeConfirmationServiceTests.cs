@@ -318,19 +318,10 @@ public sealed class TradeConfirmationServiceTests
             Logged.Add((firstUserId, secondUserId, firstItems, secondItems));
         }
         public bool Commit(IReadOnlyList<TradeTransfer> transfers, int firstUserId, int secondUserId, int firstCredits, int secondCredits,
-            string firstItems, string secondItems, Func<bool> apply)
+            string firstItems, string secondItems)
         {
             CommitCalls++;
-
-            if (LogFailure != null) {
-                throw LogFailure;
-            }
-
-            if (!apply()) {
-                return false;
-            }
-
-            Logged.Add((firstUserId, secondUserId, firstItems, secondItems));
+            Log(firstUserId, secondUserId, firstItems, secondItems);
 
             return true;
         }

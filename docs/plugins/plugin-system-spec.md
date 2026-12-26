@@ -135,6 +135,7 @@ Rules:
 - `id` has 3 to 24 lower-case letters and digits and starts with a letter. It has no separator, so `plg_<id>_<table>` always names one plugin. Names such as `plus`, `admin`, `core`, `volt` and `system` are reserved. The id is the prefix for the plugin's tables, settings, texts, permission keys, Wired boxes, interactions and messages. Two plugins cannot share an id.
 - `version` follows Semantic Versioning. `sdk` is the SDK version the plugin was built for. The host refuses a plugin that needs a newer SDK and tells the owner. The plugin host always supplies its own copy of the SDK runtime, so an older plugin runs against the current one.
 - `messages` is an optional whole number. Without it the number is 0. A plugin with a client part sets it, and raises it when it changes its messages in a way that an older client part cannot read. The client part states the same number. Volt starts the client part only when the two numbers are equal.
+- `photo` is optional. It names a request of the plugin. The camera asks it for each photo, and the client part draws the answer in the photo.
 - **The emulator never loads a plugin DLL.** It reads the manifest with a metadata reader, as data, with a size limit.
 - **Staging.** Before a plugin starts, the emulator copies its files to a staging folder, and the plugin process loads the copy. So the owner can replace the file in `plugins` while the plugin runs, also on Windows, and then run `plugins reload`.
 - Each plugin gets a private data folder for its own files.
@@ -327,7 +328,7 @@ Safety nets against mistakes, on by default:
 
 - **Texts for a player.** A whisper from a plugin has at most 512 characters and an alert at most 4,096. A longer text is refused with "invalid". The reason of a hook that stops an action is cut at 512 characters.
 - **Once only.** Every call that gives or takes currency, furni or badges carries a key from the plugin (for example `reward:42:level10`). The emulator performs one key only once, and keeps used keys for a set time (default 90 days). A plugin can mark a key to be kept for ever, for a reward that exists once per account. So a reward is not paid twice when a plugin is restarted and sees the same event again. A call with a used key answers "already done", which is not an error. So a plugin that crashed between the reward and its own record can finish the record. A second call with the same key waits while the first one still runs, so it never answers "already done" for something that then fails.
-  - The key is taken first. When the hotel then refuses the call or fails, the key is given back, so the plugin can try again. A crash between the two leaves the key taken: nothing is ever given twice.
+  - The emulator saves the key and the change in one transaction. If the hotel refuses the call or the transaction fails, the key stays free.
   - A key counts for the whole plugin, not for one player. A reward per player has the player id in its key.
 - **Rate limits.** Calls that write have a generous rate limit, so a plugin in a loop cannot flood the database or the economy. The owner can change the limits.
 - **Audit log.** Calls that give or take currency, furni or badges, and calls that kick, mute or ban, are written to a log with the plugin id (log category `Plugin.Audit`). The owner can see which plugin did what.

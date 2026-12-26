@@ -14,7 +14,7 @@ internal interface ITradeStore
     void TransferItem(uint itemId, uint senderId, int userId);
     void Log(int firstUserId, int secondUserId, string firstItems, string secondItems);
     bool Commit(IReadOnlyList<TradeTransfer> transfers, int firstUserId, int secondUserId, int firstCredits, int secondCredits,
-        string firstItems, string secondItems, Func<bool> apply);
+        string firstItems, string secondItems);
 }
 
 internal sealed record TradeTransfer(uint ItemId, int SenderId, int RecipientId, bool Redeem);
@@ -69,7 +69,7 @@ public sealed class RoomTradingComponent(IDatabase database, TimeProvider clock,
     }
 
     bool ITradeStore.Commit(IReadOnlyList<TradeTransfer> transfers, int firstUserId, int secondUserId, int firstCredits, int secondCredits,
-        string firstItems, string secondItems, Func<bool> apply)
+        string firstItems, string secondItems)
     {
         using var connection = database.Connection();
         connection.Open();
@@ -100,7 +100,7 @@ public sealed class RoomTradingComponent(IDatabase database, TimeProvider clock,
             if (connection.Execute("""
                 INSERT INTO logs_client_trade (`1id`, `2id`, `1items`, `2items`, `timestamp`)
                 VALUES (@firstUserId, @secondUserId, @firstItems, @secondItems, @createdAt)
-                """, new { firstUserId, secondUserId, firstItems, secondItems, createdAt = now.UtcDateTime }, transaction) != 1 || !apply()) {
+                """, new { firstUserId, secondUserId, firstItems, secondItems, createdAt = now.UtcDateTime }, transaction) != 1) {
                 transaction.Rollback();
 
                 return false;

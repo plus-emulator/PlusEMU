@@ -163,7 +163,6 @@ public partial class RoomItemHandling
         return true;
     }
 
-    private readonly HashSet<uint> _consumedItems = [];
     private readonly ConcurrentDictionary<uint, Item> _movedItems;
     private readonly ConcurrentDictionary<uint, Item> _rollers;
     private readonly Room _room;
@@ -357,11 +356,8 @@ public partial class RoomItemHandling
 
             if (item.UserId == 0) {
                 _store.AssignOwner(item.Id, _room.OwnerId);
-            }
-
-            if (MagicTileHeight.IsMagicTile(item.Definition.InteractionType)) {
-                MagicTileHeight.Sync(item);
-                UpdateItem(item);
+                item.UserId = _room.OwnerId;
+                item.OwnerId = (uint)_room.OwnerId;
             }
 
             if (item.IsFloorItem) {
@@ -389,6 +385,11 @@ public partial class RoomItemHandling
                 }
 
                 AdmitFloorItem(item);
+
+                if (MagicTileHeight.IsMagicTile(item.Definition.InteractionType)) {
+                    MagicTileHeight.Sync(item);
+                    UpdateItem(item);
+                }
             }
             else if (item.IsWallItem) {
                 if (string.IsNullOrWhiteSpace(item.WallCoordinates)) {
@@ -582,21 +583,6 @@ public partial class RoomItemHandling
         return true;
     }
 
-    /// <summary>Takes a used-up furni out of the room and deletes it, as when a pet eats the last bite of its food.</summary>
-    public bool DeleteFurniture(Item item)
-    {
-        if (item.IsTemporary || !ReferenceEquals(GetItem(item.Id), item)) {
-            return false;
-        }
-
-        return RemoveRoomItemCore(item, true, () =>
-        {
-            lock (_payloadGate) {
-                _consumedItems.Add(item.Id);
-            }
-        });
-    }
-
     private bool RemoveRoomItem(Item item) => RemoveRoomItemCore(item, true);
 
     // Remove Temporary Furni sends its own batch, so its removals are not announced one by one.
@@ -683,12 +669,55 @@ public partial class RoomItemHandling
         }
     }
 
+    internal Action? CaptureSave()
+    {
+        lock (_payloadGate) {
+            if (_movedItems.IsEmpty) {
+                return null;
+            }
+
+            var moves = new List<RoomItemSave>(_movedItems.Count);
+
+            foreach (var (id, item) in _movedItems) {
+                if (PayloadBlocked(id) || !ReferenceEquals(GetItem(id), item)) {
+                    continue;
+                }
+
+                lock (item.NavSync) {
+                    var board = item.ExtraData is HighscoreDataFormat ? item.Definition : null;
+                    var origin = (item, item.Placement, Volatile.Read(ref item.DirectMoves), board);
+                    moves.Add(ToSave(item, !InteractionTypes.SavesOwnData(item.Definition)) with { Origin = origin });
+                }
+            }
+
+            foreach (var move in moves) {
+                _movedItems.TryRemove(move.Id, out _);
+            }
+
+            return () =>
+            {
+                try {
+                    foreach (var batch in moves.Chunk(100)) {
+                        _store.SaveMoved(batch);
+                    }
+                }
+                catch (Exception error) {
+                    foreach (var move in moves) {
+                        UpdateItem(move.Origin!.Value.Item);
+                    }
+
+                    ExceptionLogger.LogException(error);
+                }
+            };
+        }
+    }
+
     private void SaveFurniture()
     {
         try {
             lock (_payloadGate) {
                 if (_movedItems.Count > 0) {
-                    _store.SaveMoved(_movedItems.Values.Where(item => !item.IsTemporary).Select(ToSave).ToArray());
+                    _store.SaveMoved(_movedItems.Values.Where(item => ReferenceEquals(GetItem(item.Id), item)).Select(item => ToSave(item)).ToArray());
                 }
             }
         }
@@ -698,19 +727,19 @@ public partial class RoomItemHandling
     }
 
     // Scores of a high score board are never reset, so its restore point carries no payload.
-    private RoomItemSave RestorePoint(Item item) => item.ExtraData is Plus.HabboHotel.Items.DataFormat.HighscoreDataFormat ? ToSave(item) with { ExtraData = null } : ToSave(item);
+    private RoomItemSave RestorePoint(Item item) => ToSave(item, item.ExtraData is not HighscoreDataFormat);
 
-    private RoomItemSave ToSave(Item item) => new(
-        item.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, SavePayload(item), item.WallCoordinates,
+    private RoomItemSave ToSave(Item item, bool saveData = true) => new(
+        item.Id, _room.Id, item.OwnerId, item.Definition.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, saveData ? SavePayload(item) : null, item.WallCoordinates,
         item.IsWallItem && (!item.Definition.ItemName.Contains("wallpaper_single") || !item.Definition.ItemName.Contains("floor_single") ||
             !item.Definition.ItemName.Contains("landscape_single")));
 
     // announcing runs once the item is placed, just before the clients hear about it.
-    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null, bool tellPlugins = true)
+    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null, bool tellPlugins = true, Action? create = null)
     {
         var (fromX, fromY, fromRotation) = (item.GetX, item.GetY, item.Rotation);
         var duplicate = newItem && _floorItems.ContainsKey(item.Id);
-        var placed = PlaceFloor(session, item, newX, newY, newRot, newItem, onRoller, sendMessage, updateRoomUserStatuses, height, wiredCollision, null, deferPositionSave, announcing);
+        var placed = PlaceFloor(session, item, newX, newY, newRot, newItem, onRoller, sendMessage, updateRoomUserStatuses, height, wiredCollision, null, deferPositionSave, announcing, create: create);
 
         if (placed && session != null && (newItem || fromX != item.GetX || fromY != item.GetY)) {
             _movedByUser[item.Id] = 0;
@@ -808,7 +837,7 @@ public partial class RoomItemHandling
         return false;
     }
 
-    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false)
+    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false, Action? create = null)
     {
         // A user's move or placement stores only a direction the furni has (FurnitureDirections.Place). A republish in place, such as a
         // data save, is not a move: it keeps the stored rotation (a background saved at 2 keeps 2 though its asset lacks it).
@@ -928,6 +957,7 @@ public partial class RoomItemHandling
                     // Initialize private geometry before membership or navigation publication.
                     item.SetPlacementState(newX, newY, newZ, newRot);
                     item.RoomId = _room.RoomId;
+                    create?.Invoke();
 
                     if (item.IsFloorItem) {
                         duplicate = !AdmitFloorItem(item);
@@ -1046,6 +1076,10 @@ public partial class RoomItemHandling
             EffectFurni.Moved(_room, item, usersOnBefore, EffectFurni.UsersOn(_room, item));
         }
 
+        if (!deferPositionSave || newItem) {
+            Interlocked.Increment(ref item.DirectMoves);
+        }
+
         UpdateItem(item);
 
         // The height map of an animated Wired move goes out with the next room tick.
@@ -1080,7 +1114,7 @@ public partial class RoomItemHandling
 
         // Wired movement already enters _movedItems through UpdateItem above, like roller moves.
         // Avoid a synchronous SQL round trip for each transient step/reset while owning the room.
-        if (!deferPositionSave || newItem) {
+        if (create == null && (!deferPositionSave || newItem)) {
             _store.PlaceFloor(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation);
         }
 
@@ -1201,7 +1235,7 @@ public partial class RoomItemHandling
         => Gamemap.GetAffectedTiles(item.Definition.Length, item.Definition.Width, x, y, item.Rotation)
             .Values.Select(tile => new Point(tile.X, tile.Y)).Append(new Point(x, y)).Distinct();
 
-    public bool SetWallItem(GameClient session, Item item)
+    public bool SetWallItem(GameClient session, Item item, Action? create = null, Action? announcing = null)
     {
         if (!item.IsWallItem || _wallItems.ContainsKey(item.Id)) {
             return false;
@@ -1218,6 +1252,8 @@ public partial class RoomItemHandling
         }
 
         item.RoomId = _room.RoomId;
+        create?.Invoke();
+
         item.Attach(_room, _interactors, _travelStore, _rewards);
 
         // The item is in the room before OnPlace, so the placement can change the item itself.
@@ -1236,15 +1272,18 @@ public partial class RoomItemHandling
                 LoadMoodlightState(item);
             }
 
-            _store.PlaceWall(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates);
+            if (create == null) {
+                _store.PlaceWall(item.Id, _room.RoomId, item.GetX, item.GetY, item.GetZ, item.Rotation, item.WallCoordinates);
+            }
         }
-        catch {
+        catch when (create == null) {
             _wallItems.TryRemove(new KeyValuePair<uint, Item>(item.Id, item));
             item.Detach(_room);
             throw;
         }
 
         _restorePoint[item.Id] = RestorePoint(item);
+        announcing?.Invoke();
         _room.SendObject(item);
 
         if (session?.GetHabbo() is { } habbo) {
@@ -1272,7 +1311,16 @@ public partial class RoomItemHandling
             }
 
             if (!item.IsTemporary) {
-                _store.MoveWall(item.Id, _room.Id, validated);
+                Interlocked.Increment(ref item.DirectMoves);
+
+                try {
+                    _store.MoveWall(item.Id, _room.Id, validated);
+                }
+                catch {
+                    Interlocked.Decrement(ref item.DirectMoves);
+                    _movedItems.TryAdd(item.Id, item);
+                    throw;
+                }
             }
 
             item.WallCoordinates = validated;
@@ -1293,8 +1341,10 @@ public partial class RoomItemHandling
             return;
         }
 
-        if (!_movedItems.ContainsKey(item.Id)) {
-            _movedItems.TryAdd(item.Id, item);
+        lock (_payloadGate) {
+            if (ReferenceEquals(GetItem(item.Id), item)) {
+                _movedItems[item.Id] = item;
+            }
         }
     }
 
@@ -1640,30 +1690,11 @@ public partial class RoomItemHandling
 
     public void Dispose()
     {
-        uint[] consumed;
-
-        lock (_payloadGate) {
-            consumed = _consumedItems.ToArray();
-        }
-
-        if (consumed.Length > 0) {
-            try {
-                _store.DeleteConsumed(_room.RoomId, consumed);
-            }
-            catch (System.Data.Common.DbException error) when (error.IsTransient) {
-                _store.DeleteConsumed(_room.RoomId, consumed);
-            }
-
-            lock (_payloadGate) {
-                _consumedItems.ExceptWith(consumed);
-            }
-        }
-
         SaveFurniture();
 
         if (_restoreOnDispose) {
             try {
-                _store.Restore(_room.Id, _restorePoint.Values.ToArray());
+                _store.Restore(_restorePoint.Values.ToArray());
             }
             catch (Exception e) {
                 ExceptionLogger.LogCriticalException(e);

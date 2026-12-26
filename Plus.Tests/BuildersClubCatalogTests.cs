@@ -297,7 +297,7 @@ public sealed class BuildersClubCatalogTests
             return Expiry > now;
         }
         public int FurniCount(int userId) => 0;
-        public uint Create(uint definitionId, int userId, string extraData) => throw new NotSupportedException();
+        public uint Create(Item item, string extraData) => throw new NotSupportedException();
         public void Delete(uint itemId) => throw new NotSupportedException();
     }
 }

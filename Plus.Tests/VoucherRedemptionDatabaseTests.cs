@@ -46,6 +46,18 @@ public sealed class VoucherRedemptionDatabaseTests : IDisposable
     }
 
     [VoucherRedemptionDatabaseFact]
+    public void ExhaustedVoucherRollsBackTheNewClaim()
+    {
+        using var connection = _database.Connection();
+        connection.Execute("UPDATE catalog_vouchers SET current_uses=max_uses WHERE voucher='PROBE_CREDITS'");
+        var store = new VoucherClaimStore(_database);
+
+        Assert.Equal(VoucherClaimResult.Exhausted, store.Claim(UserId, "PROBE_CREDITS", VoucherType.Credit, 35));
+        Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM user_vouchers WHERE user_id=@UserId", new { UserId }));
+        Assert.Equal(10, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id=@UserId", new { UserId }));
+    }
+
+    [VoucherRedemptionDatabaseFact]
     public void CreditVoucherCommitsTheRewardWithTheClaim()
     {
         var habbo = new Habbo { Id = UserId, Credits = 10 };

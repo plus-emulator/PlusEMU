@@ -5,6 +5,7 @@ using Dapper;
 using MySqlConnector;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets.Outgoing;
+using Plus.Database;
 using Plus.HabboHotel;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Badges;
@@ -12,6 +13,8 @@ using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Habbicons;
 using Plus.HabboHotel.Permissions;
+using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Messenger;
 using Plus.HabboHotel.Talents;
@@ -334,6 +337,78 @@ public sealed class AchievementPersistenceTests
     }
 
     [RoomComponentDatabaseFact]
+    public async Task AchievementIncomeFailureKeepsThePreviousLevelAndWornBadge()
+    {
+        using var fixture = new Fixture();
+        using var connection = fixture.Database.Connection();
+        connection.Execute("""
+            INSERT INTO badge_definitions(code,required_right) VALUES('ACH_Test2',''),('ACH_Test3','');
+            INSERT INTO user_badges(user_id,badge_id,badge_slot) VALUES(7,'ACH_Test2',2);
+            INSERT INTO user_achievements(userid,`group`,level,progress) VALUES(7,'ACH_Test',2,5);
+            CREATE TRIGGER reject_income BEFORE INSERT ON user_income_rewards FOR EACH ROW
+                SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'income unavailable';
+            """);
+        var badges = new BadgeManager(fixture.Database, TestGameClientManager.Empty, TestLogging.For<BadgeManager>());
+        await badges.Init();
+        var inventory = fixture.Habbo.Inventory!.Badges;
+        inventory.AddBadge(Assert.Single(await badges.LoadBadgesForHabbo(7)));
+        fixture.Habbo.Achievements.TryAdd(Group, new(Group, 2, 5));
+        var manager = fixture.Manager(achievement: Ladder(), badges: badges);
+
+        Assert.Throws<MySqlException>(() => manager.ProgressAchievement(fixture.Client, Group, 5));
+
+        Assert.Equal(("ACH_Test2", 2), connection.QuerySingle<(string, int)>("SELECT badge_id,badge_slot FROM user_badges WHERE user_id=7"));
+        Assert.Equal((2, 5), fixture.Stored());
+        Assert.Equal((0, 0), fixture.StoredAward());
+        Assert.Equal(0, fixture.VaultDuckets());
+        Assert.Equal(2, inventory.GetBadge("ACH_Test2")!.Slot);
+        Assert.False(inventory.HasBadge("ACH_Test3"));
+        var progress = fixture.Habbo.GetAchievementData(Group)!;
+        Assert.Equal((2, 5, 0), (progress.Level, progress.Progress, fixture.Habbo.HabboStats!.AchievementPoints));
+        Assert.Empty(fixture.Sent);
+        Assert.Empty(fixture.Broadcasts);
+    }
+
+    [RoomComponentDatabaseFact]
+    public async Task AFirstLevelDoesNotBlockTheFirstLevelOfAnotherPlayer()
+    {
+        using var fixture = new Fixture();
+        using var other = fixture.Database.Connection();
+        other.Open();
+        other.Execute("""
+            CREATE TRIGGER hold_level BEFORE INSERT ON user_achievements FOR EACH ROW
+                SET @held = IF(NEW.userid = 7, GET_LOCK(DATABASE(), 10), 0);
+            SELECT GET_LOCK(DATABASE(), 0);
+            SET innodb_lock_wait_timeout = 0;
+            """);
+        var level = Task.Run(() => fixture.Manager().ProgressAchievement(fixture.Client, Group, 1));
+
+        while (!level.IsCompleted && other.ExecuteScalar<int>("SELECT COUNT(*) FROM information_schema.processlist WHERE db = DATABASE() AND state = 'User lock'") == 0) {
+            await Task.Delay(10);
+        }
+
+        Assert.Equal(1, other.Execute("INSERT INTO user_achievements(userid,`group`,level,progress) VALUES(8,'ACH_Test',1,1)"));
+        other.Execute("UPDATE user_statistics SET quest_id=115 WHERE id=7");
+        other.Execute("DO RELEASE_LOCK(DATABASE())");
+        Assert.True(await level);
+        Assert.Equal((115, 7), other.QuerySingle<(int, int)>("SELECT quest_id,AchievementScore FROM user_statistics WHERE id=7"));
+    }
+
+    [RoomComponentDatabaseFact]
+    public void AnAlreadyStoredAchievementLevelCannotPayAgain()
+    {
+        using var fixture = new Fixture();
+        using var connection = fixture.Database.Connection();
+        connection.Execute("INSERT INTO user_achievements(userid,`group`,level,progress) VALUES(7,'ACH_Test',1,1)");
+        fixture.Manager().ProgressAchievement(fixture.Client, Group, 1);
+
+        Assert.Equal(0, fixture.VaultDuckets());
+        Assert.Equal((0, 0), fixture.StoredAward());
+        Assert.Empty(fixture.Broadcasts);
+        Assert.DoesNotContain(fixture.Sent, packet => packet.Header == ServerPacketHeader.AchievementUnlockedComposer);
+    }
+
+    [RoomComponentDatabaseFact]
     public async Task LevelBadgeReplacesThePreviousRowAndKeepsItsWornSlot()
     {
         using var fixture = new Fixture();
@@ -375,12 +450,96 @@ public sealed class AchievementPersistenceTests
         Assert.Equal((2, "ACH_Test2"), (worn.ReadInt(), worn.ReadString()));
 
         // The slot keeps following the newest level.
+        fixture.Sent.Clear();
         Assert.True(manager.ProgressAchievement(fixture.Client, Group, 5));
+        Assert.Equal((3, 10), fixture.Stored());
+        Assert.Equal(3, fixture.VaultDuckets());
+        Assert.Equal((0, 20), fixture.StoredAward());
+        Assert.Equal(new[] {
+            ServerPacketHeader.BadgesComposer, ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.FurniListNotificationComposer,
+            ServerPacketHeader.AchievementUnlockedComposer, ServerPacketHeader.IncomeRewardNotificationComposer, ServerPacketHeader.AchievementScoreComposer,
+            ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.AchievementProgressedComposer
+        }, fixture.Sent.Select(packet => packet.Header));
 
         using (var connection = fixture.Database.Connection()) {
             Assert.Equal(new[] { ("ACH_Test3", 2), ("OTHER", 1) },
                 connection.Query<(string, int)>("SELECT badge_id,badge_slot FROM user_badges WHERE user_id=7 ORDER BY badge_id"));
         }
+    }
+
+    [RoomComponentDatabaseFact]
+    public void GiftDeliveryKeepsAQuestChangeAfterReadingTheRecipientsStats()
+    {
+        using var fixture = new Fixture();
+        using var other = fixture.Database.Connection();
+        var rewards = new ClubRewards(fixture.Database, null!, null!, null!, null!, TimeProvider.System, null!);
+        fixture.Habbo.Credits = 20;
+
+        Assert.True(rewards.Charge(fixture.Habbo, 5, deliver: (connection, transaction) =>
+        {
+            connection.ExecuteScalar<int>("SELECT GiftsReceived FROM user_statistics WHERE id=7", transaction: transaction);
+            other.Execute("UPDATE user_statistics SET quest_id=115 WHERE id=7");
+
+            return connection.Execute("UPDATE user_statistics SET GiftsReceived=GiftsReceived+1 WHERE id=7", transaction: transaction) == 1;
+        }));
+
+        Assert.Equal((115, 1), other.QuerySingle<(int, int)>("SELECT quest_id,GiftsReceived FROM user_statistics WHERE id=7"));
+        Assert.Equal(15, other.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+    }
+
+    [RoomComponentDatabaseFact]
+    public void LostChargeCommitReplyCannotRefundThePurchaseOnLogout()
+    {
+        using var fixture = new Fixture();
+        var user = fixture.Habbo;
+        user.Credits = 20;
+        user.Duckets = 10;
+        var database = new MarketplaceCommitFaultDatabase(fixture.Database, commit: true);
+        var rewards = new ClubRewards(database, null!, null!, null!, null!, TimeProvider.System, null!);
+
+        Assert.Throws<MarketplaceCommitFaultDatabase.CommitFailure>(() => rewards.Charge(user, 5, 3));
+        user.Persistence.Save(user);
+
+        using var connection = fixture.Database.Connection();
+        Assert.Equal(15, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+        Assert.Equal(7, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));
+        Assert.True(fixture.Client.Closed.IsCancellationRequested);
+    }
+
+    [RoomComponentDatabaseFact]
+    public void LostQuestCommitReplyCannotReopenTheQuestOnLogout()
+    {
+        using var fixture = new Fixture();
+        using var connection = fixture.Database.Connection();
+        connection.Execute("CREATE TABLE user_quests (user_id INT, quest_id INT, progress INT); INSERT INTO user_quests VALUES(7,115,0); UPDATE user_statistics SET quest_id=115 WHERE id=7");
+        var user = fixture.Habbo;
+        user.HabboStats!.QuestId = 115;
+        user.Duckets = 5;
+        var quest = new Quest(115, "social", 3, QuestType.SocialFriend, 1, "REQUESTFRIEND", 10, "", 0);
+        var store = new QuestProgressStore(new MarketplaceCommitFaultDatabase(fixture.Database, commit: true));
+
+        Assert.Throws<MarketplaceCommitFaultDatabase.CommitFailure>(() => store.SaveProgress(user, quest, 1, true));
+        user.Persistence.Save(user);
+
+        Assert.Equal(0, connection.QuerySingle<int>("SELECT quest_id FROM user_statistics WHERE id=7"));
+        Assert.Equal(15, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));
+    }
+
+    [RoomComponentDatabaseFact]
+    public void LostLevelCommitReplyCannotEraseTheScoreOnLogout()
+    {
+        using var fixture = new Fixture();
+        var achievement = new Achievement { Id = 1, GroupName = Group, Category = "identity" };
+        achievement.AddLevel(new AchievementLevel(1, 20, 7, 2));
+        var manager = fixture.Manager(achievement: achievement, database: new MarketplaceCommitFaultDatabase(fixture.Database, commit: true));
+        Assert.False(manager.ProgressAchievement(fixture.Client, Group, 1));
+
+        Assert.Throws<MarketplaceCommitFaultDatabase.CommitFailure>(() => manager.ProgressAchievement(fixture.Client, Group, 1));
+        fixture.Habbo.Persistence.Save(fixture.Habbo);
+
+        Assert.Equal((1, 2), fixture.Stored());
+        Assert.Equal((0, 7), fixture.StoredAward());
+        Assert.Equal(20, fixture.VaultDuckets());
     }
 
     // Cumulative thresholds 1, 5, 10 and 50 with mixed rewards.
@@ -472,17 +631,19 @@ public sealed class AchievementPersistenceTests
 
         public List<(string Previous, string Badge)> Replaced { get; } = [];
 
-        public AchievementManager Manager(Func<Task>? giveBadge = null, Achievement? achievement = null, IBadgeManager? badges = null)
+        public AchievementManager Manager(Func<Task>? giveBadge = null, Achievement? achievement = null, IBadgeManager? badges = null, IDatabase? database = null)
         {
             badges ??= CatalogSnapshotTestSupport.Proxy<IBadgeManager>((method, args) =>
             {
-                if (method != "ReplaceBadge") {
+                if (method != "PrepareReplacement") {
                     throw new InvalidOperationException(method);
                 }
 
                 Replaced.Add(((string)args[1]!, (string)args[2]!));
 
-                return Replace(giveBadge?.Invoke() ?? Task.CompletedTask);
+                giveBadge?.Invoke().GetAwaiter().GetResult();
+
+                return null;
             });
             var messenger = CatalogSnapshotTestSupport.Proxy<IMessengerDataLoader>((method, args) =>
             {
@@ -494,7 +655,7 @@ public sealed class AchievementPersistenceTests
 
                 return null;
             });
-            var manager = new AchievementManager(null!, Database, badges, CatalogSnapshotTestSupport.Proxy<ITalentTrackProgressionService>((method, _) => method == "Progress" ? null : throw new InvalidOperationException(method)),
+            var manager = new AchievementManager(null!, database ?? Database, badges, CatalogSnapshotTestSupport.Proxy<ITalentTrackProgressionService>((method, _) => method == "Progress" ? null : throw new InvalidOperationException(method)),
                 messenger);
 
             if (achievement == null) {
@@ -505,13 +666,6 @@ public sealed class AchievementPersistenceTests
             manager.Achievements.Add(Group, achievement);
 
             return manager;
-        }
-
-        private static async Task<bool> Replace(Task badge)
-        {
-            await badge;
-
-            return false;
         }
 
         public int StoredLevels()

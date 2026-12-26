@@ -459,7 +459,7 @@ public sealed class DatabaseWiredChestStore(IDatabase database, IItemDataManager
         UserCurrencyStore.Set(connection, userId, ActivityPointType.Diamonds, diamondBalance - cost, transaction);
         // The user's selected usable capacity stays unchanged; the upgraded maximum grows.
         connection.Execute("UPDATE wired_chests SET capacity_level=capacity_level+@count WHERE item_id=@Id", new { count, chest.Id }, transaction);
-        transaction.Commit();
+        MarketplaceCommit.Complete(database, connection, transaction, userId, "upgrade");
 
         return new(0, creditBalance - cost, diamondBalance - cost);
     }

@@ -699,9 +699,9 @@ public sealed class QuestCampaignTests
 
         public void Cancel(int userId, Quest quest) => Cancelled.Add(quest.Id);
 
-        public bool SaveProgress(int userId, Quest quest, int progress, bool completed)
+        public bool SaveProgress(Habbo user, Quest quest, int progress, bool completed)
         {
-            Saved.Add((userId, quest.Id, progress, completed));
+            Saved.Add((user.Id, quest.Id, progress, completed));
 
             return true;
         }

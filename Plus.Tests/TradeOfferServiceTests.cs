@@ -478,8 +478,6 @@ public sealed class TradeOfferServiceTests
         public bool Start() => true;
         public bool Stop() => true;
         public Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet) => manager.TryExecutePacket(client, messageId, packet);
-        public bool ModifyOutgoingPacket(GameClient client, IOutgoingPacket packet) => true;
-        public bool HasOutgoingPacketInjectors(uint messageId) => false;
     }
 
     private sealed class RecordingOffers(List<string> calls) : ITradeRequestService

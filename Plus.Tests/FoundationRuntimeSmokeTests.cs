@@ -184,7 +184,7 @@ public sealed class FoundationRuntimeSmokeTests(ITestOutputHelper output)
         });
     }
 
-    private static void Seed(MySqlConnection connection) => connection.Execute("""
+    internal static void Seed(MySqlConnection connection) => connection.Execute("""
         INSERT INTO users (id, username, auth_ticket, look, motto, account_created, last_online) VALUES
             (7, 'smoke_owner', '', 'hd-180-1.ch-210-66.lg-270-82', 'smoke', '2020-01-02 03:04:05', '2026-01-02 03:04:05'),
             (8, 'smoke_other', '', 'hd-180-1', '', '2020-01-02 03:04:05', '2026-01-02 03:04:05');

@@ -91,28 +91,6 @@ public class IndustryPracticeTests
     }
 
     [Fact]
-    public void RoomCycleResetsLagWhenThePreviousPassFinished()
-    {
-        var tick = RoomCycle.Next(workInProgress: false, lag: 4);
-        Assert.True(tick.Start);
-        Assert.Equal(0, tick.Lag);
-        Assert.False(tick.Crashed);
-    }
-
-    [Fact]
-    public void RoomCycleCrashesOnTheThirtiethMissedPass()
-    {
-        var stillWorking = RoomCycle.Next(workInProgress: true, lag: 28);
-        var crashed = RoomCycle.Next(workInProgress: true, lag: 29);
-
-        Assert.False(stillWorking.Crashed);
-        Assert.Equal(29, stillWorking.Lag);
-        Assert.True(crashed.Crashed);
-        Assert.Equal(30, crashed.Lag);
-        Assert.False(crashed.Start);
-    }
-
-    [Fact]
     public void TryCrackCountsEachHitOnceUnderOverlap()
     {
         var data = new CrackableDataFormat();
@@ -144,7 +122,6 @@ public class IndustryPracticeTests
     private sealed class RecordingPacket : Plus.HabboHotel.GameClients.IOutgoingPacket
     {
         public List<object> Writes { get; } = new();
-        public int MessageId { get; set; }
         public ReadOnlyMemory<byte> Buffer => ReadOnlyMemory<byte>.Empty;
         public void WriteByte(byte value) => Writes.Add(value);
         public void WriteShort(short value) => Writes.Add(value);

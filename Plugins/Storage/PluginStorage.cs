@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MySqlConnector;
 using Plus.Database;
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins.Storage;
@@ -18,6 +19,7 @@ internal sealed partial class PluginStorage : IPluginStorage
 {
     private const int PlayerChunk = 500;
     private const int KeyTextLength = 191;
+    private const string ClaimKey = "claim a once-only key";
 
     private const int OldKeysPerDelete = 5000;
 
@@ -193,40 +195,36 @@ internal sealed partial class PluginStorage : IPluginStorage
         });
     }
 
-    public async Task<bool> TryClaimAsync(string pluginId, string key, bool keepForever)
+    public async Task<CallOutcome> GrantAsync(string pluginId, string key, bool keepForever, Func<PluginGrantKey?, Task<CallOutcome>> apply)
     {
         PluginTable.CheckPluginId(pluginId);
         var hash = KeyHash(key);
+
+        // A replay must succeed even if the player can no longer afford the action.
+        var done = await Guard(pluginId, ClaimKey, async () =>
+        {
+            await using var connection = await OpenAsync();
+
+            return await connection.ExecuteScalarAsync<bool>("SELECT EXISTS(SELECT 1 FROM plugin_once_keys WHERE plugin_id = @pluginId AND key_hash = @hash)",
+                new { pluginId, hash });
+        });
+
+        if (done) {
+            return CallStatus.AlreadyDone;
+        }
+
         var text = key.Length <= KeyTextLength ? key : key[..(char.IsHighSurrogate(key[KeyTextLength - 1]) ? KeyTextLength - 1 : KeyTextLength)];
 
-        return await Guard(pluginId, "claim a once-only key", async () =>
-        {
-            await using var connection = await OpenAsync();
-
-            try {
-                await connection.ExecuteAsync("INSERT INTO plugin_once_keys (plugin_id, key_hash, key_text, keep_forever, created_at) " +
-                                              "VALUES (@pluginId, @hash, @text, @keepForever, @now)",
-                    new { pluginId, hash, text, keepForever, now = _clock.GetUtcNow().UtcDateTime });
-
-                return true;
+        try {
+            return await apply(new PluginGrantKey(pluginId, hash, text, keepForever, _clock.GetUtcNow().UtcDateTime));
+        }
+        catch (PluginGrantKey.ClaimFailed error) {
+            if (error.InnerException is MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry }) {
+                return CallStatus.AlreadyDone;
             }
-            catch (MySqlException e) when (e.ErrorCode == MySqlErrorCode.DuplicateKeyEntry) {
-                return false;
-            }
-        });
-    }
 
-    public async Task ReleaseAsync(string pluginId, string key)
-    {
-        PluginTable.CheckPluginId(pluginId);
-        var hash = KeyHash(key);
-
-        await Guard(pluginId, "give back a once-only key", async () =>
-        {
-            await using var connection = await OpenAsync();
-
-            return await connection.ExecuteAsync("DELETE FROM plugin_once_keys WHERE plugin_id = @pluginId AND key_hash = @hash", new { pluginId, hash });
-        });
+            throw StorageError(pluginId, ClaimKey, error);
+        }
     }
 
     /// <summary>Deletes the once-only keys that are older than <see cref="PluginOptions.OnceKeyDays"/> and not kept for ever. Returns how many.</summary>
@@ -294,12 +292,17 @@ internal sealed partial class PluginStorage : IPluginStorage
             return await work();
         }
         catch (Exception e) when (e is not PluginStorageException) {
-            _logger.LogWarning(e, "Plugin {Plugin} storage could not {Action}", pluginId, action);
-
-            throw new PluginStorageException(TookTooLong(e)
-                ? $"The storage could not {action}. The query took too long and was stopped."
-                : $"The storage could not {action}.");
+            throw StorageError(pluginId, action, e);
         }
+    }
+
+    private PluginStorageException StorageError(string pluginId, string action, Exception error)
+    {
+        _logger.LogWarning(error, "Plugin {Plugin} storage could not {Action}", pluginId, action);
+
+        return new PluginStorageException(TookTooLong(error)
+            ? $"The storage could not {action}. The query took too long and was stopped."
+            : $"The storage could not {action}.");
     }
 
     private static bool TookTooLong(Exception e) => e switch

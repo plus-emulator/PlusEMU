@@ -1,4 +1,7 @@
 using System.Reflection;
+using Dapper;
+using Microsoft.Extensions.Logging.Abstractions;
+using MySqlConnector;
 using Plus.Communication.Packets.Incoming.Catalog;
 using Plus.Communication.Packets.Incoming.Navigator;
 using Plus.Communication.Packets.Outgoing;
@@ -9,6 +12,7 @@ using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.Navigator;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Filter;
+using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Inventory;
 using Plus.HabboHotel.Users.Inventory.Badges;
@@ -20,15 +24,63 @@ public sealed class RoomPromotionServiceTests
 {
     private static readonly DateTimeOffset Now = new(2040, 12, 31, 23, 0, 0, TimeSpan.Zero);
 
+    [FoundationRuntimeDatabaseFact]
+    public Task PromotionBadgeCommitsWithThePromotionAndCharge() => FoundationRuntimeDatabase.Run(async (database, connection) =>
+    {
+        connection.Execute("""
+            INSERT INTO users (id, username, credits) VALUES (7, 'owner', 100);
+            INSERT INTO rooms (id, owner, model_name) VALUES (42, 7, 'model_a');
+            CREATE TRIGGER reject_badge BEFORE INSERT ON user_badges FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='badge failed'
+            """);
+        var badges = new BadgeManager(database, null!, NullLogger<BadgeManager>.Instance);
+        await badges.Init();
+        var context = new Context(credits: 3, badges: badges, store: new RoomPromotionStore(database),
+            rewards: new ClubRewards(database, null!, null!, null!, null!, TimeProvider.System, null!));
+        context.Habbo.Inventory!.Badges.RemoveBadge("RADZZ");
+        context.Habbo.Client = context.Client;
+        var request = new PurchaseRoomPromotionRequest(1, 2, 42, "title", "details", 9);
+
+        try {
+            context.Service.Purchase(context.Client, request);
+        }
+        catch (MySqlException error) when (error.SqlState == "45000") { }
+
+        Assert.Equal(100, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+        Assert.Empty(connection.Query<int>("SELECT room_id FROM room_promotions"));
+        Assert.Empty(connection.Query<int>("SELECT id FROM user_badges"));
+        AssertNothingBought(context);
+        Assert.False(context.Habbo.Inventory.Badges.HasBadge("RADZZ"));
+        Assert.Equal(0, context.StatusUpdates);
+
+        connection.Execute("DROP TRIGGER reject_badge");
+        context.Sent.Clear();
+        context.Service.Purchase(context.Client, request);
+
+        Assert.Equal(97, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+        Assert.Equal(97, context.Habbo.Credits);
+        Assert.Equal("title", connection.QuerySingle<string>("SELECT title FROM room_promotions WHERE room_id=42"));
+        Assert.Equal("RADZZ", connection.QuerySingle<string>("SELECT badge_id FROM user_badges WHERE user_id=7"));
+        Assert.True(context.Habbo.Inventory.Badges.HasBadge("RADZZ"));
+        Assert.Equal(1, context.StatusUpdates);
+        Assert.Equal([ServerPacketHeader.BadgesComposer, ServerPacketHeader.HabboUserBadgesComposer, ServerPacketHeader.FurniListNotificationComposer,
+            ServerPacketHeader.CreditBalanceComposer, ServerPacketHeader.PurchaseOKComposer], context.Sent.Select(packet => packet.Header).ToArray());
+
+        connection.Execute("CREATE TRIGGER reject_badge BEFORE INSERT ON user_badges FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='duplicate grant'");
+        context.Sent.Clear();
+        context.Service.Purchase(context.Client, request);
+        Assert.Equal(94, context.Habbo.Credits);
+        Assert.Equal([ServerPacketHeader.CreditBalanceComposer, ServerPacketHeader.PurchaseOKComposer], context.Sent.Select(packet => packet.Header).ToArray());
+    });
+
     [Fact]
-    public async Task NonOwnerAndMissingRoomDoNotPersistOrSend()
+    public void NonOwnerAndMissingRoomDoNotPersistOrSend()
     {
         var context = new Context();
         context.Data.OwnerId = 99;
-        await context.Service.Purchase(context.Client, new(1, 2, 42, "title", "details", 9));
+        context.Service.Purchase(context.Client, new(1, 2, 42, "title", "details", 9));
         context.Service.Edit(context.Client, new(42, "title", "details"));
         context.Loader.Data = null;
-        await context.Service.Purchase(context.Client, new(1, 2, 42, "title", "details", 9));
+        context.Service.Purchase(context.Client, new(1, 2, 42, "title", "details", 9));
         Assert.Equal(0, context.Store.Writes);
         Assert.Equal(0, context.Rewards.Charges);
         Assert.Equal(0, context.Clock.Reads);
@@ -36,11 +88,11 @@ public sealed class RoomPromotionServiceTests
     }
 
     [Fact]
-    public async Task PurchaseWithoutACatalogOfferIsNotFree()
+    public void PurchaseWithoutACatalogOfferIsNotFree()
     {
         var context = new Context(credits: 3, points: 15);
 
-        await context.Service.Purchase(context.Client, new(0, 0, 42, "title", "details", 9));
+        context.Service.Purchase(context.Client, new(0, 0, 42, "title", "details", 9));
 
         AssertNothingBought(context);
     }
@@ -53,7 +105,7 @@ public sealed class RoomPromotionServiceTests
     [InlineData("disabled offer")]
     [InlineData("disabled page")]
     [InlineData("club offer")]
-    public async Task WrongOfferBuysNothing(string wrong)
+    public void WrongOfferBuysNothing(string wrong)
     {
         var context = new Context(credits: 3, points: 15);
         var pageId = 1;
@@ -83,7 +135,7 @@ public sealed class RoomPromotionServiceTests
                 break;
         }
 
-        await context.Service.Purchase(context.Client, new(pageId, offerId, 42, "title", "details", 9));
+        context.Service.Purchase(context.Client, new(pageId, offerId, 42, "title", "details", 9));
 
         AssertNothingBought(context);
     }
@@ -91,13 +143,13 @@ public sealed class RoomPromotionServiceTests
     [Theory]
     [InlineData(2, 50)]
     [InlineData(100, 14)]
-    public async Task NotEnoughBalanceBuysNothing(int credits, int duckets)
+    public void NotEnoughBalanceBuysNothing(int credits, int duckets)
     {
         var context = new Context(credits: 3, points: 15);
         context.Habbo.Credits = credits;
         context.Habbo.Duckets = duckets;
 
-        await context.Service.Purchase(context.Client, new(1, 2, 42, "title", "details", 9));
+        context.Service.Purchase(context.Client, new(1, 2, 42, "title", "details", 9));
 
         AssertNothingBought(context, credits, duckets);
     }
@@ -108,25 +160,25 @@ public sealed class RoomPromotionServiceTests
     [InlineData(9, "title", "")]
     [InlineData(11, "title", "details")]
     [InlineData(-1, "title", "details")]
-    public async Task InvalidCategoryOrTextBuysNothing(int categoryId, string name, string description)
+    public void InvalidCategoryOrTextBuysNothing(int categoryId, string name, string description)
     {
         var context = new Context(credits: 3, points: 15);
         description = description.Length == 0 ? new string('d', 101) : description;
 
-        await context.Service.Purchase(context.Client, new(1, 2, 42, name, description, categoryId));
+        context.Service.Purchase(context.Client, new(1, 2, 42, name, description, categoryId));
 
         AssertNothingBought(context);
     }
 
     [Fact]
-    public async Task PaidPurchaseChargesTheOfferInTheSameTransactionAndEachExtensionPaysAgain()
+    public void PaidPurchaseChargesTheOfferInTheSameTransactionAndEachExtensionPaysAgain()
     {
         var context = new Context(credits: 3, points: 15);
         context.Habbo.Duckets = 40;
         var name = new string('n', 25);
         var description = new string('d', 100);
 
-        await context.Service.Purchase(context.Client, new(1, 2, 42, name, description, 9));
+        context.Service.Purchase(context.Client, new(1, 2, 42, name, description, 9));
 
         Assert.Equal(1, context.Rewards.Charges);
         Assert.Equal((97, 25), (context.Habbo.Credits, context.Habbo.Duckets));
@@ -138,14 +190,14 @@ public sealed class RoomPromotionServiceTests
         Assert.Contains(context.Sent, packet => packet.Header == ServerPacketHeader.HabboActivityPointNotificationComposer);
         Assert.Equal(1, context.StatusUpdates);
 
-        await context.Service.Purchase(context.Client, new(1, 2, 42, "extended", "details", 10));
+        context.Service.Purchase(context.Client, new(1, 2, 42, "extended", "details", 10));
 
         Assert.Equal(2, context.Rewards.Charges);
         Assert.Equal((94, 10), (context.Habbo.Credits, context.Habbo.Duckets));
         Assert.Equal(Now.AddHours(4), context.Data.Promotion.ExpiresAt);
 
         context.Sent.Clear();
-        await context.Service.Purchase(context.Client, new(1, 2, 42, "extended", "details", 10));
+        context.Service.Purchase(context.Client, new(1, 2, 42, "extended", "details", 10));
 
         Assert.Equal((94, 10), (context.Habbo.Credits, context.Habbo.Duckets));
         Assert.Equal(Now.AddHours(4), context.Data.Promotion.ExpiresAt);
@@ -154,13 +206,13 @@ public sealed class RoomPromotionServiceTests
     }
 
     [Fact]
-    public async Task RefusedChargeSavesAndAnnouncesNothing()
+    public void RefusedChargeSavesAndAnnouncesNothing()
     {
         var context = new Context(credits: 3, points: 15, chargeSucceeds: false);
         var existing = new RoomPromotion("old title", "details", 9, Now, Now.AddMinutes(15), context.Clock);
         context.Data.Promotion = existing;
 
-        await context.Service.Purchase(context.Client, new(1, 2, 42, "new title", "new details", 10));
+        context.Service.Purchase(context.Client, new(1, 2, 42, "new title", "new details", 10));
 
         Assert.Equal(1, context.Rewards.Charges);
         Assert.Equal(0, context.Store.Writes);
@@ -180,13 +232,13 @@ public sealed class RoomPromotionServiceTests
     }
 
     [Fact]
-    public async Task FailedPersistenceLeavesPromotionAndPacketsUnchanged()
+    public void FailedPersistenceLeavesPromotionAndPacketsUnchanged()
     {
         var context = new Context();
         var existing = new RoomPromotion("old", "details", 3, Now, Now.AddMinutes(15), context.Clock);
         context.Data.Promotion = existing;
         context.Store.Fail = true;
-        await Assert.ThrowsAsync<InvalidOperationException>(() => context.Service.Purchase(context.Client, new(1, 2, 42, "new title", "new details", 9)));
+        Assert.Throws<InvalidOperationException>(() => context.Service.Purchase(context.Client, new(1, 2, 42, "new title", "new details", 9)));
         Assert.Throws<InvalidOperationException>(() => context.Service.Edit(context.Client, new(42, "edited", "edited details")));
         Assert.Same(existing, context.Data.Promotion);
         Assert.Equal("old", existing.Name);
@@ -195,7 +247,7 @@ public sealed class RoomPromotionServiceTests
     }
 
     [Fact]
-    public async Task PurchaseAndExtensionPublishAfterPersistenceUsingOneClockRead()
+    public void PurchaseAndExtensionPublishAfterPersistenceUsingOneClockRead()
     {
         var context = new Context();
         context.Store.BeforeWrite = () =>
@@ -203,7 +255,7 @@ public sealed class RoomPromotionServiceTests
             Assert.Null(context.Data.Promotion);
             Assert.Empty(context.Sent);
         };
-        await context.Service.Purchase(context.Client, new(1, 2, 42, "title", "details", 9));
+        context.Service.Purchase(context.Client, new(1, 2, 42, "title", "details", 9));
         var first = context.Data.Promotion;
         Assert.Equal(Now, first.StartedAt);
         Assert.Equal(Now.AddMinutes(120), first.ExpiresAt);
@@ -212,7 +264,7 @@ public sealed class RoomPromotionServiceTests
         Assert.Single(context.Sent);
 
         context.Store.BeforeWrite = () => Assert.Same(first, context.Data.Promotion);
-        await context.Service.Purchase(context.Client, new(1, 2, 42, "extended", "details", 10));
+        context.Service.Purchase(context.Client, new(1, 2, 42, "extended", "details", 10));
         Assert.Equal(Now, context.Data.Promotion.StartedAt);
         Assert.Equal(Now.AddHours(4), context.Data.Promotion.ExpiresAt);
         Assert.Equal(10, context.Data.Promotion.CategoryId);
@@ -262,7 +314,8 @@ public sealed class RoomPromotionServiceTests
         public CatalogPage Page { get; } = new() { Id = 1, Enabled = true, Layout = "roomads" };
         public CatalogOffer Offer { get; }
 
-        public Context(int credits = 0, int points = 0, bool chargeSucceeds = true)
+        public Context(int credits = 0, int points = 0, bool chargeSucceeds = true, IBadgeManager? badges = null,
+            IRoomPromotionStore? store = null, IClubRewards? rewards = null)
         {
             Loader = new() { Data = Data };
             Rewards = new(chargeSucceeds);
@@ -294,10 +347,10 @@ public sealed class RoomPromotionServiceTests
                 new(9, "roomads_view", "promotion_parties_music", "Parties & Music", true, 1, "", NavigatorViewMode.Regular, "promotion_category", "SHOW_MORE", 1),
                 new(10, "roomads_view", "promotion_roleplay", "Role Play", true, 1, "", NavigatorViewMode.Regular, "promotion_category", "SHOW_MORE", 2)
             ];
-            Service = new(Loader, Proxy<IRoomManager>((_, args) => { args[1] = null; return false; }), Store,
+            Service = new(Loader, Proxy<IRoomManager>((_, args) => { args[1] = null; return false; }), store ?? Store,
                 Proxy<IWordFilterManager>((_, args) => args[0]),
                 Proxy<ISettingsManager>((_, _) => "120"),
-                Proxy<IBadgeManager>((_, _) => throw new InvalidOperationException("Unexpected badge write.")),
+                badges ?? new BadgeManager(null!, null!, NullLogger<BadgeManager>.Instance),
                 Proxy<IMessengerDataLoader>((method, _) =>
                 {
                     if (method == nameof(IMessengerDataLoader.BroadcastStatusUpdate)) {
@@ -305,7 +358,7 @@ public sealed class RoomPromotionServiceTests
                     }
 
                     return null;
-                }), catalog, Rewards,
+                }), catalog, rewards ?? Rewards,
                 Proxy<INavigatorManager>((method, _) => method == "get_EventCategories" ? categories : null), Clock);
         }
     }
@@ -367,12 +420,7 @@ public sealed class RoomPromotionServiceTests
     {
         public PurchaseRoomPromotionRequest? PurchaseRequest { get; private set; }
         public EditRoomPromotionRequest? EditRequest { get; private set; }
-        public Task Purchase(Plus.HabboHotel.GameClients.GameClient session, PurchaseRoomPromotionRequest request)
-        {
-            PurchaseRequest = request;
-
-            return Task.CompletedTask;
-        }
+        public void Purchase(Plus.HabboHotel.GameClients.GameClient session, PurchaseRoomPromotionRequest request) => PurchaseRequest = request;
         public void Edit(Plus.HabboHotel.GameClients.GameClient session, EditRoomPromotionRequest request) => EditRequest = request;
     }
 

@@ -1,6 +1,5 @@
 using System.Diagnostics;
-using System.IO.Pipes;
-using System.Reflection;
+using Plus.Core.Processes;
 using Plus.PluginHost;
 
 namespace Plus.Plugins;
@@ -21,54 +20,21 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
     }
 
     /// <summary>The launcher for a running emulator: it starts its own executable again.</summary>
-    public static PluginProcessLauncher ForThisProcess()
-    {
-        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("The path of the emulator executable is not known.");
-        var startedThroughDotnet = Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
-
-        return startedThroughDotnet
-            ? new(executable, [Assembly.GetEntryAssembly()!.Location, PluginHostProgram.Switch])
-            : new(executable, [PluginHostProgram.Switch]);
-    }
+    public static PluginProcessLauncher ForThisProcess() => new(ChildProcess.Executable, ChildProcess.Arguments(PluginHostProgram.Switch));
 
     public IPluginChild Start(string group, int memoryLimitMb, PluginOptions options)
     {
-        var toChild = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
-        var fromChild = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        var start = new ProcessStartInfo(_executable)
+        {
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        start.Environment["DOTNET_GCHeapHardLimit"] = ((long)(memoryLimitMb * HeapShareOfMemoryLimit) * 1024 * 1024).ToString("X");
+        start.Environment["DOTNET_gcServer"] = "0";
+        var (process, toChild, fromChild) = ChildProcess.Start(start, _leadingArguments);
 
-        try {
-            var start = new ProcessStartInfo(_executable)
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            };
-
-            foreach (var argument in _leadingArguments) {
-                start.ArgumentList.Add(argument);
-            }
-
-            start.ArgumentList.Add(toChild.GetClientHandleAsString());
-            start.ArgumentList.Add(fromChild.GetClientHandleAsString());
-            start.Environment["DOTNET_GCHeapHardLimit"] = ((long)(memoryLimitMb * HeapShareOfMemoryLimit) * 1024 * 1024).ToString("X");
-            start.Environment["DOTNET_gcServer"] = "0";
-
-            var process = Process.Start(start) ?? throw new InvalidOperationException("The plugin process did not start.");
-
-            return new Child(process, toChild, fromChild);
-        }
-        catch {
-            toChild.Dispose();
-            fromChild.Dispose();
-
-            throw;
-        }
-        finally {
-            toChild.DisposeLocalCopyOfClientHandle();
-            fromChild.DisposeLocalCopyOfClientHandle();
-        }
+        return new Child(process, toChild, fromChild);
     }
 
     private sealed class Child : IPluginChild
@@ -143,13 +109,7 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
                 return;
             }
 
-            try {
-                if (!_process.HasExited) {
-                    _process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException or NotSupportedException) {
-            }
+            ChildProcess.Kill(_process);
         }
 
         public void Dispose()

@@ -18,12 +18,15 @@ public class Pet
     public bool AllowBreeding;
     public string Color;
     public DateTimeOffset? CreatedAt;
-    public PetDatabaseUpdateState DbState;
+    public volatile PetDatabaseUpdateState DbState;
+    internal int Placement;
+    internal volatile Task<bool?>? Meal;
 
     public int Energy;
     public int Experience;
 
-    public int[] ExperienceLevels = { 100, 200, 400, 600, 900, 1300, 1800, 2400, 3200, 4300, 7200, 8500, 10100, 13300, 17500, 23000, 51900, 75000, 128000, 150000 };
+    internal const int MaxExperience = 150_000;
+    public int[] ExperienceLevels = { 100, 200, 400, 600, 900, 1300, 1800, 2400, 3200, 4300, 7200, 8500, 10100, 13300, 17500, 23000, 51900, 75000, 128000, MaxExperience };
 
     public string GnomeClothing;
     public int HairDye;
@@ -95,6 +98,7 @@ public class Pet
             return;
         }
 
+        Interlocked.Increment(ref Placement);
         _room = null;
         _clients = null;
         _rewards = null;
@@ -151,12 +155,9 @@ public class Pet
         Respect++;
         Nutrition = Math.Min(MaxNutrition, Nutrition + 10);
         Room.SendPacket(new RespectPetNotificationComposer(VirtualId, PetId, Name, Color));
+        DbState = PetDatabaseUpdateState.NeedsUpdate;
 
-        if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-            DbState = PetDatabaseUpdateState.NeedsUpdate;
-        }
-
-        if (Experience <= 150000) {
+        if (Experience <= MaxExperience) {
             Addexperience(10);
         }
     }
@@ -166,17 +167,15 @@ public class Pet
         var before = Level;
         Experience = Experience + amount;
 
-        if (Experience > 150000) {
-            Experience = 150000;
+        if (Experience > MaxExperience) {
+            Experience = MaxExperience;
 
             if (Room != null) {
                 Room.SendPacket(new AddExperiencePointsComposer(PetId, VirtualId, amount));
             }
         }
         else {
-            if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-                DbState = PetDatabaseUpdateState.NeedsUpdate;
-            }
+            DbState = PetDatabaseUpdateState.NeedsUpdate;
 
             if (Room != null) {
                 Room.SendPacket(new AddExperiencePointsComposer(PetId, VirtualId, amount));
@@ -221,10 +220,7 @@ public class Pet
             }
 
             Energy++;
-
-            if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-                DbState = PetDatabaseUpdateState.NeedsUpdate;
-            }
+            DbState = PetDatabaseUpdateState.NeedsUpdate;
 
             return;
         }
@@ -236,18 +232,12 @@ public class Pet
     public void Feed(int energy)
     {
         Energy += energy;
-
-        if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-            DbState = PetDatabaseUpdateState.NeedsUpdate;
-        }
+        DbState = PetDatabaseUpdateState.NeedsUpdate;
     }
 
     public void SpendEnergy(int amount)
     {
         Energy = Math.Max(0, Energy - amount);
-
-        if (DbState != PetDatabaseUpdateState.NeedsInsert) {
-            DbState = PetDatabaseUpdateState.NeedsUpdate;
-        }
+        DbState = PetDatabaseUpdateState.NeedsUpdate;
     }
 }

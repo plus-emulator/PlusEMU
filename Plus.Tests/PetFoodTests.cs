@@ -138,8 +138,7 @@ public partial class PlacedFurniRoomTests
 
         Assert.Null(_room.GetRoomItemHandler().GetItem(70));
         Assert.Contains(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectRemoveComposer);
-        Assert.Empty(store.Deleted);
-        store.FailNextDelete = true;
+        Assert.Equal([(70u, RoomId)], store.Deleted);
         _room.GetRoomItemHandler().Dispose();
         Assert.Equal([(70u, RoomId)], store.Deleted);
         Assert.Equal(20 + 5 * 38, pet.Energy);
@@ -303,13 +302,16 @@ public partial class PlacedFurniRoomTests
         return store;
     }
 
-    private sealed class TemporaryStoreFailure : System.Data.Common.DbException
-    {
-        public override bool IsTransient => true;
-    }
-
     private sealed class DeletingItemStore : IRoomItemStore
     {
+        public Task<bool?> FeedPet(PetMeal meal)
+        {
+            if (meal.Bites == PetFood.Bites) {
+                Deleted.Add((meal.ItemId, meal.RoomId));
+            }
+
+            return Task.FromResult<bool?>(true);
+        }
         public List<(uint ItemId, uint RoomId)> Deleted { get; } = [];
         public void AssignOwner(uint itemId, int userId) { }
         public void ClearRoom(uint itemId) { }
@@ -317,17 +319,5 @@ public partial class PlacedFurniRoomTests
         public void SaveMoved(IReadOnlyList<RoomItemSave> items) { }
         public void PlaceFloor(uint itemId, uint roomId, int x, int y, double z, int rotation) { }
         public void PlaceWall(uint itemId, uint roomId, int x, int y, double z, int rotation, string wallPosition) { }
-        public bool FailNextDelete { get; set; }
-
-        public void DeleteConsumed(uint roomId, IReadOnlyCollection<uint> itemIds)
-        {
-            if (FailNextDelete) {
-                FailNextDelete = false;
-
-                throw new TemporaryStoreFailure();
-            }
-
-            Deleted.AddRange(itemIds.Select(id => (id, roomId)));
-        }
     }
 }

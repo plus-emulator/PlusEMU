@@ -2,6 +2,7 @@ using System.Data;
 using Dapper;
 using MySqlConnector;
 using Plus.Database;
+using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Catalog.BuildersClub;
 using Xunit;
 
@@ -46,9 +47,10 @@ public sealed class BuildersClubDatabaseTests
             var expiry = new DateTimeOffset(2040, 1, 2, 3, 4, 5, TimeSpan.Zero);
             connection.Execute("INSERT INTO user_builders_club (user_id, expires_at, furni_limit, furni_addon) VALUES (7, @expiry, 1000, 45)", new { expiry = expiry.UtcDateTime });
 
-            var placed = store.Create(19348, 7, "255,255,255");
-            var stored = store.Create(19348, 7, "");
-            connection.Execute("UPDATE items SET room_id = 42 WHERE id = @placed", new { placed });
+            var item = new Item { Definition = new() { Id = 19348 }, UserId = 7, RoomId = 42 };
+            var placed = store.Create(item, "255,255,255");
+            item.RoomId = 0;
+            var stored = store.Create(item, "");
 
             Assert.Equal(new BuildersClubMembership(expiry, 1000, 45), store.Membership(7));
             Assert.Null(store.Membership(8));

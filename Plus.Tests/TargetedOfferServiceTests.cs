@@ -162,11 +162,11 @@ public sealed class TargetedOfferServiceTests
     }
 
     [Fact]
-    public async Task APurchaseSellsTheCatalogOfferAtTheTargetedPriceTimesTheAmount()
+    public void APurchaseSellsTheCatalogOfferAtTheTargetedPriceTimesTheAmount()
     {
         var context = Context([Winter()], [CatalogOffer(30, "chair_offer")]);
 
-        await context.Service.Purchase(context.Client, 3, 2);
+        context.Service.Purchase(context.Client, 3, 2);
 
         var purchase = Assert.Single(context.Purchases.Calls);
         Assert.Equal(7, purchase.Page.Id);
@@ -188,11 +188,11 @@ public sealed class TargetedOfferServiceTests
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(4)]
-    public async Task APurchaseOutsideOneToWhatIsLeftTakesNothing(int amount)
+    public void APurchaseOutsideOneToWhatIsLeftTakesNothing(int amount)
     {
         var context = Context([Winter()], [CatalogOffer(30, "chair_offer")]);
 
-        await context.Service.Purchase(context.Client, 3, amount);
+        context.Service.Purchase(context.Client, 3, amount);
 
         Assert.Empty(context.Purchases.Calls);
     }
@@ -203,7 +203,7 @@ public sealed class TargetedOfferServiceTests
     [InlineData(3, false, 33)]
     [InlineData(250, false, 1)]
     [InlineData(1, true, 50)]
-    public async Task OnePurchaseCreatesNoMoreFurniThanTheCatalogDoes(int amountPerProduct, bool bundle, int most)
+    public void OnePurchaseCreatesNoMoreFurniThanTheCatalogDoes(int amountPerProduct, bool bundle, int most)
     {
         var offer = CatalogOffer(30, "chair_offer");
         var product = new CatalogProduct { Type = CatalogProductType.Furni, Definition = Definition(30, "chair"), Amount = amountPerProduct };
@@ -211,10 +211,10 @@ public sealed class TargetedOfferServiceTests
         var context = Context([Winter() with { PurchaseLimit = 5000, Price = new(1, 0, 0) }], [offer]);
 
         context.Service.SendNext(context.Client);
-        await context.Service.Purchase(context.Client, 3, most + 1);
+        context.Service.Purchase(context.Client, 3, most + 1);
         Assert.Empty(context.Purchases.Calls);
         Assert.Equal(most, Shown(context));
-        await context.Service.Purchase(context.Client, 3, most);
+        context.Service.Purchase(context.Client, 3, most);
 
         Assert.Single(context.Purchases.Calls);
     }
@@ -224,11 +224,11 @@ public sealed class TargetedOfferServiceTests
     [InlineData(100, 5000, true)]
     [InlineData(99, 5000, false)]
     [InlineData(100, 100, false)]
-    public async Task AnOfferSoldUpToTheShownLimitComesBackAsItsBubbleWhileMoreIsLeft(int amount, int limit, bool shownAgain)
+    public void AnOfferSoldUpToTheShownLimitComesBackAsItsBubbleWhileMoreIsLeft(int amount, int limit, bool shownAgain)
     {
         var context = Context([Winter() with { TrackingState = 1, Purchased = 0, PurchaseLimit = limit, Price = new(1, 0, 0) }], [CatalogOffer(30, "chair_offer")]);
 
-        await context.Service.Purchase(context.Client, 3, amount);
+        context.Service.Purchase(context.Client, 3, amount);
 
         if (!shownAgain) {
             Assert.Empty(context.Sent);
@@ -295,7 +295,7 @@ public sealed class TargetedOfferServiceTests
     [InlineData(CatalogProductType.Furni, InteractionType.GuildForum)]
     [InlineData(CatalogProductType.Furni, InteractionType.Trophy)]
     [InlineData(CatalogProductType.Furni, InteractionType.BadgeDisplay)]
-    public async Task AnOfferThatNeedsInputFromTheBuyerIsSkippedAndLoggedOnce(CatalogProductType type, InteractionType interaction)
+    public void AnOfferThatNeedsInputFromTheBuyerIsSkippedAndLoggedOnce(CatalogProductType type, InteractionType interaction)
     {
         var offer = CatalogOffer(30, "input_offer");
         var definition = Definition(30, "input");
@@ -305,7 +305,7 @@ public sealed class TargetedOfferServiceTests
 
         context.Service.SendNext(context.Client);
         context.Service.Send(context.Client, 3);
-        await context.Service.Purchase(context.Client, 3, 1);
+        context.Service.Purchase(context.Client, 3, 1);
 
         Assert.All(context.Sent, packet => Assert.Equal(ServerPacketHeader.TargetedOfferNotFoundComposer, packet.Header));
         Assert.Empty(context.Purchases.Calls);
@@ -313,12 +313,12 @@ public sealed class TargetedOfferServiceTests
     }
 
     [Fact]
-    public async Task AnOfferWithoutAPriceIsSkippedAndLoggedOnce()
+    public void AnOfferWithoutAPriceIsSkippedAndLoggedOnce()
     {
         var context = Context([Winter() with { Price = new(0, 0, 5) }, Offer(5, 50)], [CatalogOffer(30, "chair_offer"), CatalogOffer(50, "lamp_offer")]);
 
         context.Service.SendNext(context.Client);
-        await context.Service.Purchase(context.Client, 3, 1);
+        context.Service.Purchase(context.Client, 3, 1);
 
         Assert.Equal([0, 5], Ints(Single(context, ServerPacketHeader.TargetedOfferComposer), 2));
         Assert.Empty(context.Purchases.Calls);
@@ -338,25 +338,25 @@ public sealed class TargetedOfferServiceTests
     }
 
     [Fact]
-    public async Task AnOfferThatIsNotAvailableIsNotSold()
+    public void AnOfferThatIsNotAvailableIsNotSold()
     {
         var disabled = CatalogOffer(30, "chair_offer");
         disabled.Enabled = false;
         var context = Context([Winter(), Offer(5, 50)], [disabled]);
 
-        await context.Service.Purchase(context.Client, 3, 1);
-        await context.Service.Purchase(context.Client, 5, 1);
-        await context.Service.Purchase(context.Client, 9, 1);
+        context.Service.Purchase(context.Client, 3, 1);
+        context.Service.Purchase(context.Client, 5, 1);
+        context.Service.Purchase(context.Client, 9, 1);
 
         Assert.Empty(context.Purchases.Calls);
     }
 
     [Fact]
-    public async Task APriceThatDoesNotFitIsNotSold()
+    public void APriceThatDoesNotFitIsNotSold()
     {
         var context = Context([Winter() with { Price = new(int.MaxValue / 2 + 1, 0, 0) }], [CatalogOffer(30, "chair_offer")]);
 
-        await context.Service.Purchase(context.Client, 3, 2);
+        context.Service.Purchase(context.Client, 3, 2);
 
         Assert.Empty(context.Purchases.Calls);
     }
@@ -514,15 +514,15 @@ public sealed class TargetedOfferServiceTests
     {
         public List<TargetedPurchase> Calls { get; } = [];
 
-        public Task Purchase(GameClient session, CatalogPurchaseRequest request) => throw new NotSupportedException();
+        public void Purchase(GameClient session, CatalogPurchaseRequest request) => throw new NotSupportedException();
 
-        public Task<bool> PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
+        public bool PurchaseTargeted(GameClient session, CatalogPage page, CatalogOffer offer, int amount, CatalogPrice total,
             Func<IDbConnection, IDbTransaction, bool> claim)
         {
             Calls.Add(new(page, offer, amount, total, claim));
             store.Sold += amount;
 
-            return Task.FromResult(true);
+            return true;
         }
     }
 
@@ -532,12 +532,7 @@ public sealed class TargetedOfferServiceTests
         public void SendNext(GameClient session) => Calls.Add("next");
         public void Send(GameClient session, int offerId) => Calls.Add($"send {offerId}");
         public void SaveState(GameClient session, int offerId, int trackingState) => Calls.Add($"state {offerId} {trackingState}");
-        public Task Purchase(GameClient session, int offerId, int amount)
-        {
-            Calls.Add($"purchase {offerId} x{amount}");
-
-            return Task.CompletedTask;
-        }
+        public void Purchase(GameClient session, int offerId, int amount) => Calls.Add($"purchase {offerId} x{amount}");
     }
 
     private sealed class WarningLog : ILogger<TargetedOfferService>

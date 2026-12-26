@@ -94,7 +94,7 @@ public sealed class FrameConnectionTests
     }
 
     /// <summary>Two connections joined by two pipes, as the emulator and a plugin process are.</summary>
-    private sealed class Link : IDisposable
+    internal sealed class Link : IDisposable
     {
         private readonly AnonymousPipeServerStream _leftToRight = new(PipeDirection.Out);
         private readonly AnonymousPipeServerStream _rightToLeft = new(PipeDirection.Out);

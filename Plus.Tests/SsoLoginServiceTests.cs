@@ -105,20 +105,12 @@ public class SsoLoginServiceTests
     }
 
     [Fact]
-    public async Task SuccessfulLoginPreservesInitializationOrderAndAwaitsRewards()
+    public async Task SuccessfulLoginPreservesInitializationOrderThroughRewards()
     {
-        var rewardCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var world = new LoginWorld(rewardCompletion.Task);
+        using var world = new LoginWorld();
         var (calls, habbo, client, sent, service) = (world.Calls, world.Habbo, world.Client, world.Sent, world.Service);
-
-        var pending = service.Login(client, "valid");
-
-        try {
-            if (pending.IsFaulted) {
-                await pending;
-            }
-
-            Assert.False(pending.IsCompleted);
+        world.CheckRewards = () =>
+        {
             Assert.Equal(new[] { "authenticate", "definitions", "cache", "rewards" }, calls);
             Assert.Equal(new[]
             {
@@ -132,21 +124,11 @@ public class SsoLoginServiceTests
                 ServerPacketHeader.ScrSendUserInfoComposer, ServerPacketHeader.MessengerInitComposer
             }, sent.Select(packet => packet.Header));
             Assert.NotNull(ProcessOf(habbo));
+        };
 
-            rewardCompletion.SetResult();
-            await pending;
-            Assert.Equal(new[] { "tracks", "calendar" }, calls.TakeLast(2));
-        }
-        finally {
-            rewardCompletion.TrySetResult();
+        await service.Login(client, "valid");
 
-            try {
-                await pending;
-            }
-            finally {
-                ProcessOf(habbo)?.Dispose();
-            }
-        }
+        Assert.Equal(new[] { "authenticate", "definitions", "cache", "rewards", "tracks", "calendar" }, calls);
     }
 
     [Fact]
@@ -155,7 +137,7 @@ public class SsoLoginServiceTests
         var events = new RecordingPluginEvents();
         var plugins = new GamePlugins();
         plugins.Attach(events);
-        using var world = new LoginWorld(Task.CompletedTask, plugins: plugins);
+        using var world = new LoginWorld(plugins: plugins);
         var (packets, calls) = (-1, -1);
         events.Told = _ => (packets, calls) = (world.Sent.Count, world.Calls.Count);
 
@@ -191,7 +173,7 @@ public class SsoLoginServiceTests
     [InlineData(true)]
     public async Task LoginTellsTheClientWhetherAShutdownIsPending(bool pending)
     {
-        using var world = new LoginWorld(Task.CompletedTask, pending ? TestPlannedShutdown.Pending : TestPlannedShutdown.None);
+        using var world = new LoginWorld(pending ? TestPlannedShutdown.Pending : TestPlannedShutdown.None);
 
         try {
             await world.Service.Login(world.Client, "valid");
@@ -207,7 +189,7 @@ public class SsoLoginServiceTests
     [Fact]
     public async Task LoginSendsTheAccountSettingsFrameWithTheFiveDisplayPreferencesAfterTheWiredStyle()
     {
-        using var world = new LoginWorld(Task.CompletedTask);
+        using var world = new LoginWorld();
 
         try {
             await world.Service.Login(world.Client, "valid");
@@ -234,7 +216,7 @@ public class SsoLoginServiceTests
     {
         var store = new TestMysteryBoxStore();
         store.Users[7] = new("blue", "red");
-        using var world = new LoginWorld(Task.CompletedTask, mysteryBoxes: new MysteryBoxService(store));
+        using var world = new LoginWorld(mysteryBoxes: new MysteryBoxService(store));
 
         try {
             await world.Service.Login(world.Client, "valid");
@@ -257,7 +239,7 @@ public class SsoLoginServiceTests
 
             return null;
         });
-        using var world = new LoginWorld(Task.CompletedTask, groupInvitations: invitations);
+        using var world = new LoginWorld(groupInvitations: invitations);
 
         try {
             await world.Service.Login(world.Client, "valid");
@@ -273,7 +255,7 @@ public class SsoLoginServiceTests
     [Fact]
     public async Task LoginSendsNoMysteryBoxColoursWithoutABoxOrAKey()
     {
-        using var world = new LoginWorld(Task.CompletedTask, mysteryBoxes: new MysteryBoxService(new TestMysteryBoxStore()));
+        using var world = new LoginWorld(mysteryBoxes: new MysteryBoxService(new TestMysteryBoxStore()));
 
         try {
             await world.Service.Login(world.Client, "valid");
@@ -300,7 +282,7 @@ public class SsoLoginServiceTests
 
             return null;
         });
-        using var world = new LoginWorld(Task.CompletedTask, habbicons: store, habbiconAchievements: achievements);
+        using var world = new LoginWorld(habbicons: store, habbiconAchievements: achievements);
 
         try {
             await world.Service.Login(world.Client, "valid");
@@ -311,12 +293,32 @@ public class SsoLoginServiceTests
         }
     }
 
+    [Theory]
+    [InlineData(0, ServerPacketHeader.CloseConnectionComposer)]
+    [InlineData(42, ServerPacketHeader.RoomForwardComposer)]
+    public async Task ResumeRestartsThePlayerTimerWithoutLoginRewardsOrWelcomePackets(uint roomId, uint header)
+    {
+        using var world = new LoginWorld();
+        ISsoLoginService service = world.Service;
+
+        await service.Resume(world.Client, world.Habbo.Id, roomId);
+        Assert.NotNull(ProcessOf(world.Habbo));
+        Assert.DoesNotContain("rewards", world.Calls);
+        Assert.Equal(roomId, world.Habbo.AdmittedRoomId);
+        var packet = Assert.Single(world.Sent);
+        Assert.Equal(header, packet.Header);
+
+        if (roomId != 0) {
+            Assert.Equal(roomId, BinaryPrimitives.ReadUInt32BigEndian(packet.Payload));
+        }
+    }
+
     private static ProcessComponent? ProcessOf(Habbo habbo) =>
         (ProcessComponent?)typeof(Habbo).GetProperty("Process", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(habbo);
 
     private static T Proxy<T>(Func<string, object?[]?, object?> invoke) where T : class => CatalogSnapshotTestSupport.Proxy<T>(invoke);
 
-    private sealed class LoginWorld : IDisposable
+    internal sealed class LoginWorld : IDisposable
     {
         private readonly ClubLifecycle _lifecycle;
 
@@ -326,7 +328,9 @@ public class SsoLoginServiceTests
         public List<(uint Header, byte[] Payload)> Sent { get; }
         public SsoLoginService Service { get; }
 
-        public LoginWorld(Task rewards, IPlannedShutdown? plannedShutdown = null, IHabbiconService? habbicons = null,
+        public Action? CheckRewards { get; set; }
+
+        public LoginWorld(IPlannedShutdown? plannedShutdown = null, IHabbiconService? habbicons = null,
             IHabbiconAchievementService? habbiconAchievements = null, IMysteryBoxService? mysteryBoxes = null, IGamePlugins? plugins = null,
             IGroupInvitationService? groupInvitations = null)
         {
@@ -355,7 +359,7 @@ public class SsoLoginServiceTests
                 Proxy<IAchievementShowcaseService>((_, _) => { calls.Add("definitions"); return null; }),
                 Proxy<ICacheManager>((method, _) => { calls.Add("cache"); return method == "ContainsUser" ? true : throw new NotSupportedException(method); }),
                 Proxy<ILanguageManager>((method, _) => throw new NotSupportedException(method)), settings,
-                Proxy<IRewardManager>((_, _) => { calls.Add("rewards"); return rewards; }), _lifecycle,
+                Proxy<IRewardManager>((_, _) => { calls.Add("rewards"); CheckRewards?.Invoke(); return null; }), _lifecycle,
                 new ClientAccessLists(permissions, styles, rooms), new UserProcessFactory(TestLogging.For<ProcessComponent>(), new FixedTimeProvider(FixedTimeProvider.Epoch),
                     Proxy<IUserProcessStore>((_, _) => null), Proxy<IAchievementManager>((_, _) => null), settings),
                 Proxy<IModeratorTicketService>((method, _) => throw new NotSupportedException(method)),
@@ -366,7 +370,11 @@ public class SsoLoginServiceTests
                 groupInvitations: groupInvitations);
         }
 
-        public void Dispose() => _lifecycle.Dispose();
+        public void Dispose()
+        {
+            ProcessOf(Habbo)?.Dispose();
+            _lifecycle.Dispose();
+        }
     }
 
     private sealed class PendingLogin : ISsoLoginService
@@ -374,6 +382,8 @@ public class SsoLoginServiceTests
         public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public string? Ticket { get; private set; }
         public GameClient? Client { get; private set; }
+        public Task Resume(GameClient session, int userId, uint roomId) => throw new NotSupportedException();
+
         public Task Login(GameClient session, string sso)
         {
             Client = session;

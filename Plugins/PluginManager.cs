@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Plus.Core.Processes;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
@@ -14,7 +15,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private const int FaultsBeforeSwitchOff = 2;
 
     private static readonly TimeSpan FaultWindow = TimeSpan.FromMinutes(10);
-    private static readonly TimeSpan StableAfter = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan MemoryCheckEvery = TimeSpan.FromSeconds(2);
 
     private readonly PluginOptions _options;
@@ -569,8 +569,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     }
                 }
 
-                if (!_health.TryGetValue(group.Name, out var health) || (group.AllActiveSince is { } since && now - since >= StableAfter)) {
-                    _health[group.Name] = health = new(_options.FirstRestartDelayMs);
+                if (!_health.TryGetValue(group.Name, out var health) || (group.AllActiveSince is { } since && now - since >= RestartDelay.StableAfter)) {
+                    _health[group.Name] = health = new(_options);
                 }
 
                 health.EndsInARow++;
@@ -599,8 +599,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     member.Restarts++;
                 }
 
-                delay = TimeSpan.FromMilliseconds(health.DelayMs);
-                health.DelayMs = Math.Min(health.DelayMs * 2, _options.LongestRestartDelayMs);
+                delay = health.Delay.Take();
             }
 
             if (survivors.Count > 0) {
@@ -659,10 +658,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     private sealed record Subscriptions(Dictionary<PluginEventType, Entry[]> Events, Dictionary<PluginHookType, HookTarget[]> Hooks);
 
-    private sealed class GroupHealth(int firstDelayMs)
+    private sealed class GroupHealth(PluginOptions options)
     {
         public int EndsInARow;
-        public int DelayMs = firstDelayMs;
+        public readonly RestartDelay Delay = new(options.FirstRestartDelayMs, options.LongestRestartDelayMs);
     }
 
     /// <summary>What the manager knows about one plugin in the folder. Fields are changed under the manager's lock.</summary>
@@ -686,6 +685,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public long MessagesOut;
         public long MessagesDropped;
         public long ReadyRefused;
+
+        /// <summary>The photos that wait for what this plugin draws in them.</summary>
+        public readonly ReplyTable Photos = new();
 
         /// <summary>The last error reports of client parts. Changed under its own lock, together with <see cref="ClientErrorCount"/>.</summary>
         public readonly Queue<string> ClientErrors = new();

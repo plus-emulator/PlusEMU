@@ -243,7 +243,7 @@ public partial class PlacedFurniRoomTests
         Assert.True(_room.GetRoomItemHandler().SetFloorItem(null, guestBox, 3, 3, 0, true, false, false));
         _client.Packets.Clear();
 
-        world.Service.CompleteDailyQuests(_client);
+        DailyTaskTests.CompleteDailyQuests(_client, world.Service, world.Store);
 
         var (userId, colors) = Assert.Single(world.Store.Keys);
         var box = MysteryBoxColor.IndexOf(colors.Box);
@@ -263,7 +263,7 @@ public partial class PlacedFurniRoomTests
         var keys = new HashSet<string>();
 
         for (var day = 0; day < 200; day++) {
-            world.Service.CompleteDailyQuests(_client);
+            DailyTaskTests.CompleteDailyQuests(_client, world.Service, world.Store);
 
             var colors = world.Store.Users[7];
             Assert.Equal("blue", colors.Box);
@@ -285,7 +285,7 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(BlueOpened, world.Box.LegacyDataString);
         world.Guest.Sent.Clear();
 
-        world.Service.CompleteDailyQuests(_client);
+        DailyTaskTests.CompleteDailyQuests(_client, world.Service, world.Store);
 
         Assert.Equal(BlueLocked, world.Box.LegacyDataString);
         Assert.Contains(ServerPacketHeader.ObjectDataUpdateComposer, world.Guest.Sent);
@@ -304,7 +304,7 @@ public partial class PlacedFurniRoomTests
         var world = PrepareMysteryBox(BlueLocked);
         await world.Use(world.Guest);
 
-        world.Service.CompleteDailyQuests(_client);
+        DailyTaskTests.CompleteDailyQuests(_client, world.Service, world.Store);
 
         Assert.Equal(BlueUnlocked, world.Box.LegacyDataString);
         await world.Use(_client);
@@ -325,7 +325,7 @@ public partial class PlacedFurniRoomTests
         };
         Assert.True(_client.GetHabbo().Inventory!.Furniture.AddItem(stored));
 
-        world.Service.CompleteDailyQuests(_client);
+        DailyTaskTests.CompleteDailyQuests(_client, world.Service, world.Store);
 
         Assert.Equal(BlueLocked, Assert.IsType<LegacyDataFormat>(stored.ExtraData).Data);
         Assert.Contains(ServerPacketHeader.FurniListAddComposer, _client.Sent);

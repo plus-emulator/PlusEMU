@@ -1,12 +1,11 @@
 using Dapper;
-using Plus.Core;
-using System.Collections.Concurrent;
-using System.Data;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
 using Plus.Communication.Packets.Outgoing.Notifications;
+using Plus.Core;
 using Plus.Database;
 using Plus.HabboHotel.Badges;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Rewards;
 
@@ -15,16 +14,13 @@ public class RewardManager : IRewardManager, IStartable
     private readonly IDatabase _database;
     private readonly IBadgeManager _badgeManager;
     private readonly TimeProvider _clock;
-    private readonly ConcurrentDictionary<int, List<int>> _rewardLogs;
-    private readonly ConcurrentDictionary<int, Reward> _rewards;
+    private volatile (int Id, Reward Reward)[] _rewards = [];
 
     public RewardManager(IDatabase database, IBadgeManager badgeManager, TimeProvider clock)
     {
         _database = database;
         _badgeManager = badgeManager;
         _clock = clock;
-        _rewards = new();
-        _rewardLogs = new();
     }
 
     public int StartOrder => 30;
@@ -36,21 +32,7 @@ public class RewardManager : IRewardManager, IStartable
     {
         using var connection = _database.Connection();
         var rewards = await connection.QueryAsync<RewardRow>("SELECT id, reward_start AS Start, reward_end AS End, reward_type AS Type, reward_data AS Data, message FROM server_rewards WHERE enabled = TRUE");
-        var logs = await connection.QueryAsync<(int UserId, int RewardId)>("SELECT user_id, reward_id FROM server_reward_logs");
-        _rewards.Clear();
-        _rewardLogs.Clear();
-
-        foreach (var reward in rewards) {
-            _rewards.TryAdd(reward.Id, new(reward.Start, reward.End, reward.Type, reward.Data, reward.Message));
-        }
-
-        foreach (var log in logs) {
-            var userLogs = _rewardLogs.GetOrAdd(log.UserId, _ => new());
-
-            if (!userLogs.Contains(log.RewardId)) {
-                userLogs.Add(log.RewardId);
-            }
-        }
+        _rewards = rewards.Select(row => (row.Id, new Reward(row.Start, row.End, row.Type, row.Data, row.Message))).ToArray();
     }
 
     private sealed class RewardRow
@@ -63,110 +45,66 @@ public class RewardManager : IRewardManager, IStartable
         public string Message { get; set; } = string.Empty;
     }
 
-
-    private bool HasReward(int id, int rewardId)
+    public void CheckRewards(GameClient session)
     {
-        if (!_rewardLogs.ContainsKey(id)) {
-            return false;
-        }
-
-        if (_rewardLogs[id].Contains(rewardId)) {
-            return true;
-        }
-
-        return false;
-    }
-
-    private void LogReward(int id, int rewardId)
-    {
-        if (!_rewardLogs.ContainsKey(id)) {
-            _rewardLogs.TryAdd(id, new());
-        }
-
-        if (!_rewardLogs[id].Contains(rewardId)) {
-            _rewardLogs[id].Add(rewardId);
-        }
-
-        using var connection = _database.Connection();
-        connection.Execute("INSERT IGNORE INTO server_reward_logs (user_id, reward_id) VALUES (@userId, @rewardId)", new { userId = id, rewardId });
-    }
-
-    public async Task CheckRewards(GameClient session)
-    {
-        if (session == null || session.GetHabbo() == null) {
+        if (session?.GetHabbo() is not { } user) {
             return;
         }
 
         var now = _clock.GetUtcNow();
+        var rewards = _rewards.Where(entry => entry.Reward.IsActiveAt(now)).ToArray();
 
-        foreach (var entry in _rewards) {
-            var id = entry.Key;
-            var reward = entry.Value;
+        if (rewards.Length == 0) {
+            return;
+        }
 
-            if (HasReward(session.GetHabbo().Id, id)) {
+        HashSet<int> claimed;
+
+        using (var connection = _database.Connection()) {
+            claimed = connection.Query<int>("SELECT reward_id FROM server_reward_logs WHERE user_id = @Id", new { user.Id }).ToHashSet();
+        }
+
+        foreach (var (id, reward) in rewards) {
+            if (claimed.Contains(id)) {
                 continue;
             }
 
-            if (reward.IsActiveAt(now)) {
-                switch (reward.Type) {
-                    case RewardType.Badge: {
-                            // Without a loaded inventory the badge cannot be given, so the reward stays unclaimed rather than logged.
-                            if (session.GetHabbo().Inventory is not { } inventory) {
-                                continue;
-                            }
+            var credits = reward.Type == RewardType.Credits ? Convert.ToInt32(reward.RewardData) : 0;
+            var points = reward.Type is RewardType.Duckets or RewardType.Diamonds ? Convert.ToInt32(reward.RewardData) : 0;
+            var type = reward.Type == RewardType.Diamonds ? ActivityPointType.Diamonds : ActivityPointType.Duckets;
+            string? badge = null;
 
-                            if (!inventory.Badges.HasBadge(reward.RewardData)) {
-                                await _badgeManager.GiveBadge(session.GetHabbo(), reward.RewardData);
-                            }
+            if (!WalletTransaction.Apply(_database, user, credits, points, type, (connection, transaction) =>
+                {
+                    if (connection.Execute("INSERT IGNORE INTO server_reward_logs (user_id, reward_id) VALUES (@userId, @id)",
+                            new { userId = user.Id, id }, transaction) != 1) {
+                        return false;
+                    }
 
-                            break;
-                        }
-                    case RewardType.Credits: {
-                            lock (session.GetHabbo().WalletSync) {
-                                if (session.GetHabbo().WalletClosed) {
-                                    break;
-                                }
+                    if (reward.Type == RewardType.Badge) {
+                        badge = _badgeManager.StoreBadge(connection, transaction, user, reward.RewardData);
 
-                                session.GetHabbo().Credits += Convert.ToInt32(reward.RewardData);
-                                session.Send(new CreditBalanceComposer(session.GetHabbo().Credits));
-                            }
+                        return badge != null || _badgeManager.Badges.TryGetValue(reward.RewardData.ToUpper(), out var definition)
+                            && user.Inventory?.Badges.HasBadge(definition.Code) == true;
+                    }
 
-                            break;
-                        }
-                    case RewardType.Duckets: {
-                            lock (session.GetHabbo().WalletSync) {
-                                if (session.GetHabbo().WalletClosed) {
-                                    break;
-                                }
-
-                                session.GetHabbo().Duckets += Convert.ToInt32(reward.RewardData);
-                                session.Send(new HabboActivityPointNotificationComposer(session.GetHabbo().Duckets, Convert.ToInt32(reward.RewardData)));
-                            }
-
-                            break;
-                        }
-                    case RewardType.Diamonds: {
-                            lock (session.GetHabbo().WalletSync) {
-                                if (session.GetHabbo().WalletClosed) {
-                                    break;
-                                }
-
-                                session.GetHabbo().Diamonds += Convert.ToInt32(reward.RewardData);
-                                session.Send(new HabboActivityPointNotificationComposer(session.GetHabbo().Diamonds, Convert.ToInt32(reward.RewardData), 5));
-                            }
-
-                            break;
-                        }
-                }
-
-                if (!string.IsNullOrEmpty(reward.Message)) {
-                    session.SendNotification(reward.Message);
-                }
-
-                LogReward(session.GetHabbo().Id, id);
-            }
-            else {
+                    return true;
+                })) {
                 continue;
+            }
+
+            if (badge != null) {
+                _badgeManager.PublishBadge(user, badge);
+            }
+            else if (reward.Type == RewardType.Credits) {
+                session.Send(new CreditBalanceComposer(user.Credits));
+            }
+            else if (reward.Type is RewardType.Duckets or RewardType.Diamonds) {
+                session.Send(new HabboActivityPointNotificationComposer(user.Currencies[type], points, type));
+            }
+
+            if (!string.IsNullOrEmpty(reward.Message)) {
+                session.SendNotification(reward.Message);
             }
         }
     }

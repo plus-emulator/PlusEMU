@@ -379,6 +379,72 @@ public sealed class DailyTaskTests
         Assert.DoesNotContain("START TRANSACTION", migration, StringComparison.OrdinalIgnoreCase);
     }
 
+    [WiredChestDatabaseFact]
+    public void LastDailyTaskAndClaimRollBackWhenTheKeyOrPayoutFails()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        var connection = db.Connection;
+        connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/97_DailyTasks.sql")));
+        connection.Execute(WiredMigrationSchema.Table(File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql")), "user_mystery_boxes"));
+        connection.Execute("""
+            UPDATE daily_tasks SET enabled=0 WHERE id NOT IN (5,18);
+            INSERT INTO furniture VALUES (9,'mystery_box','mystery_box');
+            INSERT INTO items (id,user_id,base_item,extra_data) VALUES (500,7,9,'0');
+            CREATE TRIGGER reject_lock BEFORE UPDATE ON items FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Box lock failed';
+            """);
+        var store = new DailyTaskStore(db.Database, NullLogger<DailyTaskStore>.Instance);
+        var boxes = new MysteryBoxStore(db.Database, db.Definitions);
+        using var manager = new DailyTaskManager(store, new Settings(), ClientList.Create([]), new NoBadges(), new Clock(Now, Zone),
+            NullLogger<DailyTaskManager>.Instance, new MysteryBoxService(boxes));
+        manager.Load();
+        var habbo = User();
+        var (client, sent) = HabbiconTestSupport.Client(habbo);
+        manager.SendActive(client);
+        var taskId = (int)Assert.Single(ActiveTasks(sent)).TaskId;
+        sent.Clear();
+
+        manager.Progress(client, "swim");
+        Assert.Equal((0, 0), connection.QuerySingle<(int, int)>("SELECT progress,status FROM user_daily_tasks WHERE task_id=5"));
+        Assert.Equal(MysteryBoxColors.None, boxes.Colors(7));
+        Assert.Empty(sent);
+
+        connection.Execute("DROP TRIGGER reject_lock");
+        manager.Progress(client, "swim");
+        var colors = boxes.Colors(7);
+        Assert.NotEmpty(colors.Key);
+        Assert.NotEqual(colors.Box, colors.Key);
+        Assert.Equal(MysteryBoxColor.Locked(MysteryBoxColor.IndexOf(colors.Box)).ToString(), connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=500"));
+        Assert.Equal([ServerPacketHeader.DailyTaskUpdatedComposer, ServerPacketHeader.DailyTasksAddedComposer, ServerPacketHeader.MysteryBoxKeysComposer],
+            sent.Select(packet => packet.Header));
+        sent.Clear();
+
+        connection.Execute("CREATE TRIGGER reject_payout BEFORE INSERT ON user_currencies FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='Payout failed'");
+        manager.Claim(client, taskId);
+        Assert.Equal(1, connection.ExecuteScalar<int>("SELECT status FROM user_daily_tasks WHERE task_id=5"));
+        Assert.Equal(0, habbo.Duckets);
+        Assert.Equal(ServerPacketHeader.DailyTaskUpdatedComposer, Assert.Single(sent).Header);
+        sent.Clear();
+
+        connection.Execute("DROP TRIGGER reject_payout");
+        habbo.Duckets = int.MaxValue;
+        var connections = 0;
+        db.Database.BeforeConnection = () => connections++;
+        manager.Claim(client, taskId);
+        db.Database.BeforeConnection = null;
+        Assert.Equal(0, connections);
+        Assert.Equal(1, connection.ExecuteScalar<int>("SELECT status FROM user_daily_tasks WHERE task_id=5"));
+        Assert.Equal(int.MaxValue, habbo.Duckets);
+        Assert.Equal(0, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));
+        sent.Clear();
+
+        habbo.Duckets = 0;
+        manager.Claim(client, taskId);
+        Assert.Equal(2, connection.ExecuteScalar<int>("SELECT status FROM user_daily_tasks WHERE task_id=5"));
+        Assert.Equal(25, UserCurrencyStore.Get(connection, 7, ActivityPointType.Duckets));
+        Assert.Equal(25, habbo.Duckets);
+        Assert.Equal([ServerPacketHeader.DailyTaskUpdatedComposer, ServerPacketHeader.HabboActivityPointNotificationComposer], sent.Select(packet => packet.Header));
+    }
+
     [DailyTaskDatabaseFact]
     public void TheStoreKeepsOneClaimPerTaskAndPaysWithIt()
     {
@@ -420,9 +486,10 @@ public sealed class DailyTaskTests
             Assert.True(store.SaveProgress(7, rows[0].Id, 10, DailyTaskStatus.Completed, Now));
             Assert.False(store.SaveProgress(7, rows[0].Id, 10, DailyTaskStatus.Completed, Now));
             var grant = new DailyTaskGrant(3, ImmutableSortedDictionary.CreateRange([new KeyValuePair<int, int>(0, 25)]), ["ACH_Test1"]);
-            Assert.Equal(DailyTaskClaimOutcome.NotClaimable, store.Claim(7, rows[1].Id, grant, Now));
-            Assert.Equal(DailyTaskClaimOutcome.Claimed, store.Claim(7, rows[0].Id, grant, Now));
-            Assert.Equal(DailyTaskClaimOutcome.NotClaimable, store.Claim(7, rows[0].Id, grant, Now));
+            var habbo = new Habbo { Id = 7, Credits = 10 };
+            Assert.Equal(DailyTaskClaimOutcome.NotClaimable, store.Claim(habbo, rows[1].Id, grant, Now));
+            Assert.Equal(DailyTaskClaimOutcome.Claimed, store.Claim(habbo, rows[0].Id, grant, Now));
+            Assert.Equal(DailyTaskClaimOutcome.NotClaimable, store.Claim(habbo, rows[0].Id, grant, Now));
             Assert.Equal(13, connection.ExecuteScalar<int>("SELECT credits FROM users WHERE id = 7"));
             Assert.Equal(25, connection.ExecuteScalar<int>("SELECT amount FROM user_currencies WHERE user_id = 7 AND type = 0"));
             Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM user_badges WHERE user_id = 7 AND badge_id = 'ACH_Test1'"));
@@ -475,6 +542,14 @@ public sealed class DailyTaskTests
         ImmutableArray<DailyTaskReward>? rewards = null) =>
         new(id, $"task{id}_G", action, DailyTaskDefinition.ParseParameters(parameters), action, repeats, "", "", bonus, weight,
             rewards ?? [new DailyTaskReward(DailyTaskReward.Currency, "0", "", 25)]);
+
+    internal static void CompleteDailyQuests(GameClient client, IMysteryBoxService service, TestMysteryBoxStore boxes)
+    {
+        var (manager, store, _) = Manager([Definition(1, "wave")], mysteryBoxes: service);
+        store.Boxes = boxes;
+        manager.Progress(client, "wave");
+        manager.Dispose();
+    }
 
     private static (DailyTaskManager Manager, FakeStore Store, Clock Clock) Manager(IReadOnlyList<DailyTaskDefinition>? regular = null,
         List<GameClient>? clients = null, IMysteryBoxService? mysteryBoxes = null)
@@ -534,6 +609,7 @@ public sealed class DailyTaskTests
     {
         private long _nextId = 1;
         public List<UserDailyTask> Rows { get; } = [];
+        public TestMysteryBoxStore? Boxes { get; set; }
         public bool FailClaims { get; set; }
         public int Claims { get; private set; }
 
@@ -557,7 +633,7 @@ public sealed class DailyTaskTests
             return Rows.Where(row => row.Day == day && definitionIds.Contains(row.DefinitionId)).Select(Copy).ToList();
         }
 
-        public bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now)
+        public bool SaveProgress(int userId, long taskId, int progress, DailyTaskStatus status, DateTimeOffset now, MysteryBoxColors? key = null)
         {
             var row = Row(taskId);
 
@@ -568,10 +644,14 @@ public sealed class DailyTaskTests
             row.Progress = progress;
             row.Status = status;
 
+            if (key != null) {
+                Boxes?.GiveKey(userId, key);
+            }
+
             return true;
         }
 
-        public DailyTaskClaimOutcome Claim(int userId, long taskId, DailyTaskGrant grant, DateTimeOffset now)
+        public DailyTaskClaimOutcome Claim(Habbo habbo, long taskId, DailyTaskGrant grant, DateTimeOffset now)
         {
             if (FailClaims) {
                 return DailyTaskClaimOutcome.Failed;
@@ -585,6 +665,11 @@ public sealed class DailyTaskTests
 
             row.Status = DailyTaskStatus.Claimed;
             Claims++;
+            habbo.Credits += grant.Credits;
+
+            foreach (var (type, amount) in grant.Points) {
+                habbo.Currencies[type] += amount;
+            }
 
             return DailyTaskClaimOutcome.Claimed;
         }
@@ -611,10 +696,10 @@ public sealed class DailyTaskTests
         public IReadOnlyDictionary<string, BadgeDefinition> Badges { get; } = new Dictionary<string, BadgeDefinition>();
         public Task Init() => Task.CompletedTask;
         public Task GiveBadge(Habbo habbo, string code) => Task.CompletedTask;
-        public bool StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code) => false;
+        public string? StoreBadge(IDbConnection connection, IDbTransaction transaction, Habbo habbo, string code) => null;
         public void PublishBadge(Habbo habbo, string code) { }
         public Task RemoveBadge(Habbo habbo, string badge) => Task.CompletedTask;
-        public Task<bool> ReplaceBadge(Habbo habbo, string? previous, string code) => Task.FromResult(false);
+        public BadgeReplacement? PrepareReplacement(Habbo habbo, string? previous, string code) => null;
         public Task<List<Badge>> LoadBadgesForHabbo(int userId) => Task.FromResult(new List<Badge>());
     }
 
@@ -647,7 +732,8 @@ public sealed class DailyTaskTests
     private sealed class RecordingMysteryBoxes : IMysteryBoxService
     {
         public List<GameClient> Completed { get; } = [];
-        public void CompleteDailyQuests(GameClient session) => Completed.Add(session);
+        public MysteryBoxColors DailyKey(int userId) => new("blue", "red");
+        public void PublishDailyKey(GameClient session, MysteryBoxColors colors) => Completed.Add(session);
         public bool TryUse(Room room, GameClient session, uint itemId) => throw new NotSupportedException();
         public void CancelWait(Room room, GameClient session, int boxOwnerId) => throw new NotSupportedException();
         public void SendKeys(GameClient session) => throw new NotSupportedException();

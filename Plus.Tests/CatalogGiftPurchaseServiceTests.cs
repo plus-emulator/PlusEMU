@@ -864,7 +864,7 @@ public sealed class CatalogGiftPurchaseServiceTests
         public void LogClonesOut(int userId) { }
         public void RegisterClient(GameClient client, int userId, string username) { }
         public void UnregisterClient(GameClient? client, int userId, string username) { }
-        public void CloseAll() { }
+        public void CloseAll(TimeSpan timeout) { }
     }
 
     private sealed class Rewards : IClubRewards

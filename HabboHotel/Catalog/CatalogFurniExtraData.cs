@@ -100,7 +100,7 @@ public sealed class CatalogFurniExtraData : ICatalogFurniExtraData
             case InteractionType.Trophy:
                 return $"{session.GetHabbo().Username}{Convert.ToChar(9)}{utcNow.Day}-{utcNow.Month}-{utcNow.Year}{Convert.ToChar(9)}{ReadText(session, extraData, MaxTrophyTextLength, allowBreaks: true)}";
             case InteractionType.Mannequin:
-                return $"m{Convert.ToChar(5)}.ch-210-1321.lg-285-92{Convert.ToChar(5)}Default Mannequin";
+                return $"m{Convert.ToChar(5)}{MannequinOutfit.Plain}{Convert.ToChar(5)}Default Mannequin";
             case InteractionType.BadgeDisplay:
                 if (session.GetHabbo().Inventory?.Badges.HasBadge(extraData) != true) {
                     session.Send(new BroadcastMessageAlertComposer("Oops, it appears that you do not own this badge."));

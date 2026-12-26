@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 using Plus.PluginHost;
 using Plus.Plugins;
@@ -29,8 +30,9 @@ internal sealed class PluginHarness : IAsyncDisposable
     public IPluginProcessLauncher Launcher { get; }
     public PluginManager Manager { get; private set; }
 
-    public static PluginProcessLauncher RealLauncher() =>
-        new(Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Plus Emulator.exe" : "Plus Emulator"), [PluginHostProgram.Switch]);
+    public static string Executable => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Plus Emulator.exe" : "Plus Emulator");
+
+    public static PluginProcessLauncher RealLauncher() => new(Executable, [PluginHostProgram.Switch]);
 
     public static string TestPlugin(string id) => Path.Combine(AppContext.BaseDirectory, "testplugins", id + ".dll");
 
@@ -144,7 +146,7 @@ internal sealed partial class FakeHotel : IPluginEnvironment
     public volatile TaskCompletionSource? HoldCurrency;
     public int CurrencyCalls;
 
-    public async Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount)
+    public async Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount, PluginGrantKey? key = null)
     {
         Interlocked.Increment(ref CurrencyCalls);
 
@@ -170,7 +172,7 @@ internal sealed partial class FakeHotel : IPluginEnvironment
         return CallStatus.Ok;
     }
 
-    public Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take)
+    public Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take, PluginGrantKey? key = null)
     {
         if (take) {
             return Task.FromResult<CallOutcome>(Badges.TryRemove((playerId, badge), out _) ? CallStatus.Ok : CallStatus.NotFound);
@@ -212,7 +214,7 @@ internal sealed partial class FakeHotel : IPluginEnvironment
         return Task.FromResult<CallOutcome>(CallStatus.Ok);
     }
 
-    public Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount)
+    public Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount, PluginGrantKey? key = null)
     {
         var outcome = Act(playerId, $"furni {playerId} {definitionId} x{amount}", definitionId == Ungivable ? new CallOutcome(CallStatus.Invalid, "The hotel does not give this furni.") : null);
 

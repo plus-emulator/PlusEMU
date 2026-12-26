@@ -1,3 +1,4 @@
+using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 using Plus.Plugins.Storage;
 
@@ -43,12 +44,12 @@ internal interface IPluginEnvironment
 
     /// <summary>Gives currency to a player, or takes it with a negative amount. Works for a player who is offline too.</summary>
     /// <param name="type">The currency number of the client: -1 credits, 0 duckets, 5 diamonds.</param>
-    Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount) => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
+    Task<CallOutcome> ChangeCurrencyAsync(int playerId, int type, int amount, PluginGrantKey? key = null) => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
 
-    Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take) => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
+    Task<CallOutcome> ChangeBadgeAsync(int playerId, string badge, bool take, PluginGrantKey? key = null) => Task.FromResult<CallOutcome>(CallStatus.Unavailable);
 
     /// <summary>Gives furni to the inventory of a player. Works for a player who is offline too.</summary>
-    Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount) => Unavailable;
+    Task<CallOutcome> GiveFurniAsync(int playerId, int definitionId, int amount, PluginGrantKey? key = null) => Unavailable;
 
     /// <summary>
     /// Deletes furni from the inventory of a player who is online, all or none. The value of an Ok outcome is false when the hotel

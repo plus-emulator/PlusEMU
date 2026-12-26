@@ -32,6 +32,8 @@ public sealed class GroupConstructionDatabaseTests
                     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, group_id INT UNSIGNED NOT NULL,
                     user_id INT UNSIGNED NOT NULL, `rank` BOOL NOT NULL DEFAULT FALSE, joined_at DATETIME(6) NULL);
                 CREATE TABLE group_requests (group_id INT UNSIGNED NOT NULL, user_id INT UNSIGNED NOT NULL);
+                CREATE TABLE users (id INT PRIMARY KEY, credits INT NOT NULL);
+                INSERT INTO users VALUES (7,0);
                 CREATE TABLE rooms (id INT UNSIGNED PRIMARY KEY, owner INT UNSIGNED NOT NULL, group_id INT NOT NULL DEFAULT 0);
                 INSERT INTO `groups` VALUES
                     (10, 'open', 'description', 'badge', 20, 0, 41, '0', 3, 4, 1, TRUE, FALSE),
@@ -78,17 +80,17 @@ public sealed class GroupConstructionDatabaseTests
                 WHERE table_schema = DATABASE() AND table_name = 'groups'
                 """);
             var owner = new Habbo { Id = 7, Username = "owner" };
-            Assert.False(groups.TryCreateGroup(owner, "wrong owner", "description", 43, "badge", 3, 4, out _));
-            Assert.False(groups.TryCreateGroup(owner, "already grouped", "description", 44, "badge", 3, 4, out _));
+            Assert.False(groups.TryCreateGroup(owner, "wrong owner", "description", 43, "badge", 3, 4, 0, out _));
+            Assert.False(groups.TryCreateGroup(owner, "already grouped", "description", 44, "badge", 3, 4, 0, out _));
             Assert.Throws<MySqlException>(() => groups.TryCreateGroup(
-                owner, "failed", "description", 42, "badge", 3, 4, out _));
+                owner, "failed", "description", 42, "badge", 3, 4, 0, out _));
             Assert.Equal(3, connection.QuerySingle<int>("SELECT COUNT(*) FROM `groups`"));
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM group_memberships WHERE group_id <> 10"));
             Assert.Equal(0, connection.QuerySingle<int>("SELECT group_id FROM rooms WHERE id = 42"));
             Assert.False(groups.TryGetGroup(failedId, out _));
 
             connection.Execute("CREATE TABLE room_rights (room_id INT UNSIGNED NOT NULL, user_id INT NOT NULL); INSERT INTO room_rights VALUES (42, 8)");
-            Assert.True(groups.TryCreateGroup(owner, "created", "description", 42, "badge", 3, 4, out var created));
+            Assert.True(groups.TryCreateGroup(owner, "created", "description", 42, "badge", 3, 4, 0, out var created));
             Assert.True(created.IsMember(owner.Id));
             Assert.True(created.IsAdmin(owner.Id));
             Assert.Equal([owner.Id], created.GetAdministrators);
@@ -103,7 +105,7 @@ public sealed class GroupConstructionDatabaseTests
                 """, new { groupId = created.Id, ownerId = owner.Id }));
             Assert.Equal(created.Id, connection.QuerySingle<int>("SELECT group_id FROM rooms WHERE id = 42"));
             Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM room_rights WHERE room_id = 42"));
-            Assert.False(groups.TryCreateGroup(owner, "duplicate", "description", 42, "badge", 3, 4, out _));
+            Assert.False(groups.TryCreateGroup(owner, "duplicate", "description", 42, "badge", 3, 4, 0, out _));
             Assert.Equal(1, connection.QuerySingle<int>("SELECT COUNT(*) FROM `groups` WHERE room_id = 42"));
 
             connection.Execute("INSERT INTO rooms VALUES (45, 7, 0)");
@@ -114,7 +116,7 @@ public sealed class GroupConstructionDatabaseTests
             {
                 start.Wait();
 
-                return manager.TryCreateGroup(owner, name, "description", 45, "badge", 3, 4, out _);
+                return manager.TryCreateGroup(owner, name, "description", 45, "badge", 3, 4, 0, out _);
             });
             var first = Attempt(groups, "first contender");
             var second = Attempt(competing, "second contender");

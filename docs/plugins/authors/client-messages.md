@@ -95,6 +95,20 @@ public async Task TheInfoStandShowsThePointsOfAnotherPlayer()
 
 The handler reads storage, so it also works for a player who is offline. Keep the answer small: the client part may ask each time the info stand opens.
 
+## Data for a photo
+
+The camera takes photos on the server, without the client part of a player. So what your client part draws in a room is missing in photos. To draw it there too, name one of your requests in `plugin.json`:
+
+```json
+"photo": "guide.drawing"
+```
+
+- For each photo the emulator asks this request for the player who takes the photo, with the body `{}`. `MessageContext.Player` is that player. The client part of the player does not have to be ready.
+- The answer goes to the file `src/photo.ts` of the client part, which draws it. See [Draw in photos](https://github.com/plus-emulator/Volt/blob/main/docs/plugins/messages.md#draw-in-photos) in the docs of Volt.
+- The photo waits 0.5 seconds. Without an answer in that time, the photo goes on without the drawing.
+- An answer with a web address in one of its texts is not drawn.
+- The name must start with the plugin id and a dot, or the emulator refuses the plugin. An emulator without this feature ignores the field.
+
 ## The messages number
 
 Set `messages` in `plugin.json` when the plugin has a client part, for example `"messages": 1`. Volt starts the client part only when its number is the same. Raise the number when you change a message so that an older client part cannot read it.

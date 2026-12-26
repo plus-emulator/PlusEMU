@@ -2,7 +2,6 @@ namespace Plus.HabboHotel.GameClients;
 
 public interface IOutgoingPacket
 {
-    int MessageId { get; set; }
     ReadOnlyMemory<byte> Buffer { get; }
     void WriteByte(byte value);
     void WriteShort(short value);

@@ -123,7 +123,7 @@ public partial class RoomItemHandling
     }
 
     // The saved row must hold the live scores. Its display state may lag, and a bought board keeps an empty row until the room saves it.
-    private static bool SameScores(IFurniObjectData saved, string live)
+    internal static bool SameScores(IFurniObjectData saved, string live)
     {
         var current = new HighscoreDataFormat();
         current.Store(live);

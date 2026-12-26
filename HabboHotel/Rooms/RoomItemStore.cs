@@ -1,11 +1,15 @@
 using System.Data;
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Items;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Rooms;
 
-public readonly record struct RoomItemSave(uint Id, uint RoomId, uint OwnerId, uint BaseItem, int X, int Y, double Z, int Rotation, string? ExtraData, string? WallPosition, bool SaveWallPosition);
+public readonly record struct RoomItemSave(uint Id, uint RoomId, uint OwnerId, uint BaseItem, int X, int Y, double Z, int Rotation, string? ExtraData, string? WallPosition, bool SaveWallPosition)
+{
+    internal (Item Item, long Placement, bool Highscore)? Origin { get; init; }
+}
 
 [Scoped]
 public interface IRoomItemStore
@@ -50,37 +54,48 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
         Execute("UPDATE items SET room_id = @roomId, x = @x, y = @y, z = @z, rot = @rotation, wall_pos = @wallPosition WHERE id = @itemId LIMIT 1",
             new { roomId, x, y, z, rotation, wallPosition, itemId });
 
-    public void SaveMoved(IReadOnlyList<RoomItemSave> items)
-    {
-        using var connection = database.Connection();
+    public void SaveMoved(IReadOnlyList<RoomItemSave> items) => Write(items, restoreRoom: null);
 
-        foreach (var item in items) {
-            if (!string.IsNullOrEmpty(item.ExtraData)) {
-                connection.Execute("UPDATE items SET extra_data = @extraData WHERE id = @id LIMIT 1", new { extraData = item.ExtraData, item.Id });
-            }
+    public void Restore(uint roomId, IReadOnlyList<RoomItemSave> items) => Write(items, roomId);
 
-            if (item.SaveWallPosition) {
-                connection.Execute("UPDATE items SET wall_pos = @wallPosition WHERE id = @id LIMIT 1", new { item.WallPosition, item.Id });
-            }
-
-            connection.Execute("UPDATE items SET x = @x, y = @y, z = @z, rot = @rotation WHERE id = @id LIMIT 1",
-                new { item.X, item.Y, item.Z, item.Rotation, item.Id });
-        }
-    }
-
-    /// <summary>Puts furni back to a saved place and state. A furni that has left the room since is not changed.</summary>
-    public void Restore(uint roomId, IReadOnlyList<RoomItemSave> items)
+    private void Write(IReadOnlyList<RoomItemSave> items, uint? restoreRoom)
     {
         using var connection = database.Connection();
         connection.Open();
-        using var transaction = connection.BeginTransaction();
+        using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
+
+        // A pickup can place the same item back in this room. Check the placement only after locking the rows.
+        var rows = connection.Query<(uint Id, string Data)>(
+            "SELECT id, extra_data FROM items WHERE id IN @ids ORDER BY id FOR UPDATE",
+            new { ids = items.Select(item => item.Id) }, transaction).ToDictionary(row => row.Id, row => row.Data);
 
         foreach (var item in items) {
+            if (!rows.TryGetValue(item.Id, out var stored) || restoreRoom != null && item.RoomId != restoreRoom) {
+                continue;
+            }
+
+            var data = item.ExtraData;
+
+            if (item.Origin is { } origin) {
+                if (origin.Item.Placement != origin.Placement) {
+                    continue;
+                }
+
+                if (origin.Highscore && data != null
+                    && !RoomItemHandling.SameScores(FurniExtraData.Load(origin.Item.Definition, stored, true), data)) {
+                    data = null;
+                }
+            }
+
+            if (restoreRoom == null && data == "") {
+                data = null;
+            }
+
             connection.Execute("""
-                UPDATE items SET x = @x, y = @y, z = @z, rot = @rotation,
-                    extra_data = COALESCE(@extraData, extra_data), wall_pos = IF(@saveWallPosition, @wallPosition, wall_pos)
-                WHERE id = @id AND room_id = @roomId LIMIT 1
-                """, new { item.X, item.Y, item.Z, item.Rotation, item.ExtraData, item.SaveWallPosition, item.WallPosition, item.Id, roomId }, transaction);
+                UPDATE items SET x = @X, y = @Y, z = @Z, rot = @Rotation,
+                    extra_data = COALESCE(@ExtraData, extra_data), wall_pos = IF(@SaveWallPosition, @WallPosition, wall_pos)
+                WHERE id = @Id AND room_id = @RoomId AND user_id = @OwnerId AND base_item = @BaseItem
+                """, item with { ExtraData = data }, transaction);
         }
 
         transaction.Commit();

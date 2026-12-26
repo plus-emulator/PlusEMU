@@ -19,6 +19,20 @@ public sealed class RoomComponentDatabaseFactAttribute : FactAttribute
 
 public sealed class RoomComponentDatabaseTests
 {
+    [WiredChestDatabaseFact]
+    public void MovedFurnitureMustStillHaveTheSameRoomOwnerAndDefinition()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        db.Connection.Execute("ALTER TABLE items ADD x INT DEFAULT 0,ADD y INT DEFAULT 0,ADD z DOUBLE DEFAULT 0,ADD rot INT DEFAULT 0,ADD wall_pos TEXT");
+        var store = new RoomItemStore(db.Database);
+        var move = new RoomItemSave(203, 42, 1, 1, 2, 3, 1.5, 6, "old", "old", true);
+
+        store.SaveMoved([move with { RoomId = 43 }, move with { OwnerId = 2 }, move with { BaseItem = 2 }]);
+
+        Assert.Equal((0, 0, 0d, 0, "", null), db.Connection.QuerySingle<(int, int, double, int, string, string?)>(
+            "SELECT x,y,z,rot,extra_data,wall_pos FROM items WHERE id=203"));
+    }
+
     [RoomComponentDatabaseFact]
     public void NativeBoolBotAndPetRowsMaterializeThroughComponentQueries()
     {

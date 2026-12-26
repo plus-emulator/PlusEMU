@@ -291,6 +291,9 @@ public static class Program
         return services;
     }
 
-    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs args) =>
+    private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs args)
+    {
         PlusEnvironment.ShutDownAfterCrash((Exception)args.ExceptionObject);
+        Thread.Sleep(Timeout.Infinite);
+    }
 }

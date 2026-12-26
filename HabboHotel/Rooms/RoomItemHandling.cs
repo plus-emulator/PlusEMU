@@ -708,7 +708,7 @@ public partial class RoomItemHandling
                     // These items commit their own data when it changes.
                     if (item.Definition.InteractionType is InteractionType.MysteryBox or InteractionType.Mannequin
                         or InteractionType.Lovelock or InteractionType.FootballGate or InteractionType.Background
-                        or InteractionType.Postit or InteractionType.Toner
+                        or InteractionType.Postit or InteractionType.Toner or InteractionType.AreaHide
                         || Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
                         move = move with { ExtraData = null };
                     }
@@ -1321,25 +1321,31 @@ public partial class RoomItemHandling
     {
         RoomItemSnapshot snapshot;
 
-        lock (item.NavSync) {
-            if (!item.IsWallItem || item.IsTemporary && !OwnsTemporary(item) || item.RoomId != _room.Id
-                || !ReferenceEquals(GetItem(item.Id), item)) {
-                return false;
+        try {
+            lock (item.NavSync) {
+                if (!item.IsWallItem || item.IsTemporary && !OwnsTemporary(item) || item.RoomId != _room.Id
+                    || !ReferenceEquals(GetItem(item.Id), item)) {
+                    return false;
+                }
+
+                var validated = WallPositionCheck(wallPosition);
+
+                if (validated == null || string.Equals(item.WallCoordinates, validated, StringComparison.Ordinal)) {
+                    return false;
+                }
+
+                if (!item.IsTemporary) {
+                    Interlocked.Increment(ref item.DirectMoves);
+                    _store.MoveWall(item.Id, _room.Id, validated);
+                }
+
+                item.WallCoordinates = validated;
+                snapshot = RoomItemSnapshot.Capture(item);
             }
-
-            var validated = WallPositionCheck(wallPosition);
-
-            if (validated == null || string.Equals(item.WallCoordinates, validated, StringComparison.Ordinal)) {
-                return false;
-            }
-
-            if (!item.IsTemporary) {
-                Interlocked.Increment(ref item.DirectMoves);
-                _store.MoveWall(item.Id, _room.Id, validated);
-            }
-
-            item.WallCoordinates = validated;
-            snapshot = RoomItemSnapshot.Capture(item);
+        }
+        catch {
+            UpdateItem(item);
+            throw;
         }
 
         if (announce && !FurniVisibility.Reconcile(_room, [item]).Contains(item.Id)) {

@@ -65,8 +65,7 @@ public class Room
     private Task? _regularSave;
 
     internal int CycleSlot;
-    internal long PassStarted = -1;
-    internal TimeProvider PassClock => _interactionClock ?? TimeProvider.System;
+    internal int PassChecks = -1;
     private object? _navigationSync;
     private object? _monsterPlantSync;
     internal object MonsterPlantSync => LazyInitializer.EnsureInitialized(ref _monsterPlantSync);

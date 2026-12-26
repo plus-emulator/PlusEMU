@@ -7,6 +7,7 @@ using Plus.Communication.Flash;
 using Plus.Communication.Nitro;
 using Plus.Core;
 using Plus.Core.Processes;
+using Plus.HabboHotel.Rooms;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Communication.Worker;
@@ -14,7 +15,6 @@ namespace Plus.Communication.Worker;
 internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, INitroServer nitro, ILogger<WorkerSupervisor> logger)
 {
     private static readonly TimeSpan CrashWindow = TimeSpan.FromMinutes(10);
-    internal static readonly TimeSpan HealthTimeout = TimeSpan.FromSeconds(15);
     private WorkerStart _start = new(false, []);
     private readonly TaskCompletionSource _stop = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile FrameConnection? _pipe;
@@ -96,13 +96,12 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
         }
     }
 
-    internal static bool MissedCheck(TimeSpan elapsed, bool hostDebugging, bool workerDebugging) =>
-        !hostDebugging && !workerDebugging && elapsed > HealthTimeout;
+    internal static bool MissedCheck(int unanswered, bool hostDebugging, bool workerDebugging) =>
+        !hostDebugging && !workerDebugging && unanswered > RoomCycle.HealthCheckLimit;
 
     private async Task Watch(Process child, Worker worker)
     {
         var exited = child.WaitForExitAsync();
-        var lastPoll = Stopwatch.GetTimestamp();
 
         while (!exited.IsCompleted) {
             if (_stop.Task.IsCompleted) {
@@ -125,18 +124,13 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
             }
 
             if (Volatile.Read(ref worker.ReadyAt) != 0) {
-                var now = Stopwatch.GetTimestamp();
-                var asked = Interlocked.CompareExchange(ref worker.AskedAt, now, 0);
-
-                // After a host pause, give the worker a poll to answer an in-flight check.
-                if (asked != 0 && Stopwatch.GetElapsedTime(lastPoll, now) < HealthTimeout
-                    && MissedCheck(Stopwatch.GetElapsedTime(asked, now), Debugger.IsAttached, worker.Debugging)) {
-                    logger.LogError("Worker {Pid} missed its health check", child.Id);
+                if (MissedCheck(Volatile.Read(ref worker.Unanswered), Debugger.IsAttached, worker.Debugging)) {
+                    logger.LogError("Worker {Pid} left more than {Limit} health checks unanswered", child.Id, RoomCycle.HealthCheckLimit);
 
                     break;
                 }
 
-                lastPoll = now;
+                Interlocked.Increment(ref worker.Unanswered);
                 _pipe!.Send(new GameMessage(Operation.CheckHealth, Number: Debugger.IsAttached ? 1u : 0));
             }
 
@@ -185,7 +179,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal volatile bool Debugging;
         internal long ReadyAt;
-        internal long AskedAt;
+        internal int Unanswered;
         internal readonly TaskCompletionSource Stuck = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void OnClosed(Exception? error)
@@ -215,11 +209,11 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                     break;
                 case Operation.Healthy:
                     Debugging = message.Number != 0;
-                    Volatile.Write(ref AskedAt, 0);
+                    Volatile.Write(ref Unanswered, 0);
                     break;
                 case Operation.StuckRoom:
                     start.BlockedRooms[message.Number] = DateTimeOffset.UtcNow + CrashWindow;
-                    logger.LogError("Room {Id} ran for over 15 seconds. Closing it for 10 minutes", message.Number);
+                    logger.LogError("Room {Id} ran through more than {Limit} health checks. Closing it for 10 minutes", message.Number, RoomCycle.HealthCheckLimit);
                     Stuck.TrySetResult();
                     break;
                 case Operation.Schedule:

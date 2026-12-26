@@ -20,8 +20,6 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 {
     private readonly Dictionary<Guid, Client> _clients = [];
     private readonly SemaphoreSlim _resumes = new(4);
-    private long _lastCheck = Stopwatch.GetTimestamp();
-    private long _lastPause;
 
     public bool Start()
     {
@@ -87,17 +85,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 
     private void AnswerHealthCheck(uint? room, bool hostDebugging)
     {
-        var now = Stopwatch.GetTimestamp();
-        var previous = Interlocked.Exchange(ref _lastCheck, now);
-
-        // A suspended process cannot finish a pass. Give it a full interval after it wakes.
-        if (Stopwatch.GetElapsedTime(previous, now) >= WorkerSupervisor.HealthTimeout) {
-            Volatile.Write(ref _lastPause, now);
-        }
-
-        var awake = Stopwatch.GetElapsedTime(Volatile.Read(ref _lastPause), now);
-
-        if (room.HasValue && !hostDebugging && !Debugger.IsAttached && awake > WorkerSupervisor.HealthTimeout) {
+        if (room.HasValue && !hostDebugging && !Debugger.IsAttached) {
             pipe.Send(new GameMessage(Operation.StuckRoom, Number: room.Value));
             PlusEnvironment.ShutDownAfterCrash(null);
         }

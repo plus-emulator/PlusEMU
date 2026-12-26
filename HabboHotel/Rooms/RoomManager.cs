@@ -55,8 +55,8 @@ public class RoomManager : IRoomManager, IStartable
 
     private uint? StuckRoom()
     {
-        foreach (var (id, room) in _rooms.Concat(_unloadingRooms)) {
-            if (RoomCycle.IsOverdue(room)) {
+        foreach (var (id, room) in _unloadingRooms.Concat(_rooms)) {
+            if (RoomCycle.CheckPass(room)) {
                 return id;
             }
         }

@@ -141,8 +141,8 @@ public sealed class WorkerPacketTests
     [InlineData(false, true, false)]
     public void DebuggingEitherProcessSuspendsTheHealthDeadline(bool host, bool worker, bool expired)
     {
-        Assert.False(WorkerSupervisor.MissedCheck(TimeSpan.FromSeconds(15), host, worker));
-        Assert.Equal(expired, WorkerSupervisor.MissedCheck(TimeSpan.FromSeconds(16), host, worker));
+        Assert.False(WorkerSupervisor.MissedCheck(45, host, worker));
+        Assert.Equal(expired, WorkerSupervisor.MissedCheck(46, host, worker));
     }
 
     [Fact]

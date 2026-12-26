@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json.Nodes;
+using Dapper;
+using MySqlConnector;
+using Plus.Communication.Flash;
+using Plus.Communication.Revisions;
+using Plus.Tests.Plugins;
+using Xunit;
+using Xunit.Abstractions;
+using static Plus.Communication.Packets.Incoming.ClientPacketHeader;
+using static Plus.Communication.Packets.Outgoing.ServerPacketHeader;
+
+namespace Plus.Tests;
+
+[Collection("Foundation runtime database")]
+public sealed class WorkerProcessTests(ITestOutputHelper output)
+{
+    [FoundationRuntimeDatabaseFact]
+    public Task KilledWorkerLeavesNoPluginAndRepeatedCrashReturnsToHotel() => Recover("kill");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task StackOverflowKeepsThePlayerInTheRoom() => Recover("stack");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task FailFastKeepsThePlayerInTheRoom() => Recover("failfast");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task UnhandledExceptionPreservesTicketsAndRestarts() => Recover("exception");
+
+    [FoundationRuntimeDatabaseFact]
+    public Task StalledThreadPoolIsReplaced() => Recover("hang");
+
+    private Task Recover(string fault) => FoundationRuntimeDatabase.Run(async (_, connection) =>
+    {
+        FoundationRuntimeSmokeTests.Seed(connection);
+        connection.Execute("""
+            UPDATE users SET auth_ticket = CONCAT('single-use-ticket-', id),
+                auth_ticket_expires_at = DATE_ADD(UTC_TIMESTAMP(6), INTERVAL 300 SECOND);
+            """);
+        await using var folder = new PluginHarness();
+        var root = folder.Root;
+        var port = Configure(root, connection);
+        using var host = Process.Start(new ProcessStartInfo(PluginHarness.Executable)
+        {
+            WorkingDirectory = root,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            Environment = { ["DOTNET_STARTUP_HOOKS"] = typeof(StartupHook).Assembly.Location }
+        })!;
+        var stdout = host.StandardOutput.ReadToEndAsync();
+        var stderr = host.StandardError.ReadToEndAsync();
+
+        try {
+            using var socket = new TcpClient();
+            await PluginHarness.Until(() =>
+            {
+                try {
+                    socket.Connect(IPAddress.Loopback, port);
+
+                    return true;
+                }
+                catch (SocketException) {
+                    return host.HasExited;
+                }
+            }, "game listener started", 60);
+            Assert.False(host.HasExited);
+            var client = new Player(socket.GetStream());
+            await client.Send(ClientHelloEvent, new RevisionsCache().InternalRevision.Name, "HTML5", 2, 1);
+            await client.Send(SSOTicketEvent, "single-use-ticket-7");
+            await client.Receive(AuthenticationOkComposer);
+            await client.EnterRoom();
+            Assert.True(File.Exists(Path.Join(root, "worker.pid")), "The hotel needs a separate game worker.");
+            using var worker = Child("worker");
+            using var plugin = Child("plugin");
+            host.Refresh();
+            output.WriteLine($"Host working set {host.WorkingSet64} bytes");
+
+            if (fault == "kill") {
+                worker.Kill();
+            }
+            else {
+                File.WriteAllText(Path.Join(root, "fault"), fault);
+                File.Move(Path.Join(root, "fault"), Path.Join(root, $"fault-{worker.Id}"));
+            }
+
+            await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(40));
+            var watch = Stopwatch.StartNew();
+            var forward = await client.Receive(RoomForwardComposer);
+            output.WriteLine($"Room forward after {watch.ElapsedMilliseconds} ms");
+            Assert.Equal(42, forward.ReadInt());
+            await client.EnterRoom();
+            output.WriteLine($"Back in room after {watch.ElapsedMilliseconds} ms");
+            await plugin.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal("single-use-ticket-8", connection.QuerySingle<string>("SELECT auth_ticket FROM users WHERE id=8"));
+
+            if (fault == "kill") {
+                using var replacement = Child("worker");
+                replacement.Kill();
+                await client.Receive(CloseConnectionComposer);
+                await client.Send(LatencyPingRequestEvent, 17);
+                Assert.Equal(17, (await client.Receive(LatencyPingResponseComposer)).ReadInt());
+            }
+
+            await host.StandardInput.WriteLineAsync("stop");
+            await host.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(45));
+            Assert.Equal(0, host.ExitCode);
+            Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM users WHERE online OR auth_ticket <> ''"));
+        }
+        catch {
+            if (!host.HasExited) {
+                host.Kill(entireProcessTree: true);
+                await host.WaitForExitAsync();
+            }
+
+            output.WriteLine(await stdout);
+            output.WriteLine(await stderr);
+
+            throw;
+        }
+
+        Process Child(string name) => Process.GetProcessById(int.Parse(File.ReadAllText(Path.Join(root, name + ".pid"))));
+    });
+
+    private static int Configure(string root, MySqlConnection connection)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var config = Directory.CreateDirectory(Path.Join(root, "Config")).FullName;
+        var original = Path.Join(AppContext.BaseDirectory, "Config");
+        File.Copy(Path.Join(original, "figuredata.xml"), Path.Join(config, "figuredata.xml"));
+        File.Copy(Path.Join(original, "nlog.config"), Path.Join(config, "nlog.config"));
+        var settings = JsonNode.Parse(File.ReadAllText(Path.Join(original, "config.json")))!;
+        var database = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("FOUNDATION_RUNTIME_DATABASE")!);
+        settings["Database"]!["Name"] = connection.Database;
+        settings["Database"]!["Port"] = database.Port;
+        settings["Database"]!["Hostname"] = database.Server;
+        settings["Database"]!["Username"] = database.UserID;
+        settings["Database"]!["Password"] = database.Password;
+        settings["Flash"]!["Port"] = port;
+        settings["Nitro"]!["Port"] = 0;
+        settings["Rcon"]!["Port"] = 0;
+        settings["WebServer"]!["Port"] = 0;
+        File.WriteAllText(Path.Join(config, "config.json"), settings.ToJsonString());
+        var plugins = Directory.CreateDirectory(Path.Join(root, "plugins"));
+        File.Copy(PluginHarness.TestPlugin("echo"), Path.Join(plugins.FullName, "echo.dll"));
+
+        return port;
+    }
+
+    private sealed class Player(NetworkStream stream)
+    {
+        public async Task EnterRoom()
+        {
+            await Send(OpenFlatConnectionEvent, 42, "");
+            await Receive(RoomReadyComposer);
+            await Send(GetRoomEntryDataEvent);
+            Assert.Equal(42, (await Receive(RoomEntryInfoComposer)).ReadInt());
+        }
+
+        public async Task Send(uint header, params object[] fields)
+        {
+            var body = HabbiconTestSupport.Incoming(fields).Buffer;
+            var bytes = new byte[6 + body.Length];
+            FlashGameClient.EncodeInt32(bytes, bytes.Length - 4, 0);
+            FlashGameClient.EncodeInt16(bytes, (short)header, 4);
+            body.CopyTo(bytes.AsMemory(6));
+            await stream.WriteAsync(bytes);
+        }
+
+        public async Task<FlashIncomingPacket> Receive(uint expected)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            var length = new byte[4];
+
+            while (true) {
+                await stream.ReadExactlyAsync(length, timeout.Token);
+                var frame = new byte[FlashGameClient.DecodeInt32(length)];
+                await stream.ReadExactlyAsync(frame, timeout.Token);
+                var header = FlashGameClient.DecodeInt16(frame);
+
+                if (header == expected) {
+                    return new FlashIncomingPacket { Buffer = frame.AsMemory(2) };
+                }
+
+                Assert.NotEqual((int)AuthenticationOkComposer, header);
+                Assert.NotEqual((int)RoomForwardComposer, header);
+            }
+        }
+    }
+}

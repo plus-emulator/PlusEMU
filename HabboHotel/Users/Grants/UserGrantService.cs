@@ -32,7 +32,7 @@ public interface IUserGrantService
     Task<GrantOutcome> TakeBadgeFromSession(int userId, string? code, PluginGrantKey? key = null);
 
     /// <summary>Gives furni of one definition to the inventory, online or offline. The rules of a bundle decide which furni may be given.</summary>
-    Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount, string extraData = "", bool selfDonation = false, PluginGrantKey? key = null);
+    Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount, string extraData = "", int limit = Bundle.MaxFurnitureAmount, PluginGrantKey? key = null);
 
     /// <summary>Sets the settings the logout save writes from memory (home room, friend bar state), online or offline.</summary>
     Task<GrantOutcome> UpdateSettings(int userId, string? payloadBase64);
@@ -114,10 +114,8 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
         return GrantOutcome.Success(new { userId, badge = definition.Code, granted, online = habbo != null });
     }
 
-    public async Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount, string extraData = "", bool selfDonation = false, PluginGrantKey? key = null)
+    public async Task<GrantOutcome> GiveFurni(int userId, uint definitionId, int amount, string extraData = "", int limit = Bundle.MaxFurnitureAmount, PluginGrantKey? key = null)
     {
-        var limit = selfDonation ? SelfDonationService.MaxAmount : Bundle.MaxFurnitureAmount;
-
         if (userId <= 0 || amount < 1 || amount > limit) {
             return GrantOutcome.Fail(GrantOutcome.InvalidPayload, $"userId must be positive and the amount 1..{limit}.");
         }
@@ -137,16 +135,7 @@ public sealed class UserGrantService(IUserGrantStore store, IAccountSessionGate 
             return GrantOutcome.Fail(GrantOutcome.UserNotFound);
         }
 
-        List<Item> created;
-
-        try {
-            created = store.Apply(key, (connection, transaction) => items.CreateMultipleItems(connection, transaction, definition!, userId, extraData, amount));
-        }
-        catch (Exception e) when (selfDonation) {
-            logger?.LogError(e, "Could not donate furni to user {UserId}", userId);
-
-            return GrantOutcome.Fail(GrantOutcome.InternalError);
-        }
+        var created = store.Apply(key, (connection, transaction) => items.CreateMultipleItems(connection, transaction, definition!, userId, extraData, amount));
 
         // The items are stored; an online user whose inventory is not loaded picks them up from storage later.
         // So a failure to show them does not undo the gift.

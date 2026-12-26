@@ -270,7 +270,7 @@ public sealed class PluginPlayerServiceTests
     public async Task AFullDonationSendsAnInventoryUpdateAfterEveryHundredItems()
     {
         _habbo.Inventory = new InventoryComponent();
-        Assert.True((await Grants([]).GiveFurni(7, 120, 500, selfDonation: true)).Succeeded);
+        Assert.True((await Grants([]).GiveFurni(7, 120, 500, limit: SelfDonationService.MaxAmount)).Succeeded);
 
         var batch = Enumerable.Repeat(ServerPacketHeader.FurniListNotificationComposer, 100).Append(ServerPacketHeader.FurniListUpdateComposer);
         Assert.Equal(Enumerable.Repeat(batch, 5).SelectMany(headers => headers), _sent.Select(packet => packet.Header));

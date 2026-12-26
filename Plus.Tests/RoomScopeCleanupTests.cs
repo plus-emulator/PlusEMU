@@ -19,6 +19,90 @@ public sealed class RoomScopeCleanupTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task HealthReportsAStuckPassOnlyAfterFifteenSeconds(bool full)
+    {
+        var clock = new CycleClock();
+        using var fixture = new Fixture(initialize: room => Set(room, "_interactionClock", clock), clock: clock);
+        IRoomManager rooms = fixture.Manager;
+        var room = fixture.Create(17);
+        using var started = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        Assert.True(RoomCycle.TryStart(room, () => { started.Set(); release.Wait(); }, full));
+
+        try {
+            Assert.True(started.Wait(TimeSpan.FromSeconds(10)));
+            clock.Now += TimeSpan.FromSeconds(15);
+            Assert.Null(await Check());
+            clock.Now += TimeSpan.FromMilliseconds(1);
+            Assert.Equal(room.Id, await Check());
+        }
+        finally {
+            release.Set();
+            await room.ProcessTask.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        async Task<uint?> Check()
+        {
+            var reply = new TaskCompletionSource<(uint? Room, bool OnPool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            rooms.CheckHealth(id => reply.SetResult((id, Thread.CurrentThread.IsThreadPoolThread)));
+            Assert.False(reply.Task.IsCompleted);
+            await OwnThread(rooms.OnCycle);
+            var result = await reply.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(result.OnPool);
+
+            return result.Room;
+        }
+    }
+
+    [Fact]
+    public void OnlyTheStuckRoomIsClosedUntilItsDeadline()
+    {
+        var clock = new CycleClock();
+        using var fixture = new Fixture(clock: clock);
+        IRoomManager rooms = fixture.Manager;
+        var blocked = fixture.Create(1);
+        var other = fixture.Create(2);
+        rooms.BlockRoom(blocked.Id, clock.Now.AddMinutes(10));
+        clock.Now += TimeSpan.FromSeconds(599);
+        Assert.False(rooms.TryLoadRoom(blocked.Id, out _));
+        Assert.True(rooms.TryLoadRoom(other.Id, out _));
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.True(rooms.TryLoadRoom(blocked.Id, out _));
+    }
+
+    [Fact]
+    public async Task ShutdownSavesOtherRoomsWhenOneFailsAndOneHoldsItsLock()
+    {
+        using var fixture = new Fixture();
+        var stuck = fixture.Create(1);
+        var broken = fixture.Create(2);
+        var healthy = fixture.Create(3);
+        broken.MutedUsers = null!;
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var pass = OwnThread(() =>
+        {
+            lock (stuck.NavigationSync) {
+                held.Set();
+                release.Wait();
+            }
+        });
+
+        try {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(10)));
+            await OwnThread(fixture.Manager.Dispose).WaitAsync(TimeSpan.FromSeconds(8));
+            Assert.True(healthy.MDisposed);
+            Assert.False(fixture.Manager.TryGetRoom(broken.Id, out _));
+        }
+        finally {
+            release.Set();
+            await pass;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void FailedTeardownReleasesScopeAndAllowsSameRoomToBeCreated(bool failBeforeDispose)
     {
         using var fixture = new Fixture();
@@ -73,7 +157,7 @@ public sealed class RoomScopeCleanupTests
         Assert.Throws<InvalidOperationException>(() => fixture.Manager.UnloadRoom(1));
         // No stale scope remains, even when disposing its service failed.
         Assert.Equal(1u, fixture.Create(1).Id);
-        var marker = (HashSet<uint>)typeof(RoomManager).GetField("_unloadingRooms", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(fixture.Manager)!;
+        var marker = (System.Collections.IEnumerable)typeof(RoomManager).GetField("_unloadingRooms", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(fixture.Manager)!;
         Assert.Empty(marker);
     }
 
@@ -149,7 +233,7 @@ public sealed class RoomScopeCleanupTests
         fixture.Manager.UnloadRoom(room.Id);
         Assert.Equal(1, fixture.Disposed);
         Assert.Single(items.Saved);
-        var marker = (HashSet<uint>)typeof(RoomManager).GetField("_unloadingRooms", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Manager)!;
+        var marker = (System.Collections.IEnumerable)typeof(RoomManager).GetField("_unloadingRooms", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(fixture.Manager)!;
         Assert.Empty(marker);
         Assert.NotSame(room, fixture.Create(room.Id));
     }

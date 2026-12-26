@@ -59,11 +59,13 @@ public partial class PlacedFurniRoomTests
     }
 
     [WiredChestDatabaseTheory]
-    [InlineData(0, true)]
-    [InlineData(0, false)]
-    [InlineData(4, true)]
-    [InlineData(4, false)]
-    public async Task PetMealCommitsFoodAndProgressTogether(int bites, bool rejectProgress)
+    [InlineData(0, true, false)]
+    [InlineData(0, false, false)]
+    [InlineData(4, true, false)]
+    [InlineData(4, false, false)]
+    [InlineData(4, true, true)]
+    [InlineData(4, false, true)]
+    public async Task PetMealCommitsFoodAndProgressTogether(int bites, bool rejectProgress, bool click)
     {
         using var db = new WiredChestDatabaseTests.Fixture();
         var handler = DurableHandler(db);
@@ -79,6 +81,13 @@ public partial class PlacedFurniRoomTests
             INSERT INTO bots VALUES (50,7,42,'pet');
             INSERT INTO bots_petdata VALUES (50,17600,420);
             """, new { definition = food.Definition.Id, bites });
+
+        if (click) {
+            food.Definition.Modes = 5;
+            food.Interactor.OnTrigger(_client, food, 0, true);
+            Assert.Equal("0", food.LegacyDataString);
+            bites = 0;
+        }
 
         if (rejectProgress) {
             db.Connection.Execute("CREATE TRIGGER reject_meal BEFORE UPDATE ON bots_petdata FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='reject meal'");
@@ -132,7 +141,14 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(expected, db.Connection.QuerySingle<(int, int)>("SELECT experience,energy FROM bots_petdata WHERE id=50"));
         var state = rejectProgress ? bites.ToString() : bites == 4 ? null : "1";
         Assert.Equal(state, handler.GetItem(70)?.LegacyDataString);
-        Assert.Equal(state, db.Connection.QuerySingleOrDefault<string>("SELECT extra_data FROM items WHERE id=70"));
+        Assert.Equal(click && rejectProgress ? "4" : state, db.Connection.QuerySingleOrDefault<string>("SELECT extra_data FROM items WHERE id=70"));
+
+        if (click) {
+            Assert.Equal(0, db.Connection.QuerySingle<int>("SELECT x FROM items WHERE id=70"));
+            handler.CaptureSave()?.Invoke();
+            Assert.Equal((3, state), db.Connection.QuerySingle<(int, string)>("SELECT x,extra_data FROM items WHERE id=70"));
+        }
+
         Assert.Equal(rejectProgress ? Array.Empty<int>() : [2], ExperiencePackets());
         Assert.Equal(!rejectProgress && bites == 4, _client.Packets.Any(packet => packet.Header == ServerPacketHeader.ObjectRemoveComposer));
     }

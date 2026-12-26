@@ -38,7 +38,7 @@ internal static class WalletTransaction
                 UserCurrencyStore.Set(connection, user.Id, pointsType, activity, transaction);
             }
 
-            transaction.Commit();
+            Commit(user, transaction);
             user.Credits = balance;
 
             if (points != 0) {
@@ -46,6 +46,20 @@ internal static class WalletTransaction
             }
 
             return true;
+        }
+    }
+
+    public static void Commit(Habbo user, IDbTransaction transaction)
+    {
+        try {
+            transaction.Commit();
+        }
+        catch {
+            // The database may have committed even if the reply was lost.
+            user.CurrencyPersistenceUncertain = true;
+            user.Client?.Disconnect();
+
+            throw;
         }
     }
 }

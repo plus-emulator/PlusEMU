@@ -78,7 +78,7 @@ public sealed class UserPersistenceService(IDatabase database, TimeProvider cloc
             "UPDATE `user_statistics` SET `roomvisits` = @RoomVisits, `onlineTime` = GREATEST(`onlineTime`, @OnlineTime), " +
             "`respect` = @Respect, `respectGiven` = @RespectGiven, " +
             "`dailyRespectPoints` = @DailyRespectPoints, `dailyPetRespectPoints` = @DailyPetRespectPoints, " +
-            "`AchievementScore` = @AchievementPoints, `quest_id` = @QuestId, " +
+            "`AchievementScore` = IF(@uncertain, `AchievementScore`, @AchievementPoints), `quest_id` = IF(@uncertain, `quest_id`, @QuestId), " +
             "`groupid` = @FavouriteGroupId WHERE `id` = @Id",
             new
             {
@@ -112,7 +112,7 @@ public sealed class UserPersistenceService(IDatabase database, TimeProvider cloc
         if (achievements.Count > 0) {
             connection.Execute(
                 "INSERT INTO `user_achievements` (`userid`,`group`,`level`,`progress`) VALUES (@UserId, @Group, @Level, @Progress) " +
-                "ON DUPLICATE KEY UPDATE `progress` = VALUES(`progress`)",
+                "ON DUPLICATE KEY UPDATE `progress` = IF(`level` = VALUES(`level`), VALUES(`progress`), `progress`)",
                 achievements.Select(achievement => new { UserId = habbo.Id, Group = achievement.AchievementGroup, achievement.Level, achievement.Progress }),
                 transaction);
         }

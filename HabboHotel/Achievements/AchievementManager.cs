@@ -143,7 +143,7 @@ public class AchievementManager : IAchievementManager, IStartable
                     return false;
                 }
 
-                transaction.Commit();
+                WalletTransaction.Commit(habbo, transaction);
                 userData.Level = unlock.Level;
                 userData.Progress = total;
                 userData.ProgressUnsaved = false;

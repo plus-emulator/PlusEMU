@@ -143,6 +143,57 @@ public partial class PlacedFurniRoomTests
         });
     }
 
+    [RoomComponentDatabaseFact]
+    public async Task BuildersClubCommitsThePositionWithTheClubRecord()
+    {
+        Viewer();
+        await BuildersClubDatabaseTests.InSchemaAsync((connection, connectionString) =>
+        {
+            BuildersClubDatabaseTests.Migrate(connection);
+            connection.Execute("ALTER TABLE items AUTO_INCREMENT = 1960100000");
+            var database = new HabbiconDatabaseTests.TestDatabase(connectionString);
+            InstallRoomItemStore(new RoomItemStore(database));
+            var (service, page) = BuildersClub(new BuildersClubStore(database));
+            var wall = Furni(0, InteractionType.None, WiredBoxType.None, ItemType.Wall).Definition;
+            wall.Id = 4001;
+            page.Offers[18498] = new CatalogOffer
+            {
+                Id = 18498,
+                Products = [new CatalogProduct { Type = CatalogProductType.Furni, Definition = wall, Amount = 1 }]
+            };
+
+            void PlaceBoth()
+            {
+                service.PlaceFloorItem(_room, _client, new(BuildersClubPageId, BuildersClubOfferId, ""), 1, 1, 2, confirmed: true);
+                service.PlaceWallItem(_room, _client, new(BuildersClubPageId, 18498, ""), ":w=1,1 l=0,0 l", confirmed: true);
+            }
+
+            connection.Execute("CREATE TRIGGER reject_mark AFTER INSERT ON items_builders_club FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='mark failed'");
+            PlaceBoth();
+            Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items"));
+            Assert.Empty(_room.GetRoomItemHandler().GetWallAndFloor);
+            Assert.Empty(CountAndFurniPackets());
+            Assert.Equal(2, _client.Sent.Count(header => header == ServerPacketHeader.RoomNotificationComposer));
+
+            connection.Execute("""
+                DROP TRIGGER reject_mark;
+                CREATE TRIGGER check_position BEFORE INSERT ON items_builders_club FOR EACH ROW
+                BEGIN
+                    IF (SELECT room_id FROM items WHERE id=NEW.item_id) = 0 THEN
+                        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='missing room';
+                    END IF;
+                END
+                """);
+            PlaceBoth();
+            Assert.Equal(2, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items_builders_club"));
+            Assert.Equal((RoomId, 1, 1, 2), connection.QuerySingle<(uint, int, int, int)>("SELECT room_id,x,y,rot FROM items WHERE base_item=19348"));
+            Assert.Equal((RoomId, ":w=1,1 l=0,0 l"), connection.QuerySingle<(uint, string)>("SELECT room_id,wall_pos FROM items WHERE base_item=4001"));
+            Assert.Equal([1, 2], CountAndFurniPackets().Where(packet => packet.Header == ServerPacketHeader.BuildersClubFurniCountComposer).Select(packet => packet.Value));
+
+            return Task.CompletedTask;
+        });
+    }
+
     [Fact]
     public void AFailedPlacementSendsNoFurniCount()
     {

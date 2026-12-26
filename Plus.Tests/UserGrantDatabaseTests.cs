@@ -77,16 +77,39 @@ public sealed class UserGrantDatabaseTests : IDisposable
             "INSERT INTO rooms (id, caption, owner, model_name) VALUES (962101, 'rcon grant room', 962001, 'model_a')");
     }
 
+    private PluginManager PluginManagerFor(PluginHarness harness)
+    {
+        var storage = new PluginStorage(Environment.GetEnvironmentVariable(RconGrantDatabaseFactAttribute.Variable)!, harness.Options, NullLogger<PluginStorage>.Instance, TimeProvider.System);
+        var grants = new UserGrantService(_store, _gate, _clients, _items, _access, TestRoomSettings.Empty, new ItemFactory(_database));
+        var hotel = new HotelPluginEnvironment(null!, _clients, TestRoomSettings.Empty, TestLanguageManager.RoomItems, NullLoggerFactory.Instance,
+            storage: storage, maintenance: Maintenance(), grants: grants);
+
+        return new PluginManager(harness.Options, harness.Launcher, hotel, NullLogger.Instance, TimeProvider.System);
+    }
+
+    [RconGrantDatabaseFact]
+    public async Task APluginRetryAfterAFailedBalancePacketDoesNotPayTwice()
+    {
+        var (habbo, client) = Online(User, 100);
+        client.SendCallback = _ => throw new IOException();
+        var launcher = new FakeLauncher();
+        await using var harness = new PluginHarness(launcher: launcher).Add("echo");
+        await using var manager = PluginManagerFor(harness);
+        await manager.StartAsync();
+        var gift = WireCodec.Encode(new CurrencyChange(User, -1, 50, "gift", true));
+        Assert.Equal(CallStatus.Failed, (await launcher.Current.CallAsync(0, CallKind.PlayerCurrency, gift).WaitAsync(Pause)).Status);
+        Assert.Equal(150, habbo.Credits);
+        Assert.Equal(CallStatus.AlreadyDone, (await launcher.Current.CallAsync(0, CallKind.PlayerCurrency, gift).WaitAsync(Pause)).Status);
+        Assert.Equal(150, habbo.Credits);
+        Assert.Equal(150, Scalar("SELECT credits FROM users WHERE id = 962001"));
+    }
+
     [RconGrantDatabaseFact]
     public async Task PluginKeysCommitWithTheGrantEvenWhenCleanupCannotRun()
     {
         var launcher = new FakeLauncher();
         await using var harness = new PluginHarness(launcher: launcher).Add("echo");
-        var storage = new PluginStorage(Environment.GetEnvironmentVariable(RconGrantDatabaseFactAttribute.Variable)!, harness.Options, NullLogger<PluginStorage>.Instance, TimeProvider.System);
-        var grants = new UserGrantService(_store, _gate, _clients, _items, _access, TestRoomSettings.Empty, new ItemFactory(_database));
-        var hotel = new HotelPluginEnvironment(null!, _clients, TestRoomSettings.Empty, TestLanguageManager.RoomItems, NullLoggerFactory.Instance,
-            storage: storage, maintenance: Maintenance(), grants: grants);
-        await using var manager = new PluginManager(harness.Options, launcher, hotel, NullLogger.Instance, TimeProvider.System);
+        await using var manager = PluginManagerFor(harness);
         await manager.StartAsync();
         var calls = new (CallKind Kind, byte[] Body)[]
         {

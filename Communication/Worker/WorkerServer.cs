@@ -61,11 +61,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
                 break;
             case Operation.Packet:
                 if (_clients.TryGetValue(message.Client, out var client)) {
-                    client.QueuePacket(message.Data.Length, async () =>
-                    {
-                        using var stream = PlusMemoryStream.GetStream(message.Data.Span);
-                        await PacketReceived(client, message.Number, factory.CreateIncomingPacket(stream));
-                    });
+                    client.QueuePacket(message.Data.Length, () => client.HandlePacket(message.Number, message.Data));
                 }
 
                 break;

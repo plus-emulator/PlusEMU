@@ -396,17 +396,8 @@ public abstract class GameClient
                     break;
                 }
 
-                try {
-                    if (RequiredRevision.IncomingIdToInternalIdMapping.TryGetValue(messageId, out var internalMessageId)) {
-                        await using var packetStream = PlusMemoryStream.GetStream(memory.Slice(headerLength, length).Span);
-                        await _server.PacketReceived(this, internalMessageId, _packetFactory.CreateIncomingPacket(packetStream));
-                    }
-                    else {
-                        // TODO @80O: Add logging unknown packet received.
-                    }
-                }
-                catch (Exception e) {
-                    _logger.LogError(e, "Error handling packet {MessageId}", messageId);
+                if (RequiredRevision.IncomingIdToInternalIdMapping.TryGetValue(messageId, out var internalMessageId)) {
+                    await HandlePacket(internalMessageId, memory.Slice(headerLength, length));
                 }
 
                 memory = memory.Slice(headerLength + length);
@@ -430,6 +421,17 @@ public abstract class GameClient
         }
         finally {
             _receiveLock.Release();
+        }
+    }
+
+    internal async Task HandlePacket(uint messageId, ReadOnlyMemory<byte> data)
+    {
+        try {
+            using var stream = PlusMemoryStream.GetStream(data.Span);
+            await _server.PacketReceived(this, messageId, _packetFactory.CreateIncomingPacket(stream));
+        }
+        catch (Exception e) {
+            _logger.LogError(e, "Error handling packet {MessageId}", messageId);
         }
     }
 

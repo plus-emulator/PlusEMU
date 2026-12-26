@@ -388,8 +388,10 @@ public sealed class AchievementPersistenceTests
         }
 
         Assert.Equal(1, other.Execute("INSERT INTO user_achievements(userid,`group`,level,progress) VALUES(8,'ACH_Test',1,1)"));
+        other.Execute("UPDATE user_statistics SET quest_id=115 WHERE id=7");
         other.Execute("DO RELEASE_LOCK(DATABASE())");
         Assert.True(await level);
+        Assert.Equal((115, 7), other.QuerySingle<(int, int)>("SELECT quest_id,AchievementScore FROM user_statistics WHERE id=7"));
     }
 
     [RoomComponentDatabaseFact]
@@ -463,6 +465,26 @@ public sealed class AchievementPersistenceTests
             Assert.Equal(new[] { ("ACH_Test3", 2), ("OTHER", 1) },
                 connection.Query<(string, int)>("SELECT badge_id,badge_slot FROM user_badges WHERE user_id=7 ORDER BY badge_id"));
         }
+    }
+
+    [RoomComponentDatabaseFact]
+    public void GiftDeliveryKeepsAQuestChangeAfterReadingTheRecipientsStats()
+    {
+        using var fixture = new Fixture();
+        using var other = fixture.Database.Connection();
+        var rewards = new ClubRewards(fixture.Database, null!, null!, null!, null!, TimeProvider.System, null!);
+        fixture.Habbo.Credits = 20;
+
+        Assert.True(rewards.Charge(fixture.Habbo, 5, deliver: (connection, transaction) =>
+        {
+            connection.ExecuteScalar<int>("SELECT GiftsReceived FROM user_statistics WHERE id=7", transaction: transaction);
+            other.Execute("UPDATE user_statistics SET quest_id=115 WHERE id=7");
+
+            return connection.Execute("UPDATE user_statistics SET GiftsReceived=GiftsReceived+1 WHERE id=7", transaction: transaction) == 1;
+        }));
+
+        Assert.Equal((115, 1), other.QuerySingle<(int, int)>("SELECT quest_id,GiftsReceived FROM user_statistics WHERE id=7"));
+        Assert.Equal(15, other.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
     }
 
     [RoomComponentDatabaseFact]

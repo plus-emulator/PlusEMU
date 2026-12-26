@@ -37,7 +37,7 @@ internal readonly record struct GameMessage(Operation Kind, Guid Client = defaul
         new((Operation)reader.ReadByte(), new Guid(reader.ReadBytes()), reader.ReadUInt32(), reader.ReadBytes().ToArray());
 
     internal static FrameConnection Connect(Stream input, Stream output) =>
-        new(input, output, HabboHotel.GameClients.GameClient.SendBufferLimit + 64, "game", sendQueueBytes: 32 * 1024 * 1024);
+        new(input, output, HabboHotel.GameClients.GameClient.SendBufferLimit + 64, "game", sendQueueBytes: 256 * 1024 * 1024);
 }
 
 internal sealed record OpenClient(string Address, bool Visitor, bool Flash, bool HotelView, byte[]? State);

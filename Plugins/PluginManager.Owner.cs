@@ -13,26 +13,25 @@ internal sealed partial class PluginManager
             }
 
             if (!_entries.TryGetValue(id, out var entry)) {
-                return NotFound(id);
+                return Absent(id);
             }
 
-            var choices = _stateFile.Read();
-            _stateFile.Write(choices with { Disabled = choices.Disabled.Where(disabled => disabled != id).ToHashSet() });
+            ChooseOn(id);
 
             lock (_lock) {
                 if (entry.State is PluginState.Active or PluginState.Starting or PluginState.Restarting) {
                     return $"The plugin '{id}' is already switched on.";
                 }
 
+                entry.History.EndStops();
                 entry.State = PluginState.Starting;
                 entry.Detail = "";
                 entry.Faults.Clear();
-                entry.Group = null;
             }
 
-            await RestartGroupAsync(GroupNameOf(entry));
+            await RestartProcessOfAsync(entry);
 
-            return $"The plugin '{id}' is switched on.";
+            return entry.State is PluginState.Rejected or PluginState.Stopped ? DoesNotStart(id, entry.Detail) : $"The plugin '{id}' is switched on.";
         }
         finally {
             _gate.Release();
@@ -45,38 +44,43 @@ internal sealed partial class PluginManager
 
         try {
             if (!_entries.TryGetValue(id, out var entry)) {
-                return NotFound(id);
+                return Absent(id);
             }
 
             var choices = _stateFile.Read();
             _stateFile.Write(choices with { Disabled = choices.Disabled.Append(id).ToHashSet() });
-            var group = entry.Group;
-
-            if (group != null && entry.State == PluginState.Active) {
-                await group.StopPluginAsync(entry, TimeSpan.FromSeconds(_options.StopSeconds));
-            }
-
-            bool lastOfGroup;
-
-            lock (_lock) {
-                RemoveCommandsAndAvatars(entry);
-                StopEvents(entry);
-                entry.State = PluginState.Stopped;
-                entry.Detail = "Switched off by the owner.";
-                entry.Group = null;
-                entry.Busy = false;
-                lastOfGroup = group != null && group.Members.All(member => member.Group != group);
-                Rebuild();
-            }
-
-            if (lastOfGroup) {
-                await StopGroupsAsync([group!]);
-            }
+            await StopEntryAsync(entry, "Switched off by the owner.");
 
             return $"The plugin '{id}' is switched off.";
         }
         finally {
             _gate.Release();
+        }
+    }
+
+    private async Task StopEntryAsync(Entry entry, string detail)
+    {
+        var group = entry.Group;
+
+        if (group != null && entry.State == PluginState.Active) {
+            await group.StopPluginAsync(entry, TimeSpan.FromSeconds(_options.StopSeconds));
+        }
+
+        bool lastOfGroup;
+
+        lock (_lock) {
+            RemoveCommandsAndAvatars(entry);
+            StopEvents(entry);
+            entry.State = PluginState.Stopped;
+            entry.Detail = detail;
+            entry.Group = null;
+            entry.Busy = false;
+            lastOfGroup = group != null && group.Members.All(member => member.Group != group);
+            Rebuild();
+        }
+
+        if (lastOfGroup) {
+            await StopGroupsAsync([group!]);
         }
     }
 
@@ -88,6 +92,14 @@ internal sealed partial class PluginManager
         try {
             if (_stopped) {
                 return Stopped;
+            }
+
+            lock (_lock) {
+                foreach (var (plugin, history) in _histories) {
+                    if (id == null || plugin == id) {
+                        history.EndStops();
+                    }
+                }
             }
 
             if (id == null) {
@@ -108,15 +120,10 @@ internal sealed partial class PluginManager
             if (!_entries.TryGetValue(id, out var entry)) {
                 await StartGroupsAsync(PlanGroups());
 
-                return NotFound(id);
+                return Absent(id);
             }
 
-            // A plugin that now runs alone, or no longer does, leaves its old process too.
-            if (entry.Group is { } old && old.Name != GroupNameOf(entry)) {
-                await StopGroupsAsync([old]);
-            }
-
-            await RestartGroupAsync(GroupNameOf(entry));
+            await RestartProcessOfAsync(entry);
             await StartGroupsAsync(PlanGroups());
 
             return Summary($"Reloaded the plugin '{id}'.");
@@ -143,10 +150,10 @@ internal sealed partial class PluginManager
             }
 
             if (!_entries.TryGetValue(id, out var entry)) {
-                return NotFound(id);
+                return Absent(id);
             }
 
-            await RestartGroupAsync(GroupNameOf(entry));
+            await RestartProcessOfAsync(entry);
 
             return Summary($"Restarted the plugin '{id}'.");
         }
@@ -158,6 +165,26 @@ internal sealed partial class PluginManager
     private const string Stopped = "The plugins are stopped, because the emulator is shutting down.";
 
     private static string NotFound(string id) => $"The plugin '{id}' was not found in the plugins folder.";
+
+    private static string DoesNotStart(string id, string reason) => $"The plugin '{id}' does not start. {reason}";
+
+    /// <summary>Why there is no plugin with this id: its file was rejected, or there is none.</summary>
+    private string Absent(string id)
+    {
+        lock (_lock) {
+            return _rejected.FirstOrDefault(plugin => plugin.Id == id)?.Detail ?? NotFound(id);
+        }
+    }
+
+    /// <summary>Takes back that the owner switched the plugin off.</summary>
+    private void ChooseOn(string id)
+    {
+        var choices = _stateFile.Read();
+
+        if (choices.Disabled.Contains(id)) {
+            _stateFile.Write(choices with { Disabled = choices.Disabled.Where(disabled => disabled != id).ToHashSet() });
+        }
+    }
 
     private string Summary(string done)
     {
@@ -173,10 +200,32 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <summary>Stops the process with this name and starts it again with every plugin that belongs in it now.</summary>
-    private async Task RestartGroupAsync(string name)
+    /// <summary>
+    /// Stops the process of a plugin and starts it again with every plugin that belongs in it now.
+    /// A plugin that now runs alone, or no longer does, leaves its old process, and that one is replaced too.
+    /// </summary>
+    private async Task RestartProcessOfAsync(Entry entry)
     {
-        await StopGroupsAsync(Groups().Where(group => group.Name == name));
-        await StartGroupsAsync(PlanGroups().Where(group => group.Name == name).ToList());
+        var rule = PluginStartRule.For(PluginStartList.Read(_startListPath), entry.Manifest.Id, PluginMarker.Read(entry.Candidate.Path));
+        var names = new HashSet<string>();
+        List<Group> groups;
+
+        lock (_lock) {
+            entry.Managed = rule.Managed;
+            names.Add(GroupNameOf(entry));
+
+            if (entry.Group is { } old) {
+                names.Add(old.Name);
+
+                if (!_groups.Contains(old)) {
+                    entry.Group = null;
+                }
+            }
+
+            groups = _groups.Where(group => names.Contains(group.Name)).ToList();
+        }
+
+        await StopGroupsAsync(groups);
+        await StartGroupsAsync(PlanGroups().Where(group => names.Contains(group.Name)).ToList());
     }
 }

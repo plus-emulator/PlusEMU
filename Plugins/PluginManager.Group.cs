@@ -50,6 +50,7 @@ internal sealed partial class PluginManager
         public bool OverMemoryLimit;
 
         public bool HasEnded => Volatile.Read(ref _ended) != 0;
+        public string? EndReason => Volatile.Read(ref _endReason);
         public DateTimeOffset? AllActiveSince;
 
         public void Attach(IPluginChild child, int largestFrame)
@@ -73,7 +74,7 @@ internal sealed partial class PluginManager
             }
 
             Child.Kill();
-            Connection.Dispose();
+            Connection?.Dispose();
         }
 
         /// <summary>The plugin that caused the end, when exactly one plugin can be named.</summary>

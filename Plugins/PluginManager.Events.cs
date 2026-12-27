@@ -69,6 +69,7 @@ internal sealed partial class PluginManager
                     && entry.EventsInProcess < Math.Min(MostLossyBacklog, _options.EventBuffer)
                     && connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, 0, copy ??= body.ToArray()))) {
                     entry.EventsSent++;
+                    entry.SentEvent = entry.Sequence;
 
                     continue;
                 }
@@ -168,6 +169,7 @@ internal sealed partial class PluginManager
         }
 
         entry.EventsSent++;
+        entry.SentEvent = item.Sequence;
 
         // A plugin with player data confirms events with its saves. Until then an event is kept, to send it again after a crash.
         if (entry.HasPlayerData) {
@@ -430,9 +432,14 @@ internal sealed partial class PluginManager
     }
 
     /// <summary>The plugin stored everything up to this event. The emulator no longer keeps those events.</summary>
-    private static void Saved(Entry entry, ulong lastEvent)
+    /// <param name="whole">False when the database refused a row of the save.</param>
+    private static void Saved(Entry entry, ulong lastEvent, bool whole)
     {
         lock (entry.EventGate) {
+            if (whole) {
+                entry.SavedEvent = Math.Max(entry.SavedEvent, lastEvent);
+            }
+
             while (entry.Unsaved.TryPeek(out var item) && item.Sequence <= lastEvent) {
                 entry.Unsaved.Dequeue();
             }
@@ -510,10 +517,19 @@ internal sealed partial class PluginManager
     /// <summary>A new process of the plugin counts what it handled from zero. Runs under the event gate.</summary>
     private static void ForgetHandled(Entry entry)
     {
+        NoteDone(entry);
         entry.EventsSent = 0;
         entry.InvokesSent = 0;
         Interlocked.Exchange(ref entry.EventsHandled, 0);
         Interlocked.Exchange(ref entry.InvokesHandled, 0);
+    }
+
+    /// <summary>The plugin has finished every event that went to it when none is left in its process. Runs under the event gate.</summary>
+    private static void NoteDone(Entry entry)
+    {
+        if (entry is { EventsSent: > 0, EventsInProcess: <= 0 }) {
+            entry.DoneEvent = Math.Max(entry.DoneEvent, entry.SentEvent);
+        }
     }
 
     /// <summary>The process of the plugin ended. Events wait until the plugin runs again.</summary>

@@ -97,7 +97,7 @@ internal sealed partial class PluginManager
 
             var refused = await storage.SavePlayerDataAsync(member.Manifest.Id, part.LastEvent, rows);
             member.LastSave = (group, part.Save);
-            Saved(member, part.LastEvent);
+            Saved(member, part.LastEvent, whole: refused.Length == 0);
 
             return WireCodec.Encode(new SaveResult(refused));
         }
@@ -144,6 +144,8 @@ internal sealed partial class PluginManager
                     if (member.Sequence < saved) {
                         member.Sequence = saved;
                     }
+
+                    member.SavedEvent = Math.Max(member.SavedEvent, saved);
                 }
 
                 // The plugin hears of every login and logout, so the rows of a player are loaded and saved at the right time.

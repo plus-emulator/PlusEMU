@@ -44,7 +44,7 @@ SHAPES = [
     ("PlayersGone", "PlayersGone", "ushort Plugin, PlayerSnapshot[] Players"),
     ("PlayerRoomEntry", None, "int PlayerId, int RoomId, string RoomName, int OwnerId, string OwnerName"),
     ("PlayerRoomExit", None, "int PlayerId, int RoomId"),
-    ("ChatLine", None, "int PlayerId, int RoomId, string Text, byte Kind"),
+    ("ChatLine", None, "int PlayerId, int RoomId, string Text, byte Kind, int TargetId = 0"),
     ("ChatAnswer", None, "bool Cancelled, string Reason, string Text"),
     ("WalkRequest", None, "int PlayerId, int RoomId, int FromX, int FromY, int ToX, int ToY, long SinceLastMicroseconds"),
     ("CancelAnswer", None, "bool Cancelled, string Reason"),

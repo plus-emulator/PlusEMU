@@ -227,7 +227,7 @@ internal sealed class PluginEvents : IPluginEvents
     public void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0)
     {
         if (_manager.HasSubscribers(PluginEventType.PlayerChatted)) {
-            _manager.Publish(PluginEventType.PlayerChatted, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)));
+            _manager.Publish(PluginEventType.PlayerChatted, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind, targetId)));
         }
     }
 

@@ -333,7 +333,7 @@ public sealed class RoomChatService(
             room.GetRoomUserManager().TurnHeadsToward(user, listener => ReferenceEquals(listener, recipient));
         }
 
-        plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper);
+        plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper, recipientHabbo);
 
         foreach (var notifiable in room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts)) {
             if (notifiable == null || notifiable.HabboId == recipient.HabboId || notifiable.HabboId == user.HabboId) {

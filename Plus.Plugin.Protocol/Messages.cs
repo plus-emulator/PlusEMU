@@ -561,7 +561,7 @@ internal readonly record struct PlayerRoomExit(int PlayerId, int RoomId) : IWire
             reader.ReadInt32());
 }
 
-internal readonly record struct ChatLine(int PlayerId, int RoomId, string Text, byte Kind) : IWireBody<ChatLine>
+internal readonly record struct ChatLine(int PlayerId, int RoomId, string Text, byte Kind, int TargetId = 0) : IWireBody<ChatLine>
 {
     public void Write(WireWriter writer)
     {
@@ -569,13 +569,15 @@ internal readonly record struct ChatLine(int PlayerId, int RoomId, string Text, 
         writer.WriteInt32(RoomId);
         writer.WriteString(Text);
         writer.WriteByte(Kind);
+        writer.WriteInt32(TargetId);
     }
 
     public static ChatLine Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadInt32(),
             reader.ReadString(),
-            reader.ReadByte());
+            reader.ReadByte(),
+            reader.ReadInt32());
 }
 
 internal readonly record struct ChatAnswer(bool Cancelled, string Reason, string Text) : IWireBody<ChatAnswer>

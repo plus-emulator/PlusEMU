@@ -261,7 +261,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
             lock (_order) {
                 // A line is told between "entered" and "left" of that room, never outside. A line said in the moment the player leaves is not told.
                 if (_online.TryGetValue(habbo.Id, out var known) && ReferenceEquals(known.Habbo, habbo) && known.Avatar != null && known.RoomId == (int)room.Id) {
-                    events.PlayerChatted(habbo.Id, known.RoomId, text, (byte)kind);
+                    events.PlayerChatted(habbo.Id, known.RoomId, text, (byte)kind, target?.Id ?? 0);
                 }
             }
         }

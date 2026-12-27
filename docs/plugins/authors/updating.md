@@ -42,6 +42,7 @@ What happens during the reload:
 
 | SDK | What is new |
 |---|---|
+| `1.9` | `PlayerChatted.Target` is the player that a whisper is for. `ICatalog` reads the [pages of the catalogue](catalog.md), and `IWordFilter` runs a text through the [word filter](word-filter.md). The fake hotel has `WhisperAsync`, `LoadCatalog`, `AddFilteredWord`, `AddBannedWord` and `FakeRoom.FilteredWords`. A plugin that uses them needs `"sdk": "1.9"`. |
 | `1.8` | `IPlayerActions.DeleteFurniAsync` deletes furni from the inventory of a player, all or none. In the fake hotel, `FakePlayer.AddInventoryFurni` puts furni with an id in the inventory and `FakePlayer.IsTrading` makes the player trade. A plugin that uses them needs `"sdk": "1.8"`. |
 | `1.7` | `IPlayer.IsFriendAsync` checks a friendship, and `IPlayer.ShowFriendCategoriesAsync` shows the friend list of a player in categories. The fake hotel has `FakePlayer.Befriend`, `Friends` and `ShownFriendCategories`. A plugin that uses them needs `"sdk": "1.7"`. See [Friends](friends.md). |
 | `1.6` | `WiredEventKinds.SkipsCamera` (`skips_camera`) names the event of a player who skips the camera control of Wired. A plugin that uses it needs `"sdk": "1.6"`. |

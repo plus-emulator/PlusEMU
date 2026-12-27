@@ -48,6 +48,8 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | A once-only key is kept | 90 days, or for ever with `OnceKey.Forever` |
 | An RCON answer | 32,000 characters |
 | A whisper, an alert of `IPlayer` | 512 characters, 4,096 characters. A longer text is refused with `CallError.Invalid`. |
+| A text for `IWordFilter.CheckAsync` | 4,096 characters. A longer text is refused with `CallError.Invalid`. |
+| The texts of one catalogue page | 1 MB together |
 | The reason of a hook that stops an action | 512 characters. A longer reason is cut. |
 | Furni in one batch of the rooms API | 1 to 100 |
 | Temporary avatars in one batch, in one room, in the hotel | 1 to 100, 2,000, 4,000 (a horse counts as one) |

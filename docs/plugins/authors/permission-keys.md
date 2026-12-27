@@ -27,6 +27,8 @@ public static class Permissions
     public const string Give = "guide.give";
 
     public const string CopyRoom = "guide.copy_room";
+
+    public const string Catalog = "guide.catalog";
 }
 ```
 

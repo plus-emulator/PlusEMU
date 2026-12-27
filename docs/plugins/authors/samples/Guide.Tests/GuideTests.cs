@@ -346,4 +346,58 @@ public sealed class GuideTests
         Assert.Equal(1, frank.Furni[30]);
     }
     #endregion
+
+    #region whisper
+    [Fact]
+    public async Task AThankYouInAWhisperReachesItsTarget()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+        var frank = await hotel.LoginAsync("Frank");
+        var ann = await hotel.LoginAsync("Ann");
+        await hotel.EnterRoomAsync(frank, Lobby);
+        await hotel.EnterRoomAsync(ann, Lobby);
+
+        await hotel.WhisperAsync(frank, ann, "Thank you!");
+
+        Assert.Equal("Frank thanked you.", ann.Bubbles[^1].Text);
+    }
+    #endregion
+
+    #region catalog
+    [Fact]
+    public async Task FindPageReadsTheCatalogueAgainAfterALoad()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+        var staff = (await hotel.LoginAsync("Staff")).Grant(Permissions.Catalog);
+        await hotel.EnterRoomAsync(staff, Lobby);
+        hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Chairs", ["Sit down.", ""]));
+
+        await hotel.SayAsync(staff, ":findpage chair");
+        Assert.Equal("Chairs (3)", staff.Whispers[^1]);
+
+        hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Tables", []));
+
+        await hotel.SayAsync(staff, ":findpage chair");
+        Assert.Equal("No page has chair in its name.", staff.Whispers[^1]);
+    }
+    #endregion
+
+    #region filter
+    [Fact]
+    public async Task TellRoomShowsTheFilteredTextAndRefusesABannedWord()
+    {
+        await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+        hotel.AddFilteredWord("darn", "***");
+        hotel.AddBannedWord("badhotel");
+        hotel.Rooms.AddRoom(Lobby).FilteredWords.Add("pizza");
+        var frank = await hotel.LoginAsync("Frank");
+        await hotel.EnterRoomAsync(frank, Lobby);
+
+        await hotel.SayAsync(frank, ":tellroom darn good pizza");
+        Assert.Equal("Frank: *** good Bobba", frank.Bubbles[^1].Text);
+
+        await hotel.SayAsync(frank, ":tellroom come to bad hotel");
+        Assert.Equal("This text has a word that is not allowed.", frank.Whispers[^1]);
+    }
+    #endregion
 }

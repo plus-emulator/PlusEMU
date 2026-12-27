@@ -51,6 +51,9 @@ The three version fields have different names on purpose: each one names the con
 | Show an effect on an avatar in its room | `await players.Actions.ShowEffectAsync(player, effectId)`, 0 takes it off | [Giving and taking](rewards.md#show-an-effect-in-the-room) |
 | Check a friendship, show friend categories | `await player.IsFriendAsync(other)`, `await player.ShowFriendCategoriesAsync(categories)` | [Friends](friends.md) |
 | Delete furni from the inventory of a player | `await players.Actions.DeleteFurniAsync(player, furniIds)`, all or none | [Giving and taking](rewards.md#delete-furni-from-the-inventory) |
+| Know who a whisper is for | `e.Target` of `PlayerChatted` | [Events](events.md#who-a-whisper-is-for) |
+| Read the pages of the catalogue | `await catalog.PagesAsync()` of `ICatalog`, and `RevisionAsync()` to see a change | [The catalogue](catalog.md) |
+| Filter a text before others see it | `await filter.CheckAsync(text, room)` of `IWordFilter` | [The word filter](word-filter.md) |
 | Read the time | `TimeProvider` | [How plugin code runs](how-code-runs.md#the-time) |
 | Work again and again | `[Schedule("hh:mm:ss")]` and `IScheduledJob` | [Scheduled jobs](scheduled-jobs.md) |
 | Talk with the client part | `[Message]` records, `IClientMessages`, `IMessageHandler<T>`, `IRequest<TAnswer>` and `IRequestHandler<TRequest, TAnswer>` | [Messages to the client part](client-messages.md) |

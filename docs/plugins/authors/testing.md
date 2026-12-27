@@ -39,6 +39,8 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `LogoutAsync(player)` | The player leaves the room, logs out, and the player data is saved. |
 | `EnterRoomAsync(player, room)`, `LeaveRoomAsync(player)` | The player enters or leaves a room. The room entry hooks are asked first. |
 | `SayAsync(player, text)` | The player says a line in the room. A line like `:hello` runs a command, when the player may use it. Any other line goes to the chat hooks and then to `PlayerChatted`. |
+| `WhisperAsync(player, target, text)` | The player whispers to another player in the room. The line goes to the chat hooks and then to `PlayerChatted` with its `Target`. A whisper runs no command. |
+| `LoadCatalog(pages)` | The hotel loads the catalogue with these pages and a new revision. See [The catalogue](catalog.md#test-it). |
 | `WalkAsync(player, tile)` | The player clicks a tile. The walk hooks are asked first. |
 | `UseFurniAsync(player, furni)`, `PlaceFurniAsync(player, definition, tile, rotation)`, `MoveFurniAsync(player, furni, tile, rotation)` | The player uses, places, or moves and turns a furni. The furni hooks are asked first, then the plugin gets the furni event. A placed furni gets a new id. |
 | `PurchaseAsync(player, page, offer, name, amount, credits)` | The player buys an offer. The purchase hooks are asked first, then the plugin gets `PurchaseCompleted`. |
@@ -82,6 +84,8 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 - `options.PluginId`: an id when the classes are not in a plugin DLL with a `plugin.json`.
 - `options.StartsAt`: the time that `TimeProvider` gives the plugin at the start. The default is 7 December 2026, 12:00 UTC.
 
+The word filter has no words at the start. `hotel.AddFilteredWord(word, replacement)`, `hotel.AddBannedWord(word)` and `FilteredWords` of a fake room add them for `IWordFilter`. See [The word filter](word-filter.md#test-it).
+
 A player gets keys with `player.Grant(key)` and numbers with `player.SetNumber(key, number)`.
 
 The fake hotel has no chat commands of its own. `hotel.AddHotelCommand(name, usage, description, permission)` adds one, so `player.CommandsAsync()` lists it together with the commands of the plugin. An empty permission key lets every player use it. Saying it in chat does not run it.
@@ -90,7 +94,7 @@ The fake hotel has no chat commands of its own. `hotel.AddHotelCommand(name, usa
 
 The fake hotel follows the rules of the emulator for what it copies: the checks of the manifest, the names of commands and RCON commands, typed command arguments, the order of hooks, `CancelOnError`, the text of a chat hook, the reason of a stopped action as a whisper or an alert, hook classes made at the start, calls from a hook, keys that were not declared, the rules for tables and columns, storage queries, transactions, player data and when it is saved, once-only keys, the checks of gifts, kicks and player changes, the 250 ms jobs, settings parsing, messages through JSON, the text limits of whispers, alerts and hook reasons, the size limit of messages to a client part, the names and checks of furni interactions, balls, Wired boxes and furniture rows, the actions that the emulator drops, and the batch rules and texts of the rooms API.
 
-It does not copy time limits, rate limits, budgets, restarts or the word filter of the hotel. It does not know which badges, furni and room models the hotel has. It is not a room engine: `hotel.Rooms` keeps simple lists that the test fills, and a hook step that names a furni takes the `FurniInfo` that the test gives. Balls do not move.
+It does not copy time limits, rate limits, budgets or restarts, and it does not run a chat line through the word filter. It does not know which badges, furni and room models the hotel has. It is not a room engine: `hotel.Rooms` keeps simple lists that the test fills, and a hook step that names a furni takes the `FurniInfo` that the test gives. Balls do not move.
 
 The fake hotel does not run Wired. It puts the Wired box classes in the plugin's container, so a test can call `Run` or `Check` itself. See [Wired boxes](wired.md).
 

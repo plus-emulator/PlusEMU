@@ -1,0 +1,74 @@
+# The catalogue
+
+`ICatalog` reads the pages of the catalogue: their place in the tree, their names and their texts. Ask for it in a constructor. It needs SDK 1.9, so the plugin needs `"sdk": "1.9"` in `plugin.json`.
+
+<!-- sample: docs/plugins/authors/samples/Guide/Catalog.cs#pages -->
+```csharp
+public sealed record FindPageArguments([Rest] string Name);
+
+[Command("findpage", Description = "Finds the pages of the catalogue with a word in their name", Permission = Permissions.Catalog)]
+public sealed class FindPageCommand(ICatalog catalog) : ICommand<FindPageArguments>
+{
+    private CatalogPages? _catalogue;
+
+    public async ValueTask ExecuteAsync(CommandContext context, FindPageArguments arguments)
+    {
+        // The pages stay the same until the revision changes.
+        if (_catalogue?.Revision != await catalog.RevisionAsync()) {
+            _catalogue = await catalog.PagesAsync();
+        }
+
+        var found = _catalogue.Pages
+            .Where(page => page.Caption.Contains(arguments.Name, StringComparison.OrdinalIgnoreCase))
+            .Take(10)
+            .Select(page => $"{page.Caption} ({page.Id})")
+            .ToList();
+
+        context.Reply(found.Count > 0 ? string.Join(", ", found) : $"No page has {arguments.Name} in its name.");
+    }
+}
+```
+
+`PagesAsync` answers a `CatalogPages` with the revision and the pages in the order of their ids. Each `CatalogPageInfo` has:
+
+| Value | What it is |
+|---|---|
+| `Id` | The id of the page. |
+| `ParentId` | The id of the page above it. -1 is the top of the catalogue. |
+| `Caption` | The name of the page. It is empty when the page has none. |
+| `Texts` | The texts of the page in the order of their slots. An empty slot is an empty text. |
+
+- The list has every page that is switched on. That includes hidden pages and pages that only some players can open, so do not show the whole list to every player.
+- All pages come from one load of the catalogue, also when the hotel loads it again during the read. When that happens in five reads in a row, the call throws `PluginCallException` with `CallError.Unavailable`. Try again later.
+- The texts of one page have at most 1 MB together. The call throws with `CallError.Invalid` when a page has more.
+- Both are calls to the hotel, so a hook cannot use them.
+
+## Know when the catalogue changed
+
+The hotel loads the catalogue at its start and when the owner updates it. Each load raises the revision. `RevisionAsync` is a small call, so keep the pages in memory and read them again only when the revision is another one.
+
+Do not store the revision. The hotel counts from the start again after a restart.
+
+## Test it
+
+`hotel.LoadCatalog(pages)` loads the fake catalogue with the pages that are switched on. Each load gets a new revision. The fake catalogue is empty at the start.
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#catalog -->
+```csharp
+[Fact]
+public async Task FindPageReadsTheCatalogueAgainAfterALoad()
+{
+    await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+    var staff = (await hotel.LoginAsync("Staff")).Grant(Permissions.Catalog);
+    await hotel.EnterRoomAsync(staff, Lobby);
+    hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Chairs", ["Sit down.", ""]));
+
+    await hotel.SayAsync(staff, ":findpage chair");
+    Assert.Equal("Chairs (3)", staff.Whispers[^1]);
+
+    hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Tables", []));
+
+    await hotel.SayAsync(staff, ":findpage chair");
+    Assert.Equal("No page has chair in its name.", staff.Whispers[^1]);
+}
+```

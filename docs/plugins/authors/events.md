@@ -26,7 +26,7 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
 | `PlayerLoggedOut` | A player logged out. |
 | `PlayerEnteredRoom` | A player entered a room. `Room` has the id, name and owner. |
 | `PlayerLeftRoom` | A player left a room. |
-| `PlayerChatted` | A player said a line in a room, after the hooks. `Text` is what the room saw. |
+| `PlayerChatted` | A player said a line in a room, after the hooks. `Text` is what the room saw. `Target` is the player that a whisper is for. See [Who a whisper is for](#who-a-whisper-is-for). |
 | `PlayerStepped` | A player stepped from one tile to the next. |
 | `FurniPlaced`, `FurniMoved`, `FurniRotated`, `FurniPickedUp`, `FurniUsed` | A player did this with a furni in a room. |
 | `PurchaseCompleted` | A player bought something in the catalogue. |
@@ -36,6 +36,44 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
 | `RoomLoaded` | A room was loaded. |
 | `BallScored` | A ball went into a goal. It comes for every ball of the hotel, also for balls of other plugins. `Player` is the player who kicked it, when the plugin knows the player as online. See [Furniture from plugins](furniture.md#balls). |
 | `ClientPartReady` | The client part of this plugin is ready for a player. See [Messages to the client part](client-messages.md). |
+
+## Who a whisper is for
+
+`PlayerChatted.Target` is the player that a whisper is for:
+
+<!-- sample: docs/plugins/authors/samples/Guide/Events.cs#whisper -->
+```csharp
+public sealed class ThanksInAWhisper : IEventHandler<PlayerChatted>
+{
+    public async ValueTask HandleAsync(PlayerChatted e, EventContext context)
+    {
+        if (e.Target is { } target && e.Text.Contains("thank you", StringComparison.OrdinalIgnoreCase)) {
+            await target.BubbleAsync($"{e.Player.Name} thanked you.");
+        }
+    }
+}
+```
+
+`Target` is null for a talk and a shout. It is also null for a whisper when the plugin does not know that player as online, for example because the player just logged out. It needs SDK 1.9, so a plugin that uses it needs `"sdk": "1.9"` in `plugin.json`.
+
+In the fake hotel, `WhisperAsync(player, target, text)` sends a whisper with a target:
+
+<!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#whisper -->
+```csharp
+[Fact]
+public async Task AThankYouInAWhisperReachesItsTarget()
+{
+    await using var hotel = await FakeHotel.StartAsync<GuidePlugin>(options => options.Settings["daily_gift"] = "false");
+    var frank = await hotel.LoginAsync("Frank");
+    var ann = await hotel.LoginAsync("Ann");
+    await hotel.EnterRoomAsync(frank, Lobby);
+    await hotel.EnterRoomAsync(ann, Lobby);
+
+    await hotel.WhisperAsync(frank, ann, "Thank you!");
+
+    Assert.Equal("Frank thanked you.", ann.Bubbles[^1].Text);
+}
+```
 
 ## Rules
 

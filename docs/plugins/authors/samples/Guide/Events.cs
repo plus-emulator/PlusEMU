@@ -16,3 +16,15 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
     }
 }
 #endregion
+
+#region whisper
+public sealed class ThanksInAWhisper : IEventHandler<PlayerChatted>
+{
+    public async ValueTask HandleAsync(PlayerChatted e, EventContext context)
+    {
+        if (e.Target is { } target && e.Text.Contains("thank you", StringComparison.OrdinalIgnoreCase)) {
+            await target.BubbleAsync($"{e.Player.Name} thanked you.");
+        }
+    }
+}
+#endregion

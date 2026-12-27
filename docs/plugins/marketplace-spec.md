@@ -145,7 +145,7 @@ neon-1.0.0.pluspkg
   theme/             the folder that goes to Volt: theme.json and pictures
 ```
 
-A plugin has `server`, `client` or both. A theme has only `theme`. A package holds no scripts, no SQL, no HTML page and no path outside these folders.
+A plugin has `server`, `client` or both. A theme has only `theme`. A package holds no scripts, no SQL, no HTML page and no path outside these folders. No file or folder name in a package starts with a dot. So a package can never bring the marker `.managed` of Plus Manager, or the file `.complete` that the emulator writes into its own copy.
 
 ### 6.2 The release description
 
@@ -172,7 +172,7 @@ A plugin has `server`, `client` or both. A theme has only `theme`. A package hol
 }
 ```
 
-A theme has `"theme": { "version": "1.0.0", "contract": "1.2", "holds": "values" }` in place of `server` and `client`.
+A theme has `"theme": { "version": "1.0.0", "contract": "1.3", "holds": "values" }` in place of `server` and `client`.
 
 Rules:
 
@@ -310,12 +310,21 @@ The registry is a repository of [The Update Framework](https://theupdateframewor
 - The Manager has the first root file in its program. A new root file must be signed by the keys of the old one and of the new one. Every root file stays on the download server, so a hotel that was off for a year can catch up.
 - **The host software has a repository of its own:** the Manager, the emulator, Volt, the installer and every helper they bring. It has its own root file and its own targets key on a second hardware key. The three holders of the root keys are the same. So the release key of the marketplace can never sign host software, and the host key can never sign a package. One repository with a second role under the targets role would not give this: the targets key could take the role away.
 - The project owner signs the targets and the snapshot of both repositories again once a month, also when nothing is new.
+- **Rules for a root file.** The Manager refuses a root file that breaks one of them:
+  - The timestamp role has exactly two keys and needs both. The snapshot role has exactly one key. So a replaced key always makes the older lists fail.
+  - No role names the same key twice, also not under two ids.
+  - Hashed file names are on.
+- **Rules for the signing tool:**
+  - A key is replaced, never only dropped.
+  - A list is never signed a second time under the same number.
+  - To get hotels free of a very high targets number, one root file replaces the targets key together with the snapshot key or a timestamp key. The targets number of a hotel goes down in no other case.
+  - A block of a range of versions or of an owner is written into the catalog version by version.
 - Each of the two timestamp jobs gets the snapshot it must sign through its own safe path from the signing tool. It never signs what the download server gives it. The two jobs share no login, no key and no service. The host repository has two timestamp jobs in the same way.
 - When one of the two services is down, no new timestamp appears. After a day hotels install and update nothing until it is back. They keep running.
 
 ### 8.2 The files
 
-A file has a name that hotels ask for, and TUF stores it under that name with its hash in front.
+A file has a name that hotels ask for, and TUF stores it under that name with its hash in front of the whole name, as the library does: `<hash>.packages/fishing/1.2.0.pluspkg`. A version has exactly three numbers.
 
 | Name a hotel asks for | Holds |
 |---|---|
@@ -368,6 +377,7 @@ Every file but `timestamp.json` is written once and never changed. The catalog (
 - A published version is fixed. Only `state`, `note` and `rollout` of a version can change later. The Manager remembers every version it saw, with the hash and the size of its package file and the level of its package. It refuses a catalog or a list of files in which one of these changed for a known version. The same name can so never get other bytes.
 - Texts of the catalog are shown as plain text. The catalog holds no markup and no addresses outside the registry.
 - `state` is `ok`, `held`, `withdrawn` or `blocked` (section 10.4).
+- The Manager refuses a catalog with a field it does not know, or with a package id twice. A new field needs a new `format` number.
 
 ### 8.3 What the Manager checks
 
@@ -431,7 +441,7 @@ So phase M0 does this:
 
 - Every release of the Manager, the emulator, Volt and the installer is signed in the host repository.
 - **Everything that runs is in a signed release.** A program that an installer fetches by itself, such as the maintenance helper that runs as the administrator, is part of a signed release or a signed file of its own. Nothing that runs is fetched from a place without a check.
-- A small program, `plus-verify`, checks a downloaded file against the host repository. It has the first root file inside. The installer puts it on every hotel, also on a hotel without the Manager. The update commands call it before they run a new installer or put a new program in place. The check comes first, the run second.
+- A small program, `plus-verify`, checks a downloaded file against the host repository. It has the first root file inside. The installer puts it on every hotel, also on a hotel without the Manager. The update commands call it before they run a new installer or put a new program in place. The check comes first, the run second. The file it checks is in a folder that only the administrator can write, and it is not a link. Every run after the first says that the hotel is set up, so a trust state that is gone is an error and not a fresh start.
 - An update never installs an older release than the one that is installed. An administrator who wants that says so on the server.
 - The first install of a hotel has nothing to check with. It trusts the place the installer came from. The install page shows the hash of the installer and how to check it.
 
@@ -477,7 +487,7 @@ The emulator must know which files may start. The Manager writes one small file 
 - `state` is `on`, `off` or `blocked`.
 - `install` is the number of this installation (section 11.5).
 - Every marketplace server folder holds a small marker file, `.managed`, with the id and the installation number: `{ "id": "fishing", "install": 3 }`. The list and the marker agree when the id and the number are the same.
-- **The hash, exactly.** Take every file in the server folder and below it, but not the marker. Write one line per file: the path from the folder with `/` between its parts, a tab, the size in bytes, a tab, the SHA-256 of the file in lower-case hex, and a line feed. Sort the lines by the bytes of the path. The hash is the SHA-256 of all lines, written as `sha256:` and lower-case hex. The Manager and the emulator must get the same value, so both follow this form to the byte.
+- **The hash, exactly.** Take every file in the server folder and below it, but not the marker `.managed` and not a file `.complete` at the top of the folder. A file with one of these names in a folder below counts. A path that holds a tab or a line feed has no hash, so such a folder never starts. The same goes for a folder that holds a link, a special file or a name that is not valid text. Empty folders do not count. Names are taken as they are on the disk, with no change to their letters. Write one line per file: the path from the folder with `/` between its parts, a tab, the size in bytes, a tab, the SHA-256 of the file in lower-case hex, and a line feed. Sort the lines by the bytes of the path in UTF-8. The hash is the SHA-256 of all lines, written as `sha256:` and lower-case hex. The Manager and the emulator must get the same value, so both follow this form to the byte.
 
 Rules of the emulator, on every way a plugin can start: its own start, a start command, a restart after a crash:
 
@@ -509,12 +519,23 @@ Every command that changes something carries an operation number that the Manage
 | `plugins cancel <operation>` | Ends an operation that waits. A plugin that was stopped for it starts again when the start list allows it |
 | `plugins status <id>` | Changes nothing |
 
+How the commands meet each other:
+
+- **A stop holds.** After a stop the plugin stays off until a start, a cancel, or the owner's `enable` or `reload` on the console. A start that the emulator refuses before a process got the files ends no stop: the stop holds on and keeps its result.
+- **A cancel of a stop brings the plugin back.** When the stop ended a plugin that ran, the cancel reads the folder and the start list again and starts the plugin when the list allows it. That is also so after a start that failed.
+- **A second stop takes over the first.** A stop of a plugin that another stop holds remembers that the plugin ran. A cancel of the stop that holds last brings the plugin back.
+- **A start is the owner's word.** It removes an "off" that the owner set on the console. It does that before the process starts, so a start never fails while the plugin runs.
+- **A result is what runs.** `done` for a start means that the process runs and the plugin is `Active`. A cancel that meets a start which just finished leaves no plugin shown as `Active` without a process.
+- **Order.** The emulator takes the commands in the order in which it got them.
+- **Memory.** The emulator keeps the last 256 finished operations of a plugin. An older number is not known any more.
+
 The status has a fixed format:
 
 ```json
 { "id": "fishing", "boot": "c41d", "operation": "5d0e", "result": "done", "reason": "",
   "state": "Active", "version": "1.1.0", "files": "sha256:9f2c...", "messages": 1,
-  "start": 42, "restarts": 0, "ran": true, "savedEvent": 18233, "doneEvent": 18251, "refused": [] }
+  "start": 42, "restarts": 0, "ran": true, "savedEvent": 18233, "doneEvent": 18251, "refused": [],
+  "sdk": "1.10" }
 ```
 
 - `boot` is new at every start of the emulator. A changed `boot` tells the Manager that the emulator forgot its operations.
@@ -522,6 +543,9 @@ The status has a fixed format:
 - `files` is the hash of the copy the process was given.
 - `ran` says that the emulator started a process with these files since the operation began. Code of a plugin can run and change data before the plugin is `Active`. Files that the emulator refused never ran.
 - `savedEvent` is the number of the last event whose save the database confirmed. `doneEvent` is the last event the plugin finished.
+- `sdk` is the plugin SDK version of the emulator.
+- `state` is `Unknown` when the emulator has not seen the id.
+- The emulator can add a field later. The Manager takes no notice of a field it does not know.
 
 What the Manager does with an answer:
 
@@ -561,7 +585,7 @@ The Manager writes to its database what it is about to do, does it, and writes t
 - **Every step back follows section 9.7,** also one after a crash or an error of the disk or the database. When the rules do not allow the old version, the plugin stays off.
 - Folders move by a rename on the same disk. A folder is the old one or the new one, never a mix.
 - A folder that was moved aside is never written over. It goes away only when the rules of section 9.6 allow it.
-- **After a crash or a restart of the Manager** a job that is not finished is "recovering". The Manager does not trust its last line alone. It looks at the folders and their hashes, the start list and the status of the emulator, and then goes on or steps back.
+- **After a crash or a restart of the Manager** a job that is not finished is "recovering". The Manager does not trust its last line alone. It looks at the folders and their hashes, the start list and the status of the emulator, and then goes on or steps back. It goes on with the step that would have come next: a job that stops no plugin goes from Prepared to Replaced, also after a restart.
 - A job the Manager cannot settle becomes "needs you". The page says what is known and what to do: "Plus Manager cannot tell which Fishing is running. Start the emulator, then click **Check again**."
 - **Local changes.** The Manager compares the installed files with the receipt: a changed file, a file too many, a file missing. Then somebody changed them. Automatic updates pause for this package, and an update by hand asks first.
 - A block is checked before every step that starts code (section 10.4).
@@ -745,7 +769,7 @@ hotel_updates = true
 
 - The installer writes the file. Without the file everything is allowed. A file the Manager cannot read or understand allows nothing, and the page says so.
 - The Manager reads the file for each request, when a job starts, and once more before files move.
-- `uploads` also covers the upload pages that exist today.
+- `uploads` also covers the pages that upload a theme or a plugin today. Clothes and furniture files are no code, so this limit does not cover them.
 - `hotel_updates = false` means that the Manager does not check for and does not install updates of the hotel software. The administrator still can, with the update command on the server.
 - All five set to off or false is the one switch for "nothing changes this server from outside".
 
@@ -785,7 +809,7 @@ What a block does on a hotel that has the version:
 - A block does not wait for quiet hours and does not need "Update by itself". It needs a contact with the registry.
 - A block can only switch off. It holds no command and no SQL.
 - When a blocked theme is the default look or the only look, the Manager switches to another look in the same write (section 12).
-- **A block that was a mistake** ends only by a newer signed catalog that sets the version to `ok` with a note. The owner sees "The block of Fishing 1.2.0 was lifted" with the note and switches the plugin on by hand. A catalog that cannot be reached, or an entry that is missing, never lifts a block.
+- **A block that was a mistake** ends only by a newer signed catalog that sets the version to `ok` with a note. An `ok` without a note lifts nothing. The owner sees "The block of Fishing 1.2.0 was lifted" with the note and switches the plugin on by hand. A catalog that cannot be reached, or an entry that is missing, never lifts a block.
 - An upload of a package whose id or files are blocked is refused.
 - **After a restore of a backup** old client settings, old manifests and old theme choices can be back. The restore ends with the command `plus-manager marketplace reconcile`. It puts every known block back into the start list, the client settings, the theme choices and the camera, and writes missing markers again. It runs before the emulator starts and before the web server gives out the restored files.
 - Code that already runs in the page of a player cannot be taken back from outside. For a serious case the owner can end all sessions, so that every player loads the client again.
@@ -1089,7 +1113,7 @@ A community package shows these lines in the install dialog, and the owner confi
 - The line for players when a part does not fit. An offer to reload when a file of an old version is gone.
 - The removal of saved values by the purged list and the installation number.
 - The check of theme values against the contract.
-- A file with the API and contract versions next to the build.
+- The file `volt-versions.json` at the root of the build: `{ "pluginApi": "1.10", "themeContract": "1.3" }`. The build writes it from the same values the code checks with.
 
 **Official plugins:** the template layout, lock files, a repeatable build that writes every generated field of the manifests. Each plugin gets its entry in the registry.
 

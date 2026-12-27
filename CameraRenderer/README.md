@@ -19,7 +19,7 @@ Set `CAMERA_RENDERER_CONFIG` and `CAMERA_UI_CONFIG` to renderer and UI configura
 
 Badge images come from `CAMERA_IMAGES_ROOT` when `badge.asset.url` is under `image.library.url`, else from that address. A badge without an image stays empty in the photo.
 
-A server plugin whose `plugin.json` has `photo` can draw in photos. The service loads the client part of that plugin from `plugins/<id>/` in `CAMERA_PAGE_ROOT`. A plugin that fails or does not answer in time is left out of the photo.
+A server plugin whose `plugin.json` has `photo` can draw in photos. The service loads the client part of that plugin from `plugins/<id>/` in `CAMERA_PAGE_ROOT`. A plugin that fails or does not answer in time is left out of the photo. Every such plugin that runs draws in photos, with no setting for the camera. If `CAMERA_UI_CONFIG` has `plugins.enabled`, only the plugins in that list draw.
 
 Optional environment variables: `CAMERA_ASSET_LAYOUT` (`nitro`, the default, or `hotel-files` for the installer's hotel files pack with flat `assets/<kind>/*.hab` and `gamedata/*.json` folders), `CAMERA_PAGE_ROOT`, `CAMERA_CHROMIUM_SANDBOX` (set `0` where Chromium's sandbox cannot run, such as proot), `CAMERA_ASSET_ROOT`, `CAMERA_IMAGES_ROOT`, `CAMERA_MEDIA_ROOT`, `CAMERA_CHROMIUM_PATH`, `CAMERA_RENDERER_HOST`, `CAMERA_RENDERER_PORT`, `CAMERA_RENDERER_ORIGIN`, `AVATAR_IMAGER_SECRET`, `AVATAR_IMAGER_ROOT`, and `AVATAR_IMAGER_MAX_MB`. Asset defaults match the sibling hotel assets. Point `CAMERA_MEDIA_ROOT` at the emulator's `Camera.OutputDirectory` if minted media is shared.
 

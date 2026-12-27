@@ -9,6 +9,8 @@ The owner can replace a plugin while the hotel runs. The players and the data of
 3. Type `plugins reload <id>` in the server console, for example `plugins reload guide`.
 4. Check with `plugins list` that the new version is `Active`.
 
+Plus Manager updates a plugin that it installed from the marketplace. Do not copy files into the folder of such a plugin: the emulator does not start files that Plus Manager did not check.
+
 What happens during the reload:
 
 - The plugin gets `StopAsync`, and then the SDK saves its player data.

@@ -138,6 +138,7 @@ Rules:
 - `photo` is optional. It names a request of the plugin. The camera asks it for each photo, and the client part draws the answer in the photo.
 - **The emulator never loads a plugin DLL.** It reads the manifest with a metadata reader, as data, with a size limit.
 - **Staging.** Before a plugin starts, the emulator copies its files to a staging folder, and the plugin process loads the copy. So the owner can replace the file in `plugins` while the plugin runs, also on Windows, and then run `plugins reload`.
+- **Marketplace plugins.** A plugin is a marketplace plugin when the start list names its id or when its folder has a `.managed` marker. The start list is `marketplace/managed.json` next to the plugins folder. The option `Plugins:StartList` changes the path, which is relative to the plugins folder. The emulator only reads the file, and reads it again before each start. A marketplace plugin starts only when the list says `on`, the marker has the same id and installation number, and the staged copy has the hash of the list. In every other case it does not start, also when the list is missing or broken. A second folder or a loose DLL with the id of a marketplace plugin is refused. The rules are in section 9.1 of the [marketplace specification](marketplace-spec.md).
 - Each plugin gets a private data folder for its own files.
 
 ## 7. The plugin process
@@ -153,7 +154,7 @@ Plus starts its own executable a second time, with the switch `--plugin-host`. S
 | `single` (default) | One process for all plugins | Least memory. When one plugin crashes, the others restart with it |
 | `perPlugin` | One process per plugin | A crash touches only that plugin. Each process costs memory |
 
-The owner can also mark a single plugin to run alone. That is useful for a plugin that crashes often.
+The owner can also mark a single plugin to run alone. That is useful for a plugin that crashes often. A marketplace plugin always runs alone.
 
 **Limits per process** (the owner can change them): a memory limit, a limit on messages per second, a limit on calls in flight, and a largest message size. The plugin process gets a .NET heap limit below the memory limit. The emulator also reads the memory of the process every few seconds and restarts it when it stays above the limit. On Windows a job object holds the memory limit and ends the plugin process when the emulator ends.
 
@@ -465,6 +466,7 @@ Why not plain SQL from the plugin: the emulator can then save plugin data and th
 
 - **RCON commands of plugins.** A website runs one with the JSON request format of RCON: `{"secret": "...", "command": "levels.top", "parameters": ["10"]}`. The answer is `{"status": 0, "message": "ok", "result": "<text of the plugin>"}`. A command that fails answers `status` 1 with `internal_error`, and a plugin that is not running at that moment answers `busy`, also while its process starts again. A command of the hotel always wins over a plugin command, and the plugin id in the name keeps plugins apart. The limits are those of RCON: at most 8 parameters, no colon and no line break in a parameter. The plugin has 5 seconds to answer, with at most 32,000 characters.
 - **Console and RCON:** `plugins list`, `info`, `enable`, `disable`, `reload`, `restart`, `forget`. `plugins forget <id>` removes the kept Wired boxes of a plugin that the owner has uninstalled; it refuses while the plugin runs. The console and RCON have it; the chat command in the game does not. Over RCON the JSON request `{"secret": "...", "command": "plugins", "parameters": ["list"]}` answers with the lines in `result`. The chat command `:plugins` in the game can list, show, disable and restart. It needs the key `command.plugins`, which the owner role gets. Switching a plugin on and reading the folder again stay with the console.
+- **Operations for Plus Manager:** `plugins status`, `stop`, `start` and `cancel`. Each command that changes something carries a number, and the status says how it went. The console and RCON have them, and RCON only when `Rcon:Secret` is set. The chat command does not have them. The page [RCON commands](authors/rcon-commands.md#operations-with-a-number) has the format.
 - **Info for one plugin:** state, version, process group, the SDK parts it uses, everything it registered, calls, failures, timeouts, skipped hooks, slowest handlers, memory of its process, dropped events, restarts. Today it shows the state, the process, calls, failed handlers, hooks (answered, late, skipped), dropped events, client messages and commands.
 - **Logs:** each plugin has its own log category. Output of the plugin process is captured.
 - **Audit log:** state changes of plugins, and the calls named in section 10.

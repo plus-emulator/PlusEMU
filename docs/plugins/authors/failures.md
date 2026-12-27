@@ -35,6 +35,8 @@ In the server console:
 
 `plugins forget <id>` removes the kept Wired boxes, furni interactions and balls of a plugin that the owner has uninstalled. It refuses while the plugin runs, and the chat command `:plugins` does not have it. See [Wired boxes](wired.md).
 
+Plus Manager uses `plugins status`, `stop`, `start` and `cancel`. They work in the server console too. See [Operations with a number](rcon-commands.md#operations-with-a-number).
+
 The same `plugins` commands work over RCON. See [RCON commands](rcon-commands.md).
 
 In the log of the emulator:
@@ -53,7 +55,22 @@ In the log of the emulator:
 | `Rejected` | The file cannot be used, for example a bad `plugin.json` or a plugin that needs a newer SDK. The detail says why. | Fix the file and run `plugins reload`. |
 | `Failed` | The plugin could not start. The detail has the error. | Fix the plugin, then `plugins reload <id>`. |
 | `Disabled` | The emulator switched the plugin off after repeated failures. | Fix the plugin, then `plugins enable <id>`. |
-| `Stopped` | The owner switched the plugin off. | `plugins enable <id>`. |
+| `Stopped` | The owner or Plus Manager switched the plugin off. The detail says which. | `plugins enable <id>`. |
+
+## When a marketplace plugin does not start
+
+Plus Manager writes a start list for the plugins that it installs. The emulator reads the list before each start and starts only what the list allows. The console cannot start more than that. The detail says why a plugin does not start:
+
+| Detail | What to do |
+|---|---|
+| The start list says that this plugin is off. | Switch the plugin on in Plus Manager. |
+| The start list blocks this plugin. | Leave it off. Plus Manager shows the reason. |
+| The start list is missing. The start list is broken. The start list does not name this plugin. | Open Plus Manager. It writes the list again. |
+| The plugin folder has no .managed marker. The .managed marker is broken. The .managed marker does not agree with the start list. | Open Plus Manager. It writes the marker again. |
+| The plugin files are not the files that the start list names. | A file in the folder was changed, added or removed. Install the plugin again in Plus Manager. |
+| The id belongs to a marketplace plugin. Only the folder of that plugin can use it. | Take the second folder or DLL with this id out of the plugins folder. |
+
+A plugin that you upload yourself has no marker and is not in the list. These rules do not apply to it.
 
 ## What happens on each kind of failure
 

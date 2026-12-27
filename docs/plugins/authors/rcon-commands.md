@@ -51,6 +51,47 @@ The owner's `plugins` command works over RCON too. The answer has the lines that
 
 RCON can use every word of the console command: `list`, `info`, `enable`, `disable`, `reload`, `restart` and `forget`. A request with words that the command does not know answers `status` 1 and `invalid_payload`, with the usage in `detail`.
 
+## Operations with a number
+
+Plus Manager installs and updates plugins with four more words. A plugin does not need them. The server console has them too. The chat command `:plugins` does not. Over RCON they need a secret: without `Rcon:Secret` the answer is `status` 1 and `secret_required`.
+
+| Command | What it does |
+|---|---|
+| `plugins status <id>` | Changes nothing. |
+| `plugins stop <id> <operation>` | Stops the plugin. It stays off until a start or a cancel, also when another plugin is loaded again. |
+| `plugins stop <id> <operation> now` | Ends the process at once and does not call the plugin. |
+| `plugins start <id> <operation>` | Reads the folder and the start list again and starts the plugin. |
+| `plugins start <id> <operation> after <stop>` | The same, but only when the stop with that number still holds. |
+| `plugins cancel <operation>` | Ends an operation that waits. A plugin that was stopped for it starts again when the start list allows it. |
+
+The caller makes the number of an operation: 1 to 64 letters, digits and hyphens. Use each number once. A number that the emulator knows changes nothing, whatever command it comes with. The answer then says how that operation is now.
+
+The answer comes at once, before the work is done. Ask for the status until `result` is no longer `running`. Every answer has the same fields. Over RCON it is an object in `result`, and in the console it is one line:
+
+```json
+{"id": "fishing", "boot": "c41d5e0f9a2b7788", "operation": "5d0e", "result": "done", "reason": "", "state": "Active",
+ "version": "1.1.0", "files": "sha256:9f2c...", "messages": 1, "start": 42, "restarts": 0, "ran": true,
+ "savedEvent": 18233, "doneEvent": 18251, "refused": [], "sdk": "1.8"}
+```
+
+| Field | What it says |
+|---|---|
+| `boot` | A new value at every start of the emulator. When it changes, the emulator has forgotten all operations. |
+| `operation` | The number of the operation: the one you sent, or the last one of the plugin for `status`. It is empty when there is none. |
+| `result` | `running`, `done`, `failed`, `ended` or `cancelled`. `ended` means that it was done and is no longer true, for example a stop after which the plugin started again. |
+| `reason` | Why an operation failed or ended, or the detail of the state. |
+| `state` | A state from [When a plugin fails](failures.md#the-states), or `Unknown` when the emulator has not seen a plugin with this id. |
+| `version`, `files`, `messages` | What the last process of the plugin got. `files` is the hash of those files. Before the first process, `files` is empty and the others come from the plugin folder. |
+| `start` | Goes up each time the plugin is started. It stays the same when the emulator restarts the process after a crash. |
+| `restarts` | How many times the process ended and was started again. |
+| `ran` | True when a process got the files of the plugin after the operation began. |
+| `savedEvent` | The last event of a save that the database took whole. |
+| `doneEvent` | The last event that the plugin is known to have finished. |
+| `refused` | Always empty for now. |
+| `sdk` | The SDK version of the emulator. |
+
+A cancel with a number that the emulator does not know answers with an empty `id` and an empty `operation`.
+
 ## Rules
 
 - The name starts with the plugin id and a dot, such as `guide.points`. After that come lower-case letters, digits, `_` and `.`. The whole name has at most 64 characters. A name that breaks the rule is not added, and the plugin log says why.

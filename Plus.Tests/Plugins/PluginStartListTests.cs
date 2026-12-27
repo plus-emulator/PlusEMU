@@ -53,6 +53,30 @@ public sealed class PluginStartListTests : IDisposable
         Assert.Equal("sha256:8ec188462241bea8b89c08400848fbf05619d535993e750a101524faf5723d1a", PluginFilesHash.Of(_root));
     }
 
+    /// <summary>Plus Manager checks the same folders and values.</summary>
+    public static TheoryData<string, string[]> SharedHashes => new()
+    {
+        { "sha256:97226f1ecb85d8cb337abe5981688b8b72514c0a2f04b1abfb3ffe19d4f0ec95", ["fishing.dll", "MZ fishing\n", "plugin.json", "{}", ".managed", "x"] },
+        { "sha256:40609b2501203635f9a325b76747d9daffd33267043006761606e2c463767ee6", ["a.txt", "four", "a b.txt", "two", "a-b.txt", "three", "a/b.txt", "one", "a/c/d.txt", "five"] },
+        { "sha256:acb5b8fecd54f7097e5fb94a77c4a6eaf27bb1620c503d173e337e8ea035599d",
+            ["empty.txt", "", "read me.txt", "hello\n", "texts/caf\u00E9.json", """{"a":1}""", "Zebra.txt", "Z", "apple.txt", "a"] },
+        { "sha256:089d0e0d63a4bd15907724fb7ea535a363accb311d1f09feb023eef4e2870dd3", ["\uFF21.txt", "wide", "\U0001F600.txt", "smile"] },
+        { "sha256:bcef61c0e796fc2ad2c5b3aab604121b3c0da65cfccd6ee13dd2d94d81bc168d", ["fishing.dll", "MZ fishing\n", "sub/.managed", "x"] },
+        { "sha256:e362e2d8e7ecf8a6992b33686bcb243621862c0483adebbe59414dfa6669cf89", ["fishing.dll", "abc", "sub/.complete", "x"] },
+    };
+
+    /// <param name="files">A path and its text, again and again.</param>
+    [Theory]
+    [MemberData(nameof(SharedHashes))]
+    public void AFolderHasTheHashThatPlusManagerGivesIt(string hash, string[] files)
+    {
+        foreach (var file in files.Chunk(2)) {
+            Put(file[0], file[1]);
+        }
+
+        Assert.Equal(hash, PluginFilesHash.Of(_root));
+    }
+
     [Fact]
     public void TheMarkerAndTheFileOfTheStagedCopyAreNotInTheHash()
     {

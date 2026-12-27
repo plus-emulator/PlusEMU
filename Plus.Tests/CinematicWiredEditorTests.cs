@@ -277,12 +277,12 @@ public sealed class CinematicWiredEditorTests
     [Fact]
     public void TheNewPacketsUseTheirHabboHeaderIds()
     {
-        Assert.Equal((848u, 2303u), (ServerPacketHeader.CinematicWiredComposer, ServerPacketHeader.WiredPlayTraxSoundComposer));
-        Assert.Equal((1992u, 628u), (ClientPacketHeader.CompleteCinematicSpeechEvent, ClientPacketHeader.SkipCinematicCameraEvent));
+        Assert.Equal((891u, 3003u), (ServerPacketHeader.CinematicWiredComposer, ServerPacketHeader.WiredPlayTraxSoundComposer));
+        Assert.Equal((3993u, 681u), (ClientPacketHeader.CompleteCinematicSpeechEvent, ClientPacketHeader.SkipCinematicCameraEvent));
         using var manager = new PacketManager([new CompleteCinematicSpeechEvent(), new SkipCinematicCameraEvent()], NullLogger<PacketManager>.Instance);
 
-        Assert.True(manager.IsRegistered(1992));
-        Assert.True(manager.IsRegistered(628));
+        Assert.True(manager.IsRegistered(3993));
+        Assert.True(manager.IsRegistered(681));
     }
 
     [Fact]

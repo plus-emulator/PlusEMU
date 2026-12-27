@@ -14,9 +14,9 @@ namespace Plus.Tests;
 
 public partial class PlacedFurniRoomTests
 {
-    // The client reads one string for incoming 367, and a message plus a link for incoming 3409.
-    private const uint AirBroadcastMessageAlert = 3464;
-    private const uint AirModeratorMessage = 3203;
+    // The client reads one string for the broadcast alert, and a message plus a link for the moderator message.
+    private const uint AirBroadcastMessageAlert = 223;
+    private const uint AirModeratorMessage = 2508;
 
     [Fact]
     public async Task HotelAlertSendsOnlyTheMessageTheAirBroadcastAlertReads()

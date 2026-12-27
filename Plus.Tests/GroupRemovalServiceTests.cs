@@ -51,20 +51,20 @@ public sealed class GroupRemovalServiceTests
             NullLogger<PacketManager>.Instance);
         var server = new GroupDispatchServer(manager);
         var client = GroupClient(server);
-        var confirmation = GroupFrame(957);
+        var confirmation = GroupFrame(3686);
         client.OnReceived(confirmation, 0, confirmation.Length);
         await server.Pending;
         Assert.Equal(new[] { ("confirm", 9, 8) }, calls.Calls);
         Assert.True(server.Consumed);
 
         client = GroupClient(server);
-        var removal = GroupFrame(3158, block);
+        var removal = GroupFrame(2780, block);
         client.OnReceived(removal, 0, removal.Length);
         await server.Pending;
         Assert.Equal(new[] { ("confirm", 9, 8), ("remove", 9, 8) }, calls.Calls);
         Assert.True(server.Consumed);
-        Assert.Equal(3158u, ClientPacketHeader.RemoveGroupMemberEvent);
-        Assert.Equal(957u, ClientPacketHeader.ConfirmRemoveGroupMemberEvent);
+        Assert.Equal(2780u, ClientPacketHeader.RemoveGroupMemberEvent);
+        Assert.Equal(3686u, ClientPacketHeader.ConfirmRemoveGroupMemberEvent);
         Assert.False(manager.IsRegistered(65409));
 
         client = GroupClient(server);

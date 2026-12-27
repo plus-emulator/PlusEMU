@@ -1026,6 +1026,25 @@ public sealed class RoomChatServiceTests
     }
 
 
+    [Fact]
+    public async Task PluginsAreToldWhoAWhisperIsForAndNoTargetForTalkOrShout()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        plugins.PlayerLoggedIn(world.Recipient.GetHabbo());
+        plugins.PlayerEnteredRoom(world.Recipient.GetHabbo(), world.Room, world.RecipientUser);
+        events.Forget();
+
+        await world.Service.Chat(world.Sender, "hello", 1);
+        await world.Service.Shout(world.Sender, "hello all", 1);
+        // A player can send only two lines at once.
+        Set(world.SenderUser, "_chatTokens", RoomUser.ChatBurst);
+        await world.Service.Whisper(world.Sender, "Bob psst", 1);
+
+        Assert.Equal(["chat 7 room 42 Talk: hello", "chat 7 room 42 Shout: hello all", "chat 7 room 42 Whisper: psst"], events.Seen.Where(line => line.StartsWith("chat ", StringComparison.Ordinal)));
+        Assert.Equal([0, 0, 8], events.ChatTargets);
+    }
+
     private const int ExactMatch = 1;
     private const int MatchAllText = 2;
 

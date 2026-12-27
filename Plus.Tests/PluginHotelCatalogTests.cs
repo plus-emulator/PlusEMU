@@ -1,0 +1,78 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Plus.HabboHotel.Catalog;
+using Plus.Plugins;
+using Xunit;
+
+namespace Plus.Tests;
+
+// The hotel side of the catalogue that plugins read.
+public sealed class PluginHotelCatalogTests
+{
+    private int _revision = 3;
+    private List<CatalogPage> _pages = [];
+    private Action? _afterRead;
+
+    private IPluginEnvironment Hotel() =>
+        new HotelPluginEnvironment(null!, TestGameClientManager.Empty, TestRoomSettings.Empty, TestLanguageManager.RoomItems, NullLoggerFactory.Instance)
+        {
+            Catalog = CatalogSnapshotTestSupport.Proxy<ICatalogManager>((method, _) =>
+            {
+                switch (method) {
+                    case "get_Revision":
+                        return _revision;
+                    case "get_Pages":
+                        var load = _pages;
+                        var then = _afterRead;
+                        _afterRead = null;
+                        then?.Invoke();
+
+                        return load;
+                    default:
+                        throw new InvalidOperationException(method);
+                }
+            }),
+        };
+
+    private static CatalogPage Page(int id, int parentId, string? caption, params string[] texts) =>
+        new() { Id = id, ParentId = parentId, Caption = caption, Texts = [.. texts], Enabled = true, Visible = true };
+
+    private static string Show((int Revision, CatalogPageData[] Pages) catalogue) =>
+        $"{catalogue.Revision}:" + string.Join(';', catalogue.Pages.Select(page => $"{page.Id}/{page.ParentId}/{page.Caption}[{string.Join('|', page.Texts)}]"));
+
+    [Fact]
+    public void EveryPageThatIsSwitchedOnComesInTheOrderOfTheIds()
+    {
+        var hidden = Page(12, 3, "Hidden");
+        hidden.Visible = false;
+        var ranked = Page(11, -1, "Ranked");
+        ranked.RequiredPermission = "catalog.staff";
+        var off = Page(4, -1, "Off", "secret");
+        off.Enabled = false;
+        _pages = [hidden, Page(9, 3, "Chairs", "header", "", "teaser"), off, ranked, Page(5, -1, null), Page(3, -1, "Furni")];
+        var hotel = Hotel();
+
+        Assert.Equal("3:3/-1/Furni[];5/-1/[];9/3/Chairs[header||teaser];11/-1/Ranked[];12/3/Hidden[]", Show(hotel.CatalogPages()));
+        Assert.Equal(3, hotel.CatalogRevision());
+
+        _revision = 4;
+        _pages = [Page(20, -1, "New")];
+
+        Assert.Equal(4, hotel.CatalogRevision());
+        Assert.Equal("4:20/-1/New[]", Show(hotel.CatalogPages()));
+    }
+
+    [Fact]
+    public void ACatalogueThatIsLoadedAgainDuringAReadGivesPagesWithTheirOwnRevision()
+    {
+        _pages = [Page(1, -1, "first"), Page(2, -1, "first")];
+        _afterRead = () =>
+        {
+            _pages = [Page(1, -1, "second"), Page(2, -1, "second")];
+            _revision = 4;
+        };
+
+        var answer = Show(Hotel().CatalogPages());
+
+        Assert.Contains(answer, new[] { "3:1/-1/first[];2/-1/first[]", "4:1/-1/second[];2/-1/second[]" });
+    }
+}

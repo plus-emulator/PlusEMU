@@ -11,8 +11,11 @@ namespace Plus.Tests.Plugins;
 public sealed class PluginEventTests
 {
     private const byte Talk = 0;
+    private const byte Shout = 1;
+    private const byte Whisper = 2;
 
     private static readonly PlayerSnapshot Reader = new(1, "Reader", "look-r", "M", "", 0);
+    private static readonly PlayerSnapshot Grace = new(43, "Grace", "look-g", "F", "", 0);
 
     /// <summary>For a test that is not about time: a busy machine must not make an answer late or use up a time budget.</summary>
     private static void LongHooks(PluginOptions options)
@@ -51,6 +54,50 @@ public sealed class PluginEventTests
         Assert.Equal("chat Frank in 15: hello (Talk)", Seen(harness));
         Assert.Equal("leave Frank room=15 now=none", Seen(harness));
         Assert.Equal("logout Frank online=False known=False", Seen(harness));
+    }
+
+    [Fact]
+    public async Task APluginGetsThePlayerThatAWhisperIsForAndNoTargetForTalkOrShout()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        LogIn(harness, events, Reader, PluginHarness.Frank, Grace);
+
+        events.PlayerChatted(42, 15, "hello", Talk);
+        events.PlayerChatted(42, 15, "hello all", Shout);
+        events.PlayerChatted(42, 15, "psst", Whisper, 43);
+
+        Assert.Equal("chat Frank in 15: hello (Talk)", Seen(harness));
+        Assert.Equal("chat Frank in 15: hello all (Shout)", Seen(harness));
+        Assert.Equal("chat Frank in 15: psst (Whisper) to 43 Grace", Seen(harness));
+    }
+
+    [Fact]
+    public async Task AWhisperToAPlayerThatThePluginDoesNotKnowAsOnlineComesWithoutATarget()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        LogIn(harness, events, Reader, PluginHarness.Frank, Grace);
+
+        events.PlayerChatted(42, 15, "one", Whisper, 43);
+        Assert.Equal("chat Frank in 15: one (Whisper) to 43 Grace", Seen(harness));
+
+        events.PlayerLoggedOut(Grace);
+        Assert.Equal("logout Grace online=False known=False", Seen(harness));
+        events.PlayerChatted(42, 15, "two", Whisper, 43);
+        events.PlayerChatted(42, 15, "three", Whisper, 999);
+
+        Assert.Equal("chat Frank in 15: two (Whisper)", Seen(harness));
+        Assert.Equal("chat Frank in 15: three (Whisper)", Seen(harness));
+    }
+
+    /// <summary>Logs the players in and reads the lines of the watcher about it.</summary>
+    private static void LogIn(PluginHarness harness, PluginEvents events, params PlayerSnapshot[] players)
+    {
+        foreach (var player in players) {
+            events.PlayerLoggedIn(player);
+            Seen(harness);
+        }
     }
 
     [Fact]

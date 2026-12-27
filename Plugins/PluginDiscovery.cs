@@ -7,11 +7,16 @@ namespace Plus.Plugins;
 /// <summary>One entry of the plugins folder: a plugin that can start, or a file with the reason why it cannot.</summary>
 /// <param name="Path">The DLL file or the plugin folder that the owner put there.</param>
 /// <param name="AssemblyPath">The DLL that holds the plugin class.</param>
-internal sealed record PluginCandidate(string Path, string AssemblyPath, PluginManifest? Manifest, string? Rejection);
+internal sealed record PluginCandidate(string Path, string AssemblyPath, PluginManifest? Manifest, string? Rejection)
+{
+    /// <summary>The marketplace marker of the folder, or null.</summary>
+    public PluginMarker? Marker { get; init; }
+}
 
 internal static class PluginDiscovery
 {
-    public static IReadOnlyList<PluginCandidate> Scan(string pluginsDirectory)
+    /// <param name="marketplaceIds">The ids that the start list names. Only the folder with the marker can hold such an id.</param>
+    public static IReadOnlyList<PluginCandidate> Scan(string pluginsDirectory, IReadOnlySet<string>? marketplaceIds = null)
     {
         if (!Directory.Exists(pluginsDirectory)) {
             return [];
@@ -20,21 +25,32 @@ internal static class PluginDiscovery
         var entries = Directory.EnumerateFiles(pluginsDirectory, "*.dll")
             .Concat(Directory.EnumerateDirectories(pluginsDirectory).Where(folder => !System.IO.Path.GetFileName(folder).StartsWith('.')))
             .Order(StringComparer.Ordinal);
-        var candidates = new List<PluginCandidate>();
-        var firstWithId = new Dictionary<string, string>();
+        var candidates = entries.Select(entry => Read(entry) with { Marker = PluginMarker.Read(entry) }).ToList();
+        var marked = candidates.Where(candidate => candidate.Marker != null).SelectMany(candidate => new[] { candidate.Marker!.Id, candidate.Manifest?.Id }).ToHashSet();
+        var owners = candidates.Where(candidate => candidate.Manifest != null).GroupBy(candidate => candidate.Manifest!.Id).ToDictionary(same => same.Key, same =>
+            marketplaceIds?.Contains(same.Key) == true || marked.Contains(same.Key) ? MarketplaceFolder(same.Key, same) : same.First());
 
-        foreach (var entry in entries) {
-            var candidate = Read(entry);
+        return candidates.Select(candidate => candidate.Manifest is not { } manifest || owners[manifest.Id] == candidate
+            ? candidate
+            : candidate with { Manifest = null, Rejection = Taken(manifest.Id, candidate, owners[manifest.Id]) }).ToList();
 
-            if (candidate.Manifest is { } manifest && !firstWithId.TryAdd(manifest.Id, entry)) {
-                candidate = candidate with { Manifest = null, Rejection = $"The id '{manifest.Id}' is already used by {System.IO.Path.GetFileName(firstWithId[manifest.Id])}." };
+        string Taken(string id, PluginCandidate candidate, PluginCandidate? owner)
+        {
+            if (owner != null && owner.Marker == null) {
+                return $"The id '{id}' is already used by {System.IO.Path.GetFileName(owner.Path)}.";
             }
 
-            candidates.Add(candidate);
+            return owner == null && marketplaceIds?.Contains(id) == true && Directory.Exists(candidate.Path)
+                ? PluginStartRule.NoMarker
+                : $"The id '{id}' belongs to a marketplace plugin. Only the folder of that plugin can use it.";
         }
-
-        return candidates;
     }
+
+    private static PluginCandidate? MarketplaceFolder(string id, IEnumerable<PluginCandidate> candidates) =>
+        candidates.Where(candidate => candidate.Marker != null)
+            .OrderByDescending(candidate => candidate.Marker!.Id == id)
+            .ThenByDescending(candidate => System.IO.Path.GetFileName(candidate.Path) == id)
+            .FirstOrDefault();
 
     private static PluginCandidate Read(string entry)
     {
@@ -64,21 +80,22 @@ internal static class PluginDiscovery
 /// <summary>Copies plugin files to a private folder, so the owner can replace the originals while the plugin runs.</summary>
 internal sealed class PluginStaging
 {
-    private const string CompleteMarker = ".complete";
+    public const string CompleteMarker = ".complete";
 
     private readonly string _directory;
 
     public PluginStaging(string stagingDirectory) => _directory = stagingDirectory;
 
     /// <summary>Returns the staged copy of the plugin DLL. The same files always give the same copy.</summary>
-    public string Stage(PluginCandidate candidate)
+    /// <param name="fresh">True to copy again also when there is a copy. A plugin process could have changed that one.</param>
+    public string Stage(PluginCandidate candidate, bool fresh = false)
     {
         var id = candidate.Manifest?.Id ?? throw new InvalidOperationException("Only a plugin with a manifest can be staged.");
         var files = SourceFiles(candidate);
         var target = Path.Combine(_directory, id, Hash(files));
         var stagedAssembly = Path.Combine(target, Path.GetFileName(candidate.AssemblyPath));
 
-        if (File.Exists(Path.Combine(target, CompleteMarker))) {
+        if (!fresh && File.Exists(Path.Combine(target, CompleteMarker))) {
             return stagedAssembly;
         }
 

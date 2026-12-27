@@ -54,6 +54,8 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
         }
     }
 
+    public static bool IsId(string id) => IdRule().IsMatch(id);
+
     private static PluginManifest Read(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object) {
@@ -65,7 +67,7 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
         var version = Text(root, "version");
         var sdk = Text(root, "sdk");
 
-        if (!IdRule().IsMatch(id)) {
+        if (!IsId(id)) {
             throw new PluginRejectedException($"The id '{id}' is not allowed. An id has 3 to 24 lower-case letters and digits and starts with a letter.");
         }
 

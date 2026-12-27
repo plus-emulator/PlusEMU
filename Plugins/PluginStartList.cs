@@ -1,3 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
 namespace Plus.Plugins;
 
 internal enum StartListState
@@ -18,19 +23,207 @@ internal sealed record StartListEntry(long Install, string Files, StartListState
 /// <summary>The marketplace plugins that may start. Plus Manager writes the file and the emulator only reads it.</summary>
 /// <param name="Ids">Every id that the file names, also when the rest of the file is broken.</param>
 /// <param name="Problem">Why the list cannot be used, or null. No marketplace plugin starts without a list.</param>
-internal sealed record PluginStartList(IReadOnlyDictionary<string, StartListEntry> Plugins, IReadOnlySet<string> Ids, string? Problem)
+internal sealed partial record PluginStartList(IReadOnlyDictionary<string, StartListEntry> Plugins, IReadOnlySet<string> Ids, string? Problem)
 {
     public const string Missing = "The start list is missing.";
     public const string Broken = "The start list is broken.";
 
-    public static PluginStartList Read(string path) => throw new NotImplementedException();
+    private const int Format = 1;
 
-    public static PluginStartList Parse(byte[] json) => throw new NotImplementedException();
+    private static readonly IReadOnlyDictionary<string, StartListEntry> NoPlugins = new Dictionary<string, StartListEntry>();
+
+    public static PluginStartList Read(string path)
+    {
+        try {
+            return Parse(File.ReadAllBytes(path));
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) {
+            return new(NoPlugins, new HashSet<string>(), Missing);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            return new(NoPlugins, new HashSet<string>(), Broken);
+        }
+    }
+
+    public static PluginStartList Parse(byte[] json)
+    {
+        var plugins = new Dictionary<string, StartListEntry>();
+        var ids = new HashSet<string>();
+        var broken = true;
+
+        try {
+            using var document = JsonDocument.Parse(json, new() { AllowDuplicateProperties = false });
+
+            if (document.RootElement is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty("plugins", out var named) && named.ValueKind == JsonValueKind.Object) {
+                broken = !root.TryGetProperty("format", out var format) || !IsNumber(format, out var number) || number != Format;
+
+                foreach (var plugin in named.EnumerateObject()) {
+                    ids.Add(plugin.Name);
+
+                    if (Entry(plugin.Value) is { } entry) {
+                        plugins[plugin.Name] = entry;
+                    }
+                    else {
+                        broken = true;
+                    }
+                }
+            }
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException) {
+            broken = true;
+        }
+
+        return broken ? new(NoPlugins, ids, Broken) : new(plugins, ids, null);
+    }
+
+    private static StartListEntry? Entry(JsonElement entry)
+    {
+        if (entry.ValueKind != JsonValueKind.Object || !entry.TryGetProperty("install", out var install) || !IsNumber(install, out var number) || number < 1
+            || Files(entry) is not { } files || State(entry) is not { } state) {
+            return null;
+        }
+
+        if (!entry.TryGetProperty("before", out var before) || before.ValueKind == JsonValueKind.Null) {
+            return new(number, files, state, null);
+        }
+
+        return before.ValueKind == JsonValueKind.Object && Files(before) is { } old && before.TryGetProperty("afterRun", out var afterRun) && afterRun.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? new(number, files, state, new(old, afterRun.GetBoolean()))
+            : null;
+    }
+
+    private static bool IsNumber(JsonElement value, out long number)
+    {
+        number = 0;
+
+        return value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out number);
+    }
+
+    private static string? Files(JsonElement entry) =>
+        entry.TryGetProperty("files", out var files) && files.ValueKind == JsonValueKind.String && files.GetString() is { } hash && HashRule().IsMatch(hash) ? hash : null;
+
+    private static StartListState? State(JsonElement entry) =>
+        entry.TryGetProperty("state", out var state) && state.ValueKind == JsonValueKind.String
+            ? state.GetString() switch
+            {
+                "on" => StartListState.On,
+                "off" => StartListState.Off,
+                "blocked" => StartListState.Blocked,
+                _ => null,
+            }
+            : null;
+
+    [GeneratedRegex(@"^sha256:[0-9a-f]{64}\z")]
+    private static partial Regex HashRule();
+}
+
+/// <summary>The file in a plugin folder that says that the marketplace put the folder there.</summary>
+internal sealed record PluginMarker(string Id, long Install)
+{
+    public const string FileName = ".managed";
+
+    /// <summary>A marker that cannot be read. The folder is still one of the marketplace, and nothing agrees with it.</summary>
+    public static PluginMarker Broken { get; } = new("", 0);
+
+    /// <summary>Null when the folder has no marker.</summary>
+    public static PluginMarker? Read(string folder)
+    {
+        if (!Directory.Exists(folder)) {
+            return null;
+        }
+
+        try {
+            using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, FileName)), new() { AllowDuplicateProperties = false });
+
+            return new(document.RootElement.GetProperty("id").GetString() ?? "", document.RootElement.GetProperty("install").GetInt64());
+        }
+        catch (FileNotFoundException) {
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) {
+            return Broken;
+        }
+    }
+}
+
+/// <summary>Whether a plugin may start.</summary>
+/// <param name="Managed">True for a marketplace plugin.</param>
+/// <param name="Refusal">Why the plugin may not start, or null.</param>
+/// <param name="Off">True when the only reason is that the plugin is switched off.</param>
+internal readonly record struct PluginStartRule(bool Managed, string? Refusal, bool Off = false)
+{
+    public const string NotNamed = "The start list does not name this plugin.";
+    public const string Blocked = "The start list blocks this plugin.";
+    public const string SwitchedOff = "The start list says that this plugin is off.";
+    public const string NoMarker = "The plugin folder has no .managed marker.";
+    public const string BrokenMarker = "The .managed marker is broken.";
+    public const string OtherMarker = "The .managed marker does not agree with the start list.";
+    public const string OtherFiles = "The plugin files are not the files that the start list names.";
+
+    /// <summary>The rule for everything that the files themselves do not decide.</summary>
+    public static PluginStartRule For(PluginStartList list, string id, PluginMarker? marker)
+    {
+        if (marker == null && !list.Ids.Contains(id)) {
+            return new(false, null);
+        }
+
+        if (list.Problem != null) {
+            return new(true, list.Problem);
+        }
+
+        if (!list.Plugins.TryGetValue(id, out var entry)) {
+            return new(true, NotNamed);
+        }
+
+        return entry.State == StartListState.Blocked ? new(true, Blocked)
+            : marker == null ? new(true, NoMarker)
+            : marker == PluginMarker.Broken ? new(true, BrokenMarker)
+            : marker != new PluginMarker(id, entry.Install) ? new(true, OtherMarker)
+            : entry.State == StartListState.Off ? new(true, SwitchedOff, Off: true)
+            : new(true, null);
+    }
+
+    /// <summary>The rule for the copy that is about to run.</summary>
+    /// <param name="files">The hash of the copy.</param>
+    public static PluginStartRule ForCopy(PluginStartList list, string id, PluginMarker? marker, string? files)
+    {
+        var rule = For(list, id, marker);
+
+        return rule is { Managed: true, Refusal: null } && list.Plugins[id].Files != files ? new(true, OtherFiles) : rule;
+    }
 }
 
 /// <summary>The hash of a plugin folder. Plus Manager works out the same value, so the form is fixed to the byte.</summary>
 internal static class PluginFilesHash
 {
     /// <summary>Null when a file name cannot stand in the lines of the hash.</summary>
-    public static string? Of(string folder) => throw new NotImplementedException();
+    public static string? Of(string folder)
+    {
+        var lines = new List<(byte[] Path, string Line)>();
+
+        foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) {
+            var path = Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/');
+
+            if (path is PluginMarker.FileName or PluginStaging.CompleteMarker) {
+                continue;
+            }
+
+            if (path.AsSpan().ContainsAny('\t', '\n')) {
+                return null;
+            }
+
+            using var content = File.OpenRead(file);
+            lines.Add((Encoding.UTF8.GetBytes(path), $"{path}\t{content.Length}\t{Convert.ToHexStringLower(SHA256.HashData(content))}\n"));
+        }
+
+        lines.Sort((left, right) => left.Path.AsSpan().SequenceCompareTo(right.Path));
+
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+
+        foreach (var (_, line) in lines) {
+            hash.AppendData(Encoding.UTF8.GetBytes(line));
+        }
+
+        return "sha256:" + Convert.ToHexStringLower(hash.GetHashAndReset());
+    }
 }

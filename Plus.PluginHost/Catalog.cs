@@ -1,13 +1,39 @@
 using Plus.Plugin;
+using Plus.Plugin.Protocol;
 
 namespace Plus.PluginHost;
 
 /// <summary>The catalogue of the hotel, as one plugin reads it.</summary>
-internal sealed class HostCatalog : ICatalog
+internal sealed class HostCatalog(PluginInstance plugin) : ICatalog
 {
-    public ValueTask<CatalogPages> PagesAsync() => throw new NotImplementedException();
+    private const int MostReads = 5;
 
-    public ValueTask<int> RevisionAsync() => throw new NotImplementedException();
+    public async ValueTask<CatalogPages> PagesAsync()
+    {
+        for (var reads = 0; reads < MostReads; reads++) {
+            var part = await ReadAsync(int.MinValue);
+            var revision = part.Revision;
+            var pages = new List<CatalogPageInfo>(Pages(part));
+
+            while (part.More && part.Revision == revision) {
+                part = await ReadAsync(pages[^1].Id);
+                pages.AddRange(Pages(part));
+            }
+
+            if (part.Revision == revision) {
+                return new(revision, pages);
+            }
+        }
+
+        throw new PluginCallException(CallError.Unavailable, "The hotel loaded the catalogue again during each read. Try again later.");
+    }
+
+    public async ValueTask<int> RevisionAsync() => (await ReadAsync(int.MaxValue)).Revision;
+
+    private async ValueTask<CatalogPart> ReadAsync(int afterId) =>
+        WireCodec.Decode<CatalogPart>(await plugin.CallAsync(CallKind.CatalogRead, WireCodec.Encode(new CatalogQuery(afterId))));
+
+    private static IEnumerable<CatalogPageInfo> Pages(CatalogPart part) => part.Pages.Select(page => new CatalogPageInfo(page.Id, page.ParentId, page.Caption, page.Texts));
 }
 
 /// <summary>The word filter of the hotel, as one plugin uses it.</summary>

@@ -9,9 +9,25 @@ internal sealed partial class HotelPluginEnvironment
     public ICatalogManager? Catalog { get; init; }
     public IWordFilterManager? WordFilter { get; init; }
 
-    public (int Revision, CatalogPageData[] Pages) CatalogPages() => throw new NotImplementedException();
+    public (int Revision, CatalogPageData[] Pages) CatalogPages()
+    {
+        if (Catalog == null) {
+            return (0, []);
+        }
 
-    public int CatalogRevision() => throw new NotImplementedException();
+        while (true) {
+            var revision = Catalog.Revision;
+            var pages = Catalog.Pages.Where(page => page.Enabled).OrderBy(page => page.Id)
+                .Select(page => new CatalogPageData(page.Id, page.ParentId, page.Caption ?? "", [.. page.Texts])).ToArray();
+
+            // After a load in between, the pages and the revision may not belong together.
+            if (Catalog.Revision == revision) {
+                return (revision, pages);
+            }
+        }
+    }
+
+    public int CatalogRevision() => Catalog?.Revision ?? 0;
 
     public (string Text, bool HasBannedWord) FilterText(string text, int roomId) => throw new NotImplementedException();
 }

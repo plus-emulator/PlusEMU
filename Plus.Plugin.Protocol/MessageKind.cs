@@ -233,6 +233,12 @@ internal enum CallKind : ushort
 
     /// <summary>New numbers for balls that the plugin registered, after a setting of the plugin changed.</summary>
     BallTune = 221,
+
+    /// <summary>
+    /// The catalogue pages with an id above the cursor, as many as go in one part, with the revision of the load they come from.
+    /// The highest cursor asks for the revision alone.
+    /// </summary>
+    CatalogRead = 230,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

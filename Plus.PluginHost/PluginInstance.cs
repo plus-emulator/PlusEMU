@@ -617,7 +617,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton<IClientMessages>(new HostClientMessages(this));
         _services.AddSingleton<IRooms>(new HostRooms(this));
         _services.AddSingleton<IFurniDirectory>(new HostFurniDirectory(this));
-        _services.AddSingleton<ICatalog>(new HostCatalog());
+        _services.AddSingleton<ICatalog>(new HostCatalog(this));
         _services.AddSingleton<IWordFilter>(new HostWordFilter());
         _plugin.Configure(this);
 

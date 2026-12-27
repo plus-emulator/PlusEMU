@@ -582,6 +582,9 @@ internal sealed partial class PluginManager
                     case >= CallKind.RoomFind and <= CallKind.RoomOrderAvatars:
                         ((status, text), answer) = await _manager.RoomCallAsync(member, call);
                         break;
+                    case CallKind.CatalogRead:
+                        ((status, text), answer) = _manager.ReadCatalog(WireCodec.Decode<CatalogQuery>(call.Body));
+                        break;
                     default:
                         status = CallStatus.Invalid;
                         break;

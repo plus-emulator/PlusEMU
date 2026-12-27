@@ -2186,6 +2186,48 @@ internal readonly record struct FurniDefinitionQuery(int Id, string ItemName) : 
             reader.ReadString());
 }
 
+internal readonly record struct CatalogQuery(int AfterId) : IWireBody<CatalogQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(AfterId);
+    }
+
+    public static CatalogQuery Read(ref WireReader reader) => new(reader.ReadInt32());
+}
+
+internal readonly record struct CatalogPageRow(int Id, int ParentId, string Caption, string[] Texts) : IWireBody<CatalogPageRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteInt32(ParentId);
+        writer.WriteString(Caption);
+        writer.WriteStrings(Texts);
+    }
+
+    public static CatalogPageRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadStrings());
+}
+
+internal readonly record struct CatalogPart(int Revision, bool More, CatalogPageRow[] Pages) : IWireBody<CatalogPart>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Revision);
+        writer.WriteBool(More);
+        WireCodec.WriteList(writer, Pages);
+    }
+
+    public static CatalogPart Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadBool(),
+            WireCodec.ReadList<CatalogPageRow>(ref reader, 16));
+}
+
 internal readonly record struct TemporaryAvatarRow(byte Kind, string Name, string Look, string Gender, bool OnHorse) : IWireBody<TemporaryAvatarRow>
 {
     public void Write(WireWriter writer)

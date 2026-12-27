@@ -47,7 +47,8 @@ public class FilterComponent
     // Words match the original text only, so a replacement is never matched again.
     public string CheckMessage(string message)
     {
-        var words = _instance.WordFilterList;
+        // A plugin can ask while the room unloads.
+        var words = _instance?.WordFilterList ?? [];
         var result = new StringBuilder(message.Length);
 
         for (var i = 0; i < message.Length;) {

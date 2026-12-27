@@ -2228,6 +2228,32 @@ internal readonly record struct CatalogPart(int Revision, bool More, CatalogPage
             WireCodec.ReadList<CatalogPageRow>(ref reader, 16));
 }
 
+internal readonly record struct WordFilterQuery(int RoomId, string Text) : IWireBody<WordFilterQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteString(Text);
+    }
+
+    public static WordFilterQuery Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct WordFilterAnswer(string Text, bool HasBannedWord) : IWireBody<WordFilterAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Text);
+        writer.WriteBool(HasBannedWord);
+    }
+
+    public static WordFilterAnswer Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadBool());
+}
+
 internal readonly record struct TemporaryAvatarRow(byte Kind, string Name, string Look, string Gender, bool OnHorse) : IWireBody<TemporaryAvatarRow>
 {
     public void Write(WireWriter writer)

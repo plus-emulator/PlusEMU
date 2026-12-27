@@ -146,6 +146,8 @@ SHAPES = [
     ("CatalogQuery", None, "int AfterId"),
     ("CatalogPageRow", None, "int Id, int ParentId, string Caption, string[] Texts"),
     ("CatalogPart", None, "int Revision, bool More, CatalogPageRow[] Pages"),
+    ("WordFilterQuery", None, "int RoomId, string Text"),
+    ("WordFilterAnswer", None, "string Text, bool HasBannedWord"),
     ("TemporaryAvatarRow", None, "byte Kind, string Name, string Look, string Gender, bool OnHorse"),
     ("TemporaryAvatarAdd", None, "int RoomId, bool HasTile, int X, int Y, int Rotation, TemporaryAvatarRow[] Avatars"),
     ("TemporaryAvatarIds", None, "int[] Ids"),

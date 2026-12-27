@@ -149,9 +149,8 @@ public sealed class RoomChatService(
         }
 
         if (!habbo.Access.Can(PermissionKeys.ChatFilterBypass)) {
-            // The filter trims the end of the line, but the Says trigger still reads the trailing spaces.
-            var end = message.TrimEnd(' ').Length;
-            message = wordFilterManager.CheckMessage(message[..end]) + message[end..];
+            // The Says trigger still reads the trailing spaces.
+            message = KeepTrailingSpaces(message, wordFilterManager.CheckMessage);
         }
 
         questManager.ProgressUserQuest(session, QuestType.SocialChat);
@@ -378,6 +377,14 @@ public sealed class RoomChatService(
         message = Clean(message);
 
         return message.Length > 0 && !wordFilterManager.CheckBannedWords(message);
+    }
+
+    /// <summary>Runs a filter that trims the end of a line, and puts the trailing spaces of the line back.</summary>
+    internal static string KeepTrailingSpaces(string message, Func<string, string> filter)
+    {
+        var end = message.TrimEnd(' ').Length;
+
+        return filter(message[..end]) + message[end..];
     }
 
     // Longer talk is echoed with its first 200 characters.

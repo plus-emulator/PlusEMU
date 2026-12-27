@@ -5,6 +5,7 @@ namespace Plus.Plugins;
 internal sealed partial class PluginManager
 {
     private const int CatalogPartBytes = 512 * 1024;
+    private const int LongestFilterText = 4096;
 
     /// <summary>The next part of the catalogue. Each part is read anew, so the plugin process compares the revisions of the parts.</summary>
     private (CallOutcome Outcome, byte[] Answer) ReadCatalog(CatalogQuery query)
@@ -21,5 +22,16 @@ internal sealed partial class PluginManager
         return answer.Length > MostSnapshotBytes
             ? (new CallOutcome(CallStatus.Invalid, $"The catalogue page {part[0].Id} has more than 1 MB of text."), [])
             : (CallStatus.Ok, answer);
+    }
+
+    private (CallOutcome Outcome, byte[] Answer) CheckWords(WordFilterQuery query)
+    {
+        if (query.Text.Length > LongestFilterText) {
+            return (new(CallStatus.Invalid, $"The text has {query.Text.Length} characters. The limit is {LongestFilterText}."), []);
+        }
+
+        var (text, hasBannedWord) = _environment.FilterText(query.Text, query.RoomId);
+
+        return (CallStatus.Ok, WireCodec.Encode(new WordFilterAnswer(text, hasBannedWord)));
     }
 }

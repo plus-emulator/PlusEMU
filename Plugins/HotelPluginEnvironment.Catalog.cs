@@ -1,4 +1,5 @@
 using Plus.HabboHotel.Catalog;
+using Plus.HabboHotel.Rooms.Chat;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 
 namespace Plus.Plugins;
@@ -29,5 +30,18 @@ internal sealed partial class HotelPluginEnvironment
 
     public int CatalogRevision() => Catalog?.Revision ?? 0;
 
-    public (string Text, bool HasBannedWord) FilterText(string text, int roomId) => throw new NotImplementedException();
+    public (string Text, bool HasBannedWord) FilterText(string text, int roomId)
+    {
+        if (WordFilter == null) {
+            return (text, false);
+        }
+
+        var filtered = RoomChatService.KeepTrailingSpaces(text, WordFilter.CheckMessage);
+
+        if (roomId > 0 && Rooms != null && Rooms.TryGetRoom((uint)roomId, out var room)) {
+            filtered = RoomChatService.KeepTrailingSpaces(filtered, room.GetFilter().CheckMessage);
+        }
+
+        return (filtered, WordFilter.CheckBannedWords(text));
+    }
 }

@@ -585,6 +585,9 @@ internal sealed partial class PluginManager
                     case CallKind.CatalogRead:
                         ((status, text), answer) = _manager.ReadCatalog(WireCodec.Decode<CatalogQuery>(call.Body));
                         break;
+                    case CallKind.WordFilterCheck:
+                        ((status, text), answer) = _manager.CheckWords(WireCodec.Decode<WordFilterQuery>(call.Body));
+                        break;
                     default:
                         status = CallStatus.Invalid;
                         break;

@@ -37,7 +37,12 @@ internal sealed class HostCatalog(PluginInstance plugin) : ICatalog
 }
 
 /// <summary>The word filter of the hotel, as one plugin uses it.</summary>
-internal sealed class HostWordFilter : IWordFilter
+internal sealed class HostWordFilter(PluginInstance plugin) : IWordFilter
 {
-    public ValueTask<FilteredText> CheckAsync(string text, RoomId? room = null) => throw new NotImplementedException();
+    public async ValueTask<FilteredText> CheckAsync(string text, RoomId? room = null)
+    {
+        var answer = WireCodec.Decode<WordFilterAnswer>(await plugin.CallAsync(CallKind.WordFilterCheck, WireCodec.Encode(new WordFilterQuery(room?.Value ?? 0, text))));
+
+        return new(answer.Text, answer.HasBannedWord);
+    }
 }

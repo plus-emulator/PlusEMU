@@ -239,6 +239,9 @@ internal enum CallKind : ushort
     /// The highest cursor asks for the revision alone.
     /// </summary>
     CatalogRead = 230,
+
+    /// <summary>A text after the word filter of the hotel, and after the one of a loaded room. Room 0 is no room.</summary>
+    WordFilterCheck = 231,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

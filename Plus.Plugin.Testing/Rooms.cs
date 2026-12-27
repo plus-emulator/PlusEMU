@@ -25,6 +25,9 @@ public sealed class FakeRoom
     /// <summary>Players who have rights in the room. The owner always has them.</summary>
     public HashSet<PlayerId> Rights { get; } = [];
 
+    /// <summary>The words that the word filter of the room replaces.</summary>
+    public HashSet<string> FilteredWords { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Furni that a room copy leaves out, such as furni that can be exchanged for currency, limited furni or furni with linked data.
     /// A copy always leaves Wired boxes out.

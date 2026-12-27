@@ -34,7 +34,8 @@ public interface IGamePlugins
     void PlayerLeftRoom(RoomUser avatar, Room room);
 
     /// <summary>The room, or the other player of a whisper, saw this line.</summary>
-    void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind);
+    /// <param name="target">The player that a whisper is for.</param>
+    void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind, Habbo? target = null);
 
     /// <summary>
     /// Asks the plugins before a chat line is shown. A plugin may change the text.
@@ -250,7 +251,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         }
     }
 
-    public void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind)
+    public void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind, Habbo? target = null)
     {
         try {
             if (Wanted(PluginEventType.PlayerChatted) is not { } events) {

@@ -122,7 +122,8 @@ internal interface IPluginEvents
 
     void PlayerLeftRoom(int playerId, int roomId);
 
-    void PlayerChatted(int playerId, int roomId, string text, byte kind);
+    /// <param name="targetId">The player that a whisper is for, or 0.</param>
+    void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0);
 
     ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind);
 
@@ -223,7 +224,7 @@ internal sealed class PluginEvents : IPluginEvents
         }
     }
 
-    public void PlayerChatted(int playerId, int roomId, string text, byte kind)
+    public void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0)
     {
         if (_manager.HasSubscribers(PluginEventType.PlayerChatted)) {
             _manager.Publish(PluginEventType.PlayerChatted, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)));

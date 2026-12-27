@@ -701,6 +701,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
         _services.AddSingleton<IClientMessages>(new FakeClient(this));
         _services.AddSingleton<IRooms>(Rooms);
         _services.AddSingleton<IFurniDirectory>(Rooms);
+        _services.AddSingleton<ICatalog>(new FakeCatalog());
+        _services.AddSingleton<IWordFilter>(new FakeWordFilter());
         _plugin.Configure(new Context(this));
 
         foreach (var type in types) {

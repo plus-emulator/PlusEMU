@@ -60,6 +60,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
     private readonly Dictionary<PlayerId, TimeSpan> _lastWalk = [];
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginBase _plugin;
+    private readonly FakeCatalog _catalog;
+    private readonly FakeWordFilter _wordFilter;
     private IServiceProvider? _provider;
     private bool _stopped;
     private bool _draining;
@@ -77,6 +79,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
         Texts = new(plugin.Id, message => AddLog(PluginLogLevel.Warning, message));
         Storage = new MemoryStorage(this);
         Rooms = new(this);
+        _catalog = new(this);
+        _wordFilter = new(this);
     }
 
     /// <summary>Loads the plugin and starts it. Its commands, handlers, hooks, settings and tables are ready when this returns.</summary>
@@ -337,6 +341,11 @@ public sealed partial class FakeHotel : IAsyncDisposable
             return new(ChatOutcome.Command, text, "");
         }
 
+        return await ChatAsync(player, room, text, kind, null);
+    }
+
+    private async Task<ChatResult> ChatAsync(FakePlayer player, RoomId room, string text, ChatKind kind, FakePlayer? target)
+    {
         foreach (var hook in HooksOf(typeof(PlayerChatting))) {
             var question = new PlayerChatting(player, room, text, kind);
             var answered = Ask(hook, question);
@@ -352,7 +361,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
             return await StoppedAsync(player, new(ChatOutcome.Stopped, text, ""));
         }
 
-        Publish(new PlayerChatted(player, room, text, kind));
+        Publish(new PlayerChatted(player, room, text, kind) { Target = target });
         await StepAsync();
 
         return new(ChatOutcome.Shown, text, "");
@@ -701,8 +710,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
         _services.AddSingleton<IClientMessages>(new FakeClient(this));
         _services.AddSingleton<IRooms>(Rooms);
         _services.AddSingleton<IFurniDirectory>(Rooms);
-        _services.AddSingleton<ICatalog>(new FakeCatalog());
-        _services.AddSingleton<IWordFilter>(new FakeWordFilter());
+        _services.AddSingleton<ICatalog>(_catalog);
+        _services.AddSingleton<IWordFilter>(_wordFilter);
         _plugin.Configure(new Context(this));
 
         foreach (var type in types) {

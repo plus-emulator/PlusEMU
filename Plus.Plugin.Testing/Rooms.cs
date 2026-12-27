@@ -480,7 +480,7 @@ public sealed class FakeRooms : IRooms, IFurniDirectory
         return new(furni.Count - failures.Count, failures);
     }
 
-    private FakeRoom? Room(RoomId id) => _rooms.FirstOrDefault(room => room.Info.Id == id);
+    internal FakeRoom? Room(RoomId id) => _rooms.FirstOrDefault(room => room.Info.Id == id);
 
     private FurniDefinition? Definition(int id) => _definitions.FirstOrDefault(definition => definition.Id == id);
 

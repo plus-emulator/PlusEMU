@@ -1,0 +1,124 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Plus.Plugins;
+using Xunit;
+
+namespace Plus.Tests.Plugins;
+
+/// <summary>A plugins folder with a start list and markers, written as Plus Manager writes them.</summary>
+internal sealed class MarketplaceHotel : IAsyncDisposable
+{
+    private readonly JsonObject _entries = [];
+
+    public MarketplaceHotel(IPluginProcessLauncher? launcher = null, Action<PluginOptions>? configure = null)
+    {
+        Fake = launcher == null ? new() : launcher as FakeLauncher;
+        Harness = new(options =>
+        {
+            options.StartList = Path.Combine(options.Directory, ".marketplace", "managed.json");
+            configure?.Invoke(options);
+        }, launcher ?? Fake);
+    }
+
+    public PluginHarness Harness { get; }
+    public FakeLauncher? Fake { get; }
+    public string StartList => Harness.Options.StartList;
+
+    public string Folder(string id) => Path.Combine(Harness.Root, id);
+
+    /// <summary>Puts a server folder with its marker in place and names its files in the start list.</summary>
+    public MarketplaceHotel Install(string id, string state = "on", int install = 1, string content = "one")
+    {
+        PutFiles(id, install, content);
+
+        return List(id, state, install);
+    }
+
+    public void PutFiles(string id, int install = 1, string content = "one")
+    {
+        Directory.CreateDirectory(Folder(id));
+        File.Copy(PluginHarness.TestPlugin(id), Path.Combine(Folder(id), id + ".dll"), overwrite: true);
+        File.WriteAllText(Path.Combine(Folder(id), "content.txt"), content);
+        File.WriteAllText(Path.Combine(Folder(id), ".managed"), $$"""{ "id": "{{id}}", "install": {{install}} }""");
+    }
+
+    /// <summary>Writes the entry of a plugin with the hash of the files that are in its folder now.</summary>
+    public MarketplaceHotel List(string id, string state = "on", int install = 1, string? files = null)
+    {
+        _entries[id] = new JsonObject { ["install"] = install, ["files"] = files ?? HashOf(Folder(id)), ["state"] = state };
+        WriteList(new JsonObject { ["format"] = 1, ["plugins"] = _entries.DeepClone() }.ToJsonString());
+
+        return this;
+    }
+
+    public void WriteList(string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(StartList)!);
+        File.WriteAllText(StartList + ".tmp", text);
+        File.Move(StartList + ".tmp", StartList, overwrite: true);
+    }
+
+    public async Task<MarketplaceHotel> Started()
+    {
+        await Harness.Started();
+
+        return this;
+    }
+
+    public Task<IReadOnlyList<string>> Run(params string[] words) => PluginConsole.RunAsync(Harness.Manager, words, staff: false);
+
+    /// <summary>Runs a command that answers with the status of a plugin.</summary>
+    public async Task<JsonElement> Ask(params string[] words)
+    {
+        var line = Assert.Single(await Run(words));
+        Assert.StartsWith("{", line);
+
+        return JsonSerializer.Deserialize<JsonElement>(line);
+    }
+
+    /// <summary>Asks for the status until the last operation has a result.</summary>
+    public async Task<JsonElement> Settled(string id, string operation, int seconds = 30)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(seconds);
+        JsonElement status;
+
+        do {
+            Assert.True(DateTime.UtcNow < deadline, $"The operation {operation} had no result in {seconds} s.");
+            await Task.Delay(10);
+            status = await Ask("status", id);
+        }
+        while (status.Text("operation") != operation || status.Text("result") == "running");
+
+        return status;
+    }
+
+    public async Task<JsonElement> Do(string id, string operation, params string[] words)
+    {
+        await Ask(words);
+
+        return await Settled(id, operation);
+    }
+
+    /// <summary>The hash as the specification says it, written on its own so the tests do not check the code with itself.</summary>
+    public static string HashOf(string folder)
+    {
+        var lines = Directory.GetFiles(folder, "*", SearchOption.AllDirectories)
+            .Select(file => (Path: Path.GetRelativePath(folder, file).Replace(Path.DirectorySeparatorChar, '/'), Bytes: File.ReadAllBytes(file)))
+            .Where(file => file.Path != ".managed")
+            .Select(file => (Key: Convert.ToHexString(Encoding.UTF8.GetBytes(file.Path)), Line: $"{file.Path}\t{file.Bytes.Length}\t{Convert.ToHexStringLower(SHA256.HashData(file.Bytes))}\n"))
+            .OrderBy(file => file.Key, StringComparer.Ordinal);
+
+        return "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(lines.Select(file => file.Line)))));
+    }
+
+    public ValueTask DisposeAsync() => Harness.DisposeAsync();
+}
+
+internal static class StatusFields
+{
+    public static string? Text(this JsonElement status, string field) => status.GetProperty(field).GetString();
+
+    public static bool Ran(this JsonElement status) => status.GetProperty("ran").GetBoolean();
+}

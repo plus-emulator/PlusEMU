@@ -105,9 +105,9 @@ public sealed class ConsoleMessengerPacketTests
 
         Assert.DoesNotContain(ids, id => id is >= 4900 and <= 4999);
         Assert.DoesNotContain(Plus.Communication.Packets.CustomPacketRanges.All, range => range.Feature == "messenger");
-        Assert.Equal((2883u, 3668u, 1163u), (Plus.Communication.Packets.Incoming.ClientPacketHeader.SendMsgEvent, Plus.Communication.Packets.Incoming.ClientPacketHeader.SendHabbiconEvent,
+        Assert.Equal((430u, 3761u, 3333u), (Plus.Communication.Packets.Incoming.ClientPacketHeader.SendMsgEvent, Plus.Communication.Packets.Incoming.ClientPacketHeader.SendHabbiconEvent,
             Plus.Communication.Packets.Incoming.ClientPacketHeader.GetMessengerHistoryEvent));
-        Assert.Equal((2057u, 285u), (Plus.Communication.Packets.Outgoing.ServerPacketHeader.NewConsoleMessageComposer, Plus.Communication.Packets.Outgoing.ServerPacketHeader.ConsoleMessageHistoryComposer));
+        Assert.Equal((275u, 3703u), (Plus.Communication.Packets.Outgoing.ServerPacketHeader.NewConsoleMessageComposer, Plus.Communication.Packets.Outgoing.ServerPacketHeader.ConsoleMessageHistoryComposer));
     }
 
     private static GameClient Session() => HabbiconTestSupport.Client(new Habbo { Id = 1, Username = "Alice" }).Client;

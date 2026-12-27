@@ -14,11 +14,11 @@ public sealed class IncomeRewardProtocolTests
     [Fact]
     public void TheVaultPacketsUseTheOfficialIds()
     {
-        Assert.Equal(3726u, ClientPacketHeader.IncomeRewardStatusEvent);
-        Assert.Equal(1472u, ClientPacketHeader.IncomeRewardClaimEvent);
-        Assert.Equal(3667u, ServerPacketHeader.IncomeRewardStatusComposer);
-        Assert.Equal(33u, ServerPacketHeader.IncomeRewardClaimResponseComposer);
-        Assert.Equal(2534u, ServerPacketHeader.IncomeRewardNotificationComposer);
+        Assert.Equal(3599u, ClientPacketHeader.IncomeRewardStatusEvent);
+        Assert.Equal(1671u, ClientPacketHeader.IncomeRewardClaimEvent);
+        Assert.Equal(2u, ServerPacketHeader.IncomeRewardStatusComposer);
+        Assert.Equal(197u, ServerPacketHeader.IncomeRewardClaimResponseComposer);
+        Assert.Equal(505u, ServerPacketHeader.IncomeRewardNotificationComposer);
     }
 
     [Fact]

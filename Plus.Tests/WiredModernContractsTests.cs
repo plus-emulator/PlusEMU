@@ -89,7 +89,7 @@ public class WiredModernContractsTests
     public void NativeConfigurationComposersKeepTheirOwnHeaders()
     {
         Assert.NotEqual(ServerPacketHeader.TradingCompleteComposer, ServerPacketHeader.WiredClickSettingsComposer);
-        Assert.Equal(1052u, ServerPacketHeader.WiredClickSettingsComposer);
+        Assert.Equal(2495u, ServerPacketHeader.WiredClickSettingsComposer);
     }
 
     [Fact]

@@ -206,45 +206,45 @@ public sealed class WiredChestProtocolTests
         Assert.Equal(new object[] { 100u, 20, false }, coins.Writes);
 
         var revision = new Plus.Communication.Revisions.RevisionsCache().InternalRevision;
-        Assert.Equal("WIN63-202612171457-167960893", revision.Name);
-        Assert.Equal(1749u, revision.IncomingHeaders["ChestOpenEvent"]);
-        Assert.Equal(333u, revision.OutgoingHeaders["WiredChestTradeOpenComposer"]);
-        Assert.Equal(1749u, revision.IncomingIdToInternalIdMapping[1749]);
-        Assert.Equal(333u, revision.InternalIdToOutgoingIdMapping[333]);
+        Assert.Equal("WIN63-202612261737-810952826", revision.Name);
+        Assert.Equal(2502u, revision.IncomingHeaders["ChestOpenEvent"]);
+        Assert.Equal(1511u, revision.OutgoingHeaders["WiredChestTradeOpenComposer"]);
+        Assert.Equal(2502u, revision.IncomingIdToInternalIdMapping[2502]);
+        Assert.Equal(1511u, revision.InternalIdToOutgoingIdMapping[1511]);
     }
 
     [Theory]
-    [InlineData(nameof(ClientPacketHeader.ChestOpenEvent), 1749u)]
-    [InlineData(nameof(ClientPacketHeader.ChestCloseEvent), 2809u)]
-    [InlineData(nameof(ClientPacketHeader.ChestStartDepositEvent), 474u)]
-    [InlineData(nameof(ClientPacketHeader.ChestWithdrawAllEvent), 298u)]
-    [InlineData(nameof(ClientPacketHeader.ChestWithdrawFurniEvent), 3413u)]
-    [InlineData(nameof(ClientPacketHeader.ChestWithdrawCoinsEvent), 2729u)]
-    [InlineData(nameof(ClientPacketHeader.ChestSavePreferencesEvent), 2548u)]
-    [InlineData(nameof(ClientPacketHeader.ChestSaveOptionsEvent), 1078u)]
-    [InlineData(nameof(ClientPacketHeader.ChestSaveNotificationsEvent), 2535u)]
-    [InlineData(nameof(ClientPacketHeader.ChestUpgradeEvent), 660u)]
-    [InlineData(nameof(ClientPacketHeader.WiredChestLockEvent), 1593u)]
-    [InlineData(nameof(ClientPacketHeader.WiredChestOfferItemsEvent), 874u)]
-    [InlineData(nameof(ClientPacketHeader.WiredChestAcceptEvent), 2342u)]
-    [InlineData(nameof(ClientPacketHeader.WiredChestCancelEvent), 3168u)]
+    [InlineData(nameof(ClientPacketHeader.ChestOpenEvent), 2502u)]
+    [InlineData(nameof(ClientPacketHeader.ChestCloseEvent), 1235u)]
+    [InlineData(nameof(ClientPacketHeader.ChestStartDepositEvent), 2409u)]
+    [InlineData(nameof(ClientPacketHeader.ChestWithdrawAllEvent), 2744u)]
+    [InlineData(nameof(ClientPacketHeader.ChestWithdrawFurniEvent), 28u)]
+    [InlineData(nameof(ClientPacketHeader.ChestWithdrawCoinsEvent), 511u)]
+    [InlineData(nameof(ClientPacketHeader.ChestSavePreferencesEvent), 3431u)]
+    [InlineData(nameof(ClientPacketHeader.ChestSaveOptionsEvent), 3296u)]
+    [InlineData(nameof(ClientPacketHeader.ChestSaveNotificationsEvent), 3939u)]
+    [InlineData(nameof(ClientPacketHeader.ChestUpgradeEvent), 2116u)]
+    [InlineData(nameof(ClientPacketHeader.WiredChestLockEvent), 3008u)]
+    [InlineData(nameof(ClientPacketHeader.WiredChestOfferItemsEvent), 2581u)]
+    [InlineData(nameof(ClientPacketHeader.WiredChestAcceptEvent), 2421u)]
+    [InlineData(nameof(ClientPacketHeader.WiredChestCancelEvent), 2726u)]
     public void ChestRequestsUseTheOfficialIds(string name, uint id) =>
         Assert.Equal(id, (uint)typeof(ClientPacketHeader).GetField(name)!.GetRawConstantValue()!);
 
     [Theory]
-    [InlineData(nameof(ServerPacketHeader.WiredChestOpenComposer), 1270u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestSettingsUpdatedComposer), 1542u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestUpgradeComposer), 23u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestCoinsComposer), 149u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestFurniChunkComposer), 1868u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestFurniUpdateComposer), 504u)]
-    [InlineData(nameof(ServerPacketHeader.WiredTransactionFailComposer), 1382u)]
-    [InlineData(nameof(ServerPacketHeader.WiredTransactionSuccessComposer), 652u)]
-    [InlineData(nameof(ServerPacketHeader.WiredTradeErrorComposer), 3645u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestTradeOpenComposer), 333u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestTradeItemsComposer), 26u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestTradeCancelledComposer), 2537u)]
-    [InlineData(nameof(ServerPacketHeader.WiredChestTradeCompletedComposer), 2014u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestOpenComposer), 1269u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestSettingsUpdatedComposer), 2488u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestUpgradeComposer), 2246u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestCoinsComposer), 3136u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestFurniChunkComposer), 389u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestFurniUpdateComposer), 3866u)]
+    [InlineData(nameof(ServerPacketHeader.WiredTransactionFailComposer), 3099u)]
+    [InlineData(nameof(ServerPacketHeader.WiredTransactionSuccessComposer), 3008u)]
+    [InlineData(nameof(ServerPacketHeader.WiredTradeErrorComposer), 2013u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestTradeOpenComposer), 1511u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestTradeItemsComposer), 1319u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestTradeCancelledComposer), 1915u)]
+    [InlineData(nameof(ServerPacketHeader.WiredChestTradeCompletedComposer), 2315u)]
     public void ChestResponsesUseTheOfficialIds(string name, uint id) =>
         Assert.Equal(id, (uint)typeof(ServerPacketHeader).GetField(name)!.GetRawConstantValue()!);
 

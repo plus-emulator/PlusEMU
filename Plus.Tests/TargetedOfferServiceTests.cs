@@ -379,13 +379,13 @@ public sealed class TargetedOfferServiceTests
     [Fact]
     public void PacketsUseTheOfficialIds()
     {
-        Assert.Equal(196u, Header(typeof(GetNextTargetedOfferEvent)));
-        Assert.Equal(1490u, Header(typeof(GetTargetedOfferEvent)));
-        Assert.Equal(2951u, Header(typeof(PurchaseTargetedOfferEvent)));
-        Assert.Equal(3685u, Header(typeof(SetTargetedOfferStateEvent)));
-        Assert.Equal(1648u, Header(typeof(ShopTargetedOfferViewedEvent)));
-        Assert.Equal(1753u, new TargetedOfferComposer(Snapshot()).MessageId);
-        Assert.Equal(2422u, new TargetedOfferNotFoundComposer().MessageId);
+        Assert.Equal(1032u, Header(typeof(GetNextTargetedOfferEvent)));
+        Assert.Equal(3858u, Header(typeof(GetTargetedOfferEvent)));
+        Assert.Equal(1938u, Header(typeof(PurchaseTargetedOfferEvent)));
+        Assert.Equal(3657u, Header(typeof(SetTargetedOfferStateEvent)));
+        Assert.Equal(1561u, Header(typeof(ShopTargetedOfferViewedEvent)));
+        Assert.Equal(1087u, new TargetedOfferComposer(Snapshot()).MessageId);
+        Assert.Equal(2394u, new TargetedOfferNotFoundComposer().MessageId);
     }
 
     [Fact]

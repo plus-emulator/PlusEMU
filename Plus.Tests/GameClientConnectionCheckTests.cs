@@ -211,7 +211,7 @@ public sealed class GameClientConnectionCheckTests
         world.Manager.RegisterClient(client, 1, "busy");
 
         world.Advance(TimeSpan.FromSeconds(1));
-        byte[] frame = [0, 0, 0, 2, 12, 62];
+        byte[] frame = [0, 0, 0, 2, 5, 18];
         client.OnReceived(frame, 0, frame.Length);
 
         try {

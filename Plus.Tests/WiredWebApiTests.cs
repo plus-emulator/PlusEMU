@@ -91,7 +91,7 @@ public sealed class WiredWebApiTests : IAsyncLifetime
         new WiredWebApiKeyComposer(12, true, "k").Compose(packet);
 
         Assert.Equal(new object[] { 12u, true, "k" }, packet.Writes);
-        Assert.Equal(1143u, new WiredWebApiKeyComposer(0, false, "").MessageId);
+        Assert.Equal(799u, new WiredWebApiKeyComposer(0, false, "").MessageId);
     }
 
     [Fact]

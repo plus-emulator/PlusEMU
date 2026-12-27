@@ -14,11 +14,11 @@ using Xunit;
 
 namespace Plus.Tests;
 
-// The supported client sends the room log page request under header 2918 and registers the room log page frame under header 976.
+// The room log page request and its answer use the ids the supported client registers.
 public class WiredRoomLogHeaderCompatibilityTests
 {
-    private const uint ClientRequestId = 2918;
-    private const uint ClientPageId = 2033;
+    private const uint ClientRequestId = 835;
+    private const uint ClientPageId = 1987;
 
     [Fact]
     public void TheClientsLogPageRequestIdResolvesToTheRoomLogPageHandler()

@@ -37,11 +37,11 @@ public sealed class GetSoundSettingsTests
         using var manager = Manager();
         var revision = new Plus.Communication.Revisions.RevisionsCache().InternalRevision;
 
-        Assert.Equal(3601u, ClientPacketHeader.GetSoundSettingsEvent);
-        Assert.True(manager.IsRegistered(3601));
-        Assert.Equal(3601u, revision.IncomingHeaders[nameof(ClientPacketHeader.GetSoundSettingsEvent)]);
-        Assert.Single(revision.IncomingHeaders, pair => pair.Value == 2887u);
-        Assert.Equal(3601u, revision.IncomingIdToInternalIdMapping[3601]);
+        Assert.Equal(328u, ClientPacketHeader.GetSoundSettingsEvent);
+        Assert.True(manager.IsRegistered(328));
+        Assert.Equal(328u, revision.IncomingHeaders[nameof(ClientPacketHeader.GetSoundSettingsEvent)]);
+        Assert.Single(revision.IncomingHeaders, pair => pair.Value == 1850u);
+        Assert.Equal(328u, revision.IncomingIdToInternalIdMapping[328]);
     }
 
     [Fact]
@@ -50,11 +50,11 @@ public sealed class GetSoundSettingsTests
         var (session, sent) = HabbiconTestSupport.Client(User());
         using var manager = Manager();
 
-        await manager.TryExecutePacket(session, 3601, Request());
+        await manager.TryExecutePacket(session, 328, Request());
 
         var answer = Assert.Single(sent);
         Assert.Equal(ServerPacketHeader.SoundSettingsComposer, answer.Header);
-        Assert.Equal(1089u, answer.Header);
+        Assert.Equal(981u, answer.Header);
         Assert.Equal(FullFrame, Convert.ToHexString(answer.Payload));
     }
 
@@ -65,10 +65,10 @@ public sealed class GetSoundSettingsTests
         var (session, sent) = HabbiconTestSupport.Client(habbo);
         using var manager = Manager();
 
-        await manager.TryExecutePacket(session, 3601, Request());
+        await manager.TryExecutePacket(session, 328, Request());
         habbo.WiredPreferences = habbo.WiredPreferences with { ShowAllNotifications = true, UiStyle = "" };
         habbo.ClientVolume = [1, 2, 3];
-        await manager.TryExecutePacket(session, 3601, Request());
+        await manager.TryExecutePacket(session, 328, Request());
 
         Assert.Equal(2, sent.Count);
         Assert.Equal(FullFrame, Convert.ToHexString(sent[0].Payload));

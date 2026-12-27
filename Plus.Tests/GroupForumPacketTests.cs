@@ -177,7 +177,7 @@ namespace Plus.Tests
         [Fact]
         public async Task ReportsCallForHelpAboutTheThreadOrMessageAuthor()
         {
-            Assert.Equal((3563u, 320u), (ClientPacketHeader.CallForHelpFromForumThreadEvent, ClientPacketHeader.CallForHelpFromForumMessageEvent));
+            Assert.Equal((1582u, 141u), (ClientPacketHeader.CallForHelpFromForumThreadEvent, ClientPacketHeader.CallForHelpFromForumMessageEvent));
             var (client, _) = Session(new Habbo { Id = 7, Access = UserAccess.Empty });
             var targets = new List<object?[]>();
             var store = CatalogSnapshotTestSupport.Proxy<IGroupForumStore>((name, args) =>

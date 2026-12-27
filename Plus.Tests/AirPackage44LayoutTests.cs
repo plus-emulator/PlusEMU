@@ -60,8 +60,8 @@ public sealed class AirPackage44LayoutTests
     {
         using var manager = new PacketManager([new SetKeyboardLayoutPreferenceEvent(Profiles(new FailingDatabase()))], NullLogger<PacketManager>.Instance);
 
-        Assert.Equal(1564u, ClientPacketHeader.SetKeyboardLayoutPreferenceEvent);
-        Assert.True(manager.IsRegistered(1564));
+        Assert.Equal(3482u, ClientPacketHeader.SetKeyboardLayoutPreferenceEvent);
+        Assert.True(manager.IsRegistered(3482));
     }
 
     [Theory]

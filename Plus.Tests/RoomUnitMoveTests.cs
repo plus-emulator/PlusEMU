@@ -54,8 +54,8 @@ public sealed class RoomUnitMoveTests
         var movePet = HabbiconTestSupport.Incoming(PetId, 3, 1, 6);
         var moveBot = HabbiconTestSupport.Incoming(4, 0, 3, 2);
 
-        await manager.TryExecutePacket(client, 2720, movePet);
-        await manager.TryExecutePacket(client, 3706, moveBot);
+        await manager.TryExecutePacket(client, 2844, movePet);
+        await manager.TryExecutePacket(client, 2152, moveBot);
 
         Assert.False(movePet.HasDataRemaining());
         Assert.False(moveBot.HasDataRemaining());

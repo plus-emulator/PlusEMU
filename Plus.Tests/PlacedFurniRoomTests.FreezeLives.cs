@@ -6,7 +6,7 @@ namespace Plus.Tests;
 
 public partial class PlacedFurniRoomTests
 {
-    private const uint GamePlayerValueHeader = 2658;
+    private const uint GamePlayerValueHeader = 922;
 
     [Fact]
     public void StartingAFreezeGameShowsThePlayerThreeLives()

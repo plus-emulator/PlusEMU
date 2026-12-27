@@ -33,15 +33,15 @@ public partial class PlacedFurniRoomTests
     [Fact]
     public void WiredUiPacketsUseTheirHabboHeaderIds()
     {
-        Assert.Equal((3257u, 2196u, 1372u, 727u), (ClientPacketHeader.WiredUiGetConfigurationEvent, ClientPacketHeader.WiredUiUpdateConfigurationEvent,
+        Assert.Equal((3069u, 3092u, 1916u, 2285u), (ClientPacketHeader.WiredUiGetConfigurationEvent, ClientPacketHeader.WiredUiUpdateConfigurationEvent,
             ClientPacketHeader.WiredUiInputEvent, ClientPacketHeader.WiredUiCloseEvent));
-        Assert.Equal((2991u, 56u, 3596u, 1271u, 1873u, 3271u), (ServerPacketHeader.WiredUiOpenConfigurationComposer, ServerPacketHeader.WiredUiConfigurationComposer,
+        Assert.Equal((1148u, 3878u, 2001u, 3169u, 1101u, 725u), (ServerPacketHeader.WiredUiOpenConfigurationComposer, ServerPacketHeader.WiredUiConfigurationComposer,
             ServerPacketHeader.WiredUiUpdateResultComposer, ServerPacketHeader.WiredUiShowComposer, ServerPacketHeader.WiredUiCloseComposer,
             ServerPacketHeader.WiredUiInputResultComposer));
         using var manager = new PacketManager([new WiredUiGetConfigurationEvent(), new WiredUiUpdateConfigurationEvent(new FakeWordFilter()),
             new WiredUiInputEvent(), new WiredUiCloseEvent()], NullLogger<PacketManager>.Instance);
 
-        Assert.All(new[] { 3257u, 2196u, 1372u, 727u }, id => Assert.True(manager.IsRegistered(id), id.ToString()));
+        Assert.All(new[] { 3069u, 3092u, 1916u, 2285u }, id => Assert.True(manager.IsRegistered(id), id.ToString()));
     }
 
     [Fact]

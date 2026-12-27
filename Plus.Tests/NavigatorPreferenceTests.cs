@@ -20,15 +20,15 @@ public sealed class NavigatorPreferenceTests
     [Fact]
     public void NavigatorPacketsUseTheOfficialHeaderIds()
     {
-        Assert.Equal(399u, ClientPacketHeader.NavigatorAddSavedSearchEvent);
-        Assert.Equal(1145u, ClientPacketHeader.NavigatorDeleteSavedSearchEvent);
-        Assert.Equal(2581u, ClientPacketHeader.SetNewNavigatorWindowPreferencesEvent);
-        Assert.Equal(2238u, ClientPacketHeader.NavigatorSetSearchCodeViewModeEvent);
-        Assert.Equal(1694u, ClientPacketHeader.NavigatorAddCollapsedCategoryEvent);
-        Assert.Equal(462u, ClientPacketHeader.NavigatorRemoveCollapsedCategoryEvent);
-        Assert.Equal(2675u, ClientPacketHeader.GetCategoriesWithUserCountEvent);
-        Assert.Equal(1230u, ServerPacketHeader.NavigatorSavedSearchesComposer);
-        Assert.Equal(3286u, ServerPacketHeader.CategoriesWithVisitorCountComposer);
+        Assert.Equal(1534u, ClientPacketHeader.NavigatorAddSavedSearchEvent);
+        Assert.Equal(19u, ClientPacketHeader.NavigatorDeleteSavedSearchEvent);
+        Assert.Equal(2955u, ClientPacketHeader.SetNewNavigatorWindowPreferencesEvent);
+        Assert.Equal(822u, ClientPacketHeader.NavigatorSetSearchCodeViewModeEvent);
+        Assert.Equal(246u, ClientPacketHeader.NavigatorAddCollapsedCategoryEvent);
+        Assert.Equal(1143u, ClientPacketHeader.NavigatorRemoveCollapsedCategoryEvent);
+        Assert.Equal(2630u, ClientPacketHeader.GetCategoriesWithUserCountEvent);
+        Assert.Equal(2575u, ServerPacketHeader.NavigatorSavedSearchesComposer);
+        Assert.Equal(2917u, ServerPacketHeader.CategoriesWithVisitorCountComposer);
     }
 
     [Fact]

@@ -14,13 +14,13 @@ public class MarketplacePacketRoutingTests
 {
     private static readonly (Type Handler, uint Id)[] Expected =
     [
-        (typeof(GetMarketplaceItemStatsEvent), 2873),
-        (typeof(MakeOfferEvent), 2811),
-        (typeof(GetMarketplaceCanMakeOfferEvent), 2442),
-        (typeof(GetOffersEvent), 1142),
-        (typeof(GetOwnOffersEvent), 1307),
-        (typeof(BuyOfferEvent), 1507),
-        (typeof(CancelOfferEvent), 469)
+        (typeof(GetMarketplaceItemStatsEvent), 711),
+        (typeof(MakeOfferEvent), 3860),
+        (typeof(GetMarketplaceCanMakeOfferEvent), 3227),
+        (typeof(GetOffersEvent), 543),
+        (typeof(GetOwnOffersEvent), 1873),
+        (typeof(BuyOfferEvent), 1890),
+        (typeof(CancelOfferEvent), 3144)
     ];
 
     [Fact]

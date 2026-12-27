@@ -24,20 +24,20 @@ public sealed class WiredMonitorProtocolTests
     [Fact]
     public void TheMonitorPacketsTakeTheirOfficialIdsInTheHeaderTablesAndTheRevisionExample()
     {
-        Assert.Equal(283u, ClientPacketHeader.GetWiredRoomStatsEvent);
-        Assert.Equal(47u, ClientPacketHeader.GetWiredErrorLogsEvent);
-        Assert.Equal(2048u, ClientPacketHeader.ClearWiredErrorLogsEvent);
-        Assert.Equal(2406u, ServerPacketHeader.WiredRoomStatsComposer);
-        Assert.Equal(3687u, ServerPacketHeader.WiredErrorLogsComposer);
+        Assert.Equal(2989u, ClientPacketHeader.GetWiredRoomStatsEvent);
+        Assert.Equal(1909u, ClientPacketHeader.GetWiredErrorLogsEvent);
+        Assert.Equal(3688u, ClientPacketHeader.ClearWiredErrorLogsEvent);
+        Assert.Equal(2936u, ServerPacketHeader.WiredRoomStatsComposer);
+        Assert.Equal(1292u, ServerPacketHeader.WiredErrorLogsComposer);
 
         using var table = HabbiconPacketTests.CurrentRevisionTable();
         var incoming = table.RootElement.GetProperty("IncomingHeaders");
         var outgoing = table.RootElement.GetProperty("OutgoingHeaders");
-        Assert.Equal(283u, incoming.GetProperty(nameof(ClientPacketHeader.GetWiredRoomStatsEvent)).GetUInt32());
-        Assert.Equal(47u, incoming.GetProperty(nameof(ClientPacketHeader.GetWiredErrorLogsEvent)).GetUInt32());
-        Assert.Equal(2048u, incoming.GetProperty(nameof(ClientPacketHeader.ClearWiredErrorLogsEvent)).GetUInt32());
-        Assert.Equal(2406u, outgoing.GetProperty(nameof(ServerPacketHeader.WiredRoomStatsComposer)).GetUInt32());
-        Assert.Equal(3687u, outgoing.GetProperty(nameof(ServerPacketHeader.WiredErrorLogsComposer)).GetUInt32());
+        Assert.Equal(2989u, incoming.GetProperty(nameof(ClientPacketHeader.GetWiredRoomStatsEvent)).GetUInt32());
+        Assert.Equal(1909u, incoming.GetProperty(nameof(ClientPacketHeader.GetWiredErrorLogsEvent)).GetUInt32());
+        Assert.Equal(3688u, incoming.GetProperty(nameof(ClientPacketHeader.ClearWiredErrorLogsEvent)).GetUInt32());
+        Assert.Equal(2936u, outgoing.GetProperty(nameof(ServerPacketHeader.WiredRoomStatsComposer)).GetUInt32());
+        Assert.Equal(1292u, outgoing.GetProperty(nameof(ServerPacketHeader.WiredErrorLogsComposer)).GetUInt32());
     }
 
     [Fact]

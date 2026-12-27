@@ -8,6 +8,9 @@ public sealed class PluginOptions
     public bool Enabled { get; set; } = true;
     public string Directory { get; set; } = "plugins";
 
+    /// <summary>The start list that Plus Manager writes for marketplace plugins. The path is relative to the plugins folder. The emulator only reads the file.</summary>
+    public string StartList { get; set; } = "../marketplace/managed.json";
+
     /// <summary>"single" runs all plugins in one process. "perPlugin" gives each plugin its own process.</summary>
     public string Mode { get; set; } = "single";
 

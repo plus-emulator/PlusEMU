@@ -23,6 +23,7 @@ public sealed record GrantOutcome(string Code, object? Result = null, string? De
     public const string TooLarge = "too_large";
     public const string Busy = "busy";
     public const string InternalError = "internal_error";
+    public const string SecretRequired = "secret_required";
 
     public bool Succeeded => Code is Ok or AlreadyApplied;
 

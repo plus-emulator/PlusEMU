@@ -1,11 +1,12 @@
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Plus.HabboHotel.Users.Grants;
 using Plus.Plugins;
 
 namespace Plus.Communication.RCON.Commands.Hotel;
 
 /// <summary>The answer to a JSON request holds the lines that the console would show.</summary>
-internal class PluginsCommand(IPluginService plugins, ILogger<PluginsCommand> logger) : IAcknowledgedRconCommand
+internal class PluginsCommand(IPluginService plugins, ILogger<PluginsCommand> logger, IOptions<RconConfiguration>? rcon = null) : IAcknowledgedRconCommand
 {
     public string Description => "This command is used to list, switch on, switch off, reload and restart plugins.";
 

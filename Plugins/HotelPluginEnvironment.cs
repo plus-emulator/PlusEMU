@@ -450,7 +450,8 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
 /// <summary>Turns the owner's "plugins" command into actions and lines of text.</summary>
 internal static class PluginConsole
 {
-    public const string Usage = "plugins list | info <id> | enable <id> | disable <id> | reload [id] | restart [id] | forget <id>";
+    public const string Usage = "plugins list | info <id> | enable <id> | disable <id> | reload [id] | restart [id] | forget <id>"
+        + " | status <id> | stop <id> <operation> [now] | start <id> <operation> [after <stop>] | cancel <operation>";
 
     private const string OnlyOnTheConsole = "Use the server console for this.";
 
@@ -466,8 +467,26 @@ internal static class PluginConsole
         ["restart"] => [await manager.RestartAsync()],
         ["restart", var id] => [await manager.RestartAsync(id)],
         ["forget", var id] => [staff ? OnlyOnTheConsole : manager.Forget(id)],
+        _ when IsOperation(arguments) => [staff ? OnlyOnTheConsole : Operate(manager, arguments)],
         _ => [Usage],
     };
+
+    /// <summary>True for the words that Plus Manager uses to install and update plugins. They answer with one JSON object.</summary>
+    public static bool IsOperation(string[] arguments) => arguments is ["status" or "stop" or "start" or "cancel", ..];
+
+    private static string Operate(PluginManager manager, string[] arguments) => arguments switch
+    {
+        ["status", var id] => manager.OperationStatus(id),
+        ["stop", var id, var number] when PluginManifest.IsId(id) && IsNumber(number) => manager.StopOperation(id, number, now: false),
+        ["stop", var id, var number, "now"] when PluginManifest.IsId(id) && IsNumber(number) => manager.StopOperation(id, number, now: true),
+        ["start", var id, var number] when PluginManifest.IsId(id) && IsNumber(number) => manager.StartOperation(id, number, after: null),
+        ["start", var id, var number, "after", var stop] when PluginManifest.IsId(id) && IsNumber(number) && IsNumber(stop) => manager.StartOperation(id, number, stop),
+        ["cancel", var number] when IsNumber(number) => manager.CancelOperation(number),
+        _ => Usage,
+    };
+
+    /// <summary>The number of an operation is made by the caller: 1 to 64 letters, digits and hyphens.</summary>
+    private static bool IsNumber(string number) => number.Length is > 0 and <= 64 && number.All(letter => char.IsAsciiLetterOrDigit(letter) || letter == '-');
 
     /// <summary>The game shows the answer in an alert that draws HTML. Error reports come from players, so they must show as plain text.</summary>
     private static string AsText(string line) => line.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
@@ -478,7 +497,7 @@ internal static class PluginConsole
 
         return plugins.Count == 0
             ? ["There are no plugins in the plugins folder."]
-            : plugins.Select(plugin => plugin.State == PluginState.Rejected
+            : plugins.Select(plugin => plugin is { State: PluginState.Rejected, Version: "" }
                 ? $"{plugin.Name}  {plugin.State}  {plugin.Detail}"
                 : $"{plugin.Id}  {plugin.Version}  {plugin.State}  {plugin.Detail}".TrimEnd()).ToList();
     }

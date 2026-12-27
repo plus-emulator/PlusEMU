@@ -4,6 +4,7 @@ using Plus.Core;
 using Plus.Core.FigureData;
 using Plus.Core.Language;
 using Plus.Core.Settings;
+using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.Database;
 using Plus.HabboHotel.Items;
@@ -11,6 +12,7 @@ using Plus.HabboHotel.Moderation;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Commands;
+using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Rooms.Chat.Pets.Locale;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Effects;
@@ -54,6 +56,7 @@ internal sealed class PluginService : IPluginService, IStartable
     public PluginService(IOptions<PluginOptions> options, ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts,
         ILoggerFactory loggers, TimeProvider clock, GamePlugins game, IPluginStorage storage, IUserMaintenanceService maintenance, IUserGrantService grants, IDatabase database, IAccessControl access,
         IUserProfileService looks, IModeratorActionService moderation, IModerationManager bans, IAvatarEffectService effects, IFurnitureInventoryLoader inventories, IModeratorUserLookup users,
+        ICatalogManager catalog, IWordFilterManager wordFilter,
         IPluginRegistrationStore? registrations = null, IItemDataManager? items = null, IRoomManager? rooms = null, IRoomDataLoader? roomData = null,
         IRoomItemPlacementService? placement = null, IRoomItemPickupService? pickup = null, IRoomCreationService? creation = null, IRoomCopyService? copier = null,
         IRoomOwnerService? owners = null, IFigureDataManager? figures = null, IPetLocale? petLocale = null, IInventoryClearService? inventoryDelete = null)
@@ -75,6 +78,8 @@ internal sealed class PluginService : IPluginService, IStartable
             Figures = figures,
             PetLocale = petLocale,
             InventoryDelete = inventoryDelete,
+            Catalog = catalog,
+            WordFilter = wordFilter,
         };
         _manager = new(options.Value, PluginProcessLauncher.ForThisProcess(), environment, _logger, clock);
         environment.Execute = (plugin, command, player, arguments) => _manager.ExecuteCommand(plugin, command, player, arguments);

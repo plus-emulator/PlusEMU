@@ -132,6 +132,104 @@ public sealed class PluginFolderTests : IDisposable
         Assert.Equal(PluginState.Active, hotel.Harness.Status("keeper").State);
     }
 
+    [Theory]
+    [InlineData("pipe")]
+    [InlineData("socket")]
+    public async Task AnUploadedFolderWithASpecialFileDoesNotHoldUpTheOtherPlugins(string holds)
+    {
+        if (OperatingSystem.IsWindows()) {
+            return;
+        }
+
+        await using var hotel = new MarketplaceHotel().Install("keeper");
+        hotel.PutFiles("echo");
+        File.Delete(Path.Combine(hotel.Folder("echo"), ".managed"));
+        using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+
+        if (holds == "pipe") {
+            PutPipe(Path.Combine(hotel.Folder("echo"), "data"));
+        }
+        else {
+            socket.Bind(new UnixDomainSocketEndPoint(Path.Combine(hotel.Folder("echo"), "data")));
+        }
+
+        await Task.Run(hotel.Started).WaitAsync(TimeSpan.FromSeconds(8));
+
+        AssertRefused(hotel, "The plugin folder holds a special file, such as a pipe.");
+        Assert.Equal(PluginState.Active, hotel.Harness.Status("keeper").State);
+    }
+
+    /// <summary>A special file can come into the folder after it was checked. The copy then meets it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ACopyDoesNotWaitForAPipe(bool marketplace)
+    {
+        if (OperatingSystem.IsWindows()) {
+            return;
+        }
+
+        await using var hotel = new MarketplaceHotel().Install("echo");
+        var folder = hotel.Folder("echo");
+        PutPipe(Path.Combine(folder, "data"));
+        var assembly = Path.Combine(folder, "echo.dll");
+        var candidate = new PluginCandidate(folder, assembly, PluginManifestReader.Read(assembly), null) { Marker = marketplace ? new("echo", 1) : null };
+
+        var copy = Task.Run(() => new PluginStaging(Path.Combine(hotel.Harness.Root, ".copies")).Stage(candidate)).WaitAsync(TimeSpan.FromSeconds(8));
+
+        var refused = await Assert.ThrowsAsync<PluginRejectedException>(() => copy);
+        Assert.Equal(marketplace ? Special : "The plugin folder holds a special file, such as a pipe.", refused.Message);
+    }
+
+    [Fact]
+    public async Task APipeInPlaceOfTheStartListMakesItABrokenList()
+    {
+        if (OperatingSystem.IsWindows()) {
+            return;
+        }
+
+        await using var hotel = new MarketplaceHotel().Install("echo");
+        PutPipe(hotel.StartList);
+
+        var list = await Task.Run(() => PluginStartList.Read(hotel.StartList)).WaitAsync(TimeSpan.FromSeconds(8));
+
+        Assert.Equal(PluginStartList.Broken, list.Problem);
+    }
+
+    [Fact]
+    public async Task AFileWhoseKindCannotBeReadCountsAsSpecial()
+    {
+        if (!OperatingSystem.IsLinux()) {
+            return;
+        }
+
+        await using var hotel = new MarketplaceHotel().Install("echo");
+        var folder = hotel.Folder("echo");
+        File.CreateSymbolicLink(Path.Combine(folder, "loop"), Path.Combine(folder, "loop"));
+
+        Assert.True(PluginFolder.IsSpecial(Path.Combine(folder, "loop")));
+        Assert.False(PluginFolder.IsSpecial(Path.Combine(folder, "content.txt")));
+        Assert.False(PluginFolder.IsSpecial(Path.Combine(folder, "nothing")));
+        Assert.False(PluginFolder.IsSpecial(Path.Combine(folder, "content.txt", "nothing")));
+    }
+
+    [Fact]
+    public async Task ACopyKeepsWhoMayRunAFile()
+    {
+        if (OperatingSystem.IsWindows()) {
+            return;
+        }
+
+        await using var hotel = new MarketplaceHotel().Install("echo");
+        const UnixFileMode Mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead;
+        File.SetUnixFileMode(Path.Combine(hotel.Folder("echo"), "content.txt"), Mode);
+
+        await hotel.Started();
+
+        var copy = Assert.Single(Directory.GetFiles(Path.Combine(hotel.Harness.Root, ".staging"), "content.txt", SearchOption.AllDirectories));
+        Assert.Equal((Mode, "one"), (File.GetUnixFileMode(copy), File.ReadAllText(copy)));
+    }
+
     [Fact]
     public async Task ANameWithTheSignForAnUnknownLetterIsAValidName()
     {

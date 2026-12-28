@@ -21,7 +21,7 @@ public sealed class PluginOperationTests
 
         var status = await hotel.Ask("status", "echo");
 
-        Assert.Equal(["id", "boot", "operation", "result", "reason", "state", "version", "files", "messages", "start", "restarts", "ran", "savedEvent", "doneEvent", "refused", "sdk"],
+        Assert.Equal(["id", "boot", "operation", "result", "reason", "state", "version", "files", "messages", "start", "restarts", "ran", "savedEvent", "doneEvent", "refused", "notRegistered", "sdk"],
             status.EnumerateObject().Select(field => field.Name));
         Assert.Equal(("echo", "", "", "", "Active", "1.2.3"), (status.Text("id"), status.Text("operation"), status.Text("result"), status.Text("reason"), status.Text("state"), status.Text("version")));
         Assert.Equal(MarketplaceHotel.HashOf(hotel.Folder("echo")), status.Text("files"));
@@ -29,7 +29,52 @@ public sealed class PluginOperationTests
             status.GetProperty("savedEvent").GetUInt64(), status.GetProperty("doneEvent").GetUInt64()));
         Assert.False(status.Ran());
         Assert.Equal(0, status.GetProperty("refused").GetArrayLength());
+        Assert.Empty(NotRegistered(status));
         Assert.Equal(PluginManifest.HostSdk, status.Text("sdk"));
+    }
+
+    private static string[] NotRegistered(JsonElement status) => status.GetProperty("notRegistered").EnumerateArray().Select(text => text.GetString()!).ToArray();
+
+    [Theory]
+    [InlineData("echo", "The command 'echo' was not added: The command 'echo' is already taken.", "The RCON command 'sum' was not added: ")]
+    [InlineData("talker", "ForeignHandler is not used: Foreign needs [Message(\"talker.<name>\")], not 'echo.hello'.")]
+    public async Task TheStatusNamesWhatThePluginCouldNotRegisterAsTheLogDoes(string plugin, params string[] expected)
+    {
+        await using var hotel = new MarketplaceHotel(PluginHarness.RealLauncher()).Install(plugin);
+        hotel.Harness.Hotel.CoreCommands.Add("echo");
+        await hotel.Started();
+
+        var told = NotRegistered(await hotel.Ask("status", plugin));
+
+        Assert.Equal(PluginState.Active, hotel.Harness.Status(plugin).State);
+        Assert.Equal(expected.Length, told.Length);
+        Assert.All(expected, part => Assert.Contains(told, text => text.Contains(part)));
+        Assert.Equal(hotel.Harness.Hotel.Logs.Where(line => line.Level == PluginLogLevel.Warning).Select(line => line.Message), told);
+    }
+
+    [Fact]
+    public async Task WhatWasNotRegisteredHasLimitsAndBelongsToTheProcessThatRuns()
+    {
+        var long25 = Enumerable.Range(0, 25).Select(i => $"The command 'c{i}' was not added: " + new string('x', 1000)).ToArray();
+        string[] next = long25;
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process => process.NotRegistered = next), options => options.FirstRestartDelayMs = 500).Install("echo").Started();
+
+        Assert.Equal(long25.Take(20).Select(text => text[..500]), await Told());
+
+        next = ["one"];
+        hotel.Fake!.Current.Kill();
+        await hotel.Harness.WaitFor("echo", PluginState.Restarting);
+        Assert.Empty(await Told());
+        await hotel.Harness.WaitFor("echo", PluginState.Active);
+        Assert.Equal(["one"], await Told());
+
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        Assert.Empty(await Told());
+        next = [];
+        await hotel.Do("echo", "77aa", "start", "echo", "77aa");
+        Assert.Empty(await Told());
+
+        async Task<string[]> Told() => NotRegistered(await hotel.Ask("status", "echo"));
     }
 
     [Fact]

@@ -248,6 +248,8 @@ public class CatalogManager : ICatalogManager, IStartable
 
     public int Revision { get; private set; }
 
+    public CatalogLoad CurrentLoad => throw new NotImplementedException();
+
     public ICollection<CatalogPromotion> Promotions => _promotions.Values;
 
     public ICollection<ClubOffer> ClubOffers => _clubOffers.Values;

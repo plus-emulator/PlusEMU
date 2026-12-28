@@ -55,7 +55,7 @@ internal sealed partial class PluginManager
         var (items, totals) = await purge.SurveyAsync(plugin, PurgeFolders(plugin));
         var code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(PurgeCodeBytes));
 
-        return purge.SavePlan(plugin, removal, items, totals, HashOfCode(code), (_clock.GetUtcNow() + PurgeCodeHolds).UtcDateTime)
+        return purge.SavePlan(plugin, removal, items, totals, HashOfCode(code), _clock.GetUtcNow() + PurgeCodeHolds)
             ? Answer(purge, purge.Plan(id, removal)!, code: code)
             : Refused(plugin, removal, PurgeHolds);
     });
@@ -72,7 +72,7 @@ internal sealed partial class PluginManager
         }
 
         var reason = !CryptographicOperations.FixedTimeEquals(plan.CodeHash, HashOfCode(code)) ? new(ReasonCode.CodeWrong, "The code is not the code of this plan.")
-            : _clock.GetUtcNow().UtcDateTime > plan.CodeUntil ? new(ReasonCode.CodeOld, "The code is older than 5 minutes. Make the plan again.")
+            : _clock.GetUtcNow() > plan.CodeUntil ? new(ReasonCode.CodeOld, "The code is older than 5 minutes. Make the plan again.")
             : await StartPurgeAsync(purge, plan);
 
         return reason != null ? Refused(plan.Plugin, removal, reason) : Answer(purge, purge.Plan(id, removal)!);

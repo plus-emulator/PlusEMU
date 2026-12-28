@@ -15,7 +15,7 @@ internal enum PurgeState
 
 /// <summary>The plan of one uninstall, as the database has it.</summary>
 /// <param name="Begun">True from right before the first delete. The purge then runs to its end.</param>
-internal sealed record PurgePlan(PluginInstallation Plugin, string Removal, PurgeState State, bool Begun, PluginReason Reason, PurgeTotals Totals, byte[]? CodeHash, DateTime CodeUntil);
+internal sealed record PurgePlan(PluginInstallation Plugin, string Removal, PurgeState State, bool Begun, PluginReason Reason, PurgeTotals Totals, byte[]? CodeHash, DateTimeOffset CodeUntil);
 
 internal sealed partial class PluginPurge
 {
@@ -26,7 +26,7 @@ internal sealed partial class PluginPurge
 
     /// <summary>Writes a plan down. A plan with this number that did not run yet is replaced, and the plans of earlier uninstalls end.</summary>
     /// <returns>False when the plan with this number cannot be made any more, or another purge of the plugin runs.</returns>
-    public bool SavePlan(PluginInstallation plugin, string removal, IReadOnlyList<PurgeItem> items, PurgeTotals totals, byte[] codeHash, DateTime codeUntil)
+    public bool SavePlan(PluginInstallation plugin, string removal, IReadOnlyList<PurgeItem> items, PurgeTotals totals, byte[] codeHash, DateTimeOffset codeUntil)
     {
         using var connection = _database.Connection();
         connection.Open();
@@ -85,7 +85,7 @@ internal sealed partial class PluginPurge
         connection.Query<PlanRow>("SELECT plugin_id AS Id, removal AS Removal, install AS Install, state AS State, begun AS Begun, code_hash AS CodeHash, code_until AS CodeUntil, reason_code AS ReasonCode, "
                 + $"reason AS Reason, totals AS Totals FROM plugin_purges {which}", values)
             .Select(row => new PurgePlan(new(row.Id, row.Install), row.Removal, Enum.Parse<PurgeState>(row.State, ignoreCase: true), row.Begun, new(CodeOf(row.ReasonCode), row.Reason),
-                JsonSerializer.Deserialize<PurgeTotals>(row.Totals) ?? new(), row.CodeHash, row.CodeUntil ?? DateTime.MinValue));
+                JsonSerializer.Deserialize<PurgeTotals>(row.Totals) ?? new(), row.CodeHash, row.CodeUntil ?? DateTimeOffset.MinValue));
 
     /// <summary>The things that a plan names, in the order in which the purge takes them.</summary>
     public IReadOnlyList<PurgeItem> Items(PurgePlan plan)
@@ -131,7 +131,7 @@ internal sealed partial class PluginPurge
         public string State { get; set; } = "";
         public bool Begun { get; set; }
         public byte[]? CodeHash { get; set; }
-        public DateTime? CodeUntil { get; set; }
+        public DateTimeOffset? CodeUntil { get; set; }
         public string ReasonCode { get; set; } = "";
         public string Reason { get; set; } = "";
         public string Totals { get; set; } = "";

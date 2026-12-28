@@ -165,7 +165,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     /// <summary>
     /// True while a plugin runs, starts or restarts. Without one, the game builds no event at all.
-    /// A plugin that restarts counts, because its events are kept for it.
+    /// A plugin that restarts counts, because its events are kept for it. So does one that a stop keeps off.
     /// </summary>
     public bool HasProcesses => _anyRunning;
 
@@ -185,7 +185,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
     {
         lock (_lock) {
             var running = _entries.Values.Where(entry => entry.State is PluginState.Active or PluginState.Starting or PluginState.Restarting).ToList();
-            var events = running
+            var waiting = _entries.Values.Concat(_histories.Values.Select(history => history.Shelved).OfType<Entry>()).Where(entry => IsOn(entry.State) || entry.History.KeepsEvents).ToList();
+            var events = waiting
                 .SelectMany(entry => entry.Events.Select(type => (type, entry)))
                 .GroupBy(pair => pair.type, pair => pair.entry)
                 .ToDictionary(group => group.Key, group => group.OrderBy(entry => entry.Manifest.Id, StringComparer.Ordinal).ToArray());
@@ -197,7 +198,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             _subscriptions = new(events, hooks);
             _wiredBindings = WiredBindings(running);
             _furniBindings = FurniBindings(running);
-            _anyRunning = running.Count > 0;
+            _anyRunning = waiting.Count > 0;
             PublishList();
         }
     }
@@ -275,10 +276,20 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 RemoveCommandsAndAvatars(gone);
                 StopEvents(gone);
                 _entries.TryRemove(gone.Manifest.Id, out _);
+
+                // An update moves the folder away for a moment. The events go on waiting.
+                gone.History.Shelved = gone.Keeping ? gone : null;
             }
 
             foreach (var (id, candidate) in found) {
-                var entry = _entries.GetOrAdd(id, _ => new(candidate, HistoryOf(id)));
+                if (!_entries.TryGetValue(id, out var entry)) {
+                    var history = HistoryOf(id);
+                    _entries[id] = entry = history.Shelved ?? new(candidate, history);
+                    entry.State = PluginState.Starting;
+                    entry.Detail = "";
+                    history.Shelved = null;
+                }
+
                 entry.Candidate = candidate;
                 entry.RunAlone = choices.RunAlone.Contains(id);
                 entry.Managed = PluginStartRule.For(list, id, candidate.Marker).Managed;
@@ -552,6 +563,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
             foreach (var copy in copies.Where(copy => copy.Member.Group == group)) {
                 var history = copy.Member.History;
 
+                // The version may fail before it takes an event.
+                copy.Member.LeavesEvents |= history.KeepsEvents;
+
                 // An update still needs its stop when the new version fails, so a start that names a stop ends it only when the plugin is Active.
                 history.EndStops(except: history.Starting?.After);
                 history.Runs++;
@@ -682,6 +696,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         member.State = PluginState.Disabled;
         member.Detail = detail;
         member.Group = null;
+        member.LeavesEvents = member.Managed;
         StopEvents(member);
         Rebuild();
         _logger.LogError("Plugin {Plugin} was switched off: {Detail}", member.Manifest.Id, detail);
@@ -878,6 +893,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         /// <summary>True while the plugin runs and its events are held for a stop that can still be undone.</summary>
         public bool Paused;
+
+        /// <summary>True while events wait for the version that runs next. When the buffer is full, new ones are dropped.</summary>
+        public bool Keeping;
+
+        /// <summary>True for a version that may fail or has failed. What it did not save goes to the version that runs next, also without a stop.</summary>
+        public bool LeavesEvents;
 
         /// <summary>Goes up each time delivery starts or stops, so work of an earlier start does not send anything.</summary>
         public int DeliveryRun;

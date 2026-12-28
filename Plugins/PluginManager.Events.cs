@@ -86,6 +86,15 @@ internal sealed partial class PluginManager
             // Commands and client messages that wait are not events. They have their own limit and do not stop a plugin.
             // Events that are not saved yet include those that the plugin process has not handled yet.
             if (entry.Pending.Count - entry.WaitingInvokes + Math.Max(entry.Unsaved.Count, entry.EventsInProcess) >= _options.EventBuffer) {
+                // A plugin that a stop holds cannot keep up, and that is not its fault.
+                if (entry.Paused || entry.Keeping) {
+                    if (Interlocked.Increment(ref entry.History.NotKept) == 1) {
+                        _logger.LogWarning("{Events} events wait for the plugin {Plugin} while it is stopped. New ones are dropped", _options.EventBuffer, entry.Manifest.Id);
+                    }
+
+                    return;
+                }
+
                 if (!entry.Overloaded) {
                     entry.Overloaded = true;
                     _ = Task.Run(() => StopOverloadedAsync(entry));
@@ -517,6 +526,8 @@ internal sealed partial class PluginManager
             member.DeliveryRun++;
             member.Delivering = true;
             member.Pumping = false;
+            member.Keeping = false;
+            member.LeavesEvents = false;
             Pump(member);
         }
     }
@@ -581,14 +592,30 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <summary>A plugin that is off gets no events later for the time it was off.</summary>
+    /// <summary>
+    /// A plugin that is off gets no events later for the time it was off. Only a stop, and a marketplace version that keeps failing,
+    /// leave their events for the version that runs next. Runs under the lock of the manager.
+    /// </summary>
     private static void StopEvents(Entry entry)
     {
+        if (entry.History.KeepsEvents || entry.LeavesEvents) {
+            PauseEvents(entry);
+
+            lock (entry.EventGate) {
+                entry.Keeping = true;
+                entry.Overloaded = false;
+                ForgetHandled(entry);
+            }
+
+            return;
+        }
+
         lock (entry.EventGate) {
             entry.DeliveryRun++;
             entry.Delivering = false;
             entry.Pumping = false;
             entry.Paused = false;
+            entry.Keeping = false;
             entry.Overloaded = false;
             entry.Pending.Clear();
             entry.WaitingInvokes = 0;
@@ -596,6 +623,22 @@ internal sealed partial class PluginManager
             entry.RowsSent.Clear();
             ForgetHandled(entry);
         }
+    }
+
+    /// <summary>Drops the events that a stop kept, when no stop keeps them any more and the plugin did not run. Runs under the lock of the manager.</summary>
+    private void DropKeptEvents(History history, Entry? entry)
+    {
+        if (history.KeepsEvents) {
+            return;
+        }
+
+        history.Shelved = null;
+
+        if (entry is { Keeping: true, LeavesEvents: false } && !IsOn(entry.State)) {
+            StopEvents(entry);
+        }
+
+        Rebuild();
     }
 
     /// <summary>Something that waits to be sent to a plugin in order.</summary>

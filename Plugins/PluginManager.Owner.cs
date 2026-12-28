@@ -50,6 +50,12 @@ internal sealed partial class PluginManager
 
             var choices = _stateFile.Read();
             _stateFile.Write(choices with { Disabled = choices.Disabled.Append(id).ToHashSet() });
+
+            lock (_lock) {
+                entry.History.KeptOff = false;
+                entry.LeavesEvents = false;
+            }
+
             await StopEntryAsync(entry, "Switched off by the owner.");
 
             return $"The plugin '{id}' is switched off.";

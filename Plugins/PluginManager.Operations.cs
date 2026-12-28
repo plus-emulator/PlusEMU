@@ -267,6 +267,10 @@ internal sealed partial class PluginManager
             group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Resume, []));
             ResumeEvents(entry);
 
+            lock (_lock) {
+                problem += entry.History.TakeNotKept();
+            }
+
             return operation.CancelAsked ? (OperationResult.Cancelled, "") : (OperationResult.Failed, $"The plugin could not save, so it was not stopped. {problem}");
         }
 
@@ -470,6 +474,7 @@ internal sealed partial class PluginManager
 
             if (_entries.TryGetValue(id, out entry) && !_stateFile.Read().Disabled.Contains(id)) {
                 lock (_lock) {
+                    entry.LeavesEvents = entry.Keeping;
                     entry.State = PluginState.Starting;
                     entry.Detail = "";
                 }
@@ -481,6 +486,12 @@ internal sealed partial class PluginManager
         lock (_lock) {
             // A stop that came meanwhile took over, and has to give the plugin back.
             history.KeptOff &= history.Holding != null;
+
+            if (entry is { State: not PluginState.Failed }) {
+                entry.LeavesEvents = false;
+            }
+
+            DropKeptEvents(history, entry);
         }
     }
 
@@ -567,6 +578,15 @@ internal sealed partial class PluginManager
         /// <summary>True while stops keep a plugin off that ran. The stop that holds last gives it back.</summary>
         public bool KeptOff;
 
+        /// <summary>True while events are kept for the version that runs next.</summary>
+        public bool KeepsEvents => KeptOff && LastStop != null;
+
+        /// <summary>The events that were dropped because the buffer was full while a stop kept them.</summary>
+        public long NotKept;
+
+        /// <summary>The plugin whose folder is gone for a while, with the events that wait for it.</summary>
+        public Entry? Shelved;
+
         /// <summary>How many processes got files of this plugin, and what the last one got.</summary>
         public long Runs;
         public string Version = "";
@@ -585,11 +605,21 @@ internal sealed partial class PluginManager
         /// <param name="except">A stop that goes on holding, or null.</param>
         public void EndStops(Operation? except = null)
         {
-            foreach (var stop in Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done } && operation != except)) {
-                (stop.Result, stop.Reason) = (OperationResult.Ended, StartedAgain);
+            var ended = Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done } && operation != except).ToList();
+
+            foreach (var stop in ended) {
+                (stop.Result, stop.Reason) = (OperationResult.Ended, stop == ended[^1] ? StartedAgain + TakeNotKept() : StartedAgain);
             }
 
             KeptOff &= LastStop != null;
+        }
+
+        /// <summary>Says how many events were dropped, and counts from zero again.</summary>
+        public string TakeNotKept()
+        {
+            var dropped = Interlocked.Exchange(ref NotKept, 0);
+
+            return dropped == 0 ? "" : $" {dropped} {(dropped == 1 ? "event was" : "events were")} dropped, because the buffer for events was full.";
         }
 
         /// <summary>Takes out the operations that are too old to keep. One that runs stays, and so does the stop that holds.</summary>

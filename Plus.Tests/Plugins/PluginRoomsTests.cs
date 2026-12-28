@@ -49,6 +49,15 @@ public sealed class PluginRoomsTests
     }
 
     [Fact]
+    public async Task ACallForARoomThatHangsCanBeTriedAgain()
+    {
+        await using var harness = await Roomer();
+        harness.Hotel.BusyRooms.Add(15);
+
+        Assert.Equal("error Unavailable: The room is busy. Try again in a moment.", Room(harness, "snap", "15"));
+    }
+
+    [Fact]
     public async Task ARoomTooLargeForOneSnapshotIsAClearError()
     {
         await using var harness = await Roomer();

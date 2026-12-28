@@ -74,6 +74,8 @@ public partial class PlacedFurniRoomTests
                 created?.Add((owner, (string)args[1]!, ((RoomModel)args[6]!).Id));
 
                 return CreatedRoom(81);
+            case nameof(IRoomManager.GetRooms):
+                return new List<Room> { _room };
             default:
                 throw new InvalidOperationException(method);
         }
@@ -271,6 +273,73 @@ public partial class PlacedFurniRoomTests
         _room.RunOutsidePass(() => ran++);
         Assert.Equal(1, ran);
         Assert.False(Monitor.IsEntered(_room.NavigationSync));
+    }
+
+    [Theory]
+    [InlineData("snapshot")]
+    [InlineData("effect")]
+    [InlineData("orders")]
+    [InlineData("removal")]
+    [InlineData("removal everywhere")]
+    [InlineData("wired boxes")]
+    [InlineData("balls")]
+    public async Task ACallOfAPluginDoesNotWaitWithoutEndForARoomThatHangs(string call)
+    {
+        Viewer();
+        var bridge = RoomsBridge();
+
+        await WhileTheRoomHangs(async () =>
+        {
+            var answer = Task.Run(async () =>
+            {
+                switch (call) {
+                    case "snapshot":
+                        await bridge.SnapshotRoomAsync(42);
+                        break;
+                    case "effect":
+                        await bridge.ShowEffectAsync(7, 1);
+                        break;
+                    case "orders":
+                        await bridge.OrderTemporaryAvatarsAsync("levels", new(42, [new(1, false, 0, 0, "hi")]));
+                        break;
+                    case "removal":
+                        await bridge.RemoveTemporaryAvatarsAsync("levels", 42, []);
+                        break;
+                    case "removal everywhere":
+                        await bridge.RemoveAllTemporaryAvatarsAsync("levels");
+                        break;
+                    case "wired boxes":
+                        bridge.WiredBoxesAdded(["levels_box"]);
+                        break;
+                    case "balls":
+                        bridge.FurniAdded(["levels_ball"]);
+                        break;
+                }
+            }).WaitAsync(TimeSpan.FromSeconds(9));
+
+            if (call is "wired boxes" or "balls" or "removal everywhere") {
+                await answer;
+            }
+            else {
+                await Assert.ThrowsAsync<RoomBusyException>(() => answer);
+            }
+        });
+    }
+
+    [Fact]
+    public async Task ABatchForARoomThatHangsStopsAtOnceAndNamesTheRest()
+    {
+        RoomsInventory([.. Enumerable.Range(60, 3).Select(id => Owned((uint)id, RoomsDefinition(120)))]);
+        Viewer();
+        var bridge = RoomsBridge(RoomsPlacement());
+
+        await WhileTheRoomHangs(async () =>
+        {
+            var (outcome, answer) = await Task.Run(() => bridge.PlaceFurniAsync(new(42, 7, [.. Enumerable.Range(0, 3).Select(x => new FurniPlaceRow(120, x, 1, 0, "", false, 0))]))).WaitAsync(TimeSpan.FromSeconds(9));
+
+            Assert.Equal((CallStatus.Ok, 0), (outcome.Status, answer.Done));
+            Assert.Equal(Enumerable.Range(0, 3).Select(index => new BatchFailure(index, "The room is busy. Try again in a moment.")), answer.Failures);
+        });
     }
 
     [Fact]

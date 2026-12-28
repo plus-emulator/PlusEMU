@@ -55,7 +55,7 @@ internal sealed partial class PluginManager
             turn = _gate.WaitAsync();
 
             if (_entries.TryGetValue(id, out var entry)) {
-                operation.WasRunning = IsOn(entry.State);
+                entry.History.KeptOff |= IsOn(entry.State);
 
                 // The process ends before this waits for its turn, because a start that hangs can hold the turn for long.
                 if (now && entry.Group is { } group) {
@@ -119,10 +119,7 @@ internal sealed partial class PluginManager
             }
             else if (operation is { IsStart: false, Result: OperationResult.Done }) {
                 Settle(operation, OperationResult.Cancelled, "");
-
-                if (operation.WasRunning) {
-                    turn = _gate.WaitAsync();
-                }
+                turn = _gate.WaitAsync();
             }
         }
 
@@ -168,7 +165,7 @@ internal sealed partial class PluginManager
 
     /// <summary>
     /// Runs the work of an operation when it is its turn. Only one change of plugins runs at a time.
-    /// After a stop that was cancelled, the plugin starts again.
+    /// After a stop that was cancelled, a plugin that ran before starts again.
     /// </summary>
     /// <param name="turn">The place in the gate. It is taken in one step with the number, so the commands keep their order.</param>
     /// <param name="work">Returns the result, or null when the operation has one already.</param>
@@ -183,7 +180,7 @@ internal sealed partial class PluginManager
                 }
             }
 
-            if (operation is { IsStart: false, Result: OperationResult.Cancelled, WasRunning: true }) {
+            if (operation is { IsStart: false, Result: OperationResult.Cancelled }) {
                 await StartAgainAsync(operation.Plugin);
             }
         }
@@ -259,12 +256,7 @@ internal sealed partial class PluginManager
                 return WhyNotAsItRuns(entry) is { } other ? (OperationResult.Failed, other) : (OperationResult.Done, "");
             }
 
-            var history = HistoryOf(id);
-            history.Starting = operation;
-
-            if (operation.After == null) {
-                history.EndStops();
-            }
+            HistoryOf(id).Starting = operation;
         }
 
         // The process of a start that failed can still run code of the files before these.
@@ -381,20 +373,37 @@ internal sealed partial class PluginManager
         await StartGroupsAsync(PlanGroups(others));
     }
 
+    /// <summary>Brings a plugin back that ran before it was stopped, when no other stop holds.</summary>
     private async Task StartAgainAsync(string id)
     {
-        Entry? entry;
+        History history;
 
         lock (_lock) {
-            if (_stopped || !_entries.TryGetValue(id, out entry) || entry.State != PluginState.Stopped || entry.History.Holding != null || _stateFile.Read().Disabled.Contains(id)) {
+            history = HistoryOf(id);
+
+            if (_stopped || !history.KeptOff || history.Holding != null) {
                 return;
             }
-
-            entry.State = PluginState.Starting;
-            entry.Detail = "";
         }
 
-        await RestartProcessOfAsync(entry);
+        if (!_entries.TryGetValue(id, out var entry) || !IsOn(entry.State)) {
+            // The files can be other ones than before the stop, and a start that failed can have left another state.
+            Rescan(id);
+
+            if (_entries.TryGetValue(id, out entry) && !_stateFile.Read().Disabled.Contains(id)) {
+                lock (_lock) {
+                    entry.State = PluginState.Starting;
+                    entry.Detail = "";
+                }
+
+                await RestartProcessOfAsync(entry);
+            }
+        }
+
+        lock (_lock) {
+            // A stop that came meanwhile took over, and has to give the plugin back.
+            history.KeptOff &= history.Holding != null;
+        }
     }
 
     private string StatusOf(Operation operation)
@@ -457,9 +466,6 @@ internal sealed partial class PluginManager
         public OperationResult Result;
         public string Reason = "";
         public volatile bool CancelAsked;
-
-        /// <summary>True for a stop of a plugin that was on.</summary>
-        public bool WasRunning;
     }
 
     /// <summary>What happened to a plugin id since the emulator started. It stays when the files of the plugin are gone for a while.</summary>
@@ -470,30 +476,50 @@ internal sealed partial class PluginManager
         /// <summary>The start that has its turn now.</summary>
         public Operation? Starting;
 
+        /// <summary>True while a command of the owner that starts the plugin has its turn.</summary>
+        public bool OwnerStarts;
+
+        /// <summary>True while stops keep a plugin off that ran. The stop that holds last gives it back.</summary>
+        public bool KeptOff;
+
         /// <summary>How many processes got files of this plugin, and what the last one got.</summary>
         public long Runs;
         public string Version = "";
         public string Files = "";
         public int Messages;
 
-        /// <summary>The stop that keeps the plugin off, or null. A start that follows the stop goes on.</summary>
-        public Operation? Holding =>
-            Operations.LastOrDefault(operation => !operation.IsStart && (operation.Result == OperationResult.Running || operation.Result == OperationResult.Done && Starting?.After != operation));
+        /// <summary>The last stop that has not ended. It took over every stop before it.</summary>
+        private Operation? LastStop =>
+            Operations.LastOrDefault(operation => operation is { IsStart: false, Result: OperationResult.Running or OperationResult.Done });
 
-        public void EndStops()
+        /// <summary>The stop that keeps the plugin off, or null. A start of the owner goes on, and so does a start that names no stop or this one.</summary>
+        public Operation? Holding =>
+            LastStop is { } stop && (stop.Result == OperationResult.Running || !OwnerStarts && (Starting == null || Starting.After != null && Starting.After != stop)) ? stop : null;
+
+        /// <summary>The plugin runs again, so no stop holds any more.</summary>
+        /// <param name="except">A stop that goes on holding, or null.</param>
+        public void EndStops(Operation? except = null)
         {
-            foreach (var stop in Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done })) {
+            foreach (var stop in Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done } && operation != except)) {
                 (stop.Result, stop.Reason) = (OperationResult.Ended, StartedAgain);
             }
+
+            KeptOff &= LastStop != null;
         }
 
         /// <summary>Ends each operation that was done and whose outcome the new state takes back.</summary>
         public void StateChanged(PluginState state)
         {
-            foreach (var operation in Operations.Where(operation => operation.Result == OperationResult.Done)) {
-                if (operation.IsStart ? !IsOn(state) : state == PluginState.Active || IsOn(state) && Starting?.After != operation) {
-                    (operation.Result, operation.Reason) = (OperationResult.Ended, operation.IsStart ? "The plugin does not run any more." : StartedAgain);
-                }
+            if (state == PluginState.Active) {
+                EndStops();
+            }
+
+            if (IsOn(state)) {
+                return;
+            }
+
+            foreach (var start in Operations.Where(operation => operation is { IsStart: true, Result: OperationResult.Done })) {
+                (start.Result, start.Reason) = (OperationResult.Ended, "The plugin does not run any more.");
             }
         }
     }

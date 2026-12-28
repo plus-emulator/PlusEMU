@@ -551,6 +551,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         lock (_lock) {
             foreach (var copy in copies.Where(copy => copy.Member.Group == group)) {
                 var history = copy.Member.History;
+
+                // An update still needs its stop when the new version fails, so a start that names a stop ends it only when the plugin is Active.
+                history.EndStops(except: history.Starting?.After);
                 history.Runs++;
                 history.Version = copy.Member.Manifest.Version;
                 history.Messages = copy.Member.Manifest.Messages;

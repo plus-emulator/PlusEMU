@@ -23,7 +23,7 @@ internal sealed partial class PluginManager
                     return $"The plugin '{id}' is already switched on.";
                 }
 
-                entry.History.EndStops();
+                entry.History.OwnerStarts = true;
                 entry.State = PluginState.Starting;
                 entry.Detail = "";
                 entry.Faults.Clear();
@@ -34,6 +34,7 @@ internal sealed partial class PluginManager
             return entry.State is PluginState.Rejected or PluginState.Stopped ? DoesNotStart(id, entry.Detail) : $"The plugin '{id}' is switched on.";
         }
         finally {
+            OwnerStartsOver();
             _gate.Release();
         }
     }
@@ -96,9 +97,7 @@ internal sealed partial class PluginManager
 
             lock (_lock) {
                 foreach (var (plugin, history) in _histories) {
-                    if (id == null || plugin == id) {
-                        history.EndStops();
-                    }
+                    history.OwnerStarts = id == null || plugin == id;
                 }
             }
 
@@ -129,7 +128,17 @@ internal sealed partial class PluginManager
             return Summary($"Reloaded the plugin '{id}'.");
         }
         finally {
+            OwnerStartsOver();
             _gate.Release();
+        }
+    }
+
+    private void OwnerStartsOver()
+    {
+        lock (_lock) {
+            foreach (var history in _histories.Values) {
+                history.OwnerStarts = false;
+            }
         }
     }
 

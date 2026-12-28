@@ -51,6 +51,7 @@ public enum ReasonCode
     NoPluginFile,
     UnreadableFile,
     InvalidManifest,
+    ReservedId,
     NeedsNewerSdk,
     IdTaken,
     OtherId,

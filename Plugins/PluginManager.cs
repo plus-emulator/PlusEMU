@@ -343,6 +343,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     _entries[id] = entry = history.Shelved ?? new(candidate, history);
                     (entry.State, entry.Detail) = history.StaysOff is { } off ? (PluginState.Stopped, off) : (PluginState.Starting, PluginReason.None);
                     history.Shelved = null;
+
+                    if (PluginManifest.IsReserved(id)) {
+                        _logger.LogWarning("The id {Plugin} is reserved now. The plugin goes on, because this hotel had it before. A purge will keep its permission keys and limits", id);
+                    }
                 }
 
                 entry.RunAlone = choices.RunAlone.Contains(id);
@@ -669,7 +673,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         var folder = Path.GetDirectoryName(assembly)!;
 
         if (member.Managed) {
-            var manifest = PluginManifestReader.Read(assembly);
+            var manifest = PluginManifestReader.Read(assembly, id => id == member.Manifest.Id);
 
             if (manifest.Id != member.Manifest.Id) {
                 throw new PluginRejectedException(ReasonCode.OtherId, $"The plugin file now has the id '{manifest.Id}'.");

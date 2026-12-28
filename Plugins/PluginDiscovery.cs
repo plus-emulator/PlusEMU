@@ -30,7 +30,7 @@ internal static class PluginDiscovery
         var entries = Directory.EnumerateFiles(pluginsDirectory, "*.dll")
             .Concat(Directory.EnumerateDirectories(pluginsDirectory).Where(folder => !System.IO.Path.GetFileName(folder).StartsWith('.')))
             .Order(StringComparer.Ordinal);
-        var candidates = entries.Select(entry => Read(entry, PluginMarker.Read(entry), marketplaceIds)).ToList();
+        var candidates = entries.Select(entry => Read(entry, PluginMarker.Read(entry), marketplaceIds, RanHere)).ToList();
         var marked = candidates.Where(candidate => candidate.Marker != null).SelectMany(candidate => new[] { candidate.Marker!.Id, candidate.Manifest?.Id }).ToHashSet();
         var owners = candidates.Where(candidate => candidate.Manifest != null).GroupBy(candidate => candidate.Manifest!.Id).ToDictionary(same => same.Key, same =>
             marketplaceIds?.Contains(same.Key) == true || marked.Contains(same.Key) ? MarketplaceFolder(same.Key, same) : same.First());
@@ -38,6 +38,9 @@ internal static class PluginDiscovery
         return candidates.Select(candidate => candidate.Manifest is not { } manifest || owners[manifest.Id] == candidate
             ? candidate
             : candidate with { Manifest = null, Why = Taken(manifest.Id, candidate, owners[manifest.Id]) }).ToList();
+
+        // The emulator makes the data folder when a plugin starts for the first time.
+        bool RanHere(string id) => Directory.Exists(System.IO.Path.Combine(pluginsDirectory, ".data", id));
 
         PluginReason Taken(string id, PluginCandidate candidate, PluginCandidate? owner)
         {
@@ -57,7 +60,7 @@ internal static class PluginDiscovery
             .ThenByDescending(candidate => System.IO.Path.GetFileName(candidate.Path) == id)
             .FirstOrDefault();
 
-    private static PluginCandidate Read(string entry, PluginMarker? marker, IReadOnlySet<string>? marketplaceIds)
+    private static PluginCandidate Read(string entry, PluginMarker? marker, IReadOnlySet<string>? marketplaceIds, Func<string, bool> ranHere)
     {
         var assembly = entry;
 
@@ -76,7 +79,7 @@ internal static class PluginDiscovery
         }
 
         try {
-            return new(entry, assembly, PluginManifestReader.Read(assembly), null) { Marker = marker };
+            return new(entry, assembly, PluginManifestReader.Read(assembly, ranHere), null) { Marker = marker };
         }
         catch (PluginRejectedException rejected) {
             return Refused(rejected.Code, rejected.Message);

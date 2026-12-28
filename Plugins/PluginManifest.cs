@@ -2,6 +2,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Plus.HabboHotel.Permissions;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
@@ -27,9 +28,15 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
 
     private const int LongestName = 64;
 
-    private static readonly HashSet<string> ReservedIds = ["plus", "admin", "core", "volt", "system"];
+    /// <summary>The names of the hotel, the registry and the devices of Windows, and every word that a permission key of the hotel starts with.</summary>
+    private static readonly HashSet<string> ReservedIds =
+    [
+        "plus", "admin", "core", "volt", "system", "official", "standard", "plugins", "themes", "releases", "con", "prn", "aux", "nul",
+        .. Enumerable.Range(0, 10).SelectMany(number => new[] { $"com{number}", $"lpt{number}" }), .. PermissionKeys.FirstWords,
+    ];
 
-    public static PluginManifest Parse(ReadOnlySpan<byte> json)
+    /// <param name="ranHere">Says whether the hotel runs a plugin with this id already. Such a plugin keeps a reserved id.</param>
+    public static PluginManifest Parse(ReadOnlySpan<byte> json, Func<string, bool>? ranHere = null)
     {
         if (json.Length > LargestFile) {
             throw new PluginRejectedException(ReasonCode.InvalidManifest, $"The plugin.json file is larger than {LargestFile / 1024} KB.");
@@ -47,7 +54,7 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
 
         using (document) {
             try {
-                return Read(document.RootElement);
+                return Read(document.RootElement, ranHere);
             }
             catch (InvalidOperationException) {
                 // A text value with bytes that are not valid text.
@@ -58,7 +65,9 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
 
     public static bool IsId(string id) => IdRule().IsMatch(id);
 
-    private static PluginManifest Read(JsonElement root)
+    public static bool IsReserved(string id) => ReservedIds.Contains(id);
+
+    private static PluginManifest Read(JsonElement root, Func<string, bool>? ranHere)
     {
         if (root.ValueKind != JsonValueKind.Object) {
             throw new PluginRejectedException(ReasonCode.InvalidManifest, "The plugin.json file must hold one JSON object.");
@@ -73,8 +82,8 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
             throw new PluginRejectedException(ReasonCode.InvalidManifest, $"The id '{id}' is not allowed. An id has 3 to 24 lower-case letters and digits and starts with a letter.");
         }
 
-        if (ReservedIds.Contains(id)) {
-            throw new PluginRejectedException(ReasonCode.InvalidManifest, $"The id '{id}' is reserved.");
+        if (IsReserved(id) && ranHere?.Invoke(id) != true) {
+            throw new PluginRejectedException(ReasonCode.ReservedId, $"The id '{id}' is reserved. Choose another id for the plugin.");
         }
 
         if (name.Length is 0 or > LongestName) {
@@ -174,7 +183,7 @@ internal static class PluginManifestReader
     private const string ResourceName = "plugin.json";
 
     /// <summary>Reads the manifest from a plugin DLL as data. The DLL is never loaded as code.</summary>
-    public static PluginManifest Read(string assemblyPath)
+    public static PluginManifest Read(string assemblyPath, Func<string, bool>? ranHere = null)
     {
         byte[] json;
 
@@ -187,7 +196,7 @@ internal static class PluginManifestReader
             throw new PluginRejectedException(ReasonCode.UnreadableFile, "The file is not a .NET plugin that Plus can read.");
         }
 
-        return PluginManifest.Parse(json);
+        return PluginManifest.Parse(json, ranHere);
     }
 
     private static byte[]? ReadResource(PEReader image)

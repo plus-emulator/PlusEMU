@@ -177,6 +177,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `no_plugin_file` | The plugin folder has no DLL with the name of the folder. |
 | `unreadable_file` | The DLL cannot be read as a plugin. |
 | `invalid_manifest` | A value in `plugin.json` is missing or not valid. |
+| `reserved_id` | The id is a word that the hotel or the registry uses itself. See [the id](manifest.md#the-id). |
 | `needs_newer_sdk` | The plugin needs a newer SDK than the emulator has. |
 | `id_taken` | Another plugin has the id. |
 | `other_id` | The plugin file has another id than before. |
@@ -195,11 +196,11 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `protocol_broken` | The process sent something that the emulator could not read. |
 | `switched_off_after_crashes` | Plus switched the plugin off, because its process ended again and again. |
 | `in_use` | A purge keeps something, because the hotel still uses it. `uses` says what. |
-| `no_record` | A purge keeps a furniture row, because no record says who made it. |
+| `no_record` | A purge keeps a furniture row or a permission key, because no record says that the plugin made it. |
 | `other_installation` | A purge keeps something that another installation of the plugin made. |
 | `changed_since` | A purge keeps a furniture row whose name was changed after the plugin made it. |
 | `wildcard_right` | A purge keeps a right with a wildcard, such as `fishing.*`. |
-| `hotel_keys` | A purge keeps the permission keys, because keys of the hotel start with the same word. |
+| `hotel_keys` | A purge keeps every permission key and limit, because the id of the plugin is a word that the hotel uses itself. |
 | `other_folder` | A purge keeps the plugin folder, because its marker names another installation. |
 | `no_rule` | A purge keeps something on record that this emulator cannot remove. |
 | `purge_unavailable` | This hotel has no database for a purge. |

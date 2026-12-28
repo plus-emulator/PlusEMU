@@ -2,7 +2,6 @@ using System.Data;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Dapper;
-using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.Plugins.Storage;
 
@@ -205,11 +204,23 @@ internal sealed partial class PluginPurge
         await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM items JOIN furniture ON furniture.id = items.base_item WHERE furniture.id IN @rows OR furniture.interaction_type IN @names",
             new { rows = furniture.Select(row => row.Target).ToArray(), names = registrations.Select(registration => registration.Name).ToArray() });
 
-    /// <summary>The permission keys that something names: the hotel's list, a rank, a limit of a rank or a single player.</summary>
+    /// <summary>Writes down which plugin registered the keys. Without this a purge keeps them.</summary>
+    public void NoteKeys(string plugin, IReadOnlyList<string> keys)
+    {
+        using var connection = _database.Connection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        connection.Execute("INSERT INTO plugin_permission_keys (`key`, plugin_id, first_seen, last_seen) VALUES (@key, @plugin, UTC_TIMESTAMP(), UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE plugin_id = @plugin, last_seen = UTC_TIMESTAMP()",
+            keys.Select(key => new { key, plugin }), transaction);
+        transaction.Commit();
+    }
+
+    /// <summary>The permission keys that something names: a record of the plugin, the hotel's list, a rank, a limit of a rank or a single player.</summary>
     private static async Task<List<PurgeItem>> KeysAsync(IDbConnection connection, PluginInstallation plugin, long[] goingPages)
     {
         var prefix = plugin.Id + ".";
-        var names = new SortedSet<string>(StringComparer.Ordinal);
+        var recorded = (await connection.QueryAsync<string>("SELECT `key` FROM plugin_permission_keys WHERE plugin_id = @Id", plugin)).Where(name => name.StartsWith(prefix, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var names = new SortedSet<string>(recorded, StringComparer.Ordinal);
 
         foreach (var (table, column) in new[] { ("acl_permissions", "key"), ("role_permissions", "permission_key"), ("role_limits", "limit_key"), ("user_permissions", "permission_key") }) {
             names.UnionWith(await NamesAsync(connection, null, table, column, prefix));
@@ -220,7 +231,8 @@ internal sealed partial class PluginPurge
         foreach (var name in names) {
             var needs = await NeedsOfKeyAsync(connection, null, name, goingPages);
             var why = name.EndsWith(".*", StringComparison.Ordinal) ? new(ReasonCode.WildcardRight, "Kept, a right with a wildcard is not touched.")
-                : IsWordOfHotel(plugin.Id) ? new(ReasonCode.HotelKeys, $"Kept, permission keys of the hotel also start with '{prefix}'.")
+                : PluginManifest.IsReserved(plugin.Id) ? KeyOfTheHotel
+                : !recorded.Contains(name) ? NoRecord
                 : InUse(needs)?.Why ?? PluginReason.None;
             keys.Add(new(PurgeKind.PermissionKey, name) { Keep = why, Uses = [.. needs, .. await HoldersOfKeyAsync(connection, name)] });
         }
@@ -233,7 +245,8 @@ internal sealed partial class PluginPurge
     private const string OfLimits = "limits";
     private const string PlayerFurni = "player_furni";
 
-    private static bool IsWordOfHotel(string id) => PermissionKeys.All.Concat(PermissionKeys.ForRoles(["any"])).Any(key => key.Key.StartsWith(id + ".", StringComparison.Ordinal));
+    private static readonly PluginReason KeyOfTheHotel = new(ReasonCode.HotelKeys, "Kept, the hotel uses the id of the plugin as a word of its own, so the key can belong to the hotel.");
+    private static readonly PluginReason NoRecord = new(ReasonCode.NoRecord, "Kept, no record says who made it.");
 
     /// <summary>The parts of the hotel that ask for a key. Without the key they would open for everybody or close for everybody.</summary>
     private static Task<List<PurgeUse>> NeedsOfKeyAsync(IDbConnection connection, IDbTransaction? transaction, string key, long[] goingPages) => UsesAsync(connection, transaction,
@@ -275,7 +288,7 @@ internal sealed partial class PluginPurge
             items.Add(new(PurgeKind.Furniture, row.Name)
             {
                 Target = row.Id,
-                Keep = new(ReasonCode.NoRecord, "Kept, no record says who made it."),
+                Keep = NoRecord,
                 Uses = await UsesOfFurnitureAsync(connection, null, row, foreignKeys, goingOffers),
             });
         }

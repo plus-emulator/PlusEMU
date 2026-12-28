@@ -106,7 +106,7 @@ internal sealed partial class PluginPurge
         var values = new { kind, item.Target, plan.Plugin.Id, plan.Plugin.Install };
 
         if (connection.Execute("DELETE FROM plugin_records WHERE kind = @kind AND target_id = @Target AND plugin_id = @Id AND install = @Install", values, transaction) == 0) {
-            return item with { Keep = new(ReasonCode.NoRecord, "Kept, no record says who made it.") };
+            return item with { Keep = NoRecord };
         }
 
         connection.Execute($"DELETE FROM `{table}` WHERE id = @Target", values, transaction);
@@ -134,7 +134,7 @@ internal sealed partial class PluginPurge
             new { item.Target, plan.Plugin.Id }, transaction);
 
         if (record.Name == null) {
-            return row == null ? Gone(item) : item with { Keep = new(ReasonCode.NoRecord, "Kept, no record says who made it.") };
+            return row == null ? Gone(item) : item with { Keep = NoRecord };
         }
 
         if (row != null) {
@@ -186,8 +186,16 @@ internal sealed partial class PluginPurge
         foreach (var item in items.Where(item => !item.Done)) {
             InStep(plan, item, (connection, transaction) =>
             {
-                if (!item.Name.StartsWith(plan.Plugin.Id + ".", StringComparison.Ordinal) || item.Name.EndsWith('*') || IsWordOfHotel(plan.Plugin.Id)) {
+                if (!item.Name.StartsWith(plan.Plugin.Id + ".", StringComparison.Ordinal) || item.Name.EndsWith('*')) {
                     return item with { Keep = NotOfThePlugin };
+                }
+
+                if (PluginManifest.IsReserved(plan.Plugin.Id)) {
+                    return item with { Keep = KeyOfTheHotel };
+                }
+
+                if (connection.QuerySingleOrDefault<string>("SELECT plugin_id FROM plugin_permission_keys WHERE `key` = @Name FOR UPDATE", item, transaction) != plan.Plugin.Id) {
+                    return item with { Keep = NoRecord };
                 }
 
                 connection.Execute("SELECT `key` FROM acl_permissions WHERE `key` = @Name FOR UPDATE", item, transaction);
@@ -199,7 +207,7 @@ internal sealed partial class PluginPurge
                 }
 
                 connection.Execute("DELETE FROM role_permissions WHERE permission_key = @Name; DELETE FROM role_limits WHERE limit_key = @Name; "
-                    + "DELETE FROM user_permissions WHERE permission_key = @Name; DELETE FROM acl_permissions WHERE `key` = @Name", item, transaction);
+                    + "DELETE FROM user_permissions WHERE permission_key = @Name; DELETE FROM acl_permissions WHERE `key` = @Name; DELETE FROM plugin_permission_keys WHERE `key` = @Name", item, transaction);
 
                 return Gone(item);
             });

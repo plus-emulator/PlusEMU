@@ -27,7 +27,7 @@ public sealed class RconConnection : IDisposable
     };
 
     private readonly ILogger<RconConnection> _logger;
-    private readonly ICommandManager? _commands;
+    private readonly ICommandManager _commands;
     private readonly byte[]? _secret;
     private readonly byte[] _buffer = new byte[1024];
     private readonly object _gate = new();
@@ -38,9 +38,7 @@ public sealed class RconConnection : IDisposable
     private RequestState _state;
     private int _disposed;
 
-    public RconConnection(Socket socket, ILogger<RconConnection> logger, byte[]? secret) : this(socket, logger, null, TimeProvider.System, secret) { }
-
-    internal RconConnection(Socket socket, ILogger<RconConnection> logger, ICommandManager? commands, TimeProvider time, byte[]? secret = null)
+    internal RconConnection(Socket socket, ILogger<RconConnection> logger, ICommandManager commands, TimeProvider time, byte[]? secret = null)
     {
         _socket = socket;
         _logger = logger;
@@ -113,7 +111,7 @@ public sealed class RconConnection : IDisposable
 
                     var data = Encoding.Default.GetString(_buffer, 0, bytes);
 
-                    if (!Commands.Parse(data)) {
+                    if (!_commands.Parse(data)) {
                         _logger.LogError("Failed to execute a MUS command. Raw data: {Data}", ForTheLog(data));
                     }
 
@@ -158,8 +156,6 @@ public sealed class RconConnection : IDisposable
     /// <summary>The words after "plugins" can hold the code of a purge, which goes in no log.</summary>
     private static string ForTheLog(string data) => data.TrimStart().StartsWith("plugins", StringComparison.OrdinalIgnoreCase) ? "plugins" : data;
 
-    private ICommandManager Commands => _commands ?? PlusEnvironment.RconSocket.GetCommands();
-
     private void ProcessJsonRequest()
     {
         _state = RequestState.Processing;
@@ -188,7 +184,7 @@ public sealed class RconConnection : IDisposable
                 return;
             }
 
-            var acknowledged = request?.Command == null ? null : Commands.Acknowledged(request.Command);
+            var acknowledged = request?.Command == null ? null : _commands.Acknowledged(request.Command);
 
             if (!Valid(request, acknowledged != null ? MaxRequestBytes : MaxLegacyParameterLength, acknowledged is PluginRconCommand)) {
                 Reject(InvalidRequest);
@@ -205,7 +201,7 @@ public sealed class RconConnection : IDisposable
 
             var legacy = request!.Command + Convert.ToChar(1) + string.Join(':', request.Parameters!);
 
-            if (!Commands.Parse(legacy)) {
+            if (!_commands.Parse(legacy)) {
                 Reject($"RCON command '{request.Command}' was rejected.");
 
                 return;

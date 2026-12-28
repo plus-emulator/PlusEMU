@@ -9,6 +9,10 @@ namespace Plus.Communication.RCON;
 public class RconSocket : IRconSocket
 {
     internal const int MinimumSecretLength = 32;
+
+    /// <summary>How many callers are answered at the same time. The next ones wait in line.</summary>
+    internal const int MostOpenConnections = 64;
+
     private IReadOnlyList<string> _allowedConnections = [];
     private byte[]? _secret;
     private readonly ICommandManager _commands;
@@ -22,6 +26,9 @@ public class RconSocket : IRconSocket
         _connectionLogger = connectionLogger;
     }
 
+    /// <summary>Where the socket listens, or null before <see cref="Init"/>.</summary>
+    internal EndPoint? EndPoint { get; private set; }
+
     public void Init(RconConfiguration configuration)
     {
         _secret = ReadSecret(configuration, _logger);
@@ -32,6 +39,7 @@ public class RconSocket : IRconSocket
             var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
             listener.Bind(new IPEndPoint(IPAddress.Parse(configuration.Hostname), configuration.Port));
             listener.Listen(0);
+            EndPoint = listener.LocalEndPoint;
             listener.BeginAccept(OnCallBack, listener);
         }
         catch (Exception e) {
@@ -50,7 +58,7 @@ public class RconSocket : IRconSocket
             var ip = (socket.RemoteEndPoint as IPEndPoint)?.Address.ToString();
 
             if (ip != null && _allowedConnections.Contains(ip)) {
-                new RconConnection(socket, _connectionLogger, _secret);
+                new RconConnection(socket, _connectionLogger, _commands, TimeProvider.System, _secret);
             }
             else {
                 socket.Close();
@@ -62,8 +70,6 @@ public class RconSocket : IRconSocket
 
         listener.BeginAccept(OnCallBack, listener);
     }
-
-    public ICommandManager GetCommands() => _commands;
 
     internal static byte[]? ReadSecret(RconConfiguration configuration, ILogger logger)
     {

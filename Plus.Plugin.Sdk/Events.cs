@@ -70,7 +70,7 @@ public sealed record PlayerChatted(IPlayer Player, RoomId RoomId, string Text, C
     /// </summary>
     public IPlayer? Target { get; init; }
 
-    /// <summary>The players the hotel sent this line to, the speaker included.</summary>
+    /// <summary>The players the hotel sent this line to. The speaker is in it unless a Wired rule hides the line from the speaker too.</summary>
     public IReadOnlyList<PlayerId> HeardBy { get; init; } = [];
 }
 

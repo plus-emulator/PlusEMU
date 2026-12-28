@@ -66,6 +66,7 @@ internal static class EventCodec
                 return new PlayerChatted(plugin.Player(line.PlayerId), new(line.RoomId), line.Text, (ChatKind)line.Kind)
                 {
                     Target = plugin.Players.Find(line.TargetId) is { } target ? plugin.Player(target) : null,
+                    HeardBy = [.. line.HeardBy.Select(id => new PlayerId(id))],
                 };
             case PluginEventType.PlayerStepped:
                 var step = WireCodec.Decode<StepLine>(body);

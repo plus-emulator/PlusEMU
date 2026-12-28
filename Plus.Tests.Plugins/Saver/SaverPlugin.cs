@@ -27,7 +27,7 @@ public sealed class SaverPlugin : PluginBase
 
         foreach (var player in _players.Online) {
             var counts = player.Data<Counts>();
-            counts.Text = mode switch { "change" => "stopped", "bad" => new string('y', 300), _ => counts.Text };
+            counts.Text = mode switch { "change" => "stopped", "bad" => new string('y', 300), "throws" => "throws", _ => counts.Text };
         }
 
         if (mode == "loose") {
@@ -51,7 +51,9 @@ public sealed class Counts
 {
     public PlayerId PlayerId { get; set; }
     public long Chats { get; set; }
-    public string Text { get; set; } = "";
+
+    /// <summary>A row that cannot be read while it has the text "throws".</summary>
+    public string Text { get => field == "throws" ? throw new InvalidOperationException("the row failed on purpose") : field; set; } = "";
 }
 
 public sealed class ChatHandler : IEventHandler<PlayerChatted>

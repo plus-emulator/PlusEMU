@@ -231,6 +231,30 @@ public sealed class PluginConfirmedSaveTests
         Assert.Equal((2L, "stopped"), saver.Saved(42));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARowThatCannotBeReadFailsTheStopAtOnceAndSaysWhy(bool inStopCode)
+    {
+        await using var saver = (await SaverHotel.Started()).StopCode(inStopCode ? "throws" : "");
+        saver.Chat(42, inStopCode ? "one" : "throws");
+        await PluginHarness.Until(() => saver.Status is { EventsInProcess: 0, EventsWaiting: 0 }, "the plugin handled the line");
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+
+        var failed = await saver.Stop("5d0e");
+
+        Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds, 0, 4);
+        Assert.Equal(("failed", "Active"), (failed.Text("result"), failed.Text("state")));
+        Assert.Contains("InvalidOperationException: the row failed on purpose", failed.Text("reason"));
+        Assert.Contains(saver.Hotel.Harness.Hotel.Logs, line => line is { Plugin: "saver", Level: PluginLogLevel.Error } && line.Message.Contains("the row failed on purpose"));
+
+        saver.StopCode("");
+        saver.Chat(42, "two");
+        await PluginHarness.Until(() => saver.Counts() == "chats=2 text=two", "the plugin goes on");
+        Assert.Equal("done", (await saver.Stop("77aa")).Text("result"));
+        Assert.Equal((2L, "two"), saver.Saved(42));
+    }
+
     [Fact]
     public async Task NothingOfThePluginRunsAfterItsLastSave()
     {

@@ -415,7 +415,7 @@ internal sealed partial class FakeHotel : IPluginEnvironment
     public HashSet<string> HotelFurni { get; } = ["furnisher_slow"];
 
     /// <summary>The furniture rows that plugins added, by item name.</summary>
-    public ConcurrentDictionary<string, (string Plugin, FurniRowSpec Row)> FurniRows { get; } = new();
+    public ConcurrentDictionary<string, (string Plugin, long Install, FurniRowSpec Row)> FurniRows { get; } = new();
 
     /// <summary>The names of plugin interactions and balls that were new, in the order in which they came.</summary>
     public ConcurrentQueue<string> FurniNamesAdded { get; } = new();
@@ -427,10 +427,10 @@ internal sealed partial class FakeHotel : IPluginEnvironment
         }
     }
 
-    public RegistrationOutcome AddFurniRow(string pluginId, FurniRowSpec row)
+    public RegistrationOutcome AddFurniRow(PluginInstallation plugin, FurniRowSpec row)
     {
         lock (HotelFurni) {
-            return HotelFurni.Contains(row.ItemName) || !FurniRows.TryAdd(row.ItemName, (pluginId, row)) ? new(true, "", "exists") : new(true, "", "added");
+            return HotelFurni.Contains(row.ItemName) || !FurniRows.TryAdd(row.ItemName, (plugin.Id, plugin.Install, row)) ? new(true, "", "exists") : new(true, "", "added");
         }
     }
 }

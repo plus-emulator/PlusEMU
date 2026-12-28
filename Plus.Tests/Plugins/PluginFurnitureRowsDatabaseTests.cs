@@ -29,11 +29,11 @@ public sealed class PluginFurnitureRowsDatabaseTests
             await database.ExecuteAsync("INSERT INTO furniture (item_name, public_name, type, sprite_id, interaction_type, width) VALUES ('tfrow_hotel', 'Hotel', 's', 500, 'default', 3)");
             var rows = new PluginFurnitureRows(new HabbiconDatabaseTests.TestDatabase(connection));
 
-            var added = rows.Add(new FurniRowSpec("tfrow_lamp", "tfrow_lamp", "Lamp", 0, 2, 1, true, false, false));
-            var again = rows.Add(new FurniRowSpec("tfrow_lamp", "tfrow_other", "Other", 0, 1, 1, false, false, true));
-            var hotel = rows.Add(new FurniRowSpec("tfrow_hotel", "tfrow_lamp", "Taken", 0, 1, 1, false, false, true));
-            var poster = rows.Add(new FurniRowSpec("tfrow_poster", "tfrow_poster", "Poster", 1, 1, 1, false, false, true));
-            var next = rows.Add(new FurniRowSpec("tfrow_next", "tfrow_next", "Next", 0, 1, 1, false, false, true));
+            var added = rows.Add(new("tfrow", 0), new FurniRowSpec("tfrow_lamp", "tfrow_lamp", "Lamp", 0, 2, 1, true, false, false));
+            var again = rows.Add(new("tfrow", 0), new FurniRowSpec("tfrow_lamp", "tfrow_other", "Other", 0, 1, 1, false, false, true));
+            var hotel = rows.Add(new("tfrow", 0), new FurniRowSpec("tfrow_hotel", "tfrow_lamp", "Taken", 0, 1, 1, false, false, true));
+            var poster = rows.Add(new("tfrow", 0), new FurniRowSpec("tfrow_poster", "tfrow_poster", "Poster", 1, 1, 1, false, false, true));
+            var next = rows.Add(new("tfrow", 0), new FurniRowSpec("tfrow_next", "tfrow_next", "Next", 0, 1, 1, false, false, true));
 
             Assert.NotNull(added);
             Assert.Null(again);
@@ -81,7 +81,7 @@ public sealed class PluginFurnitureRowsDatabaseTests
                 {
                     start.Wait();
 
-                    return rows.Add(new FurniRowSpec($"tfrow_{round}_{i}", "default", "Row", 0, 1, 1, false, false, false));
+                    return rows.Add(new("tfrow", 0), new FurniRowSpec($"tfrow_{round}_{i}", "default", "Row", 0, 1, 1, false, false, false));
                 })).ToArray();
                 start.Set();
                 await Task.WhenAll(adds);

@@ -76,7 +76,7 @@ internal sealed partial class PluginManager
         RegistrationOutcome outcome;
 
         try {
-            outcome = _environment.AddFurniRow(pluginId, row);
+            outcome = _environment.AddFurniRow(new(pluginId, 0), row);
         }
         catch (Exception e) {
             _logger.LogError(e, "The furniture row {Row} of plugin {Plugin} could not be added", row.ItemName, pluginId);

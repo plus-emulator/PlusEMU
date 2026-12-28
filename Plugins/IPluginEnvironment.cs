@@ -135,7 +135,7 @@ internal interface IPluginEnvironment
     /// Adds the furniture row of a plugin when the hotel has no furni with its item name. A row of the hotel is never changed.
     /// The value of an accepted outcome is "added" or "exists".
     /// </summary>
-    RegistrationOutcome AddFurniRow(string pluginId, FurniRowSpec row) => new(false, "This hotel takes no furniture rows from plugins.", "");
+    RegistrationOutcome AddFurniRow(PluginInstallation plugin, FurniRowSpec row) => new(false, "This hotel takes no furniture rows from plugins.", "");
 
     // Rooms API of plugins. A room or player that does not exist answers not found.
 

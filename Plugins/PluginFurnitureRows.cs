@@ -5,6 +5,10 @@ using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
 
+/// <summary>One installation of a plugin.</summary>
+/// <param name="Install">The number that the start list and the marker of the folder have, or 0 for a plugin that the owner uploaded.</param>
+internal readonly record struct PluginInstallation(string Id, long Install);
+
 /// <summary>Adds the furniture rows that plugins declare to the table <c>furniture</c>.</summary>
 internal sealed class PluginFurnitureRows(IDatabase database)
 {
@@ -18,14 +22,14 @@ internal sealed class PluginFurnitureRows(IDatabase database)
     /// Adds the row when the hotel has no furni with its item name, and returns the new row. Null when the name is taken.
     /// The new row gets the next free sprite id of its kind from <see cref="FirstSpriteId"/> up, so the owner can give the client a furni with that id.
     /// </summary>
-    public DataTable? Add(FurniRowSpec row)
+    public DataTable? Add(PluginInstallation plugin, FurniRowSpec row)
     {
         lock (_gate) {
-            return AddAlone(row);
+            return AddAlone(plugin, row);
         }
     }
 
-    private DataTable? AddAlone(FurniRowSpec row)
+    private DataTable? AddAlone(PluginInstallation plugin, FurniRowSpec row)
     {
         using var connection = database.Connection();
         connection.Open();

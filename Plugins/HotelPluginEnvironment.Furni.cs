@@ -37,13 +37,13 @@ internal sealed partial class HotelPluginEnvironment
         }
     }
 
-    public RegistrationOutcome AddFurniRow(string pluginId, FurniRowSpec row)
+    public RegistrationOutcome AddFurniRow(PluginInstallation plugin, FurniRowSpec row)
     {
         if (FurnitureRows == null) {
             return new(false, "This hotel takes no furniture rows from plugins.", "");
         }
 
-        if (FurnitureRows.Add(row) is not { } added) {
+        if (FurnitureRows.Add(plugin, row) is not { } added) {
             return new(true, "", "exists");
         }
 

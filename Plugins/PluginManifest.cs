@@ -177,7 +177,7 @@ internal static class PluginManifestReader
         byte[] json;
 
         try {
-            using var file = File.OpenRead(assemblyPath);
+            using var file = PluginFolder.Open(assemblyPath);
             using var image = new PEReader(file);
             json = ReadResource(image) ?? throw new PluginRejectedException($"The file has no {ResourceName}. Build the plugin with the Plus plugin SDK.");
         }

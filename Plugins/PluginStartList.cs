@@ -35,7 +35,7 @@ internal sealed partial record PluginStartList(IReadOnlyDictionary<string, Start
     public static PluginStartList Read(string path)
     {
         try {
-            return Parse(File.ReadAllBytes(path));
+            return Parse(PluginFolder.ReadAll(path));
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) {
             return new(NoPlugins, new HashSet<string>(), Missing);
@@ -134,12 +134,8 @@ internal sealed record PluginMarker(string Id, long Install)
 
         var file = Path.Combine(folder, FileName);
 
-        if (PluginFolder.IsSpecial(file)) {
-            return Broken;
-        }
-
         try {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(file), new() { AllowDuplicateProperties = false });
+            using var document = JsonDocument.Parse(PluginFolder.ReadAll(file), new() { AllowDuplicateProperties = false });
 
             return new(document.RootElement.GetProperty("id").GetString() ?? "", document.RootElement.GetProperty("install").GetInt64());
         }
@@ -167,7 +163,8 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
     public const string OtherFiles = "The plugin files are not the files that the start list names.";
     public const string OldAfterNew = "The new version ran, and the version before it may not be able to use its data.";
     public const string HoldsLink = "The plugin folder holds a link. A marketplace plugin can only have real files and folders.";
-    public const string HoldsSpecialFile = "The plugin folder holds a special file, such as a pipe. A marketplace plugin can only have real files and folders.";
+    public const string HoldsPipe = "The plugin folder holds a special file, such as a pipe.";
+    public const string HoldsSpecialFile = HoldsPipe + " A marketplace plugin can only have real files and folders.";
     public const string BadFileName = "The name of a file in the plugin folder is not valid text.";
 
     /// <summary>The rule for everything that the files themselves do not decide.</summary>
@@ -233,7 +230,7 @@ internal static class PluginFilesHash
                 return null;
             }
 
-            using var content = File.OpenRead(file);
+            using var content = PluginFolder.Open(file);
             lines.Add((Encoding.UTF8.GetBytes(path), $"{path}\t{content.Length}\t{Convert.ToHexStringLower(SHA256.HashData(content))}\n"));
         }
 

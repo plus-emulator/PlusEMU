@@ -76,6 +76,8 @@ Plus Manager writes a start list for the plugins that it installs. The emulator 
 
 The emulator runs a copy of the files. It checks the copy before it starts the process, and again right before the process gets it.
 
+A folder that you uploaded yourself cannot hold a special file, such as a pipe, either. Take the file out and run `plugins reload <id>`.
+
 When the start list is missing or broken, a plugin that the list named before stays a marketplace plugin until the emulator stops, also when its marker is gone.
 
 A plugin that you upload yourself has no marker and is not in the list. These rules do not apply to it.

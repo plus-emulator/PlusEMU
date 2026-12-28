@@ -102,7 +102,18 @@ internal sealed class PluginStaging
 
     /// <summary>Returns the staged copy of the plugin DLL. The same files always give the same copy.</summary>
     /// <param name="fresh">True to copy again also when there is a copy. A plugin process could have changed that one.</param>
+    /// <exception cref="PluginRejectedException">The folder holds a special file.</exception>
     public string Stage(PluginCandidate candidate, bool fresh = false)
+    {
+        try {
+            return Copy(candidate, fresh);
+        }
+        catch (SpecialFileException) {
+            throw new PluginRejectedException(candidate.Marker == null ? PluginStartRule.HoldsPipe : PluginStartRule.HoldsSpecialFile);
+        }
+    }
+
+    private string Copy(PluginCandidate candidate, bool fresh)
     {
         var id = candidate.Manifest?.Id ?? throw new InvalidOperationException("Only a plugin with a manifest can be staged.");
         var files = SourceFiles(candidate);
@@ -118,7 +129,7 @@ internal sealed class PluginStaging
         foreach (var (relative, source) in files) {
             var destination = Path.Combine(temporary, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(source, destination);
+            PluginFolder.Copy(source, destination);
         }
 
         File.WriteAllBytes(Path.Combine(temporary, CompleteMarker), []);
@@ -190,7 +201,8 @@ internal sealed class PluginStaging
         foreach (var (relative, source) in files) {
             hash.AppendData(Encoding.UTF8.GetBytes(relative.Replace('\\', '/')));
             hash.AppendData([0]);
-            hash.AppendData(SHA256.HashData(File.ReadAllBytes(source)));
+            using var content = PluginFolder.Open(source);
+            hash.AppendData(SHA256.HashData(content));
         }
 
         return Convert.ToHexStringLower(hash.GetHashAndReset())[..16];
@@ -213,7 +225,7 @@ internal sealed class PluginStateFile
     public PluginOwnerChoices Read()
     {
         try {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(_path));
+            using var document = JsonDocument.Parse(PluginFolder.ReadAll(_path));
 
             return new(Names(document.RootElement, "disabled"), Names(document.RootElement, "runAlone"));
         }

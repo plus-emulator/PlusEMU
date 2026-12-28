@@ -262,6 +262,62 @@ public sealed class PluginPurgeEstimateTests
         Assert.Equal(("keep", "no_rule"), (answer.Item("resource", "figure_effect_9").Text("action"), answer.Item("resource", "figure_effect_9").Text("reasonCode")));
     }
 
+    [FoundationSchemaDatabaseTheory]
+    [InlineData("targeted_offers", "INSERT INTO targeted_offers (catalog_offer_id, description) VALUES (20, '')")]
+    [InlineData("club_gifts", "INSERT INTO club_gift_offers (offer_id) VALUES (20)")]
+    [InlineData("limited_offers", "INSERT INTO catalog_offer_limited (offer_id, stack) VALUES (20, 5)")]
+    [InlineData("catalog_promotions", "INSERT INTO catalog_promotions (item_type, offer_id) VALUES (1, 20)")]
+    [InlineData("catalog_pages", "INSERT INTO catalog_page_offers (page_id, offer_id) VALUES (11, 20)")]
+    public async Task ACatalogueOfferStaysWhileSomethingPointsAtIt(string what, string points)
+    {
+        await using var hotel = new PurgeHotel("off");
+        var lamp = hotel.Furniture("echo_lamp");
+        hotel.Data.Loose("""
+            INSERT INTO catalog_pages (id, caption) VALUES (10, 'Echo'), (11, 'Hotel'); INSERT INTO catalog_offers (id, localization_key) VALUES (20, 'echo_offer'), (21, 'echo_other');
+            INSERT INTO catalog_page_offers (page_id, offer_id) VALUES (10, 20), (10, 21); INSERT INTO catalog_offer_products (offer_id, position, product_type, furniture_id) VALUES (20, 0, 'furni', @lamp);
+            """, new { lamp });
+        hotel.Record("catalog_page", 10, "Echo");
+        hotel.Record("catalog_offer", 20, "echo_offer");
+        hotel.Record("catalog_offer", 21, "echo_other");
+        await hotel.Started();
+        var early = await hotel.Ask("plan", "3", "r0");
+        hotel.Data.Loose(points);
+
+        var offer = (await hotel.Ask("estimate")).Item("catalog_offer", "echo_offer");
+        Assert.Equal(("keep", "in_use", what + " 1"), (offer.Text("action"), offer.Text("reasonCode"), offer.Uses()));
+
+        // What came after the plan is seen right before the delete too.
+        await hotel.Ask("run", "r0", early.Text("code")!);
+        var status = await hotel.Over("r0");
+
+        Assert.Equal("done", status.Text("result"));
+        Assert.Equal(("in_use", what + " 1"), (status.Item("catalog_offer", "echo_offer").Text("reasonCode"), status.Item("catalog_offer", "echo_offer").Uses()));
+        Assert.Equal(["in_use", "in_use"], new[] { status.Item("catalog_page", "Echo"), status.Item("furniture", "echo_lamp") }.Select(item => item.Text("reasonCode")));
+        Assert.Equal(["echo_offer"], hotel.Data.List<string>("SELECT localization_key FROM catalog_offers"));
+        Assert.Equal(1, hotel.Data.Read<int>("SELECT (SELECT COUNT(*) FROM targeted_offers) + (SELECT COUNT(*) FROM club_gift_offers) + (SELECT COUNT(*) FROM catalog_offer_limited) + (SELECT COUNT(*) FROM catalog_promotions) + (SELECT COUNT(*) FROM catalog_page_offers WHERE page_id = 11)"));
+    }
+
+    [FoundationSchemaDatabaseTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACatalogueEntryWithAnotherNameStays(bool sinceThePlan)
+    {
+        await using var hotel = new PurgeHotel("off");
+        hotel.Data.Loose("INSERT INTO catalog_pages (id, caption) VALUES (10, 'Echo'); INSERT INTO catalog_offers (id, localization_key) VALUES (20, 'echo_offer')");
+        hotel.Record("catalog_page", 10, "Echo");
+        hotel.Record("catalog_offer", 20, "echo_offer");
+        await hotel.Started();
+        var plan = sinceThePlan ? await hotel.Ask("plan", "3", "r1") : default;
+        hotel.Data.Run("UPDATE catalog_pages SET caption = 'Throne room'; UPDATE catalog_offers SET localization_key = 'throne'");
+        plan = sinceThePlan ? plan : await hotel.Ask("plan", "3", "r1");
+
+        await hotel.Ask("run", "r1", plan.Text("code")!);
+        var status = await hotel.Over();
+
+        Assert.Equal(["catalog_offer keep changed_since", "catalog_page keep changed_since"], status.Items().Take(2).Select(item => $"{item.Text("kind")} {item.Text("action")} {item.Text("reasonCode")}"));
+        Assert.Equal(("throne", "Throne room"), (hotel.Data.Read<string>("SELECT localization_key FROM catalog_offers"), hotel.Data.Read<string>("SELECT caption FROM catalog_pages")));
+    }
+
     [FoundationSchemaDatabaseFact]
     public async Task ALongListComesInPages()
     {

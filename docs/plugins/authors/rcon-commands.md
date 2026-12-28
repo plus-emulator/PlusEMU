@@ -116,6 +116,8 @@ When no version is `Active` 5 minutes after the stop, the stop ends by itself an
 
 In every other case the plugin stays off until somebody starts it. The reason of the stop says what happened. An uploaded plugin starts again with the files in its folder.
 
+The stop stays `done` until the emulator knows how it ends. Then it answers `ended` with its reason, and `result` and `reasonCode` do not change any more. While the old version starts, a cancel of the stop comes too late and changes nothing.
+
 A start with `after` and the number of a stop that has `ended` is refused.
 
 ### Check marks

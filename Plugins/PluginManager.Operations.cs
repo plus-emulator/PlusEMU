@@ -139,7 +139,7 @@ internal sealed partial class PluginManager
                     group.Stopping = true;
                 }
             }
-            else if (operation is { IsStart: false, Result: OperationResult.Done }) {
+            else if (operation is { IsStart: false, Result: OperationResult.Done, Ending: false }) {
                 Settle(operation, OperationResult.Cancelled, PluginReason.None);
                 turn = _gate.WaitAsync();
             }
@@ -228,6 +228,9 @@ internal sealed partial class PluginManager
 
                 if (operation.Result == OperationResult.Running) {
                     Settle(operation, OperationResult.Failed, BrokeOff);
+                }
+                else if (operation.Ending) {
+                    Settle(operation, OperationResult.Ended, BrokeOff);
                 }
             }
 
@@ -333,7 +336,10 @@ internal sealed partial class PluginManager
                 return null;
             }
 
-            if (!history.IsLastStop(stop)) {
+            var isLast = history.IsLastStop(stop);
+            stop.Ending = true;
+
+            if (!isLast) {
                 return (OperationResult.Ended, LaterStop);
             }
 
@@ -341,11 +347,9 @@ internal sealed partial class PluginManager
                 return (OperationResult.Ended, WasOff);
             }
 
-            foreach (var earlier in history.Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done })) {
+            foreach (var earlier in history.Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done, Ending: false })) {
                 (earlier.Result, earlier.Reason) = (OperationResult.Ended, LaterStop);
             }
-
-            stop.Reason = WasOff;
 
             // What these calls write can still arrive, so no version may read the data now.
             if (callsRun) {
@@ -829,6 +833,9 @@ internal sealed partial class PluginManager
 
         /// <summary>When the time of this stop was over. The last calls of the plugin can hold its end up.</summary>
         public long? EndedAt;
+
+        /// <summary>True from the moment a stop starts to end. It holds nothing any more, and it stays done until its last result is known.</summary>
+        public bool Ending;
     }
 
     /// <summary>What happened to a plugin id since the emulator started. It stays when the files of the plugin are gone for a while.</summary>
@@ -893,7 +900,7 @@ internal sealed partial class PluginManager
 
         /// <summary>The last stop that has not ended. It took over every stop before it.</summary>
         private Operation? LastStop =>
-            Operations.LastOrDefault(operation => operation is { IsStart: false, GaveUp: false, Result: OperationResult.Running or OperationResult.Done });
+            Operations.LastOrDefault(operation => operation is { IsStart: false, GaveUp: false, Ending: false, Result: OperationResult.Running or OperationResult.Done });
 
         /// <summary>The stop that keeps the plugin off, or null. A start of the owner goes on, and so does a start that names no stop or this one.</summary>
         public Operation? Holding =>
@@ -938,7 +945,7 @@ internal sealed partial class PluginManager
         /// <param name="except">A stop that goes on holding, or null.</param>
         public void EndStops(Operation? except = null)
         {
-            var ended = Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done } && operation != except).ToList();
+            var ended = Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done, Ending: false } && operation != except).ToList();
 
             foreach (var stop in ended) {
                 (stop.Result, stop.Reason) = (OperationResult.Ended, stop == ended[^1] ? StartedAgain with { Text = StartedAgain.Text + TakeNotKept() } : StartedAgain);

@@ -40,7 +40,8 @@ public interface IPluginService
 
 /// <param name="Ok">False when the command failed or gave no answer in time.</param>
 /// <param name="Text">The text of the plugin for the RCON client, or why there is none.</param>
-public readonly record struct RconAnswer(bool Ok, string Text);
+/// <param name="Busy">True when the plugin takes no command at this moment. The RCON client can try again.</param>
+public readonly record struct RconAnswer(bool Ok, string Text, bool Busy = false);
 
 /// <summary>Runs the plugin manager as part of the hotel.</summary>
 internal sealed class PluginService : IPluginService, IStartable

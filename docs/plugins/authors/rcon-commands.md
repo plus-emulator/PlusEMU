@@ -35,7 +35,7 @@ The answer has the text of the plugin in `result`:
 ```
 
 - When the command throws, the answer has `status` 1 and `internal_error`. The error goes to the plugin log, not to the website.
-- When the plugin is not running, the answer is `busy`.
+- When the plugin is not running, the answer is `busy`. It is also `busy` while the plugin saves its data for a stop. The website can try again in a moment.
 
 ## The `plugins` command over RCON
 
@@ -75,7 +75,7 @@ How the commands meet each other:
 
 ### A stop with a confirmed save
 
-1. The emulator pauses the plugin. It gets no new events, commands or client messages, its timers do not fire, and new events wait for it.
+1. The emulator pauses the plugin. It gets no new events, commands, client messages or RCON commands, and its timers do not fire. New events and changed settings wait for it. Hooks still run: they answer questions that the hotel cannot put off. What a hook changes after the save of step 2 is saved in step 4.
 2. The plugin saves every changed row, also rows that an earlier save refused. The database takes all rows and the number of the last event, or nothing.
 3. **The save is not confirmed:** the pause ends and the same process goes on. The operation is `failed`, and `refused` names the rows that the database did not take. A second try saves them again.
 4. **The save is confirmed:** the plugin gets `StopAsync`. What that code changes is saved in the same way, the process ends and the operation is `done`. Nothing of the plugin runs after that save.

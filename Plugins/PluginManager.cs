@@ -119,7 +119,17 @@ internal sealed partial class PluginManager : IAsyncDisposable
             return null;
         }
 
-        var reply = await group.InvokeAsync(entry, InvokeKind.Rcon, WireCodec.Encode(new RconInvocation(command, arguments)), RconLimit);
+        Task<Reply?> asked;
+
+        lock (entry.EventGate) {
+            if (entry.Paused) {
+                return new(false, "The plugin saves its data for a stop. Try again in a moment.", Busy: true);
+            }
+
+            asked = group.InvokeAsync(entry, InvokeKind.Rcon, WireCodec.Encode(new RconInvocation(command, arguments)), RconLimit);
+        }
+
+        var reply = await asked;
 
         return reply switch
         {
@@ -211,9 +221,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
-    public void SettingChanged(string key, string value) => SendValue(InvokeKind.SettingChanged, key, value);
+    public void SettingChanged(string key, string value) => SendValue(EventItem.SettingChanged, key, value);
 
-    public void TextChanged(string key, string value) => SendValue(InvokeKind.TextChanged, key, value);
+    public void TextChanged(string key, string value) => SendValue(EventItem.TextChanged, key, value);
 
     /// <summary>Asks the plugins to stop and ends the plugin processes.</summary>
     public async Task StopAsync()
@@ -248,12 +258,22 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await StopAsync();
 
-    private void SendValue(InvokeKind kind, string key, string value)
+    private void SendValue(PluginEventType type, string key, string value)
     {
         var separator = key.IndexOf('.');
 
         if (separator > 0 && _entries.TryGetValue(key[..separator], out var entry) && entry is { State: PluginState.Active, Group: { } group }) {
-            group.Connection.Send(new Invoke(0, entry.Index, kind, WireCodec.Encode(new ValueChanged(key, value))));
+            var body = WireCodec.Encode(new ValueChanged(key, value));
+
+            lock (entry.EventGate) {
+                if (entry.Paused) {
+                    entry.Pending.Enqueue(new(type, body, 0, 0));
+                    entry.WaitingInvokes++;
+                }
+                else {
+                    group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body));
+                }
+            }
         }
     }
 
@@ -999,7 +1019,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public readonly ConcurrentDictionary<uint, bool> AskedTypes = new();
         public readonly Queue<EventItem> Pending = new();
 
-        /// <summary>How many of the waiting items are commands, client messages and ready signals. Changed under the event gate.</summary>
+        /// <summary>How many of the waiting items are commands, client messages, ready signals and changed values. Changed under the event gate.</summary>
         public int WaitingInvokes;
 
         /// <summary>Events that the plugin got and has not confirmed with a save. Only for a plugin with player data.</summary>

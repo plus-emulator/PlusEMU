@@ -596,7 +596,8 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     }
 
     /// <summary>
-    /// Holds the timers and, after what waits, saves every changed row or none. Then nothing of the plugin runs until a resume or a stop.
+    /// Holds the timers and, after what waits, saves every changed row or none. Then the queue of the plugin stands still until a resume or a stop.
+    /// Hooks do not run on that queue, so they go on.
     /// </summary>
     private void Pause(uint correlation)
     {

@@ -306,7 +306,7 @@ internal sealed partial class PluginManager
             }
 
             if (EventItem.IsInvoke(item.Type)) {
-                if (entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body)) == true) {
+                if (entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body)) == true && !EventItem.IsValue(item.Type)) {
                     entry.InvokesSent++;
                 }
 
@@ -691,7 +691,7 @@ internal sealed partial class PluginManager
     /// <param name="Type">
     /// An event type, <see cref="ListOfPlayers"/> for the place where the full list of players goes,
     /// <see cref="RowsOfGone"/> for the rows of players who logged out while the plugin was down (their ids are the body), <see cref="CheckMark"/>,
-    /// or one of the invoke types: a command of a player, a client message or a ready signal of a client part.
+    /// or one of the invoke types: a command of a player, a client message, a ready signal of a client part, or a changed setting or text.
     /// </param>
     /// <summary>What happened to the first waiting item: it was sent, it must be tried again, or this run of the sending is over.</summary>
     private enum Step
@@ -711,16 +711,23 @@ internal sealed partial class PluginManager
 
         /// <summary>An event that no plugin can ask for. The plugin process only puts it in the line and counts it.</summary>
         public const PluginEventType CheckMark = (PluginEventType)(ushort.MaxValue - 4);
+        public const PluginEventType SettingChanged = (PluginEventType)(ushort.MaxValue - 5);
+        public const PluginEventType TextChanged = (PluginEventType)(ushort.MaxValue - 6);
 
         /// <summary>True for what is made new for each process, so it is not kept across a process end.</summary>
         public static bool IsStep(PluginEventType type) => type is ListOfPlayers or RowsOfGone or CheckMark;
 
-        public static bool IsInvoke(PluginEventType type) => type is Command or ClientMessage or ClientReady;
+        public static bool IsInvoke(PluginEventType type) => type is Command or ClientMessage or ClientReady || IsValue(type);
+
+        /// <summary>True for a changed setting or text. The plugin process does not count it as handled.</summary>
+        public static bool IsValue(PluginEventType type) => type is SettingChanged or TextChanged;
 
         public static InvokeKind KindOf(PluginEventType type) => type switch
         {
             ClientMessage => InvokeKind.ClientMessage,
             ClientReady => InvokeKind.ClientReady,
+            SettingChanged => InvokeKind.SettingChanged,
+            TextChanged => InvokeKind.TextChanged,
             _ => InvokeKind.Command,
         };
     }

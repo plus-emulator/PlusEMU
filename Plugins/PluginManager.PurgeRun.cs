@@ -37,9 +37,7 @@ internal sealed partial class PluginManager
         IReadOnlyList<PurgePlan> plans;
 
         try {
-            plans = purge.Running();
-
-            foreach (var plan in plans.Where(plan => !plan.Begun).ToList()) {
+            foreach (var plan in purge.Running().Where(plan => !plan.Begun && !HasWorker(plan))) {
                 if (WhyNoPurge(plan.Plugin, plan.Removal) is { } reason) {
                     purge.Fail(plan, reason);
                 }
@@ -54,16 +52,21 @@ internal sealed partial class PluginManager
         }
 
         lock (_lock) {
-            foreach (var plan in plans) {
-                _purging[plan.Plugin.Id] = plan.Removal;
-            }
-
+            // A purge can have started here before the list could be read.
+            plans = plans.Where(plan => _purging.TryAdd(plan.Plugin.Id, plan.Removal)).ToList();
             _purgesAreRead = true;
         }
 
         foreach (var plan in plans) {
             _logger.LogInformation("The purge {Removal} of the plugin {Plugin} goes on", plan.Removal, plan.Plugin.Id);
             RunInBackground(purge, plan);
+        }
+
+        bool HasWorker(PurgePlan plan)
+        {
+            lock (_lock) {
+                return _purging.ContainsKey(plan.Plugin.Id);
+            }
         }
     }
 

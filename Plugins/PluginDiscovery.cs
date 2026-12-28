@@ -93,6 +93,9 @@ internal sealed class PluginStaging
 
     public PluginStaging(string stagingDirectory) => _directory = stagingDirectory;
 
+    /// <summary>Deletes a folder with all that is in it.</summary>
+    public Action<string> Delete { get; init; } = folder => Directory.Delete(folder, recursive: true);
+
     /// <summary>Returns the staged copy of the plugin DLL. The same files always give the same copy.</summary>
     /// <param name="fresh">True to copy again also when there is a copy. A plugin process could have changed that one.</param>
     public string Stage(PluginCandidate candidate, bool fresh = false)
@@ -117,7 +120,7 @@ internal sealed class PluginStaging
         File.WriteAllBytes(Path.Combine(temporary, CompleteMarker), []);
 
         if (Directory.Exists(target)) {
-            Directory.Delete(target, recursive: true);
+            Delete(target);
         }
 
         Directory.Move(temporary, target);

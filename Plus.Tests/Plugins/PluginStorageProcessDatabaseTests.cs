@@ -75,6 +75,40 @@ public sealed class PluginStorageProcessDatabaseTests
     }
 
     [FoundationSchemaDatabaseFact]
+    public async Task AnUpdateSavesEveryRowAndTheNewVersionGoesOnWithTheEventsOfTheTimeInBetween()
+    {
+        using var data = PluginTestDatabase.WholeHotel();
+        await using var hotel = new MarketplaceHotel(PluginHarness.RealLauncher(), options => options.PlayerDataSaveMs = 60_000).Install("saver");
+        hotel.Harness.Hotel.Database = new PluginStorage(data.Configuration, Options.Create(hotel.Harness.Options), NullLogger<PluginStorage>.Instance, TimeProvider.System);
+        hotel.Harness.Hotel.Online.Add(Frank);
+        await hotel.Started();
+        var events = new PluginEvents(hotel.Harness.Manager);
+        void Chat(params string[] lines) => Array.ForEach(lines, line => events.PlayerChatted(42, 15, line, Talk));
+        string? Saved() => data.Read<string>("SELECT CONCAT(Chats, ' ', Text) FROM plg_saver_counts WHERE PlayerId = 42");
+        void AssertSavedEvent(ulong last) => Assert.Equal(data.Read<ulong>("SELECT whole_event FROM plugin_storage_state WHERE plugin_id = 'saver'"), last);
+
+        Chat("one", "two");
+        var stop = await hotel.Do("saver", "5d0e", "stop", "saver", "5d0e");
+        Assert.Equal(("done", "2 two"), (stop.Text("result"), Saved()));
+        var first = stop.GetProperty("savedEvent").GetUInt64();
+        Assert.InRange(first, 2UL, ulong.MaxValue);
+        AssertSavedEvent(first);
+
+        Chat("three", "four");
+        Assert.Equal("2 two", Saved());
+        hotel.PutFiles("saver", content: "two");
+        hotel.List("saver");
+        var start = await hotel.Do("saver", "77aa", "start", "saver", "77aa", "after", "5d0e");
+        Assert.Equal(("done", MarketplaceHotel.HashOf(hotel.Folder("saver"))), (start.Text("result"), start.Text("files")));
+        await PluginHarness.Until(() => hotel.Harness.RunAndRead("saver", "saver") == "chats=4 text=four", "the new version has the rows and the events of the time in between");
+
+        var second = await hotel.Do("saver", "88bb", "stop", "saver", "88bb");
+        Assert.Equal(("done", "4 four"), (second.Text("result"), Saved()));
+        Assert.InRange(second.GetProperty("savedEvent").GetUInt64(), first + 2, ulong.MaxValue);
+        AssertSavedEvent(second.GetProperty("savedEvent").GetUInt64());
+    }
+
+    [FoundationSchemaDatabaseFact]
     public async Task AStopIsDoneOnlyWhenTheDatabaseHasEveryRow()
     {
         var server = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;

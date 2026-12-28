@@ -45,9 +45,14 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
     /// <summary>The keys of plugins that are gone, which a part of the hotel still asks for.</summary>
     private const string KeptPermissionsSql = "SELECT `key`, category, description FROM acl_permissions WHERE is_kept = 1";
 
+    /// <summary>A kept key ends when no part of the hotel asks for it any more.</summary>
+    private static readonly string EndKeptPermissionsSql = "UPDATE acl_permissions SET is_kept = 0 WHERE is_kept = 1"
+        + string.Concat(PermissionLocks.All.Select(place => $" AND NOT EXISTS (SELECT 1 FROM {place.Table} WHERE {place.Table}.{place.Column} = acl_permissions.`key`)"));
+
     public async Task Start()
     {
         using var connection = _database.Connection();
+        await connection.ExecuteAsync(EndKeptPermissionsSql).ConfigureAwait(false);
         var rows = (await connection.QueryAsync<RoleRow>(RolesSql).ConfigureAwait(false)).ToArray();
         var permissions = (await connection.QueryAsync<RolePermissionRow>(RolePermissionsSql).ConfigureAwait(false)).ToArray();
         var limits = (await connection.QueryAsync<RoleLimitRow>(RoleLimitsSql).ConfigureAwait(false)).ToArray();

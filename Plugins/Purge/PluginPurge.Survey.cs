@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using Dapper;
 using MySqlConnector;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.Plugins.Storage;
 
@@ -248,7 +249,7 @@ internal sealed partial class PluginPurge
         await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM items JOIN furniture ON furniture.id = items.base_item WHERE furniture.id IN @rows OR furniture.interaction_type IN @names",
             new { rows = furniture.Select(row => row.Target).ToArray(), names = registrations.Select(registration => registration.Name).ToArray() }, commandTimeout: SecondsForATable);
 
-    /// <summary>Writes down which plugin registered the keys. Without this a purge keeps them.</summary>
+    /// <summary>Writes down which plugin registered the keys. A purge keeps a key that nobody wrote down.</summary>
     public void NoteKeys(string plugin, IReadOnlyList<string> keys)
     {
         using var connection = _database.Connection();
@@ -256,6 +257,9 @@ internal sealed partial class PluginPurge
         using var transaction = connection.BeginTransaction();
         connection.Execute("INSERT INTO plugin_permission_keys (`key`, plugin_id, first_seen, last_seen) VALUES (@key, @plugin, UTC_TIMESTAMP(), UTC_TIMESTAMP()) ON DUPLICATE KEY UPDATE plugin_id = @plugin, last_seen = UTC_TIMESTAMP()",
             keys.Select(key => new { key, plugin }), transaction);
+
+        // The key has its plugin again. Without the mark it stops when the plugin is removed.
+        connection.Execute("UPDATE acl_permissions SET is_kept = 0 WHERE is_kept = 1 AND `key` IN @keys", new { keys }, transaction);
         transaction.Commit();
     }
 
@@ -294,13 +298,7 @@ internal sealed partial class PluginPurge
 
     /// <summary>The parts of the hotel that ask for a key. Without the key they would open for everybody or close for everybody.</summary>
     private static Task<List<PurgeUse>> NeedsOfKeyAsync(IDbConnection connection, IDbTransaction? transaction, string key, long[] goingPages) => UsesAsync(connection, transaction,
-    [
-        ("catalog_pages", "SELECT COUNT(*) FROM catalog_pages WHERE required_permission = @key AND id NOT IN @goingPages"),
-        ("navigator_categories", "SELECT COUNT(*) FROM navigator_categories WHERE required_permission = @key"),
-        ("room_models", "SELECT COUNT(*) FROM room_models WHERE required_permission = @key"),
-        ("chat_styles", "SELECT COUNT(*) FROM room_chat_styles WHERE required_permission = @key"),
-        ("badges", "SELECT COUNT(*) FROM badge_definitions WHERE required_right = @key"),
-    ], new { key, goingPages });
+        PermissionLocks.All.Select(place => (WhatPoints(place.Table), CountOf(place, "@key") + (place.Table == "catalog_pages" ? " AND id NOT IN @goingPages" : ""))), new { key, goingPages });
 
     private static Task<List<PurgeUse>> HoldersOfKeyAsync(IDbConnection connection, string key) => UsesAsync(connection, null,
     [
@@ -359,6 +357,8 @@ internal sealed partial class PluginPurge
         "crafting_altars_recipes" => "crafting_altars",
         "crafting_recipes_ingredients" => "crafting_ingredients",
         "room_music_disc_definitions" => "music_discs",
+        "room_chat_styles" => "chat_styles",
+        "badge_definitions" => "badges",
         "club_gift_offers" => "club_gifts",
         "catalog_offer_limited" => "limited_offers",
         _ => table,

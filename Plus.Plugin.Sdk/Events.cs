@@ -69,6 +69,9 @@ public sealed record PlayerChatted(IPlayer Player, RoomId RoomId, string Text, C
     /// and when the plugin does not know that player as online.
     /// </summary>
     public IPlayer? Target { get; init; }
+
+    /// <summary>The players the hotel sent this line to, the speaker included.</summary>
+    public IReadOnlyList<PlayerId> HeardBy { get; init; } = [];
 }
 
 /// <summary>A lossy event: the emulator drops it when the plugin is slow.</summary>

@@ -62,7 +62,7 @@ internal sealed class RecordingPluginEvents : IPluginEvents
 
     public void PlayerLeftRoom(int playerId, int roomId) => Add($"leave {playerId} room {roomId}");
 
-    public void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0)
+    public void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0, IReadOnlyList<int>? heardBy = null)
     {
         lock (_seen) {
             _chatTargets.Add(targetId);

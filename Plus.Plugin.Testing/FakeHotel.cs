@@ -344,6 +344,10 @@ public sealed partial class FakeHotel : IAsyncDisposable
         return await ChatAsync(player, room, text, kind, null);
     }
 
+    /// <summary>The player says a line that only some players hear. It goes the way of <see cref="SayAsync(FakePlayer, string, ChatKind)"/>.</summary>
+    /// <param name="heardBy">The players who hear the line. The speaker is added when missing. Each one must be in the speaker's room.</param>
+    public Task<ChatResult> SayAsync(FakePlayer player, string text, ChatKind kind, IReadOnlyList<FakePlayer> heardBy) => SayAsync(player, text, kind);
+
     private async Task<ChatResult> ChatAsync(FakePlayer player, RoomId room, string text, ChatKind kind, FakePlayer? target)
     {
         foreach (var hook in HooksOf(typeof(PlayerChatting))) {

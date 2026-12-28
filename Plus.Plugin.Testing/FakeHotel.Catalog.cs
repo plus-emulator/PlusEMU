@@ -16,7 +16,7 @@ public sealed partial class FakeHotel
     /// <summary>Adds a word that the hotel bans players for, with the text that takes its place.</summary>
     public void AddBannedWord(string word, string replacement) => _wordFilter.Add(word, replacement, true);
 
-    /// <summary>The player whispers to another player in their room. It goes the way of <see cref="SayAsync"/>, but a whisper runs no command.</summary>
+    /// <summary>The player whispers to another player in their room. It goes the way of <see cref="SayAsync(FakePlayer, string, ChatKind)"/>, but a whisper runs no command.</summary>
     public async Task<ChatResult> WhisperAsync(FakePlayer player, FakePlayer target, string text)
     {
         RequireRunning();

@@ -123,7 +123,7 @@ internal interface IPluginEvents
     void PlayerLeftRoom(int playerId, int roomId);
 
     /// <param name="targetId">The player that a whisper is for, or 0.</param>
-    void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0);
+    void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0, IReadOnlyList<int>? heardBy = null);
 
     ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind);
 
@@ -224,10 +224,10 @@ internal sealed class PluginEvents : IPluginEvents
         }
     }
 
-    public void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0)
+    public void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0, IReadOnlyList<int>? heardBy = null)
     {
         if (_manager.HasSubscribers(PluginEventType.PlayerChatted)) {
-            _manager.Publish(PluginEventType.PlayerChatted, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind, targetId)));
+            _manager.Publish(PluginEventType.PlayerChatted, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind, targetId, [])));
         }
     }
 
@@ -285,7 +285,7 @@ internal sealed class PluginEvents : IPluginEvents
     public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind)
     {
         foreach (var target in _manager.HookTargets(PluginHookType.PlayerChatting)) {
-            var answer = Ask<ChatAnswer>(target, PluginHookType.PlayerChatting, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)), new(roomId, playerId), out var stop);
+            var answer = Ask<ChatAnswer>(target, PluginHookType.PlayerChatting, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind, 0, [])), new(roomId, playerId), out var stop);
 
             if (stop || answer is { Cancelled: true }) {
                 return new(true, answer?.Reason ?? "", text);

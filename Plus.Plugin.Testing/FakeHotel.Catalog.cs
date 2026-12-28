@@ -23,7 +23,7 @@ public sealed partial class FakeHotel
         var room = RequireRoom(player);
 
         return RequireRoom(target) == room
-            ? await ChatAsync(player, room, text, ChatKind.Whisper, target)
+            ? await ChatAsync(player, room, text, ChatKind.Whisper, target, [target])
             : throw new InvalidOperationException($"{target} is in another room than {player}.");
     }
 }

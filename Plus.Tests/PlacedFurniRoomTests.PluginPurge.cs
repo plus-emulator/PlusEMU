@@ -57,7 +57,10 @@ public partial class PlacedFurniRoomTests
             // A reload of the furniture gives other definition objects than those of the placed furni.
             var loaded = new[] { box, ball, otherBox, otherBall }.Select((item, index) => new ItemDefinition
             {
-                Id = (uint)index + 1, ItemName = "plugin_furni", InteractionName = item.Definition.InteractionName, InteractionType = item.Definition.InteractionType,
+                Id = (uint)index + 1,
+                ItemName = "plugin_furni",
+                InteractionName = item.Definition.InteractionName,
+                InteractionType = item.Definition.InteractionType,
             }).ToDictionary(definition => definition.Id);
             var bridge = PurgeBridge(registrations, Proxy<IItemDataManager>((method, _) => method == "get_Items" ? loaded : throw new InvalidOperationException(method)));
             Assert.True(_room.GetWired().TryGet(box.Id, out _));

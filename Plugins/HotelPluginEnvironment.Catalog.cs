@@ -7,6 +7,10 @@ namespace Plus.Plugins;
 // The catalogue and the word filter, as plugins read them.
 internal sealed partial class HotelPluginEnvironment
 {
+    private readonly Lock _shownLock = new();
+    // The pages as plugins read them, kept until the next load.
+    private (CatalogLoad Load, CatalogPageData[] Pages)? _shown;
+
     public ICatalogManager? Catalog { get; init; }
     public IWordFilterManager? WordFilter { get; init; }
 
@@ -16,19 +20,20 @@ internal sealed partial class HotelPluginEnvironment
             return (0, []);
         }
 
-        while (true) {
-            var revision = Catalog.Revision;
-            var pages = Catalog.Pages.Where(page => page.Enabled).OrderBy(page => page.Id)
-                .Select(page => new CatalogPageData(page.Id, page.ParentId, page.Caption ?? "", [.. page.Texts])).ToArray();
+        lock (_shownLock) {
+            var load = Catalog.CurrentLoad;
 
-            // After a load in between, the pages and the revision may not belong together.
-            if (Catalog.Revision == revision) {
-                return (revision, pages);
+            if (_shown is not { } shown || !ReferenceEquals(shown.Load, load)) {
+                shown = (load, [.. load.Pages.Where(page => page.Enabled).OrderBy(page => page.Id)
+                    .Select(page => new CatalogPageData(page.Id, page.ParentId, page.Caption ?? "", [.. page.Texts]))]);
+                _shown = shown;
             }
+
+            return (load.Revision, shown.Pages);
         }
     }
 
-    public int CatalogRevision() => Catalog?.Revision ?? 0;
+    public int CatalogRevision() => Catalog?.CurrentLoad.Revision ?? 0;
 
     public (string Text, bool HasBannedWord) FilterText(string text, int roomId)
     {

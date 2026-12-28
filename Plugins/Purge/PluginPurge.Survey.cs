@@ -96,7 +96,7 @@ internal sealed partial class PluginPurge
     {
         var (table, name) = CatalogTable(kind);
 
-        return await connection.QueryAsync<CatalogRow>($"SELECT record.target_id AS Id, record.name AS Recorded, record.install AS Install, entry.`{name}` AS Name FROM plugin_records record "
+        return await connection.QueryAsync<CatalogRow>($"SELECT record.target_id AS Id, record.name AS Recorded, record.install AS Install, record.is_released AS IsReleased, entry.`{name}` AS Name FROM plugin_records record "
             + $"JOIN `{table}` entry ON entry.id = record.target_id WHERE record.kind = @kind AND record.plugin_id = @Id AND (@only IS NULL OR record.target_id = @only) ORDER BY record.target_id",
             new { kind = PurgeItem.Word(kind), plugin.Id, only }, transaction);
     }
@@ -104,7 +104,7 @@ internal sealed partial class PluginPurge
     private static (string Table, string Name) CatalogTable(PurgeKind kind) => kind == PurgeKind.CatalogOffer ? ("catalog_offers", "localization_key") : ("catalog_pages", "caption");
 
     private static PluginReason? WhyKept(PluginInstallation plugin, CatalogRow row) =>
-        MadeBy(plugin, row.Install) is { Code: not ReasonCode.None } other ? other : row.Name != row.Recorded ? OtherName : null;
+        MadeBy(plugin, row.Install, row.IsReleased) is { Code: not ReasonCode.None } other ? other : row.Name != row.Recorded ? OtherName : null;
 
     private static Task<List<PurgeUse>> UsesOfOfferAsync(IDbConnection connection, IDbTransaction? transaction, PluginInstallation plugin, long offer, List<(string Table, string Column)> foreignKeys) =>
         UsesAsync(connection, transaction, foreignKeys.Where(key => key.Table is not ("catalog_offer_products" or "catalog_page_offers")).Select(key => (WhatPoints(key.Table), CountOf(key, "@offer"))).Concat(
@@ -145,8 +145,9 @@ internal sealed partial class PluginPurge
 
     private static readonly PluginReason OtherName = new(ReasonCode.ChangedSince, "Kept, the row does not have the name that the plugin gave it.");
 
-    private static PluginReason MadeBy(PluginInstallation plugin, long install) =>
-        plugin.Install > 0 && plugin.Install == install ? PluginReason.None : new(ReasonCode.OtherInstallation, "Kept, another installation of the plugin made it.");
+    /// <param name="released">True when a purge of this id had to keep the row. No installation has it any more.</param>
+    private static PluginReason MadeBy(PluginInstallation plugin, long install, bool released) =>
+        plugin.Install > 0 && (released || plugin.Install == install) ? PluginReason.None : new(ReasonCode.OtherInstallation, "Kept, another installation of the plugin made it.");
 
     private static (PluginReason Why, List<PurgeUse> Uses)? InUse(List<PurgeUse> uses) =>
         uses.Count == 0 ? null : (new(ReasonCode.InUse, $"Still in use: {string.Join(", ", uses.Select(use => $"{use.Count} {use.What.Replace('_', ' ')}"))}."), uses);
@@ -314,7 +315,7 @@ internal sealed partial class PluginPurge
     private static async Task<List<PurgeItem>> FurnitureAsync(IDbConnection connection, PluginInstallation plugin, long[] goingOffers)
     {
         var prefix = plugin.Id + "_";
-        var recorded = await connection.QueryAsync<FurnitureRow>("SELECT furniture.id AS Id, furniture.item_name AS Name, furniture.sprite_id AS Sprite, furniture.type AS Type, record.name AS Recorded, record.install AS Install "
+        var recorded = await connection.QueryAsync<FurnitureRow>("SELECT furniture.id AS Id, furniture.item_name AS Name, furniture.sprite_id AS Sprite, furniture.type AS Type, record.name AS Recorded, record.install AS Install, record.is_released AS IsReleased "
             + "FROM plugin_records record JOIN furniture ON furniture.id = record.target_id WHERE record.kind = 'furniture' AND record.plugin_id = @Id ORDER BY furniture.id", plugin);
         var unknown = await connection.QueryAsync<FurnitureRow>("SELECT id AS Id, item_name AS Name, sprite_id AS Sprite, type AS Type FROM furniture WHERE LEFT(item_name, @length) = @prefix AND sprite_id >= @first "
             + "AND id NOT IN (SELECT target_id FROM plugin_records WHERE kind = 'furniture') ORDER BY id", new { length = prefix.Length, prefix, first = PluginFurnitureRows.FirstSpriteId });
@@ -339,7 +340,7 @@ internal sealed partial class PluginPurge
     }
 
     private static PluginReason? WhyKept(PluginInstallation plugin, FurnitureRow row) =>
-        MadeBy(plugin, row.Install) is { Code: not ReasonCode.None } other ? other
+        MadeBy(plugin, row.Install, row.IsReleased) is { Code: not ReasonCode.None } other ? other
         : row.Name != row.Recorded || !row.Name.StartsWith(plugin.Id + "_", StringComparison.Ordinal) ? OtherName
         : null;
 
@@ -409,6 +410,7 @@ internal sealed partial class PluginPurge
         public string Name { get; set; } = "";
         public string Recorded { get; set; } = "";
         public long Install { get; set; }
+        public bool IsReleased { get; set; }
     }
 
     private sealed class FurnitureRow
@@ -417,6 +419,7 @@ internal sealed partial class PluginPurge
         public string Name { get; set; } = "";
         public string? Recorded { get; set; }
         public long Install { get; set; }
+        public bool IsReleased { get; set; }
         public int Sprite { get; set; }
         public string Type { get; set; } = "";
     }

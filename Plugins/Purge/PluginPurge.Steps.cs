@@ -28,8 +28,20 @@ internal sealed partial class PluginPurge
         Change("UPDATE plugin_purges SET reason_code = @code, reason = @Text, changed_at = UTC_TIMESTAMP() " + OnePlan + " AND state = 'running'", plan, problem);
 
     /// <param name="reason">What is left to say about a purge that is over, or <see cref="PluginReason.None"/>.</param>
-    public void Finish(PurgePlan plan, PluginReason reason) =>
-        Change("UPDATE plugin_purges SET state = 'done', reason_code = @code, reason = @Text, changed_at = UTC_TIMESTAMP() " + OnePlan + " AND state = 'running' AND begun = 1", plan, reason);
+    public void Finish(PurgePlan plan, PluginReason reason)
+    {
+        using var connection = _database.Connection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        var values = new { plan.Plugin.Id, plan.Plugin.Install, removal = plan.Removal, code = PluginReason.Word(reason.Code), reason.Text };
+
+        // The installation is over. What it leaves can go with a later purge of the same id, when nothing points at it any more.
+        if (connection.Execute($"UPDATE plugin_purges SET state = 'done', reason_code = @code, reason = @Text, changed_at = UTC_TIMESTAMP() {OnePlan} AND state = 'running' AND begun = 1", values, transaction) > 0) {
+            connection.Execute("UPDATE plugin_records SET is_released = 1 WHERE plugin_id = @Id AND install = @Install", values, transaction);
+        }
+
+        transaction.Commit();
+    }
 
     /// <summary>
     /// The name that the folders of a purge get before they are deleted. Only the emulator chooses it, so no folder that comes later has it.
@@ -228,7 +240,7 @@ internal sealed partial class PluginPurge
     {
         // A foreign key needs this row to stand still, so nothing new can point at it until the end of the transaction. What was on its way is waited for.
         var row = connection.QuerySingleOrDefault<FurnitureRow>("SELECT id AS Id, item_name AS Name, sprite_id AS Sprite, type AS Type FROM furniture WHERE id = @Target FOR UPDATE", item, transaction);
-        var record = connection.QuerySingleOrDefault<(string? Name, long Install)>("SELECT name, install FROM plugin_records WHERE kind = 'furniture' AND target_id = @Target AND plugin_id = @Id FOR UPDATE",
+        var record = connection.QuerySingleOrDefault<(string? Name, long Install, bool IsReleased)>("SELECT name, install, is_released FROM plugin_records WHERE kind = 'furniture' AND target_id = @Target AND plugin_id = @Id FOR UPDATE",
             new { item.Target, plan.Plugin.Id }, transaction);
 
         if (record.Name == null) {
@@ -236,7 +248,7 @@ internal sealed partial class PluginPurge
         }
 
         if (row != null) {
-            (row.Recorded, row.Install) = record;
+            (row.Recorded, row.Install, row.IsReleased) = record;
 
             if (WhyKept(plan.Plugin, row) is { } why) {
                 return item with { Keep = why };

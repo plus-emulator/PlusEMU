@@ -238,10 +238,10 @@ public sealed class PluginPurgeRunTests
 
         await hotel.Hotel.Do("echo", "o2", "stop", "echo", "o2");
         hotel.Hotel.List("echo", "off", 4);
-        Assert.Equal(("refused", "other_install"), Result(await hotel.Ask("run", "r1", code)));
+        Assert.Equal(("refused", "list_other_installation"), Result(await hotel.Ask("run", "r1", code)));
 
         hotel.Hotel.WriteList("broken");
-        Assert.Equal(("refused", "list_refused"), Result(await hotel.Ask("run", "r1", code)));
+        Assert.Equal(("refused", "list_broken"), Result(await hotel.Ask("run", "r1", code)));
         Assert.Equal(before, hotel.LeftOf("echo"));
 
         hotel.Hotel.List("echo", "off", PurgeHotel.Install);

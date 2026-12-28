@@ -243,15 +243,15 @@ public sealed class PluginOperationTests
     }
 
     [Theory]
-    [InlineData("blocked", "The start list blocks this plugin.")]
-    [InlineData("off", "The start list says that this plugin is off.")]
-    public async Task AStartThatTheListDoesNotAllowFailsWithTheReason(string state, string reason)
+    [InlineData("blocked", "The start list blocks this plugin.", "list_blocked")]
+    [InlineData("off", "The start list says that this plugin is off.", "list_off")]
+    public async Task AStartThatTheListDoesNotAllowFailsWithTheReason(string state, string reason, string code)
     {
         await using var hotel = await new MarketplaceHotel().Install("echo", state).Started();
 
         var status = await hotel.Do("echo", "77aa", "start", "echo", "77aa");
 
-        Assert.Equal(("failed", reason, "list_refused"), (status.Text("result"), status.Text("reason"), status.Text("reasonCode")));
+        Assert.Equal(("failed", reason, code), (status.Text("result"), status.Text("reason"), status.Text("reasonCode")));
         Assert.False(status.Ran());
         Assert.Equal(0, Processes(hotel));
     }
@@ -288,7 +288,7 @@ public sealed class PluginOperationTests
         hotel.PutFiles("echo", content: "two");
         var refused = await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
         Assert.Equal(("failed", "The plugin files are not the files that the start list names."), (refused.Text("result"), refused.Text("reason")));
-        Assert.Equal("list_refused", refused.Text("reasonCode"));
+        Assert.Equal("other_files", refused.Text("reasonCode"));
         Assert.False(refused.Ran());
         Assert.Equal(old, refused.Text("files"));
         Assert.Equal("done", (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));

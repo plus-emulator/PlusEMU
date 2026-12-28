@@ -73,8 +73,8 @@ public sealed class PluginPurgeEstimateTests
         Assert.Equal((1L, 5L), (answer.Total("furniture"), answer.Total("keptFurniture")));
         Assert.Equal("remove", answer.Item("furniture", "echo_lamp").Text("action"));
         Assert.Equal(("keep", "Kept, no record says who made it.", "no_record"), Verdict("echo_old"));
-        Assert.Equal("other_installation", Verdict("echo_before").Code);
-        Assert.Equal("other_installation", Verdict("echo_uploaded").Code);
+        Assert.Equal("record_other_installation", Verdict("echo_before").Code);
+        Assert.Equal("record_other_installation", Verdict("echo_uploaded").Code);
         Assert.Equal("changed_since", Verdict("echo_renamed").Code);
         Assert.Equal("changed_since", Verdict("throne_of_the_hotel").Code);
         Assert.DoesNotContain(answer.Items(), item => item.Text("name") == "echo_tank");

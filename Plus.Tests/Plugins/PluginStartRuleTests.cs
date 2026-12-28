@@ -58,18 +58,18 @@ public sealed class PluginStartRuleTests
     }
 
     [Theory]
-    [InlineData("no list", "The start list is missing.")]
-    [InlineData("broken list", "The start list is broken.")]
-    [InlineData("not named", "The start list does not name this plugin.")]
-    [InlineData("no marker", "The plugin folder has no .managed marker.")]
-    [InlineData("broken marker", "The .managed marker is broken.")]
-    [InlineData("other id", "The .managed marker does not agree with the start list.")]
-    [InlineData("other install", "The .managed marker does not agree with the start list.")]
-    [InlineData("other hash", "The plugin files are not the files that the start list names.")]
-    [InlineData("changed file", "The plugin files are not the files that the start list names.")]
-    [InlineData("extra file", "The plugin files are not the files that the start list names.")]
-    [InlineData("blocked", "The start list blocks this plugin.")]
-    public async Task AMarketplacePluginThatTheListDoesNotAllowNeverGetsAProcess(string fault, string reason)
+    [InlineData("no list", "The start list is missing.", "list_missing")]
+    [InlineData("broken list", "The start list is broken.", "list_broken")]
+    [InlineData("not named", "The start list does not name this plugin.", "list_not_named")]
+    [InlineData("no marker", "The plugin folder has no .managed marker.", "other_marker")]
+    [InlineData("broken marker", "The .managed marker is broken.", "other_marker")]
+    [InlineData("other id", "The .managed marker does not agree with the start list.", "other_marker")]
+    [InlineData("other install", "The .managed marker does not agree with the start list.", "other_marker")]
+    [InlineData("other hash", "The plugin files are not the files that the start list names.", "other_files")]
+    [InlineData("changed file", "The plugin files are not the files that the start list names.", "other_files")]
+    [InlineData("extra file", "The plugin files are not the files that the start list names.", "other_files")]
+    [InlineData("blocked", "The start list blocks this plugin.", "list_blocked")]
+    public async Task AMarketplacePluginThatTheListDoesNotAllowNeverGetsAProcess(string fault, string reason, string code)
     {
         await using var hotel = new MarketplaceHotel().Install("keeper").Install("echo");
         hotel.Harness.Add("faulty");
@@ -114,6 +114,7 @@ public sealed class PluginStartRuleTests
         await hotel.Started();
 
         await AssertRefused(hotel, "echo", reason);
+        Assert.Equal(code, (await hotel.Ask("status", "echo")).Text("reasonCode"));
         Assert.DoesNotContain(hotel.Fake!.Children, child => child.Group == "echo");
         Assert.Equal(PluginState.Active, hotel.Harness.Status("faulty").State);
         Assert.Equal(["faulty"], hotel.Harness.Manager.List().Where(plugin => plugin.Group == "plugins").Select(plugin => plugin.Id));
@@ -125,6 +126,7 @@ public sealed class PluginStartRuleTests
         await using var hotel = await new MarketplaceHotel().Install("echo", "off").Started();
 
         await AssertRefused(hotel, "echo", "The start list says that this plugin is off.", PluginState.Stopped);
+        Assert.Equal("list_off", (await hotel.Ask("status", "echo")).Text("reasonCode"));
         Assert.Empty(hotel.Fake!.Children);
     }
 

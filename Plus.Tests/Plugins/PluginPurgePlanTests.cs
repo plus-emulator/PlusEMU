@@ -77,11 +77,11 @@ public sealed class PluginPurgePlanTests
     {
         await using var hotel = await new PurgeHotel("off").Started();
 
-        Assert.Equal(("refused", "other_install"), Result(await hotel.Ask("plan", "2", "r1")));
-        Assert.Equal(("refused", "other_install"), Result(await hotel.Ask("plan", "4", "r1")));
+        Assert.Equal(("refused", "list_other_installation"), Result(await hotel.Ask("plan", "2", "r1")));
+        Assert.Equal(("refused", "list_other_installation"), Result(await hotel.Ask("plan", "4", "r1")));
 
         hotel.Hotel.PutFiles("echo", install: 4);
-        Assert.Equal(("refused", "other_install"), Result(await hotel.Ask("plan", "3", "r1")));
+        Assert.Equal(("refused", "other_marker"), Result(await hotel.Ask("plan", "3", "r1")));
 
         Directory.Delete(hotel.Hotel.Folder("echo"), recursive: true);
         Assert.Equal(("planned", ""), Result(await hotel.Ask("plan", "3", "r1")));
@@ -94,11 +94,11 @@ public sealed class PluginPurgePlanTests
         await using var hotel = await new PurgeHotel("off").Started();
         hotel.FillFor("guide");
 
-        Assert.Equal(("refused", "list_refused"), Result(await hotel.Hotel.Ask("purge", "guide", "plan", "1", "r1")));
+        Assert.Equal(("refused", "list_not_named"), Result(await hotel.Hotel.Ask("purge", "guide", "plan", "1", "r1")));
         hotel.Hotel.WriteList("{ broken");
-        Assert.Equal(("refused", "list_refused"), Result(await hotel.Ask("plan", "3", "r1")));
+        Assert.Equal(("refused", "list_broken"), Result(await hotel.Ask("plan", "3", "r1")));
         File.Delete(hotel.Hotel.StartList);
-        Assert.Equal(("refused", "list_refused"), Result(await hotel.Ask("plan", "3", "r1")));
+        Assert.Equal(("refused", "list_missing"), Result(await hotel.Ask("plan", "3", "r1")));
     }
 
     [FoundationSchemaDatabaseFact]

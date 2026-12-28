@@ -588,6 +588,90 @@ public sealed class PluginStopEndTests
         await update.UntilGot("one");
     }
 
+    private const string OneDropped = "1 event was dropped, because the buffer for events was full.";
+
+    [Fact]
+    public async Task ACancelSaysHowManyEventsTheStopDropped()
+    {
+        await using var update = await Update.Stopped(options => options.EventBuffer = 1);
+        update.Chat("one");
+        update.Chat("two");
+
+        await update.Hotel.Ask("cancel", "5d0e");
+        await update.UntilGot("one");
+
+        await PluginHarness.Until(() => update.Hotel.Ask("cancel", "5d0e").Result.Text("reason") == OneDropped, "the cancelled stop says what it dropped");
+        await AssertCountsFromZero(update);
+    }
+
+    [Fact]
+    public async Task ACancelDuringThePauseSaysHowManyEventsWereDropped()
+    {
+        await using var update = await Update.Running(options => options.EventBuffer = 1);
+        var pause = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        update.Process.BeforeAnswer = (_, invoke) => invoke.Kind == InvokeKind.Pause ? pause.Task : Task.FromResult<string?>(null);
+        await update.Hotel.Ask("stop", "echo", "5d0e");
+        await PluginHarness.Until(() => update.Process.Invokes.Any(invoke => invoke.Kind == InvokeKind.Pause), "the plugin is asked to pause");
+        update.Chat("one");
+        update.Chat("two");
+        await update.Hotel.Ask("cancel", "5d0e");
+        pause.SetResult(null);
+
+        var stop = await update.Hotel.Settled("echo", "5d0e");
+
+        Assert.Equal(("cancelled", OneDropped), (stop.Text("result"), stop.Text("reason")));
+        await update.UntilGot("one");
+        update.Process.BeforeAnswer = null;
+        await AssertCountsFromZero(update);
+    }
+
+    [Fact]
+    public async Task AStopWhoseLastSaveIsRefusedSaysHowManyEventsWereDropped()
+    {
+        await using var update = await Update.Running(options => options.EventBuffer = 1);
+        update.Process.BeforeAnswer = (_, invoke) =>
+        {
+            if (invoke.Kind != InvokeKind.Stop) {
+                return Task.FromResult<string?>(null);
+            }
+
+            update.Chat("one");
+            update.Chat("two");
+
+            return Task.FromResult<string?>("The last save was refused.");
+        };
+
+        var stop = await update.Hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+
+        Assert.Equal(("failed", "Active"), (stop.Text("result"), stop.Text("state")));
+        Assert.EndsWith(" " + OneDropped, stop.Text("reason"));
+        await AssertCountsFromZero(update);
+    }
+
+    [Fact]
+    public async Task ACancelLeavesTheCountToTheStopThatTookOver()
+    {
+        await using var update = await Update.Stopped(options => options.EventBuffer = 1);
+        update.Chat("one");
+        update.Chat("two");
+        await update.Stop("66bb");
+
+        await update.Hotel.Ask("cancel", "5d0e");
+        var stop = await update.Ended("66bb", RunsAgain);
+
+        Assert.EndsWith(" " + OneDropped, stop.Text("reason"));
+        Assert.Equal("", (await update.Hotel.Ask("cancel", "5d0e")).Text("reason"));
+    }
+
+    /// <summary>A later stop that drops nothing says nothing about dropped events.</summary>
+    private static async Task AssertCountsFromZero(Update update)
+    {
+        await update.Hotel.Harness.WaitFor("echo", PluginState.Active);
+        await update.Stop("66bb");
+        Assert.Equal("done", (await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa")).Text("result"));
+        Assert.Equal("The plugin started again.", (await update.Hotel.Ask("stop", "echo", "66bb")).Text("reason"));
+    }
+
     [Fact]
     public async Task AnUploadedPluginStartsAgain()
     {

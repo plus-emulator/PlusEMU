@@ -44,7 +44,7 @@ public sealed class PluginOperationTests
             process.BeforeAnswer = async (self, invoke) =>
             {
                 if (invoke.Kind == InvokeKind.Pause) {
-                    var refused = Enumerable.Range(1, rows).Select(player => new RefusedRow(0, player, new string('r', 2000))).ToArray();
+                    var refused = Enumerable.Range(1, rows).Select(player => new RefusedRow(0, player, new string('r', 600))).ToArray();
                     await self.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, true, 0, [], refused)));
                 }
 

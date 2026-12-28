@@ -254,6 +254,39 @@ public sealed class PluginConfirmedSaveTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task AnEmulatorThatStopsDuringAStopLosesNothing(int save)
+    {
+        await using var saver = (await SaverHotel.Started()).StopCode("change");
+        saver.Chat(42, "one");
+        Assert.Equal("chats=1 text=one", saver.Counts());
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        saver.Store.HoldSave = first;
+        await saver.Hotel.Ask("stop", "saver", "5d0e");
+        await PluginHarness.Until(() => Volatile.Read(ref saver.Store.SavesHeld) == 1, "the save of the pause is on its way");
+        saver.Store.HoldSave = hold;
+
+        if (save == 2) {
+            first.SetResult();
+            await PluginHarness.Until(() => Volatile.Read(ref saver.Store.SavesHeld) == 2, "the save after the stop code is on its way");
+        }
+
+        var over = saver.Hotel.Harness.Manager.StopAsync();
+        saver.Store.HoldSave = null;
+        first.TrySetResult();
+        hold.SetResult();
+        await over.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(("done", "Stopped"), ((await saver.Hotel.Ask("stop", "saver", "5d0e")).Text("result"), saver.Status.State.ToString()));
+        Assert.Equal((1L, "stopped"), saver.Saved(42));
+        await saver.Hotel.Ask("cancel", "5d0e");
+        await Task.Delay(200);
+        Assert.Equal((PluginState.Stopped, 0, 1), (saver.Status.State, saver.Status.ProcessId, saver.Stops));
+    }
+
+    [Theory]
     [InlineData("cancel")]
     [InlineData("time")]
     public async Task APauseThatIsUndoneLosesNothing(string end)
@@ -363,9 +396,7 @@ public sealed class PluginPauseTests
             return null;
         });
         var process = hotel.Fake!.Current;
-        var events = new PluginEvents(hotel.Harness.Manager);
-        events.PlayerChatted(42, 15, "one", 0);
-        events.PlayerChatted(42, 15, "two", 0);
+        await process.GotChats(hotel.Harness.Manager, 2);
 
         var status = await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
 
@@ -392,7 +423,7 @@ public sealed class PluginPauseTests
 
             return null;
         });
-        new PluginEvents(hotel.Harness.Manager).PlayerChatted(42, 15, "one", 0);
+        await hotel.Fake!.Current.GotChats(hotel.Harness.Manager, 1);
 
         var status = await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
 
@@ -400,6 +431,43 @@ public sealed class PluginPauseTests
         Assert.NotEqual("", status.Text("reason"));
         await PluginHarness.Until(() => hotel.Fake!.Children.Count == 2 && hotel.Harness.Status("echo").State == PluginState.Active, "the plugin runs again");
         Assert.Equal("failed", (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));
+
+        // An event comes again only when no save had it, and then once.
+        new PluginEvents(hotel.Harness.Manager).PlayerChatted(42, 15, "after", 0);
+        ulong[] expected = during == nameof(InvokeKind.Pause) ? [1, 2] : [2];
+        await PluginHarness.Until(() => Numbers().Contains(2UL), "the new process has the new event");
+        Assert.Equal(expected, Numbers());
+
+        ulong[] Numbers() => hotel.Fake!.Current.EventsSeen.Where(seen => seen is { Plugin: 0, Type: (ushort)PluginEventType.PlayerChatted }).Select(seen => seen.Sequence).ToArray();
+    }
+
+    [Theory]
+    [InlineData(null, "cancelled")]
+    [InlineData("The last save was refused.", "failed")]
+    public async Task ACancelDuringTheLastSaveBringsThePluginBack(string? problem, string result)
+    {
+        MarketplaceHotel? hotel = null;
+        await using var owned = hotel = await Echo(async (process, invoke) =>
+        {
+            switch (invoke.Kind) {
+                case InvokeKind.Pause:
+                    return await Save(process, 1, 1);
+                case InvokeKind.Stop:
+                    Assert.Equal("running", (await hotel!.Ask("cancel", "5d0e")).Text("result"));
+
+                    return await Save(process, 2, 1) ?? problem;
+                default:
+                    return null;
+            }
+        });
+        await hotel.Fake!.Current.GotChats(hotel.Harness.Manager, 1);
+
+        var status = await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+
+        Assert.Equal(result, status.Text("result"));
+        await PluginHarness.Until(() => hotel.Fake.Children.Count == 2 && hotel.Harness.Status("echo").State == PluginState.Active, "the plugin runs again");
+        await hotel.Fake.Current.GotChats(hotel.Harness.Manager, 1);
+        Assert.Equal(result, (await hotel.Ask("cancel", "5d0e")).Text("result"));
     }
 
     [Fact]

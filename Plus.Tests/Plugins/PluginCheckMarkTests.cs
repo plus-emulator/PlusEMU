@@ -120,15 +120,24 @@ public sealed class PluginCheckMarkTests
     [Fact]
     public async Task APluginThatIsStoppedGetsNoMarkAndNoneIsKeptForTheNextVersion()
     {
-        await using var hotel = await Hotel().Install("echo").Started();
-        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        await using var hotel = await Hotel(process => process.Declare = [Stats]).Install("echo").Started();
+
+        // The login waits for the rows of the player, and the mark waits behind it when the stop comes.
+        hotel.Harness.Hotel.Store.FailLoads = true;
+        new PluginEvents(hotel.Harness.Manager).PlayerLoggedIn(PluginHarness.Frank);
+        _clock.Advance(Every);
+        Assert.Equal(2, hotel.Harness.Status("echo").EventsWaiting);
+        Assert.Equal("done", (await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e", "now")).Text("result"));
         _clock.Advance(Every * 3);
-        Assert.Equal(0, hotel.Harness.Status("echo").EventsWaiting);
+        Assert.Equal(1, hotel.Harness.Status("echo").EventsWaiting);
+        hotel.Harness.Hotel.Store.FailLoads = false;
 
         await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
+        Chat(hotel, "one");
 
-        Assert.Empty(Sent(hotel));
-        Assert.Equal(0UL, await Done(hotel));
+        // The line of chat comes last, so everything before it has arrived too.
+        await PluginHarness.Until(() => Sent(hotel).Any(seen => seen.Type == (ushort)PluginEventType.PlayerChatted), "the new version has the line of chat");
+        Assert.Equal([(ushort)PluginEventType.PlayerLoggedIn, (ushort)PluginEventType.PlayerChatted], Sent(hotel).Select(seen => seen.Type));
     }
 
     [Fact]

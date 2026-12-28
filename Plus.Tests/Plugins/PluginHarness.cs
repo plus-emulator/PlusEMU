@@ -15,12 +15,13 @@ internal sealed class PluginHarness : IAsyncDisposable
 {
     public static readonly PlayerSnapshot Frank = new(42, "Frank", "hr-100-61", "M", "hello", 15);
 
-    public PluginHarness(Action<PluginOptions>? configure = null, IPluginProcessLauncher? launcher = null)
+    public PluginHarness(Action<PluginOptions>? configure = null, IPluginProcessLauncher? launcher = null, TimeProvider? clock = null)
     {
         Root = Directory.CreateTempSubdirectory("plus-plugins-").FullName;
         Options = new() { Directory = Root, StartSeconds = 20, StopSeconds = 5, FirstRestartDelayMs = 50, LongestRestartDelayMs = 400 };
         configure?.Invoke(Options);
         Launcher = launcher ?? RealLauncher();
+        Clock = clock ?? TimeProvider.System;
         Manager = NewManager();
     }
 
@@ -28,6 +29,7 @@ internal sealed class PluginHarness : IAsyncDisposable
     public PluginOptions Options { get; }
     public FakeHotel Hotel { get; } = new();
     public IPluginProcessLauncher Launcher { get; }
+    public TimeProvider Clock { get; }
     public PluginManager Manager { get; private set; }
 
     public static string Executable => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Plus Emulator.exe" : "Plus Emulator");
@@ -49,7 +51,7 @@ internal sealed class PluginHarness : IAsyncDisposable
         return this;
     }
 
-    public PluginManager NewManager() => Manager = new(Options, Launcher, Hotel, NullLogger.Instance, TimeProvider.System);
+    public PluginManager NewManager() => Manager = new(Options, Launcher, Hotel, NullLogger.Instance, Clock);
 
     public async Task<PluginHarness> Started()
     {

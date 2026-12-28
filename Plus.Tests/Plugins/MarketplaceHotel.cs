@@ -12,14 +12,14 @@ internal sealed class MarketplaceHotel : IAsyncDisposable
 {
     private readonly JsonObject _entries = [];
 
-    public MarketplaceHotel(IPluginProcessLauncher? launcher = null, Action<PluginOptions>? configure = null)
+    public MarketplaceHotel(IPluginProcessLauncher? launcher = null, Action<PluginOptions>? configure = null, TimeProvider? clock = null)
     {
         Fake = launcher == null ? new() : launcher as FakeLauncher;
         Harness = new(options =>
         {
             options.StartList = Path.Combine(options.Directory, ".marketplace", "managed.json");
             configure?.Invoke(options);
-        }, launcher ?? Fake);
+        }, launcher ?? Fake, clock);
     }
 
     public PluginHarness Harness { get; }
@@ -45,9 +45,16 @@ internal sealed class MarketplaceHotel : IAsyncDisposable
     }
 
     /// <summary>Writes the entry of a plugin with the hash of the files that are in its folder now.</summary>
-    public MarketplaceHotel List(string id, string state = "on", int install = 1, string? files = null)
+    /// <param name="before">The hash of the version that an update replaces.</param>
+    public MarketplaceHotel List(string id, string state = "on", int install = 1, string? files = null, string? before = null, bool afterRun = false)
     {
-        _entries[id] = new JsonObject { ["install"] = install, ["files"] = files ?? HashOf(Folder(id)), ["state"] = state };
+        var entry = new JsonObject { ["install"] = install, ["files"] = files ?? HashOf(Folder(id)), ["state"] = state };
+
+        if (before != null) {
+            entry["before"] = new JsonObject { ["files"] = before, ["afterRun"] = afterRun };
+        }
+
+        _entries[id] = entry;
         WriteList(new JsonObject { ["format"] = 1, ["plugins"] = _entries.DeepClone() }.ToJsonString());
 
         return this;

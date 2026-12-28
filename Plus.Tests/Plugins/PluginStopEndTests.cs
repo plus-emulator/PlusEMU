@@ -1,0 +1,465 @@
+using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
+using Plus.Plugin.Protocol;
+using Plus.Plugins;
+using Xunit;
+
+namespace Plus.Tests.Plugins;
+
+/// <summary>A stop ends by itself when no version runs in time after it. The version from before the stop then comes back when its data still fits.</summary>
+public sealed class PluginStopEndTests
+{
+    private const string Hash = "sha256:9c9b484849d4ce14d83244b3ae0740dfb5b4fba0574eb261229b80ea2dce282b";
+    private const string Other = "sha256:0000000000000000000000000000000000000000000000000000000000000000";
+    private const string NoVersionRan = "No version ran in time after the stop.";
+    private const string RunsAgain = NoVersionRan + " The version from before it runs again.";
+    private const string StaysOff = NoVersionRan + " The plugin stays off. ";
+    private const string OldAfterNew = "The new version ran, and the version before it may not be able to use its data.";
+    private const string OtherFiles = "The plugin files are not the files that the start list names.";
+
+    private static readonly TimeSpan Hold = TimeSpan.FromMinutes(5);
+
+    /// <summary>A hotel whose plugin "echo" runs, and the clock that decides when a stop ends.</summary>
+    private sealed class Update : IAsyncDisposable
+    {
+        public readonly FakeTimeProvider Clock = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        public readonly MarketplaceHotel Hotel;
+
+        /// <summary>Why a new process does not start its plugin, or null.</summary>
+        public volatile string? Fails;
+
+        /// <summary>Runs in a new process before the start of its plugin fails.</summary>
+        public Action<FakePluginProcess>? BeforeItFails;
+        public string Old = "";
+
+        private Update(Action<PluginOptions>? configure) =>
+            Hotel = new(new FakeLauncher(process =>
+            {
+                process.Events = ["PlayerChatted"];
+
+                if (Fails is { } fails) {
+                    process.BeforeAnswer = (_, invoke) =>
+                    {
+                        if (invoke.Kind == InvokeKind.Start) {
+                            BeforeItFails?.Invoke(process);
+                        }
+
+                        return Task.FromResult(invoke.Kind == InvokeKind.Start ? fails : null);
+                    };
+                }
+            }), configure, Clock);
+
+        public FakePluginProcess Process => Hotel.Fake!.Current;
+        public PluginStatus Echo => Hotel.Harness.Status("echo");
+        public int Processes => Hotel.Fake!.Children.Count(child => child.Group == "echo");
+
+        public static async Task<Update> Running(Action<PluginOptions>? configure = null)
+        {
+            var update = new Update(configure);
+            await update.Hotel.Install("echo").Started();
+            update.Old = MarketplaceHotel.HashOf(update.Hotel.Folder("echo"));
+
+            return update;
+        }
+
+        public static async Task<Update> Stopped(Action<PluginOptions>? configure = null)
+        {
+            var update = await Running(configure);
+            await update.Stop("5d0e");
+
+            return update;
+        }
+
+        public async Task Stop(string operation) => Assert.Equal("done", (await Hotel.Do("echo", operation, "stop", "echo", operation)).Text("result"));
+
+        /// <summary>Puts the new files in place, and names both versions in the start list.</summary>
+        public void Replace(bool afterRun, string state = "on")
+        {
+            Hotel.PutFiles("echo", content: "two");
+            Hotel.List("echo", state, before: Old, afterRun: afterRun);
+        }
+
+        /// <summary>The new version gets a process and does not start.</summary>
+        public async Task NewVersionFails()
+        {
+            Fails = "It threw on purpose.";
+            var status = await Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
+            Assert.Equal(("failed", true), (status.Text("result"), status.Ran()));
+            Assert.NotEqual(Old, status.Text("files"));
+            Fails = null;
+        }
+
+        /// <summary>Lets the time of the stop pass, and waits until the emulator has put things right.</summary>
+        public async Task<JsonElement> Ended(string operation = "5d0e", string reason = NoVersionRan)
+        {
+            Clock.Advance(Hold);
+            JsonElement stop = default;
+            await PluginHarness.Until(() => (stop = Hotel.Ask("stop", "echo", operation).Result).Text("result") == "ended" && stop.Text("reason")!.StartsWith(reason), "the stop has ended");
+
+            return stop;
+        }
+
+        public void Chat(string line) => new PluginEvents(Hotel.Harness.Manager).PlayerChatted(42, 15, line, 0);
+
+        public Task UntilGot(string lines) => PluginHarness.Until(() => string.Join(",", Process.EventsSeen
+            .Where(seen => seen.Type == (ushort)PluginEventType.PlayerChatted && seen.Plugin != PluginChannel.NoPlugin)
+            .Select(seen => WireCodec.Decode<ChatLine>(seen.Body).Text)) == lines, $"the process got {lines}");
+
+        public async Task AssertOldRuns()
+        {
+            Assert.Equal(PluginState.Active, Echo.State);
+            Assert.Equal(Old, (await Hotel.Ask("status", "echo")).Text("files"));
+        }
+
+        public ValueTask DisposeAsync() => Hotel.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task TheOldVersionComesBackWithTheKeptEventsWhenNoStartCame()
+    {
+        await using var update = await Update.Stopped();
+        update.Chat("one");
+        update.Replace(afterRun: false);
+
+        update.Clock.Advance(Hold - TimeSpan.FromSeconds(1));
+        await Task.Delay(200);
+        Assert.Equal(("done", 1), ((await update.Hotel.Ask("stop", "echo", "5d0e")).Text("result"), update.Processes));
+
+        update.Clock.Advance(TimeSpan.FromSeconds(1));
+        var stop = await update.Ended(reason: RunsAgain);
+
+        Assert.Equal((RunsAgain, "Active", update.Old), (stop.Text("reason"), stop.Text("state"), stop.Text("files")));
+        await update.UntilGot("one");
+        update.Chat("two");
+        await update.UntilGot("one,two");
+        Assert.Equal(2, update.Processes);
+    }
+
+    [Theory]
+    [InlineData("other files")]
+    [InlineData("no folder")]
+    [InlineData("the old files in place")]
+    public async Task TheOldVersionComesBackWhenNoCodeOfTheNewOneRan(string fault)
+    {
+        await using var update = await Update.Stopped();
+        update.Chat("one");
+        update.Replace(afterRun: false);
+
+        switch (fault) {
+            case "other files":
+                update.Hotel.PutFiles("echo", content: "three");
+                break;
+            case "no folder":
+                Directory.Delete(update.Hotel.Folder("echo"), recursive: true);
+                break;
+            case "the old files in place":
+                update.Hotel.PutFiles("echo");
+                break;
+        }
+
+        var start = await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
+        Assert.Equal(("failed", false), (start.Text("result"), start.Ran()));
+        await update.Ended(reason: RunsAgain);
+
+        await update.AssertOldRuns();
+        await update.UntilGot("one");
+    }
+
+    [Fact]
+    public async Task TheOldVersionComesBackAfterTheNewOneRanWhenTheListSaysThatItMay()
+    {
+        await using var update = await Update.Stopped();
+        update.Chat("one");
+        update.Replace(afterRun: true);
+        await update.NewVersionFails();
+
+        await update.Ended(reason: RunsAgain);
+
+        await update.AssertOldRuns();
+        await update.UntilGot("one");
+    }
+
+    [Fact]
+    public async Task ThePluginStaysOffAfterTheNewVersionRanWhenTheOldOneMayNotReadItsData()
+    {
+        await using var update = await Update.Stopped();
+        update.Hotel.Install("keeper");
+        update.Chat("one");
+        update.Replace(afterRun: false);
+        await update.NewVersionFails();
+
+        var stop = await update.Ended(reason: StaysOff);
+
+        Assert.Equal((StaysOff + OldAfterNew, "Stopped", 2), (stop.Text("reason"), stop.Text("state"), update.Processes));
+        Assert.False(update.Hotel.Harness.Manager.HasSubscribers(PluginEventType.PlayerChatted));
+
+        // Only the owner or Plus Manager starts it again, not a command for another plugin.
+        await update.Hotel.Run("reload", "keeper");
+        Assert.Equal((PluginState.Active, PluginState.Stopped, 2), (update.Hotel.Harness.Status("keeper").State, update.Echo.State, update.Processes));
+        Assert.Equal(OldAfterNew, update.Echo.Detail);
+
+        await update.Hotel.Run("reload", "echo");
+        Assert.Equal(PluginState.Active, update.Echo.State);
+    }
+
+    [Theory]
+    [InlineData("not named", StaysOff + OtherFiles)]
+    [InlineData("blocked", StaysOff + "The start list blocks this plugin.")]
+    [InlineData("off", StaysOff + "The start list says that this plugin is off.")]
+    [InlineData("copy changed", StaysOff + OtherFiles)]
+    public async Task ThePluginStaysOffWhenTheListDoesNotAllowTheOldFiles(string fault, string reason)
+    {
+        await using var update = await Update.Stopped();
+        update.Replace(afterRun: true, fault is "blocked" or "off" ? fault : "on");
+
+        if (fault == "not named") {
+            update.Hotel.List("echo", before: Hash, afterRun: true);
+        }
+        else if (fault == "copy changed") {
+            File.WriteAllText(Assert.Single(Directory.GetFiles(Path.Combine(update.Hotel.Harness.Root, ".staging"), "content.txt", SearchOption.AllDirectories)), "changed by a plugin");
+        }
+
+        var stop = await update.Ended(reason: StaysOff);
+
+        Assert.Equal((reason, "Stopped", 1), (stop.Text("reason"), stop.Text("state"), update.Processes));
+    }
+
+    [Theory]
+    [InlineData("off before")]
+    [InlineData("disabled by the owner")]
+    public async Task APluginThatWasOffStaysOff(string when)
+    {
+        await using var update = await Update.Running();
+
+        if (when == "off before") {
+            await update.Hotel.Run("disable", "echo");
+        }
+
+        await update.Stop("5d0e");
+
+        if (when != "off before") {
+            await update.Hotel.Run("disable", "echo");
+        }
+
+        var stop = await update.Ended();
+
+        Assert.Equal((NoVersionRan, "Stopped", 1), (stop.Text("reason"), stop.Text("state"), update.Processes));
+    }
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("enable")]
+    [InlineData("cancel")]
+    public async Task NothingComesBackLaterWhenThePluginRanInTime(string way)
+    {
+        await using var update = await Update.Stopped();
+
+        if (way == "start") {
+            update.Replace(afterRun: true);
+            Assert.Equal("done", (await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e")).Text("result"));
+        }
+        else {
+            await update.Hotel.Run(way, way == "cancel" ? "5d0e" : "echo");
+            await update.Hotel.Harness.WaitFor("echo", PluginState.Active);
+        }
+
+        var before = await update.Hotel.Ask("stop", "echo", "5d0e");
+        update.Clock.Advance(Hold * 2);
+        await Task.Delay(300);
+
+        Assert.Equal((PluginState.Active, 2), (update.Echo.State, update.Processes));
+        Assert.Equal(before.Text("reason"), (await update.Hotel.Ask("stop", "echo", "5d0e")).Text("reason"));
+    }
+
+    [Fact]
+    public async Task ALaterStopTakesOverTheTimeOfTheFirst()
+    {
+        await using var update = await Update.Stopped();
+        update.Clock.Advance(TimeSpan.FromMinutes(3));
+        await update.Stop("66bb");
+
+        update.Clock.Advance(TimeSpan.FromMinutes(2));
+        await PluginHarness.Until(() => update.Hotel.Ask("stop", "echo", "5d0e").Result.Text("result") == "ended", "the first stop has ended");
+        await Task.Delay(200);
+        Assert.Equal(("done", 1), ((await update.Hotel.Ask("stop", "echo", "66bb")).Text("result"), update.Processes));
+
+        await update.Ended("66bb", RunsAgain);
+        await update.AssertOldRuns();
+    }
+
+    [Fact]
+    public async Task AStopAfterAFailedStartStillBringsTheOldVersionBack()
+    {
+        await using var update = await Update.Stopped();
+        update.Replace(afterRun: true);
+        await update.NewVersionFails();
+        await update.Stop("66bb");
+
+        await update.Ended("66bb", RunsAgain);
+
+        await update.AssertOldRuns();
+    }
+
+    [Fact]
+    public async Task AStartThatFollowsTheEndedStopIsRefused()
+    {
+        await using var update = await Update.Stopped();
+        update.Replace(afterRun: true);
+        await update.Ended(reason: RunsAgain);
+
+        var start = await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
+
+        Assert.Equal(("failed", "The stop '5d0e' has ended."), (start.Text("result"), start.Text("reason")));
+        await update.AssertOldRuns();
+    }
+
+    [Fact]
+    public async Task TheVersionThatCameBackIsKeptAfterACrashAndACommandForAnotherPlugin()
+    {
+        await using var update = await Update.Stopped();
+        update.Hotel.Install("keeper");
+        update.Replace(afterRun: false);
+        await update.Ended(reason: RunsAgain);
+
+        await update.Hotel.Run("reload", "keeper");
+        await update.AssertOldRuns();
+        update.Hotel.Fake!.Children.Last(child => child.Group == "echo").Kill();
+        await PluginHarness.Until(() => update.Processes == 3, "a new process starts");
+        await update.Hotel.Harness.WaitFor("echo", PluginState.Active);
+
+        await update.AssertOldRuns();
+    }
+
+    [Fact]
+    public async Task ANewUpdateStartsTheFilesOfTheFolderAfterTheOldVersionCameBack()
+    {
+        await using var update = await Update.Stopped();
+        update.Replace(afterRun: true);
+        await update.Ended(reason: RunsAgain);
+
+        await update.Stop("66bb");
+        var start = await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "66bb");
+
+        Assert.Equal("done", start.Text("result"));
+        Assert.Equal(MarketplaceHotel.HashOf(update.Hotel.Folder("echo")), start.Text("files"));
+    }
+
+    [Fact]
+    public async Task TheStoppedCopyIsNotCleanedUpWhileTheStopHolds()
+    {
+        await using var update = await Update.Stopped();
+        update.Hotel.Install("keeper");
+        update.Replace(afterRun: true);
+        update.Fails = "It threw on purpose.";
+        await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
+        update.Hotel.PutFiles("echo", content: "three");
+
+        // A reload of everything lets the owner start the plugin, and here the files are refused. The stop holds on.
+        await update.Hotel.Run("reload");
+        Assert.Equal(PluginState.Rejected, update.Echo.State);
+        update.Fails = null;
+
+        await update.Ended(reason: RunsAgain);
+        await update.AssertOldRuns();
+    }
+
+    [Fact]
+    public async Task TheOldVersionWaitsForTheWritesOfTheNewOne()
+    {
+        await using var update = await Update.Stopped(options => options.StopSeconds = 1);
+        update.Replace(afterRun: true);
+        var write = update.Hotel.Harness.Hotel.HoldCurrency = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        update.BeforeItFails = process => process.CallAsync(0, CallKind.PlayerCurrency, WireCodec.Encode(new CurrencyChange(42, -1, 50, "level:42:2", false)));
+        await update.NewVersionFails();
+        Assert.Equal(1, update.Hotel.Harness.Hotel.CurrencyCalls);
+
+        update.Clock.Advance(Hold);
+        await Task.Delay(500);
+        Assert.Equal(2, update.Processes);
+
+        write.SetResult();
+        await PluginHarness.Until(() =>
+        {
+            update.Clock.Advance(TimeSpan.FromSeconds(1));
+
+            return update.Echo.State == PluginState.Active;
+        }, "the old version runs");
+        await update.AssertOldRuns();
+    }
+
+    [Fact]
+    public async Task TheReasonSaysWhyTheOldVersionDidNotStart()
+    {
+        await using var update = await Update.Stopped();
+        update.Chat("one");
+        update.Replace(afterRun: true);
+        update.Fails = "It threw on purpose.";
+
+        var stop = await update.Ended(reason: NoVersionRan + " The version from before it did not start. ");
+
+        Assert.Equal(("Failed", true), (stop.Text("state"), stop.Text("reason")!.EndsWith("It threw on purpose.")));
+
+        update.Fails = null;
+        update.Hotel.PutFiles("echo");
+        update.Hotel.List("echo");
+        await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa");
+        await update.UntilGot("one");
+    }
+
+    [Fact]
+    public async Task TheReasonSaysHowManyEventsWereDropped()
+    {
+        await using var update = await Update.Stopped(options => options.EventBuffer = 1);
+        update.Chat("one");
+        update.Chat("two");
+
+        var stop = await update.Ended(reason: RunsAgain);
+
+        Assert.EndsWith(" 1 event was dropped, because the buffer for events was full.", stop.Text("reason"));
+        await update.UntilGot("one");
+    }
+
+    [Fact]
+    public async Task AnUploadedPluginStartsAgain()
+    {
+        await using var hotel = new MarketplaceHotel(clock: new FakeTimeProvider());
+        hotel.Harness.Add("echo").Add("faulty");
+        await hotel.Started();
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+
+        ((FakeTimeProvider)hotel.Harness.Clock).Advance(Hold);
+        await hotel.Harness.WaitFor("echo", PluginState.Active);
+
+        Assert.Equal("ended", (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));
+        Assert.Equal(PluginState.Active, hotel.Harness.Status("faulty").State);
+    }
+
+    [Theory]
+    [InlineData(null, false, Hash, Other, true)]
+    [InlineData(null, true, Other, Hash, false)]
+    [InlineData(false, false, Other, Hash, true)]
+    [InlineData(false, true, Other, Hash, true)]
+    [InlineData(true, false, Other, Hash, false)]
+    [InlineData(true, true, Other, Hash, true)]
+    [InlineData(true, false, Hash, Other, true)]
+    [InlineData(true, true, Other, Other, false)]
+    public void TheListSaysWhichFilesMayComeBack(bool? newRan, bool afterRun, string files, string before, bool may)
+    {
+        var list = new PluginStartList(new Dictionary<string, StartListEntry> { ["echo"] = new(1, files, StartListState.On, new(before, afterRun)) }, new HashSet<string> { "echo" }, null);
+
+        var rule = PluginStartRule.ForCopy(list, "echo", new("echo", 1), Hash, newRan);
+
+        Assert.Equal(may ? null : newRan == true && before == Hash ? PluginStartRule.OldAfterNew : PluginStartRule.OtherFiles, rule.Refusal);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void APluginThatIsOffOrBlockedDoesNotComeBack(bool blocked)
+    {
+        var state = blocked ? StartListState.Blocked : StartListState.Off;
+        var list = new PluginStartList(new Dictionary<string, StartListEntry> { ["echo"] = new(1, Other, state, new(Hash, true)) }, new HashSet<string> { "echo" }, null);
+
+        Assert.NotNull(PluginStartRule.ForCopy(list, "echo", new("echo", 1), Hash, newRan: false).Refusal);
+    }
+}

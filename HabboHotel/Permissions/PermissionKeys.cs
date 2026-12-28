@@ -234,11 +234,11 @@ public static class PermissionKeys
         .Select(Describe);
 
     /// <summary>
-    /// The first word of every permission key and rank limit of the hotel. A plugin with such an id would own these keys.
-    /// The keys with <c>furni</c> and <c>stress</c> are only in the rows that a hotel ships with.
+    /// The first word of every permission key and rank limit that the hotel defines. A plugin with such an id would own these keys.
+    /// The keys with <c>furni</c> are defined only in the shipped rows of <c>acl_permissions</c>. A shipped rank can also hold a key of a plugin, and that word stays free.
     /// </summary>
     public static IReadOnlySet<string> FirstWords { get; } = All.Concat(ForRoles(["any"])).Select(key => key.Key).Concat(AccessLimits.Defaults.Keys)
-        .Select(key => key.Split('.')[0]).Concat(["furni", "stress"]).ToHashSet(StringComparer.Ordinal);
+        .Select(key => key.Split('.')[0]).Concat(["furni"]).ToHashSet(StringComparer.Ordinal);
 
     private static PermissionDefinition Describe(string key) => new(key, key.Split('.')[0],
         $"Allows {key.Replace('.', ' ').Replace('_', ' ')}.");

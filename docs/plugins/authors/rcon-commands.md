@@ -58,13 +58,20 @@ Plus Manager installs and updates plugins with four more words. A plugin does no
 | Command | What it does |
 |---|---|
 | `plugins status <id>` | Changes nothing. |
-| `plugins stop <id> <operation>` | Stops the plugin. It stays off until a start or a cancel, also when another plugin is loaded again. |
+| `plugins stop <id> <operation>` | Stops the plugin. It stays off until a start, a cancel, or `enable` or `reload` of the owner, also when another plugin is loaded again. |
 | `plugins stop <id> <operation> now` | Ends the process at once and does not call the plugin. |
-| `plugins start <id> <operation>` | Reads the folder and the start list again and starts the plugin. |
+| `plugins start <id> <operation>` | Reads the folder and the start list again and starts the plugin. It also takes back a `disable` of the owner, before the process starts. |
 | `plugins start <id> <operation> after <stop>` | The same, but only when the stop with that number still holds. |
-| `plugins cancel <operation>` | Ends an operation that waits. A plugin that was stopped for it starts again when the start list allows it. |
+| `plugins cancel <operation>` | Ends an operation that waits. After a stop of a plugin that ran, the emulator reads the folder and the start list again and starts the plugin when the list allows it. That is also so after a start that failed. |
 
-The caller makes the number of an operation: 1 to 64 letters, digits and hyphens. Use each number once. A number that the emulator knows changes nothing, whatever command it comes with. The answer then says how that operation is now.
+How the commands meet each other:
+
+- The emulator takes the commands in the order in which it got them.
+- A start that is refused before a process got the files ends no stop. The stop still holds and keeps its result. That is the same for `enable` and `reload`.
+- A second stop takes over the first. A start then names the second stop, and the plugin comes back when the stop that holds last is cancelled.
+- A start is `done` when the process runs and the plugin is `Active`. A cancel that comes before that ends the process.
+
+The caller makes the number of an operation: 1 to 64 letters, digits and hyphens. Use each number once. A number that the emulator knows changes nothing, whatever command it comes with. The answer then says how that operation is now. The emulator keeps the last 256 finished operations of each plugin, and forgets older ones. It never forgets an operation that runs or a stop that holds.
 
 The answer comes at once, before the work is done. Ask for the status until `result` is no longer `running`. Every answer has the same fields. Over RCON it is an object in `result`, and in the console it is one line:
 
@@ -85,7 +92,7 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `start` | Goes up each time the plugin is started. It stays the same when the emulator restarts the process after a crash. |
 | `restarts` | How many times the process ended and was started again. |
 | `ran` | True when a process got the files of the plugin after the operation began. |
-| `savedEvent` | The last event of a save that the database took whole. |
+| `savedEvent` | The last event of a save that the database took whole. It is 0 until the first such save after a start of the emulator. |
 | `doneEvent` | The last event that the plugin is known to have finished. |
 | `refused` | Always empty for now. |
 | `sdk` | The SDK version of the emulator. |

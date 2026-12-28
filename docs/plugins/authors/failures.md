@@ -68,7 +68,11 @@ Plus Manager writes a start list for the plugins that it installs. The emulator 
 | The start list is missing. The start list is broken. The start list does not name this plugin. | Open Plus Manager. It writes the list again. |
 | The plugin folder has no .managed marker. The .managed marker is broken. The .managed marker does not agree with the start list. | Open Plus Manager. It writes the marker again. |
 | The plugin files are not the files that the start list names. | A file in the folder was changed, added or removed. Install the plugin again in Plus Manager. |
+| The plugin folder holds a link. A marketplace plugin can only have real files and folders. | Install the plugin again in Plus Manager. |
+| The file could not be read as a plugin. | The DLL is damaged. Install the plugin again in Plus Manager. |
 | The id belongs to a marketplace plugin. Only the folder of that plugin can use it. | Take the second folder or DLL with this id out of the plugins folder. |
+
+The emulator runs a copy of the files. It checks the copy before it starts the process, and again right before the process gets it.
 
 A plugin that you upload yourself has no marker and is not in the list. These rules do not apply to it.
 

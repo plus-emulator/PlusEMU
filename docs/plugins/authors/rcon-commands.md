@@ -71,7 +71,7 @@ When the emulator has an error during a `plugins` command, the answer has `statu
 
 ## Operations with a number
 
-Plus Manager installs and updates plugins with four more words, and deletes the data of a plugin with [`plugins purge`](#delete-the-data-of-a-plugin). A plugin does not need them. The server console has them too. The chat command `:plugins` does not. Over RCON they need a secret: without `Rcon:Secret` the answer is `status` 1 and `secret_required`.
+Plus Manager installs and updates plugins with four more words, and deletes the data of a plugin with [`plugins purge`](#delete-the-data-of-a-plugin). A plugin does not need them. The server console has them too. The chat command `:plugins` does not. Over RCON they need a secret: without `Rcon:Secret` the answer is `status` 1 and `secret_required`. The secret in `Config/config.json` needs at least 32 characters, or the emulator does not start. [Prepare a hotel for the marketplace](../hotel-setup-for-the-marketplace.md) says how to set it.
 
 | Command | What it does |
 |---|---|

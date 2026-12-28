@@ -17,7 +17,7 @@ This is about plugins that the owner installs from the marketplace. The owner ch
 | A key with this word that the plugin did not register, and every key when the id is a [reserved word](manifest.md#the-id) | Stays. |
 | [Furniture rows](furniture.md#furniture-rows) that the plugin added | Go when nothing points at them: no furni of a player, catalogue offer, gift, marketplace offer, crafting recipe, prize, music disc, reward, quest, collectible or Wired contract. |
 | Furni of players | Stay, with their furniture row. They become plain furni, and a ball is no ball any more. |
-| Catalogue entries that the plugin added | Go. A page stays when something else is on it. |
+| Catalogue entries that the plugin added | Go. A page stays when something else is on it. An offer stays when the hotel shows it on another page, or as a targeted offer, a club gift, a limited offer or a promotion. |
 | Wired boxes, interactions and balls | Go, also in rooms that are loaded. |
 | The number of the last saved event | Goes. |
 
@@ -25,7 +25,7 @@ What this means for your plugin:
 
 - **Use only the names that the SDK gives you.** The emulator finds data by the plugin id. It never deletes a row that another plugin or the hotel made, also when the name looks like yours.
 - **A furniture row counts as yours only when your plugin added it** with `[FurniDefinition]`, in the installation that is removed. A row that the owner imported stays. So does a row from before the emulator kept records: "Kept, no record says who made it."
-- **An owner who renames your furniture row keeps it.** The purge only deletes a row that still has the name that the plugin gave it.
+- **An owner who renames your furniture row, catalogue page or offer keeps it.** The purge only deletes a row that still has the name that the plugin gave it.
 - **Write no file outside `PluginInfo.DataDirectory`.** The emulator does not know about other files, so they stay.
 
 Something that the emulator cannot delete, such as a file on a broken disk, does not stop the clean-up. It stays, and the answer says so.

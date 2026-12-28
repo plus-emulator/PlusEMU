@@ -135,8 +135,14 @@ internal sealed partial class PluginPurge
     public void RemoveCatalog(PurgePlan plan, IReadOnlyList<PurgeItem> items)
     {
         AggregateException? failed = null;
-        Try(items.Where(item => item.Kind == PurgeKind.CatalogOffer),
-            offer => InStep(plan, offer, (connection, transaction) => RemoveRecorded(connection, transaction, plan, offer, "catalog_offer", "catalog_offers")));
+        List<(string Table, string Column)> foreignKeys;
+
+        using (var connection = _database.Connection()) {
+            foreignKeys = ForeignKeysAsync(connection, "catalog_offers").GetAwaiter().GetResult();
+        }
+
+        Try(items.Where(item => item.Kind == PurgeKind.CatalogOffer), offer => InStep(plan, offer, (connection, transaction) =>
+            RemoveEntry(connection, transaction, plan, offer, () => UsesOfOfferAsync(connection, transaction, plan.Plugin, offer.Target, foreignKeys).GetAwaiter().GetResult())));
         var pages = items.Where(item => item.Kind == PurgeKind.CatalogPage).ToList();
 
         while (pages.Count > 0) {
@@ -154,13 +160,7 @@ internal sealed partial class PluginPurge
 
             pages = pages.Except(free).ToList();
             Try(free, page => InStep(plan, page, (connection, transaction) =>
-            {
-                connection.Execute("SELECT id FROM catalog_pages WHERE id = @Target FOR UPDATE", page, transaction);
-
-                return InUse(UsesOfPageAsync(connection, transaction, page.Target, [], []).GetAwaiter().GetResult()) is { } uses
-                    ? page with { Keep = uses.Why, Uses = uses.Uses }
-                    : RemoveRecorded(connection, transaction, plan, page, "catalog_page", "catalog_pages");
-            }));
+                RemoveEntry(connection, transaction, plan, page, () => UsesOfPageAsync(connection, transaction, page.Target, [], []).GetAwaiter().GetResult())));
         }
 
         if (failed != null) {
@@ -185,16 +185,29 @@ internal sealed partial class PluginPurge
         }
     }
 
-    /// <summary>Removes a row with its record. Without a record of this installation the row stays.</summary>
-    private static PurgeItem RemoveRecorded(IDbConnection connection, IDbTransaction transaction, PurgePlan plan, PurgeItem item, string kind, string table)
+    /// <summary>Removes an offer or a page with its record, when it still is what the plugin made and nothing points at it.</summary>
+    private static PurgeItem RemoveEntry(IDbConnection connection, IDbTransaction transaction, PurgePlan plan, PurgeItem item, Func<List<PurgeUse>> uses)
     {
-        var values = new { kind, item.Target, plan.Plugin.Id, plan.Plugin.Install };
+        var table = CatalogTable(item.Kind).Table;
 
-        if (connection.Execute("DELETE FROM plugin_records WHERE kind = @kind AND target_id = @Target AND plugin_id = @Id AND install = @Install", values, transaction) == 0) {
+        // A foreign key needs the entry to stand still, so nothing new can point at it until the end of the transaction.
+        var there = connection.ExecuteScalar<long?>($"SELECT id FROM `{table}` WHERE id = @Target FOR UPDATE", item, transaction) != null;
+        var row = CatalogRowsAsync(connection, transaction, plan.Plugin, item.Kind, item.Target).GetAwaiter().GetResult().SingleOrDefault();
+
+        if (there && row == null) {
             return item with { Keep = NoRecord };
         }
 
-        connection.Execute($"DELETE FROM `{table}` WHERE id = @Target", values, transaction);
+        if (row != null && WhyKept(plan.Plugin, row) is { } why) {
+            return item with { Keep = why };
+        }
+
+        if (row != null && InUse(uses()) is { } used) {
+            return item with { Keep = used.Why, Uses = used.Uses };
+        }
+
+        connection.Execute($"DELETE FROM `{table}` WHERE id = @Target; DELETE FROM plugin_records WHERE kind = @kind AND target_id = @Target AND plugin_id = @Id",
+            new { item.Target, kind = PurgeItem.Word(item.Kind), plan.Plugin.Id }, transaction);
 
         return Gone(item);
     }
@@ -205,7 +218,7 @@ internal sealed partial class PluginPurge
         List<(string Table, string Column)> foreignKeys;
 
         using (var connection = _database.Connection()) {
-            foreignKeys = ForeignKeysAsync(connection).GetAwaiter().GetResult();
+            foreignKeys = ForeignKeysAsync(connection, "furniture").GetAwaiter().GetResult();
         }
 
         Each(items, item => InStep(plan, item, (connection, transaction) => RemoveRow(connection, transaction, plan, item, foreignKeys)));

@@ -76,20 +76,49 @@ internal sealed partial class PluginPurge
         };
     }
 
+    /// <summary>An offer stays when the hotel shows it somewhere else than on the pages of the plugin.</summary>
     private static async Task<List<PurgeItem>> OffersAsync(IDbConnection connection, PluginInstallation plugin)
     {
-        var offers = await connection.QueryAsync<(long Id, string Name, long Install)>("SELECT record.target_id, record.name, record.install FROM plugin_records record "
-            + "JOIN catalog_offers offer ON offer.id = record.target_id WHERE record.kind = 'catalog_offer' AND record.plugin_id = @Id ORDER BY record.target_id", plugin);
+        var foreignKeys = await ForeignKeysAsync(connection, "catalog_offers");
+        var offers = new List<PurgeItem>();
 
-        return offers.Select(offer => new PurgeItem(PurgeKind.CatalogOffer, offer.Name) { Target = offer.Id, Keep = MadeBy(plugin, offer.Install) }).ToList();
+        foreach (var row in await CatalogRowsAsync(connection, null, plugin, PurgeKind.CatalogOffer)) {
+            var uses = await UsesOfOfferAsync(connection, null, plugin, row.Id, foreignKeys);
+            offers.Add(new(PurgeKind.CatalogOffer, row.Recorded) { Target = row.Id, Keep = WhyKept(plugin, row) ?? InUse(uses)?.Why ?? PluginReason.None, Uses = uses });
+        }
+
+        return offers;
     }
+
+    /// <summary>The offers or the pages on record for the plugin, with the name that each one has now.</summary>
+    private static async Task<IEnumerable<CatalogRow>> CatalogRowsAsync(IDbConnection connection, IDbTransaction? transaction, PluginInstallation plugin, PurgeKind kind, long? only = null)
+    {
+        var (table, name) = CatalogTable(kind);
+
+        return await connection.QueryAsync<CatalogRow>($"SELECT record.target_id AS Id, record.name AS Recorded, record.install AS Install, entry.`{name}` AS Name FROM plugin_records record "
+            + $"JOIN `{table}` entry ON entry.id = record.target_id WHERE record.kind = @kind AND record.plugin_id = @Id AND (@only IS NULL OR record.target_id = @only) ORDER BY record.target_id",
+            new { kind = PurgeItem.Word(kind), plugin.Id, only }, transaction);
+    }
+
+    private static (string Table, string Name) CatalogTable(PurgeKind kind) => kind == PurgeKind.CatalogOffer ? ("catalog_offers", "localization_key") : ("catalog_pages", "caption");
+
+    private static PluginReason? WhyKept(PluginInstallation plugin, CatalogRow row) =>
+        MadeBy(plugin, row.Install) is { Code: not ReasonCode.None } other ? other : row.Name != row.Recorded ? OtherName : null;
+
+    private static Task<List<PurgeUse>> UsesOfOfferAsync(IDbConnection connection, IDbTransaction? transaction, PluginInstallation plugin, long offer, List<(string Table, string Column)> foreignKeys) =>
+        UsesAsync(connection, transaction, foreignKeys.Where(key => key.Table is not ("catalog_offer_products" or "catalog_page_offers")).Select(key => (WhatPoints(key.Table), CountOf(key, "@offer"))).Concat(
+        [
+            ("catalog_pages", "SELECT COUNT(*) FROM catalog_page_offers WHERE offer_id = @offer AND page_id NOT IN (SELECT target_id FROM plugin_records WHERE kind = 'catalog_page' AND plugin_id = @Id)"),
+            ("catalog_promotions", "SELECT COUNT(*) FROM catalog_promotions WHERE item_type = 1 AND offer_id = @offer"),
+        ]), new { offer, plugin.Id });
+
+    private static string CountOf((string Table, string Column) key, string value) => $"SELECT COUNT(*) FROM `{key.Table.Replace("`", "``")}` WHERE `{key.Column.Replace("`", "``")}` = {value}";
 
     /// <summary>A page stays when an offer or a page that does not go is on it.</summary>
     private static async Task<List<PurgeItem>> PagesAsync(IDbConnection connection, PluginInstallation plugin, List<PurgeItem> offers)
     {
-        var pages = (await connection.QueryAsync<(long Id, string Name, long Install)>("SELECT record.target_id, record.name, record.install FROM plugin_records record "
-                + "JOIN catalog_pages page ON page.id = record.target_id WHERE record.kind = 'catalog_page' AND record.plugin_id = @Id ORDER BY record.target_id", plugin))
-            .Select(page => new PurgeItem(PurgeKind.CatalogPage, page.Name) { Target = page.Id, Keep = MadeBy(plugin, page.Install) }).ToList();
+        var pages = (await CatalogRowsAsync(connection, null, plugin, PurgeKind.CatalogPage))
+            .Select(page => new PurgeItem(PurgeKind.CatalogPage, page.Recorded) { Target = page.Id, Keep = WhyKept(plugin, page) ?? PluginReason.None }).ToList();
         bool changed;
 
         do {
@@ -112,6 +141,8 @@ internal sealed partial class PluginPurge
         ("catalog_offers", "SELECT COUNT(*) FROM catalog_page_offers WHERE page_id = @page AND offer_id NOT IN @goingOffers"),
         ("catalog_pages", "SELECT COUNT(*) FROM catalog_pages WHERE parent_id = @page AND id NOT IN @goingPages"),
     ], new { page, goingOffers, goingPages });
+
+    private static readonly PluginReason OtherName = new(ReasonCode.ChangedSince, "Kept, the row does not have the name that the plugin gave it.");
 
     private static PluginReason MadeBy(PluginInstallation plugin, long install) =>
         plugin.Install > 0 && plugin.Install == install ? PluginReason.None : new(ReasonCode.OtherInstallation, "Kept, another installation of the plugin made it.");
@@ -289,7 +320,7 @@ internal sealed partial class PluginPurge
             + "FROM plugin_records record JOIN furniture ON furniture.id = record.target_id WHERE record.kind = 'furniture' AND record.plugin_id = @Id ORDER BY furniture.id", plugin);
         var unknown = await connection.QueryAsync<FurnitureRow>("SELECT id AS Id, item_name AS Name, sprite_id AS Sprite, type AS Type FROM furniture WHERE LEFT(item_name, @length) = @prefix AND sprite_id >= @first "
             + "AND id NOT IN (SELECT target_id FROM plugin_records WHERE kind = 'furniture') ORDER BY id", new { length = prefix.Length, prefix, first = PluginFurnitureRows.FirstSpriteId });
-        var foreignKeys = await ForeignKeysAsync(connection);
+        var foreignKeys = await ForeignKeysAsync(connection, "furniture");
         var items = new List<PurgeItem>();
 
         foreach (var row in recorded) {
@@ -311,13 +342,13 @@ internal sealed partial class PluginPurge
 
     private static PluginReason? WhyKept(PluginInstallation plugin, FurnitureRow row) =>
         MadeBy(plugin, row.Install) is { Code: not ReasonCode.None } other ? other
-        : row.Name != row.Recorded || !row.Name.StartsWith(plugin.Id + "_", StringComparison.Ordinal) ? new(ReasonCode.ChangedSince, "Kept, the row does not have the name that the plugin gave it.")
+        : row.Name != row.Recorded || !row.Name.StartsWith(plugin.Id + "_", StringComparison.Ordinal) ? OtherName
         : null;
 
-    /// <summary>Every column in the hotel with a foreign key to a furniture row, also one of a table that this code does not know.</summary>
-    private static async Task<List<(string Table, string Column)>> ForeignKeysAsync(IDbConnection connection) =>
+    /// <summary>Every column in the hotel with a foreign key to the rows of a table, also one of a table that this code does not know.</summary>
+    private static async Task<List<(string Table, string Column)>> ForeignKeysAsync(IDbConnection connection, string table) =>
         (await connection.QueryAsync<(string, string)>("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() "
-            + "AND REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'furniture' AND REFERENCED_COLUMN_NAME = 'id' ORDER BY TABLE_NAME, COLUMN_NAME")).ToList();
+            + "AND REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = @table AND REFERENCED_COLUMN_NAME = 'id' ORDER BY TABLE_NAME, COLUMN_NAME", new { table })).ToList();
 
     private static string WhatPoints(string table) => table switch
     {
@@ -328,13 +359,14 @@ internal sealed partial class PluginPurge
         "crafting_altars_recipes" => "crafting_altars",
         "crafting_recipes_ingredients" => "crafting_ingredients",
         "room_music_disc_definitions" => "music_discs",
+        "club_gift_offers" => "club_gifts",
+        "catalog_offer_limited" => "limited_offers",
         _ => table,
     };
 
     private static Task<List<PurgeUse>> UsesOfFurnitureAsync(IDbConnection connection, IDbTransaction? transaction, FurnitureRow row, List<(string Table, string Column)> foreignKeys, long[] goingOffers)
     {
-        var known = foreignKeys.Select(key => (WhatPoints(key.Table), $"SELECT COUNT(*) FROM `{key.Table.Replace("`", "``")}` WHERE `{key.Column.Replace("`", "``")}` = @Id"
-            + (key.Table == "catalog_offer_products" ? " AND offer_id NOT IN @goingOffers" : "")));
+        var known = foreignKeys.Select(key => (WhatPoints(key.Table), CountOf(key, "@Id") + (key.Table == "catalog_offer_products" ? " AND offer_id NOT IN @goingOffers" : "")));
 
         return UsesAsync(connection, transaction, known.Concat(LoosePointers), new
         {
@@ -370,6 +402,14 @@ internal sealed partial class PluginPurge
         ("wired_contracts", "SELECT COUNT(*) FROM wired_contracts WHERE contract REGEXP @Contract"),
         ("wired_rewards", "SELECT COUNT(*) FROM wired_item_configurations WHERE configuration REGEXP @Reward OR LOCATE(@Name, configuration) > 0"),
     ];
+
+    private sealed class CatalogRow
+    {
+        public long Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Recorded { get; set; } = "";
+        public long Install { get; set; }
+    }
 
     private sealed class FurnitureRow
     {

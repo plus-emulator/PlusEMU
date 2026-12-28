@@ -198,7 +198,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `in_use` | A purge keeps something, because the hotel still uses it. `uses` says what. |
 | `no_record` | A purge keeps a furniture row or a permission key, because no record says that the plugin made it. |
 | `other_installation` | A purge keeps something that another installation of the plugin made. |
-| `changed_since` | A purge keeps a furniture row whose name was changed after the plugin made it. |
+| `changed_since` | A purge keeps a furniture row or a catalogue entry whose name was changed after the plugin made it. |
 | `wildcard_right` | A purge keeps a right with a wildcard, such as `fishing.*`. |
 | `hotel_keys` | A purge keeps every permission key and limit, because the id of the plugin is a word that the hotel uses itself. |
 | `other_folder` | A purge keeps the plugin folder, because its marker names another installation. |
@@ -317,6 +317,7 @@ The words in `uses`:
 - For a furniture row: `player_furni`, `gifts`, `catalog_offers`, `marketplace_offers`, `crafting_altars`, `crafting_recipes`, `crafting_ingredients`, `recycler_prizes`, `mystery_box_prizes`, `music_discs`, `campaign_rewards`, `hotel_settings`, `talent_gifts`, `reward_track_prizes`, `daily_task_rewards`, `mintable_items`, `pet_packages`, `quests`, `collectibles`, `catalog_promotions`, `wired_contracts`, `wired_rewards`, or the name of another table with a foreign key to the row.
 - For a permission key: `catalog_pages`, `navigator_categories`, `room_models`, `chat_styles` and `badges` need it. `ranks`, `players` and `limits` hold it.
 - For a catalogue page: `catalog_offers` and `catalog_pages`.
+- For a catalogue offer: `catalog_pages` of others than the plugin, `targeted_offers`, `club_gifts`, `limited_offers`, `catalog_promotions`, or the name of another table with a foreign key to the offer.
 - For a table: `tables` with a foreign key to it.
 - For a Wired box, an interaction or a ball: `player_furni`. It goes all the same, and the furni stay.
 

@@ -252,7 +252,7 @@ public sealed class PluginPurgeRunTests
     [InlineData("INSERT INTO plg_echo_visits (PlayerId, Visits) VALUES (99, 1)")]
     [InlineData("CREATE TABLE plg_echo_new (Id int PRIMARY KEY)")]
     [InlineData("INSERT INTO server_settings (`key`, `value`) VALUES ('plugin.echo.new', '1')")]
-    [InlineData("INSERT INTO acl_permissions (`key`, category) VALUES ('echo.new', 'echo')")]
+    [InlineData("INSERT INTO acl_permissions (`key`, category) VALUES ('echo.new', 'echo'); INSERT INTO plugin_permission_keys (`key`, plugin_id, first_seen, last_seen) VALUES ('echo.new', 'echo', NOW(), NOW())")]
     public async Task ARunIsRefusedWhenThereIsMoreThanThePlanNames(string more)
     {
         await using var hotel = await Full();
@@ -285,7 +285,7 @@ public sealed class PluginPurgeRunTests
         Assert.Equal(1, hotel.Data.Read<int>("SELECT COUNT(*) FROM mystery_box_prizes"));
         Assert.Equal(["echo_ball", "echo_lamp"], hotel.Data.List<string>("SELECT name FROM plugin_records ORDER BY name"));
         Assert.Equal("room_models 1", status.Item("permission_key", "echo.use").Uses());
-        Assert.Equal(["key", "rank right", "rank right", "rank limit", "player right"], hotel.LeftOf("echo"));
+        Assert.Equal(["key", "rank right", "rank right", "rank limit", "player right", "key record"], hotel.LeftOf("echo"));
         Assert.True(hotel.Data.Read<bool>("SELECT is_kept FROM acl_permissions WHERE `key` = 'echo.use'"));
     }
 

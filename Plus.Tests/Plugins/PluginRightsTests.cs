@@ -36,6 +36,24 @@ public sealed class PluginRightsTests
         ], harness.Hotel.RegisteredKeys["keeper"].OrderBy(key => key.Key));
     }
 
+    /// <summary>A purge deletes only the keys that are on record for the plugin.</summary>
+    [FoundationSchemaDatabaseFact]
+    public async Task ThePluginsOwnKeysAreOnRecord()
+    {
+        using var data = new PluginTestDatabase("plugin_purges", "plugin_permission_keys");
+        await using var harness = new PluginHarness().Add("keeper");
+        harness.Hotel.Purge = new(data.Database);
+        await harness.Started();
+        string[] expected = ["keeper.max_notes keeper", "keeper.use keeper", "keeper.vip keeper"];
+        Assert.Equal(expected, data.List<string>("SELECT CONCAT(`key`, ' ', plugin_id) FROM plugin_permission_keys ORDER BY `key`"));
+        data.Run("UPDATE plugin_permission_keys SET first_seen = '2020-01-01', last_seen = '2020-01-01'");
+
+        await harness.Manager.RestartAsync("keeper");
+        await harness.WaitFor("keeper", PluginState.Active);
+
+        Assert.Equal(expected, data.List<string>("SELECT CONCAT(`key`, ' ', plugin_id) FROM plugin_permission_keys WHERE first_seen = '2020-01-01' AND last_seen > '2020-01-01' ORDER BY `key`"));
+    }
+
     [Fact]
     public async Task ThePluginKnowsTheRightsOfAPlayerFromTheLoginOn()
     {

@@ -82,6 +82,9 @@ internal sealed class PurgeHotel : IAsyncDisposable
     public void Record(string kind, long target, string name, long install = Install, string plugin = "echo") =>
         Data.Run("INSERT INTO plugin_records (kind, target_id, name, plugin_id, install, made_at) VALUES (@kind, @target, @name, @plugin, @install, UTC_TIMESTAMP())", new { kind, target, name, plugin, install });
 
+    /// <summary>A key that the plugin registered, as the hotel has it.</summary>
+    public void Key(string key, string plugin = "echo") => Data.Run("INSERT IGNORE INTO acl_permissions (`key`, category) VALUES (@key, @plugin); INSERT INTO plugin_permission_keys (`key`, plugin_id, first_seen, last_seen) VALUES (@key, @plugin, NOW(), NOW())", new { key, plugin });
+
     /// <summary>Gives a plugin one of each thing that its id is proof for.</summary>
     public void FillFor(string plugin, int players = 2)
     {
@@ -91,6 +94,7 @@ internal sealed class PurgeHotel : IAsyncDisposable
             INSERT INTO server_settings (`key`, `value`) VALUES (@setting, '5');
             INSERT INTO server_locale (`key`, `value`) VALUES (@text, 'Hello');
             INSERT INTO acl_permissions (`key`, category) VALUES (@right, @plugin);
+            INSERT INTO plugin_permission_keys (`key`, plugin_id, first_seen, last_seen) VALUES (@right, @plugin, NOW(), NOW());
             INSERT INTO role_permissions (role_id, permission_key) VALUES (1, @right), (2, @right);
             INSERT INTO role_limits (role_id, limit_key, value) VALUES (1, @right, 7);
             INSERT INTO user_permissions (user_id, permission_key, effect) VALUES (42, @right, 'grant');
@@ -109,7 +113,7 @@ internal sealed class PurgeHotel : IAsyncDisposable
             UNION ALL SELECT 'key' FROM acl_permissions WHERE `key` = @right UNION ALL SELECT 'rank right' FROM role_permissions WHERE permission_key = @right
             UNION ALL SELECT 'rank limit' FROM role_limits WHERE limit_key = @right UNION ALL SELECT 'player right' FROM user_permissions WHERE permission_key = @right
             UNION ALL SELECT 'once key' FROM plugin_once_keys WHERE plugin_id = @plugin UNION ALL SELECT 'state' FROM plugin_storage_state WHERE plugin_id = @plugin
-            UNION ALL SELECT 'registration' FROM plugin_registrations WHERE plugin_id = @plugin
+            UNION ALL SELECT 'registration' FROM plugin_registrations WHERE plugin_id = @plugin UNION ALL SELECT 'key record' FROM plugin_permission_keys WHERE plugin_id = @plugin
             """, new { plugin, setting = $"plugin.{plugin}.limit", text = $"plugin.{plugin}.hello", right = $"{plugin}.use" }),
     ];
 

@@ -154,7 +154,8 @@ public sealed class PluginPurgeEstimateTests
     {
         await using var hotel = new PurgeHotel();
         hotel.FillFor("echo");
-        hotel.Data.Loose("INSERT INTO acl_permissions (`key`, category) VALUES ('echo.other', 'echo');" + locks);
+        hotel.Data.Loose("" + locks);
+        hotel.Key("echo.other");
         await hotel.Started();
 
         var answer = await hotel.Ask("estimate");
@@ -170,6 +171,7 @@ public sealed class PluginPurgeEstimateTests
     {
         await using var hotel = new PurgeHotel();
         hotel.Data.Loose("INSERT INTO role_permissions (role_id, permission_key) VALUES (1, 'echo.*'), (1, '*'), (2, 'echo.gone')");
+        hotel.Key("echo.gone");
         await hotel.Started();
 
         var answer = await hotel.Ask("estimate");
@@ -189,6 +191,29 @@ public sealed class PluginPurgeEstimateTests
 
         Assert.All(items, item => Assert.Equal(ReasonCode.HotelKeys, item.Keep.Code));
         Assert.Equal((0L, 2L), (totals.Keys, totals.KeptKeys));
+    }
+
+    /// <summary>The start of a name is no proof. The hotel or its owner can have made a key with this word too.</summary>
+    [FoundationSchemaDatabaseFact]
+    public async Task AKeyThatThePluginNeverRegisteredStays()
+    {
+        await using var hotel = new PurgeHotel("off");
+        hotel.FillFor("echo");
+        hotel.Data.Loose("INSERT INTO acl_permissions (`key`, category) VALUES ('echo.chamber', 'echo'), ('echo.taken', 'echo'); INSERT INTO role_limits (role_id, limit_key, value) VALUES (1, 'echo.most', 3);"
+            + "INSERT INTO plugin_permission_keys (`key`, plugin_id, first_seen, last_seen) VALUES ('echo.taken', 'other', NOW(), NOW())");
+        await hotel.Started();
+
+        var answer = await hotel.Ask("estimate");
+
+        foreach (var key in new[] { "echo.chamber", "echo.taken", "echo.most" }) {
+            Assert.Equal(("keep", "no_record", "Kept, no record says who made it."), (answer.Item("permission_key", key).Text("action"), answer.Item("permission_key", key).Text("reasonCode"), answer.Item("permission_key", key).Text("reason")));
+        }
+
+        await hotel.Run();
+        Assert.Equal("done", (await hotel.Over()).Text("result"));
+        Assert.Empty(hotel.LeftOf("echo"));
+        Assert.Equal(["echo.chamber", "echo.taken"], hotel.Data.List<string>("SELECT `key` FROM acl_permissions ORDER BY `key`"));
+        Assert.Equal(3, hotel.Data.Read<int>("SELECT value FROM role_limits"));
     }
 
     [FoundationSchemaDatabaseFact]

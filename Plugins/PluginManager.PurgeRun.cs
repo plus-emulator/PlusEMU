@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Microsoft.Extensions.Logging;
 using Plus.Plugins.Purge;
 
@@ -210,37 +211,38 @@ internal sealed partial class PluginManager
     private void RunSteps(PluginPurge purge, PurgePlan plan)
     {
         var id = plan.Plugin.Id;
-        var all = purge.Items(plan);
 
-        Step("catalog", [PurgeKind.CatalogOffer, PurgeKind.CatalogPage], items =>
+        Step("catalog", [PurgeKind.CatalogOffer, PurgeKind.CatalogPage], items => purge.RemoveCatalog(plan, items), delete =>
         {
-            if (purge.RemoveCatalog(plan, items)) {
+            if (delete().Count > 0) {
                 _environment.CatalogChanged();
             }
         });
-        Step("furniture", [PurgeKind.Furniture], items => _environment.FurnitureRemoved(purge.RemoveFurniture(plan, items)));
-        Step("setting", [PurgeKind.Setting, PurgeKind.Text], items => _environment.ForgetValues(id, () => purge.RemoveValues(plan, items)));
+        Step("furniture", [PurgeKind.Furniture], items => purge.RemoveFurniture(plan, items), delete => _environment.FurnitureRemoved(delete().Select(item => (uint)item.Target).ToList()));
+        Step("setting", [PurgeKind.Setting, PurgeKind.Text], items => purge.RemoveValues(plan, items), delete => _environment.ForgetValues(id, () => delete().Select(item => item.Name).ToList()));
 
         // The keys that stay take part too, because the hotel has to know them without the plugin.
-        Step("permission_key", [], _ => _environment.ForgetKeys(id, () => purge.RemoveKeys(plan, all.Where(item => item.Kind == PurgeKind.PermissionKey).ToList())));
+        Step("permission_key", [PurgeKind.PermissionKey], _ => purge.RemoveKeys(plan, Items(PurgeKind.PermissionKey)), delete => _environment.ForgetKeys(id, () => delete()));
         Step("once_keys", [PurgeKind.OnceKeys], items => items.ForEach(item => purge.RemoveOnceKeys(plan, item)));
-        Step("table", [PurgeKind.Table], items =>
+        Step("table", [PurgeKind.Table], items => items.ForEach(item => purge.RemoveTable(plan, item)), delete =>
         {
             _environment.Storage?.Abandon(id);
             _environment.Storage?.Forget(id);
-            items.ForEach(item => purge.RemoveTable(plan, item));
+            delete();
         });
         Step("folder", [PurgeKind.Folder], items => items.ForEach(item => RemoveFolder(purge, plan, item)));
-        Step("registrations", [PurgeKind.WiredBox, PurgeKind.Interaction, PurgeKind.Ball], items =>
+        Step("registrations", [PurgeKind.WiredBox, PurgeKind.Interaction, PurgeKind.Ball], items => items.ForEach(item => purge.RemoveRegistration(plan, item)), delete =>
         {
-            _environment.ForgetRegistrations(id);
+            _environment.ForgetRegistrations(id, Items(PurgeKind.WiredBox, PurgeKind.Interaction, PurgeKind.Ball).Select(item => item.Name).ToList());
             PublishWiredList();
-            items.ForEach(item => purge.RemoveRegistration(plan, item));
+            delete();
         });
         Step("saved_event", [PurgeKind.SavedEvent], items => items.ForEach(item => purge.RemoveSavedEvent(plan, item)));
 
-        // Each step also makes the hotel forget what it holds in memory, so it runs when there is no row for it.
-        void Step(string name, PurgeKind[] kinds, Action<List<PurgeItem>> work)
+        List<PurgeItem> Items(params PurgeKind[] kinds) => purge.Items(plan).Where(item => kinds.Contains(item.Kind)).ToList();
+
+        // Each step also makes the hotel forget what it holds in memory. It hears of everything that is gone, also of what an earlier try or an earlier emulator deleted.
+        void Step(string name, PurgeKind[] kinds, Action<List<PurgeItem>> remove, Action<Func<IReadOnlyList<PurgeItem>>>? forget = null)
         {
             purge.Checkpoint?.Invoke($"before {name}");
 
@@ -250,7 +252,19 @@ internal sealed partial class PluginManager
                 }
             }
 
-            work(all.Where(item => !item.Done && kinds.Contains(item.Kind)).ToList());
+            ExceptionDispatchInfo? failed = null;
+            (forget ?? (delete => delete()))(() =>
+            {
+                try {
+                    remove(Items(kinds).Where(item => !item.Done).ToList());
+                }
+                catch (Exception e) {
+                    failed = ExceptionDispatchInfo.Capture(e);
+                }
+
+                return Items(kinds).Where(item => item is { Done: true, Goes: true }).ToList();
+            });
+            failed?.Throw();
         }
     }
 

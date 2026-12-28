@@ -137,7 +137,8 @@ internal interface IPluginEnvironment
     void ForgetKeys(string pluginId, Action delete) => delete();
 
     /// <summary>Forgets the Wired boxes, interactions and balls of a plugin, also in loaded rooms.</summary>
-    void ForgetRegistrations(string pluginId) { }
+    /// <param name="known">The names that the plugin had. The rows of some can be gone already.</param>
+    void ForgetRegistrations(string pluginId, IReadOnlyCollection<string>? known = null) { }
 
     /// <summary>These furniture rows were deleted.</summary>
     void FurnitureRemoved(IReadOnlyCollection<uint> ids) { }

@@ -37,7 +37,7 @@ internal sealed partial class PluginPurge
 
     /// <summary>Runs one delete together with its note. A purge that does not run any more deletes nothing.</summary>
     /// <param name="work">Returns the thing with how much of it was removed, or with the reason why it stays.</param>
-    private PurgeItem InStep(PurgePlan plan, PurgeItem item, Func<IDbConnection, IDbTransaction, PurgeItem> work)
+    private void InStep(PurgePlan plan, PurgeItem item, Func<IDbConnection, IDbTransaction, PurgeItem> work)
     {
         using var connection = _database.Connection();
         connection.Open();
@@ -52,8 +52,6 @@ internal sealed partial class PluginPurge
             new { plan.Plugin.Id, removal = plan.Removal, item.Position, result.Removed, code = PluginReason.Word(result.Keep.Code), result.Keep.Text, uses = JsonSerializer.Serialize(result.Uses) }, transaction);
         transaction.Commit();
         Checkpoint?.Invoke($"after {PurgeItem.Word(item.Kind)} {item.Name}");
-
-        return result;
     }
 
     private static PurgeItem Gone(PurgeItem item) => item with { Removed = item.Count };
@@ -62,13 +60,10 @@ internal sealed partial class PluginPurge
     public void Note(PurgePlan plan, PurgeItem item) => InStep(plan, item, (_, _) => item);
 
     /// <summary>Removes the offers of a plugin and then its pages, from the inner ones to the outer ones.</summary>
-    /// <returns>True when something was removed.</returns>
-    public bool RemoveCatalog(PurgePlan plan, IReadOnlyList<PurgeItem> items)
+    public void RemoveCatalog(PurgePlan plan, IReadOnlyList<PurgeItem> items)
     {
-        var removed = false;
-
         foreach (var offer in items.Where(item => item.Kind == PurgeKind.CatalogOffer)) {
-            removed |= InStep(plan, offer, (connection, transaction) => RemoveRecorded(connection, transaction, plan, offer, "catalog_offer", "catalog_offers")).Goes;
+            InStep(plan, offer, (connection, transaction) => RemoveRecorded(connection, transaction, plan, offer, "catalog_offer", "catalog_offers"));
         }
 
         var pages = items.Where(item => item.Kind == PurgeKind.CatalogPage).ToList();
@@ -78,19 +73,17 @@ internal sealed partial class PluginPurge
 
             // What is left holds something that stays.
             foreach (var page in free.Count > 0 ? free : pages.ToList()) {
-                removed |= InStep(plan, page, (connection, transaction) =>
+                InStep(plan, page, (connection, transaction) =>
                 {
                     connection.Execute("SELECT id FROM catalog_pages WHERE id = @Target FOR UPDATE", page, transaction);
 
                     return InUse(UsesOfPageAsync(connection, transaction, page.Target, [], []).GetAwaiter().GetResult()) is { } uses
                         ? page with { Keep = uses.Why, Uses = uses.Uses }
                         : RemoveRecorded(connection, transaction, plan, page, "catalog_page", "catalog_pages");
-                }).Goes;
+                });
                 pages.Remove(page);
             }
         }
-
-        return removed;
 
         bool HoldsSomething(long page)
         {
@@ -114,8 +107,8 @@ internal sealed partial class PluginPurge
         return Gone(item);
     }
 
-    /// <summary>Removes the furniture rows that nothing points at. Returns the ids of the rows that are gone.</summary>
-    public IReadOnlyList<uint> RemoveFurniture(PurgePlan plan, IReadOnlyList<PurgeItem> items)
+    /// <summary>Removes the furniture rows that nothing points at.</summary>
+    public void RemoveFurniture(PurgePlan plan, IReadOnlyList<PurgeItem> items)
     {
         List<(string Table, string Column)> foreignKeys;
 
@@ -123,7 +116,9 @@ internal sealed partial class PluginPurge
             foreignKeys = ForeignKeysAsync(connection).GetAwaiter().GetResult();
         }
 
-        return items.Where(item => InStep(plan, item, (connection, transaction) => RemoveRow(connection, transaction, plan, item, foreignKeys)).Goes).Select(item => (uint)item.Target).ToList();
+        foreach (var item in items) {
+            InStep(plan, item, (connection, transaction) => RemoveRow(connection, transaction, plan, item, foreignKeys));
+        }
     }
 
     private static PurgeItem RemoveRow(IDbConnection connection, IDbTransaction transaction, PurgePlan plan, PurgeItem item, List<(string Table, string Column)> foreignKeys)
@@ -154,21 +149,23 @@ internal sealed partial class PluginPurge
         return Gone(item);
     }
 
-    /// <summary>Removes settings and texts by their exact keys. Returns the keys that are gone.</summary>
-    public IReadOnlyList<string> RemoveValues(PurgePlan plan, IReadOnlyList<PurgeItem> items)
+    /// <summary>Removes settings and texts by their exact keys.</summary>
+    public void RemoveValues(PurgePlan plan, IReadOnlyList<PurgeItem> items)
     {
         var prefix = $"plugin.{plan.Plugin.Id}.";
 
-        return items.Where(item => InStep(plan, item, (connection, transaction) =>
-        {
-            if (!item.Name.StartsWith(prefix, StringComparison.Ordinal)) {
-                return item with { Keep = NotOfThePlugin };
-            }
+        foreach (var item in items) {
+            InStep(plan, item, (connection, transaction) =>
+            {
+                if (!item.Name.StartsWith(prefix, StringComparison.Ordinal)) {
+                    return item with { Keep = NotOfThePlugin };
+                }
 
-            connection.Execute($"DELETE FROM `{(item.Kind == PurgeKind.Setting ? "server_settings" : "server_locale")}` WHERE `key` = @Name AND BINARY `key` = @Name", item, transaction);
+                connection.Execute($"DELETE FROM `{(item.Kind == PurgeKind.Setting ? "server_settings" : "server_locale")}` WHERE `key` = @Name AND BINARY `key` = @Name", item, transaction);
 
-            return Gone(item);
-        }).Goes).Select(item => item.Name).ToList();
+                return Gone(item);
+            });
+        }
     }
 
     /// <summary>

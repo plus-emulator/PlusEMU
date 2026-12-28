@@ -54,13 +54,13 @@ internal sealed partial class HotelPluginEnvironment
         }
     }
 
-    public void ForgetRegistrations(string pluginId)
+    public void ForgetRegistrations(string pluginId, IReadOnlyCollection<string>? known = null)
     {
         if (Registrations == null) {
             return;
         }
 
-        var names = Registrations.NamesOf(pluginId);
+        var names = Registrations.NamesOf(pluginId).Union(known ?? [], StringComparer.OrdinalIgnoreCase).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Registrations.Forget(pluginId);
 
         if (Items != null) {

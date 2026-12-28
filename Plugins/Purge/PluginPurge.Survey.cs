@@ -211,7 +211,7 @@ internal sealed partial class PluginPurge
         var parts = tables.Where(table => table.Goes && withPlayers.Contains(table.Name)).Select(table => $"SELECT `{PluginTable.PlayerIdColumn}` FROM `{table.Name}`").ToList();
 
         try {
-            return parts.Count == 0 ? 0 : await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM ({string.Join(" UNION ", parts)}) players");
+            return parts.Count == 0 ? 0 : await connection.ExecuteScalarAsync<long>($"SELECT COUNT(DISTINCT `{PluginTable.PlayerIdColumn}`) FROM ({string.Join(" UNION ALL ", parts)}) players");
         }
         catch (MySqlException e) when (e.ErrorCode == MySqlErrorCode.CommandTimeoutExpired) {
             return null;

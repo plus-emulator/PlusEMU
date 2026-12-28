@@ -29,6 +29,7 @@ public sealed class RconConnection : IDisposable
     private readonly ILogger<RconConnection> _logger;
     private readonly ICommandManager _commands;
     private readonly byte[]? _secret;
+    private readonly Action? _closed;
     private readonly byte[] _buffer = new byte[1024];
     private readonly object _gate = new();
     private readonly MemoryStream _request = new();
@@ -38,12 +39,14 @@ public sealed class RconConnection : IDisposable
     private RequestState _state;
     private int _disposed;
 
-    internal RconConnection(Socket socket, ILogger<RconConnection> logger, ICommandManager commands, TimeProvider time, byte[]? secret = null)
+    /// <param name="closed">Runs once, when the connection is over and its command too.</param>
+    internal RconConnection(Socket socket, ILogger<RconConnection> logger, ICommandManager commands, TimeProvider time, byte[]? secret = null, Action? closed = null)
     {
         _socket = socket;
         _logger = logger;
         _commands = commands;
         _secret = secret;
+        _closed = closed;
         _timeout = time.CreateTimer(_ => TimeoutRequest(), null, RequestTimeout, Timeout.InfiniteTimeSpan);
         Receive();
     }
@@ -193,8 +196,7 @@ public sealed class RconConnection : IDisposable
             }
 
             if (acknowledged != null) {
-                var outcome = Execute(acknowledged, request!.Parameters!);
-                Respond(outcome.Succeeded ? 0 : 1, outcome.Code, outcome.Result, outcome.Detail);
+                _ = AnswerAsync(acknowledged, request!.Parameters!);
 
                 return;
             }
@@ -221,10 +223,22 @@ public sealed class RconConnection : IDisposable
         }
     }
 
-    private GrantOutcome Execute(IAcknowledgedRconCommand command, string[] parameters)
+    /// <summary>Holds no thread while the command waits for something.</summary>
+    private async Task AnswerAsync(IAcknowledgedRconCommand command, string[] parameters)
     {
         try {
-            return command.Execute(parameters).GetAwaiter().GetResult();
+            var outcome = await ExecuteAsync(command, parameters);
+            Respond(outcome.Succeeded ? 0 : 1, outcome.Code, outcome.Result, outcome.Detail);
+        }
+        catch (Exception exception) {
+            _logger.LogWarning(exception, "Failed to answer an acknowledged RCON request.");
+        }
+    }
+
+    private async Task<GrantOutcome> ExecuteAsync(IAcknowledgedRconCommand command, string[] parameters)
+    {
+        try {
+            return await command.Execute(parameters);
         }
         catch (TimeoutException) {
             return GrantOutcome.Fail(GrantOutcome.Busy);
@@ -343,6 +357,8 @@ public sealed class RconConnection : IDisposable
 
             _request.Dispose();
         }
+
+        _closed?.Invoke();
     }
 
     private sealed class AcknowledgedRequest

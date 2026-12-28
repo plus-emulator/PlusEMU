@@ -37,6 +37,12 @@ The answer has the text of the plugin in `result`:
 - When the command throws, the answer has `status` 1 and `internal_error`. The error goes to the plugin log, not to the website.
 - When the plugin is not running, the answer is `busy`. It is also `busy` while the plugin saves its data for a stop. The website can try again in a moment.
 
+## How many callers RCON takes
+
+- RCON answers 64 callers at the same time. The next 128 wait in line, and later ones are refused or get no answer. So wait a moment and try again when a connection fails.
+- One connection carries one request. The caller has 2 seconds to send all of it, or the answer is `RCON request timed out.`
+- A long command holds up no other caller. Its caller waits for the answer for as long as the command takes.
+
 ## The `plugins` command over RCON
 
 The owner's `plugins` command works over RCON too. The answer has the lines that the console shows, in `result`:

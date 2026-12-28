@@ -233,6 +233,46 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(2, _client.GetHabbo().Inventory!.Furniture.AllItems.Count());
     }
 
+    /// <summary>Holds the room on another thread, as a room that hangs does.</summary>
+    private async Task WhileTheRoomHangs(Func<Task> work)
+    {
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var hang = Task.Factory.StartNew(() =>
+        {
+            lock (_room.NavigationSync) {
+                held.Set();
+                release.Wait();
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        try {
+            Assert.True(held.Wait(TimeSpan.FromSeconds(10)));
+            await work();
+        }
+        finally {
+            release.Set();
+            await hang;
+        }
+    }
+
+    [Fact]
+    public async Task WorkFromOutsideDoesNotWaitWithoutEndForARoomThatHangs()
+    {
+        var ran = 0;
+
+        await WhileTheRoomHangs(async () =>
+        {
+            var busy = Task.Run(() => _room.RunOutsidePass(() => ran++)).WaitAsync(TimeSpan.FromSeconds(9));
+            await Assert.ThrowsAsync<RoomBusyException>(() => busy);
+        });
+
+        Assert.Equal(0, ran);
+        _room.RunOutsidePass(() => ran++);
+        Assert.Equal(1, ran);
+        Assert.False(Monitor.IsEntered(_room.NavigationSync));
+    }
+
     [Fact]
     public async Task EachFurniOfABatchHasItsOwnRoomPassSoTheRoomRunsBetweenThem()
     {

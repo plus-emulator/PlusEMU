@@ -60,6 +60,7 @@ public class Room
 
     public Task ProcessTask;
 
+    private static readonly TimeSpan LongestOutsideWait = TimeSpan.FromSeconds(5);
     private static readonly int SaveInterval = (int)(TimeSpan.FromSeconds(30) / RoomCycle.Interval);
     private int _saveTick;
     private Task? _regularSave;
@@ -463,6 +464,31 @@ public class Room
         }
 
         return;
+    }
+
+    /// <summary>
+    /// Like <see cref="RunFastPass"/>, for work from outside the room such as a call of a plugin.
+    /// A room that hangs must not hold the caller without end, so this gives up after some seconds.
+    /// </summary>
+    /// <exception cref="RoomBusyException">The room did not come free in time. Nothing ran.</exception>
+    internal void RunOutsidePass(Action pass)
+    {
+        if (!Monitor.TryEnter(NavigationSync, LongestOutsideWait)) {
+            throw new RoomBusyException(Id);
+        }
+
+        try {
+            try {
+                RunOwnedPass(pass);
+            }
+            finally {
+                Monitor.Exit(NavigationSync);
+            }
+        }
+        finally {
+            _music?.PublishPending();
+            _gameManager?.TellScores();
+        }
     }
 
     public void ProcessRoom()

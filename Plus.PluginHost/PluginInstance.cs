@@ -351,9 +351,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             return null;
         }
 
-        var changes = _data.Changed();
-
         try {
+            // Reading the rows runs code of the plugin.
+            var changes = _data.Changed();
             var refused = Task.Run(() => SendAsync(changes, _handled, whole: true)).GetAwaiter().GetResult();
             NoteAnswer(changes, refused, [], stored: refused.Length == 0);
 
@@ -361,6 +361,12 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
         catch (PluginCallException e) {
             return e.Message;
+        }
+        catch (Exception e) {
+            var cause = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
+            ReportFailure("save player data", cause);
+
+            return Describe(cause);
         }
     }
 

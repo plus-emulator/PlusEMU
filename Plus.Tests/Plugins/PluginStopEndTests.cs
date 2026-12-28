@@ -407,6 +407,27 @@ public sealed class PluginStopEndTests
     }
 
     [Fact]
+    public async Task AnOldVersionWhoseProcessEndsAtTheStartIsStartedAgain()
+    {
+        await using var update = await Update.Stopped();
+        update.Chat("one");
+        update.Replace(afterRun: false);
+        update.Fails = "never said";
+        update.BeforeItFails = process =>
+        {
+            update.Fails = null;
+            process.Kill();
+        };
+
+        await update.Ended(reason: RunsAgain);
+
+        await PluginHarness.Until(() => update.Processes == 3, "a new process starts");
+        await update.Hotel.Harness.WaitFor("echo", PluginState.Active);
+        await update.AssertOldRuns();
+        await update.UntilGot("one");
+    }
+
+    [Fact]
     public async Task TheReasonSaysHowManyEventsWereDropped()
     {
         await using var update = await Update.Stopped(options => options.EventBuffer = 1);

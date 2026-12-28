@@ -41,8 +41,10 @@ internal class PluginsCommand(IPluginService plugins, ILogger<PluginsCommand> lo
 
         // Plus Manager asks for the status again and again, so only the lines for people go to the log.
         if (!operation) {
+            var level = parameters is ["list" or "info", ..] ? LogLevel.Debug : LogLevel.Information;
+
             foreach (var line in lines) {
-                logger.LogInformation("{Line}", line);
+                logger.Log(level, "{Line}", line);
             }
         }
 

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
@@ -19,9 +20,13 @@ internal sealed partial class PluginManager
         var part = RowParts.Split(left, CatalogPartBytes, page => RowParts.SizeOf(page)).FirstOrDefault() ?? [];
         var answer = WireCodec.Encode(new CatalogPart(revision, part.Length < left.Length, part));
 
-        return answer.Length > MostSnapshotBytes
-            ? (new CallOutcome(CallStatus.Invalid, $"The catalogue page {part[0].Id} has more than 1 MB of text."), [])
-            : (CallStatus.Ok, answer);
+        if (answer.Length > MostSnapshotBytes) {
+            _logger.LogWarning("Plugins cannot read the catalogue: the page {Page} has more than 1 MB of text", part[0].Id);
+
+            return (new(CallStatus.Invalid, $"The catalogue page {part[0].Id} has more than 1 MB of text."), []);
+        }
+
+        return (CallStatus.Ok, answer);
     }
 
     private (CallOutcome Outcome, byte[] Answer) CheckWords(WordFilterQuery query)
@@ -31,7 +36,10 @@ internal sealed partial class PluginManager
         }
 
         var (text, hasBannedWord) = _environment.FilterText(query.Text, query.RoomId);
+        var answer = WireCodec.Encode(new WordFilterAnswer(text, hasBannedWord));
 
-        return (CallStatus.Ok, WireCodec.Encode(new WordFilterAnswer(text, hasBannedWord)));
+        return answer.Length > MostSnapshotBytes
+            ? (new CallOutcome(CallStatus.Invalid, "The text has more than 1 MB after the word filter."), [])
+            : (CallStatus.Ok, answer);
     }
 }

@@ -233,7 +233,7 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
         var shown = false;
 
         if (habbo.CurrentRoom is { } room) {
-            room.RunFastPass(() =>
+            room.RunOutsidePass(() =>
             {
                 if (room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } avatar) {
                     avatar.ApplyEffect(effectId);

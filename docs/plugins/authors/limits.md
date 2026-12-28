@@ -14,6 +14,7 @@ The emulator limits what a plugin may use, so one plugin cannot slow down the ho
 | A hook that hangs, before the process is replaced | 5 seconds |
 | A handler on the queue, before it counts as stuck | 30 seconds |
 | One call to the emulator | 10 seconds |
+| The wait of one call for a room that is busy | 5 seconds |
 | One storage query | 5 seconds |
 | One transaction | 10 seconds |
 | One RCON command | 5 seconds |

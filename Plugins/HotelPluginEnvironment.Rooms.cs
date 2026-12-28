@@ -37,7 +37,7 @@ internal sealed partial class HotelPluginEnvironment
         }
 
         RoomSnapshotRow? snapshot = null;
-        room.RunFastPass(() => snapshot = Snapshot(room));
+        room.RunOutsidePass(() => snapshot = Snapshot(room));
 
         return Task.FromResult(snapshot);
     }
@@ -133,11 +133,19 @@ internal sealed partial class HotelPluginEnvironment
             var next = furni[index];
             var reason = RoomClosed;
 
-            room.RunFastPass(() =>
-            {
-                reason = HotelFailed;
-                reason = ReferenceEquals(client.GetHabbo()?.CurrentRoom, room) ? run(room, client, next) : NotInThisRoom;
-            });
+            try {
+                room.RunOutsidePass(() =>
+                {
+                    reason = HotelFailed;
+                    reason = ReferenceEquals(client.GetHabbo()?.CurrentRoom, room) ? run(room, client, next) : NotInThisRoom;
+                });
+            }
+            catch (RoomBusyException) {
+                // Each of the others would wait just as long.
+                failures.AddRange(Enumerable.Range(index, furni.Count - index).Select(left => new BatchFailure(left, PluginManager.RoomBusy)));
+
+                break;
+            }
 
             if (reason != null) {
                 failures.Add(new(index, reason));

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Plus.HabboHotel.Rooms;
 using Plus.Plugin.Protocol;
 using Plus.Plugins.Storage;
 
@@ -606,6 +607,9 @@ internal sealed partial class PluginManager
             catch (PluginStorageException e) {
                 // The text of a storage error is written for the plugin author.
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, e.Message, []));
+            }
+            catch (RoomBusyException) {
+                Connection.Send(new CallResult(call.Correlation, CallStatus.Unavailable, RoomBusy, []));
             }
             catch (WireFormatException) {
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, Explain(CallStatus.Invalid), []));

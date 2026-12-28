@@ -19,7 +19,7 @@ internal sealed partial class HotelPluginEnvironment
 
         foreach (var room in Rooms?.GetRooms() ?? []) {
             try {
-                room.RunFastPass(() =>
+                room.RunOutsidePass(() =>
                 {
                     var placed = room.GetRoomItemHandler().GetFloor.Where(item => wanted.Contains(item.Definition.InteractionName)).ToList();
 

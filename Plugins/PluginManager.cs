@@ -993,6 +993,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         /// <summary>The answer to the last save that stores all rows or none.</summary>
         public bool WholeSaved;
         public RefusedRow[] Refused = [];
+
+        /// <summary>What the plugin could not register, and the process that said so. Changed under the lock of the manager.</summary>
+        public (Group? Of, string[] Texts) NotRegistered = (null, []);
         public TableSchema[] Tables = [];
 
         /// <summary>Saves and row reads of the plugin's player data run one after the other. So a read never sees less than a save that is on its way.</summary>

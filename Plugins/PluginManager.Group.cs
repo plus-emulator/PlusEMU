@@ -341,6 +341,10 @@ internal sealed partial class PluginManager
                 return;
             }
 
+            lock (_manager._lock) {
+                member.NotRegistered = (this, loaded.NotRegistered.Take(MostNotRegisteredShown).Select(Cut).ToArray());
+            }
+
             var correlation = _invokes.BeginAsync(_manager.StartLimit, out var pending);
             Connection.Send(new Invoke(correlation, loaded.Index, InvokeKind.Start, []));
             pending.ContinueWith(task =>

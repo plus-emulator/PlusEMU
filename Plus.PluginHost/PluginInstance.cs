@@ -14,6 +14,8 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 {
     private const int LongestErrorText = 2000;
     private const int LongestRconAnswer = 32_000;
+    private const int MostNotRegistered = 20;
+    private const int LongestNotRegistered = 500;
 
     /// <summary>The count of handled items is sent at least this often, besides the report every 100 ms.</summary>
     private const int HandledReportStep = 32;
@@ -51,6 +53,9 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private PluginBase? _plugin;
     private IServiceProvider? _provider;
     private volatile bool _started;
+
+    /// <summary>What the load left out, in the words of the log. Only the load changes it.</summary>
+    private readonly List<string> _notRegistered = [];
     private int _stuckReported;
     private int _logLines;
     private int _logLinesDropped;
@@ -96,7 +101,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     {
         // The log lines of the load reach the emulator before the result does.
         _host.FlushLog();
-        _host.Send(new PluginLoaded(Index, error == null, Describe(error), []));
+        _host.Send(new PluginLoaded(Index, error == null, Describe(error), _notRegistered.ToArray()));
     });
 
     /// <summary>The player of an event or a command, as this plugin sees them.</summary>
@@ -791,7 +796,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                     Add(_hooks, hookType, binding);
                 }
                 else {
-                    Log(PluginLogLevel.Warning, $"{type.Name} handles {subject.Name}, which this emulator version does not send yet.");
+                    NotRegistered($"{type.Name} handles {subject.Name}, which this emulator version does not send yet.");
                 }
             }
 
@@ -817,13 +822,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 binding.Priority.ToString(CultureInfo.InvariantCulture), binding.CancelOnError ? "1" : "", handler.ToString(CultureInfo.InvariantCulture))));
         }
 
-        _wired = WiredBoxes.Find(types, message => Log(PluginLogLevel.Warning, message));
+        _wired = WiredBoxes.Find(types, NotRegistered);
 
         foreach (var box in _wired.Classes) {
             _services.TryAddSingleton(box);
         }
 
-        _furni = FurniClasses.Find(types, message => Log(PluginLogLevel.Warning, message));
+        _furni = FurniClasses.Find(types, NotRegistered);
 
         foreach (var furni in _furni.Classes) {
             _services.TryAddSingleton(furni);
@@ -843,13 +848,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                     break;
                 case RegistrationKind.Command:
                     nextCommand++;
-                    Log(PluginLogLevel.Warning, $"The command '{registration.Name}' was not added: {outcome.Error}");
+                    NotRegistered($"The command '{registration.Name}' was not added: {outcome.Error}");
                     break;
                 case RegistrationKind.RconCommand when outcome.Accepted:
                     _rconCommands[registration.Name] = rconCommands[registration.Name];
                     break;
                 case RegistrationKind.RconCommand:
-                    Log(PluginLogLevel.Warning, $"The RCON command '{registration.Name}' was not added: {outcome.Error}");
+                    NotRegistered($"The RCON command '{registration.Name}' was not added: {outcome.Error}");
                     break;
                 case RegistrationKind.Setting:
                     Settings.Set(registration.Name, outcome.Value);
@@ -857,6 +862,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 case RegistrationKind.Text:
                     Texts.Set(registration.Name, outcome.Value);
                     break;
+            }
+
+            if (!outcome.Accepted && registration.Kind is not (RegistrationKind.Command or RegistrationKind.RconCommand)) {
+                NotRegistered($"The {registration.Kind.ToString().ToLowerInvariant()} '{registration.Name}' was not added: {outcome.Error}");
             }
         }
 
@@ -873,12 +882,12 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <summary>Registers the furni interactions, balls and furniture rows. What the emulator refuses is logged and never asked.</summary>
     private async ValueTask RegisterFurniAsync(FurniClasses furni)
     {
-        var registration = furni.Registration(_provider!, message => Log(PluginLogLevel.Warning, message));
+        var registration = furni.Registration(_provider!, NotRegistered);
         var outcomes = WireCodec.Decode<FurniRegistrationOutcomes>(await CallAsync(CallKind.FurniRegister, WireCodec.Encode(registration)));
 
-        Refused("furni interaction", registration.Interactions.Select(interaction => interaction.Name), outcomes.Interactions);
-        Refused("ball", registration.Balls.Select(ball => ball.Name), outcomes.Balls);
-        Refused("furniture row", registration.Rows.Select(row => row.ItemName), outcomes.Rows);
+        NotRegistered("furni interaction", registration.Interactions.Select(interaction => interaction.Name), outcomes.Interactions);
+        NotRegistered("ball", registration.Balls.Select(ball => ball.Name), outcomes.Balls);
+        NotRegistered("furniture row", registration.Rows.Select(row => row.ItemName), outcomes.Rows);
     }
 
     /// <summary>Sends the numbers of the balls again, after a setting changed, because a ball may read its numbers from settings.</summary>
@@ -890,27 +899,39 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
         var balls = furni.Balls(_provider!, message => Log(PluginLogLevel.Warning, message));
         var outcomes = WireCodec.Decode<WiredBoxOutcomes>(await CallAsync(CallKind.BallTune, WireCodec.Encode(new BallList(balls)))).Outcomes;
-        Refused("new numbers of the ball", balls.Select(ball => ball.Name), outcomes);
+
+        foreach (var refused in Refused("new numbers of the ball", balls.Select(ball => ball.Name), outcomes)) {
+            Log(PluginLogLevel.Warning, refused);
+        }
     }
 
-    private void Refused(string what, IEnumerable<string> names, RegistrationOutcome[] outcomes)
+    private static IEnumerable<string> Refused(string what, IEnumerable<string> names, RegistrationOutcome[] outcomes) =>
+        names.Zip(outcomes).Where(pair => !pair.Second.Accepted).Select(pair => $"The {what} '{pair.First}' was not added: {pair.Second.Error}");
+
+    private void NotRegistered(string what, IEnumerable<string> names, RegistrationOutcome[] outcomes)
     {
-        foreach (var (name, outcome) in names.Zip(outcomes).Where(pair => !pair.Second.Accepted)) {
-            Log(PluginLogLevel.Warning, $"The {what} '{name}' was not added: {outcome.Error}");
+        foreach (var refused in Refused(what, names, outcomes)) {
+            NotRegistered(refused);
+        }
+    }
+
+    /// <summary>Logs what this start left out. The status of the plugin shows it too.</summary>
+    private void NotRegistered(string text)
+    {
+        Log(PluginLogLevel.Warning, text);
+
+        if (_notRegistered.Count < MostNotRegistered) {
+            _notRegistered.Add(text.Length <= LongestNotRegistered ? text : text[..LongestNotRegistered]);
         }
     }
 
     /// <summary>Registers the Wired boxes. A box that the emulator refuses is logged and never asked.</summary>
     private async ValueTask RegisterWiredAsync(WiredBoxes wired)
     {
-        var specs = wired.Specs(_provider!, message => Log(PluginLogLevel.Warning, message));
+        var specs = wired.Specs(_provider!, NotRegistered);
         var outcomes = WireCodec.Decode<WiredBoxOutcomes>(await CallAsync(CallKind.WiredRegister, WireCodec.Encode(new WiredBoxList(specs)))).Outcomes;
 
-        for (var i = 0; i < specs.Length && i < outcomes.Length; i++) {
-            if (!outcomes[i].Accepted) {
-                Log(PluginLogLevel.Warning, $"The Wired box '{specs[i].Name}' was not added: {outcomes[i].Error}");
-            }
-        }
+        NotRegistered("Wired box", specs.Select(spec => spec.Name), outcomes);
     }
 
     private (HookStatus Status, byte[] Body) AnswerWired(PluginHookType type, ushort handler, byte[] body)
@@ -949,13 +970,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private void BindMessage(Type handler, Type message, Func<object, object, MessageContext, ValueTask<object?>> run)
     {
         if (ClientJson.NameOf(message) is not { } bound || !PluginChannel.IsMessageOf(Plugin.Id, bound)) {
-            Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {message.Name} needs [Message(\"{Plugin.Id}.<name>\")], not '{ClientJson.NameOf(message) ?? "no name"}'.");
+            NotRegistered($"{handler.Name} is not used: {message.Name} needs [Message(\"{Plugin.Id}.<name>\")], not '{ClientJson.NameOf(message) ?? "no name"}'.");
 
             return;
         }
 
         if (!_messageHandlers.TryAdd(bound, new(handler, message, run))) {
-            Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {_messageHandlers[bound].Class.Name} handles the message '{bound}' already.");
+            NotRegistered($"{handler.Name} is not used: {_messageHandlers[bound].Class.Name} handles the message '{bound}' already.");
         }
     }
 

@@ -113,7 +113,7 @@ The answer comes at once, before the work is done. Ask for the status until `res
 ```json
 {"id": "fishing", "boot": "c41d5e0f9a2b7788", "operation": "5d0e", "result": "done", "reason": "", "state": "Active",
  "version": "1.1.0", "files": "sha256:9f2c...", "messages": 1, "start": 42, "restarts": 0, "ran": true,
- "savedEvent": 18233, "doneEvent": 18251, "refused": [], "sdk": "1.8"}
+ "savedEvent": 18233, "doneEvent": 18251, "refused": [], "notRegistered": [], "sdk": "1.8"}
 ```
 
 | Field | What it says |
@@ -130,6 +130,7 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `savedEvent` | The last event of a save that the database took whole. The emulator still knows it after a restart. It is 0 for a plugin without player data. |
 | `doneEvent` | The last event that the plugin finished. For a marketplace plugin it also goes up with each check mark. |
 | `refused` | The rows that kept this stop from a confirmed save, at most 100: `{"table": "visits", "player": 42, "reason": "..."}`. |
+| `notRegistered` | What the plugin wanted to add at its start and the emulator refused, such as a command whose name is taken, a message handler, a hook, a Wired box or a furniture row. Each text is the line of the plugin log, for example `The command 'fish' was not added: ...`. There are at most 20 texts of at most 500 characters. The list belongs to the process that runs now, so it is empty when none runs. A refused table is not in it: the plugin then does not start. |
 | `sdk` | The SDK version of the emulator. |
 
 A cancel with a number that the emulator does not know answers with an empty `id` and an empty `operation`.

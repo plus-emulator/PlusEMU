@@ -26,6 +26,8 @@ internal sealed partial class PluginManager
     private const int FinishedOperations = 256;
 
     private const int MostRefusedShown = 100;
+    private const int MostNotRegisteredShown = 20;
+    private const int LongestTextShown = 500;
 
     /// <summary>How often a stop that is over looks whether the last writes of the plugin are done.</summary>
     private static readonly TimeSpan WritesCheckEvery = TimeSpan.FromSeconds(1);
@@ -712,9 +714,13 @@ internal sealed partial class PluginManager
             savedEvent = saved,
             doneEvent = done,
             refused = operation?.Refused.Take(MostRefusedShown) ?? [],
+            notRegistered = entry is { Group: { HasEnded: false } group } && entry.NotRegistered.Of == group ? entry.NotRegistered.Texts : [],
             sdk = PluginManifest.HostSdk,
         }, StatusJson);
     }
+
+    /// <summary>Texts of a plugin have no length limit of their own. The status shows the start of a long one.</summary>
+    private static string Cut(string text) => text.Length <= LongestTextShown ? text : text[..LongestTextShown];
 
     private static (ulong Saved, ulong Done) SavedAndDone(Entry entry)
     {

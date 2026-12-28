@@ -33,8 +33,8 @@ public interface IGamePlugins
 
     void PlayerLeftRoom(RoomUser avatar, Room room);
 
-    /// <summary>The room, or the other player of a whisper, saw this line.</summary>
-    /// <param name="target">The player that a whisper is for.</param>
+    /// <summary>The player said this line in the room, or whispered it to another player.</summary>
+    /// <param name="target">The player that a whisper is for. Null when that player ignores the sender and so did not see the line.</param>
     void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind, Habbo? target = null);
 
     /// <summary>

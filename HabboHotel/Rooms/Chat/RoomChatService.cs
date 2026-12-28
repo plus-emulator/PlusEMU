@@ -326,13 +326,14 @@ public sealed class RoomChatService(
         // Both copies carry the room index of the recipient.
         session.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
 
-        if (recipient.UserId != user.UserId
-            && recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) != true) {
+        var ignored = recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) == true;
+
+        if (recipient.UserId != user.UserId && !ignored) {
             recipientClient.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
             room.GetRoomUserManager().TurnHeadsToward(user, listener => ReferenceEquals(listener, recipient));
         }
 
-        plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper, recipientHabbo);
+        plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper, ignored ? null : recipientHabbo);
 
         foreach (var notifiable in room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts)) {
             if (notifiable == null || notifiable.HabboId == recipient.HabboId || notifiable.HabboId == user.HabboId) {

@@ -466,6 +466,47 @@ public sealed class PluginStopEndTests
         await update.AssertOldRuns();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStopWhoseLastCallsNeverEndStillEnds(bool newRan)
+    {
+        const string reason = StaysOff + "Calls of the plugin still run.";
+        await using var update = await Update.Running(options => options.StopSeconds = 1);
+        update.Hotel.Install("keeper");
+        TaskCompletionSource write;
+
+        if (newRan) {
+            await update.Stop("5d0e");
+            update.Replace(afterRun: true);
+            write = update.HoldACallOfTheNextProcess();
+            await update.NewVersionFails();
+        }
+        else {
+            write = update.HoldACall();
+            await update.Stop("5d0e");
+        }
+
+        var processes = update.Processes;
+        update.Clock.Advance(Hold);
+        await Task.Delay(300);
+        update.Clock.Advance(Hold - TimeSpan.FromSeconds(1));
+        await Task.Delay(300);
+        Assert.Equal("done", (await update.Hotel.Ask("stop", "echo", "5d0e")).Text("result"));
+
+        update.Clock.Advance(TimeSpan.FromSeconds(1));
+        var stop = await update.Ended(reason: StaysOff);
+        Assert.Equal((reason, "Stopped", processes), (stop.Text("reason"), stop.Text("state"), update.Processes));
+
+        // The calls can end later. Only a start of its own brings the plugin back.
+        write.SetResult();
+        update.Clock.Advance(Hold);
+        await update.Hotel.Run("reload", "keeper");
+        await Task.Delay(300);
+        Assert.Equal((PluginState.Stopped, processes), (update.Echo.State, update.Processes));
+        Assert.Equal("done", (await update.Hotel.Do("echo", "88bb", "start", "echo", "88bb")).Text("result"));
+    }
+
     [Fact]
     public async Task AVersionDoesNotStartWhileCallsOfTheOneBeforeItRun()
     {

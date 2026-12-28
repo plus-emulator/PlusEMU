@@ -15,6 +15,8 @@ internal sealed record PluginCandidate(string Path, string AssemblyPath, PluginM
 
 internal static class PluginDiscovery
 {
+    public const string Unreadable = "The file could not be read as a plugin.";
+
     /// <param name="marketplaceIds">The ids that the start list names. Only the folder with the marker can hold such an id.</param>
     public static IReadOnlyList<PluginCandidate> Scan(string pluginsDirectory, IReadOnlySet<string>? marketplaceIds = null)
     {
@@ -72,9 +74,14 @@ internal static class PluginDiscovery
         }
         catch (Exception) {
             // One file that cannot be read must not keep the other plugins from starting.
-            return new(entry, assembly, null, "The file could not be read as a plugin.");
+            return new(entry, assembly, null, Unreadable);
         }
     }
+
+    /// <summary>True when a folder has a link to a file or folder in it, at any depth. The search does not follow a link.</summary>
+    public static bool HoldsLink(string folder) =>
+        Directory.Exists(folder) && new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = true, IgnoreInaccessible = false })
+            .Any(entry => entry.LinkTarget != null);
 }
 
 /// <summary>Copies plugin files to a private folder, so the owner can replace the originals while the plugin runs.</summary>

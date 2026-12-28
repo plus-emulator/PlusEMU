@@ -159,6 +159,7 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
     public const string BrokenMarker = "The .managed marker is broken.";
     public const string OtherMarker = "The .managed marker does not agree with the start list.";
     public const string OtherFiles = "The plugin files are not the files that the start list names.";
+    public const string HoldsLink = "The plugin folder holds a link. A marketplace plugin can only have real files and folders.";
 
     /// <summary>The rule for everything that the files themselves do not decide.</summary>
     public static PluginStartRule For(PluginStartList list, string id, PluginMarker? marker)

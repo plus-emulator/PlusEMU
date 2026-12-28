@@ -331,7 +331,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             Refuse(entry, PluginState.Stopped, CancelledBy(start));
         }
         else if (rule.Refusal != null) {
-            Refuse(entry, rule.Off ? PluginState.Stopped : PluginState.Rejected, rule.Refusal);
+            Refuse(entry, rule);
         }
         else {
             return true;
@@ -339,6 +339,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         return false;
     }
+
+    private void Refuse(Entry entry, PluginStartRule rule) => Refuse(entry, rule.Off ? PluginState.Stopped : PluginState.Rejected, rule.Refusal!);
 
     private void Refuse(Entry entry, PluginState state, string reason)
     {
@@ -374,6 +376,13 @@ internal sealed partial class PluginManager : IAsyncDisposable
             catch (PluginRejectedException rejected) {
                 lock (_lock) {
                     Refuse(member, PluginState.Rejected, rejected.Message);
+                }
+            }
+            catch (Exception e) {
+                _logger.LogError(e, "The files of the plugin {Plugin} could not be read", member.Manifest.Id);
+
+                lock (_lock) {
+                    Refuse(member, PluginState.Rejected, PluginDiscovery.Unreadable);
                 }
             }
         }
@@ -472,6 +481,18 @@ internal sealed partial class PluginManager : IAsyncDisposable
             return;
         }
 
+        // The process took time to start. The copy and the list can have changed since they were checked.
+        if (started is [{ Managed: true } managed] && RuleOfCopy(managed) is { Refusal: { } refusal } rule) {
+            lock (_lock) {
+                group.Stopping = true;
+                Refuse(managed, rule);
+            }
+
+            group.End(refusal);
+
+            return;
+        }
+
         var limits = new HostLimits(_options.QueueStuckSeconds, _options.LogLinesPerMinute, _options.StartSeconds, _options.Debug, _options.PlayerDataSaveMs, _options.LargestMessageKb * 1024);
         NoteRuns(group, copies);
         group.Connection.Send(new Welcome(ProtocolVersion.Current, limits, loads.ToArray()));
@@ -508,6 +529,22 @@ internal sealed partial class PluginManager : IAsyncDisposable
         await StartGroupsAsync(PlanGroups(rest));
     }
 
+    /// <summary>The start list as it is now, for the copy as it is now.</summary>
+    private PluginStartRule RuleOfCopy(Entry member)
+    {
+        var folder = Path.GetDirectoryName(member.Staged)!;
+        string? files;
+
+        try {
+            files = PluginFilesHash.Of(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            files = null;
+        }
+
+        return PluginStartRule.ForCopy(PluginStartList.Read(_startListPath), member.Manifest.Id, PluginMarker.Read(folder), files);
+    }
+
     /// <summary>Notes what a process gets, right before it gets it. From then on code of the plugin can run.</summary>
     private void NoteRuns(Group group, List<PluginCopy> copies)
     {
@@ -527,6 +564,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// <summary>Copies the files of a plugin and says what the copy holds. For a marketplace plugin only the copy counts, not the folder.</summary>
     private PluginCopy CopyOf(Entry member)
     {
+        if (member.Managed && PluginDiscovery.HoldsLink(member.Candidate.Path)) {
+            throw new PluginRejectedException(PluginStartRule.HoldsLink);
+        }
+
         var assembly = _staging.Stage(member.Candidate, fresh: member.Managed);
         var folder = Path.GetDirectoryName(assembly)!;
 

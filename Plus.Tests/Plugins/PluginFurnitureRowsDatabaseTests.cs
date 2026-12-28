@@ -22,8 +22,8 @@ public sealed class PluginFurnitureRowsDatabaseTests
 
         try {
             var connection = new MySqlConnectionStringBuilder(server) { Database = schema }.ConnectionString;
-            var create = SqlScript.Split(File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql")))
-                .Single(statement => statement.TrimStart().StartsWith("CREATE TABLE `furniture`", StringComparison.Ordinal));
+            var create = string.Join(";", SqlScript.Split(File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql")))
+                .Where(statement => statement.TrimStart().StartsWith("CREATE TABLE `furniture`", StringComparison.Ordinal) || statement.TrimStart().StartsWith("CREATE TABLE `plugin_records`", StringComparison.Ordinal)));
             await using var database = new MySqlConnection(connection);
             await database.ExecuteAsync(create);
             await database.ExecuteAsync("INSERT INTO furniture (item_name, public_name, type, sprite_id, interaction_type, width) VALUES ('tfrow_hotel', 'Hotel', 's', 500, 'default', 3)");
@@ -69,8 +69,8 @@ public sealed class PluginFurnitureRowsDatabaseTests
 
         try {
             var connection = new MySqlConnectionStringBuilder(server) { Database = schema }.ConnectionString;
-            var create = SqlScript.Split(File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql")))
-                .Single(statement => statement.TrimStart().StartsWith("CREATE TABLE `furniture`", StringComparison.Ordinal));
+            var create = string.Join(";", SqlScript.Split(File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql")))
+                .Where(statement => statement.TrimStart().StartsWith("CREATE TABLE `furniture`", StringComparison.Ordinal) || statement.TrimStart().StartsWith("CREATE TABLE `plugin_records`", StringComparison.Ordinal)));
             await using var database = new MySqlConnection(connection);
             await database.ExecuteAsync(create);
             var rows = new PluginFurnitureRows(new HabbiconDatabaseTests.TestDatabase(connection));

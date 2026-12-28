@@ -76,6 +76,20 @@ public sealed class PluginHotelCatalogTests
     }
 
     [Fact]
+    public void APageSaysWhichPermissionAPlayerNeedsToOpenIt()
+    {
+        var staff = Page(3, -1, "Staff");
+        staff.RequiredPermission = "catalog.staff";
+        var empty = Page(5, -1, "Empty");
+        empty.RequiredPermission = "";
+        _pages = [staff, empty, Page(7, -1, "Furni")];
+
+        var pages = Hotel().CatalogPages().Pages;
+
+        Assert.Equal([(3, "catalog.staff"), (5, ""), (7, "")], pages.Select(page => (page.Id, page.RequiredPermission)));
+    }
+
+    [Fact]
     public void ACatalogueThatIsLoadedAgainDuringAReadGivesPagesWithTheirOwnRevision()
     {
         _pages = [Page(1, -1, "first"), Page(2, -1, "first")];

@@ -39,6 +39,15 @@ public sealed class PluginCatalogTests
     }
 
     [Fact]
+    public async Task APluginReadsThePermissionThatEachPageNeeds()
+    {
+        await using var harness = await Roomer();
+        harness.Hotel.LoadCatalog(new(3, -1, "Furni", []), new(7, -1, "Staff", [], "catalog.staff"));
+
+        Assert.Equal("3=;7=catalog.staff", Catalog(harness, "permissions"));
+    }
+
+    [Fact]
     public async Task AfterTheCatalogueIsLoadedAgainAPluginGetsTheNewRevisionAndPages()
     {
         await using var harness = await Roomer();

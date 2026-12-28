@@ -74,6 +74,28 @@ public sealed class FakeCatalogTests
     }
 
     [Fact]
+    public async Task APageKeepsThePermissionThatItWasLoadedWith()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Staff", [], "catalog.staff"));
+
+        var page = Assert.Single((await hotel.Services.GetRequiredService<ICatalog>().PagesAsync()).Pages);
+
+        Assert.Equal("catalog.staff", page.RequiredPermission);
+    }
+
+    [Fact]
+    public async Task APageLoadedWithANullPermissionHasAnEmptyPermission()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Furni", [], null!));
+
+        var page = Assert.Single((await hotel.Services.GetRequiredService<ICatalog>().PagesAsync()).Pages);
+
+        Assert.Equal("", page.RequiredPermission);
+    }
+
+    [Fact]
     public async Task AChangeOfTheListOfTextsDoesNotChangeTheLoadedCatalogue()
     {
         await using var hotel = await Fake.Start<DemoPlugin>();

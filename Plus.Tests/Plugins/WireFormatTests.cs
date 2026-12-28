@@ -146,6 +146,16 @@ public sealed class WireFormatTests
         AssertRoundTrip(new ValueChanged("levels.xp", "9"), m => Assert.Equal("9", m.Value));
     }
 
+    [Fact]
+    public void ACataloguePageReadsBackThePermissionThatItNeeds()
+    {
+        var sent = new CatalogPart(4, true, [new(3, -1, "Staff", ["header"], "catalog.staff"), new(5, 3, "Furni", [], "")]);
+
+        var read = WireCodec.Decode<CatalogPart>(WireCodec.Encode(sent));
+
+        Assert.Equal([(3, "catalog.staff"), (5, "")], read.Pages.Select(page => (page.Id, page.RequiredPermission)));
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(1)]

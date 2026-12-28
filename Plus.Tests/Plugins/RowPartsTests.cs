@@ -43,4 +43,14 @@ public sealed class RowPartsTests
 
         Assert.InRange(RowParts.SizeOf(row), alone, alone + 16);
     }
+
+    [Fact]
+    public void TheSizeOfACataloguePageCountsThePermissionThatItNeeds()
+    {
+        var page = new CatalogPageRow(3, -1, "Staff", ["header"], new string('é', 300));
+        var alone = WireCodec.Encode(new CatalogPart(1, false, [page])).Length - WireCodec.Encode(new CatalogPart(1, false, [])).Length;
+
+        Assert.InRange(RowParts.SizeOf(page) - RowParts.SizeOf(page with { RequiredPermission = "" }), 600, 616);
+        Assert.InRange(RowParts.SizeOf(page), alone, alone + 16);
+    }
 }

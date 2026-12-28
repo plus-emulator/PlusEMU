@@ -296,6 +296,181 @@ public sealed class PluginOperationTests
         Assert.Equal(1, Processes(hotel));
     }
 
+    [Theory]
+    [InlineData("other files")]
+    [InlineData("crash")]
+    [InlineData("no folder")]
+    [InlineData("no folder at a reload")]
+    public async Task CancelBringsThePluginBackAlsoAfterAStartThatFailed(string fault)
+    {
+        var hold = false;
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process => process.HoldLoad = hold ? new TaskCompletionSource().Task : null)).Install("echo").Started();
+        var aside = Path.Combine(hotel.Harness.Root, ".aside");
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+
+        switch (fault) {
+            case "other files":
+                hotel.PutFiles("echo", content: "two");
+                Assert.Equal("failed", (await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e")).Text("result"));
+                hotel.PutFiles("echo");
+                break;
+            case "crash":
+                hold = true;
+                await hotel.Ask("start", "echo", "77aa", "after", "5d0e");
+                await PluginHarness.Until(() => hotel.Ask("status", "echo").Result.Ran(), "the process has the files");
+                hotel.Fake!.Current.Kill();
+                Assert.Equal("failed", (await hotel.Settled("echo", "77aa")).Text("result"));
+                hold = false;
+                break;
+            case "no folder":
+                Directory.Move(hotel.Folder("echo"), aside);
+                Assert.Equal("failed", (await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e")).Text("result"));
+                Directory.Move(aside, hotel.Folder("echo"));
+                break;
+            default:
+                Directory.Move(hotel.Folder("echo"), aside);
+                await hotel.Run("reload", "keeper");
+                Directory.Move(aside, hotel.Folder("echo"));
+                break;
+        }
+
+        Assert.Equal("cancelled", (await hotel.Ask("cancel", "5d0e")).Text("result"));
+
+        await hotel.Harness.WaitFor("echo", PluginState.Active);
+    }
+
+    [Theory]
+    [InlineData("a", "b")]
+    [InlineData("b", "a")]
+    public async Task ASecondStopTakesOverTheFirst(string first, string last)
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+        await hotel.Do("echo", "a", "stop", "echo", "a");
+        await hotel.Do("echo", "b", "stop", "echo", "b");
+
+        await hotel.Ask("cancel", first);
+        await Task.Delay(200);
+        Assert.Equal((PluginState.Stopped, 1), (hotel.Harness.Status("echo").State, Processes(hotel)));
+
+        await hotel.Ask("cancel", last);
+        await hotel.Harness.WaitFor("echo", PluginState.Active);
+        Assert.Equal(2, Processes(hotel));
+    }
+
+    [Fact]
+    public async Task AStopRightAfterACancelStillKnowsThatThePluginRan()
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+        await hotel.Do("echo", "a", "stop", "echo", "a");
+
+        hotel.Harness.Manager.CancelOperation("a");
+        hotel.Harness.Manager.StopOperation("echo", "b", now: false);
+        await hotel.Settled("echo", "b");
+        Assert.Equal(PluginState.Stopped, hotel.Harness.Status("echo").State);
+
+        await hotel.Ask("cancel", "b");
+        await hotel.Harness.WaitFor("echo", PluginState.Active);
+    }
+
+    [Fact]
+    public async Task TwoStopsOfAPluginThatWasOffBringNothingBack()
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo", "off").Started();
+        await hotel.Do("echo", "a", "stop", "echo", "a");
+        await hotel.Do("echo", "b", "stop", "echo", "b");
+        hotel.List("echo");
+
+        await hotel.Ask("cancel", "a");
+        await hotel.Ask("cancel", "b");
+        await Task.Delay(200);
+
+        Assert.Equal(0, Processes(hotel));
+    }
+
+    [Fact]
+    public async Task AStartMayFollowTheLastOfTwoStops()
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+        await hotel.Do("echo", "a", "stop", "echo", "a");
+        await hotel.Do("echo", "b", "stop", "echo", "b");
+
+        var early = await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "a");
+        Assert.Equal(("failed", "Stopped by the operation b."), (early.Text("result"), early.Text("reason")));
+
+        Assert.Equal("done", (await hotel.Do("echo", "88bb", "start", "echo", "88bb", "after", "b")).Text("result"));
+        Assert.Equal(("ended", "ended"), ((await hotel.Ask("cancel", "a")).Text("result"), (await hotel.Ask("cancel", "b")).Text("result")));
+    }
+
+    [Theory]
+    [InlineData("other files", "start", "echo", "77aa")]
+    [InlineData("other files", "enable", "echo")]
+    [InlineData("other files", "reload", "echo")]
+    [InlineData("other files", "reload")]
+    [InlineData("blocked", "start", "echo", "77aa")]
+    [InlineData("blocked", "enable", "echo")]
+    [InlineData("blocked", "reload", "echo")]
+    [InlineData("blocked", "reload")]
+    public async Task AStartThatIsRefusedEndsNoStop(string fault, params string[] words)
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+
+        if (fault == "blocked") {
+            hotel.List("echo", "blocked");
+        }
+        else {
+            hotel.PutFiles("echo", content: "two");
+        }
+
+        if (words[0] == "start") {
+            Assert.Equal("failed", (await hotel.Do("echo", "77aa", words)).Text("result"));
+        }
+        else {
+            await hotel.Run(words);
+        }
+
+        var stop = await hotel.Ask("stop", "echo", "5d0e");
+        Assert.Equal(("done", "Rejected", 1), (stop.Text("result"), stop.Text("state"), Processes(hotel)));
+
+        // The stop still keeps the plugin off, and a cancel still brings it back.
+        hotel.PutFiles("echo");
+        hotel.List("echo");
+        await hotel.Run("restart");
+        Assert.Equal((PluginState.Stopped, 1), (hotel.Harness.Status("echo").State, Processes(hotel)));
+        await hotel.Ask("cancel", "5d0e");
+        await hotel.Harness.WaitFor("echo", PluginState.Active);
+    }
+
+    [Fact]
+    public async Task AStartThatBreaksOffEndsNoStop()
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+        await hotel.Run("disable", "echo");
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        Directory.CreateDirectory(Path.Combine(hotel.Harness.Root, "state.json.tmp"));
+
+        Assert.Equal("failed", (await hotel.Do("echo", "77aa", "start", "echo", "77aa")).Text("result"));
+
+        Assert.Equal("done", (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));
+    }
+
+    [Theory]
+    [InlineData("ended")]
+    [InlineData("done", "after", "5d0e")]
+    public async Task AStartWhoseProcessGotTheFilesEndsTheStopThatItDoesNotName(string result, params string[] after)
+    {
+        var hold = false;
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process => process.HoldLoad = hold ? new TaskCompletionSource().Task : null)).Install("echo").Started();
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        hold = true;
+        await hotel.Ask(["start", "echo", "77aa", .. after]);
+        await PluginHarness.Until(() => hotel.Ask("status", "echo").Result.Ran(), "the process has the files");
+        hotel.Fake!.Current.Kill();
+        await hotel.Settled("echo", "77aa");
+
+        Assert.Equal(result, (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));
+    }
+
     [Fact]
     public async Task CancelEndsAStartThatHangs()
     {

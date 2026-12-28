@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -12,6 +13,8 @@ internal sealed partial class PluginManager
     private const string NoVersionRan = "No version ran in time after the stop.";
     private const string LaterStop = "A later stop took over.";
     private const string BrokeOff = "The operation failed in the emulator. The log has the error.";
+    private const string CallsRunOn = "The process has ended, but calls of the plugin still run. What they write can still arrive.";
+    private const string OldCallsRun = "Calls of the version before this one still run. Start the plugin again in a moment.";
     private const string UnknownState = "Unknown";
 
     private static readonly JsonSerializerOptions StatusJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -304,7 +307,7 @@ internal sealed partial class PluginManager
             history = HistoryOf(id);
             entry = _entries.GetValueOrDefault(id) ?? history.Shelved;
 
-            if (entry is { CallsInFlight: > 0 }) {
+            if (Volatile.Read(ref history.CallsInFlight) > 0) {
                 stop.End!.Change(WritesCheckEvery, Timeout.InfiniteTimeSpan);
 
                 return null;
@@ -379,23 +382,52 @@ internal sealed partial class PluginManager
 
     private async Task<(OperationResult, string)?> RunStopAsync(Operation operation, bool now, Group? ended)
     {
-        if (!_entries.TryGetValue(operation.Plugin, out var entry) || !now && operation.CancelAsked) {
+        if (!now && operation.CancelAsked) {
             return (OperationResult.Done, "");
         }
 
-        if (!now && entry is { State: PluginState.Active, Group: { HasEnded: false } group }) {
-            return await SaveAndStopAsync(operation, entry, group);
+        if (_entries.TryGetValue(operation.Plugin, out var entry)) {
+            if (!now && entry is { State: PluginState.Active, Group: { HasEnded: false } group }) {
+                if (await SaveAndStopAsync(operation, entry, group) is { } undone) {
+                    return undone;
+                }
+            }
+            else {
+                await (now ? EndAtOnceAsync(entry, StoppedBy(operation), ended) : StopEntryAsync(entry, StoppedBy(operation)));
+            }
         }
 
-        await (now ? EndAtOnceAsync(entry, StoppedBy(operation), ended) : StopEntryAsync(entry, StoppedBy(operation)));
+        // The next version reads what this one wrote, so the stop is over only when the last calls are.
+        return (OperationResult.Done, await CallsEndAsync(operation.Plugin, 2 * _options.StopSeconds, operation) ? "" : CallsRunOn);
+    }
 
-        return (OperationResult.Done, "");
+    /// <summary>Waits until the emulator has finished every call of a plugin whose process has ended. False when the time passed or a cancel came first.</summary>
+    private async Task<bool> CallsEndAsync(string id, int seconds, Operation? operation = null)
+    {
+        History history;
+
+        lock (_lock) {
+            history = HistoryOf(id);
+        }
+
+        var started = Stopwatch.GetTimestamp();
+
+        while (Volatile.Read(ref history.CallsInFlight) > 0) {
+            if (operation is { CancelAsked: true } || Stopwatch.GetElapsedTime(started).TotalSeconds >= seconds) {
+                return false;
+            }
+
+            await Task.Delay(20);
+        }
+
+        return true;
     }
 
     /// <summary>
     /// Pauses a plugin and ends it only when the database has every row and the last event. Until then the same process can go on.
     /// What the stop code changes is saved by the same rule. When that save is refused, the same version starts again.
     /// </summary>
+    /// <returns>Null when the plugin is stopped. Otherwise why it is not.</returns>
     private async Task<(OperationResult, string)?> SaveAndStopAsync(Operation operation, Entry entry, Group group)
     {
         HoldEvents(entry);
@@ -415,7 +447,7 @@ internal sealed partial class PluginManager
         if (await SaveByAsync(operation, entry, group, InvokeKind.Stop) is not { } lost) {
             await EndEntryAsync(entry, StoppedBy(operation), saved: true);
 
-            return (OperationResult.Done, "");
+            return null;
         }
 
         lock (_lock) {
@@ -483,6 +515,10 @@ internal sealed partial class PluginManager
         // The process of a start that failed can still run code of the files before these.
         if (entry?.Group is { Members.Count: 1 } left) {
             await StopGroupsAsync([left]);
+        }
+
+        if (!await CallsEndAsync(id, _options.StopSeconds, operation)) {
+            return operation.CancelAsked ? (OperationResult.Cancelled, "") : (OperationResult.Failed, OldCallsRun);
         }
 
         Rescan(id);
@@ -612,10 +648,15 @@ internal sealed partial class PluginManager
                 history.RunsHeld = false;
             }
 
+            var ended = await CallsEndAsync(id, _options.StopSeconds);
+
             // The files can be other ones than before the stop, and a start that failed can have left another state.
             Rescan(id);
 
-            if (_entries.TryGetValue(id, out entry) && !_stateFile.Read().Disabled.Contains(id)) {
+            if (!ended && _entries.TryGetValue(id, out entry)) {
+                Fail(entry, OldCallsRun);
+            }
+            else if (_entries.TryGetValue(id, out entry) && !_stateFile.Read().Disabled.Contains(id)) {
                 lock (_lock) {
                     entry.LeavesEvents = entry.Keeping;
                     entry.State = PluginState.Starting;
@@ -752,6 +793,9 @@ internal sealed partial class PluginManager
 
         /// <summary>Why the plugin stays off after its stop ended. Only a start of its own brings it back.</summary>
         public string? StaysOff;
+
+        /// <summary>Calls of the plugin that the emulator has not finished. They can outlive its process.</summary>
+        public int CallsInFlight;
 
         /// <summary>How many processes got files of this plugin, and what the last one got.</summary>
         public long Runs;

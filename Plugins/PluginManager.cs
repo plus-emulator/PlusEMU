@@ -671,7 +671,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             _logger.LogWarning("Calls of the plugin process {Group} still run after {Seconds} seconds", group.Name, _options.StopSeconds);
         }
 
-        static bool HasCalls(Group group) => group.Members.Any(member => Volatile.Read(ref member.CallsInFlight) > 0);
+        static bool HasCalls(Group group) => group.Members.Any(member => Volatile.Read(ref member.History.CallsInFlight) > 0);
 
         lock (_lock) {
             foreach (var group in stopping) {
@@ -911,8 +911,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public int Restarts;
         public long Calls;
 
-        /// <summary>Calls of the plugin that the emulator has not finished. They can outlive its process.</summary>
-        public int CallsInFlight;
         public long Failures;
         public long HooksAnswered;
         public long HookTimeouts;

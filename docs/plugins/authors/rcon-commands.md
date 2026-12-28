@@ -70,6 +70,8 @@ How the commands meet each other:
 - A start that is refused before a process got the files ends no stop. The stop still holds and keeps its result. That is the same for `enable` and `reload`.
 - A second stop takes over the first. A start then names the second stop, and the plugin comes back when the stop that holds last is cancelled.
 - A start is `done` when the process runs and the plugin is `Active`. A cancel that comes before that ends the process.
+- A stop is `done` when the process has ended and the emulator has finished the last calls of the plugin. The process can take 10 seconds (`StopSeconds`) and the calls 20 seconds more. When calls still run after that, the stop is `done` and its reason says so.
+- No version starts while calls of the version before it run. A start waits 10 seconds for them. Then it is `failed` and can be tried again.
 
 ### A stop with a confirmed save
 

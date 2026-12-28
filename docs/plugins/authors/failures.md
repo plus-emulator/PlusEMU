@@ -55,7 +55,7 @@ In the log of the emulator:
 | `Rejected` | The file cannot be used, for example a bad `plugin.json` or a plugin that needs a newer SDK. The detail says why. | Fix the file and run `plugins reload`. |
 | `Failed` | The plugin could not start. The detail has the error. | Fix the plugin, then `plugins reload <id>`. |
 | `Disabled` | The emulator switched the plugin off after repeated failures. | Fix the plugin, then `plugins enable <id>`. |
-| `Stopped` | The owner or Plus Manager switched the plugin off. The detail says which. | `plugins enable <id>`. |
+| `Stopped` | The owner or Plus Manager switched the plugin off, or an update ended and no version may run. The detail says which. | `plugins enable <id>`. |
 
 ## When a marketplace plugin does not start
 
@@ -68,11 +68,14 @@ Plus Manager writes a start list for the plugins that it installs. The emulator 
 | The start list is missing. The start list is broken. The start list does not name this plugin. | Open Plus Manager. It writes the list again. |
 | The plugin folder has no .managed marker. The .managed marker is broken. The .managed marker does not agree with the start list. | Open Plus Manager. It writes the marker again. |
 | The plugin files are not the files that the start list names. | A file in the folder was changed, added or removed. Install the plugin again in Plus Manager. |
-| The plugin folder holds a link. A marketplace plugin can only have real files and folders. | Install the plugin again in Plus Manager. |
+| The plugin folder holds a link. The plugin folder holds a special file, such as a pipe. The name of a file in the plugin folder is not valid text. | Install the plugin again in Plus Manager. |
+| The new version ran, and the version before it may not be able to use its data. | An update failed and the old version cannot come back. Open Plus Manager. It says what to do. |
 | The file could not be read as a plugin. | The DLL is damaged. Install the plugin again in Plus Manager. |
 | The id belongs to a marketplace plugin. Only the folder of that plugin can use it. | Take the second folder or DLL with this id out of the plugins folder. |
 
 The emulator runs a copy of the files. It checks the copy before it starts the process, and again right before the process gets it.
+
+When the start list is missing or broken, a plugin that the list named before stays a marketplace plugin until the emulator stops, also when its marker is gone.
 
 A plugin that you upload yourself has no marker and is not in the list. These rules do not apply to it.
 
@@ -87,6 +90,7 @@ A plugin that you upload yourself has no marker and is not in the list. These ru
 - **The plugin process ends**, for example on a crash or too much memory. The emulator starts it again, with a growing pause. It keeps the events and sends them after the start.
 - **The same plugin ends its process twice in 10 minutes.** The emulator switches it off: `Disabled`.
 - **`StartAsync` throws or takes more than 30 seconds.** The plugin is `Failed`.
+- **A save is refused when Plus Manager stops the plugin.** The plugin goes on as before and is not updated. The log and the status name the rows. See [A stop with a confirmed save](rcon-commands.md#a-stop-with-a-confirmed-save).
 - **A start of a table fails**, for example when a column changed its type. The plugin is `Failed`, and the detail names the column.
 
 ## While a plugin is down

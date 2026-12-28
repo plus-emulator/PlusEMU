@@ -128,7 +128,7 @@ public sealed class CountVisits : IEventHandler<PlayerLoggedIn>
 - The SDK saves rows that changed every 5 seconds, at logout and when the plugin stops.
 - `Data<T>()` works only for players who are online. For other players, read the table with `storage.Table<Visits>()`.
 - A table read does not see changes that are not saved yet.
-- A row whose value does not fit, such as a text that is too long, is not saved. The log names the player, the table and the reason.
+- A row whose value does not fit, such as a text that is too long, is not saved. The log names the player, the table and the reason. The row is tried again with each later save. Plus Manager cannot update the plugin while there is such a row.
 - Hooks can read the row too. The row belongs to the queue, so a hook must treat it as shared state.
 
 ## Errors

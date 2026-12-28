@@ -18,6 +18,15 @@ What happens during the reload:
 - Events that happen meanwhile wait and come after the start.
 - After the start the plugin gets the players who are online, with their player data.
 
+## An update by Plus Manager
+
+Plus Manager stops the old version, puts the new files in place and starts the new version. What your plugin should know:
+
+- **The old version stops only after a confirmed save.** The emulator pauses the plugin: no new events and no timers. Then all changed `[PlayerData]` rows are saved, or none. One row that does not fit stops the update, and the old version goes on. So keep every value inside its column.
+- **`StopAsync` runs after that save.** What it changes in `[PlayerData]` rows is saved too. When that save fails, the change is lost and the old version starts again. Do not leave important work for `StopAsync`.
+- **Events of the time in between go to the new version**, once and in order. After a step back they go to the old version. Commands and client messages of that time are not kept.
+- **The new version can be taken back.** It is watched for 2 minutes. When it does not work, the old version runs again on the tables as the new version left them. Say with `backTo` in the package from which version on that works.
+
 ## What may change from one version to the next
 
 | Change | Result |

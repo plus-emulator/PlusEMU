@@ -58,8 +58,8 @@ Plus Manager installs and updates plugins with four more words. A plugin does no
 | Command | What it does |
 |---|---|
 | `plugins status <id>` | Changes nothing. |
-| `plugins stop <id> <operation>` | Stops the plugin. It stays off until a start, a cancel, or `enable` or `reload` of the owner, also when another plugin is loaded again. |
-| `plugins stop <id> <operation> now` | Ends the process at once and does not call the plugin. |
+| `plugins stop <id> <operation>` | Saves everything that the plugin changed, and stops the plugin when the save is confirmed. It stays off until a start, a cancel, or `enable` or `reload` of the owner, also when another plugin is loaded again. After 5 minutes the stop ends by itself. |
+| `plugins stop <id> <operation> now` | Ends the process at once and does not call the plugin. Nothing is saved. |
 | `plugins start <id> <operation>` | Reads the folder and the start list again and starts the plugin. It also takes back a `disable` of the owner, before the process starts. |
 | `plugins start <id> <operation> after <stop>` | The same, but only when the stop with that number still holds. |
 | `plugins cancel <operation>` | Ends an operation that waits. After a stop of a plugin that ran, the emulator reads the folder and the start list again and starts the plugin when the list allows it. That is also so after a start that failed. |
@@ -70,6 +70,39 @@ How the commands meet each other:
 - A start that is refused before a process got the files ends no stop. The stop still holds and keeps its result. That is the same for `enable` and `reload`.
 - A second stop takes over the first. A start then names the second stop, and the plugin comes back when the stop that holds last is cancelled.
 - A start is `done` when the process runs and the plugin is `Active`. A cancel that comes before that ends the process.
+
+### A stop with a confirmed save
+
+1. The emulator pauses the plugin. It gets no new events, commands or client messages, its timers do not fire, and new events wait for it.
+2. The plugin saves every changed row, also rows that an earlier save refused. The database takes all rows and the number of the last event, or nothing.
+3. **The save is not confirmed:** the pause ends and the same process goes on. The operation is `failed`, and `refused` names the rows that the database did not take. A second try saves them again.
+4. **The save is confirmed:** the plugin gets `StopAsync`. What that code changes is saved in the same way, the process ends and the operation is `done`. Nothing of the plugin runs after that save.
+5. **The save after `StopAsync` is refused:** what `StopAsync` changed is lost. The emulator starts the same version again and the operation is `failed`.
+
+Each save has 10 seconds (`StopSeconds`). A cancel before step 4 ends the pause, and the same process goes on.
+
+### Events of the time in between
+
+Events that happen after the stop wait, at most as many as the event buffer holds (`EventBuffer`). They go once, to the first version that is `Active` after the stop: the new one, or the old one when that comes back. A version that fails at its start leaves them for the next one. When the buffer was full, the reason of the stop says how many events were dropped. Commands and client messages do not wait. An emulator that stops loses the events that wait.
+
+### A stop that no version follows
+
+When no version is `Active` 5 minutes after the stop, the stop ends by itself and answers `ended`. The emulator then starts the version from before the stop again, from the copy that it kept. It first waits until the last calls of the plugin are done. The start list decides:
+
+| What happened after the stop | The old version comes back when the start list names its files |
+|---|---|
+| No process got other files | as `files` or as `before` |
+| A process got other files | as `files`, or as `before` with `afterRun` true |
+
+In every other case the plugin stays off until somebody starts it. The reason of the stop says what happened. An uploaded plugin starts again with the files in its folder.
+
+A start with `after` and the number of a stop that has `ended` is refused.
+
+### Check marks
+
+A plugin can be `Active` while its events stand still. So a marketplace plugin gets a check mark every 10 seconds. It is a numbered event that goes through the same line as every other event, but no plugin code runs for it. The next mark comes only after the plugin finished the last one. When `doneEvent` goes up after a start, the plugin takes events and finishes them.
+
+### The answer
 
 The caller makes the number of an operation: 1 to 64 letters, digits and hyphens. Use each number once. A number that the emulator knows changes nothing, whatever command it comes with. The answer then says how that operation is now. The emulator keeps the last 256 finished operations of each plugin, and forgets older ones. It never forgets an operation that runs or a stop that holds.
 
@@ -92,9 +125,9 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `start` | Goes up each time the plugin is started. It stays the same when the emulator restarts the process after a crash. |
 | `restarts` | How many times the process ended and was started again. |
 | `ran` | True when a process got the files of the plugin after the operation began. |
-| `savedEvent` | The last event of a save that the database took whole. It is 0 until the first such save after a start of the emulator. |
-| `doneEvent` | The last event that the plugin is known to have finished. |
-| `refused` | Always empty for now. |
+| `savedEvent` | The last event of a save that the database took whole. The emulator still knows it after a restart. It is 0 for a plugin without player data. |
+| `doneEvent` | The last event that the plugin finished. For a marketplace plugin it also goes up with each check mark. |
+| `refused` | The rows that kept this stop from a confirmed save, at most 100: `{"table": "visits", "player": 42, "reason": "..."}`. |
 | `sdk` | The SDK version of the emulator. |
 
 A cancel with a number that the emulator does not know answers with an empty `id` and an empty `operation`.

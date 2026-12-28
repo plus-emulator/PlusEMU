@@ -15,6 +15,7 @@ internal sealed partial class PluginManager
     private const string BrokeOff = "The operation failed in the emulator. The log has the error.";
     private const string CallsRunOn = "The process has ended, but calls of the plugin still run. What they write can still arrive.";
     private const string OldCallsRun = "Calls of the version before this one still run. Start the plugin again in a moment.";
+    private const string CallsNeverEnded = "Calls of the plugin still run.";
     private const string UnknownState = "Unknown";
 
     private static readonly JsonSerializerOptions StatusJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -318,7 +319,10 @@ internal sealed partial class PluginManager
             history = HistoryOf(id);
             entry = _entries.GetValueOrDefault(id) ?? history.Shelved;
 
-            if (Volatile.Read(ref history.CallsInFlight) > 0) {
+            stop.EndedAt ??= _clock.GetTimestamp();
+            var callsRun = Volatile.Read(ref history.CallsInFlight) > 0;
+
+            if (callsRun && _clock.GetElapsedTime(stop.EndedAt.Value) < _options.StopHolds) {
                 stop.End!.Change(WritesCheckEvery, Timeout.InfiniteTimeSpan);
 
                 return null;
@@ -337,6 +341,23 @@ internal sealed partial class PluginManager
             }
 
             stop.Reason = NoVersionRan;
+
+            // What these calls write can still arrive, so no version may read the data now.
+            if (callsRun) {
+                history.KeptOff = false;
+                history.RunsHeld = false;
+                history.StaysOff = CallsNeverEnded;
+
+                if (entry != null) {
+                    entry.LeavesEvents = false;
+                    entry.State = PluginState.Stopped;
+                    entry.Detail = CallsNeverEnded;
+                }
+
+                DropKeptEvents(history, entry);
+
+                return (OperationResult.Ended, $"{NoVersionRan} The plugin stays off. {CallsNeverEnded}{history.TakeNotKept()}");
+            }
         }
 
         await (history.Held is { } held ? StartHeldAsync(id, history, held, entry) : StartAgainAsync(id));
@@ -790,6 +811,9 @@ internal sealed partial class PluginManager
 
         /// <summary>Ends a stop that is done and that no version follows.</summary>
         public ITimer? End;
+
+        /// <summary>When the time of this stop was over. The last calls of the plugin can hold its end up.</summary>
+        public long? EndedAt;
     }
 
     /// <summary>What happened to a plugin id since the emulator started. It stays when the files of the plugin are gone for a while.</summary>

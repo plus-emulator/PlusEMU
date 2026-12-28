@@ -72,6 +72,7 @@ Plus Manager writes a start list for the plugins that it installs. The emulator 
 | The new version ran, and the version before it may not be able to use its data. | An update failed and the old version cannot come back. Open Plus Manager. It says what to do. |
 | The file could not be read as a plugin. | The DLL is damaged. Install the plugin again in Plus Manager. |
 | Calls of the version before this one still run. | The version before did something that the hotel has not finished, such as a payment. Start the plugin again in a moment. |
+| Calls of the plugin still run. | The plugin was stopped, and minutes later the hotel had still not finished its last calls. The log of the hotel can say what hangs. Start the plugin again. When that does not work, restart the emulator. |
 | The id belongs to a marketplace plugin. Only the folder of that plugin can use it. | Take the second folder or DLL with this id out of the plugins folder. |
 
 The emulator runs a copy of the files. It checks the copy before it starts the process, and again right before the process gets it.

@@ -89,7 +89,7 @@ Events that happen after the stop wait, at most as many as the event buffer hold
 
 ### A stop that no version follows
 
-When no version is `Active` 5 minutes after the stop, the stop ends by itself and answers `ended`. The emulator then starts the version from before the stop again, from the copy that it kept. It first waits until the last calls of the plugin are done. The start list decides:
+When no version is `Active` 5 minutes after the stop, the stop ends by itself and answers `ended`. The emulator then starts the version from before the stop again, from the copy that it kept. It first waits until the last calls of the plugin are done. When they still run 5 minutes later, the stop ends and the plugin stays off. The start list decides:
 
 | What happened after the stop | The old version comes back when the start list names its files |
 |---|---|

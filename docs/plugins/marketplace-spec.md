@@ -575,7 +575,7 @@ Silence is never taken as success, and never as a stop.
 
 Every install, update and uninstall is one job. A package has one job at a time. A second click on the same button shows the running job.
 
-One lock covers package jobs, uploads, theme settings, backups, restores and updates of the hotel software. It is a lock file on the disk, the one the backup of the installer already uses. The installer and the Manager both take it. A lock in the memory of the Manager would not stop the installer. A job that needs a backup first (section 9.7) lets the backup run and end before it takes the lock. Then it takes the lock and checks again that the installed version is still the same.
+One lock covers package jobs, uploads, theme settings, backups, restores and updates of the hotel software. It is a lock file on the disk, the one the backup of the installer already uses. The installer and the Manager both take it. A lock in the memory of the Manager would not stop the installer. Only the administrator and the account of the Manager can open the file, so a plugin cannot hold the lock. A job that needs a backup first (section 9.7) lets the backup run and end before it takes the lock. Then it takes the lock and checks again that the installed version is still the same.
 
 The Manager writes to its database what it is about to do, does it, and writes that it is done. The states of a job:
 
@@ -607,7 +607,7 @@ The Manager writes to its database what it is about to do, does it, and writes t
 |---|---|
 | Install | Verified, Prepared, files in place, start list entry with `off`, Committed. The emulator need not run. The plugin stays off |
 | Install and switch on | The same, then the start list says `on`, start, health check, and the client part goes into `plugins.enabled`. When the first start fails, the plugin stays installed and off, and the row says why |
-| Switch on, switch off | The start list changes, then `start` or `stop`. A switch on puts the client part into `plugins.enabled` after the server part runs. A switch off takes it out first. When a step fails, the start list and `plugins.enabled` are both as they were before. A first start after an install or an update is watched like in the row above |
+| Switch on, switch off | A switch on writes `on` to the start list, sends `start`, and puts the client part into `plugins.enabled` after the server part runs. A switch off takes the client part out first, sends `stop`, and writes `off` to the start list only after the emulator confirmed the stop. So a stop whose save is refused leaves a plugin that the emulator can start again. When a step fails, the start list and `plugins.enabled` are both as they were before. A first start after an install or an update is watched like in the row above |
 | Update of a plugin that is off | New files, new entry in the start list, still `off`. An update never switches a plugin on |
 | Update of a plugin that is on | Section 9.5 |
 | A plugin with only a client part, or a theme | No step with the emulator. The files are checked, put in place and pointed at (section 9.6). The switch of the plugin is its place in `plugins.enabled` |
@@ -727,7 +727,11 @@ An update needs no restart of the emulator. A package that does not fit the hote
 - **The first number.** The Manager also writes the revision into the client settings. Volt takes its first number from the settings it started with, however they came: in the page, by a request or encrypted. So Volt never remembers a newer number than the settings it runs. The Manager changes the files first and raises both numbers last. A player who loads the page in between can get the bar once too often, never once too few.
 - **When:** the Manager raises the revision after a job changed a client part, a theme that players can use, or a `messages` number. A change of a server part alone raises nothing.
 - **Not too often:** several changes in one run give one revision. Volt shows one bar. **Later** hides it for that revision. The bar covers nothing and never reloads by itself.
-- **Reload** opens the launch address of the hotel, which gives the client a fresh login ticket. The owner sets that address once in the Manager. Volt never uses the old ticket again. Without a launch address the bar has no button and says: "Open the hotel again to get the new version."
+- **Reload** opens the launch address of the hotel, which gives the client a fresh login ticket. The owner sets that address once in the Manager. Volt never uses the old ticket again. Without a launch address the bar has no **Reload** button and says: "Open the hotel again to get the new version." **Later** is on every bar.
+
+- **The names.** In the client settings: `"marketplace.revision": 187`, `"marketplace.launchUrl": "https://hotel.example/play"` and `"plugins.purged": [{ "id": "fishing", "install": 3 }]`. In the root `plugin.json`: `"install": 3`. With no `marketplace.revision` in the settings Volt never asks for the revision file.
+- **The words.** With a button: "There is a new version. Reload to get it."
+- **Two cases show the bar also when the owner switched it off:** a file of the version that the page runs is gone from the server, and a part that ran in the page no longer fits its server part. Without a reload that plugin does not work for the player.
 
 This way needs no command in the emulator and also works for themes, for plugins with only a client part, and while the emulator is down.
 
@@ -822,7 +826,7 @@ What a block does on a hotel that has the version:
 - When a blocked theme is the default look or the only look, the Manager switches to another look in the same write (section 12).
 - **A block that was a mistake** ends only by a newer signed catalog that sets the version to `ok` with a note. An `ok` without a note lifts nothing. The owner sees "The block of Fishing 1.2.0 was lifted" with the note and switches the plugin on by hand. A catalog that cannot be reached, or an entry that is missing, never lifts a block.
 - An upload of a package whose id or files are blocked is refused.
-- **After a restore of a backup** old client settings, old manifests and old theme choices can be back. The restore ends with the command `plus-manager marketplace reconcile`. It puts every known block back into the start list, the client settings, the theme choices and the camera, and writes missing markers again. It runs before the emulator starts and before the web server gives out the restored files.
+- **After a restore of a backup** old client settings, old manifests and old theme choices can be back. The restore ends with the command `plus-manager marketplace reconcile`. It puts every known block back into the start list, the client settings, the theme choices and the camera, and writes missing markers again. It runs before the emulator starts and before the web server gives out the restored files. When it fails twice, the emulator starts, because its start list is kept and still decides there. The client stays closed until the command has run, and the message names that command.
 - Code that already runs in the page of a player cannot be taken back from outside. For a serious case the owner can end all sessions, so that every player loads the client again.
 
 ### 10.5 What the registry learns
@@ -937,6 +941,8 @@ A client part saves values in the browser of each player under `volt.plugin.<id>
 
 - After a purge the Manager adds the id to a list of purged plugins in the client settings, with the installation number that was purged. Volt removes the saved values of that installation and of older ones, and its own records about them. Values of a later installation stay.
 - The root manifest of a client part carries the installation number. Volt stores it with the values. A higher number removes the old values before the client part starts.
+- A lower number than the browser has seen changes nothing: Volt keeps the values and goes on with the higher number. This happens only after a restore from a backup. A purge of the lower number then leaves the values of that browser. They are settings in the browser of one player and no data of the hotel.
+- A page that is still open with an older installation can read its values and cannot change them.
 - A plugin that is switched off, or removed with its data kept, keeps its saved values.
 - A browser that never comes back keeps its values. The page says "at the next visit", not "now".
 
@@ -1058,7 +1064,7 @@ A community package shows these lines in the install dialog, and the owner confi
 - The Browse tab draws from the stored catalog. It never waits for the network. A check in the background refreshes it.
 - Search and filters run in the browser. The catalog is small.
 - A click on **Install**, **Update** or a switch answers at once with a progress line. The job runs in the background. The page asks for the state of running jobs every second while it is visible and stops when none runs.
-- The progress line uses the words of the owner: "Checking the package", "Downloading", "Saving Fishing", "Starting Fishing", "Checking that Fishing works", "Done".
+- The progress line uses the words of the owner: "Checking the package", "Downloading", "Saving Fishing", "Starting Fishing", "Checking that Fishing works", "Done". Once the plugin runs and answered its check marks, the line says "Fishing is on. Plus Manager watches it for 2 minutes." The owner does not have to wait for that.
 - The owner can leave the page. The job goes on.
 - When a job fails, the row shows its true state and the reason.
 
@@ -1075,7 +1081,7 @@ A community package shows these lines in the install dialog, and the owner confi
 
 ### 14.4 Rights and the audit log
 
-- `plugins.view` and `themes.view` open the pages. `plugins.toggle` switches on and off. `plugins.install` installs, updates and uninstalls everything with code. `themes.manage` does the same for themes without code. `updates.manage` changes the page **Updates**. Switching "Update by itself" on needs `plugins.install` and `updates.manage`.
+- `plugins.view` and `themes.view` open the pages. `plugins.toggle` switches on and off. `plugins.install` installs, updates and uninstalls everything with code. `themes.manage` does the same for themes without code. A theme with code needs both rights (section 12). `updates.manage` changes the page **Updates**. Switching "Update by itself" on needs `plugins.install` and `updates.manage`.
 - **Official packages stay one click.** Install, update and the switch of an official package need the right and nothing more. The code is reviewed and signed. The two rules below come first: an official update that needs an OK also needs the fresh check.
 - **A fresh check** is asked before the actions below, when the last one is older than 10 minutes. It is the two-factor code. An admin without two-factor login types the password again.
   - an OK for new powers or new authors, for every level,

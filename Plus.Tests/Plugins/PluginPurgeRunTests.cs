@@ -11,7 +11,7 @@ public sealed class PluginPurgeRunTests
     private static (string?, string?) Result(JsonElement answer) => (answer.Text("result"), answer.Text("reasonCode"));
 
     /// <summary>A plugin that is off, with one of each thing that a purge can delete.</summary>
-    private static async Task<PurgeHotel> Full(TimeProvider? clock = null)
+    internal static async Task<PurgeHotel> Full(TimeProvider? clock = null)
     {
         var hotel = new PurgeHotel("off", clock);
         hotel.FillFor("echo");
@@ -32,7 +32,7 @@ public sealed class PluginPurgeRunTests
         return hotel;
     }
 
-    private static void AssertGone(PurgeHotel hotel, JsonElement status)
+    internal static void AssertGone(PurgeHotel hotel, JsonElement status)
     {
         Assert.Equal(("done", "", true, ""), (status.Text("result"), status.Text("reasonCode"), status.GetProperty("begun").GetBoolean(), status.Text("step")));
         Assert.Empty(hotel.LeftOf("echo"));

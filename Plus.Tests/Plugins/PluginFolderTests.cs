@@ -16,7 +16,7 @@ public sealed class PluginFolderTests : IDisposable
 
     public void Dispose() => _over.Cancel();
 
-    private static void Run(string program, params string[] arguments)
+    internal static void Run(string program, params string[] arguments)
     {
         using var process = Process.Start(program, arguments);
         process.WaitForExit();

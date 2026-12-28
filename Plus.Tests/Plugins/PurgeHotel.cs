@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Plus.Plugins;
 using Plus.Plugins.Purge;
 using Xunit;
@@ -41,14 +42,44 @@ internal sealed class PurgeHotel : IAsyncDisposable
         return await Ask("run", removal, plan.Text("code")!);
     }
 
-    /// <summary>Asks for the status until the purge is over.</summary>
+    /// <summary>Asks for the status until the purge is over. A clock of the test goes on by a minute each time, so a step that waits is tried again.</summary>
     public async Task<JsonElement> Over(string removal = "r1")
     {
         var status = await Ask("status", removal);
-        await PluginHarness.Until(() => (status = Ask("status", removal).Result).Text("result") != "running", "the purge is over: " + status);
+        await PluginHarness.Until(() =>
+        {
+            (Hotel.Harness.Clock as FakeTimeProvider)?.Advance(TimeSpan.FromMinutes(1));
+
+            return (status = Ask("status", removal).Result).Text("result") != "running";
+        }, "the purge is over");
 
         return status;
     }
+
+    public static FakeTimeProvider Clock() => new(new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+
+    /// <summary>Makes one place of the purge fail each time. Returns how often the purge came there.</summary>
+    public Func<int> FailAt(string place, int times = int.MaxValue)
+    {
+        var tries = 0;
+        Purge.Checkpoint = at =>
+        {
+            if (at == place && Interlocked.Increment(ref tries) <= times) {
+                throw new InvalidOperationException("On purpose.");
+            }
+        };
+
+        return () => Volatile.Read(ref tries);
+    }
+
+    /// <summary>Makes the database refuse to delete the rows that fit.</summary>
+    public void Refuse(string table, string which) => Data.Run($"CREATE TRIGGER refuse_{table} BEFORE DELETE ON {table} FOR EACH ROW BEGIN IF {which} THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'On purpose.'; END IF; END");
+
+    public void Allow(string table) => Data.Run($"DROP TRIGGER refuse_{table}");
+
+    /// <summary>What a purge moved aside and did not delete.</summary>
+    public IReadOnlyList<string> Aside() => new[] { "", ".data", ".staging" }.Select(folder => Path.Combine(Hotel.Harness.Root, folder)).Where(Directory.Exists)
+        .SelectMany(folder => Directory.GetDirectories(folder, ".purge-*")).Select(folder => Path.GetRelativePath(Hotel.Harness.Root, folder)).ToList();
 
     /// <summary>Stops the purge at a place, as an emulator that ends there does. Its thread never goes on.</summary>
     public PurgeStop StopAt(string place)

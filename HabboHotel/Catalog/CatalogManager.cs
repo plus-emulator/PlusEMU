@@ -18,6 +18,7 @@ public class CatalogManager : ICatalogManager, IStartable
     // Init builds new collections and swaps them in, so a reload never shows readers a half-loaded catalog.
     private Dictionary<uint, CatalogBot> _botPresets = new();
     private Dictionary<int, CatalogPage> _pages = new();
+    private CatalogLoad _load = new(0, []);
     private Dictionary<int, CatalogPromotion> _promotions = new();
     private CatalogOfferIndex _offers = new();
     private Dictionary<int, ClubOffer> _clubOffers = new();
@@ -114,7 +115,7 @@ public class CatalogManager : ICatalogManager, IStartable
         _promotions = promotionsById;
         _offers = offerIndex;
         _clubOffers = clubOffersById;
-        Revision++;
+        _load = new(_load.Revision + 1, pagesById.Values);
         _logger.LogInformation("Catalog Manager -> LOADED");
     }
 
@@ -244,11 +245,11 @@ public class CatalogManager : ICatalogManager, IStartable
 
     public int? FindPetType(string productCode) => _offers.FindPetType(productCode);
 
-    public ICollection<CatalogPage> Pages => _pages.Values;
+    public ICollection<CatalogPage> Pages => _load.Pages;
 
-    public int Revision { get; private set; }
+    public int Revision => _load.Revision;
 
-    public CatalogLoad CurrentLoad => throw new NotImplementedException();
+    public CatalogLoad CurrentLoad => _load;
 
     public ICollection<CatalogPromotion> Promotions => _promotions.Values;
 

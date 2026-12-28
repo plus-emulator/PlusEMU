@@ -552,7 +552,10 @@ The status has a fixed format:
 - `boot` is new at every start of the emulator. A changed `boot` tells the Manager that the emulator forgot its operations.
 - `result` is `running`, `done`, `failed`, `ended` or `cancelled`.
 - `files` is the hash of the copy the process was given.
-- `ran` says that the emulator started a process with these files since the operation began. Code of a plugin can run and change data before the plugin is `Active`. Files that the emulator refused never ran.
+- `reason` is a sentence for people. `reasonCode` is a fixed word for the Manager, such as `calls_still_run` or `ended_old_version_back`. The Manager decides by the word and never by the sentence. The list of words is part of the RCON documentation of the emulator.
+- `ran` says that this operation gave files to a process. It does not change after the operation ended. Code of a plugin can run and change data before the plugin is `Active`. Files that the emulator refused never ran.
+- `refused` names at most 100 rows of the save that was refused. `refusedCount` is their full number.
+- `notRegistered` names what the process that runs now tried to register and the emulator refused, at most 20.
 - `savedEvent` is the number of the last event whose save the database confirmed. `doneEvent` is the last event the plugin finished.
 - `sdk` is the plugin SDK version of the emulator.
 - `state` is `Unknown` when the emulator has not seen the id.
@@ -582,7 +585,7 @@ The Manager writes to its database what it is about to do, does it, and writes t
 | State | What is true when it is written |
 |---|---|
 | Verified | The signatures are checked. The package is downloaded and has the signed hash |
-| Prepared | The package is unpacked on the same disk as its target. The receipt and the hash for the start list are worked out |
+| Prepared | The package is unpacked on the same disk as its target. The receipt and the hash for the start list are worked out. Before it unpacks, the Manager checks the free space of the disk: four times the signed size of the package and 100 MB more. With less the job ends with "The disk is too full." and changes nothing |
 | Stopped | The emulator confirmed the save and the stop |
 | Replaced | The old server folder is moved aside, the new one is in place, the start list names the new files |
 | Started | The emulator took the start command |
@@ -691,6 +694,10 @@ There are two different things: a step back that the Manager does by itself duri
 
 Every step back by itself needs three things: the old files are still there with the hashes of their receipt, the data fits by the rule above, and the old version is not blocked.
 
+**Somebody switched the plugin off in the emulator console during the update.** The Manager puts the old files and the old entry back and leaves the plugin off. The version is not marked as failed. The owner sees one line that says so.
+
+**A start that comes too early is no failure.** While calls of the stopped version still run, the emulator refuses a start with `calls_still_run`. The Manager waits and sends the start again. It never marks a version as failed for this.
+
 **When the Manager cannot know, it takes the careful side.** The emulator forgets its operations when it starts again. When the emulator forgot the operation, or the Manager cannot find out for another reason whether the new version ran, the Manager takes it that it ran. Before it starts the old version, it also waits until all writes of the new version are done. The Manager does not try a version that failed again by itself.
 
 **Go back to the last version**, by the owner. All of this must be true:
@@ -727,7 +734,7 @@ An update needs no restart of the emulator. A package that does not fit the hote
 - **The first number.** The Manager also writes the revision into the client settings. Volt takes its first number from the settings it started with, however they came: in the page, by a request or encrypted. So Volt never remembers a newer number than the settings it runs. The Manager changes the files first and raises both numbers last. A player who loads the page in between can get the bar once too often, never once too few.
 - **When:** the Manager raises the revision after a job changed a client part, a theme that players can use, or a `messages` number. A change of a server part alone raises nothing.
 - **Not too often:** several changes in one run give one revision. Volt shows one bar. **Later** hides it for that revision. The bar covers nothing and never reloads by itself.
-- **Reload** opens the launch address of the hotel, which gives the client a fresh login ticket. The owner sets that address once in the Manager. Volt never uses the old ticket again. Without a launch address the bar has no **Reload** button and says: "Open the hotel again to get the new version." **Later** is on every bar.
+- **Reload** opens the launch address of the hotel, which gives the client a fresh login ticket. The owner sets that address once in the Manager. It is an `http` or `https` address of at most 2,000 characters, without a user name or a password in it. Volt never uses the old ticket again. Without a launch address the bar has no **Reload** button and says: "Open the hotel again to get the new version." **Later** is on every bar.
 
 - **The names.** In the client settings: `"marketplace.revision": 187`, `"marketplace.launchUrl": "https://hotel.example/play"` and `"plugins.purged": [{ "id": "fishing", "install": 3 }]`. In the root `plugin.json`: `"install": 3`. With no `marketplace.revision` in the settings Volt never asks for the revision file.
 - **The words.** With a button: "There is a new version. Reload to get it."
@@ -825,7 +832,7 @@ What a block does on a hotel that has the version:
 - A block can only switch off. It holds no command and no SQL.
 - When a blocked theme is the default look or the only look, the Manager switches to another look in the same write (section 12).
 - **A block that was a mistake** ends only by a newer signed catalog that sets the version to `ok` with a note. An `ok` without a note lifts nothing. The owner sees "The block of Fishing 1.2.0 was lifted" with the note and switches the plugin on by hand. A catalog that cannot be reached, or an entry that is missing, never lifts a block.
-- An upload of a package whose id or files are blocked is refused.
+- An upload of a package whose id or files are blocked is refused. One blocked version of an id is enough to refuse every upload with that id.
 - **After a restore of a backup** old client settings, old manifests and old theme choices can be back. The restore ends with the command `plus-manager marketplace reconcile`. It puts every known block back into the start list, the client settings, the theme choices and the camera, and writes missing markers again. It runs before the emulator starts and before the web server gives out the restored files. When it fails twice, the emulator starts, because its start list is kept and still decides there. The client stays closed until the command has run, and the message names that command.
 - Code that already runs in the page of a player cannot be taken back from outside. For a serious case the owner can end all sessions, so that every player loads the client again.
 
@@ -1089,8 +1096,14 @@ A community package shows these lines in the install dialog, and the owner confi
   - **Go back to the last version**,
   - switching "Update by itself" on,
   - every way to delete saved data, also the delete in 7 days,
-  - a change on the page **Updates**.
-- **Code that nobody at the project wrote needs two-factor login.** An upload with code, and an install or an update by hand of a community package with code, need an admin who has two-factor login, and a code from the last 10 minutes. The password alone is not enough. This also holds for the upload pages that exist today.
+  - a change on the page **Updates**,
+  - a restore of a backup, the delete of a backup, and the delete of files on the page **Assets**,
+  - a new or removed site of the web server.
+- **Code that nobody at the project wrote needs two-factor login.** An upload with code, and an install or an update by hand of a community package with code, need an admin who has two-factor login, and a code from the last 10 minutes. The password alone is not enough. This also holds for the upload pages that exist today. A change of the web server configuration and a restore of an older one count the same: they can send any file to the players.
+- **Setting up two-factor login** asks for the password first. Only then the Manager makes a new secret and shows it. A secret that was shown before is never used. After the set-up every other login of that admin ends, also a remembered one.
+- **Every place that checks the password** counts wrong tries for the account together: 5 in a minute and 20 in a day. Wrong tries are in the audit log. A try from a session that is already logged in never uses up the tries of the login page.
+- The sessions of the Manager are kept on the server. A check ends with the logout.
+- An admin who lost the authenticator and the recovery codes is helped on the server: `plus-manager two-factor reset <name>` switches two-factor login off for that admin. Nobody can do this in the panel.
 - A stolen session alone can so install official packages and switch packages. It cannot bring other code to the hotel, cannot delete data and cannot make itself a second login.
 - Every job writes the audit log: who, what, which package, from and to which version and hash, the level, the result, and a step back when there was one.
 

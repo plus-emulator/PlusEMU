@@ -28,4 +28,6 @@ What this means for your plugin:
 - **An owner who renames your furniture row keeps it.** The purge only deletes a row that still has the name that the plugin gave it.
 - **Write no file outside `PluginInfo.DataDirectory`.** The emulator does not know about other files, so they stay.
 
+Something that the emulator cannot delete, such as a file on a broken disk, does not stop the clean-up. It stays, and the answer says so.
+
 When the owner keeps the data, all of this stays. An install again goes on with it, and the plugin gets no old events a second time. An install after a delete is a new installation: it gets no data and no waiting events of the one before.

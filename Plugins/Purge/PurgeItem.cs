@@ -45,6 +45,9 @@ internal sealed record PurgeItem(PurgeKind Kind, string Name, long Count = 1)
     public long Removed { get; init; }
     public bool Done { get; init; }
 
+    /// <summary>True for a folder that has the name <see cref="PluginPurge.Aside"/> now.</summary>
+    public bool IsAside { get; init; }
+
     public bool Goes => Keep.Code == ReasonCode.None;
 
     public static string Word(PurgeKind kind) => JsonNamingPolicy.SnakeCaseLower.ConvertName(kind.ToString());

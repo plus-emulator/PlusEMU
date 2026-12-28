@@ -9,6 +9,7 @@ internal sealed partial class PluginPurge
 {
     private const int OnceKeysPerDelete = 5000;
     private const int SecondsForATable = 600;
+    private const int MostFailuresOfATry = 100;
 
     private static readonly PluginReason NotOfThePlugin = new(ReasonCode.NoRule, "Kept, the name is not one of this plugin.");
 
@@ -26,7 +27,76 @@ internal sealed partial class PluginPurge
     public void NoteProblem(PurgePlan plan, PluginReason problem) =>
         Change("UPDATE plugin_purges SET reason_code = @code, reason = @Text, changed_at = UTC_TIMESTAMP() " + OnePlan + " AND state = 'running'", plan, problem);
 
-    public void Finish(PurgePlan plan) => Change("UPDATE plugin_purges SET state = 'done', reason_code = '', reason = '', changed_at = UTC_TIMESTAMP() " + OnePlan + " AND state = 'running' AND begun = 1", plan);
+    /// <param name="reason">What is left to say about a purge that is over, or <see cref="PluginReason.None"/>.</param>
+    public void Finish(PurgePlan plan, PluginReason reason) =>
+        Change("UPDATE plugin_purges SET state = 'done', reason_code = @code, reason = @Text, changed_at = UTC_TIMESTAMP() " + OnePlan + " AND state = 'running' AND begun = 1", plan, reason);
+
+    /// <summary>
+    /// The name that the folders of a purge get before they are deleted. Only the emulator chooses it, so no folder that comes later has it.
+    /// It is the same for the whole purge, also after the emulator started again.
+    /// </summary>
+    public string Aside(PurgePlan plan)
+    {
+        using var connection = _database.Connection();
+        var values = new { plan.Plugin.Id, removal = plan.Removal, name = ".purge-" + Guid.NewGuid().ToString("N") };
+        connection.Execute($"UPDATE plugin_purges SET aside = @name {OnePlan} AND aside = ''", values);
+
+        return connection.QuerySingle<string>($"SELECT aside FROM plugin_purges {OnePlan}", values);
+    }
+
+    public void NoteAside(PurgePlan plan, PurgeItem item)
+    {
+        using var connection = _database.Connection();
+        connection.Execute($"UPDATE plugin_purge_items SET is_aside = 1 {OnePlan} AND position = @Position", new { plan.Plugin.Id, removal = plan.Removal, item.Position });
+    }
+
+    /// <summary>Notes that the purge is done with these things and that they stay.</summary>
+    public void NoteKept(PurgePlan plan, IEnumerable<PurgeItem> items)
+    {
+        using var connection = _database.Connection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        connection.Execute($"UPDATE plugin_purge_items SET reason_code = @code, reason = @Text, done_at = UTC_TIMESTAMP() {OnePlan} AND position = @Position AND done_at IS NULL",
+            items.Select(item => new { plan.Plugin.Id, removal = plan.Removal, item.Position, code = PluginReason.Word(item.Keep.Code), item.Keep.Text }), transaction);
+        transaction.Commit();
+    }
+
+    /// <summary>Takes each thing on its own, so one that cannot be removed does not hold back the others. What failed is thrown at the end.</summary>
+    /// <exception cref="AggregateException">At least one thing could not be removed.</exception>
+    public void Each(IEnumerable<PurgeItem> items, Action<PurgeItem> remove)
+    {
+        var failed = new List<Exception>();
+
+        foreach (var item in items) {
+            try {
+                remove(item);
+            }
+            catch (Exception e) {
+                failed.Add(e);
+
+                // Without the database every other thing would only wait for it too.
+                if (failed.Count == MostFailuresOfATry || !Answers()) {
+                    break;
+                }
+            }
+        }
+
+        if (failed.Count > 0) {
+            throw new AggregateException(failed);
+        }
+    }
+
+    private bool Answers()
+    {
+        try {
+            using var connection = _database.Connection();
+
+            return connection.ExecuteScalar<int>("SELECT 1") == 1;
+        }
+        catch (Exception) {
+            return false;
+        }
+    }
 
     private int Change(string sql, PurgePlan plan, PluginReason? reason = null)
     {
@@ -37,7 +107,8 @@ internal sealed partial class PluginPurge
 
     /// <summary>Runs one delete together with its note. A purge that does not run any more deletes nothing.</summary>
     /// <param name="work">Returns the thing with how much of it was removed, or with the reason why it stays.</param>
-    private void InStep(PurgePlan plan, PurgeItem item, Func<IDbConnection, IDbTransaction, PurgeItem> work)
+    /// <param name="more">Asked after the work. True when the thing needs another step.</param>
+    private void InStep(PurgePlan plan, PurgeItem item, Func<IDbConnection, IDbTransaction, PurgeItem> work, Func<bool>? more = null)
     {
         using var connection = _database.Connection();
         connection.Open();
@@ -48,10 +119,11 @@ internal sealed partial class PluginPurge
         }
 
         var result = work(connection, transaction);
-        connection.Execute($"UPDATE plugin_purge_items SET removed = @Removed, reason_code = @code, reason = @Text, uses = @uses, done_at = UTC_TIMESTAMP() {OnePlan} AND position = @Position",
-            new { plan.Plugin.Id, removal = plan.Removal, item.Position, result.Removed, code = PluginReason.Word(result.Keep.Code), result.Keep.Text, uses = JsonSerializer.Serialize(result.Uses) }, transaction);
+        var done = more?.Invoke() != true;
+        connection.Execute($"UPDATE plugin_purge_items SET removed = @Removed, reason_code = @code, reason = @Text, uses = @uses, done_at = IF(@done, UTC_TIMESTAMP(), NULL) {OnePlan} AND position = @Position",
+            new { plan.Plugin.Id, removal = plan.Removal, item.Position, result.Removed, code = PluginReason.Word(result.Keep.Code), result.Keep.Text, uses = JsonSerializer.Serialize(result.Uses), done }, transaction);
         transaction.Commit();
-        Checkpoint?.Invoke($"after {PurgeItem.Word(item.Kind)} {item.Name}");
+        Checkpoint?.Invoke($"{(done ? "after" : "worked")} {PurgeItem.Word(item.Kind)} {item.Name}");
     }
 
     private static PurgeItem Gone(PurgeItem item) => item with { Removed = item.Count };
@@ -62,26 +134,46 @@ internal sealed partial class PluginPurge
     /// <summary>Removes the offers of a plugin and then its pages, from the inner ones to the outer ones.</summary>
     public void RemoveCatalog(PurgePlan plan, IReadOnlyList<PurgeItem> items)
     {
-        foreach (var offer in items.Where(item => item.Kind == PurgeKind.CatalogOffer)) {
-            InStep(plan, offer, (connection, transaction) => RemoveRecorded(connection, transaction, plan, offer, "catalog_offer", "catalog_offers"));
-        }
-
+        AggregateException? failed = null;
+        Try(items.Where(item => item.Kind == PurgeKind.CatalogOffer),
+            offer => InStep(plan, offer, (connection, transaction) => RemoveRecorded(connection, transaction, plan, offer, "catalog_offer", "catalog_offers")));
         var pages = items.Where(item => item.Kind == PurgeKind.CatalogPage).ToList();
 
         while (pages.Count > 0) {
             var free = pages.Where(page => !HoldsSomething(page.Target)).ToList();
 
-            // What is left holds something that stays.
-            foreach (var page in free.Count > 0 ? free : pages.ToList()) {
-                InStep(plan, page, (connection, transaction) =>
-                {
-                    connection.Execute("SELECT id FROM catalog_pages WHERE id = @Target FOR UPDATE", page, transaction);
+            if (free.Count == 0) {
+                if (failed != null) {
+                    // What such a page holds can still go at the next try.
+                    break;
+                }
 
-                    return InUse(UsesOfPageAsync(connection, transaction, page.Target, [], []).GetAwaiter().GetResult()) is { } uses
-                        ? page with { Keep = uses.Why, Uses = uses.Uses }
-                        : RemoveRecorded(connection, transaction, plan, page, "catalog_page", "catalog_pages");
-                });
-                pages.Remove(page);
+                // What is left holds something that stays.
+                free = pages;
+            }
+
+            pages = pages.Except(free).ToList();
+            Try(free, page => InStep(plan, page, (connection, transaction) =>
+            {
+                connection.Execute("SELECT id FROM catalog_pages WHERE id = @Target FOR UPDATE", page, transaction);
+
+                return InUse(UsesOfPageAsync(connection, transaction, page.Target, [], []).GetAwaiter().GetResult()) is { } uses
+                    ? page with { Keep = uses.Why, Uses = uses.Uses }
+                    : RemoveRecorded(connection, transaction, plan, page, "catalog_page", "catalog_pages");
+            }));
+        }
+
+        if (failed != null) {
+            throw failed;
+        }
+
+        void Try(IEnumerable<PurgeItem> some, Action<PurgeItem> remove)
+        {
+            try {
+                Each(some, remove);
+            }
+            catch (AggregateException e) {
+                failed ??= e;
             }
         }
 
@@ -116,9 +208,7 @@ internal sealed partial class PluginPurge
             foreignKeys = ForeignKeysAsync(connection).GetAwaiter().GetResult();
         }
 
-        foreach (var item in items) {
-            InStep(plan, item, (connection, transaction) => RemoveRow(connection, transaction, plan, item, foreignKeys));
-        }
+        Each(items, item => InStep(plan, item, (connection, transaction) => RemoveRow(connection, transaction, plan, item, foreignKeys)));
     }
 
     private static PurgeItem RemoveRow(IDbConnection connection, IDbTransaction transaction, PurgePlan plan, PurgeItem item, List<(string Table, string Column)> foreignKeys)
@@ -154,18 +244,16 @@ internal sealed partial class PluginPurge
     {
         var prefix = $"plugin.{plan.Plugin.Id}.";
 
-        foreach (var item in items) {
-            InStep(plan, item, (connection, transaction) =>
-            {
-                if (!item.Name.StartsWith(prefix, StringComparison.Ordinal)) {
-                    return item with { Keep = NotOfThePlugin };
-                }
+        Each(items, item => InStep(plan, item, (connection, transaction) =>
+        {
+            if (!item.Name.StartsWith(prefix, StringComparison.Ordinal)) {
+                return item with { Keep = NotOfThePlugin };
+            }
 
-                connection.Execute($"DELETE FROM `{(item.Kind == PurgeKind.Setting ? "server_settings" : "server_locale")}` WHERE `key` = @Name AND BINARY `key` = @Name", item, transaction);
+            connection.Execute($"DELETE FROM `{(item.Kind == PurgeKind.Setting ? "server_settings" : "server_locale")}` WHERE `key` = @Name AND BINARY `key` = @Name", item, transaction);
 
-                return Gone(item);
-            });
-        }
+            return Gone(item);
+        }));
     }
 
     /// <summary>
@@ -180,35 +268,33 @@ internal sealed partial class PluginPurge
             }
         }
 
-        foreach (var item in items.Where(item => !item.Done)) {
-            InStep(plan, item, (connection, transaction) =>
-            {
-                if (!item.Name.StartsWith(plan.Plugin.Id + ".", StringComparison.Ordinal) || item.Name.EndsWith('*')) {
-                    return item with { Keep = NotOfThePlugin };
-                }
+        Each(items.Where(item => !item.Done), item => InStep(plan, item, (connection, transaction) =>
+        {
+            if (!item.Name.StartsWith(plan.Plugin.Id + ".", StringComparison.Ordinal) || item.Name.EndsWith('*')) {
+                return item with { Keep = NotOfThePlugin };
+            }
 
-                if (PluginManifest.IsReserved(plan.Plugin.Id)) {
-                    return item with { Keep = KeyOfTheHotel };
-                }
+            if (PluginManifest.IsReserved(plan.Plugin.Id)) {
+                return item with { Keep = KeyOfTheHotel };
+            }
 
-                if (connection.QuerySingleOrDefault<string>("SELECT plugin_id FROM plugin_permission_keys WHERE `key` = @Name FOR UPDATE", item, transaction) != plan.Plugin.Id) {
-                    return item with { Keep = NoRecord };
-                }
+            if (connection.QuerySingleOrDefault<string>("SELECT plugin_id FROM plugin_permission_keys WHERE `key` = @Name FOR UPDATE", item, transaction) != plan.Plugin.Id) {
+                return item with { Keep = NoRecord };
+            }
 
-                connection.Execute("SELECT `key` FROM acl_permissions WHERE `key` = @Name FOR UPDATE", item, transaction);
+            connection.Execute("SELECT `key` FROM acl_permissions WHERE `key` = @Name FOR UPDATE", item, transaction);
 
-                if (InUse(NeedsOfKeyAsync(connection, transaction, item.Name, []).GetAwaiter().GetResult()) is { } needs) {
-                    KeepKey(connection, transaction, plan, item.Name);
+            if (InUse(NeedsOfKeyAsync(connection, transaction, item.Name, []).GetAwaiter().GetResult()) is { } needs) {
+                KeepKey(connection, transaction, plan, item.Name);
 
-                    return item with { Keep = needs.Why, Uses = needs.Uses };
-                }
+                return item with { Keep = needs.Why, Uses = needs.Uses };
+            }
 
-                connection.Execute("DELETE FROM role_permissions WHERE permission_key = @Name; DELETE FROM role_limits WHERE limit_key = @Name; "
-                    + "DELETE FROM user_permissions WHERE permission_key = @Name; DELETE FROM acl_permissions WHERE `key` = @Name; DELETE FROM plugin_permission_keys WHERE `key` = @Name", item, transaction);
+            connection.Execute("DELETE FROM role_permissions WHERE permission_key = @Name; DELETE FROM role_limits WHERE limit_key = @Name; "
+                + "DELETE FROM user_permissions WHERE permission_key = @Name; DELETE FROM acl_permissions WHERE `key` = @Name; DELETE FROM plugin_permission_keys WHERE `key` = @Name", item, transaction);
 
-                return Gone(item);
-            });
-        }
+            return Gone(item);
+        }));
     }
 
     private static void KeepKey(IDbConnection connection, IDbTransaction? transaction, PurgePlan plan, string key) =>
@@ -216,13 +302,18 @@ internal sealed partial class PluginPurge
 
     public void RemoveOnceKeys(PurgePlan plan, PurgeItem item)
     {
-        using (var connection = _database.Connection()) {
-            // In parts, so the table is never closed for long. The last part goes with the note.
-            while (connection.Execute($"DELETE FROM plugin_once_keys WHERE plugin_id = @Id LIMIT {OnceKeysPerDelete}", plan.Plugin) == OnceKeysPerDelete) {
-            }
-        }
+        var (removed, rows) = (item.Removed, OnceKeysPerDelete);
 
-        InStep(plan, item, (_, _) => Gone(item));
+        // In parts, so the table is never closed for long.
+        while (rows == OnceKeysPerDelete) {
+            InStep(plan, item, (connection, transaction) =>
+            {
+                rows = connection.Execute($"DELETE FROM plugin_once_keys WHERE plugin_id = @Id LIMIT {OnceKeysPerDelete}", plan.Plugin, transaction);
+                removed += rows;
+
+                return item with { Removed = removed };
+            }, more: () => rows == OnceKeysPerDelete);
+        }
     }
 
     /// <summary>Drops a table by its exact name. A drop cannot be part of a transaction, so a table that is gone already counts as removed.</summary>

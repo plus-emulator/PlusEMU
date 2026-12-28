@@ -203,6 +203,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `hotel_keys` | A purge keeps every permission key and limit, because the id of the plugin is a word that the hotel uses itself. |
 | `other_folder` | A purge keeps the plugin folder, because its marker names another installation. |
 | `no_rule` | A purge keeps something on record that this emulator cannot remove. |
+| `could_not_remove` | A purge keeps something, because the emulator tried to remove it 5 times and could not. A purge that is `done` has this code too when such a thing stays. |
 | `purge_unavailable` | This hotel has no database for a purge. |
 | `not_switched_off` | A plan or a run was refused, because the start list does not say that the plugin is off or blocked. |
 | `plugin_runs` | A plan or a run was refused, because the plugin runs or starts. |
@@ -217,7 +218,8 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `code_old` | A run was refused, because the code is older than 5 minutes. Make the plan again. |
 | `plan_outdated` | A run was refused, because the plugin has more data than the plan names. Make the plan again. |
 | `purges_unread` | A start was refused, because the emulator could not read whether a purge runs. It tries again at the next start. |
-| `purge_step_failed` | A step of a purge that runs failed. The emulator tries it again until it works. |
+| `purge_step_failed` | A step of a purge that runs failed. The emulator tries it again, up to 5 times. With `failed`: the purge could not begin. |
+| `not_forgotten` | A purge is `done`, but the running emulator still has something of the plugin in memory. Start the emulator again before you install the plugin again. |
 | `rows_added` | A purge keeps a table, because it has more rows than the plan names. |
 
 ## Delete the data of a plugin
@@ -241,9 +243,10 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 **The run:**
 
 1. The emulator counts again. When the plugin has more than the plan names, the answer is `refused` with `plan_outdated`.
-2. It deletes one thing after the other and writes down each one in the database: catalogue entries, furniture rows, settings and texts, permission keys, once-only keys, tables, folders, Wired boxes, interactions and balls, and the saved event number.
-3. Right before each delete it checks again that nothing points at the row. What is in use by then stays. So a purge can delete less than the plan names, and never more.
-4. A step that fails is tried again, first after 1 second and later once a minute. `reasonCode` is then `purge_step_failed`.
+2. It gives the folders of the plugin another name, which starts with `.purge-`. Only these folders are deleted. A folder that comes under the old name later is left alone.
+3. It deletes one thing after the other and writes down each one in the database: catalogue entries, furniture rows, settings and texts, permission keys, once-only keys, tables, folders, Wired boxes, interactions and balls, and the saved event number.
+4. Right before each delete it checks again that nothing points at the row. What is in use by then stays. So a purge can delete less than the plan names, and never more.
+5. A step that fails is tried again after 1, 2, 4 and 8 seconds. `reasonCode` is then `purge_step_failed`. After 5 tries the purge goes on without it. What could not be removed stays with the code `could_not_remove`. While the database is away the purge waits for it, and that does not count as a try.
 
 After the first delete the purge runs to its end, also when the emulator stops in between: the next start goes on with the same plan and needs no new code. Until then every start of the plugin is refused, also `enable`, `reload` and the start of a new installation. The purge leaves the entry in the start list. Plus Manager removes it.
 
@@ -282,7 +285,7 @@ Every answer has the same fields. Over RCON it is an object in `result`:
 | `estimate` | The answer to `estimate`. |
 | `planned` | The plan waits for its code. |
 | `running` | The purge runs. |
-| `done` | The purge is at its end, and the id is free. |
+| `done` | The purge is at its end, and the id is free. Something can have stayed: look at `reasonCode` and at the items with the action `keep`. |
 | `cancelled` | The plan was cancelled and can never run. |
 | `failed` | The purge ended before its first delete. Nothing is gone. The plan can be made again with the same number. |
 | `refused` | The command changed nothing. `reason` says why. |

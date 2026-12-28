@@ -8,7 +8,7 @@ namespace Plus.Plugins;
 internal sealed class SpecialFileException(string path) : IOException($"{path} is a special file.");
 
 /// <summary>What a folder of a marketplace plugin may hold.</summary>
-internal static class PluginFolder
+internal static partial class PluginFolder
 {
     private const int CurrentDirectory = -100;
     private const uint AskKind = 1;
@@ -116,31 +116,6 @@ internal static class PluginFolder
 
         if (!OperatingSystem.IsWindows()) {
             File.SetUnixFileMode(to.SafeFileHandle, File.GetUnixFileMode(from.SafeFileHandle));
-        }
-    }
-
-    /// <summary>Deletes a folder with everything in it. A link is removed and not followed. A folder that the plugin closed for reading is opened first.</summary>
-    public static void Delete(string path)
-    {
-        var folder = new DirectoryInfo(path);
-
-        if (folder.LinkTarget != null) {
-            folder.Delete();
-        }
-        else if (folder.Exists) {
-            Unlock(folder);
-            folder.Delete(recursive: true);
-        }
-    }
-
-    private static void Unlock(DirectoryInfo folder)
-    {
-        if (!OperatingSystem.IsWindows()) {
-            folder.UnixFileMode |= UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        }
-
-        foreach (var inner in folder.EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }).Where(inner => inner.LinkTarget == null)) {
-            Unlock(inner);
         }
     }
 

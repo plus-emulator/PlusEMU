@@ -81,6 +81,7 @@ public enum ReasonCode
     HotelKeys,
     OtherFolder,
     NoRule,
+    CouldNotRemove,
 
     // Why a purge was refused.
     PurgeUnavailable,
@@ -100,6 +101,7 @@ public enum ReasonCode
 
     // How a purge goes.
     PurgeStepFailed,
+    NotForgotten,
     RowsAdded,
 }
 

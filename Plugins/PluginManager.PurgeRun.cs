@@ -9,6 +9,9 @@ internal sealed partial class PluginManager
     private static readonly TimeSpan FirstPurgeWait = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan LongestPurgeWait = TimeSpan.FromMinutes(1);
 
+    /// <summary>How often a step is tried before the purge goes on without it.</summary>
+    private const int PurgeTries = 5;
+
     private static readonly PluginReason PurgesNotRead = new(ReasonCode.PurgesUnread, "The emulator could not read whether the data of this plugin is being deleted. Reload the plugin to try again.");
 
     /// <summary>The plugins whose data is deleted now, with the number of the uninstall. None of them starts. Changed under the lock of the manager.</summary>
@@ -132,54 +135,103 @@ internal sealed partial class PluginManager
     private void RunInBackground(PluginPurge purge, PurgePlan plan) =>
         new Thread(() => RunToTheEnd(purge, plan)) { IsBackground = true, Name = $"purge of {plan.Plugin.Id}" }.Start();
 
-    /// <summary>Goes through the steps until each one is done. A step that fails is tried again, because a purge that has begun has no way back.</summary>
+    /// <summary>Goes through the purge until it is written down that it is over. Only the database can hold that up.</summary>
     private void RunToTheEnd(PluginPurge purge, PurgePlan plan)
     {
         var wait = FirstPurgeWait;
-        var failed = false;
 
         while (!_stopped) {
             try {
-                if (!BeginPurge(purge, plan)) {
-                    EndPurge(plan);
-
-                    return;
-                }
-
-                if (failed) {
-                    purge.NoteProblem(plan, PluginReason.None);
-                }
-
-                RunSteps(purge, plan);
-                FinishPurge(purge, plan);
+                RunPurge(purge, plan);
 
                 return;
             }
             catch (Exception e) when (!_stopped) {
-                _logger.LogError(e, "The purge {Removal} of the plugin {Plugin} could not go on. It is tried again in {Seconds} seconds", plan.Removal, plan.Plugin.Id, wait.TotalSeconds);
-                failed = NoteFailedStep(purge, plan);
+                _logger.LogError(e, "The purge {Removal} of the plugin {Plugin} could not write down how far it is. It is tried again in {Seconds} seconds", plan.Removal, plan.Plugin.Id, wait.TotalSeconds);
             }
             catch (Exception) {
                 // The emulator stops. The next one goes on.
                 return;
             }
 
-            Task.Delay(wait, _clock).GetAwaiter().GetResult();
-            wait = wait + wait < LongestPurgeWait ? wait + wait : LongestPurgeWait;
+            WaitForTheNextTry(ref wait);
         }
     }
 
+    private void WaitForTheNextTry(ref TimeSpan wait)
+    {
+        Task.Delay(wait, _clock).GetAwaiter().GetResult();
+        wait = wait + wait < LongestPurgeWait ? wait + wait : LongestPurgeWait;
+    }
+
+    private void RunPurge(PluginPurge purge, PurgePlan plan)
+    {
+        var goesOn = false;
+
+        if (!Works(purge, plan, () => goesOn = BeginPurge(purge, plan))) {
+            purge.Fail(plan, new(ReasonCode.PurgeStepFailed, "The purge could not begin, and nothing is gone. The log has the error."));
+            goesOn = purge.Plan(plan.Plugin.Id, plan.Removal) is { State: PurgeState.Running };
+        }
+
+        if (goesOn) {
+            var forgotten = RunSteps(purge, plan);
+            FinishPurge(purge, plan, forgotten);
+        }
+
+        EndPurge(plan);
+    }
+
+    /// <summary>
+    /// Does one step of a purge until it works, a fixed number of times. A purge that has begun has no way back, so without a limit it could go on for ever.
+    /// A try counts only when the database wrote down that it failed. Without the database nothing can be written down at all.
+    /// </summary>
+    /// <returns>False when it did not work.</returns>
+    private bool Works(PluginPurge purge, PurgePlan plan, Action step)
+    {
+        var wait = FirstPurgeWait;
+        var failed = plan.Reason.Code != ReasonCode.None;
+
+        for (var tries = 0; tries < PurgeTries;) {
+            try {
+                step();
+
+                if (failed) {
+                    purge.NoteProblem(plan, PluginReason.None);
+                }
+
+                return true;
+            }
+            catch (Exception e) when (!_stopped) {
+                _logger.LogError(e, "A step of the purge {Removal} of the plugin {Plugin} failed", plan.Removal, plan.Plugin.Id);
+                failed = true;
+
+                if (NoteFailedStep(purge, plan)) {
+                    tries++;
+                }
+            }
+
+            if (tries < PurgeTries) {
+                WaitForTheNextTry(ref wait);
+            }
+        }
+
+        return false;
+    }
+
+    /// <returns>False when the database could not write it down.</returns>
     private bool NoteFailedStep(PluginPurge purge, PurgePlan plan)
     {
         try {
             var next = purge.Items(plan).FirstOrDefault(item => !item.Done);
             purge.NoteProblem(plan, new(ReasonCode.PurgeStepFailed, $"The step {(next == null ? "at the end" : PurgeItem.Word(next.Kind))} failed and is tried again. The log has the error."));
+
+            return true;
         }
         catch (Exception e) {
             _logger.LogError(e, "The failed step of the purge {Removal} could not be noted", plan.Removal);
-        }
 
-        return true;
+            return false;
+        }
     }
 
     /// <summary>Checks everything once more and notes that the deletes begin. False when the purge ended before that.</summary>
@@ -208,10 +260,18 @@ internal sealed partial class PluginManager
         return begun;
     }
 
-    private void RunSteps(PluginPurge purge, PurgePlan plan)
+    /// <returns>False when the running hotel still has something in memory that is gone.</returns>
+    private bool RunSteps(PluginPurge purge, PurgePlan plan)
     {
         var id = plan.Plugin.Id;
+        var forgotten = true;
 
+        // Before the first delete, so a folder that comes under the old name later is never taken for the one of the plan.
+        Step("moving", [PurgeKind.Folder], items =>
+        {
+            var aside = purge.Aside(plan);
+            purge.Each(items.Where(item => !item.IsAside), item => MoveAside(purge, plan, item, aside));
+        });
         Step("catalog", [PurgeKind.CatalogOffer, PurgeKind.CatalogPage], items => purge.RemoveCatalog(plan, items), delete =>
         {
             if (delete().Count > 0) {
@@ -223,73 +283,127 @@ internal sealed partial class PluginManager
 
         // The keys that stay take part too, because the hotel has to know them without the plugin.
         Step("permission_key", [PurgeKind.PermissionKey], _ => purge.RemoveKeys(plan, Items(PurgeKind.PermissionKey)), delete => _environment.ForgetKeys(id, () => delete()));
-        Step("once_keys", [PurgeKind.OnceKeys], items => items.ForEach(item => purge.RemoveOnceKeys(plan, item)));
-        Step("table", [PurgeKind.Table], items => items.ForEach(item => purge.RemoveTable(plan, item)), delete =>
+        Step("once_keys", [PurgeKind.OnceKeys], items => purge.Each(items, item => purge.RemoveOnceKeys(plan, item)));
+        Step("table", [PurgeKind.Table], items => purge.Each(items, item => purge.RemoveTable(plan, item)), delete =>
         {
             _environment.Storage?.Abandon(id);
             _environment.Storage?.Forget(id);
             delete();
         });
-        Step("folder", [PurgeKind.Folder], items => items.ForEach(item => RemoveFolder(purge, plan, item)));
-        Step("registrations", [PurgeKind.WiredBox, PurgeKind.Interaction, PurgeKind.Ball], items => items.ForEach(item => purge.RemoveRegistration(plan, item)), delete =>
+        Step("folder", [PurgeKind.Folder], items => purge.Each(items, item => RemoveFolder(purge, plan, item)));
+        Step("registrations", [PurgeKind.WiredBox, PurgeKind.Interaction, PurgeKind.Ball], items => purge.Each(items, item => purge.RemoveRegistration(plan, item)), delete =>
         {
             _environment.ForgetRegistrations(id, Items(PurgeKind.WiredBox, PurgeKind.Interaction, PurgeKind.Ball).Select(item => item.Name).ToList());
             PublishWiredList();
             delete();
         });
-        Step("saved_event", [PurgeKind.SavedEvent], items => items.ForEach(item => purge.RemoveSavedEvent(plan, item)));
+        Step("saved_event", [PurgeKind.SavedEvent], items => purge.Each(items, item => purge.RemoveSavedEvent(plan, item)));
+
+        return forgotten;
 
         List<PurgeItem> Items(params PurgeKind[] kinds) => purge.Items(plan).Where(item => kinds.Contains(item.Kind)).ToList();
 
         // Each step also makes the hotel forget what it holds in memory. It hears of everything that is gone, also of what an earlier try or an earlier emulator deleted.
         void Step(string name, PurgeKind[] kinds, Action<List<PurgeItem>> remove, Action<Func<IReadOnlyList<PurgeItem>>>? forget = null)
         {
-            purge.Checkpoint?.Invoke($"before {name}");
+            var forgot = false;
 
-            lock (_lock) {
-                if (_stopped || WhyItRuns(id) != null) {
-                    throw new InvalidOperationException(_stopped ? "The emulator stops." : $"The plugin {id} runs.");
-                }
+            if (Works(purge, plan, Once)) {
+                return;
             }
 
-            ExceptionDispatchInfo? failed = null;
-            (forget ?? (delete => delete()))(() =>
+            purge.NoteKept(plan, Items(kinds).Where(item => !item.Done && (name != "moving" || !item.IsAside)).Select(item => item with { Keep = WhyItIsLeft(purge, plan, item) }));
+            purge.NoteProblem(plan, PluginReason.None);
+            forgotten &= forgot;
+
+            void Once()
             {
-                try {
-                    remove(Items(kinds).Where(item => !item.Done).ToList());
-                }
-                catch (Exception e) {
-                    failed = ExceptionDispatchInfo.Capture(e);
+                purge.Checkpoint?.Invoke($"before {name}");
+
+                lock (_lock) {
+                    if (_stopped || WhyItRuns(id) != null) {
+                        throw new InvalidOperationException(_stopped ? "The emulator stops." : $"The plugin {id} runs.");
+                    }
                 }
 
-                return Items(kinds).Where(item => item is { Done: true, Goes: true }).ToList();
-            });
-            failed?.Throw();
+                ExceptionDispatchInfo? failed = null;
+                forgot = false;
+                (forget ?? (delete => delete()))(() =>
+                {
+                    try {
+                        remove(Items(kinds).Where(item => !item.Done).ToList());
+                    }
+                    catch (Exception e) {
+                        failed = ExceptionDispatchInfo.Capture(e);
+                    }
+
+                    return Items(kinds).Where(item => item is { Done: true, Goes: true }).ToList();
+                });
+                forgot = true;
+                failed?.Throw();
+            }
         }
+    }
+
+    private PluginReason WhyItIsLeft(PluginPurge purge, PurgePlan plan, PurgeItem item) => new(ReasonCode.CouldNotRemove, item switch
+    {
+        { Kind: PurgeKind.Folder, IsAside: true } => $"Kept, the emulator could not delete all of it. The rest is in '{Path.GetRelativePath(_options.Directory, PathAside(plan, item, purge.Aside(plan)))}'. The log has the error.",
+        _ => "Kept, the emulator could not remove it. The log has the error.",
+    });
+
+    private string PathAside(PurgePlan plan, PurgeItem item, string aside) => Path.Combine(Path.GetDirectoryName(PurgePath(plan.Plugin.Id, item.Name))!, aside);
+
+    /// <summary>Gives a folder the name under which it is deleted.</summary>
+    private void MoveAside(PluginPurge purge, PurgePlan plan, PurgeItem item, string aside)
+    {
+        var folder = new DirectoryInfo(PurgePath(plan.Plugin.Id, item.Name));
+        var target = PathAside(plan, item, aside);
+
+        // An emulator can end between the move and the note of it.
+        if ((folder.Exists || folder.LinkTarget != null) && !Directory.Exists(target)) {
+            if (WhyFolderStays(plan.Plugin, item.Name) is { Code: not ReasonCode.None } stays) {
+                purge.NoteKept(plan, [item with { Keep = stays }]);
+
+                return;
+            }
+
+            Directory.Move(folder.FullName, target);
+        }
+
+        purge.Checkpoint?.Invoke($"moved folder {item.Name}");
+        purge.NoteAside(plan, item);
+        purge.Checkpoint?.Invoke($"after moving folder {item.Name}");
     }
 
     private void RemoveFolder(PluginPurge purge, PurgePlan plan, PurgeItem item)
     {
-        // A marker that is gone with half of the folder is a delete that was stopped.
-        var path = PurgePath(plan.Plugin.Id, item.Name);
-        var stays = item.Name == FilesFolder && PluginMarker.Read(path) is { } marker && marker != new PluginMarker(plan.Plugin.Id, plan.Plugin.Install) ? WhyFolderStays(plan.Plugin, item.Name) : PluginReason.None;
-
-        if (stays.Code != ReasonCode.None) {
-            purge.Note(plan, item with { Keep = stays });
-
-            return;
-        }
-
-        PluginFolder.Delete(path);
+        PluginFolder.Delete(PathAside(plan, item, purge.Aside(plan)), () => purge.Checkpoint?.Invoke($"inside folder {item.Name}"));
         purge.Checkpoint?.Invoke($"worked folder {item.Name}");
         purge.Note(plan, item with { Removed = item.Count });
     }
 
     /// <summary>Forgets the plugin itself. The status says "done" only when the id is free again.</summary>
-    private void FinishPurge(PluginPurge purge, PurgePlan plan)
+    /// <param name="forgotten">False when the running hotel still has something in memory that is gone.</param>
+    private void FinishPurge(PluginPurge purge, PurgePlan plan, bool forgotten)
     {
         var id = plan.Plugin.Id;
-        purge.Checkpoint?.Invoke("finish");
+        forgotten &= Works(purge, plan, () =>
+        {
+            purge.Checkpoint?.Invoke("finish");
+            ForgetPlugin(id);
+        });
+
+        var items = purge.Items(plan);
+        purge.Finish(plan, items.Any(item => item.Keep.Code == ReasonCode.CouldNotRemove) ? new(ReasonCode.CouldNotRemove, "Something could not be removed and stays. Its item says what it is.")
+            : forgotten ? PluginReason.None
+            : new(ReasonCode.NotForgotten, "The data is gone, but the running emulator could not forget all of it. Start the emulator again before you install the plugin again."));
+        purge.Checkpoint?.Invoke("finished");
+        _environment.Audit(id, $"purge {plan.Removal} of installation {plan.Plugin.Install} is done, removed {items.Count(item => item.Goes)} things and kept {items.Count(item => !item.Goes)}");
+    }
+
+    /// <summary>Forgets what the owner chose for the plugin and what the emulator knows of it.</summary>
+    private void ForgetPlugin(string id)
+    {
         _gate.Wait();
 
         try {
@@ -300,6 +414,10 @@ internal sealed partial class PluginManager
             }
 
             lock (_lock) {
+                if (WhyItRuns(id) != null) {
+                    throw new InvalidOperationException($"The plugin {id} runs.");
+                }
+
                 var history = HistoryOf(id);
                 history.ForgetInstallation();
 
@@ -316,11 +434,5 @@ internal sealed partial class PluginManager
         finally {
             _gate.Release();
         }
-
-        purge.Finish(plan);
-        purge.Checkpoint?.Invoke("finished");
-        var items = purge.Items(plan);
-        _environment.Audit(id, $"purge {plan.Removal} of installation {plan.Plugin.Install} is done, removed {items.Count(item => item.Goes)} things and kept {items.Count(item => !item.Goes)}");
-        EndPurge(plan);
     }
 }

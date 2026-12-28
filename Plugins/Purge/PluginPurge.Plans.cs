@@ -92,7 +92,7 @@ internal sealed partial class PluginPurge
     {
         using var connection = _database.Connection();
 
-        return connection.Query<ItemRow>("SELECT position AS Position, kind AS Kind, name AS Name, target_id AS Target, count AS Count, reason_code AS ReasonCode, reason AS Reason, uses AS Uses, removed AS Removed, "
+        return connection.Query<ItemRow>("SELECT position AS Position, kind AS Kind, name AS Name, target_id AS Target, count AS Count, reason_code AS ReasonCode, reason AS Reason, uses AS Uses, removed AS Removed, is_aside AS IsAside, "
                 + $"done_at IS NOT NULL AS Done FROM plugin_purge_items {OnePlan} ORDER BY position", new { plan.Plugin.Id, removal = plan.Removal })
             .Select(row => new PurgeItem(Enum.Parse<PurgeKind>(row.Kind.Replace("_", ""), ignoreCase: true), row.Name, row.Count)
             {
@@ -102,6 +102,7 @@ internal sealed partial class PluginPurge
                 Uses = JsonSerializer.Deserialize<List<PurgeUse>>(row.Uses) ?? [],
                 Removed = row.Removed,
                 Done = row.Done,
+                IsAside = row.IsAside,
             }).ToList();
     }
 
@@ -148,5 +149,6 @@ internal sealed partial class PluginPurge
         public string Uses { get; set; } = "";
         public long Removed { get; set; }
         public bool Done { get; set; }
+        public bool IsAside { get; set; }
     }
 }

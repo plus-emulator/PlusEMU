@@ -173,7 +173,7 @@ internal sealed class PluginStaging
 
         var inUse = stagedAssembliesInUse.Select(Path.GetDirectoryName).ToHashSet();
 
-        foreach (var copy in Directory.EnumerateDirectories(_directory).SelectMany(Directory.EnumerateDirectories)) {
+        foreach (var copy in Directory.EnumerateDirectories(_directory).Where(plugin => !Path.GetFileName(plugin).StartsWith('.')).SelectMany(Directory.EnumerateDirectories)) {
             if (inUse.Contains(copy)) {
                 continue;
             }

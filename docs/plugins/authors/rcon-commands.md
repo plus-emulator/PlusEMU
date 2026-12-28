@@ -220,7 +220,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `purge_cancelled` | The uninstall with this number was cancelled. Its plan can never run. |
 | `purge_replaced` | A plan was cancelled, because a later uninstall of the same plugin has a plan. |
 | `purge_over` | A run was refused, because the plan is not waiting for a code any more. |
-| `purge_begun` | A cancel came too late. The purge has deleted something and runs to its end. |
+| `purge_begun` | A cancel came too late. The deletes have started, and the purge runs to its end. |
 | `code_wrong` | A run was refused, because the code is not the code of this plan. |
 | `code_old` | A run was refused, because the code is older than 5 minutes. Make the plan again. |
 | `plan_outdated` | A run was refused, because the plugin has more data than the plan names. Make the plan again. |
@@ -238,7 +238,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `plugins purge <id> estimate [page]` | Counts what would go and what would stay. It changes nothing and works while the plugin runs. |
 | `plugins purge <id> plan <install> <removal>` | Writes down the plan and answers with the code that starts it. It deletes nothing. |
 | `plugins purge <id> run <removal> <code>` | Starts the plan. It answers at once. |
-| `plugins purge <id> cancel <removal>` | Ends a plan that has deleted nothing. A plan with this number can never run any more, also when it is made later. |
+| `plugins purge <id> cancel <removal>` | Ends a plan whose deletes have not started. A plan with this number can never run any more, also when it is made later. |
 | `plugins purge <id> status <removal> [page]` | Changes nothing. Says how far the purge is, also after the emulator started again. |
 
 `<install>` is the installation number from the start list. `<removal>` is the number of the uninstall. The caller makes it, with the letters of an operation number: 1 to 64 letters, digits and hyphens. `<page>` is a number from 1 up. Other words answer with the usage.
@@ -255,7 +255,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 4. Right before each delete it checks again that nothing points at the row. What is in use by then stays. So a purge can delete less than the plan names, and never more.
 5. A step that fails is tried again after 1, 2, 4 and 8 seconds. `reasonCode` is then `purge_step_failed`. After 5 tries the purge goes on without it. What could not be removed stays with the code `could_not_remove`. While the database is away the purge waits for it, and that does not count as a try.
 
-After the first delete the purge runs to its end, also when the emulator stops in between: the next start goes on with the same plan and needs no new code. Until then every start of the plugin is refused, also `enable`, `reload` and the start of a new installation. The purge leaves the entry in the start list. Plus Manager removes it.
+From the moment the deletes start the purge runs to its end, also when the emulator stops in between: the next start goes on with the same plan and needs no new code. Until then every start of the plugin is refused, also `enable`, `reload` and the start of a new installation. The purge leaves the entry in the start list. Plus Manager removes it.
 
 ### The answer of a purge
 
@@ -282,7 +282,7 @@ Every answer has the same fields. Over RCON it is an object in `result`:
 | `result` | See the table below. |
 | `reason`, `reasonCode` | Why a command was refused or a purge ended, with the code from the [table above](#reason-codes). |
 | `step` | The kind of the item that is next, while the purge runs. |
-| `begun` | True after the first delete. From then on the purge cannot be cancelled. |
+| `begun` | True from the moment the deletes start. From then on the purge cannot be cancelled. |
 | `code`, `codeSeconds` | The code and how long it holds. Empty and 0 in every answer except the one to `plan`. |
 | `totals` | The numbers of the plan. They stay as they are while the purge runs. |
 | `page`, `pages`, `items` | The items of this page. A page has at most 100 items and 32 KB. The order stays the same. A page above `pages` has no items. |
@@ -294,7 +294,7 @@ Every answer has the same fields. Over RCON it is an object in `result`:
 | `running` | The purge runs. |
 | `done` | The purge is at its end, and the id is free. Something can have stayed: look at `reasonCode` and at the items with the action `keep`. |
 | `cancelled` | The plan was cancelled and can never run. |
-| `failed` | The purge ended before its first delete. Nothing is gone. The plan can be made again with the same number. |
+| `failed` | The purge ended before the deletes started. Nothing is gone. The plan can be made again with the same number. |
 | `refused` | The command changed nothing. `reason` says why. |
 | `unknown` | The emulator has no plan with this number. |
 

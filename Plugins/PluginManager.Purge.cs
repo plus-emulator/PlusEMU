@@ -86,7 +86,7 @@ internal sealed partial class PluginManager
         var plan = purge.Plan(id, removal)!;
 
         if (plan.State != PurgeState.Cancelled) {
-            return Task.FromResult(Answer(purge, plan, new(ReasonCode.PurgeBegun, "The purge has begun to delete and runs to its end.")));
+            return Task.FromResult(Answer(purge, plan, new(ReasonCode.PurgeBegun, "The deletes have started, and the purge runs to its end.")));
         }
 
         EndPurge(plan);

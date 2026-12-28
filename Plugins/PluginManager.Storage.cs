@@ -85,6 +85,10 @@ internal sealed partial class PluginManager
                 throw new PluginStorageException("The save does not include the last event that the plugin got.");
             }
 
+            if (part.LastEvent > (member.EventsSent > 0 ? member.SentEvent : member.StoredEvent)) {
+                throw new PluginStorageException("The save names an event that the plugin did not get.");
+            }
+
             rows = member.SaveRows.ToArray();
             member.SaveOf = default;
             member.SaveRows = [];
@@ -147,6 +151,7 @@ internal sealed partial class PluginManager
 
                     // Event numbers go on from the last save, also after a restart of the emulator.
                     member.Sequence = Math.Max(member.Sequence, last);
+                    member.StoredEvent = last;
                     member.SavedEvent = Math.Max(member.SavedEvent, saved);
                 }
 

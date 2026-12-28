@@ -961,6 +961,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public ulong DoneEvent;
         public ulong SavedEvent;
 
+        /// <summary>The event number that the database had when this run of the plugin declared its tables.</summary>
+        public ulong StoredEvent;
+
         /// <summary>The numbers of the events that went to this run of the plugin and that it has not finished, in order.</summary>
         public readonly Queue<ulong> InProcess = new();
 

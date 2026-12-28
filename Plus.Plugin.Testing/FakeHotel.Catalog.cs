@@ -8,21 +8,13 @@ public sealed partial class FakeHotel
     public void LoadCatalog(params CatalogPageInfo[] pages) => _catalog.Load(pages);
 
     /// <summary>Adds a word to the word filter of the hotel, with the text that takes its place.</summary>
-    public void AddFilteredWord(string word, string replacement)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(word);
-        _wordFilter.Words.Add((word, replacement));
-    }
+    public void AddFilteredWord(string word, string replacement) => _wordFilter.Add(word, replacement, false);
 
-    /// <summary>Adds a word that the hotel bans players for.</summary>
-    public void AddBannedWord(string word)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(word);
-        _wordFilter.BannedWords.Add(word);
-    }
+    /// <summary>Adds a word that the hotel bans players for. The word filter replaces it with "bobba".</summary>
+    public void AddBannedWord(string word) => AddBannedWord(word, "bobba");
 
     /// <summary>Adds a word that the hotel bans players for, with the text that takes its place.</summary>
-    public void AddBannedWord(string word, string replacement) => throw new NotImplementedException();
+    public void AddBannedWord(string word, string replacement) => _wordFilter.Add(word, replacement, true);
 
     /// <summary>The player whispers to another player in their room. It goes the way of <see cref="SayAsync"/>, but a whisper runs no command.</summary>
     public async Task<ChatResult> WhisperAsync(FakePlayer player, FakePlayer target, string text)
@@ -40,7 +32,14 @@ internal sealed class FakeCatalog(FakeHotel hotel) : ICatalog
 {
     private CatalogPages _loaded = new(1, []);
 
-    public void Load(CatalogPageInfo[] pages) => _loaded = new(_loaded.Revision + 1, [.. pages.OrderBy(page => page.Id)]);
+    public void Load(CatalogPageInfo[] pages)
+    {
+        if (pages.GroupBy(page => page.Id).FirstOrDefault(same => same.Count() > 1) is { } twice) {
+            throw new ArgumentException($"Two catalogue pages have the id {twice.Key}.", nameof(pages));
+        }
+
+        _loaded = new(_loaded.Revision + 1, [.. pages.OrderBy(page => page.Id).Select(page => page with { Caption = page.Caption ?? "", Texts = [.. page.Texts ?? []] })]);
+    }
 
     public async ValueTask<CatalogPages> PagesAsync()
     {
@@ -56,8 +55,13 @@ internal sealed class FakeWordFilter(FakeHotel hotel) : IWordFilter
 {
     private const int LongestText = 4096;
 
-    public List<(string Word, string Replacement)> Words { get; } = [];
-    public List<string> BannedWords { get; } = [];
+    private readonly List<(string Word, string Replacement, bool Banned)> _words = [];
+
+    public void Add(string word, string replacement, bool banned)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(word);
+        _words.Add((word, replacement, banned));
+    }
 
     public async ValueTask<FilteredText> CheckAsync(string text, RoomId? room = null)
     {
@@ -70,7 +74,7 @@ internal sealed class FakeWordFilter(FakeHotel hotel) : IWordFilter
         var end = text.TrimEnd(' ').Length;
         var filtered = text[..end];
 
-        foreach (var (word, replacement) in Words) {
+        foreach (var (word, replacement, _) in _words) {
             filtered = filtered.Replace(word, replacement, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -82,6 +86,6 @@ internal sealed class FakeWordFilter(FakeHotel hotel) : IWordFilter
 
         var letters = text.Replace(" ", "").Replace(".", "").Replace("_", "");
 
-        return new(filtered.TrimEnd(' ') + text[end..], BannedWords.Any(word => letters.Contains(word, StringComparison.OrdinalIgnoreCase)));
+        return new(filtered.TrimEnd(' ') + text[end..], _words.Any(row => row.Banned && letters.Contains(row.Word, StringComparison.OrdinalIgnoreCase)));
     }
 }

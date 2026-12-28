@@ -21,7 +21,7 @@ public sealed class PluginOperationTests
 
         var status = await hotel.Ask("status", "echo");
 
-        Assert.Equal(["id", "boot", "operation", "result", "reason", "state", "version", "files", "messages", "start", "restarts", "ran", "savedEvent", "doneEvent", "refused", "refusedCount", "notRegistered", "sdk"],
+        Assert.Equal(["id", "boot", "operation", "result", "reason", "reasonCode", "state", "version", "files", "messages", "start", "restarts", "ran", "savedEvent", "doneEvent", "refused", "refusedCount", "notRegistered", "sdk"],
             status.EnumerateObject().Select(field => field.Name));
         Assert.Equal(("echo", "", "", "", "Active", "1.2.3"), (status.Text("id"), status.Text("operation"), status.Text("result"), status.Text("reason"), status.Text("state"), status.Text("version")));
         Assert.Equal(MarketplaceHotel.HashOf(hotel.Folder("echo")), status.Text("files"));

@@ -20,6 +20,9 @@ internal sealed class MemoryPluginStorage : IPluginStorage
     /// <summary>While true, every save of player data fails.</summary>
     public volatile bool FailSaves;
 
+    /// <summary>While true, the number of the last saved event cannot be read.</summary>
+    public volatile bool FailEventReads;
+
     /// <summary>How long a read of player rows takes, as a slow database would.</summary>
     public TimeSpan LoadDelay { get; set; }
 
@@ -237,6 +240,10 @@ internal sealed class MemoryPluginStorage : IPluginStorage
 
     public Task<ulong> SavedEventAsync(string pluginId)
     {
+        if (FailEventReads) {
+            throw new InvalidOperationException("The read failed on purpose.");
+        }
+
         lock (_lock) {
             return Task.FromResult(_wholeEvent.GetValueOrDefault(pluginId));
         }

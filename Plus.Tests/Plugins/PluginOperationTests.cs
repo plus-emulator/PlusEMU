@@ -808,6 +808,81 @@ public sealed class PluginOperationTests
         Assert.InRange((await hotel.Ask("status", "echo")).GetProperty("doneEvent").GetUInt64(), 0UL, 2UL);
     }
 
+    /// <summary>A plugin with player data that finished three events and saved up to the second one.</summary>
+    private static async Task<MarketplaceHotel> SavedTwoOfThree()
+    {
+        var hotel = await new MarketplaceHotel(new FakeLauncher(process =>
+        {
+            process.Events = ["PlayerChatted"];
+            process.Declare = [Stats];
+        })).Install("echo").Started();
+        await hotel.Fake!.Current.GotChats(hotel.Harness.Manager, 3);
+        await hotel.Fake.Current.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, false, 2, [], [])));
+        await PluginHarness.Until(() => hotel.Ask("status", "echo").Result.GetProperty("doneEvent").GetUInt64() == 3, "the plugin finished the third event");
+
+        return hotel;
+    }
+
+    [Theory]
+    [InlineData("disabled")]
+    [InlineData("off in the list")]
+    [InlineData("other files")]
+    public async Task ThePluginThatIsOffAfterANewStartOfTheEmulatorStillShowsItsLastSave(string why)
+    {
+        await using var hotel = await SavedTwoOfThree();
+
+        if (why == "disabled") {
+            await hotel.Run("disable", "echo");
+        }
+
+        await hotel.Harness.Manager.StopAsync();
+
+        if (why == "off in the list") {
+            hotel.List("echo", "off");
+        }
+        else if (why == "other files") {
+            hotel.PutFiles("echo", content: "two");
+        }
+
+        hotel.Harness.NewManager();
+        await hotel.Started();
+
+        var status = await hotel.Ask("status", "echo");
+        Assert.Equal((why == "other files" ? "Rejected" : "Stopped", 2UL), (status.Text("state"), status.GetProperty("savedEvent").GetUInt64()));
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("disable")]
+    public async Task ThePluginWhoseFolderIsAsideStillShowsItsLastSave(string way)
+    {
+        await using var hotel = await SavedTwoOfThree();
+        await (way == "stop" ? (Task)hotel.Do("echo", "5d0e", "stop", "echo", "5d0e", "now") : hotel.Run("disable", "echo"));
+        Directory.Move(hotel.Folder("echo"), Path.Combine(hotel.Harness.Root, ".aside"));
+        await hotel.Run("reload", "keeper");
+
+        var status = await hotel.Ask("status", "echo");
+
+        Assert.Equal(("Unknown", 2UL), (status.Text("state"), status.GetProperty("savedEvent").GetUInt64()));
+
+        // The events wait for the next version, so their numbers are still known.
+        if (way == "stop") {
+            Assert.Equal(3UL, status.GetProperty("doneEvent").GetUInt64());
+        }
+    }
+
+    [Fact]
+    public async Task AStorageThatCannotBeReadDoesNotKeepPluginsFromStarting()
+    {
+        await using var hotel = new MarketplaceHotel().Install("echo").Install("keeper", "off");
+        hotel.Harness.Hotel.Store.FailEventReads = true;
+
+        await hotel.Started();
+
+        Assert.Equal(PluginState.Active, hotel.Harness.Status("echo").State);
+        Assert.Equal(0UL, (await hotel.Ask("status", "keeper")).GetProperty("savedEvent").GetUInt64());
+    }
+
     private static readonly TableSchema Stats = new("stats", true, [new("PlayerId", ColumnType.Int, 0, 1, false), new("Chats", ColumnType.Int, 0, 0, false)]);
 
     [Theory]

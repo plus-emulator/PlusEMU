@@ -103,10 +103,23 @@ public sealed class PluginPurgeEstimateTests
         { "daily_task_rewards", "INSERT INTO daily_task_rewards (task_id, product_item_type_id, reward_type_id) VALUES (1, 1, @sprite)" },
         { "mintable_items", "INSERT INTO collectible_mintable_items (item_type, sprite_id, product_code, emerald_price) VALUES ('s', @sprite, 'p', 1)" },
         { "pet_packages", "INSERT INTO furniture (item_name, public_name, sprite_id, custom_params) VALUES ('egg', 'egg', 4, CONCAT('1 ', @name))" },
+        { "quests", "INSERT INTO quests (goal_type, goal_data) VALUES (17, @id)" },
         { "wired_rewards", "INSERT INTO wired_item_configurations (item_id, box_name, schema_version, configuration) VALUES (900, 'x', 1, CONCAT('{\"text\":\"furni#', @id, ',50\"}'))" },
         { "wired_rewards", "INSERT INTO wired_item_configurations (item_id, box_name, schema_version, configuration) VALUES (900, 'x', 1, CONCAT('{\"text\":\"1,', @name, ',50\"}'))" },
         { "bookmarks", "CREATE TABLE bookmarks (row_id int(10) unsigned NOT NULL, FOREIGN KEY (row_id) REFERENCES furniture (id) ON DELETE CASCADE); INSERT INTO bookmarks VALUES (@id)" },
     };
+
+    /// <summary>A number in the same column can mean something else, or be the number of another row.</summary>
+    [FoundationSchemaDatabaseFact]
+    public async Task ANumberThatOnlyLooksLikeTheRowDoesNotKeepIt()
+    {
+        await using var hotel = new PurgeHotel();
+        var id = hotel.Furniture("echo_chair", sprite: 900_000_001);
+        hotel.Data.Loose("INSERT INTO quests (goal_type, goal_data) VALUES (16, @id), (17, @id + 1)", new { id });
+        await hotel.Started();
+
+        Assert.Equal("remove", (await hotel.Ask("estimate")).Item("furniture", "echo_chair").Text("action"));
+    }
 
     [FoundationSchemaDatabaseTheory]
     [MemberData(nameof(Pointers))]

@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Globalization;
 
 namespace Plus.Plugin.Testing;
@@ -26,7 +27,7 @@ public sealed class FakeRoom
     public HashSet<PlayerId> Rights { get; } = [];
 
     /// <summary>The words that the word filter of the room replaces.</summary>
-    public HashSet<string> FilteredWords { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public RoomFilterWords FilteredWords { get; } = new();
 
     /// <summary>
     /// Furni that a room copy leaves out, such as furni that can be exchanged for currency, limited furni or furni with linked data.
@@ -39,6 +40,36 @@ public sealed class FakeRoom
 
     /// <summary>The temporary avatars that plugin code added. A snapshot does not list them, as in the emulator.</summary>
     public List<FakeTemporaryAvatar> TemporaryAvatars { get; } = [];
+}
+
+/// <summary>The words of the word filter of a room. Upper and lower case count as the same.</summary>
+public sealed class RoomFilterWords : IReadOnlyCollection<string>
+{
+    private const int LongestWord = 15;
+
+    private readonly HashSet<string> _words = new(StringComparer.OrdinalIgnoreCase);
+
+    public int Count => _words.Count;
+
+    /// <summary>Adds a word of 1 to 15 characters. Returns false when the room filters it already.</summary>
+    public bool Add(string word)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(word);
+
+        return word.Length <= LongestWord
+            ? _words.Add(word)
+            : throw new ArgumentException($"The word has {word.Length} characters. The limit is {LongestWord}.", nameof(word));
+    }
+
+    public bool Remove(string word) => _words.Remove(word);
+
+    public bool Contains(string word) => _words.Contains(word);
+
+    public void Clear() => _words.Clear();
+
+    public IEnumerator<string> GetEnumerator() => _words.GetEnumerator();
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 /// <summary>A temporary avatar in a fake room. A walk ends on its tile at once.</summary>

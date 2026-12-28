@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Plus.HabboHotel.Items.Wired.Chests;
 using Plus.Plugins;
 using Xunit;
 
@@ -104,10 +105,17 @@ public sealed class PluginPurgeEstimateTests
         { "mintable_items", "INSERT INTO collectible_mintable_items (item_type, sprite_id, product_code, emerald_price) VALUES ('s', @sprite, 'p', 1)" },
         { "pet_packages", "INSERT INTO furniture (item_name, public_name, sprite_id, custom_params) VALUES ('egg', 'egg', 4, CONCAT('1 ', @name))" },
         { "quests", "INSERT INTO quests (goal_type, goal_data) VALUES (17, @id)" },
+        { "wired_contracts", "INSERT INTO wired_contracts (item_id, contract) VALUES (900, REPLACE('" + Contract(false, 77) + "', '77', @sprite))" },
+        { "collectibles", "INSERT INTO collectible_products (product_code, product_type, item_type_id) VALUES ('a', 1, @sprite)" },
+        { "collectibles", "INSERT INTO collectible_products (product_code, product_type, item_type_id) VALUES ('a', 11, @sprite)" },
+        { "catalog_promotions", "INSERT INTO catalog_promotions (item_type, product_code) VALUES (2, @name)" },
         { "wired_rewards", "INSERT INTO wired_item_configurations (item_id, box_name, schema_version, configuration) VALUES (900, 'x', 1, CONCAT('{\"text\":\"furni#', @id, ',50\"}'))" },
         { "wired_rewards", "INSERT INTO wired_item_configurations (item_id, box_name, schema_version, configuration) VALUES (900, 'x', 1, CONCAT('{\"text\":\"1,', @name, ',50\"}'))" },
         { "bookmarks", "CREATE TABLE bookmarks (row_id int(10) unsigned NOT NULL, FOREIGN KEY (row_id) REFERENCES furniture (id) ON DELETE CASCADE); INSERT INTO bookmarks VALUES (@id)" },
     };
+
+    /// <summary>A contract as the hotel stores it. It asks for one furni of this kind.</summary>
+    private static string Contract(bool wall, int sprite) => JsonSerializer.Serialize(new WiredChestContract { Payment = [[new(1, new WiredChestItemType(wall, sprite))]] });
 
     /// <summary>A number in the same column can mean something else, or be the number of another row.</summary>
     [FoundationSchemaDatabaseFact]
@@ -115,7 +123,9 @@ public sealed class PluginPurgeEstimateTests
     {
         await using var hotel = new PurgeHotel();
         var id = hotel.Furniture("echo_chair", sprite: 900_000_001);
-        hotel.Data.Loose("INSERT INTO quests (goal_type, goal_data) VALUES (16, @id), (17, @id + 1)", new { id });
+        hotel.Data.Loose("INSERT INTO quests (goal_type, goal_data) VALUES (16, @id), (17, @id + 1);"
+            + $"INSERT INTO wired_contracts (item_id, contract) VALUES (900, '{Contract(false, 900_000_002)}'), (901, '{Contract(true, 900_000_001)}');"
+            + "INSERT INTO collectible_products (product_code, product_type, item_type_id) VALUES ('a', 0, '900000001'), ('b', 2, '900000001'); INSERT INTO catalog_promotions (item_type, product_code) VALUES (1, 'echo_chair')", new { id });
         await hotel.Started();
 
         Assert.Equal("remove", (await hotel.Ask("estimate")).Item("furniture", "echo_chair").Text("action"));

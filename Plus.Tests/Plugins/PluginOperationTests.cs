@@ -1093,6 +1093,24 @@ public sealed class PluginOperationTests
         Assert.Equal(("", "Active"), ((await hotel.Ask("status", "echo")).Text("operation"), (await hotel.Ask("status", "echo")).Text("state")));
     }
 
+    [Theory]
+    [InlineData("purge", "echo", "estimate")]
+    [InlineData("purge", "echo", "plan", "1", "r1")]
+    [InlineData("purge", "echo", "run", "r1", "0123456789abcdef0123456789abcdef")]
+    [InlineData("purge", "echo", "cancel", "r1")]
+    [InlineData("purge", "echo", "status", "r1")]
+    public async Task ThePurgeNeedsTheSecretAndIsNotInTheGame(params string[] words)
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+
+        Assert.Equal("secret_required", (await Rcon(hotel, new() { Secret = "" }).Execute(words)).Code);
+        Assert.Equal(["Use the server console for this."], await PluginConsole.RunAsync(hotel.Harness.Manager, words, staff: true));
+
+        var answer = await Rcon(hotel, new() { Secret = "0123456789abcdef0123456789abcdef" }).Execute(words);
+        Assert.True(answer.Succeeded);
+        Assert.Equal("echo", JsonSerializer.SerializeToElement(answer.Result).Text("id"));
+    }
+
     [Fact]
     public async Task RconWithASecretAnswersWithTheStatusAsAnObject()
     {

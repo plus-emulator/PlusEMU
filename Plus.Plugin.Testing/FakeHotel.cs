@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -43,7 +44,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
 
     private readonly FakeHotelOptions _options;
     private readonly ServiceCollection _services = new();
-    private readonly Queue<(string What, Func<ValueTask> Work, Action<Exception>? Failed)> _queue = new();
+    private readonly ConcurrentQueue<(string What, Func<ValueTask> Work, Action<Exception>? Failed)> _queue = new();
     private readonly List<Failure> _failures = [];
     private readonly List<LogLine> _log = [];
     private readonly List<FakePlayer> _players = [];

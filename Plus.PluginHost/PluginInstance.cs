@@ -340,7 +340,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             byte[] answer = [];
 
             for (var part = 0; part == 0 || part < parts.Length; part++) {
-                answer = await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, part >= parts.Length - 1, handled, parts.Length == 0 ? [] : parts[part])));
+                answer = await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, part >= parts.Length - 1, false, handled, parts.Length == 0 ? [] : parts[part], [])));
             }
 
             refused.AddRange(WireCodec.Decode<SaveResult>(answer).Refused);

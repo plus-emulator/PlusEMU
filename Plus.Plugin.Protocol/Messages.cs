@@ -1070,23 +1070,6 @@ internal readonly record struct PlayerData(ushort Plugin, ulong Sequence, Player
             WireCodec.ReadList<PlayerDataRow>(ref reader, 11));
 }
 
-internal readonly record struct PlayerDataSave(uint Save, bool Last, ulong LastEvent, PlayerDataRow[] Rows) : IWireBody<PlayerDataSave>
-{
-    public void Write(WireWriter writer)
-    {
-        writer.WriteUInt32(Save);
-        writer.WriteBool(Last);
-        writer.WriteUInt64(LastEvent);
-        WireCodec.WriteList(writer, Rows);
-    }
-
-    public static PlayerDataSave Read(ref WireReader reader) =>
-        new(reader.ReadUInt32(),
-            reader.ReadBool(),
-            reader.ReadUInt64(),
-            WireCodec.ReadList<PlayerDataRow>(ref reader, 11));
-}
-
 internal readonly record struct RefusedRow(ushort Table, int PlayerId, string Reason) : IWireBody<RefusedRow>
 {
     public void Write(WireWriter writer)
@@ -1100,6 +1083,27 @@ internal readonly record struct RefusedRow(ushort Table, int PlayerId, string Re
         new(reader.ReadUInt16(),
             reader.ReadInt32(),
             reader.ReadString());
+}
+
+internal readonly record struct PlayerDataSave(uint Save, bool Last, bool Whole, ulong LastEvent, PlayerDataRow[] Rows, RefusedRow[] TooLarge) : IWireBody<PlayerDataSave>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteUInt32(Save);
+        writer.WriteBool(Last);
+        writer.WriteBool(Whole);
+        writer.WriteUInt64(LastEvent);
+        WireCodec.WriteList(writer, Rows);
+        WireCodec.WriteList(writer, TooLarge);
+    }
+
+    public static PlayerDataSave Read(ref WireReader reader) =>
+        new(reader.ReadUInt32(),
+            reader.ReadBool(),
+            reader.ReadBool(),
+            reader.ReadUInt64(),
+            WireCodec.ReadList<PlayerDataRow>(ref reader, 11),
+            WireCodec.ReadList<RefusedRow>(ref reader, 10));
 }
 
 internal readonly record struct SaveResult(RefusedRow[] Refused) : IWireBody<SaveResult>

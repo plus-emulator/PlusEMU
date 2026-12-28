@@ -2031,6 +2031,7 @@ DROP TABLE IF EXISTS `plugin_storage_state`;
 CREATE TABLE `plugin_storage_state` (
   `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `last_event` bigint(20) unsigned NOT NULL DEFAULT 0,
+  `whole_event` bigint(20) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`plugin_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -111075,6 +111076,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('214_RewardTracksOnCampaigns.sql','01edeabb06cd7ef61cecbc6840e14bf3a185428899ce06f2926fc24884325564','fresh_install',UTC_TIMESTAMP(6)),
 ('215_QuestsOnCampaigns.sql','23dbf26ba7f7c416767752c66ec8230c1a33295c74a65a3528c1cb543cdaaec9','fresh_install',UTC_TIMESTAMP(6)),
 ('216_UserWired.sql','326967521b6043b478bbcc9518671e3f79e8cf4726541f59c7a457ed945b730f','fresh_install',UTC_TIMESTAMP(6)),
+('217_PluginWholeSaves.sql','828e6af0eb28bfa0aaea0aacfafdbd64152715a1be1c758b0811aac8d8523cf7','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

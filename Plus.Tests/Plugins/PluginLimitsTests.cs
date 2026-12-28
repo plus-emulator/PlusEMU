@@ -300,7 +300,7 @@ public sealed class PluginLimitsTests
         var store = harness.Hotel.Store;
         PlayerDataRow Row(int player, long chats) => new(0, player, true, [new(player, ""), new(chats, ""), new(0, "")]);
         Task<CallResult> Save(uint save, bool last, ulong lastEvent, params PlayerDataRow[] rows) =>
-            process.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, last, lastEvent, rows)));
+            process.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, last, false, lastEvent, rows, [])));
 
         Assert.Equal(CallStatus.Ok, (await Save(2, false, 9, Row(1, 10))).Status);
         await Save(1, false, 5, Row(3, 30));

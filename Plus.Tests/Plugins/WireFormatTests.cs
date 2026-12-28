@@ -183,7 +183,7 @@ public sealed class WireFormatTests
             Assert.Equal(12UL, m.Sequence);
             Assert.Equal((true, false), (m.Rows[0].Exists, m.Rows[1].Exists));
         });
-        AssertRoundTrip(new PlayerDataSave(7, true, 99, [new(0, 42, true, cells)]), m => Assert.Equal((7u, true, 99UL, 42), (m.Save, m.Last, m.LastEvent, m.Rows[0].PlayerId)));
+        AssertRoundTrip(new PlayerDataSave(7, true, true, 99, [new(0, 42, true, cells)], [new(1, 43, "too large")]), m => Assert.Equal((7u, true, true, 99UL, 42, 43), (m.Save, m.Last, m.Whole, m.LastEvent, m.Rows[0].PlayerId, m.TooLarge[0].PlayerId)));
         AssertRoundTrip(new SaveResult([new(1, 42, "too long")]), m => Assert.Equal(new RefusedRow(1, 42, "too long"), m.Refused[0]));
     }
 

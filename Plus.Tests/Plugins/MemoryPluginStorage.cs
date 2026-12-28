@@ -180,7 +180,7 @@ internal sealed class MemoryPluginStorage : IPluginStorage
         }
     }
 
-    public async Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
+    public async Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows, RefusedRow[]? leftOut = null, bool whole = false)
     {
         if (HoldSave is { } hold) {
             Interlocked.Increment(ref SavesHeld);
@@ -220,6 +220,8 @@ internal sealed class MemoryPluginStorage : IPluginStorage
     }
 
     public Task<ulong> LastEventAsync(string pluginId) => Task.FromResult(LastEvent(pluginId));
+
+    public Task<ulong> SavedEventAsync(string pluginId) => Task.FromResult(0UL);
 
     public async Task<CallOutcome> GrantAsync(string pluginId, string key, bool keepForever, Func<PluginGrantKey?, Task<CallOutcome>> apply)
     {

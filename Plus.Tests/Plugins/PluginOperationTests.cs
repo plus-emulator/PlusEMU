@@ -704,7 +704,7 @@ public sealed class PluginOperationTests
         }
 
         await PluginHarness.Until(() => hotel.Ask("status", "echo").Result.GetProperty("doneEvent").GetUInt64() == 3, "the plugin finished the third event");
-        await hotel.Fake!.Current.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, 2, [])));
+        await hotel.Fake!.Current.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, false, 2, [], [])));
 
         Assert.Equal(2UL, (await hotel.Ask("status", "echo")).GetProperty("savedEvent").GetUInt64());
     }
@@ -740,7 +740,7 @@ public sealed class PluginOperationTests
 
         async Task Save(uint number, ulong lastEvent, long chats)
         {
-            var answer = await process.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(number, true, lastEvent, [new(0, 42, true, [new(42, ""), new(chats, "")])])));
+            var answer = await process.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(number, true, false, lastEvent, [new(0, 42, true, [new(42, ""), new(chats, "")])], [])));
             Assert.Equal(CallStatus.Ok, answer.Status);
         }
 

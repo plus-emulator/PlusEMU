@@ -16,7 +16,7 @@ public sealed class RowPartsTests
 
         Assert.True(parts.Length > 5);
         Assert.Equal(rows, parts.SelectMany(part => part));
-        Assert.All(parts, part => Assert.InRange(WireCodec.Encode(new PlayerDataSave(1, true, 1, part)).Length, 1, 10_000));
+        Assert.All(parts, part => Assert.InRange(WireCodec.Encode(new PlayerDataSave(1, true, false, 1, part, [])).Length, 1, 10_000));
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class RowPartsTests
     public void TheSizeOfARowIsAtLeastItsBytesInAMessage()
     {
         var row = Row(7, 123);
-        var alone = WireCodec.Encode(new PlayerDataSave(1, true, 1, [row])).Length - WireCodec.Encode(new PlayerDataSave(1, true, 1, [])).Length;
+        var alone = WireCodec.Encode(new PlayerDataSave(1, true, false, 1, [row], [])).Length - WireCodec.Encode(new PlayerDataSave(1, true, false, 1, [], [])).Length;
 
         Assert.InRange(RowParts.SizeOf(row), alone, alone + 16);
     }

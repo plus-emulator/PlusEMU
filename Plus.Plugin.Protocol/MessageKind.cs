@@ -139,6 +139,15 @@ internal enum InvokeKind : byte
 
     /// <summary>An RCON command of the plugin. The text of the result is the answer for the RCON client.</summary>
     Rcon = 8,
+
+    /// <summary>
+    /// The plugin finishes what waits, holds its timers and saves all that changed. The answer says whether the save was stored whole.
+    /// From then on it runs nothing until a resume or a stop. The save after the stop code of a paused plugin is also all or nothing.
+    /// </summary>
+    Pause = 9,
+
+    /// <summary>Ends a pause. The plugin goes on as if there was none.</summary>
+    Resume = 10,
 }
 
 internal enum CallKind : ushort

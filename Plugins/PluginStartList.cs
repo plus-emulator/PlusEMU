@@ -23,10 +23,10 @@ internal sealed record StartListEntry(long Install, string Files, StartListState
 /// <summary>The marketplace plugins that may start. Plus Manager writes the file and the emulator only reads it.</summary>
 /// <param name="Ids">Every id that the file names, also when the rest of the file is broken.</param>
 /// <param name="Problem">Why the list cannot be used, or null. No marketplace plugin starts without a list.</param>
-internal sealed partial record PluginStartList(IReadOnlyDictionary<string, StartListEntry> Plugins, IReadOnlySet<string> Ids, string? Problem)
+internal sealed partial record PluginStartList(IReadOnlyDictionary<string, StartListEntry> Plugins, IReadOnlySet<string> Ids, PluginReason? Problem)
 {
-    public const string Missing = "The start list is missing.";
-    public const string Broken = "The start list is broken.";
+    public static readonly PluginReason Missing = new(ReasonCode.ListMissing, "The start list is missing.");
+    public static readonly PluginReason Broken = new(ReasonCode.ListBroken, "The start list is broken.");
 
     private const int Format = 1;
 
@@ -169,7 +169,7 @@ internal readonly record struct PluginStartRule(bool Managed, PluginReason? Why,
 
     public string? Refusal => Why?.Text;
 
-    private static PluginStartRule Refused(string text, bool off = false) => new(true, new(ReasonCode.ListRefused, text), off);
+    private static PluginStartRule Refused(ReasonCode code, string text) => new(true, new(code, text), code == ReasonCode.ListOff);
 
     /// <summary>The rule for everything that the files themselves do not decide.</summary>
     public static PluginStartRule For(PluginStartList list, string id, PluginMarker? marker)
@@ -178,19 +178,19 @@ internal readonly record struct PluginStartRule(bool Managed, PluginReason? Why,
             return new(false, null);
         }
 
-        if (list.Problem != null) {
-            return Refused(list.Problem);
+        if (list.Problem is { } problem) {
+            return new(true, problem);
         }
 
         if (!list.Plugins.TryGetValue(id, out var entry)) {
-            return Refused(NotNamed);
+            return Refused(ReasonCode.ListNotNamed, NotNamed);
         }
 
-        return entry.State == StartListState.Blocked ? Refused(Blocked)
-            : marker == null ? Refused(NoMarker)
-            : marker == PluginMarker.Broken ? Refused(BrokenMarker)
-            : marker != new PluginMarker(id, entry.Install) ? Refused(OtherMarker)
-            : entry.State == StartListState.Off ? Refused(SwitchedOff, off: true)
+        return entry.State == StartListState.Blocked ? Refused(ReasonCode.ListBlocked, Blocked)
+            : marker == null ? Refused(ReasonCode.OtherMarker, NoMarker)
+            : marker == PluginMarker.Broken ? Refused(ReasonCode.OtherMarker, BrokenMarker)
+            : marker != new PluginMarker(id, entry.Install) ? Refused(ReasonCode.OtherMarker, OtherMarker)
+            : entry.State == StartListState.Off ? Refused(ReasonCode.ListOff, SwitchedOff)
             : new(true, null);
     }
 
@@ -205,7 +205,7 @@ internal readonly record struct PluginStartRule(bool Managed, PluginReason? Why,
             return rule;
         }
 
-        return newRan is not { } ran || entry.Before is not { } before || before.Files != files ? Refused(OtherFiles)
+        return newRan is not { } ran || entry.Before is not { } before || before.Files != files ? Refused(ReasonCode.OtherFiles, OtherFiles)
             : ran && !before.AfterRun ? new(true, new(ReasonCode.NewVersionRan, OldAfterNew))
             : rule;
     }

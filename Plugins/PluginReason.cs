@@ -43,7 +43,14 @@ public enum ReasonCode
     NewVersionRan,
 
     // Why the files may not start.
+    ListMissing,
+    ListBroken,
+    ListNotNamed,
+    ListOff,
+    ListBlocked,
     ListRefused,
+    OtherMarker,
+    OtherFiles,
     SpecialFile,
     HoldsLink,
     InvalidFileName,
@@ -75,7 +82,7 @@ public enum ReasonCode
     // Why a purge keeps something.
     InUse,
     NoRecord,
-    OtherInstallation,
+    RecordOtherInstallation,
     ChangedSince,
     WildcardRight,
     HotelKeys,
@@ -87,7 +94,7 @@ public enum ReasonCode
     PurgeUnavailable,
     NotSwitchedOff,
     PluginRuns,
-    OtherInstall,
+    ListOtherInstallation,
     PurgeRuns,
     PurgeUnknown,
     PurgeCancelled,

@@ -49,7 +49,7 @@ internal static class PluginDiscovery
             }
 
             return owner == null && marketplaceIds?.Contains(id) == true && Directory.Exists(candidate.Path)
-                ? new(ReasonCode.ListRefused, PluginStartRule.NoMarker)
+                ? new(ReasonCode.OtherMarker, PluginStartRule.NoMarker)
                 : new(ReasonCode.IdTaken, $"The id '{id}' belongs to a marketplace plugin. Only the folder of that plugin can use it.");
         }
     }

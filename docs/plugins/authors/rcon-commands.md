@@ -169,7 +169,14 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `ended_taken_over` | A stop has ended, because a later stop took over. |
 | `ended_not_running` | A start that was `done` has ended. The plugin does not run any more. |
 | `new_version_ran` | The old version may not come back, because the new version ran. |
-| `list_refused` | The start list or the `.managed` marker does not allow the plugin, or the files are not the files that the list names. |
+| `list_missing` | The start list does not exist. |
+| `list_broken` | The start list cannot be read, or its form is wrong. |
+| `list_not_named` | The start list does not name the plugin. |
+| `list_off` | The start list says that the plugin is off. |
+| `list_blocked` | The start list blocks the plugin. |
+| `list_refused` | The start list changed while the plugin started. Start it again. |
+| `other_marker` | The `.managed` marker of the plugin folder is missing, is broken or does not agree with the start list or with the uninstall that asks. |
+| `other_files` | The plugin files are not the files that the start list names. |
 | `special_file` | The plugin folder holds a pipe, a socket or a device. |
 | `holds_link` | The plugin folder holds a link. |
 | `invalid_file_name` | The name of a file in the plugin folder is not valid text. |
@@ -197,7 +204,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `switched_off_after_crashes` | Plus switched the plugin off, because its process ended again and again. |
 | `in_use` | A purge keeps something, because the hotel still uses it. `uses` says what. |
 | `no_record` | A purge keeps a furniture row or a permission key, because no record says that the plugin made it. |
-| `other_installation` | A purge keeps something that another installation of the plugin made. |
+| `record_other_installation` | A purge keeps something that another installation of the plugin made. |
 | `changed_since` | A purge keeps a furniture row or a catalogue entry whose name was changed after the plugin made it. |
 | `wildcard_right` | A purge keeps a right with a wildcard, such as `fishing.*`. |
 | `hotel_keys` | A purge keeps every permission key and limit, because the id of the plugin is a word that the hotel uses itself. |
@@ -207,7 +214,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `purge_unavailable` | This hotel has no database for a purge. |
 | `not_switched_off` | A plan or a run was refused, because the start list does not say that the plugin is off or blocked. |
 | `plugin_runs` | A plan or a run was refused, because the plugin runs or starts. |
-| `other_install` | A plan or a run was refused, because the start list or the marker of the folder has another installation number. |
+| `list_other_installation` | A plan or a run was refused, because the start list has another installation number. |
 | `purge_runs` | A start or a plan was refused, because a purge deletes the data of the plugin now. |
 | `purge_unknown` | The emulator knows no plan with this removal number. |
 | `purge_cancelled` | The uninstall with this number was cancelled. Its plan can never run. |

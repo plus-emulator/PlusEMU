@@ -129,8 +129,12 @@ internal sealed partial class PluginManager
     {
         var list = ReadStartList();
 
-        if (list.Problem != null || !list.Plugins.TryGetValue(plugin.Id, out var entry)) {
-            return new(ReasonCode.ListRefused, list.Problem ?? PluginStartRule.NotNamed);
+        if (list.Problem is { } problem) {
+            return problem;
+        }
+
+        if (!list.Plugins.TryGetValue(plugin.Id, out var entry)) {
+            return new(ReasonCode.ListNotNamed, PluginStartRule.NotNamed);
         }
 
         if (entry.State == StartListState.On) {
@@ -138,11 +142,11 @@ internal sealed partial class PluginManager
         }
 
         if (entry.Install != plugin.Install) {
-            return new(ReasonCode.OtherInstall, $"The start list has the installation number {entry.Install}.");
+            return new(ReasonCode.ListOtherInstallation, $"The start list has the installation number {entry.Install}.");
         }
 
         if (PluginMarker.Read(PurgePath(plugin.Id, FilesFolder)) is { } marker && marker != new PluginMarker(plugin.Id, plugin.Install)) {
-            return new(ReasonCode.OtherInstall, "The .managed marker of the plugin folder does not name this installation.");
+            return new(ReasonCode.OtherMarker, "The .managed marker of the plugin folder does not name this installation.");
         }
 
         lock (_lock) {

@@ -147,7 +147,7 @@ internal sealed partial class PluginPurge
 
     /// <param name="released">True when a purge of this id had to keep the row. No installation has it any more.</param>
     private static PluginReason MadeBy(PluginInstallation plugin, long install, bool released) =>
-        plugin.Install > 0 && (released || plugin.Install == install) ? PluginReason.None : new(ReasonCode.OtherInstallation, "Kept, another installation of the plugin made it.");
+        plugin.Install > 0 && (released || plugin.Install == install) ? PluginReason.None : new(ReasonCode.RecordOtherInstallation, "Kept, another installation of the plugin made it.");
 
     private static (PluginReason Why, List<PurgeUse> Uses)? InUse(List<PurgeUse> uses) =>
         uses.Count == 0 ? null : (new(ReasonCode.InUse, $"Still in use: {string.Join(", ", uses.Select(use => $"{use.Count} {use.What.Replace('_', ' ')}"))}."), uses);

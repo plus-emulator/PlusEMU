@@ -645,7 +645,7 @@ internal sealed partial class PluginManager
         var id = entry.Manifest.Id;
         var refusal = PluginStartRule.ForCopy(ReadStartList(), id, PluginMarker.Read(entry.Candidate.Path), HistoryOf(id).Files).Why;
 
-        return refusal?.Text == PluginStartRule.OtherFiles ? OtherFilesRun : refusal;
+        return refusal?.Code == ReasonCode.OtherFiles ? OtherFilesRun : refusal;
     }
 
     /// <summary>Ends the process of a plugin and does not call the plugin. The other plugins of the process start again.</summary>

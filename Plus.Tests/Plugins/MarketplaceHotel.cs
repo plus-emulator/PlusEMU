@@ -149,6 +149,16 @@ internal sealed class MarketplaceHotel : IAsyncDisposable
     public ValueTask DisposeAsync() => Harness.DisposeAsync();
 }
 
+/// <summary>The plugins of a test for a command that asks the plugin service.</summary>
+internal sealed class ManagerService(Func<PluginManager> manager) : IPluginService
+{
+    public IReadOnlyList<PluginStatus> List() => manager().List();
+
+    public Task<IReadOnlyList<string>> RunCommandAsync(string[] arguments, bool staff) => PluginConsole.RunAsync(manager(), arguments, staff);
+
+    public Task StopAsync() => manager().StopAsync();
+}
+
 internal static class StatusFields
 {
     public static string? Text(this JsonElement status, string field) => status.GetProperty(field).GetString();

@@ -4,6 +4,7 @@ using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using MySqlConnector;
 using Plus.Database;
@@ -749,8 +750,7 @@ public sealed class PluginStorageTests : IDisposable
     [FoundationSchemaDatabaseFact]
     public async Task OpenTransactionsOfPluginsDoNotBlockTheRowsOfPlayers()
     {
-        var pooled = new MySqlConnectionStringBuilder(Connection()) { Pooling = true }.ConnectionString;
-        var storage = new PluginStorage(pooled, new PluginOptions { StoragePoolSize = 2 }, NullLogger<PluginStorage>.Instance, _clock);
+        var storage = Storage(new PluginOptions { StoragePoolSize = 2 });
         await storage.DeclareAsync(Shop, [Progress]);
 
         // Two open transactions hold every connection that the queries of plugins may use.
@@ -899,7 +899,7 @@ public sealed class PluginStorageTests : IDisposable
     }
 
     private PluginStorage Storage(PluginOptions? options = null) =>
-        new(Connection(), options ?? new PluginOptions(), NullLogger<PluginStorage>.Instance, _clock);
+        new(PluginTestDatabase.ConfigurationOf(_schema), Options.Create(options ?? new PluginOptions()), NullLogger<PluginStorage>.Instance, _clock);
 
     private async Task<PluginStorage> Declared(PluginOptions? options = null)
     {
@@ -920,9 +920,7 @@ public sealed class PluginStorageTests : IDisposable
         return storage;
     }
 
-    private string Connection() => new MySqlConnectionStringBuilder(_server!) { Database = _schema }.ConnectionString;
-
-    private MySqlConnection Db() => new(Connection());
+    private MySqlConnection Db() => new(new MySqlConnectionStringBuilder(_server!) { Database = _schema }.ConnectionString);
 
     private static async Task<string> Refused(Func<Task> action) => (await Assert.ThrowsAsync<PluginStorageException>(action)).Message;
 

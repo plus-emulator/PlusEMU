@@ -1,5 +1,6 @@
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MySqlConnector;
 using Plus.Database.Migrator;
 using Plus.Plugin.Protocol;
@@ -26,16 +27,16 @@ public sealed class PluginStorageProcessDatabaseTests
         await admin.ExecuteAsync($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 
         try {
-            var connection = new MySqlConnectionStringBuilder(server) { Database = schema, Pooling = true }.ConnectionString;
+            var configuration = PluginTestDatabase.ConfigurationOf(schema);
 
-            await using (var database = new MySqlConnection(connection)) {
+            await using (var database = new MySqlConnection(Plus.Database.Database.ConnectionString(configuration.Value))) {
                 foreach (var statement in MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Where(script => script.Id is "180_PluginStorage.sql" or "217_PluginWholeSaves.sql").SelectMany(script => SqlScript.Split(script.Sql))) {
                     await database.ExecuteAsync(statement);
                 }
             }
 
             await using var harness = new PluginHarness(options => options.PlayerDataSaveMs = 100).Add("keeper");
-            harness.Hotel.Database = new PluginStorage(connection, harness.Options, NullLogger<PluginStorage>.Instance, TimeProvider.System);
+            harness.Hotel.Database = new PluginStorage(configuration, Options.Create(harness.Options), NullLogger<PluginStorage>.Instance, TimeProvider.System);
             await harness.Started();
             var events = new PluginEvents(harness.Manager);
             string Keep(params string[] words) => harness.RunAndRead("keeper", "keep", words);
@@ -82,16 +83,16 @@ public sealed class PluginStorageProcessDatabaseTests
         await admin.ExecuteAsync($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 
         try {
-            var connection = new MySqlConnectionStringBuilder(server) { Database = schema, Pooling = true }.ConnectionString;
+            var configuration = PluginTestDatabase.ConfigurationOf(schema);
 
-            await using (var database = new MySqlConnection(connection)) {
+            await using (var database = new MySqlConnection(Plus.Database.Database.ConnectionString(configuration.Value))) {
                 foreach (var statement in MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Where(script => script.Id is "180_PluginStorage.sql" or "217_PluginWholeSaves.sql").SelectMany(script => SqlScript.Split(script.Sql))) {
                     await database.ExecuteAsync(statement);
                 }
             }
 
             await using var hotel = new MarketplaceHotel(PluginHarness.RealLauncher(), options => options.PlayerDataSaveMs = 60_000).Install("saver");
-            hotel.Harness.Hotel.Database = new PluginStorage(connection, hotel.Harness.Options, NullLogger<PluginStorage>.Instance, TimeProvider.System);
+            hotel.Harness.Hotel.Database = new PluginStorage(configuration, Options.Create(hotel.Harness.Options), NullLogger<PluginStorage>.Instance, TimeProvider.System);
             hotel.Harness.Hotel.Online.Add(Frank);
             await hotel.Started();
             var events = new PluginEvents(hotel.Harness.Manager);

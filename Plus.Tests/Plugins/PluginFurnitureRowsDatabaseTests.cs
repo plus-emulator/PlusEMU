@@ -27,7 +27,7 @@ public sealed class PluginFurnitureRowsDatabaseTests
             await using var database = new MySqlConnection(connection);
             await database.ExecuteAsync(create);
             await database.ExecuteAsync("INSERT INTO furniture (item_name, public_name, type, sprite_id, interaction_type, width) VALUES ('tfrow_hotel', 'Hotel', 's', 500, 'default', 3)");
-            var rows = new PluginFurnitureRows(new HabbiconDatabaseTests.TestDatabase(connection));
+            var rows = new PluginFurnitureRows(new Database.Database(PluginTestDatabase.ConfigurationOf(schema)));
 
             var added = rows.Add(new("tfrow", 0), new FurniRowSpec("tfrow_lamp", "tfrow_lamp", "Lamp", 0, 2, 1, true, false, false));
             var again = rows.Add(new("tfrow", 0), new FurniRowSpec("tfrow_lamp", "tfrow_other", "Other", 0, 1, 1, false, false, true));
@@ -73,7 +73,7 @@ public sealed class PluginFurnitureRowsDatabaseTests
                 .Where(statement => statement.TrimStart().StartsWith("CREATE TABLE `furniture`", StringComparison.Ordinal) || statement.TrimStart().StartsWith("CREATE TABLE `plugin_records`", StringComparison.Ordinal)));
             await using var database = new MySqlConnection(connection);
             await database.ExecuteAsync(create);
-            var rows = new PluginFurnitureRows(new HabbiconDatabaseTests.TestDatabase(connection));
+            var rows = new PluginFurnitureRows(new Database.Database(PluginTestDatabase.ConfigurationOf(schema)));
 
             for (var round = 0; round < 5; round++) {
                 var start = new ManualResetEventSlim();

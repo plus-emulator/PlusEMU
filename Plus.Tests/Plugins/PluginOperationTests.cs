@@ -1071,7 +1071,7 @@ public sealed class PluginOperationTests
     }
 
     private static PluginsCommand Rcon(MarketplaceHotel hotel, RconConfiguration? configuration) =>
-        new(new ManagerService(hotel.Harness.Manager), NullLogger<PluginsCommand>.Instance, configuration == null ? null : Options.Create(configuration));
+        new(new ManagerService(() => hotel.Harness.Manager), NullLogger<PluginsCommand>.Instance, configuration == null ? null : Options.Create(configuration));
 
     [Theory]
     [InlineData("status", "echo")]
@@ -1123,15 +1123,6 @@ public sealed class PluginOperationTests
         Assert.Equal("ok", outcome.Code);
         Assert.Equal(("echo", "5d0e"), (status.Text("id"), status.Text("operation")));
         Assert.Equal("invalid_payload", (await rcon.Execute(["stop", "echo"])).Code);
-    }
-
-    private sealed class ManagerService(PluginManager manager) : IPluginService
-    {
-        public IReadOnlyList<PluginStatus> List() => manager.List();
-
-        public Task<IReadOnlyList<string>> RunCommandAsync(string[] arguments, bool staff) => PluginConsole.RunAsync(manager, arguments, staff);
-
-        public Task StopAsync() => manager.StopAsync();
     }
 }
 

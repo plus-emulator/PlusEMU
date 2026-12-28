@@ -17,7 +17,7 @@ internal sealed class PurgeHotel : IAsyncDisposable
         Hotel = new MarketplaceHotel(clock: clock).Install("echo", state, Install);
         Hotel.Harness.Hotel.Purge = new(Data.Database);
         Hotel.Harness.Hotel.Registrations = new(new PluginRegistrationStore(Data.Database, NullLogger<PluginRegistrationStore>.Instance));
-        Hotel.Harness.Hotel.Database = new Plus.Plugins.Storage.PluginStorage(Data.ConnectionString, Hotel.Harness.Options, NullLogger<Plus.Plugins.Storage.PluginStorage>.Instance, Hotel.Harness.Clock);
+        Hotel.Harness.Hotel.Database = new Plus.Plugins.Storage.PluginStorage(Data.Configuration, Microsoft.Extensions.Options.Options.Create(Hotel.Harness.Options), NullLogger<Plus.Plugins.Storage.PluginStorage>.Instance, Hotel.Harness.Clock);
     }
 
     public PluginTestDatabase Data { get; } = PluginTestDatabase.WholeHotel();

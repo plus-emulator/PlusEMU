@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using MySqlConnector;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -80,7 +81,7 @@ public sealed class UserGrantDatabaseTests : IDisposable
 
     private PluginManager PluginManagerFor(PluginHarness harness)
     {
-        var storage = new PluginStorage(Environment.GetEnvironmentVariable(RconGrantDatabaseFactAttribute.Variable)!, harness.Options, NullLogger<PluginStorage>.Instance, TimeProvider.System);
+        var storage = new PluginStorage(PluginTestDatabase.ConfigurationOf(variable: RconGrantDatabaseFactAttribute.Variable), Options.Create(harness.Options), NullLogger<PluginStorage>.Instance, TimeProvider.System);
         var grants = new UserGrantService(_store, _gate, _clients, _items, _access, TestRoomSettings.Empty, new ItemFactory());
         var hotel = new HotelPluginEnvironment(null!, _clients, TestRoomSettings.Empty, TestLanguageManager.RoomItems, NullLoggerFactory.Instance,
             storage: storage, maintenance: Maintenance(), grants: grants);

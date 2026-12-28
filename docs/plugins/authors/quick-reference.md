@@ -52,6 +52,7 @@ The three version fields have different names on purpose: each one names the con
 | Check a friendship, show friend categories | `await player.IsFriendAsync(other)`, `await player.ShowFriendCategoriesAsync(categories)` | [Friends](friends.md) |
 | Delete furni from the inventory of a player | `await players.Actions.DeleteFurniAsync(player, furniIds)`, all or none | [Giving and taking](rewards.md#delete-furni-from-the-inventory) |
 | Know who a whisper is for | `e.Target` of `PlayerChatted` | [Events](events.md#who-a-whisper-is-for) |
+| Know who heard a line | `e.HeardBy` of `PlayerChatted` | [Events](events.md#who-heard-a-line) |
 | Read the pages of the catalogue | `await catalog.PagesAsync()` of `ICatalog`, and `RevisionAsync()` to see a change | [The catalogue](catalog.md) |
 | Filter a text before others see it | `await filter.CheckAsync(text, room)` of `IWordFilter` | [The word filter](word-filter.md) |
 | Read the time | `TimeProvider` | [How plugin code runs](how-code-runs.md#the-time) |

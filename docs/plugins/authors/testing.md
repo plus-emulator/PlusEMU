@@ -38,7 +38,8 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `LoginAsync(name)` or `LoginAsync(player)` | The player logs in. Player data is loaded, then the plugin gets `PlayerLoggedIn`. |
 | `LogoutAsync(player)` | The player leaves the room, logs out, and the player data is saved. |
 | `EnterRoomAsync(player, room)`, `LeaveRoomAsync(player)` | The player enters or leaves a room. The room entry hooks are asked first. |
-| `SayAsync(player, text)` | The player says a line in the room. A line like `:hello` runs a command, when the player may use it. Any other line goes to the chat hooks and then to `PlayerChatted`. |
+| `SayAsync(player, text)` | The player says a line in the room. A line like `:hello` runs a command, when the player may use it. Any other line goes to the chat hooks and then to `PlayerChatted`. Everyone in the room hears it. |
+| `SayAsync(player, text, kind, heardBy)` | The same, but only the players in the list hear the line. See [Who hears a line](#who-hears-a-line). |
 | `WhisperAsync(player, target, text)` | The player whispers to another player in the room. The line goes to the chat hooks and then to `PlayerChatted` with its `Target`. A whisper runs no command. |
 | `LoadCatalog(pages)` | The hotel loads the catalogue with these pages and a new revision. See [The catalogue](catalog.md#test-it). |
 | `WalkAsync(player, tile)` | The player clicks a tile. The walk hooks are asked first. |
@@ -52,6 +53,19 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 | `AdvanceAsync(time)` | Fake time passes. Jobs run, player data is saved every 5 seconds, and `TimeProvider` moves. |
 | `UseInteractionAsync(use)`, `WalkOnInteractionAsync(step)`, `WalkOffInteractionAsync(step)`, `PlaceInteractionAsync(placement)`, `MoveInteractionAsync(move)` | A step of a furni interaction runs. The result is the list of its actions, or null when the emulator would not ask the plugin. |
 | `StopAsync()` | The plugin stops and saves its player data. |
+
+## Who hears a line
+
+`PlayerChatted.HeardBy` has the players who heard a line:
+
+- `SayAsync(player, text)` and `SayAsync(player, text, ChatKind.Shout)`: every player in the room of the speaker.
+- `WhisperAsync(player, target, text)`: the sender and the target.
+- `SayAsync(player, text, ChatKind.Whisper)`: only the sender.
+- `SayAsync(player, text, kind, heardBy)`: the players in the list, and always the speaker. A player who is in the list twice counts once.
+
+Use the list to test that a plugin shows nothing to a player who could not hear the line. For example, after `hotel.SayAsync(frank, "roll", ChatKind.Talk, [bob])` a third player in the room gets nothing.
+
+The step throws an `ArgumentException` when a player in the list is not in the room of the speaker, and for `ChatKind.Whisper`. Use `WhisperAsync` for a whisper.
 
 ## Check what the plugin did
 
@@ -101,6 +115,8 @@ Whispers, the word filter and the catalogue also differ from the emulator:
 - `SayAsync(player, text, ChatKind.Whisper)` gives a whisper without a `Target`. Use `WhisperAsync` for a whisper with one.
 - `WhisperAsync` throws an `InvalidOperationException` when the target is not in the room of the player. In the emulator the plugin gets no event for such a whisper.
 - No fake player ignores another player or has whispers switched off. To test a whisper that the target did not see, use `SayAsync` with `ChatKind.Whisper`.
+- The fake hotel has no tents, no chat distance and no Wired boxes that hide a line. Name the players who hear a line instead. The speaker always hears it. In the emulator a Wired box can hide a line from the speaker too.
+- A room can have any number of `FilteredWords`. In the emulator a room has at most 100.
 - A word of the hotel filter is always replaced inside longer words too. The emulator can also have words that it replaces only as a whole word.
 - The 1 MB limits of a catalogue page and of a filter answer are not checked.
 

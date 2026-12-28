@@ -28,3 +28,23 @@ public sealed class ThanksInAWhisper : IEventHandler<PlayerChatted>
     }
 }
 #endregion
+
+#region heard-by
+public sealed class DiceRoll(IPlayers players) : IEventHandler<PlayerChatted>
+{
+    public async ValueTask HandleAsync(PlayerChatted e, EventContext context)
+    {
+        if (!e.Text.Equals("roll", StringComparison.OrdinalIgnoreCase)) {
+            return;
+        }
+
+        var roll = Random.Shared.Next(1, 7);
+
+        foreach (var id in e.HeardBy) {
+            if (players.Find(id) is { } hearer) {
+                await hearer.WhisperAsync($"{e.Player.Name} rolled {roll}.");
+            }
+        }
+    }
+}
+#endregion

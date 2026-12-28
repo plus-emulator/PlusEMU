@@ -26,7 +26,7 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
 | `PlayerLoggedOut` | A player logged out. |
 | `PlayerEnteredRoom` | A player entered a room. `Room` has the id, name and owner. |
 | `PlayerLeftRoom` | A player left a room. |
-| `PlayerChatted` | A player said a line in a room, after the hooks. `Text` is what the room saw. `Target` is the player who got a whisper. See [Who a whisper is for](#who-a-whisper-is-for). |
+| `PlayerChatted` | A player said a line in a room, after the hooks. `Text` is what the room saw. `Target` is the player who got a whisper. See [Who a whisper is for](#who-a-whisper-is-for). `HeardBy` has the players who got the line. See [Who heard a line](#who-heard-a-line). |
 | `PlayerStepped` | A player stepped from one tile to the next. |
 | `FurniPlaced`, `FurniMoved`, `FurniRotated`, `FurniPickedUp`, `FurniUsed` | A player did this with a furni in a room. |
 | `PurchaseCompleted` | A player bought something in the catalogue. |
@@ -79,6 +79,42 @@ public async Task AThankYouInAWhisperReachesItsTarget()
     Assert.Equal("Frank thanked you.", ann.Bubbles[^1].Text);
 }
 ```
+
+## Who heard a line
+
+`PlayerChatted.HeardBy` has the ids of the players the hotel sent the line to. Not everyone in the room hears each line. When a plugin reacts to a line for the room, send the reaction only to the players in `HeardBy`:
+
+<!-- sample: docs/plugins/authors/samples/Guide/Events.cs#heard-by -->
+```csharp
+public sealed class DiceRoll(IPlayers players) : IEventHandler<PlayerChatted>
+{
+    public async ValueTask HandleAsync(PlayerChatted e, EventContext context)
+    {
+        if (!e.Text.Equals("roll", StringComparison.OrdinalIgnoreCase)) {
+            return;
+        }
+
+        var roll = Random.Shared.Next(1, 7);
+
+        foreach (var id in e.HeardBy) {
+            if (players.Find(id) is { } hearer) {
+                await hearer.WhisperAsync($"{e.Player.Name} rolled {roll}.");
+            }
+        }
+    }
+}
+```
+
+- For a talk and a shout, these players are not in `HeardBy`: a player who ignores the speaker, a player outside the chat distance of the room, and a player for whom a Wired box hides the line.
+- A line in a tent is heard only by players in the same tent.
+- A whisper is heard by the sender and by the player who got it. When that player ignores the sender, only the sender is in `HeardBy`.
+- Staff can get a copy of a whisper or of a line in a tent. A copy does not count, so these staff members are not in `HeardBy`.
+- Bots and pets are never in `HeardBy`.
+- The speaker is in `HeardBy`, unless a Wired box hides the line from the speaker too.
+
+A player in `HeardBy` can log out before the plugin handles the event. `players.Find(id)` is then null.
+
+`HeardBy` needs SDK 1.9 too. See [Testing with the fake hotel](testing.md#who-hears-a-line) for a test.
 
 ## Rules
 

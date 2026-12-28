@@ -1,0 +1,268 @@
+using System.Text.Json;
+using Plus.Plugin.Protocol;
+using Plus.Plugins;
+using Xunit;
+
+namespace Plus.Tests.Plugins;
+
+/// <summary>What happens while a stop keeps a plugin off goes once to the version that runs next.</summary>
+public sealed class PluginKeptEventsTests
+{
+    private static readonly TableSchema Stats = new("stats", true, [new("PlayerId", ColumnType.Int, 0, 1, false), new("Chats", ColumnType.Int, 0, 0, false)]);
+
+    private static Task<MarketplaceHotel> Echo(Action<FakePluginProcess>? each = null, Action<PluginOptions>? configure = null) =>
+        new MarketplaceHotel(new FakeLauncher(process =>
+        {
+            process.Events = ["PlayerChatted"];
+            each?.Invoke(process);
+        }), configure).Install("echo").Started();
+
+    private static void Chat(MarketplaceHotel hotel, params string[] lines)
+    {
+        foreach (var line in lines) {
+            new PluginEvents(hotel.Harness.Manager).PlayerChatted(42, 15, line, 0);
+        }
+    }
+
+    /// <summary>The chat lines that a process got, in order.</summary>
+    private static string Lines(FakePluginProcess process) =>
+        string.Join(",", process.EventsSeen.Where(seen => seen.Type == (ushort)PluginEventType.PlayerChatted && seen.Plugin != PluginChannel.NoPlugin).Select(seen => WireCodec.Decode<ChatLine>(seen.Body).Text));
+
+    private static Task UntilGot(MarketplaceHotel hotel, string lines) =>
+        PluginHarness.Until(() => Lines(hotel.Fake!.Current) == lines, $"the process has the lines {lines}, not {Lines(hotel.Fake!.Current)}");
+
+    private static async Task<JsonElement> Stopped(MarketplaceHotel hotel, params string[] now)
+    {
+        var status = await hotel.Do("echo", "5d0e", ["stop", "echo", "5d0e", .. now]);
+        Assert.Equal("done", status.Text("result"));
+
+        return status;
+    }
+
+    private static Task<JsonElement> Start(MarketplaceHotel hotel, string operation) => hotel.Do("echo", operation, "start", "echo", operation, "after", "5d0e");
+
+    [Fact]
+    public async Task TheNewVersionGetsTheKeptEventsOnce()
+    {
+        await using var hotel = await Echo();
+        var old = hotel.Fake!.Current;
+        Chat(hotel, "one");
+        await Stopped(hotel);
+        Chat(hotel, "two", "three");
+        hotel.PutFiles("echo", content: "two");
+        hotel.List("echo");
+
+        Assert.Equal("done", (await Start(hotel, "77aa")).Text("result"));
+        Chat(hotel, "four");
+
+        await UntilGot(hotel, "two,three,four");
+        Assert.Equal("one", Lines(old));
+
+        await hotel.Do("echo", "88bb", "stop", "echo", "88bb");
+        Assert.Equal("done", (await hotel.Do("echo", "99cc", "start", "echo", "99cc", "after", "88bb")).Text("result"));
+        Chat(hotel, "five");
+        await UntilGot(hotel, "five");
+    }
+
+    [Fact]
+    public async Task EventsOfThePauseGoToTheNextVersionWhenThePluginStops()
+    {
+        var pause = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var hotel = await Echo(process => process.BeforeAnswer = (_, invoke) => invoke.Kind == InvokeKind.Pause ? pause.Task : Task.FromResult<string?>(null));
+        var old = hotel.Fake!.Current;
+        await hotel.Ask("stop", "echo", "5d0e");
+        await PluginHarness.Until(() => old.Invokes.Any(invoke => invoke.Kind == InvokeKind.Pause), "the plugin is asked to pause");
+        Chat(hotel, "one");
+        pause.SetResult(null);
+        Assert.Equal("done", (await hotel.Settled("echo", "5d0e")).Text("result"));
+        Chat(hotel, "two");
+
+        await Start(hotel, "77aa");
+
+        await UntilGot(hotel, "one,two");
+        Assert.Equal("", Lines(old));
+    }
+
+    [Theory]
+    [InlineData("other files")]
+    [InlineData("throws")]
+    [InlineData("throws, no stop named")]
+    [InlineData("crash")]
+    [InlineData("no folder")]
+    [InlineData("no folder at a reload")]
+    public async Task AVersionThatFailsAtItsStartLeavesTheEventsForTheNextOne(string fault)
+    {
+        var fails = false;
+        await using var hotel = await Echo(process =>
+        {
+            if (fails) {
+                process.BeforeAnswer = (self, invoke) =>
+                {
+                    if (invoke.Kind == InvokeKind.Start && fault == "crash") {
+                        self.Kill();
+                    }
+
+                    return Task.FromResult(invoke.Kind == InvokeKind.Start ? "It threw on purpose." : null);
+                };
+            }
+        });
+        var aside = Path.Combine(hotel.Harness.Root, ".aside");
+        await Stopped(hotel);
+        Chat(hotel, "one");
+
+        switch (fault) {
+            case "other files":
+                hotel.PutFiles("echo", content: "two");
+                Assert.Equal("failed", (await Start(hotel, "77aa")).Text("result"));
+                hotel.PutFiles("echo");
+                break;
+            case "no folder":
+                Directory.Move(hotel.Folder("echo"), aside);
+                Assert.Equal("failed", (await Start(hotel, "77aa")).Text("result"));
+                break;
+            case "no folder at a reload":
+                Directory.Move(hotel.Folder("echo"), aside);
+                await hotel.Run("reload", "keeper");
+                break;
+            default:
+                fails = true;
+                var status = fault == "throws, no stop named" ? await hotel.Do("echo", "77aa", "start", "echo", "77aa") : await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
+                Assert.Equal(("failed", true), (status.Text("result"), status.Ran()));
+                Assert.Equal("", Lines(hotel.Fake!.Current));
+                fails = false;
+                break;
+        }
+
+        // Without a stop that holds, only what was kept before the failed start is handed on.
+        var expected = "one";
+
+        if (fault != "throws, no stop named") {
+            Chat(hotel, "two");
+            expected = "one,two";
+        }
+
+        if (Directory.Exists(aside)) {
+            Directory.Move(aside, hotel.Folder("echo"));
+        }
+
+        var started = await hotel.Do("echo", "88bb", "start", "echo", "88bb");
+
+        Assert.Equal("done", started.Text("result"));
+        await UntilGot(hotel, expected);
+    }
+
+    [Fact]
+    public async Task ACancelGivesTheEventsBackToThePlugin()
+    {
+        await using var hotel = await Echo();
+        await Stopped(hotel);
+        Chat(hotel, "one");
+
+        await hotel.Ask("cancel", "5d0e");
+        await hotel.Harness.WaitFor("echo", PluginState.Active);
+
+        await UntilGot(hotel, "one");
+    }
+
+    [Fact]
+    public async Task AStopWithoutASaveAlsoKeepsTheEventsAfterTheLastSave()
+    {
+        await using var hotel = await Echo(process => process.Declare = [Stats]);
+        var old = hotel.Fake!.Current;
+        Chat(hotel, "one", "two");
+        await old.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, false, 1, [], [])));
+        await Stopped(hotel, "now");
+        Chat(hotel, "three");
+
+        await Start(hotel, "77aa");
+
+        await UntilGot(hotel, "two,three");
+    }
+
+    [Fact]
+    public async Task AFullBufferDropsTheNewEventsAndTheStatusSaysHowMany()
+    {
+        await using var hotel = await Echo(configure: options => options.EventBuffer = 3);
+        await Stopped(hotel);
+        Chat(hotel, "one", "two", "three", "four", "five");
+
+        Assert.Equal("done", (await Start(hotel, "77aa")).Text("result"));
+
+        await UntilGot(hotel, "one,two,three");
+        var stop = await hotel.Ask("stop", "echo", "5d0e");
+        Assert.Equal("ended", stop.Text("result"));
+        Assert.Contains("2 events were dropped", stop.Text("reason"));
+
+        // The next stop counts from zero.
+        await PluginHarness.Until(() => hotel.Harness.Status("echo").EventsInProcess == 0, "the plugin handled the events");
+        await hotel.Do("echo", "88bb", "stop", "echo", "88bb");
+        await hotel.Do("echo", "99cc", "start", "echo", "99cc", "after", "88bb");
+        Assert.DoesNotContain("dropped", (await hotel.Ask("stop", "echo", "88bb")).Text("reason"));
+        Assert.Equal(PluginState.Active, hotel.Harness.Status("echo").State);
+    }
+
+    [Theory]
+    [InlineData("before")]
+    [InlineData("after")]
+    public async Task APluginThatTheOwnerSwitchedOffGetsNothingOfThatTime(string when)
+    {
+        await using var hotel = await Echo();
+
+        if (when == "before") {
+            await hotel.Run("disable", "echo");
+        }
+
+        await Stopped(hotel);
+
+        if (when == "after") {
+            Chat(hotel, "zero");
+            await hotel.Run("disable", "echo");
+        }
+
+        Chat(hotel, "one");
+        Assert.False(hotel.Harness.Manager.HasSubscribers(PluginEventType.PlayerChatted));
+        await hotel.Do("echo", "77aa", "start", "echo", "77aa");
+        Chat(hotel, "two");
+
+        await UntilGot(hotel, "two");
+    }
+
+    [Fact]
+    public async Task NoEventIsKeptOnceNoStopHoldsAndThePluginStaysOff()
+    {
+        await using var hotel = await Echo();
+        await Stopped(hotel);
+        Chat(hotel, "one");
+        Assert.True(hotel.Harness.Manager.HasSubscribers(PluginEventType.PlayerChatted));
+        hotel.List("echo", "off");
+
+        await hotel.Ask("cancel", "5d0e");
+
+        await PluginHarness.Until(() => !hotel.Harness.Manager.HasSubscribers(PluginEventType.PlayerChatted) && !hotel.Harness.Manager.HasProcesses, "nobody waits for events");
+        Assert.Equal(0, hotel.Harness.Status("echo").EventsWaiting);
+    }
+
+    [Fact]
+    public async Task AVersionThatKeepsCrashingLeavesItsUnsavedEventsForTheNextOne()
+    {
+        await using var hotel = await Echo(process => process.Declare = [Stats]);
+        await Stopped(hotel, "now");
+        await Start(hotel, "77aa");
+        Chat(hotel, "one", "two");
+        await UntilGot(hotel, "one,two");
+        await hotel.Fake!.Current.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, false, 1, [], [])));
+
+        while (hotel.Harness.Status("echo").State != PluginState.Disabled) {
+            hotel.Fake!.Current.Kill();
+            var processes = hotel.Fake.Children.Count;
+            await PluginHarness.Until(() => hotel.Harness.Status("echo").State == PluginState.Disabled || hotel.Fake.Children.Count > processes && hotel.Harness.Status("echo").State == PluginState.Active,
+                "the plugin runs again or is switched off");
+        }
+
+        Chat(hotel, "while it is off");
+        await hotel.Do("echo", "88bb", "stop", "echo", "88bb");
+        Assert.Equal("done", (await hotel.Do("echo", "99cc", "start", "echo", "99cc", "after", "88bb")).Text("result"));
+
+        await UntilGot(hotel, "two");
+    }
+}

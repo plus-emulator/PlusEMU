@@ -2002,6 +2002,23 @@ CREATE TABLE `plugin_once_keys` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `plugin_permission_keys`
+--
+
+DROP TABLE IF EXISTS `plugin_permission_keys`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `plugin_permission_keys` (
+  `key` varchar(191) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `first_seen` datetime NOT NULL,
+  `last_seen` datetime NOT NULL,
+  PRIMARY KEY (`key`),
+  KEY `idx_plugin_permission_keys_plugin` (`plugin_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `plugin_purge_items`
 --
 
@@ -2020,6 +2037,7 @@ CREATE TABLE `plugin_purge_items` (
   `reason` text NOT NULL,
   `uses` text NOT NULL COMMENT 'JSON',
   `removed` bigint(20) NOT NULL DEFAULT 0,
+  `is_aside` tinyint(1) NOT NULL DEFAULT 0,
   `done_at` datetime DEFAULT NULL,
   PRIMARY KEY (`plugin_id`,`removal`,`position`),
   CONSTRAINT `fk_plugin_purge_items_purge` FOREIGN KEY (`plugin_id`, `removal`) REFERENCES `plugin_purges` (`plugin_id`, `removal`) ON DELETE CASCADE
@@ -2039,6 +2057,7 @@ CREATE TABLE `plugin_purges` (
   `install` bigint(20) NOT NULL,
   `state` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'planned, running, done, cancelled or failed',
   `begun` tinyint(1) NOT NULL DEFAULT 0 COMMENT 'Set right before the first delete. From then on the purge runs to its end',
+  `aside` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
   `code_hash` binary(32) DEFAULT NULL,
   `code_until` datetime(3) DEFAULT NULL,
   `reason_code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT '',
@@ -2064,6 +2083,7 @@ CREATE TABLE `plugin_records` (
   `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The name of the row when it was made',
   `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   `install` bigint(20) NOT NULL COMMENT 'The number of the installation, or 0 for a plugin that the owner uploaded',
+  `is_released` tinyint(1) NOT NULL DEFAULT 0,
   `made_at` datetime NOT NULL,
   PRIMARY KEY (`kind`,`target_id`),
   KEY `idx_plugin_records_plugin` (`plugin_id`,`install`)
@@ -111149,6 +111169,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('217_PluginWholeSaves.sql','828e6af0eb28bfa0aaea0aacfafdbd64152715a1be1c758b0811aac8d8523cf7','fresh_install',UTC_TIMESTAMP(6)),
 ('218_PluginRecords.sql','2617977bbeb204582b8c29d32952ef409b7ee4516bbe2c447fea524949c3addf','fresh_install',UTC_TIMESTAMP(6)),
 ('219_PluginPurges.sql','171ad2b6f10e955e23244573ac7ee8ae0f7573b5cc09b92c275b880ed6fdd787','fresh_install',UTC_TIMESTAMP(6)),
+('220_PluginPurgeRules.sql','18f4f7799072677883d03d855747b88cf7cf2cfdbfd7f7dc95dba5f3f8af05ef','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

@@ -285,7 +285,7 @@ The checklist:
 ### 7.5 Ids and owners
 
 - An id is free when no package has it or ever had it. An id is never given to a second package.
-- Reserved: `plus`, `admin`, `core`, `volt`, `system`, `official`, `standard`, `plugins`, `themes`, `releases`, the device names of Windows, and every first word of a permission key of the hotel, such as `command`. A plugin with the id `command` would own every key that starts with `command.`.
+- Reserved: `plus`, `admin`, `core`, `volt`, `system`, `official`, `standard`, `plugins`, `themes`, `releases`, the device names of Windows, and every first word of a permission key or a rank limit of the hotel, such as `command`, `furni` and `limit`. A plugin with the id `command` would own every key that starts with `command.`. The list is taken from the rows that the hotel ships with, and a test fails when a first word is missing from it.
 - The ids of official plugins are kept for the Plus project in the registry only. The emulator and the upload of the Manager refuse the reserved words and the first words of permission keys, so that rule also holds for uploaded plugins. A plugin that a hotel already runs under such an id goes on, with a warning.
 - An id that is one letter away from an existing id, has swapped letters or look-alike digits is refused. Plugins and themes share one list of ids.
 - `package.toml` names the owners by the number of their GitHub account, with the name next to it. An account name can change hands. The number cannot. Only an owner opens a request.
@@ -775,7 +775,13 @@ An automatic update is installed only when all of this is true:
 - A version with `security: true` shows as "Security update" and is listed first. It changes no rule. An update by hand has no wait anyway.
 - An update that waits for a "yes" shows one line: "Fishing 2.0.0 needs your OK: it can now also give badges."
 - A package that was installed by upload never updates by itself.
-- Every automatic update is in the audit log, with the name of the admin who switched "Update by itself" on.
+- Every automatic update is in the audit log, with the name of the admin who switched "Update by itself" on. When that admin has no account any more, or lost one of the two rights, the package stops updating by itself until another admin switches it on.
+- **The rules are checked again right before the plugin stops**, and before files move when no plugin stops: the three switches, the quiet hours, that no backup or maintenance runs, and that the hotel lock can be taken. When one fails, the job ends and nothing changed. The version is not marked as failed.
+- **A version counts as failed here** only when it could not start, failed its health check, or could not save. A busy lock, a job that took too long, a switch-off in the console and a job that somebody gave up do not count.
+- A job of one package that waits for the owner does not hold back the updates of other packages.
+- A new photo module is a part with code.
+- The quiet hours are times of day in the time zone of the server. They can cross midnight.
+- **An OK counts for what the owner read.** The page sends back a mark of what it showed: the version, the hash of the package, each new point and the owners. When one of them is different at the click, the Manager shows the new text and asks again.
 
 ### 10.3 The limit and the choice
 
@@ -801,7 +807,7 @@ hotel_updates = true
 |---|---|
 | **Update by itself** | Checks, and installs updates for the packages whose switch is on |
 | **Tell me** (at first) | Checks and shows updates. Installs nothing without a click |
-| **Only when I look** | Contacts the registry only when an admin opens **Browse** or clicks **Check now** |
+| **Only when I look** | Contacts the registry only when an admin opens **Browse**, clicks **Check now**, or installs, updates, repairs or goes back to a version. Such an action needs the newest catalog and the package |
 
 With `network = "off"` the Manager never contacts the registry: no catalog, no downloads, no pictures. The page says so in plain words: "This server does not contact the marketplace. Warnings about harmful versions do not reach it." Blocks that the Manager already knows stay in force.
 

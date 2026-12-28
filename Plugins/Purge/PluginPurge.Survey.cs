@@ -1,9 +1,349 @@
+using System.Data;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Dapper;
+using Plus.HabboHotel.Permissions;
+using Plus.HabboHotel.Quests;
+using Plus.Plugins.Storage;
+
 namespace Plus.Plugins.Purge;
 
 internal sealed partial class PluginPurge
 {
     /// <summary>Counts what belongs to a plugin and what points at it. It changes nothing.</summary>
     /// <param name="folders">What the plugin has on the disk.</param>
-    public Task<(IReadOnlyList<PurgeItem> Items, PurgeTotals Totals)> SurveyAsync(PluginInstallation plugin, IReadOnlyList<PurgeItem> folders) =>
-        Task.FromResult<(IReadOnlyList<PurgeItem>, PurgeTotals)>(([], new()));
+    public async Task<(IReadOnlyList<PurgeItem> Items, PurgeTotals Totals)> SurveyAsync(PluginInstallation plugin, IReadOnlyList<PurgeItem> folders)
+    {
+        using var connection = _database.Connection();
+        connection.Open();
+
+        var offers = await OffersAsync(connection, plugin);
+        var pages = await PagesAsync(connection, plugin, offers);
+        var furniture = await FurnitureAsync(connection, plugin, Targets(offers));
+        var keys = await KeysAsync(connection, plugin, Targets(pages));
+        var tables = await TablesAsync(connection, plugin.Id);
+        var registrations = await RegistrationsAsync(connection, plugin.Id);
+        var items = offers.Concat(pages).Concat(furniture)
+            .Concat(await ValuesAsync(connection, "server_settings", PurgeKind.Setting, plugin.Id))
+            .Concat(await ValuesAsync(connection, "server_locale", PurgeKind.Text, plugin.Id))
+            .Concat(keys)
+            .Concat(await CountedAsync(connection, PurgeKind.OnceKeys, "plugin_once_keys", plugin.Id))
+            .Concat(tables).Concat(folders)
+            .Concat(await ResourcesAsync(connection, plugin.Id))
+            .Concat(registrations)
+            .Concat(await CountedAsync(connection, PurgeKind.SavedEvent, "plugin_storage_state", plugin.Id))
+            .ToList();
+
+        return (items, Count(items) with
+        {
+            Players = await PlayersAsync(connection, tables),
+            Furni = await FurniThatStayAsync(connection, furniture, registrations),
+        });
+    }
+
+    private static long[] Targets(IEnumerable<PurgeItem> items) => items.Where(item => item.Goes).Select(item => item.Target).ToArray();
+
+    private static PurgeTotals Count(IReadOnlyList<PurgeItem> items)
+    {
+        var going = items.Where(item => item.Goes).ToLookup(item => item.Kind);
+        var kept = items.Where(item => !item.Goes).ToLookup(item => item.Kind);
+        long Uses(string what) => going[PurgeKind.PermissionKey].SelectMany(key => key.Uses).Where(use => use.What == what).Sum(use => use.Count);
+
+        return new()
+        {
+            Tables = going[PurgeKind.Table].Count(),
+            Rows = going[PurgeKind.Table].Sum(table => table.Count),
+            Settings = going[PurgeKind.Setting].Count(),
+            Texts = going[PurgeKind.Text].Count(),
+            Keys = going[PurgeKind.PermissionKey].Count(),
+            RankRights = Uses(OfRanks),
+            PlayerRights = Uses(OfPlayers),
+            RankLimits = Uses(OfLimits),
+            OnceKeys = going[PurgeKind.OnceKeys].Sum(keys => keys.Count),
+            Furniture = going[PurgeKind.Furniture].Count(),
+            Catalog = going[PurgeKind.CatalogOffer].Count() + going[PurgeKind.CatalogPage].Count(),
+            WiredBoxes = going[PurgeKind.WiredBox].Count(),
+            Interactions = going[PurgeKind.Interaction].Count(),
+            Balls = going[PurgeKind.Ball].Count(),
+            Folders = going[PurgeKind.Folder].Count(),
+            KeptFurniture = kept[PurgeKind.Furniture].Count(),
+            KeptKeys = kept[PurgeKind.PermissionKey].Count(),
+            KeptOther = items.Count(item => !item.Goes && item.Kind is not (PurgeKind.Furniture or PurgeKind.PermissionKey)),
+        };
+    }
+
+    private static async Task<List<PurgeItem>> OffersAsync(IDbConnection connection, PluginInstallation plugin)
+    {
+        var offers = await connection.QueryAsync<(long Id, string Name, long Install)>("SELECT record.target_id, record.name, record.install FROM plugin_records record "
+            + "JOIN catalog_offers offer ON offer.id = record.target_id WHERE record.kind = 'catalog_offer' AND record.plugin_id = @Id ORDER BY record.target_id", plugin);
+
+        return offers.Select(offer => new PurgeItem(PurgeKind.CatalogOffer, offer.Name) { Target = offer.Id, Keep = MadeBy(plugin, offer.Install) }).ToList();
+    }
+
+    /// <summary>A page stays when an offer or a page that does not go is on it.</summary>
+    private static async Task<List<PurgeItem>> PagesAsync(IDbConnection connection, PluginInstallation plugin, List<PurgeItem> offers)
+    {
+        var pages = (await connection.QueryAsync<(long Id, string Name, long Install)>("SELECT record.target_id, record.name, record.install FROM plugin_records record "
+                + "JOIN catalog_pages page ON page.id = record.target_id WHERE record.kind = 'catalog_page' AND record.plugin_id = @Id ORDER BY record.target_id", plugin))
+            .Select(page => new PurgeItem(PurgeKind.CatalogPage, page.Name) { Target = page.Id, Keep = MadeBy(plugin, page.Install) }).ToList();
+        bool changed;
+
+        do {
+            changed = false;
+
+            for (var i = 0; i < pages.Count; i++) {
+                if (pages[i].Goes && InUse(await UsesOfPageAsync(connection, null, pages[i].Target, Targets(offers), Targets(pages))) is { } uses) {
+                    pages[i] = pages[i] with { Keep = uses.Why, Uses = uses.Uses };
+                    changed = true;
+                }
+            }
+        }
+        while (changed);
+
+        return pages;
+    }
+
+    private static async Task<List<PurgeUse>> UsesOfPageAsync(IDbConnection connection, IDbTransaction? transaction, long page, long[] goingOffers, long[] goingPages) => await UsesAsync(connection, transaction,
+    [
+        ("catalog_offers", "SELECT COUNT(*) FROM catalog_page_offers WHERE page_id = @page AND offer_id NOT IN @goingOffers"),
+        ("catalog_pages", "SELECT COUNT(*) FROM catalog_pages WHERE parent_id = @page AND id NOT IN @goingPages"),
+    ], new { page, goingOffers, goingPages });
+
+    private static PluginReason MadeBy(PluginInstallation plugin, long install) =>
+        plugin.Install > 0 && plugin.Install == install ? PluginReason.None : new(ReasonCode.OtherInstallation, "Kept, another installation of the plugin made it.");
+
+    private static (PluginReason Why, List<PurgeUse> Uses)? InUse(List<PurgeUse> uses) =>
+        uses.Count == 0 ? null : (new(ReasonCode.InUse, $"Still in use: {string.Join(", ", uses.Select(use => $"{use.Count} {use.What.Replace('_', ' ')}"))}."), uses);
+
+    /// <summary>Runs one count per use and leaves out what is not used.</summary>
+    private static async Task<List<PurgeUse>> UsesAsync(IDbConnection connection, IDbTransaction? transaction, IEnumerable<(string What, string Sql)> counts, object values)
+    {
+        var uses = new List<PurgeUse>();
+
+        foreach (var group in counts.GroupBy(count => count.What)) {
+            var total = 0L;
+
+            foreach (var (_, sql) in group) {
+                total += await connection.ExecuteScalarAsync<long>(sql, values, transaction);
+            }
+
+            if (total > 0) {
+                uses.Add(new(group.Key, total));
+            }
+        }
+
+        return uses;
+    }
+
+    [GeneratedRegex(@"^[a-z][a-z0-9_]{0,23}\z")]
+    private static partial Regex TableNameRule();
+
+    /// <summary>The tables of a plugin by their exact names. An id has no underscore, so the part up to the second one names one plugin only.</summary>
+    private static async Task<List<string>> TableNamesAsync(IDbConnection connection, string plugin)
+    {
+        var prefix = $"plg_{plugin}_";
+        var names = await connection.QueryAsync<string>("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'");
+
+        return names.Where(name => name.StartsWith(prefix, StringComparison.Ordinal) && TableNameRule().IsMatch(name[prefix.Length..])).Order(StringComparer.Ordinal).ToList();
+    }
+
+    private static async Task<List<PurgeItem>> TablesAsync(IDbConnection connection, string plugin)
+    {
+        var tables = new List<PurgeItem>();
+
+        foreach (var name in await TableNamesAsync(connection, plugin)) {
+            var others = await UsesOfTableAsync(connection, name);
+            tables.Add(new(PurgeKind.Table, name, await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM `{name}`")) { Keep = InUse(others)?.Why ?? PluginReason.None, Uses = others });
+        }
+
+        return tables;
+    }
+
+    /// <summary>The database refuses to drop a table that a foreign key of another table points at. The emulator makes no such key.</summary>
+    private static async Task<List<PurgeUse>> UsesOfTableAsync(IDbConnection connection, string table) => await UsesAsync(connection, null,
+        [("tables", "SELECT COUNT(DISTINCT TABLE_SCHEMA, TABLE_NAME) FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = @table AND TABLE_NAME <> @table")],
+        new { table });
+
+    private static async Task<long> PlayersAsync(IDbConnection connection, List<PurgeItem> tables)
+    {
+        var withPlayers = (await connection.QueryAsync<string>("SELECT TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'PRIMARY' AND COLUMN_NAME = @column",
+            new { column = PluginTable.PlayerIdColumn })).ToHashSet(StringComparer.Ordinal);
+        var parts = tables.Where(table => table.Goes && withPlayers.Contains(table.Name)).Select(table => $"SELECT `{PluginTable.PlayerIdColumn}` FROM `{table.Name}`").ToList();
+
+        return parts.Count == 0 ? 0 : await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM ({string.Join(" UNION ", parts)}) players");
+    }
+
+    /// <param name="table"><c>server_settings</c> or <c>server_locale</c>.</param>
+    private static async Task<IEnumerable<PurgeItem>> ValuesAsync(IDbConnection connection, string table, PurgeKind kind, string plugin) =>
+        (await NamesAsync(connection, null, table, "key", $"plugin.{plugin}.")).Select(key => new PurgeItem(kind, key));
+
+    /// <summary>The names in a column that start with exactly this text. The database compares without regard to case and accents, so the last word is here.</summary>
+    private static async Task<List<string>> NamesAsync(IDbConnection connection, IDbTransaction? transaction, string table, string column, string prefix) =>
+        (await connection.QueryAsync<string>($"SELECT DISTINCT `{column}` FROM `{table}` WHERE LEFT(`{column}`, @length) = @prefix", new { length = prefix.Length, prefix }, transaction))
+        .Where(name => name.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
+
+    private static async Task<List<PurgeItem>> CountedAsync(IDbConnection connection, PurgeKind kind, string table, string plugin) =>
+        await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM `{table}` WHERE plugin_id = @plugin", new { plugin }) is > 0 and var rows ? [new(kind, plugin, rows)] : [];
+
+    private static async Task<IEnumerable<PurgeItem>> ResourcesAsync(IDbConnection connection, string plugin) =>
+        (await connection.QueryAsync<(long Id, string Name)>("SELECT target_id, name FROM plugin_records WHERE kind = 'resource' AND plugin_id = @plugin ORDER BY target_id", new { plugin }))
+        .Select(resource => new PurgeItem(PurgeKind.Resource, resource.Name) { Target = resource.Id, Keep = new(ReasonCode.NoRule, "Kept, this emulator cannot remove it.") });
+
+    private static async Task<List<PurgeItem>> RegistrationsAsync(IDbConnection connection, string plugin)
+    {
+        var registrations = new List<PurgeItem>();
+
+        foreach (var (name, kind) in (await connection.QueryAsync<(string, string)>("SELECT name, kind FROM plugin_registrations WHERE plugin_id = @plugin ORDER BY name", new { plugin })).ToList()) {
+            var uses = await UsesAsync(connection, null, [(PlayerFurni, "SELECT COUNT(*) FROM items JOIN furniture ON furniture.id = items.base_item WHERE furniture.interaction_type = @name")], new { name });
+            registrations.Add(new(kind switch { "interaction" => PurgeKind.Interaction, "ball" => PurgeKind.Ball, _ => PurgeKind.WiredBox }, name) { Uses = uses });
+        }
+
+        return registrations.OrderBy(item => item.Kind).ToList();
+    }
+
+    private static async Task<long> FurniThatStayAsync(IDbConnection connection, List<PurgeItem> furniture, List<PurgeItem> registrations) =>
+        await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM items JOIN furniture ON furniture.id = items.base_item WHERE furniture.id IN @rows OR furniture.interaction_type IN @names",
+            new { rows = furniture.Select(row => row.Target).ToArray(), names = registrations.Select(registration => registration.Name).ToArray() });
+
+    /// <summary>The permission keys that something names: the hotel's list, a rank, a limit of a rank or a single player.</summary>
+    private static async Task<List<PurgeItem>> KeysAsync(IDbConnection connection, PluginInstallation plugin, long[] goingPages)
+    {
+        var prefix = plugin.Id + ".";
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var (table, column) in new[] { ("acl_permissions", "key"), ("role_permissions", "permission_key"), ("role_limits", "limit_key"), ("user_permissions", "permission_key") }) {
+            names.UnionWith(await NamesAsync(connection, null, table, column, prefix));
+        }
+
+        var keys = new List<PurgeItem>();
+
+        foreach (var name in names) {
+            var needs = await NeedsOfKeyAsync(connection, null, name, goingPages);
+            var why = name.EndsWith(".*", StringComparison.Ordinal) ? new(ReasonCode.WildcardRight, "Kept, a right with a wildcard is not touched.")
+                : IsWordOfHotel(plugin.Id) ? new(ReasonCode.HotelKeys, $"Kept, permission keys of the hotel also start with '{prefix}'.")
+                : InUse(needs)?.Why ?? PluginReason.None;
+            keys.Add(new(PurgeKind.PermissionKey, name) { Keep = why, Uses = [.. needs, .. await HoldersOfKeyAsync(connection, name)] });
+        }
+
+        return keys;
+    }
+
+    private const string OfRanks = "ranks";
+    private const string OfPlayers = "players";
+    private const string OfLimits = "limits";
+    private const string PlayerFurni = "player_furni";
+
+    private static bool IsWordOfHotel(string id) => PermissionKeys.All.Concat(PermissionKeys.ForRoles(["any"])).Any(key => key.Key.StartsWith(id + ".", StringComparison.Ordinal));
+
+    /// <summary>The parts of the hotel that ask for a key. Without the key they would open for everybody or close for everybody.</summary>
+    private static Task<List<PurgeUse>> NeedsOfKeyAsync(IDbConnection connection, IDbTransaction? transaction, string key, long[] goingPages) => UsesAsync(connection, transaction,
+    [
+        ("catalog_pages", "SELECT COUNT(*) FROM catalog_pages WHERE required_permission = @key AND id NOT IN @goingPages"),
+        ("navigator_categories", "SELECT COUNT(*) FROM navigator_categories WHERE required_permission = @key"),
+        ("room_models", "SELECT COUNT(*) FROM room_models WHERE required_permission = @key"),
+        ("chat_styles", "SELECT COUNT(*) FROM room_chat_styles WHERE required_permission = @key"),
+        ("badges", "SELECT COUNT(*) FROM badge_definitions WHERE required_right = @key"),
+    ], new { key, goingPages });
+
+    private static Task<List<PurgeUse>> HoldersOfKeyAsync(IDbConnection connection, string key) => UsesAsync(connection, null,
+    [
+        (OfRanks, "SELECT COUNT(*) FROM role_permissions WHERE permission_key = @key"),
+        (OfPlayers, "SELECT COUNT(*) FROM user_permissions WHERE permission_key = @key"),
+        (OfLimits, "SELECT COUNT(*) FROM role_limits WHERE limit_key = @key"),
+    ], new { key });
+
+    /// <summary>
+    /// The furniture rows on record for the plugin, and the rows that look like rows of the plugin and have no record.
+    /// Only a row that this installation made, that has its name still and that nothing points at goes.
+    /// </summary>
+    private static async Task<List<PurgeItem>> FurnitureAsync(IDbConnection connection, PluginInstallation plugin, long[] goingOffers)
+    {
+        var prefix = plugin.Id + "_";
+        var recorded = await connection.QueryAsync<FurnitureRow>("SELECT furniture.id AS Id, furniture.item_name AS Name, furniture.sprite_id AS Sprite, furniture.type AS Type, record.name AS Recorded, record.install AS Install "
+            + "FROM plugin_records record JOIN furniture ON furniture.id = record.target_id WHERE record.kind = 'furniture' AND record.plugin_id = @Id ORDER BY furniture.id", plugin);
+        var unknown = await connection.QueryAsync<FurnitureRow>("SELECT id AS Id, item_name AS Name, sprite_id AS Sprite, type AS Type FROM furniture WHERE LEFT(item_name, @length) = @prefix AND sprite_id >= @first "
+            + "AND id NOT IN (SELECT target_id FROM plugin_records WHERE kind = 'furniture') ORDER BY id", new { length = prefix.Length, prefix, first = PluginFurnitureRows.FirstSpriteId });
+        var foreignKeys = await ForeignKeysAsync(connection);
+        var items = new List<PurgeItem>();
+
+        foreach (var row in recorded) {
+            var uses = await UsesOfFurnitureAsync(connection, null, row, foreignKeys, goingOffers);
+            items.Add(new(PurgeKind.Furniture, row.Recorded!) { Target = row.Id, Keep = WhyKept(plugin, row) ?? InUse(uses)?.Why ?? PluginReason.None, Uses = uses });
+        }
+
+        foreach (var row in unknown.Where(row => row.Name.StartsWith(prefix, StringComparison.Ordinal))) {
+            items.Add(new(PurgeKind.Furniture, row.Name)
+            {
+                Target = row.Id,
+                Keep = new(ReasonCode.NoRecord, "Kept, no record says who made it."),
+                Uses = await UsesOfFurnitureAsync(connection, null, row, foreignKeys, goingOffers),
+            });
+        }
+
+        return items;
+    }
+
+    private static PluginReason? WhyKept(PluginInstallation plugin, FurnitureRow row) =>
+        MadeBy(plugin, row.Install) is { Code: not ReasonCode.None } other ? other
+        : row.Name != row.Recorded || !row.Name.StartsWith(plugin.Id + "_", StringComparison.Ordinal) ? new(ReasonCode.ChangedSince, "Kept, the row does not have the name that the plugin gave it.")
+        : null;
+
+    /// <summary>Every column in the hotel with a foreign key to a furniture row, also one of a table that this code does not know.</summary>
+    private static async Task<List<(string Table, string Column)>> ForeignKeysAsync(IDbConnection connection) =>
+        (await connection.QueryAsync<(string, string)>("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() "
+            + "AND REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = 'furniture' AND REFERENCED_COLUMN_NAME = 'id' ORDER BY TABLE_NAME, COLUMN_NAME")).ToList();
+
+    private static string WhatPoints(string table) => table switch
+    {
+        "items" => PlayerFurni,
+        "user_presents" => "gifts",
+        "catalog_offer_products" => "catalog_offers",
+        "catalog_marketplace_offers" => "marketplace_offers",
+        "crafting_altars_recipes" => "crafting_altars",
+        "crafting_recipes_ingredients" => "crafting_ingredients",
+        "room_music_disc_definitions" => "music_discs",
+        _ => table,
+    };
+
+    private static Task<List<PurgeUse>> UsesOfFurnitureAsync(IDbConnection connection, IDbTransaction? transaction, FurnitureRow row, List<(string Table, string Column)> foreignKeys, long[] goingOffers)
+    {
+        var known = foreignKeys.Select(key => (WhatPoints(key.Table), $"SELECT COUNT(*) FROM `{key.Table.Replace("`", "``")}` WHERE `{key.Column.Replace("`", "``")}` = @Id"
+            + (key.Table == "catalog_offer_products" ? " AND offer_id NOT IN @goingOffers" : "")));
+
+        return UsesAsync(connection, transaction, known.Concat(LoosePointers), new
+        {
+            row.Id,
+            row.Name,
+            row.Type,
+            row.Sprite,
+            IdText = row.Id.ToString(CultureInfo.InvariantCulture),
+            SpriteText = row.Sprite.ToString(CultureInfo.InvariantCulture),
+            Product = row.Type == "s" ? ProductItemType.FloorItem : ProductItemType.WallItem,
+            Reward = $"furni#{row.Id}([^0-9]|$)",
+            goingOffers,
+        });
+    }
+
+    /// <summary>What names a furniture row without a foreign key: by its id, its item name, or its kind and sprite id.</summary>
+    private static readonly (string What, string Sql)[] LoosePointers =
+    [
+        ("campaign_rewards", "SELECT COUNT(*) FROM campaign_calendar_rewards WHERE item_id = @Id"),
+        ("hotel_settings", "SELECT COUNT(*) FROM server_settings WHERE `key` = 'camera.item_id' AND TRIM(`value`) = @IdText OR `key` = 'landing.bonus_rare.item_name' AND TRIM(`value`) = @Name"),
+        ("talent_gifts", "SELECT COUNT(*) FROM talents WHERE LOCATE(CONCAT('|', @Name, '|'), CONCAT('|', data_gifts, '|')) > 0"),
+        ("reward_track_prizes", "SELECT COUNT(*) FROM reward_track_prizes WHERE product_item_type_id = @Product AND TRIM(reward_type) = @SpriteText"),
+        ("daily_task_rewards", "SELECT COUNT(*) FROM daily_task_rewards WHERE product_item_type_id = @Product AND TRIM(reward_type_id) = @SpriteText"),
+        ("mintable_items", "SELECT COUNT(*) FROM collectible_mintable_items WHERE item_type = @Type AND sprite_id = @Sprite"),
+        ("pet_packages", "SELECT COUNT(*) FROM furniture WHERE id <> @Id AND LOCATE(CONCAT(' ', @Name, ' '), CONCAT(custom_params, ' ')) > 0"),
+        ("wired_rewards", "SELECT COUNT(*) FROM wired_item_configurations WHERE configuration REGEXP @Reward OR LOCATE(@Name, configuration) > 0"),
+    ];
+
+    private sealed class FurnitureRow
+    {
+        public long Id { get; set; }
+        public string Name { get; set; } = "";
+        public string? Recorded { get; set; }
+        public long Install { get; set; }
+        public int Sprite { get; set; }
+        public string Type { get; set; } = "";
+    }
 }

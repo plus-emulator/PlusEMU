@@ -44,7 +44,8 @@ These pages show you how to write, test and load a plugin. Start with [Your firs
 19. [When a plugin fails](failures.md): what the owner sees.
 20. [Limits](limits.md): time limits, sizes and what a hook may not do.
 21. [Updating a plugin](updating.md): a new version without lost data.
-22. [Build checks](build-checks.md): the warnings and errors of the SDK while it builds.
+22. [Uninstalling a plugin](uninstalling.md): what stays and what goes.
+23. [Build checks](build-checks.md): the warnings and errors of the SDK while it builds.
 
 ## Words used on these pages
 

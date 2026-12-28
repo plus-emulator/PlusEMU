@@ -53,7 +53,7 @@ RCON can use every word of the console command: `list`, `info`, `enable`, `disab
 
 ## Operations with a number
 
-Plus Manager installs and updates plugins with four more words. A plugin does not need them. The server console has them too. The chat command `:plugins` does not. Over RCON they need a secret: without `Rcon:Secret` the answer is `status` 1 and `secret_required`.
+Plus Manager installs and updates plugins with four more words, and deletes the data of a plugin with [`plugins purge`](#delete-the-data-of-a-plugin). A plugin does not need them. The server console has them too. The chat command `:plugins` does not. Over RCON they need a secret: without `Rcon:Secret` the answer is `status` 1 and `secret_required`.
 
 | Command | What it does |
 |---|---|
@@ -218,6 +218,104 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `purges_unread` | A start was refused, because the emulator could not read whether a purge runs. It tries again at the next start. |
 | `purge_step_failed` | A step of a purge that runs failed. The emulator tries it again until it works. |
 | `rows_added` | A purge keeps a table, because it has more rows than the plan names. |
+
+## Delete the data of a plugin
+
+`plugins purge` deletes what a marketplace plugin left behind. [Uninstalling a plugin](uninstalling.md) says what goes and what stays. It is on the console and, with a secret, over RCON. The chat command does not have it.
+
+| Command | What it does |
+|---|---|
+| `plugins purge <id> estimate [page]` | Counts what would go and what would stay. It changes nothing and works while the plugin runs. |
+| `plugins purge <id> plan <install> <removal>` | Writes down the plan and answers with the code that starts it. It deletes nothing. |
+| `plugins purge <id> run <removal> <code>` | Starts the plan. It answers at once. |
+| `plugins purge <id> cancel <removal>` | Ends a plan that has deleted nothing. A plan with this number can never run any more, also when it is made later. |
+| `plugins purge <id> status <removal> [page]` | Changes nothing. Says how far the purge is, also after the emulator started again. |
+
+`<install>` is the installation number from the start list. `<removal>` is the number of the uninstall. The caller makes it, with the letters of an operation number: 1 to 64 letters, digits and hyphens. `<page>` is a number from 1 up. Other words answer with the usage.
+
+**A plan and a run need a plugin that is off.** The start list has to name the plugin with the state `off` or `blocked` and with the same installation number. The `.managed` marker in the plugin folder has to agree, when there is one. No process and no call of the plugin may run.
+
+**The code** has 32 characters and holds for 5 minutes. It fits one plan of one uninstall and is only in the answer to `plan`. The emulator keeps a hash of it and writes the code to no log. The server console shows it on the screen only. A `plan` with the same number makes a new plan with a new code, for as long as nothing runs. A plan with another number cancels the older plan of the plugin.
+
+**The run:**
+
+1. The emulator counts again. When the plugin has more than the plan names, the answer is `refused` with `plan_outdated`.
+2. It deletes one thing after the other and writes down each one in the database: catalogue entries, furniture rows, settings and texts, permission keys, once-only keys, tables, folders, Wired boxes, interactions and balls, and the saved event number.
+3. Right before each delete it checks again that nothing points at the row. What is in use by then stays. So a purge can delete less than the plan names, and never more.
+4. A step that fails is tried again, first after 1 second and later once a minute. `reasonCode` is then `purge_step_failed`.
+
+After the first delete the purge runs to its end, also when the emulator stops in between: the next start goes on with the same plan and needs no new code. Until then every start of the plugin is refused, also `enable`, `reload` and the start of a new installation. The purge leaves the entry in the start list. Plus Manager removes it.
+
+### The answer of a purge
+
+Every answer has the same fields. Over RCON it is an object in `result`:
+
+```json
+{"id": "fishing", "boot": "c41d5e0f9a2b7788", "install": 3, "removal": "7f31", "result": "planned", "reason": "", "reasonCode": "",
+ "step": "", "begun": false, "code": "0f3c...", "codeSeconds": 300,
+ "totals": {"tables": 2, "rows": 1311, "players": 1204, "settings": 3, "texts": 5, "keys": 2, "rankRights": 2, "playerRights": 0, "rankLimits": 1,
+  "onceKeys": 87, "furniture": 1, "catalog": 0, "wiredBoxes": 1, "interactions": 1, "balls": 0, "folders": 3,
+  "keptFurniture": 1, "keptKeys": 0, "keptOther": 0, "furni": 214},
+ "page": 1, "pages": 1,
+ "items": [
+  {"kind": "furniture", "name": "fishing_rod", "count": 1, "action": "keep", "reason": "Still in use: 214 player furni.", "reasonCode": "in_use",
+   "uses": [{"what": "player_furni", "count": 214}], "done": true, "removed": 0},
+  {"kind": "table", "name": "plg_fishing_catches", "count": 1204, "action": "remove", "reason": "", "reasonCode": "", "uses": [], "done": false, "removed": 0}
+ ]}
+```
+
+| Field | What it says |
+|---|---|
+| `boot` | A new value at every start of the emulator. A purge is still known after a start. |
+| `install`, `removal` | The installation number and the number of the uninstall. An estimate has the number from the start list, or 0, and an empty `removal`. |
+| `result` | See the table below. |
+| `reason`, `reasonCode` | Why a command was refused or a purge ended, with the code from the [table above](#reason-codes). |
+| `step` | The kind of the item that is next, while the purge runs. |
+| `begun` | True after the first delete. From then on the purge cannot be cancelled. |
+| `code`, `codeSeconds` | The code and how long it holds. Empty and 0 in every answer except the one to `plan`. |
+| `totals` | The numbers of the plan. They stay as they are while the purge runs. |
+| `page`, `pages`, `items` | The items of this page. A page has at most 100 items and 32 KB. The order stays the same. A page above `pages` has no items. |
+
+| `result` | When |
+|---|---|
+| `estimate` | The answer to `estimate`. |
+| `planned` | The plan waits for its code. |
+| `running` | The purge runs. |
+| `done` | The purge is at its end, and the id is free. |
+| `cancelled` | The plan was cancelled and can never run. |
+| `failed` | The purge ended before its first delete. Nothing is gone. The plan can be made again with the same number. |
+| `refused` | The command changed nothing. `reason` says why. |
+| `unknown` | The emulator has no plan with this number. |
+
+A `plan` or `run` with the number of a purge that runs, is done or was cancelled answers with that purge. A `cancel` that comes too late does the same, with the code `purge_begun`.
+
+| In `totals` | What it counts |
+|---|---|
+| `tables`, `rows`, `players` | The tables that go, their rows, and the players who have a row in one of them. |
+| `settings`, `texts`, `onceKeys` | What goes of each. |
+| `keys`, `rankRights`, `playerRights`, `rankLimits` | The permission keys that go, and what ranks and single players hold of them. |
+| `furniture`, `catalog`, `wiredBoxes`, `interactions`, `balls`, `folders` | What goes of each. |
+| `keptFurniture`, `keptKeys`, `keptOther` | What stays. |
+| `furni` | The furni in the hotel that stay and lose the behaviour of the plugin. |
+
+| In an item | What it says |
+|---|---|
+| `kind` | `catalog_offer`, `catalog_page`, `furniture`, `setting`, `text`, `permission_key`, `once_keys`, `table`, `folder`, `resource`, `wired_box`, `interaction`, `ball` or `saved_event`. |
+| `name` | The name of the thing. A folder is `files`, `copies` or `data`. Once-only keys and the saved event have the plugin id. |
+| `count` | The rows of a table, the number of once-only keys, or 1. |
+| `action`, `reason`, `reasonCode` | `remove` or `keep`, and why it is kept. An item can change from `remove` to `keep` during the purge. |
+| `uses` | What points at it or needs it: `{"what": "player_furni", "count": 214}`. |
+| `done`, `removed` | Whether the purge is done with it, and how much of `count` it removed. |
+
+The words in `uses`:
+
+- For a furniture row: `player_furni`, `gifts`, `catalog_offers`, `marketplace_offers`, `crafting_altars`, `crafting_recipes`, `crafting_ingredients`, `recycler_prizes`, `mystery_box_prizes`, `music_discs`, `campaign_rewards`, `hotel_settings`, `talent_gifts`, `reward_track_prizes`, `daily_task_rewards`, `mintable_items`, `pet_packages`, `wired_rewards`, or the name of another table with a foreign key to the row.
+- For a permission key: `catalog_pages`, `navigator_categories`, `room_models`, `chat_styles` and `badges` need it. `ranks`, `players` and `limits` hold it.
+- For a catalogue page: `catalog_offers` and `catalog_pages`.
+- For a table: `tables` with a foreign key to it.
+- For a Wired box, an interaction or a ball: `player_furni`. It goes all the same, and the furni stay.
+
+## A plugin that pauses
 
 An RCON command of a plugin that pauses for a stop is not an operation. It answers with `status` 1 and the message `busy`.
 

@@ -33,7 +33,7 @@ In the server console:
 | `Events in the plugin process` | Events that the plugin process has and has not handled yet. A plugin that falls behind by more than the buffer is stopped. |
 | `Client messages`, `Client errors` | See [Messages to the client part](client-messages.md). |
 
-`plugins forget <id>` removes the kept Wired boxes, furni interactions and balls of a plugin that the owner has uninstalled. It refuses while the plugin runs, and the chat command `:plugins` does not have it. See [Wired boxes](wired.md).
+`plugins forget <id>` removes the kept Wired boxes, furni interactions and balls of an uploaded plugin that the owner took out of the folder. It refuses while the plugin runs, and the chat command `:plugins` does not have it. See [Wired boxes](wired.md). For a marketplace plugin, `plugins purge` deletes all its data. See [Uninstalling a plugin](uninstalling.md).
 
 Plus Manager uses `plugins status`, `stop`, `start` and `cancel`. They work in the server console too. See [Operations with a number](rcon-commands.md#operations-with-a-number).
 

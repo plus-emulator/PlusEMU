@@ -41,6 +41,7 @@ public sealed class PluginPurgeRunTests
         Assert.Equal(1, hotel.Data.Read<int>("SELECT COUNT(*) FROM items"));
         Assert.Equal(0, hotel.Data.Read<int>("SELECT (SELECT COUNT(*) FROM catalog_pages) + (SELECT COUNT(*) FROM catalog_offers) + (SELECT COUNT(*) FROM catalog_offer_products)"));
         Assert.All(new[] { "echo", ".data/echo", ".staging/echo" }, folder => Assert.False(Directory.Exists(Path.Combine(hotel.Hotel.Harness.Root, folder)), folder));
+        Assert.Empty(hotel.Aside());
         Assert.All(status.Items(), item => Assert.True(item.GetProperty("done").GetBoolean(), item.ToString()));
         Assert.All(status.Items().Where(item => item.Text("action") == "remove"), item => Assert.Equal(item.GetProperty("count").GetInt64(), item.GetProperty("removed").GetInt64()));
         Assert.Equal(("keep", "in_use", "player_furni 1"), (status.Item("furniture", "echo_ball").Text("action"), status.Item("furniture", "echo_ball").Text("reasonCode"), status.Item("furniture", "echo_ball").Uses()));
@@ -97,10 +98,10 @@ public sealed class PluginPurgeRunTests
     /// <summary>Every place where an emulator can end: before the first delete, between two deletes, and between a delete and the note of it.</summary>
     public static TheoryData<string> Places =>
     [
-        "begin", "begun", "after catalog_offer echo_offer", "after catalog_page Echo shelf", "after catalog_page Echo", "before furniture", "after furniture echo_lamp",
+        "begin", "begun", "moved folder files", "after moving folder files", "moved folder data", "before catalog", "after catalog_offer echo_offer", "after catalog_page Echo shelf", "after catalog_page Echo", "before furniture", "after furniture echo_lamp",
         "before setting", "after setting plugin.echo.limit", "after text plugin.echo.hello", "before permission_key", "after permission_key echo.use", "before once_keys", "after once_keys echo",
         "before table", "worked table plg_echo_log", "after table plg_echo_log", "worked table plg_echo_visits", "after table plg_echo_visits",
-        "before folder", "worked folder files", "after folder files", "worked folder copies", "after folder copies", "worked folder data", "after folder data",
+        "before folder", "inside folder files", "worked folder files", "after folder files", "worked folder copies", "after folder copies", "inside folder data", "worked folder data", "after folder data",
         "before registrations", "after wired_box echo_box", "after ball echo_ball", "before saved_event", "after saved_event echo", "finish", "finished",
     ];
 
@@ -161,7 +162,7 @@ public sealed class PluginPurgeRunTests
         var stop = hotel.StopAt("before folder");
         await hotel.Run();
         await stop.IsThere;
-        hotel.Hotel.List("echo", "on", PurgeHotel.Install);
+        hotel.Hotel.Install("echo", "on", PurgeHotel.Install);
         Assert.Empty(hotel.LeftOf("echo").Where(left => left.StartsWith("plg_", StringComparison.Ordinal)));
 
         await hotel.StartAnother();

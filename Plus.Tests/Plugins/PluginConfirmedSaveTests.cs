@@ -422,4 +422,67 @@ public sealed class PluginPauseTests
         Assert.Contains("The plugin could not pause.", status.Text("reason"));
         await PluginHarness.Until(() => hotel.Fake!.Current.Invokes.Any(invoke => invoke.Kind == InvokeKind.ClientReady), "the ready signal goes out after the pause");
     }
+
+    /// <summary>A plugin that waits in its pause until the test lets it go on.</summary>
+    private static async Task<(MarketplaceHotel Hotel, TaskCompletionSource<string?> Pause)> Pausing()
+    {
+        var pause = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hotel = await new MarketplaceHotel(new FakeLauncher(process =>
+        {
+            process.Rcon = ["echo.sum"];
+            process.BeforeAnswer = (_, invoke) => invoke.Kind == InvokeKind.Pause ? pause.Task : Task.FromResult<string?>(null);
+        })).Install("echo").Started();
+        await hotel.Ask("stop", "echo", "5d0e");
+        await PluginHarness.Until(() => hotel.Fake!.Current.Invokes.Any(invoke => invoke.Kind == InvokeKind.Pause), "the plugin is asked to pause");
+
+        return (hotel, pause);
+    }
+
+    [Fact]
+    public async Task AnRconCommandDuringAPauseIsRefusedAndCanBeTriedAgain()
+    {
+        var (hotel, pause) = await Pausing();
+        await using var owned = hotel;
+
+        var refused = await PluginLimitsTests.AskOverRcon(hotel.Harness.Manager, "echo.sum");
+        Assert.Equal(("busy", "The plugin saves its data for a stop. Try again in a moment."), refused);
+        Assert.DoesNotContain(hotel.Fake!.Current.Invokes, invoke => invoke.Kind == InvokeKind.Rcon);
+
+        pause.SetResult("The plugin could not pause.");
+        await hotel.Settled("echo", "5d0e");
+        Assert.Equal("ok", (await PluginLimitsTests.AskOverRcon(hotel.Harness.Manager, "echo.sum")).Message);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AChangedSettingDuringAPauseReachesThePluginOnlyAfterIt(bool stopped)
+    {
+        var (hotel, pause) = await Pausing();
+        await using var owned = hotel;
+        var process = hotel.Fake!.Current;
+
+        hotel.Harness.Manager.SettingChanged("echo.greeting", "hi");
+        hotel.Harness.Manager.TextChanged("echo.title", "Echo");
+        await Task.Delay(100);
+        Assert.Empty(Values(process));
+
+        pause.SetResult(stopped ? null : "The plugin could not pause.");
+        Assert.Equal(stopped ? "done" : "failed", (await hotel.Settled("echo", "5d0e")).Text("result"));
+
+        if (stopped) {
+            // The next process asks for every value itself.
+            Assert.Equal("done", (await hotel.Do("echo", "77aa", "start", "echo", "77aa")).Text("result"));
+            await Task.Delay(100);
+            Assert.Empty(Values(process).Concat(Values(hotel.Fake.Current)));
+        }
+        else {
+            await PluginHarness.Until(() => Values(process).Length == 2, "the changed values arrive");
+            Assert.Equal(["echo.greeting=hi", "echo.title=Echo"], Values(process));
+            Assert.Equal(0, hotel.Harness.Status("echo").EventsWaiting);
+        }
+
+        static string[] Values(FakePluginProcess process) => process.Invokes.Where(invoke => invoke.Kind is InvokeKind.SettingChanged or InvokeKind.TextChanged)
+            .Select(invoke => WireCodec.Decode<ValueChanged>(invoke.Body)).Select(value => $"{value.Key}={value.Value}").ToArray();
+    }
 }

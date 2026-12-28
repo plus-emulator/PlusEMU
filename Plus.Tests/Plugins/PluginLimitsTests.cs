@@ -347,7 +347,10 @@ public sealed class PluginLimitsTests
     }
 
     /// <summary>Sends one RCON request, as a website does, and returns the "message" of the answer.</summary>
-    private static async Task<string?> RconAnswer(PluginManager manager, string command)
+    private static async Task<string?> RconAnswer(PluginManager manager, string command) => (await AskOverRcon(manager, command)).Message;
+
+    /// <summary>The same, with the "detail" of the answer.</summary>
+    internal static async Task<(string? Message, string? Detail)> AskOverRcon(PluginManager manager, string command)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -362,7 +365,7 @@ public sealed class PluginLimitsTests
         var read = await client.ReceiveAsync(buffer);
         using var response = JsonDocument.Parse(buffer.AsMemory(0, read));
 
-        return response.RootElement.GetProperty("message").GetString();
+        return (response.RootElement.GetProperty("message").GetString(), response.RootElement.TryGetProperty("detail", out var detail) ? detail.GetString() : null);
     }
 
     /// <summary>The plugin manager as the service that the RCON command list uses, as <c>PluginService</c> does.</summary>

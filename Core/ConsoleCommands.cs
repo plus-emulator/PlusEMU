@@ -71,8 +71,21 @@ public static class ConsoleCommands
 
     internal static void RunPlugins(IPluginService plugins, string[] words, ILogger logger, TextWriter console)
     {
-        foreach (var line in plugins.RunCommandAsync(words, staff: false).GetAwaiter().GetResult()) {
-            logger.LogInformation("{Line}", line);
+        // The words and the answer of a purge can hold the code that lets it run, and that code goes in no log.
+        var secret = words is [var first, ..] && first.Equals("purge", StringComparison.OrdinalIgnoreCase);
+
+        try {
+            foreach (var line in plugins.RunCommandAsync(words, staff: false).GetAwaiter().GetResult()) {
+                if (secret) {
+                    console.WriteLine(line);
+                }
+                else {
+                    logger.LogInformation("{Line}", line);
+                }
+            }
+        }
+        catch (Exception e) {
+            logger.LogError(e, "Error in command [{Input}]", secret ? "plugins purge" : string.Join(' ', words.Prepend("plugins")));
         }
     }
 

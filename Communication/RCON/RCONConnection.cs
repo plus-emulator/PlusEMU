@@ -114,7 +114,7 @@ public sealed class RconConnection : IDisposable
                     var data = Encoding.Default.GetString(_buffer, 0, bytes);
 
                     if (!Commands.Parse(data)) {
-                        _logger.LogError("Failed to execute a MUS command. Raw data: {Data}", data);
+                        _logger.LogError("Failed to execute a MUS command. Raw data: {Data}", ForTheLog(data));
                     }
 
                     Dispose();
@@ -154,6 +154,9 @@ public sealed class RconConnection : IDisposable
             }
         }
     }
+
+    /// <summary>The words after "plugins" can hold the code of a purge, which goes in no log.</summary>
+    private static string ForTheLog(string data) => data.TrimStart().StartsWith("plugins", StringComparison.OrdinalIgnoreCase) ? "plugins" : data;
 
     private ICommandManager Commands => _commands ?? PlusEnvironment.RconSocket.GetCommands();
 

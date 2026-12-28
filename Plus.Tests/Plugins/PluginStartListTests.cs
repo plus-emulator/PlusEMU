@@ -139,6 +139,10 @@ public sealed class PluginStartListTests : IDisposable
     [InlineData($$""" "files": "{{Files}}", "state": "on" """)]
     [InlineData($$""" "install": 0, "files": "{{Files}}", "state": "on" """)]
     [InlineData($$""" "install": 1.5, "files": "{{Files}}", "state": "on" """)]
+    [InlineData($$""" "install": -1, "files": "{{Files}}", "state": "on" """)]
+    [InlineData($$""" "install": 1.0, "files": "{{Files}}", "state": "on" """)]
+    [InlineData($$""" "install": 9223372036854775808, "files": "{{Files}}", "state": "on" """)]
+    [InlineData($$""" "install": 1e400, "files": "{{Files}}", "state": "on" """)]
     [InlineData($$""" "install": "1", "files": "{{Files}}", "state": "on" """)]
     [InlineData(""" "install": 1, "state": "on" """)]
     [InlineData(""" "install": 1, "files": "sha256:9c9b", "state": "on" """)]
@@ -153,6 +157,20 @@ public sealed class PluginStartListTests : IDisposable
 
         Assert.Equal(PluginStartList.Broken, list.Problem);
         Assert.Contains("fishing", list.Ids);
+    }
+
+    [Theory]
+    [InlineData($$""" "install": 1, "install": 2, "files": "{{Files}}", "state": "on" """)]
+    [InlineData($$""" "install": 1, "files": "{{Files}}", "state": "blocked", "state": "on" """)]
+    [InlineData($$""" "install": 1, "files": "{{Files}}", "state": "on", "before": { "files": "{{Files}}", "afterRun": false, "afterRun": true } """)]
+    public void AnEntryThatNamesAFieldTwiceBreaksTheList(string fields) => Assert.Equal(PluginStartList.Broken, Parse(Entry(fields)).Problem);
+
+    [Fact]
+    public void AStartListWithAByteOrderMarkIsBroken()
+    {
+        byte[] list = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes(Entry($$""" "install": 3, "files": "{{Files}}", "state": "on" """))];
+
+        Assert.Equal(PluginStartList.Broken, PluginStartList.Parse(list).Problem);
     }
 
     [Fact]

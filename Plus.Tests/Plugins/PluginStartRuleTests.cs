@@ -151,6 +151,27 @@ public sealed class PluginStartRuleTests
     }
 
     [Theory]
+    [InlineData("echo", "echo", "a-echo")]
+    [InlineData("keeper", "a-echo", "echo")]
+    public async Task OfTwoFoldersWithAMarkerTheOneThatAgreesRunsAndTheOtherIsRefused(string idInMarkerOfEcho, string runs, string refused)
+    {
+        await using var hotel = new MarketplaceHotel().Install("echo");
+        Directory.CreateDirectory(hotel.Folder("a-echo"));
+        File.Copy(PluginHarness.TestPlugin("echo"), Path.Combine(hotel.Folder("a-echo"), "a-echo.dll"));
+        File.WriteAllText(Path.Combine(hotel.Folder("a-echo"), ".managed"), """{ "id": "echo", "install": 1 }""");
+        File.WriteAllText(Path.Combine(hotel.Folder("echo"), ".managed"), $$"""{ "id": "{{idInMarkerOfEcho}}", "install": 1 }""");
+        hotel.List("echo", files: MarketplaceHotel.HashOf(hotel.Folder(runs)));
+
+        await hotel.Started();
+
+        var plugins = hotel.Harness.Manager.List();
+        Assert.Equal([hotel.Folder(runs)], plugins.Where(plugin => plugin.State == PluginState.Active).Select(plugin => plugin.Path));
+        var other = Assert.Single(plugins, plugin => plugin.Path == hotel.Folder(refused));
+        Assert.Equal((PluginState.Rejected, "The id 'echo' belongs to a marketplace plugin. Only the folder of that plugin can use it."), (other.State, other.Detail));
+        Assert.Equal(["echo"], hotel.Fake!.Children.Select(child => child.Group));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task ALooseFileCannotTakeTheIdOfAMarketplacePluginThatCannotStart(bool listed)
@@ -236,6 +257,32 @@ public sealed class PluginStartRuleTests
         await AssertRefused(hotel, "echo", "The start list blocks this plugin.");
         Assert.Equal(1, hotel.Fake!.Children.Count(child => child.Group == "echo"));
         Assert.Equal(PluginState.Active, hotel.Harness.Status("faulty").State);
+    }
+
+    [Theory]
+    [InlineData("reload")]
+    [InlineData("restart")]
+    [InlineData("reload", "echo")]
+    [InlineData("restart", "echo")]
+    [InlineData("enable", "echo")]
+    [InlineData("cancel", "5d0e")]
+    public async Task NoCommandStartsFilesThatTheListDoesNotName(params string[] words)
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+
+        if (words[0] == "enable") {
+            await hotel.Run("disable", "echo");
+        }
+        else if (words[0] == "cancel") {
+            await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        }
+
+        hotel.PutFiles("echo", content: "two");
+        await hotel.Run(words);
+
+        await PluginHarness.Until(() => hotel.Harness.Status("echo").State == PluginState.Rejected, "the start is refused");
+        await AssertRefused(hotel, "echo", "The plugin files are not the files that the start list names.");
+        Assert.Single(hotel.Fake!.Children);
     }
 
     [Fact]

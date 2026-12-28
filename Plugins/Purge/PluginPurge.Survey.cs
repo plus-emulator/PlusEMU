@@ -360,6 +360,7 @@ internal sealed partial class PluginPurge
         ("daily_task_rewards", "SELECT COUNT(*) FROM daily_task_rewards WHERE product_item_type_id = @Product AND TRIM(reward_type_id) = @SpriteText"),
         ("mintable_items", "SELECT COUNT(*) FROM collectible_mintable_items WHERE item_type = @Type AND sprite_id = @Sprite"),
         ("pet_packages", "SELECT COUNT(*) FROM furniture WHERE id <> @Id AND LOCATE(CONCAT(' ', @Name, ' '), CONCAT(custom_params, ' ')) > 0"),
+        ("quests", $"SELECT COUNT(*) FROM quests WHERE goal_type = {(int)QuestType.ExploreFindItem} AND goal_data = @Id"),
         ("wired_rewards", "SELECT COUNT(*) FROM wired_item_configurations WHERE configuration REGEXP @Reward OR LOCATE(@Name, configuration) > 0"),
     ];
 

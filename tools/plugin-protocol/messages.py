@@ -14,7 +14,7 @@ SHAPES = [
     ("HostLimits", None, "int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug, int SaveMs, int LargestCallBytes"),
     ("PluginLoad", None, "ushort Index, string Id, string Version, string AssemblyPath, string DataDirectory"),
     ("Welcome", "Welcome", "int Protocol, HostLimits Limits, PluginLoad[] Plugins"),
-    ("PluginLoaded", "PluginLoaded", "ushort Index, bool Ok, string Error"),
+    ("PluginLoaded", "PluginLoaded", "ushort Index, bool Ok, string Error, string[] NotRegistered"),
     ("Registration", None, "RegistrationKind Kind, string Name, string Text, string Usage, string Permission"),
     ("Register", "Register", "uint Correlation, ushort Plugin, Registration[] Items"),
     ("RegistrationOutcome", None, "bool Accepted, string Error, string Value"),

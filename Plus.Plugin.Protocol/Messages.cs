@@ -75,7 +75,7 @@ internal readonly record struct Welcome(int Protocol, HostLimits Limits, PluginL
             WireCodec.ReadList<PluginLoad>(ref reader, 18));
 }
 
-internal readonly record struct PluginLoaded(ushort Index, bool Ok, string Error) : IWireMessage<PluginLoaded>
+internal readonly record struct PluginLoaded(ushort Index, bool Ok, string Error, string[] NotRegistered) : IWireMessage<PluginLoaded>
 {
     public static MessageKind Wire => MessageKind.PluginLoaded;
 
@@ -84,12 +84,14 @@ internal readonly record struct PluginLoaded(ushort Index, bool Ok, string Error
         writer.WriteUInt16(Index);
         writer.WriteBool(Ok);
         writer.WriteString(Error);
+        writer.WriteStrings(NotRegistered);
     }
 
     public static PluginLoaded Read(ref WireReader reader) =>
         new(reader.ReadUInt16(),
             reader.ReadBool(),
-            reader.ReadString());
+            reader.ReadString(),
+            reader.ReadStrings());
 }
 
 internal readonly record struct Registration(RegistrationKind Kind, string Name, string Text, string Usage, string Permission) : IWireBody<Registration>

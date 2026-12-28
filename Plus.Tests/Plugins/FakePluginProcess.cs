@@ -66,6 +66,9 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     /// <summary>The RCON commands that every plugin of this process registers. Each one answers "ok".</summary>
     public string[] Rcon { get; set; } = [];
 
+    /// <summary>What every plugin of this process says that it could not register.</summary>
+    public string[] NotRegistered { get; set; } = [];
+
     /// <summary>While set, the process waits for it before it loads its plugins.</summary>
     public Task? HoldLoad { get; set; }
 
@@ -160,7 +163,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 var registered = WireCodec.Decode<RegisterResult>(body).Correlation;
 
                 if (registered >= FirstRegistration) {
-                    _childSide.Send(new PluginLoaded((ushort)(registered - FirstRegistration), true, ""));
+                    _childSide.Send(new PluginLoaded((ushort)(registered - FirstRegistration), true, "", NotRegistered));
                 }
 
                 break;
@@ -272,7 +275,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
             _childSide.Send(new Register(FirstRegistration + plugin, plugin, asked));
         }
         else {
-            _childSide.Send(new PluginLoaded(plugin, true, ""));
+            _childSide.Send(new PluginLoaded(plugin, true, "", NotRegistered));
         }
     }
 

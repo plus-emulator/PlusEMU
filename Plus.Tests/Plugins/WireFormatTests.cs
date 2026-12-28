@@ -113,7 +113,7 @@ public sealed class WireFormatTests
                 Assert.Equal(600, m.Limits.LogLinesPerMinute);
                 Assert.Equal(262_144, m.Limits.LargestCallBytes);
             });
-        AssertRoundTrip(new PluginLoaded(3, false, "no plugin class"), m => Assert.Equal("no plugin class", m.Error));
+        AssertRoundTrip(new PluginLoaded(3, false, "no plugin class", ["one", "two"]), m => Assert.Equal(("no plugin class", "one,two"), (m.Error, string.Join(',', m.NotRegistered))));
         AssertRoundTrip(
             new Register(9, 1, [new(RegistrationKind.Command, "level", "Shows your level", "[name]", "levels.use"), new(RegistrationKind.Setting, "xp_per_chat", "5", "", "")]),
             m =>

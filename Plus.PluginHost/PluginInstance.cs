@@ -96,7 +96,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     {
         // The log lines of the load reach the emulator before the result does.
         _host.FlushLog();
-        _host.Send(new PluginLoaded(Index, error == null, Describe(error)));
+        _host.Send(new PluginLoaded(Index, error == null, Describe(error), []));
     });
 
     /// <summary>The player of an event or a command, as this plugin sees them.</summary>

@@ -21,7 +21,7 @@ internal sealed partial class HotelPluginEnvironment
 
             if (_shown is not { } shown || !ReferenceEquals(shown.Load, load)) {
                 shown = (load, [.. load.Pages.Where(page => page.Enabled).OrderBy(page => page.Id)
-                    .Select(page => new CatalogPageData(page.Id, page.ParentId, page.Caption ?? "", [.. page.Texts]))]);
+                    .Select(page => new CatalogPageData(page.Id, page.ParentId, page.Caption ?? "", [.. page.Texts], page.RequiredPermission ?? ""))]);
                 _shown = shown;
             }
 

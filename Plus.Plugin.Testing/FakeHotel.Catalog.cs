@@ -38,7 +38,7 @@ internal sealed class FakeCatalog(FakeHotel hotel) : ICatalog
             throw new ArgumentException($"Two catalogue pages have the id {twice.Key}.", nameof(pages));
         }
 
-        _loaded = new(_loaded.Revision + 1, [.. pages.OrderBy(page => page.Id).Select(page => page with { Caption = page.Caption ?? "", Texts = [.. page.Texts ?? []] })]);
+        _loaded = new(_loaded.Revision + 1, [.. pages.OrderBy(page => page.Id).Select(page => page with { Caption = page.Caption ?? "", Texts = [.. page.Texts ?? []], RequiredPermission = page.RequiredPermission ?? "" })]);
     }
 
     public async ValueTask<CatalogPages> PagesAsync()

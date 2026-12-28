@@ -2206,13 +2206,15 @@ internal readonly record struct CatalogPageRow(int Id, int ParentId, string Capt
         writer.WriteInt32(ParentId);
         writer.WriteString(Caption);
         writer.WriteStrings(Texts);
+        writer.WriteString(RequiredPermission);
     }
 
     public static CatalogPageRow Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadInt32(),
             reader.ReadString(),
-            reader.ReadStrings());
+            reader.ReadStrings(),
+            reader.ReadString());
 }
 
 internal readonly record struct CatalogPart(int Revision, bool More, CatalogPageRow[] Pages) : IWireBody<CatalogPart>
@@ -2227,7 +2229,7 @@ internal readonly record struct CatalogPart(int Revision, bool More, CatalogPage
     public static CatalogPart Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadBool(),
-            WireCodec.ReadList<CatalogPageRow>(ref reader, 16));
+            WireCodec.ReadList<CatalogPageRow>(ref reader, 20));
 }
 
 internal readonly record struct WordFilterQuery(int RoomId, string Text) : IWireBody<WordFilterQuery>

@@ -21,7 +21,7 @@ internal static class RowParts
     }
 
     /// <summary>The bytes that a page takes in a message.</summary>
-    public static int SizeOf(in CatalogPageRow page) => 16 + Encoding.UTF8.GetByteCount(page.Caption) + page.Texts.Sum(text => 4 + Encoding.UTF8.GetByteCount(text));
+    public static int SizeOf(in CatalogPageRow page) => 20 + Encoding.UTF8.GetByteCount(page.Caption) + Encoding.UTF8.GetByteCount(page.RequiredPermission) + page.Texts.Sum(text => 4 + Encoding.UTF8.GetByteCount(text));
 
     public static IEnumerable<PlayerDataRow[]> Split(PlayerDataRow[] rows, int bytes) => Split(rows, bytes, row => SizeOf(row));
 

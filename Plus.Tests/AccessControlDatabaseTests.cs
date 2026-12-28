@@ -134,7 +134,7 @@ public sealed partial class AccessControlDatabaseTests : IDisposable
     {
         using var connection = _database.Connection();
         connection.Execute("INSERT INTO role_permissions (role_id, permission_key) VALUES (@LimitedRole, 'keeper.kept'), (@LimitedRole, 'keeper.gone')", new { LimitedRole });
-        connection.Execute("INSERT INTO acl_permissions (`key`, category, description, is_orphan, is_kept) VALUES ('keeper.kept', 'keeper', 'Opens the page', 0, 1), ('keeper.gone', 'keeper', 'Does nothing', 0, 0)");
+        connection.Execute("INSERT INTO acl_permissions (`key`, category, description, is_orphan, is_kept) VALUES ('keeper.kept', 'keeper', 'Opens the page', 0, 1), ('keeper.gone', 'keeper', 'Does nothing', 0, 0); INSERT INTO catalog_pages (caption, required_permission) VALUES ('keeper', 'keeper.kept')");
 
         try {
             if (atTheStart) {
@@ -151,7 +151,36 @@ public sealed partial class AccessControlDatabaseTests : IDisposable
             Assert.Equal(1, connection.ExecuteScalar<int>("SELECT is_orphan FROM acl_permissions WHERE `key` = 'keeper.gone'"));
         }
         finally {
-            connection.Execute("DELETE FROM role_permissions WHERE permission_key LIKE 'keeper.%'; DELETE FROM acl_permissions WHERE `key` LIKE 'keeper.%'");
+            connection.Execute("DELETE FROM catalog_pages WHERE caption = 'keeper'; DELETE FROM role_permissions WHERE permission_key LIKE 'keeper.%'; DELETE FROM acl_permissions WHERE `key` LIKE 'keeper.%'");
+        }
+    }
+
+    /// <summary>A key goes on working without its plugin only for the part of the hotel that asks for it.</summary>
+    [AccessControlDatabaseTheory]
+    [InlineData("catalog_pages", "INSERT INTO catalog_pages (id, caption, required_permission) VALUES (940201, 'x', 'keeper.kept')", "id = 940201")]
+    [InlineData("navigator_categories", "INSERT INTO navigator_categories (id, required_permission) VALUES (940201, 'keeper.kept')", "id = 940201")]
+    [InlineData("room_models", "INSERT INTO room_models (id, door_x, door_y, door_z, heightmap, required_permission) VALUES ('keeper', 0, 0, 0, '', 'keeper.kept')", "id = 'keeper'")]
+    [InlineData("room_chat_styles", "INSERT INTO room_chat_styles (id, required_permission) VALUES (940201, 'keeper.kept')", "id = 940201")]
+    [InlineData("badge_definitions", "INSERT INTO badge_definitions (code, required_right) VALUES ('KEEPER', 'keeper.kept')", "code = 'KEEPER'")]
+    public async Task AKeyThatAPurgeKeptEndsAtTheNextStartWhenNothingAsksForItAnyMore(string table, string asks, string which)
+    {
+        using var connection = _database.Connection();
+        connection.Execute("INSERT INTO role_permissions (role_id, permission_key) VALUES (@LimitedRole, 'keeper.kept'); INSERT INTO acl_permissions (`key`, category, is_kept) VALUES ('keeper.kept', 'keeper', 1);" + asks, new { LimitedRole });
+
+        try {
+            await _access.Start();
+            Assert.True(_access.AssignRole(_actor, Target, LimitedRole));
+            Assert.True(_target.Access.Can("keeper.kept"));
+            connection.Execute($"DELETE FROM {table} WHERE {which}");
+
+            await _access.Start();
+            _access.Refresh(Target);
+
+            Assert.False(_target.Access.Can("keeper.kept"));
+            Assert.Equal((1, 0), connection.QuerySingle<(int, int)>("SELECT is_orphan, is_kept FROM acl_permissions WHERE `key` = 'keeper.kept'"));
+        }
+        finally {
+            connection.Execute($"DELETE FROM {table} WHERE {which}; DELETE FROM role_permissions WHERE permission_key LIKE 'keeper.%'; DELETE FROM acl_permissions WHERE `key` LIKE 'keeper.%'");
         }
     }
 

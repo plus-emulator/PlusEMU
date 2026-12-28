@@ -2198,7 +2198,7 @@ internal readonly record struct CatalogQuery(int AfterId) : IWireBody<CatalogQue
     public static CatalogQuery Read(ref WireReader reader) => new(reader.ReadInt32());
 }
 
-internal readonly record struct CatalogPageRow(int Id, int ParentId, string Caption, string[] Texts) : IWireBody<CatalogPageRow>
+internal readonly record struct CatalogPageRow(int Id, int ParentId, string Caption, string[] Texts, string RequiredPermission = "") : IWireBody<CatalogPageRow>
 {
     public void Write(WireWriter writer)
     {

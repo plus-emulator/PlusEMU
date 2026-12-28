@@ -56,7 +56,7 @@ public sealed class RconSocketTests
         var hotel = new Hotel();
         var idle = new List<Socket>();
 
-        for (var i = 0; i < RconSocket.MostOpenConnections + 10; i++) {
+        for (var i = 0; i < RconSocket.Places + 10; i++) {
             idle.Add(await hotel.Connect());
         }
 
@@ -74,10 +74,10 @@ public sealed class RconSocketTests
     public async Task NoMoreCommandsRunAtOnceThanTheLimitAndTheNextOneWaitsForItsTurn()
     {
         var hotel = new Hotel();
-        var asked = Enumerable.Range(0, RconSocket.MostOpenConnections + 1).Select(_ => hotel.Ask(Slow)).ToList();
-        await hotel.Entered(RconSocket.MostOpenConnections);
+        var asked = Enumerable.Range(0, RconSocket.Places + 1).Select(_ => hotel.Ask(Slow)).ToList();
+        await hotel.Entered(RconSocket.Places);
         await Task.Delay(300);
-        Assert.Equal(RconSocket.MostOpenConnections, hotel.Running);
+        Assert.Equal(RconSocket.Places, hotel.Running);
 
         hotel.GoOn();
 
@@ -89,7 +89,7 @@ public sealed class RconSocketTests
     {
         var hotel = new Hotel(allowed: "192.0.2.1");
 
-        for (var i = 0; i < RconSocket.MostOpenConnections + 10; i++) {
+        for (var i = 0; i < RconSocket.Places + 10; i++) {
             using var socket = await hotel.Connect();
             var cut = await socket.ReceiveAsync(new byte[1]).WaitAsync(HangGuard).ContinueWith(read => read.IsFaulted || read.Result == 0);
             Assert.True(cut);

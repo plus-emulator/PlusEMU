@@ -10,8 +10,8 @@ public class RconSocket : IRconSocket
 {
     internal const int MinimumSecretLength = 32;
 
-    /// <summary>How many callers are answered at the same time. The next ones wait in line.</summary>
-    internal const int MostOpenConnections = 64;
+    /// <summary>How many callers have a place at the same time. The next ones wait in line.</summary>
+    internal const int Places = 64;
 
     /// <summary>How many callers can wait in line. The system refuses or drops the next ones.</summary>
     private const int MostWaitingConnections = 128;
@@ -19,7 +19,7 @@ public class RconSocket : IRconSocket
     private const int SendMilliseconds = 2000;
     private static readonly TimeSpan PauseAfterFault = TimeSpan.FromMilliseconds(100);
 
-    private readonly SemaphoreSlim _places = new(MostOpenConnections);
+    private readonly SemaphoreSlim _places = new(Places);
     private IReadOnlyList<string> _allowedConnections = [];
     private byte[]? _secret;
     private readonly ICommandManager _commands;
@@ -36,6 +36,12 @@ public class RconSocket : IRconSocket
     /// <summary>Where the socket listens, or null before <see cref="Init"/>.</summary>
     internal EndPoint? EndPoint { get; private set; }
 
+    /// <summary>The places that nobody has. The socket itself has one while it waits for the next caller.</summary>
+    internal int FreePlaces => _places.CurrentCount;
+
+    /// <summary>Ends when the socket takes no callers any more.</summary>
+    internal Task Accepting { get; private set; } = Task.CompletedTask;
+
     public void Init(RconConfiguration configuration)
     {
         _secret = ReadSecret(configuration, _logger);
@@ -47,12 +53,14 @@ public class RconSocket : IRconSocket
             listener.Bind(new IPEndPoint(IPAddress.Parse(configuration.Hostname), configuration.Port));
             listener.Listen(MostWaitingConnections);
             EndPoint = listener.LocalEndPoint;
-            _ = AcceptAsync(listener);
+            Accepting = AcceptAsync(listener);
         }
         catch (Exception e) {
             throw new ArgumentException($"Could not set up Rcon socket:\n{e}");
         }
     }
+
+    public void Close() { }
 
     private async Task AcceptAsync(Socket listener)
     {

@@ -490,19 +490,20 @@ internal sealed partial class PluginManager
     private async Task<string?> SaveByAsync(Operation operation, Entry entry, Group group, InvokeKind kind)
     {
         lock (entry.EventGate) {
-            (entry.WholeSaved, entry.Refused) = (false, []);
+            (entry.WholeSaved, entry.Refused, entry.RefusedCount) = (false, [], 0);
         }
 
         var reply = await group.InvokeAsync(entry, kind, [], _options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_options.StopSeconds));
 
         lock (_lock) {
             lock (entry.EventGate) {
-                operation.Refused = entry.Refused.Select(row => new RefusedLine(row.Table < entry.Tables.Length ? entry.Tables[row.Table].Name : "", row.PlayerId, row.Reason)).ToArray();
+                operation.Refused = entry.Refused.Select(row => new RefusedLine(row.Table < entry.Tables.Length ? Cut(entry.Tables[row.Table].Name) : "", row.PlayerId, row.Reason)).ToArray();
+                operation.RefusedCount = entry.RefusedCount;
 
                 return group.HasEnded ? "The plugin process ended."
                     : reply is not { } answer ? $"It did not finish in {_options.StopSeconds} seconds."
-                    : operation.Refused.Length > 0 ? $"The database refused {operation.Refused.Length} {(operation.Refused.Length == 1 ? "row" : "rows")}."
-                    : answer.Status != 1 ? answer.Error
+                    : operation.RefusedCount > 0 ? $"The database refused {operation.RefusedCount} {(operation.RefusedCount == 1 ? "row" : "rows")}."
+                    : answer.Status != 1 ? Cut(answer.Error)
                     : entry is { HasPlayerData: true, WholeSaved: false } ? "The save was not confirmed."
                     : null;
             }
@@ -729,7 +730,8 @@ internal sealed partial class PluginManager
             ran = operation is { Ran: true },
             savedEvent = history?.SavedEvent ?? 0UL,
             doneEvent = DoneEvent(entry ?? history?.Shelved),
-            refused = operation?.Refused.Take(MostRefusedShown) ?? [],
+            refused = operation?.Refused ?? [],
+            refusedCount = operation?.RefusedCount ?? 0,
             notRegistered = entry is { Group: { HasEnded: false } group } && entry.NotRegistered.Of == group ? entry.NotRegistered.Texts : [],
             sdk = PluginManifest.HostSdk,
         }, StatusJson);
@@ -778,7 +780,10 @@ internal sealed partial class PluginManager
         /// <summary>True when a process got files because of this operation. It stands from the moment the operation has a result.</summary>
         public bool Ran;
         public volatile bool CancelAsked;
+
+        /// <summary>The first rows that the database refused, and how many it refused in all.</summary>
         public RefusedLine[] Refused = [];
+        public int RefusedCount;
 
         /// <summary>True for a stop that failed after the stop code ran. It keeps nothing off any more.</summary>
         public bool GaveUp;

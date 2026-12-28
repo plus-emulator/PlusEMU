@@ -480,7 +480,8 @@ internal sealed partial class PluginManager
     {
         lock (entry.EventGate) {
             if (save.Whole) {
-                (entry.WholeSaved, entry.Refused) = (refused.Length == 0, refused);
+                (entry.WholeSaved, entry.RefusedCount) = (refused.Length == 0, refused.Length);
+                entry.Refused = refused.Take(MostRefusedShown).Select(row => row with { Reason = Cut(row.Reason) }).ToArray();
             }
 
             if (refused.Length == 0) {

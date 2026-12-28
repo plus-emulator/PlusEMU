@@ -277,7 +277,7 @@ internal sealed partial class PluginManager
                     var stuck = WireCodec.Decode<Stuck>(body);
                     var stuckMember = Member(stuck.Plugin);
                     _stuckPlugin = stuck.Plugin;
-                    End($"The plugin '{stuckMember.Manifest.Id}' was stuck for {stuck.Seconds} seconds in {stuck.What}.");
+                    End($"The plugin '{stuckMember.Manifest.Id}' was stuck for {stuck.Seconds} seconds in {Cut(stuck.What)}.");
                     break;
                 case MessageKind.Fatal:
                     var fatal = WireCodec.Decode<Fatal>(body);
@@ -336,7 +336,7 @@ internal sealed partial class PluginManager
             var member = Member(loaded.Index);
 
             if (!loaded.Ok) {
-                _manager.Fail(member, loaded.Error);
+                _manager.Fail(member, Cut(loaded.Error));
 
                 return;
             }
@@ -362,7 +362,7 @@ internal sealed partial class PluginManager
                     NoteWhenAllStarted();
                 }
                 else {
-                    _manager.Fail(member, reply.Error);
+                    _manager.Fail(member, Cut(reply.Error));
                 }
             }, TaskScheduler.Default);
         }

@@ -113,7 +113,7 @@ The answer comes at once, before the work is done. Ask for the status until `res
 ```json
 {"id": "fishing", "boot": "c41d5e0f9a2b7788", "operation": "5d0e", "result": "done", "reason": "", "state": "Active",
  "version": "1.1.0", "files": "sha256:9f2c...", "messages": 1, "start": 42, "restarts": 0, "ran": true,
- "savedEvent": 18233, "doneEvent": 18251, "refused": [], "notRegistered": [], "sdk": "1.8"}
+ "savedEvent": 18233, "doneEvent": 18251, "refused": [], "refusedCount": 0, "notRegistered": [], "sdk": "1.8"}
 ```
 
 | Field | What it says |
@@ -121,7 +121,7 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `boot` | A new value at every start of the emulator. When it changes, the emulator has forgotten all operations. |
 | `operation` | The number of the operation: the one you sent, or the last one of the plugin for `status`. It is empty when there is none. |
 | `result` | `running`, `done`, `failed`, `ended` or `cancelled`. `ended` means that it was done and is no longer true, for example a stop after which the plugin started again. |
-| `reason` | Why an operation failed or ended, or the detail of the state. |
+| `reason` | Why an operation failed or ended, or the detail of the state. A text of the plugin in it, such as an error, has at most 500 characters. |
 | `state` | A state from [When a plugin fails](failures.md#the-states), or `Unknown` when the emulator has not seen a plugin with this id. |
 | `version`, `files`, `messages` | What the last process of the plugin got. `files` is the hash of those files. Before the first process, `files` is empty and the others come from the plugin folder. |
 | `start` | Goes up each time the plugin is started. It stays the same when the emulator restarts the process after a crash. |
@@ -129,7 +129,8 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `ran` | True when this operation gave the files of the plugin to a process. It stays as it is when the operation has a result. A version that comes back after a stop does not change it. |
 | `savedEvent` | The last event of a save that the database took whole. The emulator reads it from the database when it finds the plugin, so it is also there for a plugin that is off, after a restart, and while the folder is moved away. It is 0 for a plugin without player data. |
 | `doneEvent` | The last event that the plugin finished. For a marketplace plugin it also goes up with each check mark. It is 0 until the first process of the plugin runs. |
-| `refused` | The rows that kept this stop from a confirmed save, at most 100: `{"table": "visits", "player": 42, "reason": "..."}`. |
+| `refused` | The rows that kept this stop from a confirmed save, at most 100: `{"table": "visits", "player": 42, "reason": "..."}`. A reason has at most 500 characters. |
+| `refusedCount` | How many rows were refused in all. |
 | `notRegistered` | What the plugin wanted to add at its start and the emulator refused, such as a command whose name is taken, a message handler, a hook, a Wired box or a furniture row. Each text is the line of the plugin log, for example `The command 'fish' was not added: ...`. There are at most 20 texts of at most 500 characters. The list belongs to the process that runs now, so it is empty when none runs. A refused table is not in it: the plugin then does not start. |
 | `sdk` | The SDK version of the emulator. |
 

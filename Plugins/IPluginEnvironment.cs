@@ -92,13 +92,13 @@ internal interface IPluginEnvironment
     IReadOnlyList<CommandRow> CommandsOf(int playerId) => [];
 
     /// <summary>The catalogue pages that are switched on, in the order of their ids, and the number of the one load that they all come from.</summary>
-    (int Revision, CatalogPageData[] Pages) CatalogPages() => (0, []);
+    (int Revision, CatalogPageData[] Pages) CatalogPages() => throw new HotelPartMissingException("catalogue");
 
     /// <summary>The number of the current load of the catalogue.</summary>
-    int CatalogRevision() => 0;
+    int CatalogRevision() => throw new HotelPartMissingException("catalogue");
 
     /// <summary>A text after the word filter of the hotel, and after the one of the room when that room is loaded. A room id of 0 is no room.</summary>
-    (string Text, bool HasBannedWord) FilterText(string text, int roomId) => (text, false);
+    (string Text, bool HasBannedWord) FilterText(string text, int roomId) => throw new HotelPartMissingException("word filter");
 
     /// <summary>True when the other player is on the friend list of a player who is online. False for a player who is not online.</summary>
     bool IsFriend(int playerId, int otherId) => false;
@@ -186,6 +186,9 @@ internal interface IPluginEnvironment
     /// <summary>Removes the avatars of a plugin from every room, after its process is gone.</summary>
     Task RemoveAllTemporaryAvatarsAsync(string pluginId) => Task.CompletedTask;
 }
+
+/// <summary>A plugin asked for a part that this hotel does not have. The plugin gets the text.</summary>
+internal sealed class HotelPartMissingException(string part) : Exception($"This hotel has no {part}.");
 
 /// <summary>A catalogue page as plugins read it. The texts are in the order of their slots.</summary>
 internal readonly record struct CatalogPageData(int Id, int ParentId, string Caption, string[] Texts);

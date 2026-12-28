@@ -16,12 +16,8 @@ internal sealed partial class HotelPluginEnvironment
 
     public (int Revision, CatalogPageData[] Pages) CatalogPages()
     {
-        if (Catalog == null) {
-            return (0, []);
-        }
-
         lock (_shownLock) {
-            var load = Catalog.CurrentLoad;
+            var load = CurrentCatalog;
 
             if (_shown is not { } shown || !ReferenceEquals(shown.Load, load)) {
                 shown = (load, [.. load.Pages.Where(page => page.Enabled).OrderBy(page => page.Id)
@@ -33,12 +29,14 @@ internal sealed partial class HotelPluginEnvironment
         }
     }
 
-    public int CatalogRevision() => Catalog?.CurrentLoad.Revision ?? 0;
+    public int CatalogRevision() => CurrentCatalog.Revision;
+
+    private CatalogLoad CurrentCatalog => (Catalog ?? throw new HotelPartMissingException("catalogue")).CurrentLoad;
 
     public (string Text, bool HasBannedWord) FilterText(string text, int roomId)
     {
         if (WordFilter == null) {
-            return (text, false);
+            throw new HotelPartMissingException("word filter");
         }
 
         var filtered = RoomChatService.KeepTrailingSpaces(text, WordFilter.CheckMessage);

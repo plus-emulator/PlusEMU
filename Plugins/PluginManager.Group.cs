@@ -599,6 +599,9 @@ internal sealed partial class PluginManager
                 // The text of a storage error is written for the plugin author.
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, e.Message, []));
             }
+            catch (HotelPartMissingException e) {
+                Connection.Send(new CallResult(call.Correlation, CallStatus.Unavailable, e.Message, []));
+            }
             catch (WireFormatException) {
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, Explain(CallStatus.Invalid), []));
             }

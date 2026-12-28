@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
 
@@ -11,13 +12,15 @@ internal sealed partial class PluginManager
     private const string BrokeOff = "The operation failed in the emulator. The log has the error.";
     private const string UnknownState = "Unknown";
 
-    private static readonly JsonSerializerOptions StatusJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonSerializerOptions StatusJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     /// <summary>New at every start of the emulator. It tells the caller that the operations before it are forgotten.</summary>
     private readonly string _boot = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 
     /// <summary>How many finished operations of one plugin are kept.</summary>
     private const int FinishedOperations = 256;
+
+    private const int MostRefusedShown = 100;
 
     // Both are read and changed under the lock of the manager.
     private readonly Dictionary<string, Operation> _operations = new(StringComparer.Ordinal);
@@ -238,11 +241,79 @@ internal sealed partial class PluginManager
 
     private async Task<(OperationResult, string)?> RunStopAsync(Operation operation, bool now, Group? ended)
     {
-        if (_entries.TryGetValue(operation.Plugin, out var entry) && (now || !operation.CancelAsked)) {
-            await (now ? EndAtOnceAsync(entry, StoppedBy(operation), ended) : StopEntryAsync(entry, StoppedBy(operation)));
+        if (!_entries.TryGetValue(operation.Plugin, out var entry) || !now && operation.CancelAsked) {
+            return (OperationResult.Done, "");
         }
 
+        if (!now && entry is { State: PluginState.Active, Group: { HasEnded: false } group }) {
+            return await SaveAndStopAsync(operation, entry, group);
+        }
+
+        await (now ? EndAtOnceAsync(entry, StoppedBy(operation), ended) : StopEntryAsync(entry, StoppedBy(operation)));
+
         return (OperationResult.Done, "");
+    }
+
+    /// <summary>
+    /// Pauses a plugin and ends it only when the database has every row and the last event. Until then the same process can go on.
+    /// What the stop code changes is saved by the same rule. When that save is refused, the same version starts again.
+    /// </summary>
+    private async Task<(OperationResult, string)?> SaveAndStopAsync(Operation operation, Entry entry, Group group)
+    {
+        HoldEvents(entry);
+        var problem = await SaveByAsync(operation, entry, group, InvokeKind.Pause);
+
+        if (problem != null || operation.CancelAsked) {
+            group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Resume, []));
+            ResumeEvents(entry);
+
+            return operation.CancelAsked ? (OperationResult.Cancelled, "") : (OperationResult.Failed, $"The plugin could not save, so it was not stopped. {problem}");
+        }
+
+        if (await SaveByAsync(operation, entry, group, InvokeKind.Stop) is not { } lost) {
+            await EndEntryAsync(entry, StoppedBy(operation), saved: true);
+
+            return (OperationResult.Done, "");
+        }
+
+        lock (_lock) {
+            operation.GaveUp = true;
+            entry.State = PluginState.Restarting;
+            entry.Detail = lost;
+            entry.Restarts++;
+        }
+
+        if (group.Members.Count == 1) {
+            group.Stopping = true;
+            group.End(lost);
+        }
+
+        await RestartProcessOfAsync(entry);
+
+        return (OperationResult.Failed, $"The plugin could not save what its stop code changed. {lost} {(entry.State == PluginState.Active ? "The same version runs again." : entry.Detail)}");
+    }
+
+    /// <summary>Asks the plugin for a save of all or nothing. Returns why the save is not confirmed, or null.</summary>
+    private async Task<string?> SaveByAsync(Operation operation, Entry entry, Group group, InvokeKind kind)
+    {
+        lock (entry.EventGate) {
+            (entry.WholeSaved, entry.Refused) = (false, []);
+        }
+
+        var reply = await group.InvokeAsync(entry, kind, [], _options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(_options.StopSeconds));
+
+        lock (_lock) {
+            lock (entry.EventGate) {
+                operation.Refused = entry.Refused.Select(row => new RefusedLine(row.Table < entry.Tables.Length ? entry.Tables[row.Table].Name : "", row.PlayerId, row.Reason)).ToArray();
+
+                return group.HasEnded ? "The plugin process ended."
+                    : reply is not { } answer ? $"It did not finish in {_options.StopSeconds} seconds."
+                    : operation.Refused.Length > 0 ? $"The database refused {operation.Refused.Length} {(operation.Refused.Length == 1 ? "row" : "rows")}."
+                    : answer.Status != 1 ? answer.Error
+                    : entry is { HasPlayerData: true, WholeSaved: false } ? "The save was not confirmed."
+                    : null;
+            }
+        }
     }
 
     private async Task<(OperationResult, string)?> RunStartAsync(Operation operation)
@@ -445,7 +516,7 @@ internal sealed partial class PluginManager
             ran = operation != null && history!.Runs > operation.RunsBefore,
             savedEvent = saved,
             doneEvent = done,
-            refused = Array.Empty<string>(),
+            refused = operation?.Refused.Take(MostRefusedShown) ?? [],
             sdk = PluginManifest.HostSdk,
         }, StatusJson);
     }
@@ -458,6 +529,9 @@ internal sealed partial class PluginManager
             return (entry.SavedEvent, entry.DoneEvent);
         }
     }
+
+    /// <summary>A row that kept a save from being confirmed, as the status shows it.</summary>
+    private sealed record RefusedLine(string Table, int Player, string Reason);
 
     /// <summary>One command with a number. Its fields change under the lock of the manager.</summary>
     /// <param name="runsBefore">How many processes had got the plugin when the operation began.</param>
@@ -473,6 +547,10 @@ internal sealed partial class PluginManager
         public OperationResult Result;
         public string Reason = "";
         public volatile bool CancelAsked;
+        public RefusedLine[] Refused = [];
+
+        /// <summary>True for a stop that failed after the stop code ran. It keeps nothing off any more.</summary>
+        public bool GaveUp;
     }
 
     /// <summary>What happened to a plugin id since the emulator started. It stays when the files of the plugin are gone for a while.</summary>
@@ -497,7 +575,7 @@ internal sealed partial class PluginManager
 
         /// <summary>The last stop that has not ended. It took over every stop before it.</summary>
         private Operation? LastStop =>
-            Operations.LastOrDefault(operation => operation is { IsStart: false, Result: OperationResult.Running or OperationResult.Done });
+            Operations.LastOrDefault(operation => operation is { IsStart: false, GaveUp: false, Result: OperationResult.Running or OperationResult.Done });
 
         /// <summary>The stop that keeps the plugin off, or null. A start of the owner goes on, and so does a start that names no stop or this one.</summary>
         public Operation? Holding =>

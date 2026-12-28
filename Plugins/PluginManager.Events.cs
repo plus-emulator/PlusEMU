@@ -119,7 +119,8 @@ internal sealed partial class PluginManager
 
             // A plugin that takes no events at this moment starts or stops. A command would run before the events that wait for it.
             // A ready signal also goes out with the next list of players.
-            if (!entry.Delivering) {
+            // A pause can be undone. The signal then waits for that.
+            if (!entry.Delivering && !(entry.Paused && type == EventItem.ClientReady)) {
                 return false;
             }
 
@@ -130,7 +131,7 @@ internal sealed partial class PluginManager
                 return false;
             }
 
-            if (entry is { Pumping: false, Pending.Count: 0 }) {
+            if (entry is { Delivering: true, Pumping: false, Pending.Count: 0 }) {
                 if (!group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body))) {
                     return false;
                 }
@@ -431,16 +432,22 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <summary>The plugin stored everything up to this event. The emulator no longer keeps those events.</summary>
-    /// <param name="whole">False when the database refused a row of the save.</param>
-    private static void Saved(Entry entry, ulong lastEvent, bool whole)
+    /// <summary>The plugin stored everything up to the last event of the save. The emulator no longer keeps those events.</summary>
+    private static void Saved(Entry entry, PlayerDataSave save, RefusedRow[] refused)
     {
         lock (entry.EventGate) {
-            if (whole) {
-                entry.SavedEvent = Math.Max(entry.SavedEvent, lastEvent);
+            if (save.Whole) {
+                (entry.WholeSaved, entry.Refused) = (refused.Length == 0, refused);
             }
 
-            while (entry.Unsaved.TryPeek(out var item) && item.Sequence <= lastEvent) {
+            if (refused.Length == 0) {
+                entry.SavedEvent = Math.Max(entry.SavedEvent, save.LastEvent);
+            }
+            else if (save.Whole) {
+                return;
+            }
+
+            while (entry.Unsaved.TryPeek(out var item) && item.Sequence <= save.LastEvent) {
                 entry.Unsaved.Dequeue();
             }
         }
@@ -514,6 +521,26 @@ internal sealed partial class PluginManager
         }
     }
 
+    /// <summary>Holds the events of a plugin that runs. What waits stays in line, so the plugin can go on as if nothing happened.</summary>
+    private static void HoldEvents(Entry entry)
+    {
+        lock (entry.EventGate) {
+            entry.DeliveryRun++;
+            entry.Delivering = false;
+            entry.Pumping = false;
+            entry.Paused = true;
+        }
+    }
+
+    private void ResumeEvents(Entry entry)
+    {
+        lock (entry.EventGate) {
+            entry.Paused = false;
+            entry.Delivering = true;
+            Pump(entry);
+        }
+    }
+
     /// <summary>A new process of the plugin counts what it handled from zero. Runs under the event gate.</summary>
     private static void ForgetHandled(Entry entry)
     {
@@ -539,6 +566,7 @@ internal sealed partial class PluginManager
             entry.DeliveryRun++;
             entry.Delivering = false;
             entry.Pumping = false;
+            entry.Paused = false;
             entry.RowsSent.Clear();
 
             // The list of players, and the rows of players who left, are sent again at the next start.
@@ -560,6 +588,7 @@ internal sealed partial class PluginManager
             entry.DeliveryRun++;
             entry.Delivering = false;
             entry.Pumping = false;
+            entry.Paused = false;
             entry.Overloaded = false;
             entry.Pending.Clear();
             entry.WaitingInvokes = 0;

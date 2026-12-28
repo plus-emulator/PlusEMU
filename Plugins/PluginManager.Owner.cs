@@ -67,6 +67,14 @@ internal sealed partial class PluginManager
             await group.StopPluginAsync(entry, TimeSpan.FromSeconds(_options.StopSeconds));
         }
 
+        await EndEntryAsync(entry, detail);
+    }
+
+    /// <summary>Takes a plugin that has stopped out of its process, and ends the process when no other plugin is in it.</summary>
+    /// <param name="saved">True after a confirmed save. Nothing of the plugin may run after it, so the process ends at once.</param>
+    private async Task EndEntryAsync(Entry entry, string detail, bool saved = false)
+    {
+        var group = entry.Group;
         bool lastOfGroup;
 
         lock (_lock) {
@@ -81,6 +89,11 @@ internal sealed partial class PluginManager
         }
 
         if (lastOfGroup) {
+            if (saved) {
+                group!.Stopping = true;
+                group.End(detail);
+            }
+
             await StopGroupsAsync([group!]);
         }
     }

@@ -18,6 +18,7 @@ internal sealed class PluginQueue
     private Task? _currentTask;
     private long _currentStarted;
     private long _looseStarted;
+    private bool _closed;
 
     public PluginQueue(string name)
     {
@@ -69,11 +70,14 @@ internal sealed class PluginQueue
         return finished.Task;
     }
 
+    /// <summary>Ends the queue after the item that calls this. What still waits never runs.</summary>
+    public void Close() => _closed = true;
+
     private void Run()
     {
         SynchronizationContext.SetSynchronizationContext(_context);
 
-        while (true) {
+        while (!_closed) {
             if (_current == null && _waiting.TryDequeue(out var next)) {
                 Start(next);
 

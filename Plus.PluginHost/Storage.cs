@@ -312,58 +312,65 @@ internal sealed class PlayerDataStore(IReadOnlyList<TableModel> tables)
         }
     }
 
-    /// <summary>
-    /// The rows that differ from what is saved, and what to do when the emulator has answered the save.
-    /// The answer names the rows that the emulator left out. Such a row is not sent again until it changes.
-    /// </summary>
-    public (PlayerDataRow[] Rows, Action<IReadOnlyCollection<(ushort Table, int Player)>> Stored) Changed()
+    /// <summary>The rows that differ from what is saved. A row that was refused is one of them until its value fits.</summary>
+    public Changes Changed()
     {
         lock (_lock) {
-            var changed = new List<((ushort Table, int Player) Key, Held Held, Cell[] Cells)>();
-            var rows = new List<PlayerDataRow>();
+            var changed = new List<Change>();
 
             foreach (var (key, held) in _rows) {
                 var cells = tables[key.Table].Cells(held.Row);
 
-                if (!cells.AsSpan().SequenceEqual(held.Saved) && (held.Refused == null || !cells.AsSpan().SequenceEqual(held.Refused))) {
-                    changed.Add((key, held, cells));
-                    rows.Add(new(key.Table, key.Player, true, cells));
+                if (!cells.AsSpan().SequenceEqual(held.Saved)) {
+                    changed.Add(new(key, held, cells, held.Refused != null && cells.AsSpan().SequenceEqual(held.Refused)));
                 }
             }
 
-            var leaving = _leaving.ToArray();
-
-            return (rows.ToArray(), refused =>
-            {
-                lock (_lock) {
-                    foreach (var (key, held, cells) in changed) {
-                        if (refused.Contains(key)) {
-                            held.Refused = cells;
-                        }
-                        else {
-                            held.Saved = cells;
-                            held.Refused = null;
-                        }
-                    }
-
-                    // A player who logged in again, or out a second time, since this save started keeps the rows.
-                    foreach (var (player, leave) in leaving) {
-                        if (_leaving.TryGetValue(player, out var current) && current == leave) {
-                            _leaving.Remove(player);
-                            _arrived.Remove(player);
-
-                            foreach (var key in _rows.Keys.Where(key => key.Player == player).ToList()) {
-                                _rows.Remove(key);
-                            }
-                        }
-                    }
-                }
-            }
-            );
+            return new(changed, _leaving.ToArray());
         }
     }
 
-    private sealed class Held(object row, Cell[] saved)
+    /// <summary>Notes the answer to a save.</summary>
+    /// <param name="refused">The rows that the emulator did not store.</param>
+    /// <param name="stored">False when no row at all was stored, because one was refused.</param>
+    public void Answered(Changes changes, IReadOnlyCollection<(ushort Table, int Player)> refused, bool stored)
+    {
+        lock (_lock) {
+            foreach (var (key, held, cells, _) in changes.Rows) {
+                if (refused.Contains(key)) {
+                    held.Refused = cells;
+                }
+                else if (stored) {
+                    held.Saved = cells;
+                    held.Refused = null;
+                }
+            }
+
+            if (!stored) {
+                return;
+            }
+
+            // A player who logged in again, or out a second time, since this save started keeps the rows. So does one with a refused row.
+            foreach (var (player, leave) in changes.Leaving) {
+                if (_leaving.TryGetValue(player, out var current) && current == leave && !refused.Any(row => row.Player == player)) {
+                    _leaving.Remove(player);
+                    _arrived.Remove(player);
+
+                    foreach (var key in _rows.Keys.Where(key => key.Player == player).ToList()) {
+                        _rows.Remove(key);
+                    }
+                }
+            }
+        }
+    }
+
+    /// <param name="Again">True when the emulator refused these same cells before.</param>
+    public readonly record struct Change((ushort Table, int Player) Key, Held Held, Cell[] Cells, bool Again);
+
+    /// <summary>What one save has to store, and the players whose rows go after it.</summary>
+    public sealed record Changes(IReadOnlyList<Change> Rows, KeyValuePair<int, long>[] Leaving);
+
+    public sealed class Held(object row, Cell[] saved)
     {
         public object Row { get; } = row;
 

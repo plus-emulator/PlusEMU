@@ -81,6 +81,10 @@ internal sealed partial class PluginManager
                 return [];
             }
 
+            if (part.Whole && member.EventsSent > 0 && part.LastEvent < member.SentEvent) {
+                throw new PluginStorageException("The save does not include the last event that the plugin got.");
+            }
+
             rows = member.SaveRows.ToArray();
             member.SaveOf = default;
             member.SaveRows = [];
@@ -95,9 +99,9 @@ internal sealed partial class PluginManager
                 throw new PluginStorageException("This save is older than what the plugin has now. It was not stored.");
             }
 
-            var refused = await storage.SavePlayerDataAsync(member.Manifest.Id, part.LastEvent, rows);
+            var refused = await storage.SavePlayerDataAsync(member.Manifest.Id, part.LastEvent, rows, part.TooLarge, part.Whole);
             member.LastSave = (group, part.Save);
-            Saved(member, part.LastEvent, whole: refused.Length == 0);
+            Saved(member, part, refused);
 
             return WireCodec.Encode(new SaveResult(refused));
         }
@@ -127,7 +131,8 @@ internal sealed partial class PluginManager
                     plugin, Stopwatch.GetElapsedTime(started).TotalSeconds);
             }
 
-            var saved = await storage.LastEventAsync(plugin);
+            var last = await storage.LastEventAsync(plugin);
+            var saved = await storage.SavedEventAsync(plugin);
             var hasPlayerData = tables.Any(table => table.PlayerData);
 
             // The process can also end while the tables change. A plugin gets its next process under this lock.
@@ -141,9 +146,8 @@ internal sealed partial class PluginManager
                     member.HasPlayerData = hasPlayerData;
 
                     // Event numbers go on from the last save, also after a restart of the emulator.
-                    if (member.Sequence < saved) {
-                        member.Sequence = saved;
-                    }
+                    member.Sequence = Math.Max(member.Sequence, last);
+                    member.SavedEvent = Math.Max(member.SavedEvent, saved);
                 }
 
                 // The plugin hears of every login and logout, so the rows of a player are loaded and saved at the right time.

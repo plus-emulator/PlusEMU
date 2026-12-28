@@ -876,6 +876,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public bool Pumping;
         public bool Overloaded;
 
+        /// <summary>True while the plugin runs and its events are held for a stop that can still be undone.</summary>
+        public bool Paused;
+
         /// <summary>Goes up each time delivery starts or stops, so work of an earlier start does not send anything.</summary>
         public int DeliveryRun;
 
@@ -885,6 +888,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public ulong SentEvent;
         public ulong DoneEvent;
         public ulong SavedEvent;
+
+        /// <summary>The answer to the last save that stores all rows or none.</summary>
+        public bool WholeSaved;
+        public RefusedRow[] Refused = [];
         public TableSchema[] Tables = [];
 
         /// <summary>Saves and row reads of the plugin's player data run one after the other. So a read never sees less than a save that is on its way.</summary>

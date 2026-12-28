@@ -184,10 +184,10 @@ Rules:
 - `network` lists the hosts that the server part or the client part talks to, other than the hotel. An empty list means none.
 - `backTo` is a promise about a range: every published version from `backTo` up to the one before this version can still read the saved data after this version ran. The reviewer sets it and checks the whole range. When it is the same as `version`, there is no way back.
 - `automatic` says that hotels may take this version by themselves. The reviewer sets `false` for a version that does something at its start that cannot be taken back, such as a change to saved data or a payout to all players.
-- `holds` of a theme is `values`, `css` or `code` (section 12).
+- `holds` of a theme is `values`, `css` or `code` (section 12). The registry works it out from the files. The Manager works it out again from the unpacked files and refuses a theme that holds more than it says.
 - `plugin.json` and `theme.json` keep their format and their meaning. The emulator and Volt do not read `package.json`.
 - The build reads the manifest inside the server DLL and refuses a package where it differs from `package.json`. The emulator checks the same when it loads the DLL.
-- A package may hold any file inside its part folders that passes the type and size rules the Manager has for uploads. The Manager works out the receipt from the unpacked files: every path with its size and hash.
+- A package may hold any file inside its part folders that passes the type and size rules the Manager has for uploads. The Manager works out the receipt from the bytes while it unpacks them, not from a second look at the folder. After it moved a part into its place it compares the folder with the receipt. The receipt holds every path with its size and hash.
 
 ### 6.3 Hotel resources
 
@@ -314,11 +314,22 @@ The registry is a repository of [The Update Framework](https://theupdateframewor
   - The timestamp role has exactly two keys and needs both. The snapshot role has exactly one key. So a replaced key always makes the older lists fail.
   - No role names the same key twice, also not under two ids.
   - Hashed file names are on.
+  - A root file names its repository: `"plus": { "repository": "marketplace" }` or `"host"`. The Manager and `plus-verify` refuse a root file that names another one or none. So a file server can never hand a hotel the root file of the other repository, also when the same people hold the root keys of both.
+  - A root key that was replaced never comes back, like the keys of the other roles.
 - **Rules for the signing tool:**
   - A key is replaced, never only dropped.
-  - A list is never signed a second time under the same number.
+  - A root, targets or snapshot list is never signed a second time under the same number with other content. The tool keeps a record of what it signed. It writes the signed bytes to a safe place before it writes the record, so a run that broke off can be finished with the same bytes. A record is made only when the tool is told to make one, and only one run uses it at a time.
+  - The tool does not sign lists when its copy of the site is behind its record, or when the newest lists on the site do not carry valid signatures. It builds the catalog again from the registry and refuses to sign a catalog file that differs from it. It prints every change of a state and of the owners before it signs.
+  - A host file never gets other bytes under a name that was signed. A signed host file is taken away only when the signer names it.
   - To get hotels free of a very high targets number, one root file replaces the targets key together with the snapshot key or a timestamp key. The targets number of a hotel goes down in no other case.
   - A block of a range of versions or of an owner is written into the catalog version by version.
+- **Rules for a timestamp job.** A job keeps no list of what it signed, only the highest number. It signs a timestamp only when all of this is true:
+  - The number is one higher than the number of the published timestamp, and the published timestamp carries both signatures. The number is not lower than the highest number this job signed.
+  - It names the snapshot the job was given. That snapshot carries a valid signature and is not older than the one the published timestamp names.
+  - It ends between 12 hours and one day from now.
+  - It holds no signature of a key that the root file does not trust for the timestamp.
+
+  So one stolen key cannot make the other job sign a high number, an old snapshot or a list that ends at once, and cannot leave the other job unable to sign the next honest list. After a root file that replaces a timestamp key, the first timestamp is started by the signer with the number that follows the last published one.
 - Each of the two timestamp jobs gets the snapshot it must sign through its own safe path from the signing tool. It never signs what the download server gives it. The two jobs share no login, no key and no service. The host repository has two timestamp jobs in the same way.
 - When one of the two services is down, no new timestamp appears. After a day hotels install and update nothing until it is back. They keep running.
 
@@ -500,7 +511,7 @@ Rules of the emulator, on every way a plugin can start: its own start, a start c
 7. A plugin that neither the list nor a marker names is an uploaded plugin and starts as today.
 8. A marketplace plugin always runs in a process of its own.
 
-At its start and before every job, the Manager compares its receipts with the list and the markers and writes again what is missing. A folder that lost both its marker and its entry looks like an upload to the emulator. Only a restore or a copy by hand can do that, and the restore rule of section 15 puts both back before the emulator starts.
+At its start and before every job, the Manager compares its receipts with the list and the markers and writes again what is missing. It writes a marker only into a folder whose files have the hash of its receipt, and it never writes `on` for an entry it did not find as `on`. It knows a block from its own database, so a list that is broken or gone comes back with every block in it. It keeps a copy of a broken list. The upload pages refuse the id of a marketplace package. A folder that lost both its marker and its entry looks like an upload to the emulator. Only a restore or a copy by hand can do that, and the restore rule of section 15 puts both back before the emulator starts.
 
 The Manager writes the list by putting a finished file in its place, so the emulator never reads half a file. The Manager can write it while the emulator is down. A block is in the list before the Manager does anything else.
 
@@ -523,7 +534,7 @@ How the commands meet each other:
 
 - **A stop holds.** After a stop the plugin stays off until a start, a cancel, or the owner's `enable` or `reload` on the console. A start that the emulator refuses before a process got the files ends no stop: the stop holds on and keeps its result.
 - **A cancel of a stop brings the plugin back.** When the stop ended a plugin that ran, the cancel reads the folder and the start list again and starts the plugin when the list allows it. That is also so after a start that failed.
-- **A second stop takes over the first.** A stop of a plugin that another stop holds remembers that the plugin ran. A cancel of the stop that holds last brings the plugin back.
+- **A second stop takes over the first.** A stop of a plugin that another stop holds remembers that the plugin ran. A cancel of the stop that holds last brings the plugin back. A start that follows a stop names the stop that holds last.
 - **A start is the owner's word.** It removes an "off" that the owner set on the console. It does that before the process starts, so a start never fails while the plugin runs.
 - **A result is what runs.** `done` for a start means that the process runs and the plugin is `Active`. A cancel that meets a start which just finished leaves no plugin shown as `Active` without a process.
 - **Order.** The emulator takes the commands in the order in which it got them.
@@ -767,9 +778,9 @@ uploads = true
 hotel_updates = true
 ```
 
-- The installer writes the file. Without the file everything is allowed. A file the Manager cannot read or understand allows nothing, and the page says so.
+- The installer writes the file. Without the file everything is allowed. A file the Manager cannot read or understand allows nothing, and the page says so. An empty file is such a file. A key that a file leaves out is allowed.
 - The Manager reads the file for each request, when a job starts, and once more before files move.
-- `uploads` also covers the pages that upload a theme or a plugin today. Clothes and furniture files are no code, so this limit does not cover them.
+- `uploads` also covers the pages that upload a theme or a plugin today. Clothes and furniture files are no code, so this limit does not cover them. The pages for such files never write into the folders of themes and plugins or into the client settings.
 - `hotel_updates = false` means that the Manager does not check for and does not install updates of the hotel software. The administrator still can, with the update command on the server.
 - All five set to off or false is the one switch for "nothing changes this server from outside".
 

@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Dapper;
+using MySqlConnector;
 using Plus.HabboHotel.Quests;
 using Plus.Plugins.Storage;
 
@@ -11,7 +12,8 @@ internal sealed partial class PluginPurge
 {
     /// <summary>Counts what belongs to a plugin and what points at it. It changes nothing.</summary>
     /// <param name="folders">What the plugin has on the disk.</param>
-    public async Task<(IReadOnlyList<PurgeItem> Items, PurgeTotals Totals)> SurveyAsync(PluginInstallation plugin, IReadOnlyList<PurgeItem> folders)
+    /// <param name="countPlayers">False when nobody reads the number of players.</param>
+    public async Task<(IReadOnlyList<PurgeItem> Items, PurgeTotals Totals)> SurveyAsync(PluginInstallation plugin, IReadOnlyList<PurgeItem> folders, bool countPlayers = true)
     {
         using var connection = _database.Connection();
         connection.Open();
@@ -33,9 +35,12 @@ internal sealed partial class PluginPurge
             .Concat(await CountedAsync(connection, PurgeKind.SavedEvent, "plugin_storage_state", plugin.Id))
             .ToList();
 
+        var players = countPlayers ? await PlayersAsync(tables) : 0;
+
         return (items, Count(items) with
         {
-            Players = await PlayersAsync(connection, tables),
+            Players = players ?? 0,
+            PlayersUnknown = players == null,
             Furni = await FurniThatStayAsync(connection, furniture, registrations),
         });
     }
@@ -123,7 +128,7 @@ internal sealed partial class PluginPurge
             var total = 0L;
 
             foreach (var (_, sql) in group) {
-                total += await connection.ExecuteScalarAsync<long>(sql, values, transaction);
+                total += await connection.ExecuteScalarAsync<long>(sql, values, transaction, SecondsForATable);
             }
 
             if (total > 0) {
@@ -152,7 +157,7 @@ internal sealed partial class PluginPurge
 
         foreach (var name in await TableNamesAsync(connection, plugin)) {
             var others = await UsesOfTableAsync(connection, name);
-            tables.Add(new(PurgeKind.Table, name, await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM `{name}`")) { Keep = InUse(others)?.Why ?? PluginReason.None, Uses = others });
+            tables.Add(new(PurgeKind.Table, name, await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM `{name}`", commandTimeout: SecondsForATable)) { Keep = InUse(others)?.Why ?? PluginReason.None, Uses = others });
         }
 
         return tables;
@@ -163,13 +168,21 @@ internal sealed partial class PluginPurge
         [("tables", "SELECT COUNT(DISTINCT TABLE_SCHEMA, TABLE_NAME) FROM information_schema.KEY_COLUMN_USAGE WHERE REFERENCED_TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME = @table AND TABLE_NAME <> @table")],
         new { table });
 
-    private static async Task<long> PlayersAsync(IDbConnection connection, List<PurgeItem> tables)
+    /// <summary>Null when the count takes longer than a question to the database may take. It has a connection of its own, because a count that was ended can leave one that is of no use.</summary>
+    private async Task<long?> PlayersAsync(List<PurgeItem> tables)
     {
+        Checkpoint?.Invoke("before players");
+        using var connection = _database.Connection();
         var withPlayers = (await connection.QueryAsync<string>("SELECT TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND CONSTRAINT_NAME = 'PRIMARY' AND COLUMN_NAME = @column",
             new { column = PluginTable.PlayerIdColumn })).ToHashSet(StringComparer.Ordinal);
         var parts = tables.Where(table => table.Goes && withPlayers.Contains(table.Name)).Select(table => $"SELECT `{PluginTable.PlayerIdColumn}` FROM `{table.Name}`").ToList();
 
-        return parts.Count == 0 ? 0 : await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM ({string.Join(" UNION ", parts)}) players");
+        try {
+            return parts.Count == 0 ? 0 : await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM ({string.Join(" UNION ", parts)}) players");
+        }
+        catch (MySqlException e) when (e.ErrorCode == MySqlErrorCode.CommandTimeoutExpired) {
+            return null;
+        }
     }
 
     /// <param name="table"><c>server_settings</c> or <c>server_locale</c>.</param>
@@ -178,11 +191,11 @@ internal sealed partial class PluginPurge
 
     /// <summary>The names in a column that start with exactly this text. The database compares without regard to case and accents, so the last word is here.</summary>
     private static async Task<List<string>> NamesAsync(IDbConnection connection, IDbTransaction? transaction, string table, string column, string prefix) =>
-        (await connection.QueryAsync<string>($"SELECT DISTINCT `{column}` FROM `{table}` WHERE LEFT(`{column}`, @length) = @prefix", new { length = prefix.Length, prefix }, transaction))
+        (await connection.QueryAsync<string>($"SELECT DISTINCT `{column}` FROM `{table}` WHERE LEFT(`{column}`, @length) = @prefix", new { length = prefix.Length, prefix }, transaction, SecondsForATable))
         .Where(name => name.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToList();
 
     private static async Task<List<PurgeItem>> CountedAsync(IDbConnection connection, PurgeKind kind, string table, string plugin) =>
-        await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM `{table}` WHERE plugin_id = @plugin", new { plugin }) is > 0 and var rows ? [new(kind, plugin, rows)] : [];
+        await connection.ExecuteScalarAsync<long>($"SELECT COUNT(*) FROM `{table}` WHERE plugin_id = @plugin", new { plugin }, commandTimeout: SecondsForATable) is > 0 and var rows ? [new(kind, plugin, rows)] : [];
 
     private static async Task<IEnumerable<PurgeItem>> ResourcesAsync(IDbConnection connection, string plugin) =>
         (await connection.QueryAsync<(long Id, string Name)>("SELECT target_id, name FROM plugin_records WHERE kind = 'resource' AND plugin_id = @plugin ORDER BY target_id", new { plugin }))
@@ -202,7 +215,7 @@ internal sealed partial class PluginPurge
 
     private static async Task<long> FurniThatStayAsync(IDbConnection connection, List<PurgeItem> furniture, List<PurgeItem> registrations) =>
         await connection.ExecuteScalarAsync<long>("SELECT COUNT(*) FROM items JOIN furniture ON furniture.id = items.base_item WHERE furniture.id IN @rows OR furniture.interaction_type IN @names",
-            new { rows = furniture.Select(row => row.Target).ToArray(), names = registrations.Select(registration => registration.Name).ToArray() });
+            new { rows = furniture.Select(row => row.Target).ToArray(), names = registrations.Select(registration => registration.Name).ToArray() }, commandTimeout: SecondsForATable);
 
     /// <summary>Writes down which plugin registered the keys. Without this a purge keeps them.</summary>
     public void NoteKeys(string plugin, IReadOnlyList<string> keys)

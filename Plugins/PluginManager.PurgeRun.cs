@@ -100,7 +100,7 @@ internal sealed partial class PluginManager
             }
 
             var named = purge.Items(plan);
-            var (now, _) = await purge.SurveyAsync(plan.Plugin, PurgeFolders(plan.Plugin));
+            var (now, _) = await purge.SurveyAsync(plan.Plugin, PurgeFolders(plan.Plugin), countPlayers: false);
 
             if (now.Any(item => item.Goes && named.FirstOrDefault(known => (known.Kind, known.Name, known.Target) == (item.Kind, item.Name, item.Target)) is var known && (known == null || known.Count < item.Count))) {
                 return new(ReasonCode.PlanOutdated, "The plugin has more data than the plan names. Make the plan again.");

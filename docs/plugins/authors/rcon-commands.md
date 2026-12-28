@@ -224,7 +224,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 
 ## Delete the data of a plugin
 
-`plugins purge` deletes what a marketplace plugin left behind. [Uninstalling a plugin](uninstalling.md) says what goes and what stays. It is on the console and, with a secret, over RCON. The chat command does not have it.
+`plugins purge` deletes what a marketplace plugin left behind. [Uninstalling a plugin](uninstalling.md) says what goes and what stays. It is on the console and, with a secret, over RCON. An `estimate`, a `plan` and a `run` count the rows of the plugin first, so with very large tables the answer can take minutes. The chat command does not have it.
 
 | Command | What it does |
 |---|---|
@@ -257,7 +257,7 @@ Every answer has the same fields. Over RCON it is an object in `result`:
 ```json
 {"id": "fishing", "boot": "c41d5e0f9a2b7788", "install": 3, "removal": "7f31", "result": "planned", "reason": "", "reasonCode": "",
  "step": "", "begun": false, "code": "0f3c...", "codeSeconds": 300,
- "totals": {"tables": 2, "rows": 1311, "players": 1204, "settings": 3, "texts": 5, "keys": 2, "rankRights": 2, "playerRights": 0, "rankLimits": 1,
+ "totals": {"tables": 2, "rows": 1311, "players": 1204, "playersUnknown": false, "settings": 3, "texts": 5, "keys": 2, "rankRights": 2, "playerRights": 0, "rankLimits": 1,
   "onceKeys": 87, "furniture": 1, "catalog": 0, "wiredBoxes": 1, "interactions": 1, "balls": 0, "folders": 3,
   "keptFurniture": 1, "keptKeys": 0, "keptOther": 0, "furni": 214},
  "page": 1, "pages": 1,
@@ -296,6 +296,7 @@ A `plan` or `run` with the number of a purge that runs, is done or was cancelled
 | In `totals` | What it counts |
 |---|---|
 | `tables`, `rows`, `players` | The tables that go, their rows, and the players who have a row in one of them. |
+| `playersUnknown` | True when the count of the players took too long. `players` is 0 then, and there can be many. |
 | `settings`, `texts`, `onceKeys` | What goes of each. |
 | `keys`, `rankRights`, `playerRights`, `rankLimits` | The permission keys that go, and what ranks and single players hold of them. |
 | `furniture`, `catalog`, `wiredBoxes`, `interactions`, `balls`, `folders` | What goes of each. |

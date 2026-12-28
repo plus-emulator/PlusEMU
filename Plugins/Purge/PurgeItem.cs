@@ -64,6 +64,9 @@ internal sealed record PurgeTotals
 
     /// <summary>The players who have at least one row in a table of the plugin with the player in its key.</summary>
     public long Players { get; init; }
+
+    /// <summary>True when the count of the players took too long. <see cref="Players"/> is 0 then.</summary>
+    public bool PlayersUnknown { get; init; }
     public long Settings { get; init; }
     public long Texts { get; init; }
     public long Keys { get; init; }

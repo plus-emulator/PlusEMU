@@ -324,7 +324,8 @@ internal sealed partial class PluginManager
             entry = _entries.GetValueOrDefault(id);
             var outcome = entry?.State switch
             {
-                PluginState.Active => "The version from before it runs again.",
+                // A process that ended at the start is started again, like after every crash.
+                PluginState.Active or PluginState.Starting or PluginState.Restarting => "The version from before it runs again.",
                 PluginState.Failed => $"The version from before it did not start. {entry.Detail}",
                 _ => $"The plugin stays off. {entry?.Detail ?? Absent(id)}",
             };

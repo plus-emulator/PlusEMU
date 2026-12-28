@@ -624,10 +624,11 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
-    private void Activate(Entry member)
+    private void Activate(Entry member, Group group)
     {
         lock (_lock) {
-            if (member.State != PluginState.Starting) {
+            // A plugin that says "started" while its process is ended does not run.
+            if (member.State != PluginState.Starting || member.Group != group || group.Stopping || group.HasEnded) {
                 return;
             }
 

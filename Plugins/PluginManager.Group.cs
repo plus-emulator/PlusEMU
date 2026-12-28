@@ -50,6 +50,10 @@ internal sealed partial class PluginManager
         public bool OverMemoryLimit;
 
         public bool HasEnded => Volatile.Read(ref _ended) != 0;
+
+        /// <summary>True until the process has ended or was told to end.</summary>
+        public bool Runs => !Stopping && !HasEnded && Child is { HasExited: false };
+
         public string? EndReason => Volatile.Read(ref _endReason);
         public DateTimeOffset? AllActiveSince;
 
@@ -346,7 +350,7 @@ internal sealed partial class PluginManager
                     _manager.Fail(member, $"The plugin did not start in {_manager._options.StartSeconds} seconds.");
                 }
                 else if (reply.Status == 1) {
-                    _manager.Activate(member);
+                    _manager.Activate(member, this);
                     NoteWhenAllStarted();
                 }
                 else {

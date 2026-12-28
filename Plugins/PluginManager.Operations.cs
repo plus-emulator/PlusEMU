@@ -8,6 +8,7 @@ namespace Plus.Plugins;
 internal sealed partial class PluginManager
 {
     private const string StartedAgain = "The plugin started again.";
+    private const string BrokeOff = "The operation failed in the emulator. The log has the error.";
     private const string UnknownState = "Unknown";
 
     private static readonly JsonSerializerOptions StatusJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -43,12 +44,15 @@ internal sealed partial class PluginManager
     public string StopOperation(string id, string number, bool now)
     {
         Operation operation;
+        Task turn;
         Group? ending = null;
 
         lock (_lock) {
             if (!TryBegin(id, number, isStart: false, out operation)) {
                 return Status(operation.Plugin, operation);
             }
+
+            turn = _gate.WaitAsync();
 
             if (_entries.TryGetValue(id, out var entry)) {
                 operation.WasRunning = IsOn(entry.State);
@@ -61,8 +65,8 @@ internal sealed partial class PluginManager
             }
         }
 
+        InTurn(operation, turn, () => RunStopAsync(operation, now, ending));
         ending?.End(StoppedBy(operation));
-        InTurn(operation, () => RunStopAsync(operation, now, ending));
 
         return StatusOf(operation);
     }
@@ -72,6 +76,7 @@ internal sealed partial class PluginManager
     public string StartOperation(string id, string number, string? after)
     {
         Operation operation;
+        Task turn;
 
         lock (_lock) {
             if (!TryBegin(id, number, isStart: true, out operation)) {
@@ -83,9 +88,11 @@ internal sealed partial class PluginManager
 
                 return Status(id, operation);
             }
+
+            turn = _gate.WaitAsync();
         }
 
-        InTurn(operation, () => RunStartAsync(operation));
+        InTurn(operation, turn, () => RunStartAsync(operation));
 
         return StatusOf(operation);
     }
@@ -95,7 +102,7 @@ internal sealed partial class PluginManager
     {
         Operation? operation;
         Group? ending = null;
-        var startAgain = false;
+        Task? turn = null;
 
         lock (_lock) {
             if (!_operations.TryGetValue(number, out operation)) {
@@ -112,14 +119,17 @@ internal sealed partial class PluginManager
             }
             else if (operation is { IsStart: false, Result: OperationResult.Done }) {
                 Settle(operation, OperationResult.Cancelled, "");
-                startAgain = operation.WasRunning;
+
+                if (operation.WasRunning) {
+                    turn = _gate.WaitAsync();
+                }
             }
         }
 
         ending?.End(CancelledBy(operation));
 
-        if (startAgain) {
-            InTurn(operation, () => Task.FromResult<(OperationResult, string)?>(null));
+        if (turn != null) {
+            InTurn(operation, turn, () => Task.FromResult<(OperationResult, string)?>(null));
         }
 
         return StatusOf(operation);
@@ -128,6 +138,8 @@ internal sealed partial class PluginManager
     private static string StoppedBy(Operation operation) => $"Stopped by the operation {operation.Number}.";
 
     private static string CancelledBy(Operation operation) => $"The operation {operation.Number} was cancelled.";
+
+    private static bool Runs(Entry entry) => entry is { State: PluginState.Active, Group.Runs: true };
 
     private static bool IsOn(PluginState state) => state is PluginState.Active or PluginState.Starting or PluginState.Restarting;
 
@@ -158,10 +170,11 @@ internal sealed partial class PluginManager
     /// Runs the work of an operation when it is its turn. Only one change of plugins runs at a time.
     /// After a stop that was cancelled, the plugin starts again.
     /// </summary>
+    /// <param name="turn">The place in the gate. It is taken in one step with the number, so the commands keep their order.</param>
     /// <param name="work">Returns the result, or null when the operation has one already.</param>
-    private void InTurn(Operation operation, Func<Task<(OperationResult Result, string Reason)?>> work) => _ = Task.Run(async () =>
+    private void InTurn(Operation operation, Task turn, Func<Task<(OperationResult Result, string Reason)?>> work) => _ = Task.Run(async () =>
     {
-        await _gate.WaitAsync();
+        await turn;
 
         try {
             if (await work() is var (result, reason)) {
@@ -176,11 +189,22 @@ internal sealed partial class PluginManager
         }
         catch (Exception e) {
             _logger.LogError(e, "The operation {Operation} of the plugin {Plugin} failed", operation.Number, operation.Plugin);
+            Group? left = null;
 
             lock (_lock) {
-                if (operation.Result == OperationResult.Running) {
-                    Settle(operation, OperationResult.Failed, "The operation failed in the emulator. The log has the error.");
+                if (_entries.TryGetValue(operation.Plugin, out var entry) && entry.State == PluginState.Starting) {
+                    Fail(entry, BrokeOff);
+                    left = entry.Group is { Members.Count: 1 } group ? group : null;
                 }
+
+                if (operation.Result == OperationResult.Running) {
+                    Settle(operation, OperationResult.Failed, BrokeOff);
+                }
+            }
+
+            if (left != null) {
+                left.Stopping = true;
+                left.End(BrokeOff);
             }
         }
         finally {
@@ -231,7 +255,7 @@ internal sealed partial class PluginManager
                 return (OperationResult.Failed, problem);
             }
 
-            if (_entries.TryGetValue(id, out entry) && entry.State == PluginState.Active) {
+            if (_entries.TryGetValue(id, out entry) && Runs(entry)) {
                 return WhyNotAsItRuns(entry) is { } other ? (OperationResult.Failed, other) : (OperationResult.Done, "");
             }
 
@@ -250,11 +274,14 @@ internal sealed partial class PluginManager
 
         Rescan(id);
 
-        lock (_lock) {
-            if (!_entries.TryGetValue(id, out entry)) {
-                return (OperationResult.Failed, Absent(id));
-            }
+        if (!_entries.TryGetValue(id, out entry)) {
+            return (OperationResult.Failed, Absent(id));
+        }
 
+        // Before the process starts, so an error here cannot leave a plugin that runs.
+        ChooseOn(id);
+
+        lock (_lock) {
             entry.State = PluginState.Starting;
             entry.Detail = "";
             entry.Faults.Clear();
@@ -263,10 +290,13 @@ internal sealed partial class PluginManager
 
         await RestartProcessOfAsync(entry);
 
-        if (entry.State == PluginState.Active) {
-            ChooseOn(id);
+        lock (_lock) {
+            // The result is noted in the same step, so a cancel comes before it or finds a start that is done.
+            if (!operation.CancelAsked && Runs(entry)) {
+                Settle(operation, OperationResult.Done, "");
 
-            return (OperationResult.Done, "");
+                return null;
+            }
         }
 
         if (operation.CancelAsked) {
@@ -287,11 +317,8 @@ internal sealed partial class PluginManager
             return (OperationResult.Failed, StoppedBy(stop));
         }
 
-        lock (_lock) {
-            if (IsOn(entry.State)) {
-                entry.State = PluginState.Failed;
-                entry.Detail = $"The plugin process ended while the plugin started. {entry.Group?.EndReason}".TrimEnd();
-            }
+        if (IsOn(entry.State)) {
+            Fail(entry, $"The plugin process ended while the plugin started. {entry.Group?.EndReason}".TrimEnd());
         }
 
         // The start is over only when no code of these files runs any more.

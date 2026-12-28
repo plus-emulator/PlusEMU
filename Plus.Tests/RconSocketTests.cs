@@ -16,6 +16,8 @@ public sealed class RconSocketTests
 {
     private const string Status = "status";
     private const string Slow = "slow";
+    private const string Here = "127.0.0.1";
+    private const string OtherAddress = "127.0.0.2";
     private static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan HangGuard = TimeSpan.FromSeconds(30);
 
@@ -87,15 +89,26 @@ public sealed class RconSocketTests
     [Fact]
     public async Task ACallerFromAnotherAddressIsCutOffAndTakesNoPlace()
     {
-        var hotel = new Hotel(allowed: "192.0.2.1");
+        var hotel = new Hotel(allowed: OtherAddress);
 
         for (var i = 0; i < RconSocket.Places + 10; i++) {
             using var socket = await hotel.Connect();
-            var cut = await socket.ReceiveAsync(new byte[1]).WaitAsync(HangGuard).ContinueWith(read => read.IsFaulted || read.Result == 0);
-            Assert.True(cut);
+            Assert.True(await IsCutOff(socket));
         }
 
-        Assert.Equal(0, hotel.Running);
+        await hotel.AssertNobodyHasAPlace();
+        Assert.Equal("ok", await hotel.Ask(Status, from: OtherAddress));
+    }
+
+    /// <summary>True when the hotel ended the connection. A hotel that does nothing fails the test.</summary>
+    private static async Task<bool> IsCutOff(Socket socket)
+    {
+        try {
+            return await socket.ReceiveAsync(new byte[1]).WaitAsync(HangGuard) == 0;
+        }
+        catch (SocketException) {
+            return true;
+        }
     }
 
     private static async Task<string?> Read(Socket socket)
@@ -110,15 +123,14 @@ public sealed class RconSocketTests
     {
         private readonly TaskCompletionSource _go = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly bool _holdsItsThread;
-        private readonly EndPoint _address;
+        private readonly RconSocket _socket;
         private int _running;
 
-        public Hotel(bool holdsItsThread = false, string allowed = "127.0.0.1")
+        public Hotel(bool holdsItsThread = false, string allowed = Here)
         {
             _holdsItsThread = holdsItsThread;
-            var socket = new RconSocket(this, NullLogger<RconSocket>.Instance, NullLogger<RconConnection>.Instance);
-            socket.Init(new() { Hostname = "127.0.0.1", Port = 0, AllowedAddresses = [allowed] });
-            _address = socket.EndPoint!;
+            _socket = new RconSocket(this, NullLogger<RconSocket>.Instance, NullLogger<RconConnection>.Instance);
+            _socket.Init(new() { Hostname = Here, Port = 0, AllowedAddresses = [allowed] });
         }
 
         public int Running => Volatile.Read(ref _running);
@@ -127,13 +139,22 @@ public sealed class RconSocketTests
 
         public Task Entered(int commands) => Plugins.PluginHarness.Until(() => Running >= commands, $"{commands} commands run");
 
+        /// <summary>Every place came back, and none came back twice. The socket itself has one place.</summary>
+        public async Task AssertNobodyHasAPlace()
+        {
+            await Plugins.PluginHarness.Until(() => _socket.FreePlaces >= RconSocket.Places - 1, "every place is free");
+            await Task.Delay(50);
+            Assert.Equal(RconSocket.Places - 1, _socket.FreePlaces);
+        }
+
         /// <summary>Connects with the time that Plus Manager gives a connection.</summary>
-        public async Task<Socket> Connect()
+        public async Task<Socket> Connect(string from = Here)
         {
             var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
 
             try {
-                await socket.ConnectAsync(_address).WaitAsync(ConnectLimit);
+                socket.Bind(new IPEndPoint(IPAddress.Parse(from), 0));
+                await socket.ConnectAsync(_socket.EndPoint!).WaitAsync(ConnectLimit);
             }
             catch {
                 socket.Dispose();
@@ -145,9 +166,9 @@ public sealed class RconSocketTests
         }
 
         /// <summary>Asks one command and returns the message of the answer.</summary>
-        public async Task<string?> Ask(string word)
+        public async Task<string?> Ask(string word, string from = Here)
         {
-            using var socket = await Connect();
+            using var socket = await Connect(from);
             await socket.SendAsync(Encoding.UTF8.GetBytes($"{{\"command\":\"plugins\",\"parameters\":[\"{word}\"]}}\n"));
 
             return await Read(socket);

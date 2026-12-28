@@ -6,4 +6,7 @@ namespace Plus.Plugins.Purge;
 internal sealed partial class PluginPurge(IDatabase database)
 {
     private readonly IDatabase _database = database;
+
+    /// <summary>Called with each place that a purge reaches. A test stops the purge there.</summary>
+    public Action<string>? Checkpoint { get; set; }
 }

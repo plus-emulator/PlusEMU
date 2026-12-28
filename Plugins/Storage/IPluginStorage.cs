@@ -31,6 +31,9 @@ internal interface IPluginStorage
     /// <summary>Rolls back every transaction that a plugin left open, for example when its process ended.</summary>
     void Abandon(string pluginId);
 
+    /// <summary>Forgets the tables that a plugin declared. The plugin has to declare them again.</summary>
+    void Forget(string pluginId) { }
+
     /// <summary>The rows of these players in every player data table of the plugin. A player without a row gets a row with <c>Exists</c> false.</summary>
     Task<PlayerDataRow[]> LoadPlayerDataAsync(string pluginId, IReadOnlyList<int> playerIds);
 

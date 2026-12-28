@@ -126,6 +126,25 @@ internal interface IPluginEnvironment
     /// <summary>Deletes what a plugin left in the database, or null in a hotel without one.</summary>
     PluginPurge? Purge => null;
 
+    /// <summary>
+    /// Forgets the settings and texts of a plugin and runs the delete of their rows. A reload of the settings never comes in between,
+    /// because it would write the rows again.
+    /// </summary>
+    /// <param name="delete">Deletes the rows and returns the stored keys that are gone.</param>
+    void ForgetValues(string pluginId, Func<IReadOnlyCollection<string>> delete) => delete();
+
+    /// <summary>Forgets the permission keys of a plugin, runs the delete of their rows, and reads the rights of ranks and players again.</summary>
+    void ForgetKeys(string pluginId, Action delete) => delete();
+
+    /// <summary>Forgets the Wired boxes, interactions and balls of a plugin, also in loaded rooms.</summary>
+    void ForgetRegistrations(string pluginId) { }
+
+    /// <summary>These furniture rows were deleted.</summary>
+    void FurnitureRemoved(IReadOnlyCollection<uint> ids) { }
+
+    /// <summary>Entries of the catalogue were deleted.</summary>
+    void CatalogChanged() { }
+
     /// <summary>Plugin boxes with these names are new. Furni with these interaction names become Wired boxes, also in loaded rooms.</summary>
     void WiredBoxesAdded(IReadOnlyCollection<string> names) { }
 

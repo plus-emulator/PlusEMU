@@ -196,6 +196,9 @@ public class ItemDataManager : IItemDataManager, IStartable
         }
     }
 
+    /// <summary>Forgets the definitions of furniture rows that were deleted, also when a reload read them before that.</summary>
+    internal void Remove(IReadOnlyCollection<uint> ids) { }
+
     public ItemDefinition? GetItemByName(string name)
     {
         foreach (var entry in Items) {

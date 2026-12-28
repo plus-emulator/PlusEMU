@@ -179,6 +179,76 @@ public sealed class PluginKeptEventsTests
         await UntilGot(hotel, "two,three");
     }
 
+    [Theory]
+    [InlineData("stopped")]
+    [InlineData("stopped, folder away")]
+    [InlineData("stopped without a save")]
+    [InlineData("failed")]
+    public async Task AnotherInstallationGetsNoEventsOfTheOneBefore(string how)
+    {
+        var fails = false;
+        await using var hotel = await Echo(process =>
+        {
+            process.Declare = how == "stopped without a save" ? [Stats] : [];
+
+            if (fails) {
+                process.BeforeAnswer = (_, invoke) => Task.FromResult(invoke.Kind == InvokeKind.Start ? "It threw on purpose." : null);
+            }
+        });
+        Chat(hotel, "one");
+
+        if (how == "failed") {
+            await hotel.Do("echo", "11aa", "stop", "echo", "11aa");
+            Chat(hotel, "two");
+            fails = true;
+            await hotel.Do("echo", "22bb", "start", "echo", "22bb");
+            fails = false;
+        }
+
+        await Stopped(hotel, how == "stopped without a save" ? ["now"] : []);
+        Chat(hotel, "three");
+
+        if (how == "stopped, folder away") {
+            Directory.Delete(hotel.Folder("echo"), true);
+            await hotel.Run("reload", "keeper");
+        }
+
+        hotel.PutFiles("echo", install: 2);
+        hotel.List("echo", install: 2);
+
+        var started = await Start(hotel, "77aa");
+        Assert.Equal(("done", ""), (started.Text("result"), started.Text("reason")));
+        Chat(hotel, "four");
+
+        await UntilGot(hotel, "four");
+
+        // The next version of the same installation gets its events as before.
+        await hotel.Do("echo", "88bb", "stop", "echo", "88bb", "now");
+        Chat(hotel, "five");
+        hotel.PutFiles("echo", install: 2, content: "two");
+        hotel.List("echo", install: 2);
+        await hotel.Do("echo", "99cc", "start", "echo", "99cc", "after", "88bb");
+        await UntilGot(hotel, how == "stopped without a save" ? "four,five" : "five");
+    }
+
+    [Fact]
+    public async Task AnUploadThatTheMarketplaceTakesOverKeepsItsEvents()
+    {
+        await using var hotel = new MarketplaceHotel(new FakeLauncher(process => process.Events = ["PlayerChatted"]));
+        hotel.PutFiles("echo");
+        File.Delete(Path.Combine(hotel.Folder("echo"), ".managed"));
+        await hotel.Started();
+        await Stopped(hotel);
+        Chat(hotel, "one");
+        hotel.PutFiles("echo", install: 7);
+        hotel.List("echo", install: 7);
+
+        var started = await Start(hotel, "77aa");
+        Assert.Equal(("done", ""), (started.Text("result"), started.Text("reason")));
+
+        await UntilGot(hotel, "one");
+    }
+
     [Fact]
     public async Task AFullBufferDropsTheNewEventsAndTheStatusSaysHowMany()
     {

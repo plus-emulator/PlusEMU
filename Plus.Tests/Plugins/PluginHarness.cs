@@ -5,6 +5,7 @@ using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 using Plus.PluginHost;
 using Plus.Plugins;
+using Plus.Plugins.Purge;
 using Plus.Plugins.Storage;
 using Xunit;
 
@@ -383,6 +384,8 @@ internal sealed partial class FakeHotel : IPluginEnvironment
 
     /// <summary>The kept Wired boxes of plugins, in memory. Null for a hotel that takes no Wired boxes from plugins.</summary>
     public PluginRegistrations? Registrations { get; set; } = new(new MemoryPluginRegistrationStore());
+
+    public PluginPurge? Purge { get; set; }
 
     /// <summary>The names of plugin boxes that were new, in the order in which they came.</summary>
     public ConcurrentQueue<string> WiredAdded { get; } = new();

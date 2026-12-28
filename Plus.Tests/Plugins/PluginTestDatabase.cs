@@ -25,6 +25,18 @@ internal sealed class PluginTestDatabase : IDisposable
         }
     }
 
+    /// <summary>A database with every table of a new hotel, so nothing that can point at a row of a plugin is missing.</summary>
+    public static PluginTestDatabase WholeHotel()
+    {
+        var hotel = new PluginTestDatabase();
+        hotel.Loose(string.Join(";\n", Creates.Values));
+
+        return hotel;
+    }
+
+    /// <summary>Runs statements without the checks of foreign keys, so a test only has to make the rows that it is about.</summary>
+    public void Loose(string sql, object? values = null) => Run("SET FOREIGN_KEY_CHECKS = 0;\n" + sql, values);
+
     public string ConnectionString { get; }
     public IDatabase Database { get; }
 

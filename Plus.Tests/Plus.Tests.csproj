@@ -27,6 +27,7 @@
     <ProjectReference Include="..\Plus.Tests.Plugins\Faulty\Faulty.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Watcher\Watcher.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Keeper\Keeper.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="..\Plus.Tests.Plugins\Saver\Saver.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Talker\Talker.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\Plus.Tests.Plugins\Wirer\Wirer.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="..\examples\plugins\CollisionWired\CollisionWired.csproj" ReferenceOutputAssembly="false" Private="false" />
@@ -44,6 +45,7 @@
       <TestPlugin Include="..\Plus.Tests.Plugins\Faulty\bin\$(Configuration)\$(TargetFramework)\faulty.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Watcher\bin\$(Configuration)\$(TargetFramework)\watcher.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Keeper\bin\$(Configuration)\$(TargetFramework)\keeper.dll" />
+      <TestPlugin Include="..\Plus.Tests.Plugins\Saver\bin\$(Configuration)\$(TargetFramework)\saver.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Talker\bin\$(Configuration)\$(TargetFramework)\talker.dll" />
       <TestPlugin Include="..\Plus.Tests.Plugins\Wirer\bin\$(Configuration)\$(TargetFramework)\wirer.dll" />
       <TestPlugin Include="..\examples\plugins\CollisionWired\bin\$(Configuration)\$(TargetFramework)\collision.dll" />

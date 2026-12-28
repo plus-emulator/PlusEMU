@@ -49,10 +49,10 @@ public sealed class PluginStorageTests : IDisposable
 
         using var server = new MySqlConnection(_server);
         server.Execute($"CREATE DATABASE `{_schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-        var migration = MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Single(s => s.Id == "180_PluginStorage.sql");
+        var migrations = MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Where(s => s.Id is "180_PluginStorage.sql" or "217_PluginWholeSaves.sql");
         using var db = Db();
 
-        foreach (var statement in SqlScript.Split(migration.Sql)) {
+        foreach (var statement in migrations.SelectMany(migration => SqlScript.Split(migration.Sql))) {
             db.Execute(statement);
         }
     }
@@ -698,6 +698,40 @@ public sealed class PluginStorageTests : IDisposable
         Assert.Contains("`Xp`", refused[1].Reason);
         Assert.Equal(4ul, await storage.LastEventAsync(Shop));
         Assert.Equal([false, true, false], (await storage.LoadPlayerDataAsync(Shop, [1, 2, 3])).Select(row => row.Exists));
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task AWholeSaveStoresNothingWhenARowIsRefused()
+    {
+        var storage = Storage();
+        await storage.DeclareAsync(Shop, [Progress]);
+        await storage.SavePlayerDataAsync(Shop, 3, [new PlayerDataRow(0, 2, true, [N(2), N(1), T("old")])], whole: true);
+
+        var refused = await storage.SavePlayerDataAsync(Shop, 4,
+            [new PlayerDataRow(0, 1, true, [N(1), N(10), T(new string('x', 256))]), new PlayerDataRow(0, 2, true, [N(2), N(20), T("fine")])], whole: true);
+        var leftOut = await storage.SavePlayerDataAsync(Shop, 5, [new PlayerDataRow(0, 2, true, [N(2), N(20), T("fine")])], [new RefusedRow(0, 9, "too large")], whole: true);
+
+        Assert.Equal([(0, 1)], refused.Select(row => ((int)row.Table, row.PlayerId)));
+        Assert.Equal([new RefusedRow(0, 9, "too large")], leftOut);
+        Assert.Equal((3ul, 3ul), (await storage.LastEventAsync(Shop), await storage.SavedEventAsync(Shop)));
+        Assert.Equal("old", Db().ExecuteScalar<string>("SELECT Title FROM plg_shop_progress WHERE PlayerId = 2"));
+        Assert.Equal(1, Db().ExecuteScalar<int>("SELECT COUNT(*) FROM plg_shop_progress"));
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task OnlyASaveWithEveryRowMovesTheSavedEvent()
+    {
+        var storage = Storage();
+        await storage.DeclareAsync(Shop, [Progress]);
+        Assert.Equal(0ul, await storage.SavedEventAsync(Shop));
+
+        await storage.SavePlayerDataAsync(Shop, 7, [new PlayerDataRow(0, 1, true, [N(1), N(10), T("a")])]);
+        await storage.SavePlayerDataAsync(Shop, 8, [new PlayerDataRow(0, 1, true, [N(1), N(long.MaxValue), T("a")])]);
+        await storage.SavePlayerDataAsync(Shop, 9, [], [new RefusedRow(0, 1, "too large")]);
+
+        Assert.Equal((9ul, 7ul), (await storage.LastEventAsync(Shop), await storage.SavedEventAsync(Shop)));
+        await storage.SavePlayerDataAsync(Shop, 0, []);
+        Assert.Equal((9ul, 7ul), (await Storage().LastEventAsync(Shop), await Storage().SavedEventAsync(Shop)));
     }
 
     [FoundationSchemaDatabaseFact]

@@ -69,6 +69,9 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     /// <summary>While set, the process waits for it before it says that a plugin has started.</summary>
     public Task? HoldStart { get; set; }
 
+    /// <summary>Runs before the process answers an invoke. A text makes the answer a failure.</summary>
+    public Func<FakePluginProcess, Invoke, Task<string?>>? BeforeAnswer { get; set; }
+
     /// <summary>Runs once, right before the process ends.</summary>
     public Action? BeforeEnd;
 
@@ -164,6 +167,10 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
                 if (invoke.Kind == InvokeKind.Start && HoldStart is { } holdStart) {
                     holdStart.ContinueWith(_ => _childSide.Send(new InvokeResult(invoke.Correlation, true, "")), TaskScheduler.Default);
+                }
+                else if (invoke.Correlation != 0 && BeforeAnswer is { } before) {
+                    var asked = invoke with { Body = invoke.Body.ToArray() };
+                    Task.Run(() => before(this, asked)).ContinueWith(error => _childSide.Send(new InvokeResult(asked.Correlation, error.Result == null, error.Result ?? "")), TaskScheduler.Default);
                 }
                 else if (invoke.Correlation != 0) {
                     _childSide.Send(new InvokeResult(invoke.Correlation, true, invoke.Kind == InvokeKind.Rcon ? "ok" : ""));

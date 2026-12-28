@@ -736,7 +736,7 @@ public sealed class PluginOperationTests
         }
 
         Assert.Equal(PluginState.Active, hotel.Harness.Status("echo").State);
-        Assert.Equal(newEmulator ? 0UL : 2UL, await SavedEvent());
+        Assert.Equal(2UL, await SavedEvent());
 
         async Task Save(uint number, ulong lastEvent, long chats)
         {

@@ -29,7 +29,7 @@ public sealed class PluginStorageProcessDatabaseTests
             var connection = new MySqlConnectionStringBuilder(server) { Database = schema, Pooling = true }.ConnectionString;
 
             await using (var database = new MySqlConnection(connection)) {
-                foreach (var statement in SqlScript.Split(MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Single(script => script.Id == "180_PluginStorage.sql").Sql)) {
+                foreach (var statement in MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Where(script => script.Id is "180_PluginStorage.sql" or "217_PluginWholeSaves.sql").SelectMany(script => SqlScript.Split(script.Sql))) {
                     await database.ExecuteAsync(statement);
                 }
             }
@@ -66,6 +66,51 @@ public sealed class PluginStorageProcessDatabaseTests
             Assert.Equal("2", Keep("count"));
             events.PlayerChatted(42, 15, "three", Talk);
             Assert.Equal("chats=3 last=three", Keep("stats"));
+        }
+        finally {
+            MySqlConnection.ClearAllPools();
+            await admin.ExecuteAsync($"DROP DATABASE `{schema}`");
+        }
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task AStopIsDoneOnlyWhenTheDatabaseHasEveryRow()
+    {
+        var server = Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!;
+        var schema = "plugin_process_tests_" + Guid.NewGuid().ToString("N");
+        await using var admin = new MySqlConnection(server);
+        await admin.ExecuteAsync($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+
+        try {
+            var connection = new MySqlConnectionStringBuilder(server) { Database = schema, Pooling = true }.ConnectionString;
+
+            await using (var database = new MySqlConnection(connection)) {
+                foreach (var statement in MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Where(script => script.Id is "180_PluginStorage.sql" or "217_PluginWholeSaves.sql").SelectMany(script => SqlScript.Split(script.Sql))) {
+                    await database.ExecuteAsync(statement);
+                }
+            }
+
+            await using var hotel = new MarketplaceHotel(PluginHarness.RealLauncher(), options => options.PlayerDataSaveMs = 60_000).Install("saver");
+            hotel.Harness.Hotel.Database = new PluginStorage(connection, hotel.Harness.Options, NullLogger<PluginStorage>.Instance, TimeProvider.System);
+            hotel.Harness.Hotel.Online.Add(Frank);
+            await hotel.Started();
+            var events = new PluginEvents(hotel.Harness.Manager);
+            long Rows() => admin.ExecuteScalar<long>($"SELECT COUNT(*) FROM `{schema}`.plg_saver_counts");
+
+            events.PlayerChatted(42, 15, new string('y', 300), Talk);
+            var failed = await hotel.Do("saver", "1", "stop", "saver", "1");
+            Assert.Equal(("failed", "Active", 0UL), (failed.Text("result"), failed.Text("state"), failed.GetProperty("savedEvent").GetUInt64()));
+            Assert.Equal(0, Rows());
+
+            events.PlayerChatted(42, 15, "short", Talk);
+            var done = await hotel.Do("saver", "2", "stop", "saver", "2");
+            Assert.Equal(("done", 2UL), (done.Text("result"), done.GetProperty("savedEvent").GetUInt64()));
+            Assert.Equal(1, Rows());
+
+            await hotel.Harness.Manager.StopAsync();
+            hotel.Harness.NewManager();
+            await hotel.Started();
+            Assert.Equal(2UL, (await hotel.Ask("status", "saver")).GetProperty("savedEvent").GetUInt64());
         }
         finally {
             MySqlConnection.ClearAllPools();

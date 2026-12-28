@@ -68,8 +68,7 @@ internal sealed partial class PluginManager
                 if (entry is { State: PluginState.Active, Delivering: true, Pumping: false, Pending.Count: 0, Group.Connection: { WaitingBytes: <= MostBytesInFlight } connection }
                     && entry.EventsInProcess < Math.Min(MostLossyBacklog, _options.EventBuffer)
                     && connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, 0, copy ??= body.ToArray()))) {
-                    entry.EventsSent++;
-                    entry.SentEvent = entry.Sequence;
+                    NoteSent(entry, entry.Sequence);
 
                     continue;
                 }
@@ -178,15 +177,33 @@ internal sealed partial class PluginManager
             return false;
         }
 
-        entry.EventsSent++;
-        entry.SentEvent = item.Sequence;
+        NoteSent(entry, item.Sequence);
 
         // A plugin with player data confirms events with its saves. Until then an event is kept, to send it again after a crash.
-        if (entry.HasPlayerData) {
+        if (entry.HasPlayerData && item.Type != EventItem.CheckMark) {
             entry.Unsaved.Enqueue(item);
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Puts a check mark in the line of each marketplace plugin. No plugin code runs for it, so a plugin that finishes it shows that its line moves.
+    /// The next one comes only after that.
+    /// </summary>
+    private void SendCheckMarks()
+    {
+        foreach (var entry in _entries.Values.Where(entry => entry.Managed)) {
+            lock (entry.EventGate) {
+                if (entry is not { State: PluginState.Active, Delivering: true } || entry.CheckMark > entry.DoneEvent) {
+                    continue;
+                }
+
+                entry.CheckMark = ++entry.Sequence;
+                entry.Pending.Enqueue(new(EventItem.CheckMark, [], entry.CheckMark, 0));
+                Pump(entry);
+            }
+        }
     }
 
     /// <summary>Starts the work that sends the waiting events in order. Runs under the event gate of the entry.</summary>
@@ -556,17 +573,27 @@ internal sealed partial class PluginManager
     private static void ForgetHandled(Entry entry)
     {
         NoteDone(entry);
+        entry.InProcess.Clear();
+        entry.CheckMark = 0;
         entry.EventsSent = 0;
         entry.InvokesSent = 0;
         Interlocked.Exchange(ref entry.EventsHandled, 0);
         Interlocked.Exchange(ref entry.InvokesHandled, 0);
     }
 
-    /// <summary>The plugin has finished every event that went to it when none is left in its process. Runs under the event gate.</summary>
+    /// <summary>Runs under the event gate.</summary>
+    private static void NoteSent(Entry entry, ulong sequence)
+    {
+        entry.EventsSent++;
+        entry.SentEvent = sequence;
+        entry.InProcess.Enqueue(sequence);
+    }
+
+    /// <summary>A plugin finishes its events in the order in which it got them. Runs under the event gate.</summary>
     private static void NoteDone(Entry entry)
     {
-        if (entry is { EventsSent: > 0, EventsInProcess: <= 0 }) {
-            entry.DoneEvent = Math.Max(entry.DoneEvent, entry.SentEvent);
+        while (entry.InProcess.Count > Math.Max(0, entry.EventsInProcess)) {
+            entry.DoneEvent = Math.Max(entry.DoneEvent, entry.InProcess.Dequeue());
         }
     }
 
@@ -644,7 +671,7 @@ internal sealed partial class PluginManager
     /// <summary>Something that waits to be sent to a plugin in order.</summary>
     /// <param name="Type">
     /// An event type, <see cref="ListOfPlayers"/> for the place where the full list of players goes,
-    /// <see cref="RowsOfGone"/> for the rows of players who logged out while the plugin was down (their ids are the body),
+    /// <see cref="RowsOfGone"/> for the rows of players who logged out while the plugin was down (their ids are the body), <see cref="CheckMark"/>,
     /// or one of the invoke types: a command of a player, a client message or a ready signal of a client part.
     /// </param>
     /// <summary>What happened to the first waiting item: it was sent, it must be tried again, or this run of the sending is over.</summary>
@@ -663,8 +690,11 @@ internal sealed partial class PluginManager
         public const PluginEventType ClientReady = (PluginEventType)(ushort.MaxValue - 2);
         public const PluginEventType RowsOfGone = (PluginEventType)(ushort.MaxValue - 3);
 
-        /// <summary>True for a step of a start. It is made new at each start, so it is not kept across a process end.</summary>
-        public static bool IsStep(PluginEventType type) => type is ListOfPlayers or RowsOfGone;
+        /// <summary>An event that no plugin can ask for. The plugin process only puts it in the line and counts it.</summary>
+        public const PluginEventType CheckMark = (PluginEventType)(ushort.MaxValue - 4);
+
+        /// <summary>True for what is made new for each process, so it is not kept across a process end.</summary>
+        public static bool IsStep(PluginEventType type) => type is ListOfPlayers or RowsOfGone or CheckMark;
 
         public static bool IsInvoke(PluginEventType type) => type is Command or ClientMessage or ClientReady;
 

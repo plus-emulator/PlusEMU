@@ -670,8 +670,6 @@ internal sealed partial class PluginManager
     private static (ulong Saved, ulong Done) SavedAndDone(Entry entry)
     {
         lock (entry.EventGate) {
-            NoteDone(entry);
-
             return (entry.SavedEvent, entry.DoneEvent);
         }
     }

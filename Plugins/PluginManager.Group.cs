@@ -262,6 +262,10 @@ internal sealed partial class PluginManager
                     if (handling.Group == this) {
                         Interlocked.Exchange(ref handling.EventsHandled, (long)handled.Events);
                         Interlocked.Exchange(ref handling.InvokesHandled, (long)handled.Invokes);
+
+                        lock (handling.EventGate) {
+                            NoteDone(handling);
+                        }
                     }
 
                     break;

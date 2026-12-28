@@ -17,6 +17,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private static readonly TimeSpan FaultWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MemoryCheckEvery = TimeSpan.FromSeconds(2);
 
+    /// <summary>Plus Manager watches a new version for 2 minutes, so it sees many marks in that time.</summary>
+    private static readonly TimeSpan CheckMarkEvery = TimeSpan.FromSeconds(10);
+
     private readonly PluginOptions _options;
     private readonly IPluginProcessLauncher _launcher;
     private readonly IPluginEnvironment _environment;
@@ -35,6 +38,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private readonly List<Group> _groups = [];
     private List<PluginStatus> _rejected = [];
     private ITimer? _memoryCheck;
+    private ITimer? _checkMarks;
     private volatile bool _stopped;
 
     public PluginManager(PluginOptions options, IPluginProcessLauncher launcher, IPluginEnvironment environment, ILogger logger, TimeProvider clock)
@@ -71,6 +75,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             await StartGroupsAsync(PlanGroups());
             _staging.Prune(StagedInUse());
             _memoryCheck ??= _clock.CreateTimer(_ => CheckMemory(), null, MemoryCheckEvery, MemoryCheckEvery);
+            _checkMarks ??= _clock.CreateTimer(_ => SendCheckMarks(), null, CheckMarkEvery, CheckMarkEvery);
         }
         finally {
             _gate.Release();
@@ -219,6 +224,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
             _stopped = true;
             _memoryCheck?.Dispose();
+            _checkMarks?.Dispose();
             await StopGroupsAsync(Groups());
 
             lock (_lock) {
@@ -926,6 +932,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public ulong SentEvent;
         public ulong DoneEvent;
         public ulong SavedEvent;
+
+        /// <summary>The numbers of the events that went to this run of the plugin and that it has not finished, in order.</summary>
+        public readonly Queue<ulong> InProcess = new();
+
+        /// <summary>The number of the last check mark for this run, or 0.</summary>
+        public ulong CheckMark;
 
         /// <summary>The answer to the last save that stores all rows or none.</summary>
         public bool WholeSaved;

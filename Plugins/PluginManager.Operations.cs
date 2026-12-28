@@ -478,6 +478,9 @@ internal sealed partial class PluginManager
         await RestartProcessOfAsync(entry);
 
         lock (_lock) {
+            // The plugin had its chance to come back. When it did not, a later cancel has nothing to give back.
+            entry.History.KeptOff &= entry.History.Holding != null;
+
             return (OperationResult.Failed,
                 $"The plugin could not save what its stop code changed. {lost} {(entry.State == PluginState.Active ? "The same version runs again." : entry.Detail)}{entry.History.TakeNotKept()}");
         }

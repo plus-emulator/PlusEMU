@@ -825,7 +825,8 @@ public class Room
         }
     }
 
-    public void SendToTent(int id, uint tentId, Func<int, IServerPacket> chat, Items.Wired.Speech.WiredSpeechAudience? audience = null)
+    /// <param name="heardBy">Gets the id of each player the packet went to.</param>
+    public void SendToTent(int id, uint tentId, Func<int, IServerPacket> chat, Items.Wired.Speech.WiredSpeechAudience? audience = null, List<int>? heardBy = null)
     {
         if (!_tents.ContainsKey(tentId)) {
             return;
@@ -838,6 +839,7 @@ public class Room
             }
 
             user.GetClient().Send(chat(user.VirtualId));
+            heardBy?.Add(user.HabboId);
         }
     }
 

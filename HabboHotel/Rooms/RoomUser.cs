@@ -630,9 +630,10 @@ public class RoomUser
             ? new ShoutComposer(VirtualId, message, gesture, colour, receiver, audience?.IndicatorColour)
             : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId,
                 audience?.IndicatorColour);
+        List<int>? heardBy = room.Plugins is { WantsChat: true } ? [] : null;
 
         if (habbo.TentId > 0) {
-            room.SendToTent(habbo.Id, habbo.TentId, Packet, audience);
+            room.SendToTent(habbo.Id, habbo.TentId, Packet, audience, heardBy);
             var toNotify = room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts);
 
             if (toNotify.Count > 0) {
@@ -661,6 +662,7 @@ public class RoomUser
                 }
 
                 user.GetClient().Send(Packet(user.VirtualId));
+                heardBy?.Add(user.HabboId);
             }
 
             room.GetRoomUserManager().TurnHeadsToward(this, audience == null ? null : audience.Hears);
@@ -686,7 +688,9 @@ public class RoomUser
             }
         }
 
-        room.Plugins?.PlayerChatted(habbo, room, message, shout ? PluginChatKind.Shout : PluginChatKind.Talk);
+        if (heardBy != null) {
+            room.Plugins?.PlayerChatted(habbo, room, message, shout ? PluginChatKind.Shout : PluginChatKind.Talk, heardBy: heardBy);
+        }
     }
 
     public void ClearMovement(bool update)

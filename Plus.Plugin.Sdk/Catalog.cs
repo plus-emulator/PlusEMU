@@ -12,7 +12,8 @@ public interface ICatalog
 
 public sealed record CatalogPages(int Revision, IReadOnlyList<CatalogPageInfo> Pages);
 
-/// <summary>One page of the catalogue. It does not say whether the page is hidden or who can open it.</summary>
+/// <summary>One page of the catalogue. It does not say whether the page is hidden or which club level it needs.</summary>
 /// <param name="ParentId">The id of the page above it, or -1 at the top. That page is not in the list when it is switched off.</param>
 /// <param name="Texts">The texts of the page in the order of their slots. An empty slot is an empty text.</param>
-public sealed record CatalogPageInfo(int Id, int ParentId, string Caption, IReadOnlyList<string> Texts);
+/// <param name="RequiredPermission">The permission key that a player needs to open the page, or an empty text when every player can.</param>
+public sealed record CatalogPageInfo(int Id, int ParentId, string Caption, IReadOnlyList<string> Texts, string RequiredPermission = "");

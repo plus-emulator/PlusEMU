@@ -8,6 +8,7 @@ internal sealed class RecordingPluginEvents : IPluginEvents
 {
     private readonly List<string> _seen = [];
     private readonly List<int> _chatTargets = [];
+    private readonly List<int[]> _chatHeardBy = [];
 
     public Func<string, ChatDecision>? Chat { get; set; }
     public Func<int, int, WalkDecision>? Walk { get; set; }
@@ -33,6 +34,17 @@ internal sealed class RecordingPluginEvents : IPluginEvents
         {
             lock (_seen) {
                 return [.. _chatTargets];
+            }
+        }
+    }
+
+    /// <summary>The players who heard each chat line that was told.</summary>
+    public int[][] ChatHeardBy
+    {
+        get
+        {
+            lock (_seen) {
+                return [.. _chatHeardBy];
             }
         }
     }
@@ -66,6 +78,7 @@ internal sealed class RecordingPluginEvents : IPluginEvents
     {
         lock (_seen) {
             _chatTargets.Add(targetId);
+            _chatHeardBy.Add([.. heardBy ?? []]);
         }
 
         Add($"chat {playerId} room {roomId} {(PluginChatKind)kind}: {text}");

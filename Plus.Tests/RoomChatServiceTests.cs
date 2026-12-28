@@ -16,8 +16,11 @@ using Plus.HabboHotel.Items.Wired.Configuration;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Moderation;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.AI;
+using Plus.HabboHotel.Rooms.AI.Speech;
 using Plus.HabboHotel.Rooms.Chat;
 using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Rooms.Chat.Filter;
@@ -1062,6 +1065,138 @@ public sealed class RoomChatServiceTests
         Assert.Equal([0], events.ChatTargets);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PluginsAreToldThatEveryPlayerWhoGotATalkOrAShoutHeardIt(bool shout)
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        var carol = world.Join(9, "Carol", 13);
+
+        await Say(world, shout);
+
+        Assert.All([world.SenderPackets, world.RecipientPackets, carol.Packets], packets => Assert.Single(packets));
+        Assert.Equal([7, 8, 9], HeardBy(events));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APlayerWhoIgnoresTheSpeakerDidNotHearTheLine(bool shout)
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        world.Join(9, "Carol", 13);
+        world.Recipient.GetHabbo().IgnoresComponent = new([7]);
+
+        await Say(world, shout);
+
+        Assert.Empty(world.RecipientPackets);
+        Assert.Equal([7, 9], HeardBy(events));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APlayerOutsideTheChatDistanceDidNotHearTheLine(bool shout)
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        var carol = world.Join(9, "Carol", 13);
+        world.Room.ChatDistance = 2;
+        world.RecipientUser.X = 2;
+        carol.User.X = 3;
+
+        await Say(world, shout);
+
+        Assert.Empty(carol.Packets);
+        Assert.Equal([7, 8], HeardBy(events));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BotsAndPetsAreNotAmongThePlayersWhoHeardALine(bool shout)
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        world.AddBot("generic", 13);
+        world.AddBot("pet", 14);
+
+        await Say(world, shout);
+
+        Assert.Equal([7, 8], HeardBy(events));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALineInATentWasHeardOnlyByThePlayersInItWhoGotIt(bool shout)
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        var ignoring = world.Join(9, "Carol", 13);
+        var outside = world.Join(10, "Dave", 14);
+        var staff = world.Join(11, "Erin", 15);
+        ignoring.Habbo.IgnoresComponent = new([7]);
+        staff.Habbo.Access = EditorTestSupport.Access([PermissionKeys.StaffReceiveAlerts]);
+        world.PutInATent(world.SenderUser, world.RecipientUser, ignoring.User);
+
+        await Say(world, shout);
+
+        Assert.Single(world.RecipientPackets);
+        Assert.Empty(ignoring.Packets);
+        Assert.Empty(outside.Packets);
+        Assert.Contains("[Tent Chat] hello", Text(Assert.Single(staff.Packets).Payload));
+        Assert.Equal([7, 8], HeardBy(events));
+    }
+
+    [Fact]
+    public async Task PluginsAreToldThatTheSenderAndTheTargetHeardAWhisper()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        var staff = world.Join(9, "Carol", 13);
+        staff.Habbo.Access = EditorTestSupport.Access([PermissionKeys.StaffReceiveAlerts]);
+
+        await world.Service.Whisper(world.Sender, "Bob psst", 1);
+
+        Assert.Contains("[Whisper to Bob] psst", Text(Assert.Single(staff.Packets).Payload));
+        Assert.Equal([7, 8], HeardBy(events));
+    }
+
+    [Fact]
+    public async Task ATargetWhoIgnoresTheSenderDidNotHearTheWhisper()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        world.Recipient.GetHabbo().IgnoresComponent = new([7]);
+
+        await world.Service.Whisper(world.Sender, "Bob psst", 1);
+
+        Assert.Empty(world.RecipientPackets);
+        Assert.Equal([7], HeardBy(events));
+    }
+
+    [Fact]
+    public async Task AWhisperToYourselfWasHeardByYouOnce()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+
+        await world.Service.Whisper(world.Sender, "Alice psst", 1);
+
+        Assert.Single(world.SenderPackets);
+        Assert.Equal([7], HeardBy(events));
+    }
+
+    private static Task Say(World world, bool shout) =>
+        shout ? world.Service.Shout(world.Sender, "hello", 1) : world.Service.Chat(world.Sender, "hello", 1);
+
+    /// <summary>The players who heard the one line that plugins were told, in the order of their ids.</summary>
+    private static int[] HeardBy(RecordingPluginEvents events) => [.. Assert.Single(events.ChatHeardBy).Order()];
+
     private const int ExactMatch = 1;
     private const int MatchAllText = 2;
 
@@ -1147,6 +1282,41 @@ public sealed class RoomChatServiceTests
 
             Service = new RoomChatService(new Styles(), Logs, filter ?? Filter, Commands,
                 moderation ?? DefaultProxy<IModerationManager>.Create(), Settings, Quests, Rewards, clientManager, clock, plugins);
+        }
+
+        /// <summary>One more player in the room.</summary>
+        public (RoomUser User, Habbo Habbo, List<(uint Header, byte[] Payload)> Packets) Join(int id, string name, int virtualId)
+        {
+            var (client, packets) = Client(new Habbo
+            {
+                Id = id,
+                Username = name,
+                CurrentRoom = _room,
+                Effects = new EffectsComponent(TimeProvider.System),
+                IgnoresComponent = new([]),
+                ReceiveWhispers = true
+            });
+            var user = new RoomUser(id, _room.Id, virtualId, _room, client, TestChatEmotions.Unused, TestRewardProgress.Unused);
+            Add(_room.GetRoomUserManager(), user);
+            Clients.ByUserId[id] = client;
+
+            return (user, client.GetHabbo()!, packets);
+        }
+
+        public void AddBot(string type, int virtualId)
+        {
+            List<RandomSpeech> speech = [];
+            var data = new RoomBot(virtualId, _room.Id, type, "stand", type, "", "hr-100", 0, 0, 0, 0, 0, 0, 0, 0, ref speech, "M", 0, 1, false, 7, false, 0);
+            Add(_room.GetRoomUserManager(), new RoomUser(0, _room.Id, virtualId, _room, null, TestChatEmotions.Unused, TestRewardProgress.Unused) { BotData = data });
+        }
+
+        public void PutInATent(params RoomUser[] users)
+        {
+            Set(_room, "_tents", new Dictionary<uint, List<RoomUser>>());
+
+            foreach (var user in users) {
+                _room.AddUserToTent(5, user);
+            }
         }
 
         public List<WiredRuntimeEvent> ObserveWiredEvents()

@@ -34,7 +34,8 @@ public sealed class Journal(IPlayers players) :
     public ValueTask HandleAsync(PlayerLeftRoom e, EventContext context) => Tell($"leave {e.Player.Name} room={e.RoomId} now={e.Player.RoomId?.ToString() ?? "none"}");
 
     public ValueTask HandleAsync(PlayerChatted e, EventContext context) =>
-        Tell($"chat {e.Player.Name} in {e.RoomId}: {e.Text} ({e.Kind}){(e.Target is { } target ? $" to {target.Id} {target.Name}" : "")}");
+        Tell($"chat {e.Player.Name} in {e.RoomId}: {e.Text} ({e.Kind}){(e.Target is { } target ? $" to {target.Id} {target.Name}" : "")}" +
+            (e.HeardBy.Count > 0 ? $" heard by {string.Join(',', e.HeardBy)}" : ""));
 
     public ValueTask HandleAsync(PlayerStepped e, EventContext context) =>
         Tell($"step {e.Player.Name} in {e.RoomId} avatar {e.Avatar} {e.From.X},{e.From.Y} to {e.To.X},{e.To.Y}");

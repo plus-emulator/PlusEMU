@@ -91,6 +91,20 @@ public sealed class PluginEventTests
         Assert.Equal("chat Frank in 15: three (Whisper)", Seen(harness));
     }
 
+    [Fact]
+    public async Task APluginGetsThePlayersWhoHeardALineInTheOrderOfTheHotel()
+    {
+        await using var harness = await new PluginHarness().Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        LogIn(harness, events, Reader, PluginHarness.Frank, Grace);
+
+        events.PlayerChatted(42, 15, "hello", Talk, 0, [43, 42, 999, 1]);
+        events.PlayerChatted(42, 15, "psst", Whisper, 43, [42, 43]);
+
+        Assert.Equal("chat Frank in 15: hello (Talk) heard by 43,42,999,1", Seen(harness));
+        Assert.Equal("chat Frank in 15: psst (Whisper) to 43 Grace heard by 42,43", Seen(harness));
+    }
+
     /// <summary>Logs the players in and reads the lines of the watcher about it.</summary>
     private static void LogIn(PluginHarness harness, PluginEvents events, params PlayerSnapshot[] players)
     {

@@ -146,6 +146,20 @@ public sealed class WireFormatTests
         AssertRoundTrip(new ValueChanged("levels.xp", "9"), m => Assert.Equal("9", m.Value));
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(200)]
+    public void AChatLineReadsBackThePlayersWhoHeardItInTheirOrder(int hearers)
+    {
+        var heardBy = Enumerable.Range(1, hearers).Reverse().ToArray();
+
+        var line = WireCodec.Decode<ChatLine>(WireCodec.Encode(new ChatLine(42, 15, "hi", 1, 43, heardBy)));
+
+        Assert.Equal((42, 15, "hi", (byte)1, 43), (line.PlayerId, line.RoomId, line.Text, line.Kind, line.TargetId));
+        Assert.Equal(heardBy, line.HeardBy);
+    }
+
     [Fact]
     public void TheMessagesForEventsQuestionsAndStorageReadBackWhatWasWritten()
     {

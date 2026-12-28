@@ -226,6 +226,21 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public void OnClosed(Exception? error) => _ended = true;
 
+    /// <summary>Sends lines of chat and waits until the first plugin of this process got them. The process must ask for "PlayerChatted".</summary>
+    public async Task GotChats(PluginManager manager, int lines)
+    {
+        var events = new PluginEvents(manager);
+
+        for (var i = 0; i < lines; i++) {
+            events.PlayerChatted(42, 15, "line", 0);
+        }
+
+        await PluginHarness.Until(() => EventsSeen.Count(happened => happened is { Plugin: 0, Type: (ushort)PluginEventType.PlayerChatted }) == lines, "the plugin got every line");
+    }
+
+    /// <summary>Says that a plugin handled this many events and invokes, whatever it really got.</summary>
+    public void Claim(ushort plugin, ulong events, ulong invokes) => _childSide.Send(new Handled(plugin, events, invokes));
+
     private void Handled(ushort plugin, ulong events, ulong invokes)
     {
         var now = _handled.AddOrUpdate(plugin, (events, invokes), (_, was) => (was.Events + events, was.Invokes + invokes));

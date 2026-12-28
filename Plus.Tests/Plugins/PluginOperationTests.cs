@@ -710,6 +710,62 @@ public sealed class PluginOperationTests
     }
 
     [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 2)]
+    [InlineData(true, 2)]
+    public async Task ASaveOfAnEventThatThePluginNeverGotIsRefused(bool whole, int events)
+    {
+        // The save of an earlier run had event 5, so the events of this one start at 6.
+        await using var hotel = new MarketplaceHotel(new FakeLauncher(process =>
+        {
+            process.Events = ["PlayerChatted"];
+            process.Declare = [Stats];
+        })).Install("echo");
+        await hotel.Harness.Hotel.Store.DeclareAsync("echo", [Stats]);
+        await hotel.Harness.Hotel.Store.SavePlayerDataAsync("echo", 5, [], []);
+        await hotel.Started();
+        var process = hotel.Fake!.Current;
+        await process.GotChats(hotel.Harness.Manager, events);
+        var last = 5 + (ulong)events;
+
+        foreach (var (number, never) in new[] { (1u, last + 1), (2u, ulong.MaxValue) }) {
+            var refused = await Save(number, never, 7);
+            Assert.Equal((CallStatus.Invalid, "The save names an event that the plugin did not get."), (refused.Status, refused.Error));
+        }
+
+        Assert.Null(hotel.Harness.Hotel.Store.Row("echo", "stats", 42));
+        Assert.Equal(5UL, (await hotel.Ask("status", "echo")).GetProperty("savedEvent").GetUInt64());
+
+        Assert.Equal(CallStatus.Ok, (await Save(3, last, 8)).Status);
+        Assert.Equal(last, (await hotel.Ask("status", "echo")).GetProperty("savedEvent").GetUInt64());
+
+        Task<CallResult> Save(uint save, ulong lastEvent, long chats) =>
+            process.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, true, whole, lastEvent, [new(0, 42, true, [new(42, ""), new(chats, "")])], [])));
+    }
+
+    [Theory]
+    [InlineData(1000UL)]
+    [InlineData(ulong.MaxValue)]
+    public async Task TheLastFinishedEventIsNeverOneThatThePluginDidNotGet(ulong claimed)
+    {
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process =>
+        {
+            process.Events = ["PlayerChatted"];
+            process.Handles = _ => false;
+        })).Install("echo").Started();
+        var process = hotel.Fake!.Current;
+        process.Claim(0, claimed, claimed);
+        await process.GotChats(hotel.Harness.Manager, 2);
+        process.Claim(0, claimed, claimed);
+        await process.CallAsync(0, CallKind.PlayerDataSave, []);
+
+        Assert.InRange((await hotel.Ask("status", "echo")).GetProperty("doneEvent").GetUInt64(), 0UL, 2UL);
+    }
+
+    private static readonly TableSchema Stats = new("stats", true, [new("PlayerId", ColumnType.Int, 0, 1, false), new("Chats", ColumnType.Int, 0, 0, false)]);
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task TheLastSavedEventIsNeverOneWhoseSaveHadARefusedRow(bool newEmulator)
@@ -721,6 +777,7 @@ public sealed class PluginOperationTests
             process.Declare = [stats];
         })).Install("echo").Started();
         var process = hotel.Fake!.Current;
+        await process.GotChats(hotel.Harness.Manager, 3);
         await Save(1, 2, 7);
         await Save(2, 3, long.MaxValue);
         Assert.Equal(3UL, hotel.Harness.Hotel.Store.LastEvent("echo"));

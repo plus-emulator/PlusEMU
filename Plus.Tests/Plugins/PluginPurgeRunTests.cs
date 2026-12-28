@@ -347,6 +347,44 @@ public sealed class PluginPurgeRunTests
         Assert.Equal(["echo_ball"], hotel.Data.List<string>("SELECT item_name FROM furniture"));
     }
 
+    /// <summary>What one purge has to keep can go with a later purge of the same id, when nothing uses it any more.</summary>
+    [FoundationSchemaDatabaseFact]
+    public async Task ALaterPurgeTakesWhatAnEarlierOneHadToKeep()
+    {
+        await using var hotel = await Full();
+        hotel.Furniture("echo_uploaded", install: 0, sprite: 900_000_004);
+        hotel.Furniture("echo_other", install: 2, sprite: 900_000_005);
+        hotel.Data.Loose("INSERT INTO club_gift_offers (offer_id) VALUES (20)");
+        await hotel.Run();
+        var first = await hotel.Over();
+        Assert.Equal(["in_use", "in_use", "in_use", "in_use"], new[] { ("furniture", "echo_ball"), ("furniture", "echo_lamp"), ("catalog_offer", "echo_offer"), ("catalog_page", "Echo") }.Select(item => first.Item(item.Item1, item.Item2).Text("reasonCode")));
+
+        hotel.Hotel.Install("echo", "off", 4);
+        await hotel.Hotel.Run("reload");
+        Assert.Equal(("in_use", "player_furni 1"), ((await hotel.Ask("estimate")).Item("furniture", "echo_ball").Text("reasonCode"), (await hotel.Ask("estimate")).Item("furniture", "echo_ball").Uses()));
+        hotel.Data.Run("DELETE FROM items; DELETE FROM club_gift_offers");
+        var plan = await hotel.Ask("plan", "4", "r2");
+        await hotel.Ask("run", "r2", plan.Text("code")!);
+
+        Assert.Equal("done", (await hotel.Over("r2")).Text("result"));
+        Assert.Equal(["echo_other", "echo_uploaded"], hotel.Data.List<string>("SELECT item_name FROM furniture ORDER BY item_name"));
+        Assert.Equal(["echo_other 2", "echo_uploaded 0"], hotel.Data.List<string>("SELECT CONCAT(name, ' ', install) FROM plugin_records ORDER BY name"));
+        Assert.Equal(0, hotel.Data.Read<int>("SELECT (SELECT COUNT(*) FROM catalog_pages) + (SELECT COUNT(*) FROM catalog_offers)"));
+    }
+
+    /// <summary>A plan that did not come to its end leaves the records as they are.</summary>
+    [FoundationSchemaDatabaseFact]
+    public async Task ACancelledPurgeReleasesNoRecord()
+    {
+        await using var hotel = await Full();
+        await hotel.Ask("plan", "3", "r1");
+        await hotel.Ask("cancel", "r1");
+
+        hotel.Hotel.List("echo", "off", 4);
+
+        Assert.All((await hotel.Ask("estimate")).Items().Where(item => item.Text("kind") == "furniture"), item => Assert.Equal("keep", item.Text("action")));
+    }
+
     [FoundationSchemaDatabaseFact]
     public async Task ATableThatGotRowsMeanwhileStays()
     {

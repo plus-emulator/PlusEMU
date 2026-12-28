@@ -372,6 +372,26 @@ public sealed class PluginPurgeEstimateTests
         Assert.Equal((5L, false), (answer.Total("rows"), answer.GetProperty("totals").GetProperty("playersUnknown").GetBoolean()));
     }
 
+    [FoundationSchemaDatabaseTheory]
+    [InlineData(1, "INSERT INTO plg_echo_catches SELECT players.seq, fish.seq FROM seq_1_to_3 players, seq_1_to_3 fish")]
+    [InlineData(2, "INSERT INTO plg_echo_catches SELECT players.seq, fish.seq FROM seq_1_to_3 players, seq_1_to_3 fish; INSERT INTO plg_echo_wallet SELECT seq, 5 FROM seq_2_to_4")]
+    public async Task APlayerWithMoreRowsCountsOnce(int tables, string rows)
+    {
+        await using var hotel = new PurgeHotel("off");
+        hotel.Data.Run("CREATE TABLE plg_echo_catches (PlayerId int NOT NULL, Fish int NOT NULL, PRIMARY KEY (PlayerId, Fish))");
+
+        if (tables == 2) {
+            hotel.Data.Run("CREATE TABLE plg_echo_wallet (PlayerId int NOT NULL PRIMARY KEY, Coins int NOT NULL)");
+        }
+
+        hotel.Data.Run(rows);
+        await hotel.Started();
+
+        var answer = await hotel.Ask("estimate");
+
+        Assert.Equal(tables == 1 ? (1L, 9L, 3L) : (2L, 12L, 4L), (answer.Total("tables"), answer.Total("rows"), answer.Total("players")));
+    }
+
     /// <summary>The number of players is only for the question to the owner, so nothing waits long for it.</summary>
     [FoundationSchemaDatabaseFact]
     public async Task ThePlayersAreUnknownWhenTheirCountTakesTooLong()

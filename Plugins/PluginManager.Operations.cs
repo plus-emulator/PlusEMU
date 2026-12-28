@@ -267,11 +267,12 @@ internal sealed partial class PluginManager
     {
         stop.End = _clock.CreateTimer(_ => EndStop(stop), null, _options.StopHolds, Timeout.InfiniteTimeSpan);
 
-        // A stop that takes over another one goes on with the version that ran before both.
-        if (history.Operations.Any(other => other != stop && other is { IsStart: false, Result: OperationResult.Done })) {
+        // A stop that takes over another one goes on with the version that ran before both, also when the first one is over by now.
+        if (history.HeldIsNoted) {
             return;
         }
 
+        history.HeldIsNoted = true;
         history.RunsHeld = false;
         history.OtherRan = false;
         history.Held = history.KeptOff && entry is { Managed: true, Staged.Length: > 0 }
@@ -788,6 +789,9 @@ internal sealed partial class PluginManager
         /// <summary>The version that ran before the stops that hold now. Its copy is kept for as long as it may have to come back.</summary>
         public HeldVersion? Held;
 
+        /// <summary>True from the first stop until a version is active or no stop holds any more. <see cref="Held"/> can be null all the same.</summary>
+        public bool HeldIsNoted;
+
         /// <summary>True when a process got other files than those of <see cref="Held"/> since the stop.</summary>
         public bool OtherRan;
 
@@ -821,7 +825,13 @@ internal sealed partial class PluginManager
 
         public void ForgetHeld()
         {
-            if (LastStop == null && !RunsHeld) {
+            if (LastStop != null) {
+                return;
+            }
+
+            HeldIsNoted = false;
+
+            if (!RunsHeld) {
                 Held = null;
             }
         }
@@ -863,6 +873,7 @@ internal sealed partial class PluginManager
         public void StateChanged(PluginState state)
         {
             if (state == PluginState.Active) {
+                HeldIsNoted = false;
                 EndStops();
             }
 

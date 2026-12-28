@@ -290,6 +290,33 @@ public sealed class PluginPurgeRunTests
         Assert.True(hotel.Data.Read<bool>("SELECT is_kept FROM acl_permissions WHERE `key` = 'echo.use'"));
     }
 
+    /// <summary>Whatever the reason is that a key stays: what the hotel locks with it stays locked, and who has the key can still come in.</summary>
+    [FoundationSchemaDatabaseTheory]
+    [InlineData("echo", true, "in_use")]
+    [InlineData("echo", false, "no_record")]
+    [InlineData("official", true, "hotel_keys")]
+    public async Task AKeyThatIsNeededIsKnownWithoutThePlugin(string id, bool recorded, string reason)
+    {
+        using var data = PluginTestDatabase.WholeHotel();
+        data.Loose("INSERT INTO acl_permissions (`key`, category) VALUES (CONCAT(@id, '.vip'), @id), (CONCAT(@id, '.other'), @id); INSERT INTO catalog_pages (id, caption, required_permission) VALUES (5, 'VIP', CONCAT(@id, '.vip'))", new { id });
+
+        if (recorded) {
+            data.Run("INSERT INTO plugin_permission_keys (`key`, plugin_id, first_seen, last_seen) SELECT `key`, category, NOW(), NOW() FROM acl_permissions");
+        }
+
+        var purge = new Plus.Plugins.Purge.PluginPurge(data.Database);
+        var (items, totals) = await purge.SurveyAsync(new(id, 3), []);
+        Assert.Equal(reason, PluginReason.Word(items.Single(item => item.Name == id + ".vip").Keep.Code));
+        purge.SavePlan(new(id, 3), "r1", items, totals, [], DateTime.UtcNow.AddMinutes(5));
+        var plan = purge.Plan(id, "r1")!;
+        purge.Start(plan);
+        purge.Begin(plan);
+
+        purge.RemoveKeys(plan, purge.Items(plan));
+
+        Assert.Equal([id + ".vip"], data.List<string>("SELECT `key` FROM acl_permissions WHERE is_kept = 1"));
+    }
+
     [FoundationSchemaDatabaseFact]
     public async Task APointerThatIsBeingMadeIsWaitedFor()
     {

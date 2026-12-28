@@ -710,6 +710,92 @@ public sealed class PluginOperationTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheLastSavedEventIsNeverOneWhoseSaveHadARefusedRow(bool newEmulator)
+    {
+        var stats = new TableSchema("stats", true, [new("PlayerId", ColumnType.Int, 0, 1, false), new("Chats", ColumnType.Int, 0, 0, false)]);
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process =>
+        {
+            process.Events = ["PlayerChatted"];
+            process.Declare = [stats];
+        })).Install("echo").Started();
+        var process = hotel.Fake!.Current;
+        await Save(1, 2, 7);
+        await Save(2, 3, long.MaxValue);
+        Assert.Equal(3UL, hotel.Harness.Hotel.Store.LastEvent("echo"));
+        Assert.Equal(2UL, await SavedEvent());
+
+        if (newEmulator) {
+            await hotel.Harness.Manager.StopAsync();
+            hotel.Harness.NewManager();
+            await hotel.Started();
+        }
+        else {
+            await hotel.Run("restart", "echo");
+        }
+
+        Assert.Equal(PluginState.Active, hotel.Harness.Status("echo").State);
+        Assert.Equal(newEmulator ? 0UL : 2UL, await SavedEvent());
+
+        async Task Save(uint number, ulong lastEvent, long chats)
+        {
+            var answer = await process.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(number, true, lastEvent, [new(0, 42, true, [new(42, ""), new(chats, "")])])));
+            Assert.Equal(CallStatus.Ok, answer.Status);
+        }
+
+        async Task<ulong> SavedEvent() => (await hotel.Ask("status", "echo")).GetProperty("savedEvent").GetUInt64();
+    }
+
+    [Fact]
+    public async Task TheLast256FinishedOperationsOfAPluginAreKnown()
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Install("keeper").Started();
+        await hotel.Do("keeper", "other", "stop", "keeper", "other");
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        Fail(hotel, "echo", 300);
+
+        // The stop still keeps the plugin off, so it stays known. The other plugin has operations of its own.
+        Assert.Equal("done", (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));
+        Assert.Equal("done", (await hotel.Ask("stop", "keeper", "other")).Text("result"));
+        Assert.Equal("failed", (await hotel.Ask("cancel", "echo-300")).Text("result"));
+        Assert.Equal("failed", (await hotel.Ask("cancel", "echo-45")).Text("result"));
+
+        foreach (var forgotten in new[] { "echo-1", "echo-44" }) {
+            var status = await hotel.Ask("cancel", forgotten);
+            Assert.Equal(("", $"The operation '{forgotten}' is not known."), (status.Text("operation"), status.Text("reason")));
+        }
+
+        await hotel.Ask("cancel", "5d0e");
+        await hotel.Harness.WaitFor("echo", PluginState.Active);
+        Fail(hotel, "echo", 300, "later");
+        Assert.Equal("", (await hotel.Ask("cancel", "5d0e")).Text("operation"));
+    }
+
+    [Fact]
+    public async Task AnOperationThatRunsIsNeverForgotten()
+    {
+        var hold = new TaskCompletionSource();
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process => process.HoldLoad = hold.Task)).Install("echo", "off").Started();
+        hotel.List("echo");
+        await hotel.Ask("start", "echo", "77aa");
+        Fail(hotel, "echo", 300);
+
+        Assert.Equal("running", (await hotel.Ask("start", "echo", "77aa")).Text("result"));
+        Assert.Equal("", (await hotel.Ask("cancel", "echo-1")).Text("operation"));
+        hold.SetResult();
+        await PluginHarness.Until(() => hotel.Ask("start", "echo", "77aa").Result.Text("result") == "done", "the start is done");
+    }
+
+    /// <summary>Sends starts that fail at once.</summary>
+    private static void Fail(MarketplaceHotel hotel, string id, int count, string name = "")
+    {
+        for (var i = 1; i <= count; i++) {
+            hotel.Harness.Manager.StartOperation(id, $"{id}{name}-{i}", "none");
+        }
+    }
+
+    [Theory]
     [InlineData("stop", "echo")]
     [InlineData("stop", "echo", "not/a/number")]
     [InlineData("stop", "echo", "5d0e", "later")]

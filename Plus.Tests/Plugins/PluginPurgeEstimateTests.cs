@@ -278,6 +278,52 @@ public sealed class PluginPurgeEstimateTests
         Assert.Equal((0L, 2L, 0L, 1L), (uploaded.GetProperty("install").GetInt64(), uploaded.Total("tables"), uploaded.Total("furniture"), uploaded.Total("keptFurniture")));
     }
 
+    [FoundationSchemaDatabaseFact]
+    public async Task ATableThatIsSlowToCountIsWaitedFor()
+    {
+        await using var hotel = new PurgeHotel("off");
+        hotel.FillFor("echo");
+        hotel.Hurry();
+        await hotel.Started();
+        var unlocked = hotel.Lock("plg_echo_log", 2500);
+
+        var answer = await hotel.Ask("estimate");
+        await unlocked;
+
+        Assert.Equal((5L, false), (answer.Total("rows"), answer.GetProperty("totals").GetProperty("playersUnknown").GetBoolean()));
+    }
+
+    /// <summary>The number of players is only for the question to the owner, so nothing waits long for it.</summary>
+    [FoundationSchemaDatabaseFact]
+    public async Task ThePlayersAreUnknownWhenTheirCountTakesTooLong()
+    {
+        await using var hotel = new PurgeHotel("off");
+        hotel.FillFor("echo");
+        hotel.Hurry();
+        await hotel.Started();
+        var unlocked = Task.CompletedTask;
+        var counts = 0;
+        hotel.Purge.Checkpoint = at =>
+        {
+            if (at == "before players") {
+                counts++;
+                unlocked = hotel.Lock("plg_echo_visits", 2000);
+            }
+        };
+
+        var answer = await hotel.Ask("estimate");
+        await unlocked;
+        Assert.Equal((0L, true, 5L), (answer.Total("players"), answer.GetProperty("totals").GetProperty("playersUnknown").GetBoolean(), answer.Total("rows")));
+
+        var plan = await hotel.Ask("plan", "3", "r1");
+        await unlocked;
+        Assert.True(plan.GetProperty("totals").GetProperty("playersUnknown").GetBoolean());
+        await hotel.Ask("run", "r1", plan.Text("code")!);
+        Assert.Equal("done", (await hotel.Over()).Text("result"));
+        Assert.Empty(hotel.LeftOf("echo"));
+        Assert.Equal(2, counts);
+    }
+
     [Theory]
     [InlineData("purge")]
     [InlineData("purge", "echo")]

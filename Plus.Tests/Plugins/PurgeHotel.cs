@@ -56,6 +56,23 @@ internal sealed class PurgeHotel : IAsyncDisposable
         return status;
     }
 
+    /// <summary>Gives the purge a database that ends a question after one second when the purge names no other limit.</summary>
+    public void Hurry() => Hotel.Harness.Hotel.Purge = new(new HabbiconDatabaseTests.TestDatabase(Data.ConnectionString + ";Default Command Timeout=1"));
+
+    /// <summary>Nobody can read a table for a while, as when a count takes long.</summary>
+    public Task Lock(string table, int milliseconds)
+    {
+        var connection = Data.Open();
+        Dapper.SqlMapper.Execute(connection, $"LOCK TABLES `{table}` WRITE");
+
+        return Task.Run(async () =>
+        {
+            await Task.Delay(milliseconds);
+            Dapper.SqlMapper.Execute(connection, "UNLOCK TABLES");
+            await connection.DisposeAsync();
+        });
+    }
+
     public static FakeTimeProvider Clock() => new(new(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
 
     /// <summary>Makes one place of the purge fail each time. Returns how often the purge came there.</summary>

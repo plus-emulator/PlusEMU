@@ -159,6 +159,7 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
     public const string BrokenMarker = "The .managed marker is broken.";
     public const string OtherMarker = "The .managed marker does not agree with the start list.";
     public const string OtherFiles = "The plugin files are not the files that the start list names.";
+    public const string OldAfterNew = "The new version ran, and the version before it may not be able to use its data.";
     public const string HoldsLink = "The plugin folder holds a link. A marketplace plugin can only have real files and folders.";
 
     /// <summary>The rule for everything that the files themselves do not decide.</summary>
@@ -186,7 +187,8 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
 
     /// <summary>The rule for the copy that is about to run.</summary>
     /// <param name="files">The hash of the copy.</param>
-    public static PluginStartRule ForCopy(PluginStartList list, string id, PluginMarker? marker, string? files)
+    /// <param name="newRan">Only for the version that a stop ended: whether other files ran since. Then the files that the list names as <c>before</c> can do too.</param>
+    public static PluginStartRule ForCopy(PluginStartList list, string id, PluginMarker? marker, string? files, bool? newRan = null)
     {
         var rule = For(list, id, marker);
 

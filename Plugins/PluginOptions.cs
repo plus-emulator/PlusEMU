@@ -70,6 +70,9 @@ public sealed class PluginOptions
     /// <summary>Messages that one player may send to plugins per second. The ready signal of the client does not count.</summary>
     public int ClientMessagesPerSecond { get; set; } = 10;
 
+    /// <summary>How long a stop with an operation number keeps a plugin off when no version runs after it.</summary>
+    internal TimeSpan StopHolds { get; set; } = TimeSpan.FromMinutes(5);
+
     /// <summary>Switches the time limits off, so an author can stop in a debugger.</summary>
     public bool Debug { get; set; }
 

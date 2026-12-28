@@ -258,12 +258,12 @@ internal sealed partial class PluginPurge
 
     /// <summary>
     /// Removes the permission keys that no part of the hotel asks for, with what ranks and players hold of them.
-    /// A key that is still needed is marked, so the hotel goes on knowing it without the plugin.
+    /// A key that is still needed is marked, so the hotel goes on knowing it without the plugin. This does not depend on the reason why it stays.
     /// </summary>
     public void RemoveKeys(PurgePlan plan, IReadOnlyList<PurgeItem> items)
     {
         using (var connection = _database.Connection()) {
-            foreach (var item in items.Where(item => item.Keep.Code == ReasonCode.InUse)) {
+            foreach (var item in items.Where(item => !item.Goes && NeedsOfKeyAsync(connection, null, item.Name, []).GetAwaiter().GetResult().Count > 0)) {
                 KeepKey(connection, null, plan, item.Name);
             }
         }
@@ -274,6 +274,13 @@ internal sealed partial class PluginPurge
                 return item with { Keep = NotOfThePlugin };
             }
 
+            connection.Execute("SELECT `key` FROM acl_permissions WHERE `key` = @Name FOR UPDATE", item, transaction);
+            var needs = InUse(NeedsOfKeyAsync(connection, transaction, item.Name, []).GetAwaiter().GetResult());
+
+            if (needs != null) {
+                KeepKey(connection, transaction, plan, item.Name);
+            }
+
             if (PluginManifest.IsReserved(plan.Plugin.Id)) {
                 return item with { Keep = KeyOfTheHotel };
             }
@@ -282,12 +289,8 @@ internal sealed partial class PluginPurge
                 return item with { Keep = NoRecord };
             }
 
-            connection.Execute("SELECT `key` FROM acl_permissions WHERE `key` = @Name FOR UPDATE", item, transaction);
-
-            if (InUse(NeedsOfKeyAsync(connection, transaction, item.Name, []).GetAwaiter().GetResult()) is { } needs) {
-                KeepKey(connection, transaction, plan, item.Name);
-
-                return item with { Keep = needs.Why, Uses = needs.Uses };
+            if (needs is { } uses) {
+                return item with { Keep = uses.Why, Uses = uses.Uses };
             }
 
             connection.Execute("DELETE FROM role_permissions WHERE permission_key = @Name; DELETE FROM role_limits WHERE limit_key = @Name; "

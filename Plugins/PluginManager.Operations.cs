@@ -16,7 +16,10 @@ internal sealed partial class PluginManager
     /// <summary>New at every start of the emulator. It tells the caller that the operations before it are forgotten.</summary>
     private readonly string _boot = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8));
 
-    // Both are read and changed under the lock of the manager. Operations stay until the emulator stops, so an old number never runs again.
+    /// <summary>How many finished operations of one plugin are kept.</summary>
+    private const int FinishedOperations = 256;
+
+    // Both are read and changed under the lock of the manager.
     private readonly Dictionary<string, Operation> _operations = new(StringComparer.Ordinal);
     private readonly Dictionary<string, History> _histories = new(StringComparer.Ordinal);
 
@@ -224,6 +227,10 @@ internal sealed partial class PluginManager
         // The plugin can have changed again before the result was noted.
         if (_entries.TryGetValue(operation.Plugin, out var entry)) {
             history.StateChanged(entry.State);
+        }
+
+        foreach (var old in history.TakeOld()) {
+            _operations.Remove(old.Number);
         }
 
         _logger.LogInformation("Operation {Operation}, {Command} {Plugin}: {Result}. {Reason}", operation.Number, operation.IsStart ? "start" : "stop", operation.Plugin, operation.Result, operation.Reason);
@@ -505,6 +512,17 @@ internal sealed partial class PluginManager
             }
 
             KeptOff &= LastStop != null;
+        }
+
+        /// <summary>Takes out the operations that are too old to keep. One that runs stays, and so does the stop that holds.</summary>
+        public List<Operation> TakeOld()
+        {
+            var holds = Operations.LastOrDefault(operation => operation is { IsStart: false, Result: OperationResult.Done });
+            var finished = Operations.Where(operation => operation.Result != OperationResult.Running).ToList();
+            var old = finished.SkipLast(FinishedOperations).Where(operation => operation != holds).ToList();
+            Operations.RemoveAll(old.Contains);
+
+            return old;
         }
 
         /// <summary>Ends each operation that was done and whose outcome the new state takes back.</summary>

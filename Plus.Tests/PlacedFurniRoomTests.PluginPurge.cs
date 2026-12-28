@@ -20,6 +20,7 @@ using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Games.Football;
 using Plus.Plugin.Protocol;
 using Plus.Plugins;
+using Plus.Plugins.Purge;
 using Plus.Tests.Plugins;
 using Xunit;
 
@@ -29,12 +30,13 @@ namespace Plus.Tests;
 public partial class PlacedFurniRoomTests
 {
     private HotelPluginEnvironment PurgeBridge(PluginRegistrations? registrations = null, IItemDataManager? items = null, ICatalogManager? catalog = null,
-        IAccessControl? access = null, List<IServerPacket>? sent = null, ISettingsManager? settings = null, ILanguageManager? texts = null) =>
+        IAccessControl? access = null, List<IServerPacket>? sent = null, ISettingsManager? settings = null, ILanguageManager? texts = null, PluginPurge? purge = null) =>
         new(HotelCommands(), new TestGameClientManager(_ => null, sent), settings ?? new BridgeValues(), texts ?? new BridgeValues(), NullLoggerFactory.Instance, access: access)
         {
             Registrations = registrations,
             Items = items,
             Catalog = catalog,
+            Purge = purge,
             Rooms = Proxy<IRoomManager>((method, _) => method == nameof(IRoomManager.GetRooms) ? new List<Room> { _room } : throw new InvalidOperationException(method)),
         };
 
@@ -153,6 +155,56 @@ public partial class PlacedFurniRoomTests
         ((IPluginEnvironment)PurgeBridge(access: access)).ForgetKeys("tpurge", () => steps.Add("delete"));
 
         Assert.Equal(["plugin:tpurge has 0 keys", "delete", "reload"], steps);
+    }
+
+    /// <summary>The first thing of a step is deleted, the second one fails. The next try is only about the second one.</summary>
+    [FoundationSchemaDatabaseFact]
+    public async Task AStepThatFailsHalfwayLeavesNothingInTheMemoryOfTheHotel()
+    {
+        var clock = PurgeHotel.Clock();
+        await using var hotel = new PurgeHotel("off", clock);
+        var settings = new SettingsManager(hotel.Data.Database, NullLogger<SettingsManager>.Instance);
+        var texts = new LanguageManager(hotel.Data.Database, NullLogger<LanguageManager>.Instance);
+        var items = new ItemDataManager(NullLogger<ItemDataManager>.Instance, hotel.Data.Database);
+        var bridge = PurgeBridge(items: items, settings: settings, texts: texts, purge: hotel.Purge);
+
+        foreach (var key in new[] { "echo.first", "echo.second" }) {
+            bridge.EnsureSetting(key, "5");
+            bridge.EnsureText(key, "Hello");
+            hotel.Furniture(key.Replace('.', '_'));
+        }
+
+        hotel.Furniture("chair", install: null, sprite: 7);
+        items.Init();
+        Assert.Equal(3, items.Items.Count);
+        hotel.Refuse("furniture", "OLD.item_name = 'echo_second'");
+        hotel.Refuse("server_settings", "OLD.`key` = 'plugin.echo.second'");
+        await using var manager = new PluginManager(hotel.Hotel.Harness.Options, hotel.Hotel.Fake!, bridge, NullLogger.Instance, clock);
+        await manager.StartAsync();
+        var code = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(await manager.PlanPurgeAsync("echo", PurgeHotel.Install, "r1")).Text("code")!;
+        await manager.RunPurgeAsync("echo", "r1", code);
+
+        foreach (var (step, table) in new[] { ("furniture", "furniture"), ("setting", "server_settings") }) {
+            await PluginHarness.Until(() => Status() is var status && status.Text("reasonCode") == "purge_step_failed" && status.Text("step") == step, $"the step {step} fails");
+            hotel.Allow(table);
+            clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        await PluginHarness.Until(() =>
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+
+            return Status().Text("result") == "done";
+        }, "the purge ends");
+        Assert.Equal(["chair"], items.Items.Values.Select(item => item.ItemName));
+        Assert.Null(settings.GetOptionalValue("plugin.echo.first"));
+        Assert.Null(settings.GetOptionalValue("plugin.echo.second"));
+
+        // The next installation starts with its own defaults, and they are in the database.
+        Assert.Equal("9", bridge.EnsureSetting("echo.first", "9"));
+        Assert.Equal("9", hotel.Data.Read<string>("SELECT `value` FROM server_settings WHERE `key` = 'plugin.echo.first'"));
+
+        System.Text.Json.JsonElement Status() => System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(manager.PurgeStatusAsync("echo", "r1", 1).Result);
     }
 
     [RoomComponentDatabaseFact]

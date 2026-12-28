@@ -41,4 +41,31 @@ public sealed class PluginPurgeRetryTests
         Assert.Equal(("done", ""), Result(await hotel.Over()));
         Assert.Empty(hotel.LeftOf("echo"));
     }
+
+    [FoundationSchemaDatabaseTheory]
+    [InlineData(2, "")]
+    public async Task TheHotelIsToldAgainWhenItCouldNotForget(int failures, string code)
+    {
+        await using var hotel = await PluginPurgeRunTests.Full(PurgeHotel.Clock());
+        var lamp = hotel.Data.Read<uint>("SELECT id FROM furniture WHERE item_name = 'echo_lamp'");
+        var told = new List<uint[]>();
+        hotel.Hotel.Harness.Hotel.OnFurnitureRemoved = ids =>
+        {
+            told.Add([.. ids]);
+
+            if (told.Count <= failures) {
+                throw new InvalidOperationException("On purpose.");
+            }
+        };
+
+        await hotel.Run();
+        var status = await hotel.Over();
+
+        Assert.Equal(("done", code), Result(status));
+        Assert.Equal(failures < Tries ? failures + 1 : Tries, told.Count);
+        Assert.All(told, ids => Assert.Equal([lamp], ids));
+        Assert.Equal(("remove", 1L), (status.Item("furniture", "echo_lamp").Text("action"), status.Item("furniture", "echo_lamp").GetProperty("removed").GetInt64()));
+        Assert.Empty(hotel.LeftOf("echo"));
+        await AssertTheIdIsFree(hotel);
+    }
 }

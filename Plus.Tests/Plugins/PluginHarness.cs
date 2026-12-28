@@ -387,6 +387,11 @@ internal sealed partial class FakeHotel : IPluginEnvironment
 
     public PluginPurge? Purge { get; set; }
 
+    /// <summary>What the hotel does when it hears that furniture rows are gone. A test can make it fail.</summary>
+    public Action<IReadOnlyCollection<uint>>? OnFurnitureRemoved { get; set; }
+
+    public void FurnitureRemoved(IReadOnlyCollection<uint> ids) => OnFurnitureRemoved?.Invoke(ids);
+
     /// <summary>The names of plugin boxes that were new, in the order in which they came.</summary>
     public ConcurrentQueue<string> WiredAdded { get; } = new();
 

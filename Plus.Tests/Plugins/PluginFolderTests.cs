@@ -126,7 +126,7 @@ public sealed class PluginFolderTests : IDisposable
         await using var hotel = new MarketplaceHotel().Install("keeper");
         PutPipe(Path.Combine(hotel.Harness.Root, "echo.dll"));
 
-        await hotel.Started().WaitAsync(TimeSpan.FromSeconds(8));
+        await Task.Run(hotel.Started).WaitAsync(TimeSpan.FromSeconds(8));
 
         AssertRefused(hotel, "The file could not be read as a plugin.");
         Assert.Equal(PluginState.Active, hotel.Harness.Status("keeper").State);

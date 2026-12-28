@@ -314,7 +314,7 @@ A `plan` or `run` with the number of a purge that runs, is done or was cancelled
 
 The words in `uses`:
 
-- For a furniture row: `player_furni`, `gifts`, `catalog_offers`, `marketplace_offers`, `crafting_altars`, `crafting_recipes`, `crafting_ingredients`, `recycler_prizes`, `mystery_box_prizes`, `music_discs`, `campaign_rewards`, `hotel_settings`, `talent_gifts`, `reward_track_prizes`, `daily_task_rewards`, `mintable_items`, `pet_packages`, `quests`, `wired_rewards`, or the name of another table with a foreign key to the row.
+- For a furniture row: `player_furni`, `gifts`, `catalog_offers`, `marketplace_offers`, `crafting_altars`, `crafting_recipes`, `crafting_ingredients`, `recycler_prizes`, `mystery_box_prizes`, `music_discs`, `campaign_rewards`, `hotel_settings`, `talent_gifts`, `reward_track_prizes`, `daily_task_rewards`, `mintable_items`, `pet_packages`, `quests`, `collectibles`, `catalog_promotions`, `wired_contracts`, `wired_rewards`, or the name of another table with a foreign key to the row.
 - For a permission key: `catalog_pages`, `navigator_categories`, `room_models`, `chat_styles` and `badges` need it. `ranks`, `players` and `limits` hold it.
 - For a catalogue page: `catalog_offers` and `catalog_pages`.
 - For a table: `tables` with a foreign key to it.

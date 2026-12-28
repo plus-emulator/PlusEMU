@@ -345,10 +345,14 @@ internal sealed partial class PluginPurge
             IdText = row.Id.ToString(CultureInfo.InvariantCulture),
             SpriteText = row.Sprite.ToString(CultureInfo.InvariantCulture),
             Product = row.Type == "s" ? ProductItemType.FloorItem : ProductItemType.WallItem,
+            Contract = $"\"Wall\":{(row.Type == "s" ? "false" : "true")},\"SpriteId\":{row.Sprite}([^0-9]|$)",
             Reward = $"furni#{row.Id}([^0-9]|$)",
             goingOffers,
         });
     }
+
+    /// <summary>The kind of a collectible that is a floor furni with clothes in it.</summary>
+    private const int ClothingFurni = 11;
 
     /// <summary>What names a furniture row without a foreign key: by its id, its item name, or its kind and sprite id.</summary>
     private static readonly (string What, string Sql)[] LoosePointers =
@@ -361,6 +365,9 @@ internal sealed partial class PluginPurge
         ("mintable_items", "SELECT COUNT(*) FROM collectible_mintable_items WHERE item_type = @Type AND sprite_id = @Sprite"),
         ("pet_packages", "SELECT COUNT(*) FROM furniture WHERE id <> @Id AND LOCATE(CONCAT(' ', @Name, ' '), CONCAT(custom_params, ' ')) > 0"),
         ("quests", $"SELECT COUNT(*) FROM quests WHERE goal_type = {(int)QuestType.ExploreFindItem} AND goal_data = @Id"),
+        ("collectibles", $"SELECT COUNT(*) FROM collectible_products WHERE (product_type = @Product OR product_type = {ClothingFurni} AND @Type = 's') AND TRIM(item_type_id) = @SpriteText"),
+        ("catalog_promotions", "SELECT COUNT(*) FROM catalog_promotions WHERE item_type = 2 AND product_code = @Name"),
+        ("wired_contracts", "SELECT COUNT(*) FROM wired_contracts WHERE contract REGEXP @Contract"),
         ("wired_rewards", "SELECT COUNT(*) FROM wired_item_configurations WHERE configuration REGEXP @Reward OR LOCATE(@Name, configuration) > 0"),
     ];
 

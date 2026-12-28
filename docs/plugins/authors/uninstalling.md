@@ -15,7 +15,7 @@ This is about plugins that the owner installs from the marketplace. The owner ch
 | [Permission keys](permission-keys.md) `<id>.*`, with what ranks and players hold of them | Go when the plugin registered them. A key stays when a catalogue page, a navigator category, a room model, a chat style or a badge still needs it. It goes on working without the plugin, so nothing that was locked becomes open. |
 | A right with a wildcard, such as `fishing.*` | Stays. |
 | A key with this word that the plugin did not register, and every key when the id is a [reserved word](manifest.md#the-id) | Stays. |
-| [Furniture rows](furniture.md#furniture-rows) that the plugin added | Go when nothing points at them: no furni of a player, catalogue offer, gift, marketplace offer, crafting recipe, prize, music disc or reward. |
+| [Furniture rows](furniture.md#furniture-rows) that the plugin added | Go when nothing points at them: no furni of a player, catalogue offer, gift, marketplace offer, crafting recipe, prize, music disc, reward, quest, collectible or Wired contract. |
 | Furni of players | Stay, with their furniture row. They become plain furni, and a ball is no ball any more. |
 | Catalogue entries that the plugin added | Go. A page stays when something else is on it. |
 | Wired boxes, interactions and balls | Go, also in rooms that are loaded. |

@@ -84,7 +84,7 @@ Each step of a test returns after the plugin has handled it, so the next line ca
 - `options.PluginId`: an id when the classes are not in a plugin DLL with a `plugin.json`.
 - `options.StartsAt`: the time that `TimeProvider` gives the plugin at the start. The default is 7 December 2026, 12:00 UTC.
 
-The word filter has no words at the start. `hotel.AddFilteredWord(word, replacement)`, `hotel.AddBannedWord(word)` and `FilteredWords` of a fake room add them for `IWordFilter`. See [The word filter](word-filter.md#test-it).
+The word filter has no words at the start. `hotel.AddFilteredWord(word, replacement)`, `hotel.AddBannedWord(word, replacement)` and `FilteredWords` of a fake room add them for `IWordFilter`. See [The word filter](word-filter.md#test-it).
 
 A player gets keys with `player.Grant(key)` and numbers with `player.SetNumber(key, number)`.
 
@@ -95,6 +95,14 @@ The fake hotel has no chat commands of its own. `hotel.AddHotelCommand(name, usa
 The fake hotel follows the rules of the emulator for what it copies: the checks of the manifest, the names of commands and RCON commands, typed command arguments, the order of hooks, `CancelOnError`, the text of a chat hook, the reason of a stopped action as a whisper or an alert, hook classes made at the start, calls from a hook, keys that were not declared, the rules for tables and columns, storage queries, transactions, player data and when it is saved, once-only keys, the checks of gifts, kicks and player changes, the 250 ms jobs, settings parsing, messages through JSON, the text limits of whispers, alerts and hook reasons, the size limit of messages to a client part, the names and checks of furni interactions, balls, Wired boxes and furniture rows, the actions that the emulator drops, and the batch rules and texts of the rooms API.
 
 It does not copy time limits, rate limits, budgets or restarts, and it does not run a chat line through the word filter. It does not know which badges, furni and room models the hotel has. It is not a room engine: `hotel.Rooms` keeps simple lists that the test fills, and a hook step that names a furni takes the `FurniInfo` that the test gives. Balls do not move.
+
+Whispers, the word filter and the catalogue also differ from the emulator:
+
+- `SayAsync(player, text, ChatKind.Whisper)` gives a whisper without a `Target`. Use `WhisperAsync` for a whisper with one.
+- `WhisperAsync` throws an `InvalidOperationException` when the target is not in the room of the player. In the emulator the plugin gets no event for such a whisper.
+- No fake player ignores another player or has whispers switched off. To test a whisper that the target did not see, use `SayAsync` with `ChatKind.Whisper`.
+- A word of the hotel filter is always replaced inside longer words too. The emulator can also have words that it replaces only as a whole word.
+- The 1 MB limits of a catalogue page and of a filter answer are not checked.
 
 The fake hotel does not run Wired. It puts the Wired box classes in the plugin's container, so a test can call `Run` or `Check` itself. See [Wired boxes](wired.md).
 

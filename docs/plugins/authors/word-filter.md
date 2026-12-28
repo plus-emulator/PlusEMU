@@ -31,23 +31,36 @@ public sealed class TellRoomCommand(IWordFilter filter, IPlayers players) : ICom
 
 | Value | What it is |
 |---|---|
-| `Text` | The text after the filter, as room chat shows it. Spaces at the end stay. |
+| `Text` | The text after the filter. Spaces at the end stay. Room chat leaves them out. |
 | `HasBannedWord` | True when the text you gave has a word that the hotel bans players for. The filter finds it also with spaces, dots and underscores between the letters. |
 
-- With a room, the words that the owner of the room filters are replaced too, as in talk and shout in that room. This works only while the room is loaded. The call does not load a room.
+- With a room, the words that the owner of the room filters are replaced too, as in talk and shout in that room. A whisper never gets the filter of the room. This works only while the room is loaded. The call does not load a room.
 - The call only checks. It does not count a banned word against the player and bans nobody.
 - A text has at most 4,096 characters. The call throws `PluginCallException` with `CallError.Invalid` for a longer one.
+- The answer has at most 1 MB. A text can grow past that when the hotel has very long replacements. The call then throws with `CallError.Invalid` too.
+- The call throws with `CallError.Unavailable` when the hotel has no word filter.
 - It is a call to the hotel, so a hook cannot use it.
 
-The text of a chat line needs no check. The hotel filters it before `PlayerChatted`, and it filters a text that a [chat hook](hooks.md) changed.
+## Chat lines
+
+The hotel filters a chat line before `PlayerChatted`, also when a [chat hook](hooks.md) changed the text. Two kinds of lines can still have filtered words:
+
+- A line of a player with the permission key `chat.filter_bypass` is not filtered at all.
+- A whisper gets the filter of the hotel, but not the filter of the room.
+
+Run the text of a chat line through `CheckAsync` before the plugin shows it to other players, for example in another room or on a website.
+
+## What a plugin can learn
+
+A plugin cannot read the list of words, but it can try texts and compare the answers. In this way it can find the filtered and banned words of the hotel, and the filtered words of any loaded room. Do not show these words to players.
 
 ## Test it
 
 The fake hotel has no filtered words of its own. A test adds them:
 
 - `hotel.AddFilteredWord(word, replacement)` adds a word to the filter of the hotel. It is also replaced inside a longer word.
-- `hotel.AddBannedWord(word)` adds a word that the hotel bans players for.
-- `FilteredWords` of a fake room has the words that the filter of the room replaces with "Bobba".
+- `hotel.AddBannedWord(word)` adds a word that the hotel bans players for. The filter also replaces it with "bobba". `hotel.AddBannedWord(word, replacement)` takes another replacement.
+- `FilteredWords` of a fake room has the words that the filter of the room replaces with "Bobba". A word has 1 to 15 characters. `Add` throws an `ArgumentException` for any other word.
 
 <!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#filter -->
 ```csharp

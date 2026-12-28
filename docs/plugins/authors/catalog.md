@@ -34,13 +34,15 @@ public sealed class FindPageCommand(ICatalog catalog) : ICommand<FindPageArgumen
 | Value | What it is |
 |---|---|
 | `Id` | The id of the page. |
-| `ParentId` | The id of the page above it. -1 is the top of the catalogue. |
+| `ParentId` | The id of the page above it. -1 is the top of the catalogue. It can be the id of a page that is switched off. That page is not in the list. |
 | `Caption` | The name of the page. It is empty when the page has none. |
 | `Texts` | The texts of the page in the order of their slots. An empty slot is an empty text. |
 
-- The list has every page that is switched on. That includes hidden pages and pages that only some players can open, so do not show the whole list to every player.
+- The list has every page that is switched on. That includes hidden pages and pages that need a permission or a club membership. A page does not say which of these it is, so a plugin cannot tell which pages every player may see. Do not show the whole list to players.
+- The pages of the normal catalogue and of the Builders Club catalogue come in one list. A page does not say which of the two it belongs to.
 - All pages come from one load of the catalogue, also when the hotel loads it again during the read. When that happens in five reads in a row, the call throws `PluginCallException` with `CallError.Unavailable`. Try again later.
-- The texts of one page have at most 1 MB together. The call throws with `CallError.Invalid` when a page has more.
+- The name and the texts of one page have at most 1 MB together. When one page has more, `PagesAsync` throws with `CallError.Invalid` and gives no pages at all. The log of the emulator then has a warning with the id of the page, so the owner can make its texts shorter.
+- Both calls throw with `CallError.Unavailable` when the hotel has no catalogue.
 - Both are calls to the hotel, so a hook cannot use them.
 
 ## Know when the catalogue changed
@@ -51,7 +53,7 @@ Do not store the revision. The hotel counts from the start again after a restart
 
 ## Test it
 
-`hotel.LoadCatalog(pages)` loads the fake catalogue with the pages that are switched on. Each load gets a new revision. The fake catalogue is empty at the start.
+`hotel.LoadCatalog(pages)` loads the fake catalogue with the pages that are switched on. Each load gets a new revision. The fake catalogue is empty at the start. Two pages with the same id throw an `ArgumentException`.
 
 <!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#catalog -->
 ```csharp

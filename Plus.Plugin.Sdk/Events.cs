@@ -64,7 +64,10 @@ public sealed record PlayerLeftRoom(IPlayer Player, RoomId RoomId) : IPluginEven
 
 public sealed record PlayerChatted(IPlayer Player, RoomId RoomId, string Text, ChatKind Kind) : IPluginEvent
 {
-    /// <summary>The player that a whisper is for. Null for a talk or a shout, and when the plugin does not know that player as online.</summary>
+    /// <summary>
+    /// The player who got a whisper. Null for a talk or a shout, when that player ignores the sender and so did not see the line,
+    /// and when the plugin does not know that player as online.
+    /// </summary>
     public IPlayer? Target { get; init; }
 }
 

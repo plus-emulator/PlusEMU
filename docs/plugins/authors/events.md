@@ -26,7 +26,7 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
 | `PlayerLoggedOut` | A player logged out. |
 | `PlayerEnteredRoom` | A player entered a room. `Room` has the id, name and owner. |
 | `PlayerLeftRoom` | A player left a room. |
-| `PlayerChatted` | A player said a line in a room, after the hooks. `Text` is what the room saw. `Target` is the player that a whisper is for. See [Who a whisper is for](#who-a-whisper-is-for). |
+| `PlayerChatted` | A player said a line in a room, after the hooks. `Text` is what the room saw. `Target` is the player who got a whisper. See [Who a whisper is for](#who-a-whisper-is-for). |
 | `PlayerStepped` | A player stepped from one tile to the next. |
 | `FurniPlaced`, `FurniMoved`, `FurniRotated`, `FurniPickedUp`, `FurniUsed` | A player did this with a furni in a room. |
 | `PurchaseCompleted` | A player bought something in the catalogue. |
@@ -39,7 +39,7 @@ public sealed class Welcome(IPlayers players) : IEventHandler<PlayerLoggedIn>, I
 
 ## Who a whisper is for
 
-`PlayerChatted.Target` is the player that a whisper is for:
+`PlayerChatted.Target` is the player who got a whisper:
 
 <!-- sample: docs/plugins/authors/samples/Guide/Events.cs#whisper -->
 ```csharp
@@ -54,7 +54,12 @@ public sealed class ThanksInAWhisper : IEventHandler<PlayerChatted>
 }
 ```
 
-`Target` is null for a talk and a shout. It is also null for a whisper when the plugin does not know that player as online, for example because the player just logged out. It needs SDK 1.9, so a plugin that uses it needs `"sdk": "1.9"` in `plugin.json`.
+`Target` is null for a talk and a shout. It is also null for a whisper in two cases:
+
+- The other player ignores the sender. That player did not see the line, so do not show it to them.
+- The plugin does not know the other player as online, for example because the player just logged out.
+
+It needs SDK 1.9, so a plugin that uses it needs `"sdk": "1.9"` in `plugin.json`.
 
 In the fake hotel, `WhisperAsync(player, target, text)` sends a whisper with a target:
 

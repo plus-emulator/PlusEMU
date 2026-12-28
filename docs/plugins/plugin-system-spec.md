@@ -214,7 +214,7 @@ After a restart the emulator sends the plugin a snapshot of the players who are 
   - A session that ends while it logs in is not told at all.
   - Entering a room without leaving the last one gives "left the room" for the last one first.
 - **When an event is told.** A login is told when the client has all its welcome packets. A room entry is told when the client has the room. So the client can show what a plugin sends in answer.
-- **Chat.** The chat event is for a line that the room saw, or that the other player of a whisper got. Chat commands and lines that a Wired stack hides give no event. A line is told between "entered" and "left" of that room, never outside. A line said in the moment the player leaves is not told.
+- **Chat.** The chat event is for a line that the room saw, or that a player whispered to another player in the room. For a whisper the event names the other player as the target. It names nobody when that player ignores the sender, because that player did not see the line. Chat commands and lines that a Wired stack hides give no event. A line is told between "entered" and "left" of that room, never outside. A line said in the moment the player leaves is not told.
 - **Events about a player** are told only while plugins know the player as online: after "logged in" and before "logged out".
 - **Steps.** A step is told when an avatar lands on a new tile, before a door tile sends the player out. It is lossy: it goes only to a plugin that takes events at that moment. It is never kept for a plugin that restarts, falls behind or waits for player rows, and each step that is not sent is counted. With fast walk, "from" and "to" can be up to three tiles apart. Nothing of a step is built when no plugin asked for steps.
 - **Furni.** Placed, moved, rotated, picked up and used are told only for what a player does, with packets or the commands that pick up all furni. Furni that Wired, rollers or a game moves is not told; a ball or puzzle box that a player pushes is told as a move. A click that only walks the player to a furni is not a use: the use is told when the player arrives and uses it. A furni whose id does not fit the SDK id gives no event. A wall furni has no tile, so its tile is the emulator's x and y, and a wall move has the same tile in "from".
@@ -415,13 +415,15 @@ Extension points:
 | Area | Shape | Runs on |
 |---|---|---|
 | Lifecycle | `PluginBase` with `Configure`, `StartAsync`, `StopAsync` | queue |
-| After-events | `IEventHandler<T>`: login, logout, enter and leave room, chat, step, furni placed, moved, rotated, picked up, used, purchase, trade, achievement, game score, room loaded, client part ready | queue |
+| After-events | `IEventHandler<T>`: login, logout, enter and leave room, chat (with the target of a whisper), step, furni placed, moved, rotated, picked up, used, purchase, trade, achievement, game score, room loaded, client part ready | queue |
 | Hooks | `IHook<T>` with `Cancel()` and changeable values: chat, walk, furni use, furni place and move, purchase, room entry. Ordered by a declared priority, then by plugin id | hook thread |
 | Commands | `[Command]` + `ICommand`. Typed arguments, usage text made by the SDK. Each command has a permission key that the owner gives to ranks | queue |
 | RCON commands | `[RconCommand("levels.top")]` + `IRconCommand`, so a website can talk to the plugin. The name starts with the plugin id and a dot. The command returns a text | queue |
 | Scheduler | `[Schedule("00:05:00")]` + `IScheduledJob`, and normal .NET timers and tasks | queue |
 | Players | Read public data. Send alerts, bubbles and whispers. Change look, motto and effects, with clothing checks. Give and take currency, furni and badges, also for a player who is offline. Kick, mute and ban | queue |
 | Game data | Read furniture definitions: name, kind and the id that the client uses for the furni | queue |
+| Catalogue | Read the pages that are switched on: their place in the tree, their names and their texts. All pages of an answer come from one load. A revision number tells when the hotel loaded the catalogue again | queue |
+| Word filter | Run a text through the filter of the hotel, and of a loaded room. The answer is the filtered text, and whether the text has a banned word | queue |
 | Wired | `[WiredEffect]`, `[WiredCondition]`, `[WiredTrigger]`. A box declares the context it needs (the actor, picked furni, avatars on and next to the tiles of picked furni, teams). A box with an avatar source field gets the avatars of the chosen source as actors: an effect runs and a condition is checked once per avatar. It gets the standard box settings (numbers, text, picked furni, delay) and the kind of event as a fixed name from `WiredEventKinds`, such as `walks_on_furni`. For its editor window it uses an existing editor, a described form, or its own editor in the client part (Volt plan, section 13). It answers with a result and a list of actions. A plugin can fire its own named trigger, and can raise the collision trigger of the core | hook thread |
 | Furniture | `[FurniInteraction("levels_gate")]` with use, walk on, walk off, place, move. It answers with a list of actions. A plugin can also set the parameters of the emulator's own ball logic (speed, bounce, states) | hook thread |
 | Furniture definitions | A plugin can declare the furniture rows for its boxes and interactions. The emulator adds them. Selling them stays the owner's choice | - |
@@ -524,7 +526,7 @@ Each point has a direction in this document. Phase 0 proves it with code or a sh
 5. **Player data.** Change tracking, the order of load, events and save per player, a new login during a save, and the rule for hooks that read it.
 6. **SDK surface.** The eight reference plugins and the battle pass decide what is missing.
 
-Later, after the release: lock-down of the plugin process by the operating system and a permission list for hotels that want it, plugin-to-plugin messages, package signatures and remote install, Wired selectors, addons and variables, bots and pets, catalog pages, achievement definitions.
+Later, after the release: lock-down of the plugin process by the operating system and a permission list for hotels that want it, plugin-to-plugin messages, package signatures and remote install, Wired selectors, addons and variables, bots and pets, catalog pages of plugins, achievement definitions.
 
 ## 17. Decisions for the project owner
 

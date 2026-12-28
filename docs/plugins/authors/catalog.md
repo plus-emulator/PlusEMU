@@ -34,12 +34,12 @@ public sealed class FindPageCommand(ICatalog catalog) : ICommand<FindPageArgumen
 | Value | What it is |
 |---|---|
 | `Id` | The id of the page. |
-| `ParentId` | The id of the page above it. -1 is the top of the catalogue. It can be the id of a page that is switched off. That page is not in the list. |
+| `ParentId` | The id of the page above it. -1 is the top of the catalogue. It can be the id of a page that is switched off and hidden. That page is not in the list. |
 | `Caption` | The name of the page. It is empty when the page has none. |
 | `Texts` | The texts of the page in the order of their slots. An empty slot is an empty text. |
 | `RequiredPermission` | The permission key that a player needs to open the page. It is empty when every player can open it. |
 
-- The list has every page that is switched on. That includes hidden pages and pages that need a permission or a club membership. A page says which permission it needs. It does not say whether it is hidden or which club level it needs. Do not show the whole list to players.
+- The list has every page that is switched on. That includes hidden pages and pages that need a permission or a club membership. It also has every page that is switched off but visible: players see its name as a folder in the menu and cannot open it. A page says which permission it needs. It does not say whether it is switched on, whether it is hidden or which club level it needs. Do not show the whole list to players.
 - The hotel hides every page under a page that a player cannot open. So a plugin that works with the pages of all players must leave out a page with a `RequiredPermission` and all pages under it.
 - The pages of the normal catalogue and of the Builders Club catalogue come in one list. A page does not say which of the two it belongs to.
 - All pages come from one load of the catalogue, also when the hotel loads it again during the read. When that happens in five reads in a row, the call throws `PluginCallException` with `CallError.Unavailable`. Try again later.
@@ -55,7 +55,7 @@ Do not store the revision. The hotel counts from the start again after a restart
 
 ## Test it
 
-`hotel.LoadCatalog(pages)` loads the fake catalogue with the pages that are switched on. Each load gets a new revision. The fake catalogue is empty at the start. Two pages with the same id throw an `ArgumentException`.
+`hotel.LoadCatalog(pages)` loads the fake catalogue with the pages that a plugin can read. Each load gets a new revision. The fake catalogue is empty at the start. Two pages with the same id throw an `ArgumentException`.
 
 <!-- sample: docs/plugins/authors/samples/Guide.Tests/GuideTests.cs#catalog -->
 ```csharp

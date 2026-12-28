@@ -91,7 +91,7 @@ internal interface IPluginEnvironment
     /// <summary>The chat commands that a player who is online may use, sorted by name. A player who is not online has none.</summary>
     IReadOnlyList<CommandRow> CommandsOf(int playerId) => [];
 
-    /// <summary>The catalogue pages that are switched on, in the order of their ids, and the number of the one load that they all come from.</summary>
+    /// <summary>The catalogue pages that are switched on or visible, in the order of their ids, and the number of the one load that they all come from.</summary>
     (int Revision, CatalogPageData[] Pages) CatalogPages() => throw new HotelPartMissingException("catalogue");
 
     /// <summary>The number of the current load of the catalogue.</summary>

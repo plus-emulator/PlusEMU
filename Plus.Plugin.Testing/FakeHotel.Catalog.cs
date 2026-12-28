@@ -4,7 +4,7 @@ namespace Plus.Plugin.Testing;
 
 public sealed partial class FakeHotel
 {
-    /// <summary>Loads the catalogue with these pages, which are the pages that are switched on. Each load gets a new revision.</summary>
+    /// <summary>Loads the catalogue with these pages. Each load gets a new revision.</summary>
     public void LoadCatalog(params CatalogPageInfo[] pages) => _catalog.Load(pages);
 
     /// <summary>Adds a word to the word filter of the hotel, with the text that takes its place.</summary>

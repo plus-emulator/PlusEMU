@@ -51,6 +51,9 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public ConcurrentQueue<Event> EventsSeen { get; } = new();
 
+    /// <summary>Says for each event whether a plugin finishes it. Without it every event is finished at once.</summary>
+    public Func<Event, bool>? Handles { get; set; }
+
     /// <summary>The events and invokes that each plugin of this process handled. Like a real process, it handles each one at once and says so.</summary>
     private readonly ConcurrentDictionary<ushort, (ulong Events, ulong Invokes)> _handled = new();
 
@@ -207,7 +210,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 var happened = WireCodec.Decode<Event>(body);
                 EventsSeen.Enqueue(happened);
 
-                if (happened.Plugin != PluginChannel.NoPlugin) {
+                if (happened.Plugin != PluginChannel.NoPlugin && Handles?.Invoke(happened) != false) {
                     Handled(happened.Plugin, events: 1, invokes: 0);
                 }
 

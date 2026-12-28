@@ -42,13 +42,16 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
     private const string RegisterPermissionSql = "INSERT INTO acl_permissions (`key`, category, description, is_orphan) VALUES (@Key, @Category, @Description, 0) " +
         "ON DUPLICATE KEY UPDATE category = @Category, description = @Description, is_orphan = 0";
 
+    /// <summary>The keys of plugins that are gone, which a part of the hotel still asks for.</summary>
+    private const string KeptPermissionsSql = "SELECT `key`, category, description FROM acl_permissions WHERE is_kept = 1";
+
     public async Task Start()
     {
         using var connection = _database.Connection();
         var rows = (await connection.QueryAsync<RoleRow>(RolesSql).ConfigureAwait(false)).ToArray();
         var permissions = (await connection.QueryAsync<RolePermissionRow>(RolePermissionsSql).ConfigureAwait(false)).ToArray();
         var limits = (await connection.QueryAsync<RoleLimitRow>(RoleLimitsSql).ConfigureAwait(false)).ToArray();
-        var definitions = Definitions(rows);
+        var definitions = Definitions(rows, await connection.QueryAsync<PermissionDefinition>(KeptPermissionsSql).ConfigureAwait(false));
 
         if (connection is System.Data.Common.DbConnection asyncConnection) {
             await asyncConnection.OpenAsync().ConfigureAwait(false);
@@ -76,7 +79,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
             var rows = connection.Query<RoleRow>(RolesSql).ToArray();
             var permissions = connection.Query<RolePermissionRow>(RolePermissionsSql).ToArray();
             var limits = connection.Query<RoleLimitRow>(RoleLimitsSql).ToArray();
-            var definitions = Definitions(rows);
+            var definitions = Definitions(rows, connection.Query<PermissionDefinition>(KeptPermissionsSql));
             connection.Open();
             using var transaction = connection.BeginTransaction();
             connection.Execute("UPDATE acl_permissions SET is_orphan = 1", transaction: transaction);
@@ -90,8 +93,8 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         }
     }
 
-    private PermissionDefinition[] Definitions(IEnumerable<RoleRow> rows) =>
-        PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).Concat(_extraKeys.Values.SelectMany(keys => keys))
+    private PermissionDefinition[] Definitions(IEnumerable<RoleRow> rows, IEnumerable<PermissionDefinition> kept) =>
+        PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).Concat(_extraKeys.Values.SelectMany(keys => keys)).Concat(kept)
             .DistinctBy(permission => permission.Key).ToArray();
 
     public void RegisterKeys(string owner, IReadOnlyCollection<PermissionDefinition> keys)

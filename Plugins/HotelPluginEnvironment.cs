@@ -48,6 +48,9 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
     private readonly ConcurrentDictionary<string, string> _textValues = new();
     private readonly ConcurrentDictionary<string, ILogger> _logs = new();
 
+    /// <summary>Held while a reload passes on changes, which writes missing rows, and while the rows of a plugin are deleted.</summary>
+    private readonly Lock _values = new();
+
     public HotelPluginEnvironment(ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts, ILoggerFactory loggers,
         GamePlugins? game = null, IPluginStorage? storage = null, IUserMaintenanceService? maintenance = null, IUserGrantService? grants = null,
         PluginProfileStore? profiles = null, IAccessControl? access = null, IUserProfileService? looks = null, IModeratorActionService? moderation = null,
@@ -76,8 +79,18 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
         _settings = settings;
         _texts = texts;
         _loggers = loggers;
-        settings.Reloaded += () => PassOnChanges(_settingValues, settings.Ensure, SettingChanged);
-        texts.Reloaded += () => PassOnChanges(_textValues, texts.Ensure, TextChanged);
+        settings.Reloaded += () =>
+        {
+            lock (_values) {
+                PassOnChanges(_settingValues, settings.Ensure, SettingChanged);
+            }
+        };
+        texts.Reloaded += () =>
+        {
+            lock (_values) {
+                PassOnChanges(_textValues, texts.Ensure, TextChanged);
+            }
+        };
     }
 
     public IPluginStorage? Storage { get; }
@@ -132,6 +145,21 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
     public string EnsureSetting(string key, string defaultValue) => _settingValues[key] = _settings.Ensure(StoredKey(key), defaultValue);
 
     public string EnsureText(string key, string defaultValue) => _textValues[key] = _texts.Ensure(StoredKey(key), defaultValue);
+
+    public void ForgetValues(string pluginId, Func<IReadOnlyCollection<string>> delete)
+    {
+        lock (_values) {
+            foreach (var known in new[] { _settingValues, _textValues }) {
+                foreach (var key in known.Keys.Where(key => key.StartsWith(pluginId + ".", StringComparison.Ordinal))) {
+                    known.TryRemove(key, out _);
+                }
+            }
+
+            var gone = delete();
+            _settings.Forget(gone);
+            _texts.Forget(gone);
+        }
+    }
 
     // Plugin values have their own part of the hotel's tables, so a plugin id can never match a key of the hotel.
     private static string StoredKey(string key) => "plugin." + key;
@@ -358,6 +386,13 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
     public void RegisterKeys(string pluginId, IReadOnlyList<(string Key, string Description)> keys) =>
         _access?.RegisterKeys("plugin:" + pluginId, keys.Select(key => new PermissionDefinition(key.Key, pluginId,
             key.Description.Length > 0 ? key.Description : $"Allows {key.Key.Replace('.', ' ').Replace('_', ' ')}.")).ToArray());
+
+    public void ForgetKeys(string pluginId, Action delete)
+    {
+        RegisterKeys(pluginId, []);
+        delete();
+        _access?.Reload();
+    }
 
     public PlayerRightsRow RightsOf(int playerId, IReadOnlyList<string> keys, IReadOnlyList<string> numberKeys)
     {

@@ -88,6 +88,14 @@ internal sealed partial class PluginRegistrations(IPluginRegistrationStore store
         return (outcomes, added);
     }
 
+    /// <summary>The names of the kept boxes, interactions and balls of a plugin. Names are compared without case.</summary>
+    public IReadOnlyCollection<string> NamesOf(string pluginId)
+    {
+        lock (_gate) {
+            return store.Load().Where(row => row.PluginId == pluginId).Select(row => row.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
     /// <summary>Removes every kept box, interaction and ball of a plugin, from the rows, the Wired registry and the furni table of plugins.</summary>
     public int Forget(string pluginId)
     {

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Plus.Communication.Packets.Outgoing.Catalog;
 using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.Items;
 using Plus.Plugin.Protocol;
@@ -39,6 +40,48 @@ internal sealed partial class HotelPluginEnvironment
             }
             catch (Exception e) {
                 _loggers.CreateLogger<HotelPluginEnvironment>().LogError(e, "The new plugin balls could not be made balls in room {Room}", room.Id);
+            }
+        }
+    }
+
+    public void FurnitureRemoved(IReadOnlyCollection<uint> ids) => (Items as ItemDataManager)?.Remove(ids);
+
+    public void CatalogChanged()
+    {
+        if (Catalog != null) {
+            Catalog.Init().GetAwaiter().GetResult();
+            _clients.SendPacket(new CatalogUpdatedComposer());
+        }
+    }
+
+    public void ForgetRegistrations(string pluginId)
+    {
+        if (Registrations == null) {
+            return;
+        }
+
+        var names = Registrations.NamesOf(pluginId);
+        Registrations.Forget(pluginId);
+
+        if (Items != null) {
+            ItemDataManager.RefreshInteractions(Items.Items.Values, names);
+        }
+
+        foreach (var room in Rooms?.GetRooms() ?? []) {
+            try {
+                room.RunOutsidePass(() =>
+                {
+                    var placed = room.GetRoomItemHandler().GetWallAndFloor.Where(item => names.Contains(item.Definition.InteractionName)).ToList();
+                    ItemDataManager.RefreshInteractions(placed.Select(item => item.Definition).Distinct(), names);
+
+                    foreach (var item in placed) {
+                        room.GetWired().TryRemove(item.Id);
+                        room.GetSoccer().RemoveBall(item.Id);
+                    }
+                });
+            }
+            catch (Exception e) {
+                _loggers.CreateLogger<HotelPluginEnvironment>().LogError(e, "The furni of the plugin {Plugin} could not be made plain furni in room {Room}", pluginId, room.Id);
             }
         }
     }

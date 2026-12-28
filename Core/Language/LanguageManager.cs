@@ -9,6 +9,7 @@ public class LanguageManager : ILanguageManager
     private readonly IDatabase _database;
     private readonly ILogger<LanguageManager> _logger;
     private readonly Lock _ensureLock = new();
+    private volatile int _forgets;
     private Dictionary<string, string> _values = new(0);
 
     public LanguageManager(IDatabase database, ILogger<LanguageManager> logger)
@@ -19,11 +20,19 @@ public class LanguageManager : ILanguageManager
 
     public async Task Reload()
     {
-        using var connection = _database.Connection();
-        var values = (await connection.QueryAsync<(string, string)>("SELECT `key`, `value` FROM `server_locale`")).ToDictionary(x => x.Item1, x => x.Item2);
+        while (true) {
+            var forgets = _forgets;
+            using var connection = _database.Connection();
+            var values = (await connection.QueryAsync<(string, string)>("SELECT `key`, `value` FROM `server_locale`")).ToDictionary(x => x.Item1, x => x.Item2);
 
-        lock (_ensureLock) {
-            _values = values;
+            lock (_ensureLock) {
+                // The rows that were read may hold keys that were deleted since then.
+                if (forgets == _forgets) {
+                    _values = values;
+
+                    break;
+                }
+            }
         }
 
         _logger.LogInformation("Loaded " + _values.Count + " language locales.");
@@ -54,6 +63,7 @@ public class LanguageManager : ILanguageManager
     public void Forget(IReadOnlyCollection<string> keys)
     {
         lock (_ensureLock) {
+            _forgets++;
             _values = _values.Where(text => !keys.Contains(text.Key)).ToDictionary();
         }
     }

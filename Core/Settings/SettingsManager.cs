@@ -9,6 +9,7 @@ public class SettingsManager : ISettingsManager
     private readonly IDatabase _database;
     private readonly ILogger<SettingsManager> _logger;
     private readonly Lock _ensureLock = new();
+    private volatile int _forgets;
     private Dictionary<string, string> _settings = new(0);
 
     public SettingsManager(IDatabase database, ILogger<SettingsManager> logger)
@@ -19,11 +20,19 @@ public class SettingsManager : ISettingsManager
 
     public async Task Reload()
     {
-        using var connection = _database.Connection();
-        var settings = (await connection.QueryAsync<(string, string)>("SELECT `key`, `value` FROM `server_settings`")).ToDictionary(x => x.Item1, x => x.Item2);
+        while (true) {
+            var forgets = _forgets;
+            using var connection = _database.Connection();
+            var settings = (await connection.QueryAsync<(string, string)>("SELECT `key`, `value` FROM `server_settings`")).ToDictionary(x => x.Item1, x => x.Item2);
 
-        lock (_ensureLock) {
-            _settings = settings;
+            lock (_ensureLock) {
+                // The rows that were read may hold keys that were deleted since then.
+                if (forgets == _forgets) {
+                    _settings = settings;
+
+                    break;
+                }
+            }
         }
 
         _logger.LogInformation("Loaded " + _settings.Count + " server settings.");
@@ -53,6 +62,7 @@ public class SettingsManager : ISettingsManager
     public void Forget(IReadOnlyCollection<string> keys)
     {
         lock (_ensureLock) {
+            _forgets++;
             _settings = _settings.Where(setting => !keys.Contains(setting.Key)).ToDictionary();
         }
     }

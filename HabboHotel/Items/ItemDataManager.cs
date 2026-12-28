@@ -16,7 +16,7 @@ public class ItemDataManager : IItemDataManager, IStartable
     private readonly ILogger<ItemDataManager> _logger;
     private readonly IDatabase _database;
     private readonly Lock _swap = new();
-    private readonly List<DataTable> _changes = [];
+    private readonly List<Change> _changes = [];
     public Dictionary<int, uint> Gifts { get; private set; } = new(0); //<SpriteId, Item>
     public Dictionary<uint, ItemDefinition> Items { get; private set; } = new(0);
 
@@ -70,8 +70,8 @@ public class ItemDataManager : IItemDataManager, IStartable
 
     internal void Load(DataTable? itemData) => Load(itemData, Changes);
 
-    // Builds new tables and swaps them in, so a reload never shows readers a half-loaded furniture table. Rows that a plugin added
-    // after the read began are kept, because the read may not have seen them.
+    // Builds new tables and swaps them in, so a reload never shows readers a half-loaded furniture table. Rows that were added or deleted
+    // after the read began are added or left out here, because the read may not have seen that.
     internal void Load(DataTable? itemData, int changedSince)
     {
         var gifts = new Dictionary<int, uint>();
@@ -111,13 +111,19 @@ public class ItemDataManager : IItemDataManager, IStartable
         }
 
         lock (_swap) {
-            foreach (var definition in _changes.Skip(changedSince).SelectMany(rows => rows.Rows.Cast<DataRow>()).Select(Read)) {
-                if (items.TryAdd(definition.Id, definition)) {
-                    gifts.TryAdd(definition.SpriteId, definition.Id);
+            foreach (var change in _changes.Skip(changedSince)) {
+                foreach (var definition in change.Added.Rows.Cast<DataRow>().Select(Read)) {
+                    if (items.TryAdd(definition.Id, definition)) {
+                        gifts.TryAdd(definition.SpriteId, definition.Id);
+                    }
+                }
+
+                foreach (var id in change.Removed) {
+                    items.Remove(id);
                 }
             }
 
-            Gifts = gifts;
+            Gifts = gifts.Values.All(items.ContainsKey) ? gifts : GiftsOf(items);
             Items = items;
         }
 
@@ -179,7 +185,7 @@ public class ItemDataManager : IItemDataManager, IStartable
     internal void Add(DataTable rows)
     {
         lock (_swap) {
-            _changes.Add(rows);
+            _changes.Add(new(rows, []));
             var items = new Dictionary<uint, ItemDefinition>(Items);
             var gifts = new Dictionary<int, uint>(Gifts);
 
@@ -197,7 +203,33 @@ public class ItemDataManager : IItemDataManager, IStartable
     }
 
     /// <summary>Forgets the definitions of furniture rows that were deleted, also when a reload read them before that.</summary>
-    internal void Remove(IReadOnlyCollection<uint> ids) { }
+    internal void Remove(IReadOnlyCollection<uint> ids)
+    {
+        if (ids.Count == 0) {
+            return;
+        }
+
+        lock (_swap) {
+            _changes.Add(new(new(), ids));
+            var items = Items.Where(item => !ids.Contains(item.Key)).ToDictionary();
+            Gifts = GiftsOf(items);
+            Items = items;
+        }
+    }
+
+    private static Dictionary<int, uint> GiftsOf(Dictionary<uint, ItemDefinition> items)
+    {
+        var gifts = new Dictionary<int, uint>();
+
+        foreach (var definition in items.Values) {
+            gifts.TryAdd(definition.SpriteId, definition.Id);
+        }
+
+        return gifts;
+    }
+
+    /// <summary>One change of the loaded rows: rows that a plugin added, or the ids of rows that were deleted.</summary>
+    private readonly record struct Change(DataTable Added, IReadOnlyCollection<uint> Removed);
 
     public ItemDefinition? GetItemByName(string name)
     {

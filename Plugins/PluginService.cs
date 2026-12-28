@@ -4,6 +4,7 @@ using Plus.Core;
 using Plus.Core.FigureData;
 using Plus.Core.Language;
 using Plus.Core.Settings;
+using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.Database;
 using Plus.HabboHotel.Items;
@@ -58,7 +59,7 @@ internal sealed class PluginService : IPluginService, IStartable
         IUserProfileService looks, IModeratorActionService moderation, IModerationManager bans, IAvatarEffectService effects, IFurnitureInventoryLoader inventories, IModeratorUserLookup users,
         IPluginRegistrationStore? registrations = null, IItemDataManager? items = null, IRoomManager? rooms = null, IRoomDataLoader? roomData = null,
         IRoomItemPlacementService? placement = null, IRoomItemPickupService? pickup = null, IRoomCreationService? creation = null, IRoomCopyService? copier = null,
-        IRoomOwnerService? owners = null, IFigureDataManager? figures = null, IPetLocale? petLocale = null, IInventoryClearService? inventoryDelete = null)
+        IRoomOwnerService? owners = null, IFigureDataManager? figures = null, IPetLocale? petLocale = null, IInventoryClearService? inventoryDelete = null, ICatalogManager? catalog = null)
     {
         _logger = loggers.CreateLogger<PluginService>();
         var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game, storage, maintenance, grants, new PluginProfileStore(database), access,
@@ -68,6 +69,7 @@ internal sealed class PluginService : IPluginService, IStartable
             FurnitureRows = registrations == null ? null : new PluginFurnitureRows(database),
             Purge = new PluginPurge(database),
             Items = items,
+            Catalog = catalog,
             Rooms = rooms,
             RoomData = roomData,
             Placement = placement,

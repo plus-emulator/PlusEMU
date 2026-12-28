@@ -39,9 +39,20 @@ internal sealed class MarketplaceHotel : IAsyncDisposable
     public void PutFiles(string id, int install = 1, string content = "one")
     {
         Directory.CreateDirectory(Folder(id));
-        File.Copy(PluginHarness.TestPlugin(id), Path.Combine(Folder(id), id + ".dll"), overwrite: true);
+        PutPlugin(id, Path.Combine(Folder(id), id + ".dll"));
         File.WriteAllText(Path.Combine(Folder(id), "content.txt"), content);
         File.WriteAllText(Path.Combine(Folder(id), ".managed"), $$"""{ "id": "{{id}}", "install": {{install}} }""");
+    }
+
+    /// <summary>An id without a test plugin of its own gets the file of <c>echo</c>.</summary>
+    private static void PutPlugin(string id, string file)
+    {
+        if (File.Exists(PluginHarness.TestPlugin(id))) {
+            File.Copy(PluginHarness.TestPlugin(id), file, overwrite: true);
+        }
+        else {
+            PluginHarness.PutEchoAs(id, file);
+        }
     }
 
     /// <summary>Writes the entry of a plugin with the hash of the files that are in its folder now.</summary>

@@ -39,6 +39,17 @@ internal sealed class PluginHarness : IAsyncDisposable
 
     public static string TestPlugin(string id) => Path.Combine(AppContext.BaseDirectory, "testplugins", id + ".dll");
 
+    /// <summary>Writes the file of the plugin <c>echo</c> with another id of 3 to 6 letters. The spaces before the field keep the length.</summary>
+    public static void PutEchoAs(string id, string file)
+    {
+        const string field = "  \"id\": \"echo\"";
+        var bytes = File.ReadAllBytes(TestPlugin("echo"));
+        var at = bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(field));
+        Assert.True(at > 0 && id.Length <= 6);
+        Encoding.UTF8.GetBytes($"\"id\": \"{id}\"".PadLeft(field.Length)).CopyTo(bytes, at);
+        File.WriteAllBytes(file, bytes);
+    }
+
     public string DataDirectory(string id) => Directory.CreateDirectory(Path.Combine(Root, ".data", id)).FullName;
 
     public PluginHarness Add(string id, string? startMode = null)

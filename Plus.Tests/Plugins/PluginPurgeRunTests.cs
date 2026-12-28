@@ -63,24 +63,35 @@ public sealed class PluginPurgeRunTests
     public async Task ItTouchesNothingOfOtherPluginsAndOfTheHotel()
     {
         await using var hotel = await Full();
-        string[] others = ["ech", "echo2", "echoes", "xecho"];
+        string[] installed = ["echo2", "xecho"];
+        string[] others = ["ech", "echoes", .. installed];
 
         foreach (var other in others) {
             hotel.FillFor(other);
             hotel.Furniture(other + "_lamp", plugin: other);
-            Directory.CreateDirectory(hotel.Hotel.Harness.DataDirectory(other));
+            File.WriteAllText(Path.Combine(hotel.Hotel.Harness.DataDirectory(other), "notes.txt"), other);
+        }
+
+        foreach (var other in installed) {
+            hotel.Hotel.Install(other, install: PurgeHotel.Install);
+            Assert.Equal("done", (await hotel.Hotel.Do(other, other, "start", other, other)).Text("result"));
         }
 
         hotel.Data.Run("CREATE TABLE `plg_echo` (Id int PRIMARY KEY); CREATE TABLE `plgxechoxvisits` (Id int PRIMARY KEY); CREATE TABLE `plg_ech_o_visits` (Id int PRIMARY KEY); CREATE TABLE `plg_echo_Not-ours` (Id int PRIMARY KEY)");
         hotel.Data.Run("INSERT INTO server_settings (`key`, `value`) VALUES ('plugin.echo', 'x'), ('plugin.ech_.limit', 'x'), ('plugin.echo%.limit', 'x'), ('pluginxechoxlimit', 'x'), ('echo.limit', 'x')");
         hotel.Data.Loose("INSERT INTO role_permissions (role_id, permission_key) VALUES (1, 'echo.*'), (1, '*'), (1, 'echoxuse')");
-        var before = Everything();
-        var expected = before.Where(line => !line.StartsWith("ours ", StringComparison.Ordinal)).ToList();
+        var expected = Everything();
 
         await hotel.Run();
         await hotel.Over();
 
         Assert.Equal(expected, Everything());
+
+        // The plugins with an id that looks like it ran all the time, and they can start again.
+        foreach (var other in installed) {
+            await hotel.Hotel.Harness.Manager.ReloadAsync(other);
+            Assert.Equal(PluginState.Active, hotel.Hotel.Harness.Status(other).State);
+        }
 
         // What the hotel has, except what the plugin 'echo' brought.
         List<string> Everything() =>
@@ -91,8 +102,13 @@ public sealed class PluginPurgeRunTests
             .. hotel.Data.List<string>("SELECT CONCAT(role_id, permission_key) FROM role_permissions WHERE permission_key <> 'echo.use' ORDER BY role_id, permission_key"),
             .. hotel.Data.List<string>("SELECT item_name FROM furniture WHERE item_name <> 'echo_lamp' ORDER BY item_name"),
             .. hotel.Data.List<string>("SELECT name FROM plugin_records WHERE plugin_id <> 'echo' ORDER BY name"),
-            .. Directory.GetFileSystemEntries(Path.Combine(hotel.Hotel.Harness.Root, ".data")).Select(Path.GetFileName).Where(name => name != "echo").Order(StringComparer.Ordinal)!,
+            .. hotel.Data.List<string>("SELECT CONCAT(plugin_id, ' ', `key`) FROM plugin_permission_keys WHERE plugin_id <> 'echo' ORDER BY plugin_id, `key`"),
+            .. hotel.Hotel.Harness.Manager.List().Where(plugin => plugin.Id != "echo").Select(plugin => $"{plugin.Id} {plugin.State} {plugin.ProcessId}").Order(StringComparer.Ordinal),
+            .. Files().Select(file => $"{Path.GetRelativePath(hotel.Hotel.Harness.Root, file)} {MarketplaceHotel.HashOf(Path.GetDirectoryName(file)!)}").Order(StringComparer.Ordinal),
         ];
+
+        IEnumerable<string> Files() => Directory.GetFiles(hotel.Hotel.Harness.Root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 })
+            .Where(file => Path.GetRelativePath(hotel.Hotel.Harness.Root, file).Split('/', '\\') is not (["echo", ..] or [_, "echo", ..]));
     }
 
     /// <summary>Every place where an emulator can end: before the first delete, between two deletes, and between a delete and the note of it.</summary>

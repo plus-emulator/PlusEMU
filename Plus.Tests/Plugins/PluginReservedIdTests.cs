@@ -54,13 +54,7 @@ public sealed class PluginReservedIdTests
         Assert.Empty(WordsOfTheHotel().Concat(WordsOfTheSpecification).Where(PluginManifest.IsId).Except(inTests));
     }
 
-    /// <summary>Writes the file of the plugin <c>echo</c> with another id of the same length.</summary>
-    private static void PutFile(PluginHarness harness, string id)
-    {
-        var file = File.ReadAllBytes(PluginHarness.TestPlugin("echo"));
-        Encoding.UTF8.GetBytes($"\"{id}\"").CopyTo(file, file.AsSpan().IndexOf("\"echo\""u8));
-        File.WriteAllBytes(Path.Combine(harness.Root, id + ".dll"), file);
-    }
+    private static void PutFile(PluginHarness harness, string id) => PluginHarness.PutEchoAs(id, Path.Combine(harness.Root, id + ".dll"));
 
     [Fact]
     public async Task ANewPluginWithAWordOfTheHotelIsRefused()

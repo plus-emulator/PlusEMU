@@ -27,7 +27,7 @@ In the server console:
 |---|---|
 | `Calls`, `failed handlers` | How many calls the plugin made, and how many times its code threw. |
 | `Hooks` | Answers that came in time, answers that came too late, and questions that were not asked because the plugin was down or silent or a time budget was used up. |
-| `Events dropped` | Step events that were not sent, because the plugin did not take events at that moment or had more than 200 events to handle. |
+| `Events dropped` | Step events that were not sent, because the plugin did not take events at that moment or had more than 200 events to handle. Also events that did not fit in the buffer while the plugin still handled the events from before its start. |
 | `Events ... wait to be sent` | Events that wait for the plugin, for example while it restarts. |
 | `Events ... not saved yet` | Events that the plugin got, and that its next save of player data confirms. After a crash the emulator sends them again. |
 | `Events in the plugin process` | Events that the plugin process has and has not handled yet. A plugin that falls behind by more than the buffer is stopped. |
@@ -90,6 +90,8 @@ A plugin that you upload yourself has no marker and is not in the list. These ru
 - **The plugin process ends**, for example on a crash or too much memory. The emulator starts it again, with a growing pause. It keeps the events and sends them after the start.
 - **The same plugin ends its process twice in 10 minutes.** The emulator switches it off: `Disabled`.
 - **`StartAsync` throws or takes more than 30 seconds.** The plugin is `Failed`.
+- **More events wait than the buffer holds (`EventBuffer`).** The plugin did not keep up and is `Failed`.
+- **A marketplace plugin fails with events that it did not save.** The events wait for the version that starts next. The owner's `plugins disable` drops them.
 - **A save is refused when Plus Manager stops the plugin.** The plugin goes on as before and is not updated. The log and the status name the rows. See [A stop with a confirmed save](rcon-commands.md#a-stop-with-a-confirmed-save).
 - **A start of a table fails**, for example when a column changed its type. The plugin is `Failed`, and the detail names the column.
 

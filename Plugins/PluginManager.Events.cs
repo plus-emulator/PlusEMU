@@ -94,6 +94,17 @@ internal sealed partial class PluginManager
                     return;
                 }
 
+                // At most one more buffer is dropped, so a plugin that never catches up is stopped too.
+                if (CatchesUp(entry) && ++entry.DroppedMeanwhile <= _options.EventBuffer) {
+                    Interlocked.Increment(ref entry.EventsDropped);
+
+                    if (entry.DroppedMeanwhile == 1) {
+                        _logger.LogWarning("The plugin {Plugin} still handles the events from before its start. New ones that do not fit in the buffer are dropped", entry.Manifest.Id);
+                    }
+
+                    return;
+                }
+
                 if (!entry.Overloaded) {
                     entry.Overloaded = true;
                     _ = Task.Run(() => StopOverloadedAsync(entry));
@@ -112,6 +123,12 @@ internal sealed partial class PluginManager
             Pump(entry);
         }
     }
+
+    /// <summary>True while an event from before the start of the plugin waits, runs or is not saved. Runs under the event gate.</summary>
+    private static bool CatchesUp(Entry entry) =>
+        entry.Unsaved.TryPeek(out var unsaved) && unsaved.Sequence <= entry.CatchesUpTo
+        || entry.InProcess.TryPeek(out var inProcess) && inProcess <= entry.CatchesUpTo
+        || entry.Pending.Any(item => item.Sequence > 0 && item.Sequence <= entry.CatchesUpTo);
 
     /// <summary>
     /// Sends a command, a client message or a ready signal to a plugin. It goes after the events that wait for the plugin,
@@ -545,6 +562,8 @@ internal sealed partial class PluginManager
             member.Pumping = false;
             member.Keeping = false;
             member.LeavesEvents = false;
+            member.CatchesUpTo = again.Count > 0 ? again[^1].Sequence : 0;
+            member.DroppedMeanwhile = 0;
             Pump(member);
         }
     }

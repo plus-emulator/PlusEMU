@@ -381,6 +381,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private void Refuse(Entry entry, PluginState state, string reason)
     {
         RemoveCommandsAndAvatars(entry);
+
+        // A plugin that starts again after its process ended can still have events that it did not save.
+        entry.LeavesEvents |= entry.Managed && IsOn(entry.State);
         StopEvents(entry);
         entry.State = state;
         entry.Detail = reason;
@@ -724,6 +727,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             RemoveCommandsAndAvatars(member);
             member.State = PluginState.Failed;
             member.Detail = detail;
+            member.LeavesEvents |= member.Managed;
             StopEvents(member);
             Rebuild();
         }
@@ -944,6 +948,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         /// <summary>True for a version that may fail or has failed. What it did not save goes to the version that runs next, also without a stop.</summary>
         public bool LeavesEvents;
+
+        /// <summary>The last event from before this start, or 0. Until the plugin is done with it, a full buffer drops new events and does not stop the plugin.</summary>
+        public ulong CatchesUpTo;
+        public int DroppedMeanwhile;
 
         /// <summary>Goes up each time delivery starts or stops, so work of an earlier start does not send anything.</summary>
         public int DeliveryRun;

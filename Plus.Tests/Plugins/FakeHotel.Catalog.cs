@@ -9,7 +9,7 @@ internal sealed partial class FakeHotel
     private (int Revision, CatalogPageData[] Pages) _catalog = (1, []);
     private Action? _afterCatalogRead;
 
-    /// <summary>Loads the catalogue again with these pages, which are the ones that are switched on.</summary>
+    /// <summary>Loads the catalogue again with these pages.</summary>
     public void LoadCatalog(params CatalogPageData[] pages)
     {
         lock (_catalogLock) {

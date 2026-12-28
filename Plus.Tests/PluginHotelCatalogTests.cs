@@ -54,7 +54,7 @@ public sealed class PluginHotelCatalogTests
         $"{catalogue.Revision}:" + string.Join(';', catalogue.Pages.Select(page => $"{page.Id}/{page.ParentId}/{page.Caption}[{string.Join('|', page.Texts)}]"));
 
     [Fact]
-    public void EveryPageThatIsSwitchedOnComesInTheOrderOfTheIds()
+    public void EveryPageThatIsSwitchedOnOrVisibleComesInTheOrderOfTheIds()
     {
         var hidden = Page(12, 3, "Hidden");
         hidden.Visible = false;
@@ -62,10 +62,13 @@ public sealed class PluginHotelCatalogTests
         ranked.RequiredPermission = "catalog.staff";
         var off = Page(4, -1, "Off", "secret");
         off.Enabled = false;
-        _pages = [hidden, Page(9, 3, "Chairs", "header", "", "teaser"), off, ranked, Page(5, -1, null), Page(3, -1, "Furni")];
+        off.Visible = false;
+        var folder = Page(7, -1, "Folder");
+        folder.Enabled = false;
+        _pages = [hidden, Page(9, 3, "Chairs", "header", "", "teaser"), off, ranked, folder, Page(5, -1, null), Page(3, -1, "Furni")];
         var hotel = Hotel();
 
-        Assert.Equal("3:3/-1/Furni[];5/-1/[];9/3/Chairs[header||teaser];11/-1/Ranked[];12/3/Hidden[]", Show(hotel.CatalogPages()));
+        Assert.Equal("3:3/-1/Furni[];5/-1/[];7/-1/Folder[];9/3/Chairs[header||teaser];11/-1/Ranked[];12/3/Hidden[]", Show(hotel.CatalogPages()));
         Assert.Equal(3, hotel.CatalogRevision());
 
         _revision = 4;
@@ -73,6 +76,20 @@ public sealed class PluginHotelCatalogTests
 
         Assert.Equal(4, hotel.CatalogRevision());
         Assert.Equal("4:20/-1/New[]", Show(hotel.CatalogPages()));
+    }
+
+    [Fact]
+    public void AFolderThatPlayersSeeButCannotOpenHasItsParentNameTextsAndPermission()
+    {
+        var folder = Page(7, 3, "Colours", "header", "", "teaser");
+        folder.Enabled = false;
+        folder.RequiredPermission = "catalog.staff";
+        _pages = [Page(9, 7, "Red"), folder, Page(3, -1, "Furni")];
+
+        var catalogue = Hotel().CatalogPages();
+
+        Assert.Equal("3:3/-1/Furni[];7/3/Colours[header||teaser];9/7/Red[]", Show(catalogue));
+        Assert.Equal("catalog.staff", catalogue.Pages.Single(page => page.Id == 7).RequiredPermission);
     }
 
     [Fact]

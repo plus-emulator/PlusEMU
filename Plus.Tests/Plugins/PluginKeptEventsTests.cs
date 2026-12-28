@@ -265,4 +265,108 @@ public sealed class PluginKeptEventsTests
 
         await UntilGot(hotel, "two");
     }
+
+    [Theory]
+    [InlineData("throws")]
+    [InlineData("never starts")]
+    [InlineData("list broken")]
+    public async Task AVersionThatCrashesAndThenDoesNotStartLeavesItsUnsavedEventsForTheNextOne(string fault)
+    {
+        var fails = false;
+        await using var hotel = await Echo(process =>
+        {
+            process.Declare = [Stats];
+            process.HoldStart = fails && fault == "never starts" ? new TaskCompletionSource().Task : null;
+
+            if (fails && fault == "throws") {
+                process.BeforeAnswer = (_, invoke) => Task.FromResult(invoke.Kind == InvokeKind.Start ? "It threw on purpose." : null);
+            }
+        }, options => options.StartSeconds = fault == "never starts" ? 1 : 20);
+        await Stopped(hotel, "now");
+        Chat(hotel, "one");
+        await Start(hotel, "77aa");
+        Chat(hotel, "two");
+        await UntilGot(hotel, "one,two");
+
+        fails = true;
+
+        if (fault == "list broken") {
+            hotel.WriteList("no list");
+        }
+
+        hotel.Fake!.Current.Kill();
+        await hotel.Harness.WaitFor("echo", fault == "list broken" ? PluginState.Rejected : PluginState.Failed);
+        fails = false;
+        hotel.List("echo");
+        await hotel.Do("echo", "88bb", "stop", "echo", "88bb");
+        Assert.Equal("done", (await hotel.Do("echo", "99cc", "start", "echo", "99cc", "after", "88bb")).Text("result"));
+
+        await UntilGot(hotel, "one,two");
+    }
+
+    [Fact]
+    public async Task AVersionThatDoesNotKeepUpLeavesItsEventsAndTheNextOneHasTimeToCatchUp()
+    {
+        var handles = false;
+        await using var hotel = await Echo(process =>
+        {
+            process.Declare = [Stats];
+            process.Handles = _ => handles;
+        }, options => options.EventBuffer = 3);
+        Chat(hotel, "one", "two", "three", "too many");
+        await hotel.Harness.WaitFor("echo", PluginState.Failed);
+
+        handles = true;
+        Assert.Equal("done", (await hotel.Do("echo", "77aa", "start", "echo", "77aa")).Text("result"));
+        await UntilGot(hotel, "one,two,three");
+
+        // The buffer is full until the first save, so an event of now is dropped. That is no reason to stop the plugin.
+        Chat(hotel, "too early");
+        await Task.Delay(200);
+        var status = hotel.Harness.Status("echo");
+        Assert.Equal((PluginState.Active, 3, 1L), (status.State, status.EventsUnsaved + status.EventsWaiting, status.EventsDropped));
+
+        await hotel.Fake!.Current.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, false, 3, [], [])));
+        Chat(hotel, "four", "five", "six");
+        await UntilGot(hotel, "one,two,three,four,five,six");
+
+        // It has caught up, so from now on it has to keep up again.
+        Chat(hotel, "too many");
+        await hotel.Harness.WaitFor("echo", PluginState.Failed);
+    }
+
+    [Fact]
+    public async Task TheEventsOfAStopWhoseLastSaveWasRefusedWaitAlsoWhenThePluginDoesNotStartAgain()
+    {
+        var fails = false;
+        MarketplaceHotel? hotel = null;
+        await using var owned = hotel = await Echo(process =>
+        {
+            process.Declare = [Stats];
+            process.BeforeAnswer = async (self, invoke) =>
+            {
+                switch (invoke.Kind) {
+                    case InvokeKind.Pause:
+                        var save = await self.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, true, 0, [], [])));
+
+                        return save.Status == CallStatus.Ok ? null : save.Error;
+                    case InvokeKind.Stop:
+                        Chat(hotel!, "one");
+                        fails = true;
+
+                        return "The last save was refused.";
+                    default:
+                        return fails ? "It threw on purpose." : null;
+                }
+            };
+        });
+
+        Assert.Equal(("failed", "Failed"), await Result(hotel.Do("echo", "5d0e", "stop", "echo", "5d0e")));
+        fails = false;
+        Assert.Equal(("done", "Active"), await Result(hotel.Do("echo", "77aa", "start", "echo", "77aa")));
+
+        await UntilGot(hotel, "one");
+
+        static async Task<(string?, string?)> Result(Task<JsonElement> operation) => ((await operation).Text("result"), (await operation).Text("state"));
+    }
 }

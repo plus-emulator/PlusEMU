@@ -127,6 +127,34 @@ public sealed partial class AccessControlDatabaseTests : IDisposable
         }
     }
 
+    [AccessControlDatabaseTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AKeyThatAPurgeKeptStaysInTheRegistryWithoutItsPlugin(bool atTheStart)
+    {
+        using var connection = _database.Connection();
+        connection.Execute("INSERT INTO role_permissions (role_id, permission_key) VALUES (@LimitedRole, 'keeper.kept'), (@LimitedRole, 'keeper.gone')", new { LimitedRole });
+        connection.Execute("INSERT INTO acl_permissions (`key`, category, description, is_orphan, is_kept) VALUES ('keeper.kept', 'keeper', 'Opens the page', 0, 1), ('keeper.gone', 'keeper', 'Does nothing', 0, 0)");
+
+        try {
+            if (atTheStart) {
+                await _access.Start();
+            }
+            else {
+                _access.Reload();
+            }
+
+            Assert.True(_access.AssignRole(_actor, Target, LimitedRole));
+            Assert.True(_target.Access.Can("keeper.kept"));
+            Assert.False(_target.Access.Can("keeper.gone"));
+            Assert.Equal(("keeper", "Opens the page", 0, 1), connection.QuerySingle<(string, string, int, int)>("SELECT category, description, is_orphan, is_kept FROM acl_permissions WHERE `key` = 'keeper.kept'"));
+            Assert.Equal(1, connection.ExecuteScalar<int>("SELECT is_orphan FROM acl_permissions WHERE `key` = 'keeper.gone'"));
+        }
+        finally {
+            connection.Execute("DELETE FROM role_permissions WHERE permission_key LIKE 'keeper.%'; DELETE FROM acl_permissions WHERE `key` LIKE 'keeper.%'");
+        }
+    }
+
     [AccessControlDatabaseFact]
     public void APluginWithoutKeysOfItsOwnStartsNoReload()
     {

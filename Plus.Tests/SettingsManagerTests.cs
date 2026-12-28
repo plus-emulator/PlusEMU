@@ -1,5 +1,6 @@
 using System.Data;
 using Microsoft.Extensions.Logging.Abstractions;
+using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.Database;
 using Plus.HabboHotel.Rooms.PathFinding;
@@ -36,7 +37,24 @@ public sealed class SettingsManagerTests
         Assert.False(settings.StacktoolLegacyCollision);
     }
 
-    private static async Task<SettingsManager> Load(params (string Key, string Value)[] rows)
+    [Fact]
+    public async Task AReloadThatReadsForgottenKeysReadsAgain()
+    {
+        var (old, now) = (Table(("plugin.fish.max", "5"), ("hotel.name", "Plus")), Table(("hotel.name", "Plus")));
+        SettingsManager? settings = null;
+        LanguageManager? texts = null;
+        settings = new(new ChangingDatabase(old, now, () => settings!.Forget(["plugin.fish.max"])), NullLogger<SettingsManager>.Instance);
+        texts = new(new ChangingDatabase(old, now, () => texts!.Forget(["plugin.fish.max"])), NullLogger<LanguageManager>.Instance);
+
+        await settings.Reload();
+        await texts.Reload();
+
+        Assert.Null(settings.GetOptionalValue("plugin.fish.max"));
+        Assert.Equal("No language locale found for [plugin.fish.max]", texts.TryGetValue("plugin.fish.max"));
+        Assert.Equal(("Plus", "Plus"), (settings.TryGetValue("hotel.name"), texts.TryGetValue("hotel.name")));
+    }
+
+    private static DataTable Table(params (string Key, string Value)[] rows)
     {
         var table = new DataTable();
         table.Columns.Add("key", typeof(string));
@@ -46,7 +64,20 @@ public sealed class SettingsManagerTests
             table.Rows.Add(key, value);
         }
 
-        var settings = new SettingsManager(new Database(table), NullLogger<SettingsManager>.Instance);
+        return table;
+    }
+
+    /// <summary>The first read gets the old rows, and something happens before it ends. Every later read gets the new rows.</summary>
+    private sealed class ChangingDatabase(DataTable old, DataTable now, Action during) : IDatabase
+    {
+        private int _reads;
+        public bool IsConnected() => true;
+        public IDbConnection Connection() => _reads++ == 0 ? new RoomModelAccessTests.ReaderConnection(old, during) : new RoomModelAccessTests.ReaderConnection(now, null);
+    }
+
+    private static async Task<SettingsManager> Load(params (string Key, string Value)[] rows)
+    {
+        var settings = new SettingsManager(new Database(Table(rows)), NullLogger<SettingsManager>.Instance);
         await settings.Reload();
 
         return settings;

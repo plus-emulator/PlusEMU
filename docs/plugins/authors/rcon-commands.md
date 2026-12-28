@@ -85,7 +85,7 @@ Each save has 10 seconds (`StopSeconds`). A cancel before step 4 ends the pause,
 
 ### Events of the time in between
 
-Events that happen after the stop wait, at most as many as the event buffer holds (`EventBuffer`). They go once, to the first version that is `Active` after the stop: the new one, or the old one when that comes back. A version that fails at its start leaves them for the next one. So does a version that ran, crashed or fell behind, and then failed: the events after its last save go to the version that starts next. When the buffer was full, the reason of the stop says how many events were dropped. Commands and client messages do not wait. An emulator that stops loses the events that wait.
+Events that happen after the stop wait, at most as many as the event buffer holds (`EventBuffer`). They go once, to the first version that is `Active` after the stop: the new one, or the old one when that comes back. A version that fails at its start leaves them for the next one. So does a version that ran, crashed or fell behind, and then failed: the events after its last save go to the version that starts next. When the buffer was full, the reason of the stop says how many events were dropped, also when the stop failed or was cancelled. Commands and client messages do not wait. An emulator that stops loses the events that wait.
 
 ### A stop that no version follows
 

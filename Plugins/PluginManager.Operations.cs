@@ -204,6 +204,10 @@ internal sealed partial class PluginManager
 
             if (operation is { IsStart: false, Result: OperationResult.Cancelled }) {
                 await StartAgainAsync(operation.Plugin);
+
+                lock (_lock) {
+                    HistoryOf(operation.Plugin).NoteDropped(operation);
+                }
             }
         }
         catch (Exception e) {
@@ -239,6 +243,10 @@ internal sealed partial class PluginManager
         operation.Result = operation is { IsStart: false, CancelAsked: true } && result == OperationResult.Done ? OperationResult.Cancelled : result;
         operation.Reason = reason;
 
+        if (operation is { IsStart: false, Result: OperationResult.Cancelled }) {
+            history.NoteDropped(operation);
+        }
+
         if (history.Turn == operation) {
             history.Turn = null;
             history.Starting = null;
@@ -259,7 +267,7 @@ internal sealed partial class PluginManager
             _operations.Remove(old.Number);
         }
 
-        _logger.LogInformation("Operation {Operation}, {Command} {Plugin}: {Result}. {Reason}", operation.Number, operation.IsStart ? "start" : "stop", operation.Plugin, operation.Result, operation.Reason);
+        _logger.LogInformation("Operation {Operation}, {Command} {Plugin}: {Result}. {Reason}", operation.Number, operation.IsStart ? "start" : "stop", operation.Plugin, operation.Result, operation.FullReason);
     }
 
     /// <summary>Keeps the version that a stop ended, and sets the time after which the stop ends by itself.</summary>
@@ -440,11 +448,13 @@ internal sealed partial class PluginManager
             group.Connection.Send(new Invoke(0, entry.Index, InvokeKind.Resume, []));
             ResumeEvents(entry);
 
-            lock (_lock) {
-                problem += entry.History.TakeNotKept();
+            if (operation.CancelAsked) {
+                return (OperationResult.Cancelled, "");
             }
 
-            return operation.CancelAsked ? (OperationResult.Cancelled, "") : (OperationResult.Failed, $"The plugin could not save, so it was not stopped. {problem}");
+            lock (_lock) {
+                return (OperationResult.Failed, $"The plugin could not save, so it was not stopped. {problem}{entry.History.TakeNotKept()}");
+            }
         }
 
         if (await SaveByAsync(operation, entry, group, InvokeKind.Stop) is not { } lost) {
@@ -467,7 +477,10 @@ internal sealed partial class PluginManager
 
         await RestartProcessOfAsync(entry);
 
-        return (OperationResult.Failed, $"The plugin could not save what its stop code changed. {lost} {(entry.State == PluginState.Active ? "The same version runs again." : entry.Detail)}");
+        lock (_lock) {
+            return (OperationResult.Failed,
+                $"The plugin could not save what its stop code changed. {lost} {(entry.State == PluginState.Active ? "The same version runs again." : entry.Detail)}{entry.History.TakeNotKept()}");
+        }
     }
 
     /// <summary>Asks the plugin for a save of all or nothing. Returns why the save is not confirmed, or null.</summary>
@@ -704,7 +717,7 @@ internal sealed partial class PluginManager
             boot = _boot,
             operation = operation?.Number ?? "",
             result = operation == null ? "" : operation.Result.ToString().ToLowerInvariant(),
-            reason = reason ?? (operation is { Reason.Length: > 0 } ? operation.Reason : entry?.Detail ?? rejected?.Detail ?? NotFound(id)),
+            reason = reason ?? (operation is { FullReason.Length: > 0 } ? operation.FullReason : entry?.Detail ?? rejected?.Detail ?? NotFound(id)),
             state = entry?.State.ToString() ?? rejected?.State.ToString() ?? UnknownState,
             version = ranHere ? history!.Version : entry?.Manifest.Version ?? "",
             files = history?.Files ?? "",
@@ -730,6 +743,9 @@ internal sealed partial class PluginManager
         }
     }
 
+    private static string EventsDropped(long events) =>
+        events == 0 ? "" : $" {events} {(events == 1 ? "event was" : "events were")} dropped, because the buffer for events was full.";
+
     /// <summary>A row that kept a save from being confirmed, as the status shows it.</summary>
     private sealed record RefusedLine(string Table, int Player, string Reason);
 
@@ -747,6 +763,11 @@ internal sealed partial class PluginManager
         public Operation? After;
         public OperationResult Result;
         public string Reason = "";
+
+        /// <summary>The events that were dropped for a stop that was cancelled.</summary>
+        public long Dropped;
+
+        public string FullReason => (Reason + EventsDropped(Dropped)).Trim();
 
         /// <summary>True when a process got files because of this operation. It stands from the moment the operation has a result.</summary>
         public bool Ran;
@@ -851,11 +872,17 @@ internal sealed partial class PluginManager
         }
 
         /// <summary>Says how many events were dropped, and counts from zero again.</summary>
-        public string TakeNotKept()
-        {
-            var dropped = Interlocked.Exchange(ref NotKept, 0);
+        public string TakeNotKept() => EventsDropped(Interlocked.Exchange(ref NotKept, 0));
 
-            return dropped == 0 ? "" : $" {dropped} {(dropped == 1 ? "event was" : "events were")} dropped, because the buffer for events was full.";
+        /// <summary>
+        /// Gives a cancelled stop the events that were dropped until now. More can be dropped until the plugin is back.
+        /// When another stop holds, that one says it.
+        /// </summary>
+        public void NoteDropped(Operation cancelled)
+        {
+            if (LastStop == null) {
+                cancelled.Dropped += Interlocked.Exchange(ref NotKept, 0);
+            }
         }
 
         /// <summary>Takes out the operations that are too old to keep. One that runs stays, and so does the stop that holds.</summary>

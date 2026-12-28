@@ -117,6 +117,10 @@ internal sealed partial class PluginManager
             lock (_lock) {
                 foreach (var (plugin, history) in _histories) {
                     history.OwnerStarts = id == null || plugin == id;
+
+                    // The owner asks for the files of the folder.
+                    history.RunsHeld &= !history.OwnerStarts;
+                    history.ForgetHeld();
                 }
             }
 
@@ -224,7 +228,8 @@ internal sealed partial class PluginManager
     private List<string> StagedInUse()
     {
         lock (_lock) {
-            return _entries.Values.Where(entry => entry.Group != null && entry.Staged.Length > 0).Select(entry => entry.Staged).ToList();
+            return _entries.Values.Where(entry => entry.Group != null && entry.Staged.Length > 0).Select(entry => entry.Staged)
+                .Concat(_histories.Values.Select(history => history.Held).OfType<HeldVersion>().Select(held => held.Candidate.AssemblyPath)).ToList();
         }
     }
 

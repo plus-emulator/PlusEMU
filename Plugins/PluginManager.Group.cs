@@ -537,6 +537,7 @@ internal sealed partial class PluginManager
             }
 
             Interlocked.Increment(ref member.Calls);
+            Interlocked.Increment(ref member.CallsInFlight);
 
             // What a plugin tells a player keeps its order: the lines of a reply must not arrive mixed up.
             // These calls only hand a packet to the session, so they run here, one after the other.
@@ -608,6 +609,7 @@ internal sealed partial class PluginManager
             }
             finally {
                 Interlocked.Decrement(ref _inFlight);
+                Interlocked.Decrement(ref member.CallsInFlight);
             }
         }
 

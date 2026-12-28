@@ -174,8 +174,10 @@ internal sealed class PluginStaging
             return [(Path.GetFileName(candidate.AssemblyPath), candidate.AssemblyPath)];
         }
 
+        // The folder can be a staged copy itself.
         return Directory.EnumerateFiles(candidate.Path, "*", SearchOption.AllDirectories)
             .Select(file => (Path.GetRelativePath(candidate.Path, file), file))
+            .Where(file => file.Item1 != CompleteMarker)
             .OrderBy(file => file.Item1, StringComparer.Ordinal)
             .ToList();
     }

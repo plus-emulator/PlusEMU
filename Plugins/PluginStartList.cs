@@ -192,7 +192,13 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
     {
         var rule = For(list, id, marker);
 
-        return rule is { Managed: true, Refusal: null } && list.Plugins[id].Files != files ? new(true, OtherFiles) : rule;
+        if (rule is not { Managed: true, Refusal: null } || list.Plugins[id] is var entry && entry.Files == files) {
+            return rule;
+        }
+
+        return newRan is not { } ran || entry.Before is not { } before || before.Files != files ? new(true, OtherFiles)
+            : ran && !before.AfterRun ? new(true, OldAfterNew)
+            : rule;
     }
 }
 

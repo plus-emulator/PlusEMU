@@ -272,7 +272,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
             var found = candidates.Where(candidate => candidate.Manifest != null && IsAsked(candidate.Manifest.Id)).ToDictionary(candidate => candidate.Manifest!.Id);
 
-            foreach (var gone in _entries.Values.Where(entry => IsAsked(entry.Manifest.Id) && !found.ContainsKey(entry.Manifest.Id)).ToList()) {
+            foreach (var gone in _entries.Values.Where(entry => IsAsked(entry.Manifest.Id) && !found.ContainsKey(entry.Manifest.Id) && !entry.History.RunsHeld).ToList()) {
                 RemoveCommandsAndAvatars(gone);
                 StopEvents(gone);
                 _entries.TryRemove(gone.Manifest.Id, out _);
@@ -285,14 +285,16 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 if (!_entries.TryGetValue(id, out var entry)) {
                     var history = HistoryOf(id);
                     _entries[id] = entry = history.Shelved ?? new(candidate, history);
-                    entry.State = PluginState.Starting;
-                    entry.Detail = "";
+                    (entry.State, entry.Detail) = history.StaysOff is { } off ? (PluginState.Stopped, off) : (PluginState.Starting, "");
                     history.Shelved = null;
                 }
 
-                entry.Candidate = candidate;
                 entry.RunAlone = choices.RunAlone.Contains(id);
-                entry.Managed = PluginStartRule.For(list, id, candidate.Marker).Managed;
+
+                if (!entry.History.RunsHeld) {
+                    entry.Candidate = candidate;
+                    entry.Managed = PluginStartRule.For(list, id, candidate.Marker).Managed;
+                }
 
                 if (choices.Disabled.Contains(id)) {
                     RemoveCommandsAndAvatars(entry);
@@ -300,7 +302,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     entry.State = PluginState.Stopped;
                     entry.Detail = "Switched off by the owner.";
                 }
-                else if (entry.State == PluginState.Stopped && entry.History.Holding == null) {
+                else if (entry.State == PluginState.Stopped && entry.History.Holding == null && (entry.History.StaysOff == null || entry.History.OwnerStarts)) {
                     entry.State = PluginState.Starting;
                     entry.Detail = "";
                 }
@@ -405,7 +407,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         lock (_lock) {
             // The list is checked for the copy, in one step with the new group. So a stop from now on finds the group.
-            foreach (var copy in copies.Where(copy => MayStart(copy.Member, PluginStartRule.ForCopy(list, copy.Member.Manifest.Id, copy.Marker, copy.Files)))) {
+            foreach (var copy in copies.Where(copy => MayStart(copy.Member, PluginStartRule.ForCopy(list, copy.Member.Manifest.Id, copy.Marker, copy.Files, copy.Member.History.NewRan)))) {
                 if (copy.Member.Managed && name != OwnGroup(copy.Member.Manifest.Id)) {
                     Refuse(copy.Member, PluginState.Rejected, "The start list changed while the plugin started. Start it again.");
 
@@ -553,7 +555,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             files = null;
         }
 
-        return PluginStartRule.ForCopy(PluginStartList.Read(_startListPath), member.Manifest.Id, PluginMarker.Read(folder), files);
+        return PluginStartRule.ForCopy(PluginStartList.Read(_startListPath), member.Manifest.Id, PluginMarker.Read(folder), files, member.History.NewRan);
     }
 
     /// <summary>Notes what a process gets, right before it gets it. From then on code of the plugin can run.</summary>
@@ -565,6 +567,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
                 // The version may fail before it takes an event.
                 copy.Member.LeavesEvents |= history.KeepsEvents;
+                history.OtherRan |= history.Held != null && history.Held.Files != copy.Files;
 
                 // An update still needs its stop when the new version fails, so a start that names a stop ends it only when the plugin is Active.
                 history.EndStops(except: history.Starting?.After);
@@ -627,6 +630,17 @@ internal sealed partial class PluginManager : IAsyncDisposable
         foreach (var group in stopping) {
             group.End("The plugin process was stopped.");
         }
+
+        // What the plugins asked for last is stored before other code runs with their data.
+        while (stopping.Any(HasCalls) && Stopwatch.GetTimestamp() < deadline) {
+            await Task.Delay(20);
+        }
+
+        foreach (var group in stopping.Where(HasCalls)) {
+            _logger.LogWarning("Calls of the plugin process {Group} still run after {Seconds} seconds", group.Name, _options.StopSeconds);
+        }
+
+        static bool HasCalls(Group group) => group.Members.Any(member => Volatile.Read(ref member.CallsInFlight) > 0);
 
         lock (_lock) {
             foreach (var group in stopping) {
@@ -864,6 +878,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public bool Busy;
         public int Restarts;
         public long Calls;
+
+        /// <summary>Calls of the plugin that the emulator has not finished. They can outlive its process.</summary>
+        public int CallsInFlight;
         public long Failures;
         public long HooksAnswered;
         public long HookTimeouts;

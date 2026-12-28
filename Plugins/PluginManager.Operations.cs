@@ -159,7 +159,7 @@ internal sealed partial class PluginManager
         }
 
         var history = HistoryOf(id);
-        _operations[number] = operation = new(number, id, isStart, history.Runs);
+        _operations[number] = operation = new(number, id, isStart);
         history.Operations.Add(operation);
 
         return true;
@@ -183,6 +183,12 @@ internal sealed partial class PluginManager
     private void InTurn(Operation operation, Task turn, Func<Task<(OperationResult Result, string Reason)?>> work) => _ = Task.Run(async () =>
     {
         await turn;
+
+        lock (_lock) {
+            if (operation.Result == OperationResult.Running) {
+                HistoryOf(operation.Plugin).Turn = operation;
+            }
+        }
 
         try {
             if (await work() is var (result, reason)) {
@@ -228,7 +234,8 @@ internal sealed partial class PluginManager
         operation.Result = operation is { IsStart: false, CancelAsked: true } && result == OperationResult.Done ? OperationResult.Cancelled : result;
         operation.Reason = reason;
 
-        if (history.Starting == operation) {
+        if (history.Turn == operation) {
+            history.Turn = null;
             history.Starting = null;
         }
 
@@ -660,7 +667,7 @@ internal sealed partial class PluginManager
             messages = ranHere ? history!.Messages : entry?.Manifest.Messages ?? 0,
             start = entry?.Starts ?? 0,
             restarts = entry?.Restarts ?? 0,
-            ran = operation != null && history!.Runs > operation.RunsBefore,
+            ran = operation is { Ran: true },
             savedEvent = saved,
             doneEvent = done,
             refused = operation?.Refused.Take(MostRefusedShown) ?? [],
@@ -682,18 +689,19 @@ internal sealed partial class PluginManager
     private sealed record HeldVersion(PluginCandidate Candidate, string Files);
 
     /// <summary>One command with a number. Its fields change under the lock of the manager.</summary>
-    /// <param name="runsBefore">How many processes had got the plugin when the operation began.</param>
-    private sealed class Operation(string number, string plugin, bool isStart, long runsBefore)
+    private sealed class Operation(string number, string plugin, bool isStart)
     {
         public readonly string Number = number;
         public readonly string Plugin = plugin;
         public readonly bool IsStart = isStart;
-        public readonly long RunsBefore = runsBefore;
 
         /// <summary>The stop that a start follows.</summary>
         public Operation? After;
         public OperationResult Result;
         public string Reason = "";
+
+        /// <summary>True when a process got files because of this operation. It stands from the moment the operation has a result.</summary>
+        public bool Ran;
         public volatile bool CancelAsked;
         public RefusedLine[] Refused = [];
 
@@ -709,7 +717,10 @@ internal sealed partial class PluginManager
     {
         public readonly List<Operation> Operations = [];
 
-        /// <summary>The start that has its turn now.</summary>
+        /// <summary>The operation that has its turn now and no result yet.</summary>
+        public Operation? Turn;
+
+        /// <summary>The start that has its turn now and was not refused.</summary>
         public Operation? Starting;
 
         /// <summary>True while a command of the owner that starts the plugin has its turn.</summary>

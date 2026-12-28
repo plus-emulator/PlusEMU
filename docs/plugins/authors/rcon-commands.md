@@ -124,7 +124,7 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `version`, `files`, `messages` | What the last process of the plugin got. `files` is the hash of those files. Before the first process, `files` is empty and the others come from the plugin folder. |
 | `start` | Goes up each time the plugin is started. It stays the same when the emulator restarts the process after a crash. |
 | `restarts` | How many times the process ended and was started again. |
-| `ran` | True when a process got the files of the plugin after the operation began. |
+| `ran` | True when this operation gave the files of the plugin to a process. It stays as it is when the operation has a result. A version that comes back after a stop does not change it. |
 | `savedEvent` | The last event of a save that the database took whole. The emulator still knows it after a restart. It is 0 for a plugin without player data. |
 | `doneEvent` | The last event that the plugin finished. For a marketplace plugin it also goes up with each check mark. |
 | `refused` | The rows that kept this stop from a confirmed save, at most 100: `{"table": "visits", "player": 42, "reason": "..."}`. |

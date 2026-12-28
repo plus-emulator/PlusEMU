@@ -595,6 +595,11 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 // An update still needs its stop when the new version fails, so a start that names a stop ends it only when the plugin is Active.
                 history.EndStops(except: history.Starting?.After);
                 history.Runs++;
+
+                if (history.Turn is { } operation) {
+                    operation.Ran = true;
+                }
+
                 history.Version = copy.Member.Manifest.Version;
                 history.Messages = copy.Member.Manifest.Messages;
                 history.Files = copy.Files ?? "";

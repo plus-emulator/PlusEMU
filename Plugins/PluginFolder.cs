@@ -27,7 +27,7 @@ internal static class PluginFolder
     private static readonly UTF8Encoding Strict = new(false, throwOnInvalidBytes: true);
 
     /// <summary>Why the files of a folder cannot be used, or null. The search reads no file and does not follow a link.</summary>
-    public static string? Problem(string folder)
+    public static PluginReason? Problem(string folder)
     {
         if (!Directory.Exists(folder)) {
             return null;
@@ -35,15 +35,15 @@ internal static class PluginFolder
 
         foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = true, IgnoreInaccessible = false })) {
             if (entry.LinkTarget != null) {
-                return PluginStartRule.HoldsLink;
+                return new(ReasonCode.HoldsLink, PluginStartRule.HoldsLink);
             }
 
             if (!IsText(entry)) {
-                return PluginStartRule.BadFileName;
+                return new(ReasonCode.InvalidFileName, PluginStartRule.BadFileName);
             }
 
             if (IsSpecial(entry.FullName)) {
-                return PluginStartRule.HoldsSpecialFile;
+                return new(ReasonCode.SpecialFile, PluginStartRule.HoldsSpecialFile);
             }
         }
 

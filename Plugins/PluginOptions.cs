@@ -116,6 +116,9 @@ public sealed record PluginStatus(
     long Failures,
     IReadOnlyList<string> Commands)
 {
+    /// <summary>The fixed word for the detail.</summary>
+    public ReasonCode Reason { get; init; }
+
     /// <summary>Answers that came in time.</summary>
     public long HooksAnswered { get; init; }
 

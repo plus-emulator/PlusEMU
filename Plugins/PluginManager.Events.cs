@@ -501,7 +501,7 @@ internal sealed partial class PluginManager
     {
         try {
             var group = entry.Group;
-            Fail(entry, $"It did not keep up: {_options.EventBuffer} events wait for it. Restart it when the cause is found.");
+            Fail(entry, new(ReasonCode.FellBehind, $"It did not keep up: {_options.EventBuffer} events wait for it. Restart it when the cause is found."));
 
             if (group != null) {
                 await group.StopPluginAsync(entry, TimeSpan.FromSeconds(_options.StopSeconds));

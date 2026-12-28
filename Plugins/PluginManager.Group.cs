@@ -14,6 +14,8 @@ internal sealed partial class PluginManager
         private const int OutputLinesPerMinute = 300;
         private const int FirstQuestionMicroseconds = 100_000;
 
+        private static readonly PluginReason ProcessEnded = new(ReasonCode.ProcessEnded, "The plugin process ended.");
+
         private readonly PluginManager _manager;
         private const int LongestWhisper = 512;
         private const int LongestAlert = 4096;
@@ -23,7 +25,7 @@ internal sealed partial class PluginManager
         private readonly HookBudgets.Window _hookWindow = new();
         private int _lateInARow;
         private int _silent;
-        private string? _endReason;
+        private PluginReason? _endReason;
         private int _ended;
         private int _inFlight;
         private int _stuckPlugin = -1;
@@ -55,20 +57,20 @@ internal sealed partial class PluginManager
         /// <summary>True until the process has ended or was told to end.</summary>
         public bool Runs => !Stopping && !HasEnded && Child is { HasExited: false };
 
-        public string? EndReason => Volatile.Read(ref _endReason);
+        public PluginReason? EndReason => Volatile.Read(ref _endReason);
         public DateTimeOffset? AllActiveSince;
 
         public void Attach(IPluginChild child, int largestFrame)
         {
             Child = child;
             child.Output += OnOutput;
-            child.Exited += () => End("The plugin process ended.");
+            child.Exited += () => End(ProcessEnded);
             Connection = new(child.FromChild, child.ToChild, largestFrame, Name, SendQueueBytes);
             Connection.Start(this);
         }
 
         /// <summary>Ends the process. The manager then handles the end like any other.</summary>
-        public void End(string reason)
+        public void End(PluginReason reason)
         {
             Interlocked.CompareExchange(ref _endReason, reason, null);
 
@@ -185,7 +187,7 @@ internal sealed partial class PluginManager
                 }
 
                 if (task.Result == null) {
-                    End($"The plugin process did not answer for {seconds} seconds.");
+                    End(new(ReasonCode.ProcessNoAnswer, $"The plugin process did not answer for {seconds} seconds."));
 
                     return;
                 }
@@ -278,7 +280,7 @@ internal sealed partial class PluginManager
                     var stuck = WireCodec.Decode<Stuck>(body);
                     var stuckMember = Member(stuck.Plugin);
                     _stuckPlugin = stuck.Plugin;
-                    End($"The plugin '{stuckMember.Manifest.Id}' was stuck for {stuck.Seconds} seconds in {Cut(stuck.What)}.");
+                    End(new(ReasonCode.PluginStuck, $"The plugin '{stuckMember.Manifest.Id}' was stuck for {stuck.Seconds} seconds in {Cut(stuck.What)}."));
                     break;
                 case MessageKind.Fatal:
                     var fatal = WireCodec.Decode<Fatal>(body);
@@ -305,7 +307,7 @@ internal sealed partial class PluginManager
                 return;
             }
 
-            var reason = _endReason ?? (error != null ? $"The plugin process broke the protocol: {error.Message}" : "The plugin process ended.");
+            var reason = _endReason ?? (error != null ? new(ReasonCode.ProtocolBroken, $"The plugin process broke the protocol: {error.Message}") : ProcessEnded);
             _invokes.Close();
             _hooks.Close();
             Hello.TrySetCanceled();
@@ -329,6 +331,9 @@ internal sealed partial class PluginManager
             });
         }
 
+        /// <summary>A plugin can fail without a text.</summary>
+        private static PluginReason PluginError(string text) => new(ReasonCode.PluginError, text.Length == 0 ? "The plugin failed without a text." : Cut(text));
+
         private Entry Member(ushort index) =>
             index < Members.Count ? Members[index] : throw new WireFormatException($"The plugin process named plugin number {index}, which it does not have.");
 
@@ -337,7 +342,7 @@ internal sealed partial class PluginManager
             var member = Member(loaded.Index);
 
             if (!loaded.Ok) {
-                _manager.Fail(member, Cut(loaded.Error));
+                _manager.Fail(member, PluginError(loaded.Error));
 
                 return;
             }
@@ -356,14 +361,14 @@ internal sealed partial class PluginManager
 
                 if (task.Result is not { } reply) {
                     member.StartTimedOut = true;
-                    _manager.Fail(member, $"The plugin did not start in {_manager._options.StartSeconds} seconds.");
+                    _manager.Fail(member, new(ReasonCode.StartTimeout, $"The plugin did not start in {_manager._options.StartSeconds} seconds."));
                 }
                 else if (reply.Status == 1) {
                     _manager.Activate(member, this);
                     NoteWhenAllStarted();
                 }
                 else {
-                    _manager.Fail(member, Cut(reply.Error));
+                    _manager.Fail(member, PluginError(reply.Error));
                 }
             }, TaskScheduler.Default);
         }

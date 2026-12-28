@@ -8,8 +8,10 @@ namespace Plus.Plugins;
 /// <summary>One entry of the plugins folder: a plugin that can start, or a file with the reason why it cannot.</summary>
 /// <param name="Path">The DLL file or the plugin folder that the owner put there.</param>
 /// <param name="AssemblyPath">The DLL that holds the plugin class.</param>
-internal sealed record PluginCandidate(string Path, string AssemblyPath, PluginManifest? Manifest, string? Rejection)
+internal sealed record PluginCandidate(string Path, string AssemblyPath, PluginManifest? Manifest, PluginReason? Why)
 {
+    public string? Rejection => Why?.Text;
+
     /// <summary>The marketplace marker of the folder, or null.</summary>
     public PluginMarker? Marker { get; init; }
 }
@@ -35,17 +37,17 @@ internal static class PluginDiscovery
 
         return candidates.Select(candidate => candidate.Manifest is not { } manifest || owners[manifest.Id] == candidate
             ? candidate
-            : candidate with { Manifest = null, Rejection = Taken(manifest.Id, candidate, owners[manifest.Id]) }).ToList();
+            : candidate with { Manifest = null, Why = Taken(manifest.Id, candidate, owners[manifest.Id]) }).ToList();
 
-        string Taken(string id, PluginCandidate candidate, PluginCandidate? owner)
+        PluginReason Taken(string id, PluginCandidate candidate, PluginCandidate? owner)
         {
             if (owner != null && owner.Marker == null) {
-                return $"The id '{id}' is already used by {System.IO.Path.GetFileName(owner.Path)}.";
+                return new(ReasonCode.IdTaken, $"The id '{id}' is already used by {System.IO.Path.GetFileName(owner.Path)}.");
             }
 
             return owner == null && marketplaceIds?.Contains(id) == true && Directory.Exists(candidate.Path)
-                ? PluginStartRule.NoMarker
-                : $"The id '{id}' belongs to a marketplace plugin. Only the folder of that plugin can use it.";
+                ? new(ReasonCode.ListRefused, PluginStartRule.NoMarker)
+                : new(ReasonCode.IdTaken, $"The id '{id}' belongs to a marketplace plugin. Only the folder of that plugin can use it.");
         }
     }
 
@@ -63,26 +65,28 @@ internal static class PluginDiscovery
             assembly = System.IO.Path.Combine(entry, System.IO.Path.GetFileName(entry) + ".dll");
 
             if (!File.Exists(assembly)) {
-                return Refused($"The folder has no {System.IO.Path.GetFileName(assembly)}.");
+                return Refused(ReasonCode.NoPluginFile, $"The folder has no {System.IO.Path.GetFileName(assembly)}.");
             }
         }
 
         if (PluginFolder.IsSpecial(assembly)) {
-            return Refused(marker != null || marketplaceIds?.Contains(System.IO.Path.GetFileName(entry)) == true ? PluginStartRule.HoldsSpecialFile : Unreadable);
+            return marker != null || marketplaceIds?.Contains(System.IO.Path.GetFileName(entry)) == true
+                ? Refused(ReasonCode.SpecialFile, PluginStartRule.HoldsSpecialFile)
+                : Refused(ReasonCode.UnreadableFile, Unreadable);
         }
 
         try {
             return new(entry, assembly, PluginManifestReader.Read(assembly), null) { Marker = marker };
         }
         catch (PluginRejectedException rejected) {
-            return Refused(rejected.Message);
+            return Refused(rejected.Code, rejected.Message);
         }
         catch (Exception) {
             // One file that cannot be read must not keep the other plugins from starting.
-            return Refused(Unreadable);
+            return Refused(ReasonCode.UnreadableFile, Unreadable);
         }
 
-        PluginCandidate Refused(string reason) => new(entry, assembly, null, reason) { Marker = marker };
+        PluginCandidate Refused(ReasonCode code, string reason) => new(entry, assembly, null, new(code, reason)) { Marker = marker };
     }
 }
 
@@ -109,7 +113,7 @@ internal sealed class PluginStaging
             return Copy(candidate, fresh);
         }
         catch (SpecialFileException) {
-            throw new PluginRejectedException(candidate.Marker == null ? PluginStartRule.HoldsPipe : PluginStartRule.HoldsSpecialFile);
+            throw new PluginRejectedException(ReasonCode.SpecialFile, candidate.Marker == null ? PluginStartRule.HoldsPipe : PluginStartRule.HoldsSpecialFile);
         }
     }
 

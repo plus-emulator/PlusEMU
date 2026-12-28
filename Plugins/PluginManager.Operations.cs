@@ -9,14 +9,19 @@ namespace Plus.Plugins;
 
 internal sealed partial class PluginManager
 {
-    private const string StartedAgain = "The plugin started again.";
     private const string NoVersionRan = "No version ran in time after the stop.";
-    private const string LaterStop = "A later stop took over.";
-    private const string BrokeOff = "The operation failed in the emulator. The log has the error.";
-    private const string CallsRunOn = "The process has ended, but calls of the plugin still run. What they write can still arrive.";
-    private const string OldCallsRun = "Calls of the version before this one still run. Start the plugin again in a moment.";
-    private const string CallsNeverEnded = "Calls of the plugin still run.";
     private const string UnknownState = "Unknown";
+
+    private static readonly PluginReason StartedAgain = new(ReasonCode.EndedRuns, "The plugin started again.");
+    private static readonly PluginReason WasOff = new(ReasonCode.EndedWasOff, NoVersionRan);
+    private static readonly PluginReason LaterStop = new(ReasonCode.EndedTakenOver, "A later stop took over.");
+    private static readonly PluginReason RunsNoMore = new(ReasonCode.EndedNotRunning, "The plugin does not run any more.");
+    private static readonly PluginReason BrokeOff = new(ReasonCode.EmulatorError, "The operation failed in the emulator. The log has the error.");
+    private static readonly PluginReason CallsRunOn = new(ReasonCode.CallsStillRunAfterStop, "The process has ended, but calls of the plugin still run. What they write can still arrive.");
+    private static readonly PluginReason OldCallsRun = new(ReasonCode.CallsStillRun, "Calls of the version before this one still run. Start the plugin again in a moment.");
+    private static readonly PluginReason CallsNeverEnded = new(ReasonCode.CallsStillRun, "Calls of the plugin still run.");
+    private static readonly PluginReason OtherFilesRun = new(ReasonCode.RunsOtherFiles, "The plugin runs with other files than the start list names. Stop it first.");
+    private static readonly PluginReason AllOff = new(ReasonCode.PluginsSwitchedOff, "Plugins are switched off in the configuration.");
 
     private static readonly JsonSerializerOptions StatusJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
@@ -101,7 +106,7 @@ internal sealed partial class PluginManager
             }
 
             if (after != null && !_operations.TryGetValue(after, out operation.After)) {
-                Settle(operation, OperationResult.Failed, $"The stop '{after}' is not known.");
+                Settle(operation, OperationResult.Failed, new(ReasonCode.StopUnknown, $"The stop '{after}' is not known."));
 
                 return Status(id, operation);
             }
@@ -123,7 +128,7 @@ internal sealed partial class PluginManager
 
         lock (_lock) {
             if (!_operations.TryGetValue(number, out operation)) {
-                return Status("", null, $"The operation '{number}' is not known.");
+                return Status("", null, new(ReasonCode.OperationUnknown, $"The operation '{number}' is not known."));
             }
 
             if (operation.Result == OperationResult.Running) {
@@ -135,7 +140,7 @@ internal sealed partial class PluginManager
                 }
             }
             else if (operation is { IsStart: false, Result: OperationResult.Done }) {
-                Settle(operation, OperationResult.Cancelled, "");
+                Settle(operation, OperationResult.Cancelled, PluginReason.None);
                 turn = _gate.WaitAsync();
             }
         }
@@ -143,15 +148,15 @@ internal sealed partial class PluginManager
         ending?.End(CancelledBy(operation));
 
         if (turn != null) {
-            InTurn(operation, turn, () => Task.FromResult<(OperationResult, string)?>(null));
+            InTurn(operation, turn, () => Task.FromResult<(OperationResult, PluginReason)?>(null));
         }
 
         return StatusOf(operation);
     }
 
-    private static string StoppedBy(Operation operation) => $"Stopped by the operation {operation.Number}.";
+    private static PluginReason StoppedBy(Operation operation) => new(ReasonCode.Stopped, $"Stopped by the operation {operation.Number}.");
 
-    private static string CancelledBy(Operation operation) => $"The operation {operation.Number} was cancelled.";
+    private static PluginReason CancelledBy(Operation operation) => new(ReasonCode.Cancelled, $"The operation {operation.Number} was cancelled.");
 
     private static bool Runs(Entry entry) => entry is { State: PluginState.Active, Group.Runs: true };
 
@@ -186,7 +191,7 @@ internal sealed partial class PluginManager
     /// </summary>
     /// <param name="turn">The place in the gate. It is taken in one step with the number, so the commands keep their order.</param>
     /// <param name="work">Returns the result, or null when the operation has one already.</param>
-    private void InTurn(Operation operation, Task turn, Func<Task<(OperationResult Result, string Reason)?>> work) => _ = Task.Run(async () =>
+    private void InTurn(Operation operation, Task turn, Func<Task<(OperationResult Result, PluginReason Reason)?>> work) => _ = Task.Run(async () =>
     {
         await turn;
 
@@ -236,7 +241,7 @@ internal sealed partial class PluginManager
         }
     });
 
-    private void Settle(Operation operation, OperationResult result, string reason)
+    private void Settle(Operation operation, OperationResult result, PluginReason reason)
     {
         var history = _histories[operation.Plugin];
 
@@ -268,7 +273,7 @@ internal sealed partial class PluginManager
             _operations.Remove(old.Number);
         }
 
-        _logger.LogInformation("Operation {Operation}, {Command} {Plugin}: {Result}. {Reason}", operation.Number, operation.IsStart ? "start" : "stop", operation.Plugin, operation.Result, operation.FullReason);
+        _logger.LogInformation("Operation {Operation}, {Command} {Plugin}: {Result}. {Reason}", operation.Number, operation.IsStart ? "start" : "stop", operation.Plugin, operation.Result, operation.FullReason.Text);
     }
 
     /// <summary>Keeps the version that a stop ended, and sets the time after which the stop ends by itself.</summary>
@@ -305,7 +310,7 @@ internal sealed partial class PluginManager
     }
 
     /// <summary>Ends a stop that no version followed. A plugin that ran before it comes back as far as the start list allows.</summary>
-    private async Task<(OperationResult, string)?> EndStopAsync(Operation stop)
+    private async Task<(OperationResult, PluginReason)?> EndStopAsync(Operation stop)
     {
         var id = stop.Plugin;
         History history;
@@ -333,14 +338,14 @@ internal sealed partial class PluginManager
             }
 
             if (!history.KeptOff) {
-                return (OperationResult.Ended, NoVersionRan);
+                return (OperationResult.Ended, WasOff);
             }
 
             foreach (var earlier in history.Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done })) {
                 (earlier.Result, earlier.Reason) = (OperationResult.Ended, LaterStop);
             }
 
-            stop.Reason = NoVersionRan;
+            stop.Reason = WasOff;
 
             // What these calls write can still arrive, so no version may read the data now.
             if (callsRun) {
@@ -356,7 +361,7 @@ internal sealed partial class PluginManager
 
                 DropKeptEvents(history, entry);
 
-                return (OperationResult.Ended, $"{NoVersionRan} The plugin stays off. {CallsNeverEnded}{history.TakeNotKept()}");
+                return (OperationResult.Ended, new(ReasonCode.EndedCallsStillRun, $"{NoVersionRan} The plugin stays off. {CallsNeverEnded.Text}{history.TakeNotKept()}"));
             }
         }
 
@@ -364,15 +369,16 @@ internal sealed partial class PluginManager
 
         lock (_lock) {
             entry = _entries.GetValueOrDefault(id);
-            var outcome = entry?.State switch
+            var detail = entry?.Detail ?? Absent(id);
+            var (code, outcome) = entry?.State switch
             {
                 // A process that ended at the start is started again, like after every crash.
-                PluginState.Active or PluginState.Starting or PluginState.Restarting => "The version from before it runs again.",
-                PluginState.Failed => $"The version from before it did not start. {entry.Detail}",
-                _ => $"The plugin stays off. {entry?.Detail ?? Absent(id)}",
+                PluginState.Active or PluginState.Starting or PluginState.Restarting => (ReasonCode.EndedOldVersionBack, "The version from before it runs again."),
+                PluginState.Failed => (ReasonCode.EndedOldVersionFailed, $"The version from before it did not start. {detail.Text}"),
+                _ => (detail.Code == ReasonCode.NewVersionRan ? ReasonCode.NewVersionRan : ReasonCode.EndedStaysOff, $"The plugin stays off. {detail.Text}"),
             };
 
-            return (OperationResult.Ended, $"{NoVersionRan} {outcome}{history.TakeNotKept()}");
+            return (OperationResult.Ended, new(code, $"{NoVersionRan} {outcome}{history.TakeNotKept()}"));
         }
     }
 
@@ -390,7 +396,7 @@ internal sealed partial class PluginManager
             entry.Candidate = held.Candidate;
             entry.LeavesEvents = entry.Keeping;
             entry.State = PluginState.Starting;
-            entry.Detail = "";
+            entry.Detail = PluginReason.None;
             entry.Faults.Clear();
             _health.Remove(OwnGroup(id));
         }
@@ -412,10 +418,10 @@ internal sealed partial class PluginManager
         }
     }
 
-    private async Task<(OperationResult, string)?> RunStopAsync(Operation operation, bool now, Group? ended)
+    private async Task<(OperationResult, PluginReason)?> RunStopAsync(Operation operation, bool now, Group? ended)
     {
         if (!now && operation.CancelAsked) {
-            return (OperationResult.Done, "");
+            return (OperationResult.Done, PluginReason.None);
         }
 
         if (_entries.TryGetValue(operation.Plugin, out var entry)) {
@@ -430,7 +436,7 @@ internal sealed partial class PluginManager
         }
 
         // The next version reads what this one wrote, so the stop is over only when the last calls are.
-        return (OperationResult.Done, await CallsEndAsync(operation.Plugin, 2 * _options.StopSeconds, operation) ? "" : CallsRunOn);
+        return (OperationResult.Done, await CallsEndAsync(operation.Plugin, 2 * _options.StopSeconds, operation) ? PluginReason.None : CallsRunOn);
     }
 
     /// <summary>Waits until the emulator has finished every call of a plugin whose process has ended. False when the time passed or a cancel came first.</summary>
@@ -460,7 +466,7 @@ internal sealed partial class PluginManager
     /// What the stop code changes is saved by the same rule. When that save is refused, the same version starts again.
     /// </summary>
     /// <returns>Null when the plugin is stopped. Otherwise why it is not.</returns>
-    private async Task<(OperationResult, string)?> SaveAndStopAsync(Operation operation, Entry entry, Group group)
+    private async Task<(OperationResult, PluginReason)?> SaveAndStopAsync(Operation operation, Entry entry, Group group)
     {
         HoldEvents(entry);
         var problem = await SaveByAsync(operation, entry, group, InvokeKind.Pause);
@@ -470,19 +476,21 @@ internal sealed partial class PluginManager
             ResumeEvents(entry);
 
             if (operation.CancelAsked) {
-                return (OperationResult.Cancelled, "");
+                return (OperationResult.Cancelled, PluginReason.None);
             }
 
             lock (_lock) {
-                return (OperationResult.Failed, $"The plugin could not save, so it was not stopped. {problem}{entry.History.TakeNotKept()}");
+                return (OperationResult.Failed, new(group.HasEnded ? ReasonCode.ProcessEndedInSave : ReasonCode.SaveRefused, $"The plugin could not save, so it was not stopped. {problem}{entry.History.TakeNotKept()}"));
             }
         }
 
-        if (await SaveByAsync(operation, entry, group, InvokeKind.Stop) is not { } lost) {
+        if (await SaveByAsync(operation, entry, group, InvokeKind.Stop) is not { } refused) {
             await EndEntryAsync(entry, StoppedBy(operation), saved: true);
 
             return null;
         }
+
+        var lost = new PluginReason(ReasonCode.StopCodeSaveRefused, refused);
 
         lock (_lock) {
             operation.GaveUp = true;
@@ -502,8 +510,10 @@ internal sealed partial class PluginManager
             // The plugin had its chance to come back. When it did not, a later cancel has nothing to give back.
             entry.History.KeptOff &= entry.History.Holding != null;
 
-            return (OperationResult.Failed,
-                $"The plugin could not save what its stop code changed. {lost} {(entry.State == PluginState.Active ? "The same version runs again." : entry.Detail)}{entry.History.TakeNotKept()}");
+            var back = entry.State == PluginState.Active;
+
+            return (OperationResult.Failed, new(back ? ReasonCode.StopCodeSaveRefused : ReasonCode.StopCodeSaveRefusedNotBack,
+                $"The plugin could not save what its stop code changed. {lost.Text} {(back ? "The same version runs again." : entry.Detail.Text)}{entry.History.TakeNotKept()}"));
         }
     }
 
@@ -531,14 +541,14 @@ internal sealed partial class PluginManager
         }
     }
 
-    private async Task<(OperationResult, string)?> RunStartAsync(Operation operation)
+    private async Task<(OperationResult, PluginReason)?> RunStartAsync(Operation operation)
     {
         var id = operation.Plugin;
         Entry? entry;
 
         lock (_lock) {
             if (operation.CancelAsked) {
-                return (OperationResult.Cancelled, "");
+                return (OperationResult.Cancelled, PluginReason.None);
             }
 
             if (WhyNotNow(operation) is { } problem) {
@@ -546,7 +556,7 @@ internal sealed partial class PluginManager
             }
 
             if (_entries.TryGetValue(id, out entry) && Runs(entry)) {
-                return WhyNotAsItRuns(entry) is { } other ? (OperationResult.Failed, other) : (OperationResult.Done, "");
+                return WhyNotAsItRuns(entry) is { } other ? (OperationResult.Failed, other) : (OperationResult.Done, PluginReason.None);
             }
 
             HistoryOf(id).Starting = operation;
@@ -559,7 +569,7 @@ internal sealed partial class PluginManager
         }
 
         if (!await CallsEndAsync(id, _options.StopSeconds, operation)) {
-            return operation.CancelAsked ? (OperationResult.Cancelled, "") : (OperationResult.Failed, OldCallsRun);
+            return operation.CancelAsked ? (OperationResult.Cancelled, PluginReason.None) : (OperationResult.Failed, OldCallsRun);
         }
 
         await RescanAsync(id);
@@ -573,7 +583,7 @@ internal sealed partial class PluginManager
 
         lock (_lock) {
             entry.State = PluginState.Starting;
-            entry.Detail = "";
+            entry.Detail = PluginReason.None;
             entry.Faults.Clear();
             _health.Remove(OwnGroup(id));
         }
@@ -583,7 +593,7 @@ internal sealed partial class PluginManager
         lock (_lock) {
             // The result is noted in the same step, so a cancel comes before it or finds a start that is done.
             if (!operation.CancelAsked && Runs(entry)) {
-                Settle(operation, OperationResult.Done, "");
+                Settle(operation, OperationResult.Done, PluginReason.None);
 
                 return null;
             }
@@ -592,7 +602,7 @@ internal sealed partial class PluginManager
         if (operation.CancelAsked) {
             await EndAtOnceAsync(entry, CancelledBy(operation));
 
-            return (OperationResult.Cancelled, "");
+            return (OperationResult.Cancelled, PluginReason.None);
         }
 
         Operation? stop;
@@ -608,7 +618,8 @@ internal sealed partial class PluginManager
         }
 
         if (IsOn(entry.State)) {
-            Fail(entry, $"The plugin process ended while the plugin started. {entry.Group?.EndReason}".TrimEnd());
+            var end = entry.Group?.EndReason ?? PluginReason.None;
+            Fail(entry, new(end.Code == ReasonCode.None ? ReasonCode.ProcessEnded : end.Code, $"The plugin process ended while the plugin started. {end.Text}".TrimEnd()));
         }
 
         // The start is over only when no code of these files runs any more.
@@ -619,26 +630,26 @@ internal sealed partial class PluginManager
         return (OperationResult.Failed, entry.Detail);
     }
 
-    private string? WhyNotNow(Operation start) =>
-        _stopped ? Stopped
-        : !_options.Enabled ? "Plugins are switched off in the configuration."
+    private PluginReason? WhyNotNow(Operation start) =>
+        _stopped ? ShutDown
+        : !_options.Enabled ? AllOff
         : start.After is not { } stop ? null
-        : stop.IsStart || stop.Plugin != start.Plugin ? $"The operation '{stop.Number}' is not a stop of this plugin."
-        : stop.Result != OperationResult.Done ? $"The stop '{stop.Number}' has ended."
+        : stop.IsStart || stop.Plugin != start.Plugin ? new(ReasonCode.NotAStop, $"The operation '{stop.Number}' is not a stop of this plugin.")
+        : stop.Result != OperationResult.Done ? new(ReasonCode.StopEnded, $"The stop '{stop.Number}' has ended.")
         : null;
 
     /// <summary>Why a plugin that runs is not what the start list asks for, or null when it is.</summary>
-    private string? WhyNotAsItRuns(Entry entry)
+    private PluginReason? WhyNotAsItRuns(Entry entry)
     {
         var id = entry.Manifest.Id;
-        var refusal = PluginStartRule.ForCopy(ReadStartList(), id, PluginMarker.Read(entry.Candidate.Path), HistoryOf(id).Files).Refusal;
+        var refusal = PluginStartRule.ForCopy(ReadStartList(), id, PluginMarker.Read(entry.Candidate.Path), HistoryOf(id).Files).Why;
 
-        return refusal == PluginStartRule.OtherFiles ? "The plugin runs with other files than the start list names. Stop it first." : refusal;
+        return refusal?.Text == PluginStartRule.OtherFiles ? OtherFilesRun : refusal;
     }
 
     /// <summary>Ends the process of a plugin and does not call the plugin. The other plugins of the process start again.</summary>
     /// <param name="ended">The process that a stop ended before its turn. The plugin can have left it since.</param>
-    private async Task EndAtOnceAsync(Entry entry, string reason, Group? ended = null)
+    private async Task EndAtOnceAsync(Entry entry, PluginReason reason, Group? ended = null)
     {
         List<Group> groups;
 
@@ -701,7 +712,7 @@ internal sealed partial class PluginManager
                 lock (_lock) {
                     entry.LeavesEvents = entry.Keeping;
                     entry.State = PluginState.Starting;
-                    entry.Detail = "";
+                    entry.Detail = PluginReason.None;
                 }
 
                 await RestartProcessOfAsync(entry);
@@ -728,12 +739,14 @@ internal sealed partial class PluginManager
     }
 
     /// <summary>The fixed format that Plus Manager reads. Version, files and messages are those of the files that a process got last.</summary>
-    private string Status(string id, Operation? operation, string? reason = null)
+    private string Status(string id, Operation? operation, PluginReason? reason = null)
     {
         var entry = _entries.GetValueOrDefault(id);
         var history = _histories.GetValueOrDefault(id);
         var ranHere = history is { Runs: > 0 };
         var rejected = entry == null ? _rejected.FirstOrDefault(plugin => plugin.Id == id) : null;
+
+        reason ??= operation is { FullReason.Text.Length: > 0 } ? operation.FullReason : entry?.Detail ?? Absent(id);
 
         return JsonSerializer.Serialize(new
         {
@@ -741,7 +754,8 @@ internal sealed partial class PluginManager
             boot = _boot,
             operation = operation?.Number ?? "",
             result = operation == null ? "" : operation.Result.ToString().ToLowerInvariant(),
-            reason = reason ?? (operation is { FullReason.Length: > 0 } ? operation.FullReason : entry?.Detail ?? rejected?.Detail ?? NotFound(id)),
+            reason = reason.Text,
+            reasonCode = PluginReason.Word(reason.Code),
             state = entry?.State.ToString() ?? rejected?.State.ToString() ?? UnknownState,
             version = ranHere ? history!.Version : entry?.Manifest.Version ?? "",
             files = history?.Files ?? "",
@@ -791,12 +805,12 @@ internal sealed partial class PluginManager
         /// <summary>The stop that a start follows.</summary>
         public Operation? After;
         public OperationResult Result;
-        public string Reason = "";
+        public PluginReason Reason = PluginReason.None;
 
         /// <summary>The events that were dropped for a stop that was cancelled.</summary>
         public long Dropped;
 
-        public string FullReason => (Reason + EventsDropped(Dropped)).Trim();
+        public PluginReason FullReason => Dropped == 0 ? Reason : new(Reason.Code == ReasonCode.None ? ReasonCode.EventsDropped : Reason.Code, (Reason.Text + EventsDropped(Dropped)).Trim());
 
         /// <summary>True when a process got files because of this operation. It stands from the moment the operation has a result.</summary>
         public bool Ran;
@@ -858,7 +872,7 @@ internal sealed partial class PluginManager
         public bool? NewRan => RunsHeld ? OtherRan : null;
 
         /// <summary>Why the plugin stays off after its stop ended. Only a start of its own brings it back.</summary>
-        public string? StaysOff;
+        public PluginReason? StaysOff;
 
         /// <summary>Calls of the plugin that the emulator has not finished. They can outlive its process.</summary>
         public int CallsInFlight;
@@ -909,7 +923,7 @@ internal sealed partial class PluginManager
             var ended = Operations.Where(operation => operation is { IsStart: false, Result: OperationResult.Done } && operation != except).ToList();
 
             foreach (var stop in ended) {
-                (stop.Result, stop.Reason) = (OperationResult.Ended, stop == ended[^1] ? StartedAgain + TakeNotKept() : StartedAgain);
+                (stop.Result, stop.Reason) = (OperationResult.Ended, stop == ended[^1] ? StartedAgain with { Text = StartedAgain.Text + TakeNotKept() } : StartedAgain);
             }
 
             KeptOff &= LastStop != null;
@@ -956,7 +970,7 @@ internal sealed partial class PluginManager
             }
 
             foreach (var start in Operations.Where(operation => operation is { IsStart: true, Result: OperationResult.Done })) {
-                (start.Result, start.Reason) = (OperationResult.Ended, "The plugin does not run any more.");
+                (start.Result, start.Reason) = (OperationResult.Ended, RunsNoMore);
             }
         }
     }

@@ -111,7 +111,7 @@ The caller makes the number of an operation: 1 to 64 letters, digits and hyphens
 The answer comes at once, before the work is done. Ask for the status until `result` is no longer `running`. Every answer has the same fields. Over RCON it is an object in `result`, and in the console it is one line:
 
 ```json
-{"id": "fishing", "boot": "c41d5e0f9a2b7788", "operation": "5d0e", "result": "done", "reason": "", "state": "Active",
+{"id": "fishing", "boot": "c41d5e0f9a2b7788", "operation": "5d0e", "result": "done", "reason": "", "reasonCode": "", "state": "Active",
  "version": "1.1.0", "files": "sha256:9f2c...", "messages": 1, "start": 42, "restarts": 0, "ran": true,
  "savedEvent": 18233, "doneEvent": 18251, "refused": [], "refusedCount": 0, "notRegistered": [], "sdk": "1.8"}
 ```
@@ -122,6 +122,7 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `operation` | The number of the operation: the one you sent, or the last one of the plugin for `status`. It is empty when there is none. |
 | `result` | `running`, `done`, `failed`, `ended` or `cancelled`. `ended` means that it was done and is no longer true, for example a stop after which the plugin started again. |
 | `reason` | Why an operation failed or ended, or the detail of the state. A text of the plugin in it, such as an error, has at most 500 characters. |
+| `reasonCode` | The fixed word for `reason`, from the [table below](#reason-codes). It is empty when `reason` is empty. |
 | `state` | A state from [When a plugin fails](failures.md#the-states), or `Unknown` when the emulator has not seen a plugin with this id. |
 | `version`, `files`, `messages` | What the last process of the plugin got. `files` is the hash of those files. Before the first process, `files` is empty and the others come from the plugin folder. |
 | `start` | Goes up each time the plugin is started. It stays the same when the emulator restarts the process after a crash. |
@@ -135,6 +136,66 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `sdk` | The SDK version of the emulator. |
 
 A cancel with a number that the emulator does not know answers with an empty `id` and an empty `operation`.
+
+### Reason codes
+
+The text in `reason` is for people and can change. A program reads `reasonCode`. When an operation has no reason of its own, both fields are about the state of the plugin.
+
+| Code | When |
+|---|---|
+| `stop_unknown` | A `start ... after <stop>` names a stop that the emulator does not know. |
+| `stop_ended` | A `start ... after <stop>` names a stop that has ended or was cancelled. |
+| `not_a_stop` | A `start ... after <stop>` names a start, or a stop of another plugin. |
+| `operation_unknown` | A `cancel` names an operation that the emulator does not know. |
+| `calls_still_run` | A start was refused, because calls of the version before this one still run. Try again in a moment. |
+| `runs_other_files` | A start was refused, because the plugin runs with other files than the start list names. |
+| `plugins_switched_off` | The configuration switches all plugins off. |
+| `emulator_stops` | The emulator is shutting down. |
+| `emulator_error` | The operation broke off in the emulator. The log has the error. |
+| `stopped` | An operation stopped the plugin. |
+| `cancelled` | A start was cancelled before the plugin ran. |
+| `calls_still_run_after_stop` | A stop is `done`, but calls of the plugin still run. |
+| `save_refused` | A stop failed, because the plugin could not save. The same process goes on. |
+| `process_ended_in_save` | A stop failed, because the process ended during the save. The emulator starts the plugin again. |
+| `stop_code_save_refused` | A stop failed, because the save after `StopAsync` was refused. The same version was started again. |
+| `stop_code_save_refused_not_back` | The same, but the version did not start again. |
+| `events_dropped` | A stop was cancelled, and events were dropped while it held. |
+| `ended_runs` | A stop has ended, because the plugin started again. |
+| `ended_old_version_back` | A stop has ended without a new version. The version from before it runs again. |
+| `ended_old_version_failed` | The same, but the version from before it did not start. |
+| `ended_stays_off` | The same, but the start list does not allow the version from before it. The plugin stays off. |
+| `ended_calls_still_run` | The same, but calls of the plugin still run. The plugin stays off. |
+| `ended_was_off` | A stop has ended, and the plugin was off before it. |
+| `ended_taken_over` | A stop has ended, because a later stop took over. |
+| `ended_not_running` | A start that was `done` has ended. The plugin does not run any more. |
+| `new_version_ran` | The old version may not come back, because the new version ran. |
+| `list_refused` | The start list or the `.managed` marker does not allow the plugin, or the files are not the files that the list names. |
+| `special_file` | The plugin folder holds a pipe, a socket or a device. |
+| `holds_link` | The plugin folder holds a link. |
+| `invalid_file_name` | The name of a file in the plugin folder is not valid text. |
+| `not_in_folder` | There is no plugin with this id in the plugins folder. |
+| `no_plugin_file` | The plugin folder has no DLL with the name of the folder. |
+| `unreadable_file` | The DLL cannot be read as a plugin. |
+| `invalid_manifest` | A value in `plugin.json` is missing or not valid. |
+| `needs_newer_sdk` | The plugin needs a newer SDK than the emulator has. |
+| `id_taken` | Another plugin has the id. |
+| `other_id` | The plugin file has another id than before. |
+| `files_not_copied` | The emulator could not copy the plugin files. |
+| `switched_off_by_owner` | The owner switched the plugin off with `disable`. |
+| `plugin_error` | The error came from the plugin itself. |
+| `start_timeout` | The plugin did not start in time. |
+| `fell_behind` | Too many events waited for the plugin. |
+| `plugin_stuck` | Code of the plugin hung. |
+| `memory_limit` | The process used too much memory. |
+| `process_not_started` | The process could not be started. |
+| `process_no_answer` | The process did not answer. |
+| `process_ended` | The process ended. |
+| `process_stopped` | The emulator ended the process. |
+| `other_protocol` | The process speaks another version of the protocol. |
+| `protocol_broken` | The process sent something that the emulator could not read. |
+| `switched_off_after_crashes` | Plus switched the plugin off, because its process ended again and again. |
+
+An RCON command of a plugin that pauses for a stop is not an operation. It answers with `status` 1 and the message `busy`.
 
 ## Rules
 

@@ -9,11 +9,11 @@ internal sealed partial class PluginManager
 
         try {
             if (_stopped) {
-                return Stopped;
+                return ShutDown.Text;
             }
 
             if (!_entries.TryGetValue(id, out var entry)) {
-                return Absent(id);
+                return Absent(id).Text;
             }
 
             ChooseOn(id);
@@ -25,13 +25,13 @@ internal sealed partial class PluginManager
 
                 entry.History.OwnerStarts = true;
                 entry.State = PluginState.Starting;
-                entry.Detail = "";
+                entry.Detail = PluginReason.None;
                 entry.Faults.Clear();
             }
 
             await RestartProcessOfAsync(entry);
 
-            return entry.State is PluginState.Rejected or PluginState.Stopped ? DoesNotStart(id, entry.Detail) : $"The plugin '{id}' is switched on.";
+            return entry.State is PluginState.Rejected or PluginState.Stopped ? DoesNotStart(id, entry.Detail.Text) : $"The plugin '{id}' is switched on.";
         }
         finally {
             OwnerStartsOver();
@@ -45,7 +45,7 @@ internal sealed partial class PluginManager
 
         try {
             if (!_entries.TryGetValue(id, out var entry)) {
-                return Absent(id);
+                return Absent(id).Text;
             }
 
             var choices = _stateFile.Read();
@@ -56,7 +56,7 @@ internal sealed partial class PluginManager
                 entry.LeavesEvents = false;
             }
 
-            await StopEntryAsync(entry, "Switched off by the owner.");
+            await StopEntryAsync(entry, OffByOwner);
 
             return $"The plugin '{id}' is switched off.";
         }
@@ -65,7 +65,7 @@ internal sealed partial class PluginManager
         }
     }
 
-    private async Task StopEntryAsync(Entry entry, string detail)
+    private async Task StopEntryAsync(Entry entry, PluginReason detail)
     {
         var group = entry.Group;
 
@@ -78,7 +78,7 @@ internal sealed partial class PluginManager
 
     /// <summary>Takes a plugin that has stopped out of its process, and ends the process when no other plugin is in it.</summary>
     /// <param name="saved">True after a confirmed save. Nothing of the plugin may run after it, so the process ends at once.</param>
-    private async Task EndEntryAsync(Entry entry, string detail, bool saved = false)
+    private async Task EndEntryAsync(Entry entry, PluginReason detail, bool saved = false)
     {
         var group = entry.Group;
         bool lastOfGroup;
@@ -111,7 +111,7 @@ internal sealed partial class PluginManager
 
         try {
             if (_stopped) {
-                return Stopped;
+                return ShutDown.Text;
             }
 
             lock (_lock) {
@@ -142,7 +142,7 @@ internal sealed partial class PluginManager
             if (!_entries.TryGetValue(id, out var entry)) {
                 await StartGroupsAsync(PlanGroups());
 
-                return Absent(id);
+                return Absent(id).Text;
             }
 
             await RestartProcessOfAsync(entry);
@@ -171,7 +171,7 @@ internal sealed partial class PluginManager
 
         try {
             if (_stopped) {
-                return Stopped;
+                return ShutDown.Text;
             }
 
             if (id == null) {
@@ -182,7 +182,7 @@ internal sealed partial class PluginManager
             }
 
             if (!_entries.TryGetValue(id, out var entry)) {
-                return Absent(id);
+                return Absent(id).Text;
             }
 
             await RestartProcessOfAsync(entry);
@@ -194,17 +194,17 @@ internal sealed partial class PluginManager
         }
     }
 
-    private const string Stopped = "The plugins are stopped, because the emulator is shutting down.";
+    private static readonly PluginReason ShutDown = new(ReasonCode.EmulatorStops, "The plugins are stopped, because the emulator is shutting down.");
 
-    private static string NotFound(string id) => $"The plugin '{id}' was not found in the plugins folder.";
+    private static PluginReason NotFound(string id) => new(ReasonCode.NotInFolder, $"The plugin '{id}' was not found in the plugins folder.");
 
     private static string DoesNotStart(string id, string reason) => $"The plugin '{id}' does not start. {reason}";
 
     /// <summary>Why there is no plugin with this id: its file was rejected, or there is none.</summary>
-    private string Absent(string id)
+    private PluginReason Absent(string id)
     {
         lock (_lock) {
-            return _rejected.FirstOrDefault(plugin => plugin.Id == id)?.Detail ?? NotFound(id);
+            return _rejected.FirstOrDefault(plugin => plugin.Id == id) is { } rejected ? new(rejected.Reason, rejected.Detail) : NotFound(id);
         }
     }
 

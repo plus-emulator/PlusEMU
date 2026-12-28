@@ -150,9 +150,9 @@ internal sealed record PluginMarker(string Id, long Install)
 
 /// <summary>Whether a plugin may start.</summary>
 /// <param name="Managed">True for a marketplace plugin.</param>
-/// <param name="Refusal">Why the plugin may not start, or null.</param>
+/// <param name="Why">Why the plugin may not start, or null.</param>
 /// <param name="Off">True when the only reason is that the plugin is switched off.</param>
-internal readonly record struct PluginStartRule(bool Managed, string? Refusal, bool Off = false)
+internal readonly record struct PluginStartRule(bool Managed, PluginReason? Why, bool Off = false)
 {
     public const string NotNamed = "The start list does not name this plugin.";
     public const string Blocked = "The start list blocks this plugin.";
@@ -167,6 +167,10 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
     public const string HoldsSpecialFile = HoldsPipe + " A marketplace plugin can only have real files and folders.";
     public const string BadFileName = "The name of a file in the plugin folder is not valid text.";
 
+    public string? Refusal => Why?.Text;
+
+    private static PluginStartRule Refused(string text, bool off = false) => new(true, new(ReasonCode.ListRefused, text), off);
+
     /// <summary>The rule for everything that the files themselves do not decide.</summary>
     public static PluginStartRule For(PluginStartList list, string id, PluginMarker? marker)
     {
@@ -175,18 +179,18 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
         }
 
         if (list.Problem != null) {
-            return new(true, list.Problem);
+            return Refused(list.Problem);
         }
 
         if (!list.Plugins.TryGetValue(id, out var entry)) {
-            return new(true, NotNamed);
+            return Refused(NotNamed);
         }
 
-        return entry.State == StartListState.Blocked ? new(true, Blocked)
-            : marker == null ? new(true, NoMarker)
-            : marker == PluginMarker.Broken ? new(true, BrokenMarker)
-            : marker != new PluginMarker(id, entry.Install) ? new(true, OtherMarker)
-            : entry.State == StartListState.Off ? new(true, SwitchedOff, Off: true)
+        return entry.State == StartListState.Blocked ? Refused(Blocked)
+            : marker == null ? Refused(NoMarker)
+            : marker == PluginMarker.Broken ? Refused(BrokenMarker)
+            : marker != new PluginMarker(id, entry.Install) ? Refused(OtherMarker)
+            : entry.State == StartListState.Off ? Refused(SwitchedOff, off: true)
             : new(true, null);
     }
 
@@ -201,8 +205,8 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
             return rule;
         }
 
-        return newRan is not { } ran || entry.Before is not { } before || before.Files != files ? new(true, OtherFiles)
-            : ran && !before.AfterRun ? new(true, OldAfterNew)
+        return newRan is not { } ran || entry.Before is not { } before || before.Files != files ? Refused(OtherFiles)
+            : ran && !before.AfterRun ? new(true, new(ReasonCode.NewVersionRan, OldAfterNew))
             : rule;
     }
 }

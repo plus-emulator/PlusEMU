@@ -339,6 +339,47 @@ public sealed class PluginStopEndTests
         await update.AssertOldRuns();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AStopWhoseEarlierOneIsCancelledMeanwhileStillKnowsTheOldVersion(bool afterRun)
+    {
+        await using var update = await Update.Stopped(options => options.StopSeconds = 5);
+        update.Replace(afterRun);
+        var write = update.HoldACallOfTheNextProcess();
+        await update.NewVersionFails();
+
+        // The second stop waits for the last call of the new version, and the first one is cancelled in that time.
+        Assert.Equal("running", (await update.Hotel.Ask("stop", "echo", "66bb")).Text("result"));
+        await update.Hotel.Ask("cancel", "5d0e");
+        write.SetResult();
+        Assert.Equal("done", (await update.Hotel.Settled("echo", "66bb")).Text("result"));
+
+        var stop = await update.Ended("66bb", afterRun ? RunsAgain : StaysOff);
+
+        Assert.Equal((afterRun ? RunsAgain : StaysOff + OldAfterNew, afterRun ? "Active" : "Stopped"), (stop.Text("reason"), stop.Text("state")));
+
+        if (afterRun) {
+            await update.AssertOldRuns();
+        }
+    }
+
+    [Fact]
+    public async Task AStopAfterANewVersionRanBringsThatVersionBack()
+    {
+        await using var update = await Update.Stopped();
+        update.Replace(afterRun: true);
+        var second = await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
+        Assert.Equal("done", second.Text("result"));
+        await update.Stop("66bb");
+        update.Hotel.PutFiles("echo", content: "three");
+        update.Hotel.List("echo", before: second.Text("files"), afterRun: true);
+
+        await update.Ended("66bb", RunsAgain);
+
+        Assert.Equal(second.Text("files"), (await update.Hotel.Ask("status", "echo")).Text("files"));
+    }
+
     [Fact]
     public async Task AStartThatFollowsTheEndedStopIsRefused()
     {

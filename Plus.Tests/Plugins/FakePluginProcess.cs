@@ -66,6 +66,9 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     /// <summary>While set, the process waits for it before it loads its plugins.</summary>
     public Task? HoldLoad { get; set; }
 
+    /// <summary>True when the process got the plugins that it has to load.</summary>
+    public volatile bool GotPlugins;
+
     /// <summary>The tables that every plugin of this process declares before it registers.</summary>
     public TableSchema[]? Declare { get; set; }
 
@@ -115,6 +118,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     {
         switch (kind) {
             case MessageKind.Welcome:
+                GotPlugins = true;
                 var plugins = WireCodec.Decode<Welcome>(body).Plugins.Select(plugin => plugin.Index).ToArray();
 
                 if (HoldLoad is { } hold) {

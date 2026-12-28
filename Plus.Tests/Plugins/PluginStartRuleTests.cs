@@ -1,3 +1,7 @@
+using System.Buffers.Binary;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using System.Text.Json;
 using Plus.Plugins;
 using Xunit;
@@ -299,5 +303,144 @@ public sealed class PluginStartRuleTests
 
         Assert.Equal(PluginState.Active, hotel.Harness.Status("echo").State);
         Assert.Equal(JsonValueKind.String, (await hotel.Ask("status", "junk")).GetProperty("reason").ValueKind);
+    }
+
+    [Theory]
+    [InlineData("copy", "The plugin files are not the files that the start list names.")]
+    [InlineData("list", "The start list blocks this plugin.")]
+    public async Task APluginIsCheckedAgainRightBeforeItsProcessGetsIt(string changed, string reason)
+    {
+        MarketplaceHotel? hotel = null;
+        var change = true;
+        await using var started = hotel = new MarketplaceHotel(new FakeLauncher(_ =>
+        {
+            if (!change) {
+                return;
+            }
+
+            if (changed == "list") {
+                hotel!.List("echo", "blocked");
+            }
+            else {
+                File.WriteAllText(Assert.Single(Directory.GetFiles(Path.Combine(hotel!.Harness.Root, ".staging"), "content.txt", SearchOption.AllDirectories)), "two");
+            }
+        })).Install("echo");
+        await hotel.Started();
+
+        await AssertRefused(hotel, "echo", reason);
+        await AssertNoProcessGotThePlugin(hotel);
+
+        hotel.List("echo");
+        var status = await hotel.Do("echo", "77aa", "start", "echo", "77aa");
+
+        Assert.Equal(("failed", reason), (status.Text("result"), status.Text("reason")));
+        Assert.False(status.Ran());
+        await AssertNoProcessGotThePlugin(hotel);
+
+        // It is the plugin that is refused, not a process that crashed. So nothing is tried again on its own.
+        await Task.Delay(300);
+        Assert.Equal((PluginState.Rejected, 2), (hotel.Harness.Status("echo").State, hotel.Fake!.Children.Count));
+
+        change = false;
+        hotel.List("echo");
+        Assert.Equal("done", (await hotel.Do("echo", "88bb", "start", "echo", "88bb")).Text("result"));
+    }
+
+    private static async Task AssertNoProcessGotThePlugin(MarketplaceHotel hotel)
+    {
+        await PluginHarness.Until(() => hotel.Fake!.Children.All(child => child.HasExited), "every process has ended");
+        Assert.DoesNotContain(hotel.Fake!.Children, child => child.GotPlugins);
+    }
+
+    [Theory]
+    [InlineData("crash")]
+    [InlineData("restart")]
+    public async Task APluginFileThatCannotBeReadRefusesOnlyThatPlugin(string way)
+    {
+        await using var hotel = await new MarketplaceHotel(configure: options => options.FirstRestartDelayMs = 200).Install("echo").Install("keeper").Started();
+
+        BreakResources(Path.Combine(hotel.Folder("echo"), "echo.dll"));
+        hotel.List("echo");
+
+        if (way == "crash") {
+            hotel.Fake!.Children.Single(child => child.Group == "echo").Kill();
+            await PluginHarness.Until(() => hotel.Harness.Status("echo").State == PluginState.Restarting, "the end of the process is seen");
+            await PluginHarness.Until(() => hotel.Harness.Status("echo").State != PluginState.Restarting, "the restart has a result");
+        }
+        else {
+            await hotel.Run("restart", "echo");
+        }
+
+        await AssertRefused(hotel, "echo", "The file could not be read as a plugin.");
+        Assert.Equal(PluginState.Active, hotel.Harness.Status("keeper").State);
+    }
+
+    /// <summary>Gives the resources of a DLL a place that does not fit in a number of the reader.</summary>
+    private static void BreakResources(string dll)
+    {
+        var bytes = File.ReadAllBytes(dll);
+
+        using (var image = new PEReader(new MemoryStream(bytes))) {
+            var metadata = image.GetMetadataReader();
+            var table = image.PEHeaders.MetadataStartOffset + metadata.GetTableMetadataOffset(TableIndex.ManifestResource);
+
+            for (var row = 0; row < metadata.GetTableRowCount(TableIndex.ManifestResource); row++) {
+                BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(table + row * metadata.GetTableRowSize(TableIndex.ManifestResource)), uint.MaxValue);
+            }
+        }
+
+        File.WriteAllBytes(dll, bytes);
+    }
+
+    [Theory]
+    [InlineData("file")]
+    [InlineData("folder")]
+    [InlineData("deep file")]
+    public async Task AMarketplaceFolderThatHoldsALinkIsRefusedBeforeItIsCopied(string link)
+    {
+        if (OperatingSystem.IsWindows()) {
+            return;
+        }
+
+        await using var hotel = new MarketplaceHotel().Install("echo").Install("keeper");
+        PutLink(hotel, link);
+        hotel.List("echo");
+        await hotel.Started();
+
+        await AssertRefused(hotel, "echo", "The plugin folder holds a link. A marketplace plugin can only have real files and folders.");
+        Assert.False(Directory.Exists(Path.Combine(hotel.Harness.Root, ".staging", "echo")));
+        Assert.Equal(["keeper"], hotel.Fake!.Children.Select(child => child.Group));
+    }
+
+    [Theory]
+    [InlineData("file")]
+    [InlineData("folder")]
+    public async Task AnUploadedFolderMayHoldALink(string link)
+    {
+        if (OperatingSystem.IsWindows()) {
+            return;
+        }
+
+        await using var hotel = new MarketplaceHotel();
+        hotel.PutFiles("echo");
+        File.Delete(Path.Combine(hotel.Folder("echo"), ".managed"));
+        PutLink(hotel, link);
+        await hotel.Started();
+
+        Assert.Equal(PluginState.Active, hotel.Harness.Status("echo").State);
+    }
+
+    private static void PutLink(MarketplaceHotel hotel, string link)
+    {
+        var outside = Directory.CreateDirectory(Path.Combine(hotel.Harness.Root, ".outside")).FullName;
+        File.WriteAllText(Path.Combine(outside, "data.txt"), "data");
+
+        if (link == "folder") {
+            Directory.CreateSymbolicLink(Path.Combine(hotel.Folder("echo"), "data"), outside);
+        }
+        else {
+            var folder = link == "file" ? hotel.Folder("echo") : Directory.CreateDirectory(Path.Combine(hotel.Folder("echo"), "a", "b")).FullName;
+            File.CreateSymbolicLink(Path.Combine(folder, "data.txt"), Path.Combine(outside, "data.txt"));
+        }
     }
 }

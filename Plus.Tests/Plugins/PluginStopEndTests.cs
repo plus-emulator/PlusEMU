@@ -153,6 +153,7 @@ public sealed class PluginStopEndTests
         var stop = await update.Ended(reason: RunsAgain);
 
         Assert.Equal((RunsAgain, "Active", update.Old), (stop.Text("reason"), stop.Text("state"), stop.Text("files")));
+        Assert.Equal("ended_old_version_back", stop.Text("reasonCode"));
         await update.UntilGot("one");
         update.Chat("two");
         await update.UntilGot("one,two");
@@ -201,6 +202,7 @@ public sealed class PluginStopEndTests
         var start = await update.Hotel.Settled("echo", "77aa");
 
         Assert.Equal(("failed", "The stop '5d0e' has ended.", false), (start.Text("result"), start.Text("reason"), start.Ran()));
+        Assert.Equal("stop_ended", start.Text("reasonCode"));
         await update.AssertOldRuns();
     }
 
@@ -230,6 +232,7 @@ public sealed class PluginStopEndTests
         var stop = await update.Ended(reason: StaysOff);
 
         Assert.Equal((StaysOff + OldAfterNew, "Stopped", 2), (stop.Text("reason"), stop.Text("state"), update.Processes));
+        Assert.Equal("new_version_ran", stop.Text("reasonCode"));
         Assert.False(update.Hotel.Harness.Manager.HasSubscribers(PluginEventType.PlayerChatted));
 
         // Only the owner or Plus Manager starts it again, not a command for another plugin.
@@ -261,6 +264,7 @@ public sealed class PluginStopEndTests
         var stop = await update.Ended(reason: StaysOff);
 
         Assert.Equal((reason, "Stopped", 1), (stop.Text("reason"), stop.Text("state"), update.Processes));
+        Assert.Equal("ended_stays_off", stop.Text("reasonCode"));
     }
 
     [Theory]
@@ -283,6 +287,7 @@ public sealed class PluginStopEndTests
         var stop = await update.Ended();
 
         Assert.Equal((NoVersionRan, "Stopped", 1), (stop.Text("reason"), stop.Text("state"), update.Processes));
+        Assert.Equal("ended_was_off", stop.Text("reasonCode"));
     }
 
     [Theory]
@@ -497,6 +502,7 @@ public sealed class PluginStopEndTests
         update.Clock.Advance(TimeSpan.FromSeconds(1));
         var stop = await update.Ended(reason: StaysOff);
         Assert.Equal((reason, "Stopped", processes), (stop.Text("reason"), stop.Text("state"), update.Processes));
+        Assert.Equal("ended_calls_still_run", stop.Text("reasonCode"));
 
         // The calls can end later. Only a start of its own brings the plugin back.
         write.SetResult();
@@ -517,6 +523,7 @@ public sealed class PluginStopEndTests
 
         var early = await update.Hotel.Do("echo", "88bb", "start", "echo", "88bb", "after", "5d0e");
         Assert.Equal(("failed", "Calls of the version before this one still run. Start the plugin again in a moment.", false), (early.Text("result"), early.Text("reason"), early.Ran()));
+        Assert.Equal("calls_still_run", early.Text("reasonCode"));
         Assert.Equal(2, update.Processes);
 
         write.SetResult();
@@ -538,6 +545,7 @@ public sealed class PluginStopEndTests
         write.SetResult();
         var stop = await update.Hotel.Settled("echo", "5d0e");
         Assert.Equal(("done", "Stopped by the operation 5d0e."), (stop.Text("result"), stop.Text("reason")));
+        Assert.Equal("stopped", stop.Text("reasonCode"));
 
         async Task<(string?, string?)> Now()
         {
@@ -556,6 +564,7 @@ public sealed class PluginStopEndTests
         var stop = await update.Hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
 
         Assert.Equal(("done", "The process has ended, but calls of the plugin still run. What they write can still arrive."), (stop.Text("result"), stop.Text("reason")));
+        Assert.Equal("calls_still_run_after_stop", stop.Text("reasonCode"));
         Assert.Equal("failed", (await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e")).Text("result"));
         write.SetResult();
         Assert.Equal("done", (await update.Hotel.Do("echo", "88bb", "start", "echo", "88bb", "after", "5d0e")).Text("result"));
@@ -587,6 +596,7 @@ public sealed class PluginStopEndTests
         var stop = await update.Ended(reason: NoVersionRan + " The version from before it did not start. ");
 
         Assert.Equal(("Failed", true), (stop.Text("state"), stop.Text("reason")!.EndsWith("It threw on purpose.")));
+        Assert.Equal("ended_old_version_failed", stop.Text("reasonCode"));
 
         update.Fails = null;
         update.Hotel.PutFiles("echo");
@@ -661,6 +671,7 @@ public sealed class PluginStopEndTests
         var stop = await update.Hotel.Settled("echo", "5d0e");
 
         Assert.Equal(("cancelled", OneDropped), (stop.Text("result"), stop.Text("reason")));
+        Assert.Equal("events_dropped", stop.Text("reasonCode"));
         await update.UntilGot("one");
         update.Process.BeforeAnswer = null;
         await AssertCountsFromZero(update);
@@ -711,6 +722,7 @@ public sealed class PluginStopEndTests
         await update.Stop("66bb");
         Assert.Equal("done", (await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa")).Text("result"));
         Assert.Equal("The plugin started again.", (await update.Hotel.Ask("stop", "echo", "66bb")).Text("reason"));
+        Assert.Equal("ended_runs", (await update.Hotel.Ask("stop", "echo", "66bb")).Text("reasonCode"));
     }
 
     [Theory]

@@ -97,6 +97,7 @@ public sealed class PluginFolderTests : IDisposable
         await hotel.Started();
 
         AssertRefused(hotel, reason);
+        Assert.Equal(reason switch { BadName => "invalid_file_name", BrokenMarker => "list_refused", _ => "special_file" }, (await hotel.Ask("status", "echo")).Text("reasonCode"));
     }
 
     [Fact]
@@ -113,6 +114,7 @@ public sealed class PluginFolderTests : IDisposable
         var status = await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
 
         Assert.Equal(("failed", Special, false), (status.Text("result"), status.Text("reason"), status.Ran()));
+        Assert.Equal("special_file", status.Text("reasonCode"));
         Assert.Equal("done", (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));
     }
 

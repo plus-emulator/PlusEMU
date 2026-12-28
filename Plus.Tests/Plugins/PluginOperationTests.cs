@@ -142,6 +142,7 @@ public sealed class PluginOperationTests
 
         Assert.Equal(("echo", "Unknown", "", ""), (status.Text("id"), status.Text("state"), status.Text("version"), status.Text("files")));
         Assert.Equal("The plugin 'echo' was not found in the plugins folder.", status.Text("reason"));
+        Assert.Equal("not_in_folder", status.Text("reasonCode"));
     }
 
     [Fact]
@@ -250,7 +251,7 @@ public sealed class PluginOperationTests
 
         var status = await hotel.Do("echo", "77aa", "start", "echo", "77aa");
 
-        Assert.Equal(("failed", reason), (status.Text("result"), status.Text("reason")));
+        Assert.Equal(("failed", reason, "list_refused"), (status.Text("result"), status.Text("reason"), status.Text("reasonCode")));
         Assert.False(status.Ran());
         Assert.Equal(0, Processes(hotel));
     }
@@ -287,6 +288,7 @@ public sealed class PluginOperationTests
         hotel.PutFiles("echo", content: "two");
         var refused = await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
         Assert.Equal(("failed", "The plugin files are not the files that the start list names."), (refused.Text("result"), refused.Text("reason")));
+        Assert.Equal("list_refused", refused.Text("reasonCode"));
         Assert.False(refused.Ran());
         Assert.Equal(old, refused.Text("files"));
         Assert.Equal("done", (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));
@@ -301,11 +303,11 @@ public sealed class PluginOperationTests
     }
 
     [Theory]
-    [InlineData("ended", "The stop '5d0e' has ended.")]
-    [InlineData("cancelled", "The stop '5d0e' has ended.")]
-    [InlineData("unknown", "The stop '5d0e' is not known.")]
-    [InlineData("other plugin", "The operation '5d0e' is not a stop of this plugin.")]
-    public async Task AStartAfterAStopThatDoesNotHoldIsRefused(string fault, string reason)
+    [InlineData("ended", "The stop '5d0e' has ended.", "stop_ended")]
+    [InlineData("cancelled", "The stop '5d0e' has ended.", "stop_ended")]
+    [InlineData("unknown", "The stop '5d0e' is not known.", "stop_unknown")]
+    [InlineData("other plugin", "The operation '5d0e' is not a stop of this plugin.", "not_a_stop")]
+    public async Task AStartAfterAStopThatDoesNotHoldIsRefused(string fault, string reason, string code)
     {
         await using var hotel = await new MarketplaceHotel().Install("echo").Install("keeper").Started();
 
@@ -325,7 +327,7 @@ public sealed class PluginOperationTests
 
         var status = await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e");
 
-        Assert.Equal(("failed", reason), (status.Text("result"), status.Text("reason")));
+        Assert.Equal(("failed", reason, code), (status.Text("result"), status.Text("reason"), status.Text("reasonCode")));
     }
 
     [Fact]
@@ -497,6 +499,7 @@ public sealed class PluginOperationTests
 
         var early = await hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "a");
         Assert.Equal(("failed", "Stopped by the operation b."), (early.Text("result"), early.Text("reason")));
+        Assert.Equal("stopped", early.Text("reasonCode"));
 
         Assert.Equal("done", (await hotel.Do("echo", "88bb", "start", "echo", "88bb", "after", "b")).Text("result"));
         Assert.Equal(("ended", "ended"), ((await hotel.Ask("cancel", "a")).Text("result"), (await hotel.Ask("cancel", "b")).Text("result")));
@@ -597,6 +600,7 @@ public sealed class PluginOperationTests
         var status = await hotel.Ask("cancel", "5d0e");
 
         Assert.Equal(("", "", "", "The operation '5d0e' is not known."), (status.Text("id"), status.Text("operation"), status.Text("result"), status.Text("reason")));
+        Assert.Equal("operation_unknown", status.Text("reasonCode"));
         Assert.NotEqual("", status.Text("boot"));
         Assert.Equal(PluginState.Active, hotel.Harness.Status("echo").State);
     }
@@ -770,6 +774,7 @@ public sealed class PluginOperationTests
 
         Assert.Equal(("failed", "Failed"), (status.Text("result"), status.Text("state")));
         Assert.Equal("The operation failed in the emulator. The log has the error.", status.Text("reason"));
+        Assert.Equal("emulator_error", status.Text("reasonCode"));
     }
 
     [Fact]
@@ -1142,6 +1147,7 @@ public sealed class PluginOperationProcessTests
 
         Assert.Equal(("failed", "Failed"), (status.Text("result"), status.Text("state")));
         Assert.Contains("start failed on purpose", status.Text("reason"));
+        Assert.Equal("plugin_error", status.Text("reasonCode"));
         Assert.True(status.Ran());
         Assert.Equal(0, hotel.Harness.Status("faulty").ProcessId);
     }

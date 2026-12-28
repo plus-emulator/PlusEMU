@@ -110,6 +110,7 @@ public sealed class PluginConfirmedSaveTests
 
         Assert.Equal(("failed", "Active", 0UL), (failed.Text("result"), failed.Text("state"), Number(failed, "savedEvent")));
         Assert.Contains("The save failed on purpose.", failed.Text("reason"));
+        Assert.Equal("save_refused", failed.Text("reasonCode"));
         Assert.Equal((before.ProcessId, before.Restarts, 0), (saver.Status.ProcessId, saver.Status.Restarts, saver.Stops));
         Assert.Equal(1, failed.GetProperty("start").GetInt32());
 
@@ -218,6 +219,7 @@ public sealed class PluginConfirmedSaveTests
         Assert.Equal((MarketplaceHotel.HashOf(saver.Hotel.Folder("saver")), 1, 1), (failed.Text("files"), failed.GetProperty("start").GetInt32(), failed.GetProperty("restarts").GetInt32()));
         Assert.Equal([7, 42], Refused(failed).Select(row => row.Item2).Order());
         Assert.NotEqual("", failed.Text("reason"));
+        Assert.Equal("stop_code_save_refused", failed.Text("reasonCode"));
         Assert.NotEqual(before.ProcessId, saver.Status.ProcessId);
         Assert.Contains(saver.Hotel.Harness.Hotel.Logs, line => line is { Plugin: "saver", Level: PluginLogLevel.Error } && line.Message.Contains("player 42"));
 
@@ -246,6 +248,7 @@ public sealed class PluginConfirmedSaveTests
         Assert.InRange(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds, 0, 4);
         Assert.Equal(("failed", "Active"), (failed.Text("result"), failed.Text("state")));
         Assert.Contains("InvalidOperationException: the row failed on purpose", failed.Text("reason"));
+        Assert.Equal(inStopCode ? "stop_code_save_refused" : "save_refused", failed.Text("reasonCode"));
         Assert.Contains(saver.Hotel.Harness.Hotel.Logs, line => line is { Plugin: "saver", Level: PluginLogLevel.Error } && line.Message.Contains("the row failed on purpose"));
 
         saver.StopCode("");
@@ -452,7 +455,7 @@ public sealed class PluginPauseTests
         var status = await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
 
         Assert.Equal("failed", status.Text("result"));
-        Assert.NotEqual("", status.Text("reason"));
+        Assert.Equal(during == nameof(InvokeKind.Pause) ? "process_ended_in_save" : "stop_code_save_refused", status.Text("reasonCode"));
         await PluginHarness.Until(() => hotel.Fake!.Children.Count == 2 && hotel.Harness.Status("echo").State == PluginState.Active, "the plugin runs again");
         Assert.Equal("failed", (await hotel.Ask("stop", "echo", "5d0e")).Text("result"));
 

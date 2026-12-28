@@ -81,8 +81,23 @@ internal sealed class MarketplaceHotel : IAsyncDisposable
     {
         var line = Assert.Single(await Run(words));
         Assert.StartsWith("{", line);
+        var status = JsonSerializer.Deserialize<JsonElement>(line);
+        AssertReasonHasItsCode(status);
 
-        return JsonSerializer.Deserialize<JsonElement>(line);
+        return status;
+    }
+
+    /// <summary>The codes that the page about RCON commands lists.</summary>
+    public static IReadOnlySet<string> DocumentedCodes { get; } = File.ReadLines(HabbiconPacketTests.Repo("docs/plugins/authors/rcon-commands.md"))
+        .SkipWhile(line => line != "### Reason codes").Skip(1).TakeWhile(line => !line.StartsWith('#'))
+        .Where(line => line.StartsWith("| `")).Select(line => line.Split('`')[1]).ToHashSet();
+
+    /// <summary>Every status that a test reads goes through here, so no reason can come without its code.</summary>
+    private static void AssertReasonHasItsCode(JsonElement status)
+    {
+        var (reason, code) = (status.Text("reason"), status.Text("reasonCode")!);
+        Assert.True(reason == "" == (code == ""), $"The reason '{reason}' has the code '{code}'.");
+        Assert.True(code == "" || DocumentedCodes.Contains(code), $"The page about RCON commands does not list the code '{code}'.");
     }
 
     /// <summary>Asks for the status until the last operation has a result.</summary>

@@ -403,6 +403,116 @@ public sealed class PluginOperationTests
         Assert.Equal(("failed", "Active", 1), (other.Text("result"), other.Text("state"), Processes(hotel)));
     }
 
+    [Theory]
+    [InlineData("cancelled", "cancel", "77aa")]
+    [InlineData("failed", "stop", "echo", "5d0e", "now")]
+    public async Task AStartThatFinishesWhileItsProcessIsEndedIsNotDone(string result, params string[] end)
+    {
+        var hold = new TaskCompletionSource();
+        MarketplaceHotel? hotel = null;
+        await using var owned = hotel = await new MarketplaceHotel(new FakeLauncher(process =>
+        {
+            process.HoldStart = hold.Task;
+
+            // The process says "started" after the emulator decided to end it and before it is gone.
+            process.BeforeEnd = () =>
+            {
+                hold.TrySetResult();
+
+                for (var i = 0; i < 30 && hotel!.Harness.Status("echo").State != PluginState.Active; i++) {
+                    Thread.Sleep(10);
+                }
+            };
+        })).Install("echo", "off").Started();
+        hotel.List("echo");
+        await hotel.Ask("start", "echo", "77aa");
+        await PluginHarness.Until(() => hotel.Fake!.Children.SingleOrDefault()?.Invokes.Any(invoke => invoke.Kind == InvokeKind.Start) == true, "the plugin is asked to start");
+
+        await hotel.Ask(end);
+        var status = await hotel.Settled("echo", end[0] == "stop" ? "5d0e" : "77aa");
+
+        Assert.Equal("Stopped", status.Text("state"));
+        Assert.Equal(result, (await hotel.Ask("start", "echo", "77aa")).Text("result"));
+        Assert.True(hotel.Fake!.Current.HasExited);
+
+        var again = await hotel.Do("echo", "88bb", "start", "echo", "88bb");
+        Assert.Equal(("done", "Active", 2), (again.Text("result"), again.Text("state"), Processes(hotel)));
+    }
+
+    [Fact]
+    public async Task AStartOfAPluginWhoseProcessJustEndedStartsANewOne()
+    {
+        var hold = new TaskCompletionSource();
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process => process.HoldLoad = process.Group == "keeper" ? hold.Task : null)).Install("echo").Install("keeper", "off").Started();
+        var process = hotel.Fake!.Current;
+
+        // While the other plugin starts, the emulator cannot act on the end of the process.
+        hotel.List("keeper");
+        await hotel.Ask("start", "keeper", "1");
+        await PluginHarness.Until(() => Processes(hotel) == 2, "the other plugin starts");
+        await hotel.Ask("start", "echo", "77aa");
+        process.Kill();
+        hold.SetResult();
+        var status = await hotel.Settled("echo", "77aa");
+
+        Assert.Equal(("done", "Active"), (status.Text("result"), status.Text("state")));
+        Assert.True(status.Ran());
+        await Task.Delay(300);
+        Assert.Equal((3, PluginState.Active), (Processes(hotel), hotel.Harness.Status("echo").State));
+    }
+
+    [Fact]
+    public async Task AStartThatCannotTakeBackTheOffOfTheOwnerStartsNothing()
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+        await hotel.Run("disable", "echo");
+
+        // A folder with this name keeps the emulator from writing the choices of the owner.
+        var obstacle = Directory.CreateDirectory(Path.Combine(hotel.Harness.Root, "state.json.tmp"));
+        var status = await hotel.Do("echo", "77aa", "start", "echo", "77aa");
+
+        Assert.Equal(("failed", "Stopped", 1), (status.Text("result"), status.Text("state"), Processes(hotel)));
+
+        obstacle.Delete();
+        Assert.Equal("done", (await hotel.Do("echo", "88bb", "start", "echo", "88bb")).Text("result"));
+        await hotel.Run("reload");
+        Assert.Equal(PluginState.Active, hotel.Harness.Status("echo").State);
+    }
+
+    [Fact]
+    public async Task AStartThatBreaksOffLeavesNoPluginThatSeemsToStart()
+    {
+        await using var hotel = new MarketplaceHotel();
+        hotel.Harness.Add("echo").Add("faulty");
+        await hotel.Started();
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        var shared = hotel.Fake!.Current;
+
+        shared.HideEnd = true;
+        var status = await hotel.Do("echo", "77aa", "start", "echo", "77aa");
+        shared.HideEnd = false;
+
+        Assert.Equal(("failed", "Failed"), (status.Text("result"), status.Text("state")));
+        Assert.Equal("The operation failed in the emulator. The log has the error.", status.Text("reason"));
+    }
+
+    [Fact]
+    public async Task CommandsAreTakenInTheOrderInWhichTheyCame()
+    {
+        await using var hotel = await new MarketplaceHotel().Install("echo").Started();
+
+        for (var i = 0; i < 40; i++) {
+            await Task.Run(() =>
+            {
+                hotel.Harness.Manager.StopOperation("echo", $"stop-{i}", now: false);
+                hotel.Harness.Manager.StartOperation("echo", $"start-{i}", $"stop-{i}");
+            });
+            var status = await hotel.Settled("echo", $"start-{i}");
+
+            Assert.Equal(("done", "", "Active"), (status.Text("result"), status.Text("reason"), status.Text("state")));
+        }
+    }
+
     [Fact]
     public async Task TheStatusHasTheLastEventThatThePluginFinishedAndTheLastSavedOne()
     {

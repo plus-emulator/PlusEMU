@@ -66,6 +66,15 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     /// <summary>While set, the process waits for it before it loads its plugins.</summary>
     public Task? HoldLoad { get; set; }
 
+    /// <summary>While set, the process waits for it before it says that a plugin has started.</summary>
+    public Task? HoldStart { get; set; }
+
+    /// <summary>Runs once, right before the process ends.</summary>
+    public Action? BeforeEnd;
+
+    /// <summary>While true, asking whether the process has ended is an error.</summary>
+    public volatile bool HideEnd;
+
     /// <summary>True when the process got the plugins that it has to load.</summary>
     public volatile bool GotPlugins;
 
@@ -88,7 +97,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     public Stream FromChild { get; }
     public Stream ToChild => _toChild;
     public int ProcessId => 1;
-    public bool HasExited => _ended;
+    public bool HasExited => HideEnd ? throw new InvalidOperationException("The process does not say whether it has ended, on purpose.") : _ended;
     public long MemoryBytes { get; set; }
 
     /// <summary>The memory limit that the manager started this process with, in MB.</summary>
@@ -108,6 +117,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public void Kill()
     {
+        Interlocked.Exchange(ref BeforeEnd, null)?.Invoke();
         _ended = true;
         _childSide.Dispose();
     }
@@ -152,7 +162,10 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 var invoke = WireCodec.Decode<Invoke>(body);
                 Invokes.Enqueue(invoke with { Body = invoke.Body.ToArray() });
 
-                if (invoke.Correlation != 0) {
+                if (invoke.Kind == InvokeKind.Start && HoldStart is { } holdStart) {
+                    holdStart.ContinueWith(_ => _childSide.Send(new InvokeResult(invoke.Correlation, true, "")), TaskScheduler.Default);
+                }
+                else if (invoke.Correlation != 0) {
                     _childSide.Send(new InvokeResult(invoke.Correlation, true, invoke.Kind == InvokeKind.Rcon ? "ok" : ""));
                 }
                 else if (invoke.Kind is InvokeKind.Command or InvokeKind.ClientMessage or InvokeKind.ClientReady) {

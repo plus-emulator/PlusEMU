@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Plugins;
 using Plus.Core.Language;
@@ -451,7 +452,8 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
 internal static class PluginConsole
 {
     public const string Usage = "plugins list | info <id> | enable <id> | disable <id> | reload [id] | restart [id] | forget <id>"
-        + " | status <id> | stop <id> <operation> [now] | start <id> <operation> [after <stop>] | cancel <operation>";
+        + " | status <id> | stop <id> <operation> [now] | start <id> <operation> [after <stop>] | cancel <operation>"
+        + " | purge <id> estimate [page]";
 
     private const string OnlyOnTheConsole = "Use the server console for this.";
 
@@ -467,12 +469,12 @@ internal static class PluginConsole
         ["restart"] => [await manager.RestartAsync()],
         ["restart", var id] => [await manager.RestartAsync(id)],
         ["forget", var id] => [staff ? OnlyOnTheConsole : manager.Forget(id)],
-        _ when IsOperation(arguments) => [staff ? OnlyOnTheConsole : Operate(manager, arguments)],
+        _ when IsOperation(arguments) => [staff ? OnlyOnTheConsole : arguments[0] == "purge" ? await PurgeAsync(manager, arguments[1..]) : Operate(manager, arguments)],
         _ => [Usage],
     };
 
     /// <summary>True for the words that Plus Manager uses to install and update plugins. They answer with one JSON object.</summary>
-    public static bool IsOperation(string[] arguments) => arguments is ["status" or "stop" or "start" or "cancel", ..];
+    public static bool IsOperation(string[] arguments) => arguments is ["status" or "stop" or "start" or "cancel" or "purge", ..];
 
     private static string Operate(PluginManager manager, string[] arguments) => arguments switch
     {
@@ -484,6 +486,15 @@ internal static class PluginConsole
         ["cancel", var number] when IsNumber(number) => manager.CancelOperation(number),
         _ => Usage,
     };
+
+    private static Task<string> PurgeAsync(PluginManager manager, string[] arguments) => arguments switch
+    {
+        [var id, "estimate"] when PluginManifest.IsId(id) => manager.EstimatePurgeAsync(id, 1),
+        [var id, "estimate", var page] when PluginManifest.IsId(id) && IsPage(page, out var number) => manager.EstimatePurgeAsync(id, number),
+        _ => Task.FromResult(Usage),
+    };
+
+    private static bool IsPage(string text, out int page) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out page) && page > 0;
 
     /// <summary>The number of an operation is made by the caller: 1 to 64 letters, digits and hyphens.</summary>
     private static bool IsNumber(string number) => number.Length is > 0 and <= 64 && number.All(letter => char.IsAsciiLetterOrDigit(letter) || letter == '-');

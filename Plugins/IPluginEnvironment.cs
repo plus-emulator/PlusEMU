@@ -1,5 +1,6 @@
 using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
+using Plus.Plugins.Purge;
 using Plus.Plugins.Storage;
 
 namespace Plus.Plugins;
@@ -121,6 +122,9 @@ internal interface IPluginEnvironment
 
     /// <summary>The kept Wired boxes of plugins, or null in a hotel that takes no Wired boxes from plugins.</summary>
     PluginRegistrations? Registrations => null;
+
+    /// <summary>Deletes what a plugin left in the database, or null in a hotel without one.</summary>
+    PluginPurge? Purge => null;
 
     /// <summary>Plugin boxes with these names are new. Furni with these interaction names become Wired boxes, also in loaded rooms.</summary>
     void WiredBoxesAdded(IReadOnlyCollection<string> names) { }

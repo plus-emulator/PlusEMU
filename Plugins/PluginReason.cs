@@ -70,6 +70,19 @@ public enum ReasonCode
     OtherProtocol,
     ProtocolBroken,
     SwitchedOffAfterCrashes,
+
+    // Why a purge keeps something.
+    InUse,
+    NoRecord,
+    OtherInstallation,
+    ChangedSince,
+    WildcardRight,
+    HotelKeys,
+    OtherFolder,
+    NoRule,
+
+    // Why a purge was refused.
+    PurgeUnavailable,
 }
 
 /// <summary>Why something is as it is: a fixed word for a program and a text for a person.</summary>

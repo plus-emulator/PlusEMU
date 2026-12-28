@@ -16,6 +16,7 @@ using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Users.Grants;
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.Plugins.Purge;
 using Plus.Plugins.Storage;
 
 namespace Plus.Plugins;
@@ -65,6 +66,7 @@ internal sealed class PluginService : IPluginService, IStartable
         {
             Registrations = registrations == null ? null : new PluginRegistrations(registrations),
             FurnitureRows = registrations == null ? null : new PluginFurnitureRows(database),
+            Purge = new PluginPurge(database),
             Items = items,
             Rooms = rooms,
             RoomData = roomData,

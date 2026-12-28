@@ -194,6 +194,15 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `other_protocol` | The process speaks another version of the protocol. |
 | `protocol_broken` | The process sent something that the emulator could not read. |
 | `switched_off_after_crashes` | Plus switched the plugin off, because its process ended again and again. |
+| `in_use` | A purge keeps something, because the hotel still uses it. `uses` says what. |
+| `no_record` | A purge keeps a furniture row, because no record says who made it. |
+| `other_installation` | A purge keeps something that another installation of the plugin made. |
+| `changed_since` | A purge keeps a furniture row whose name was changed after the plugin made it. |
+| `wildcard_right` | A purge keeps a right with a wildcard, such as `fishing.*`. |
+| `hotel_keys` | A purge keeps the permission keys, because keys of the hotel start with the same word. |
+| `other_folder` | A purge keeps the plugin folder, because its marker names another installation. |
+| `no_rule` | A purge keeps something on record that this emulator cannot remove. |
+| `purge_unavailable` | This hotel has no database for a purge. |
 
 An RCON command of a plugin that pauses for a stop is not an operation. It answers with `status` 1 and the message `busy`.
 

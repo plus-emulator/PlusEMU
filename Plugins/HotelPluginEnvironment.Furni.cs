@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Plus.HabboHotel.Items;
 using Plus.Plugin.Protocol;
+using Plus.Plugins.Purge;
 
 namespace Plus.Plugins;
 
@@ -8,6 +9,8 @@ internal sealed partial class HotelPluginEnvironment
 {
     /// <summary>Adds the furniture rows of plugins, or null in a hotel that takes no rows from plugins.</summary>
     public PluginFurnitureRows? FurnitureRows { get; init; }
+
+    public PluginPurge? Purge { get; init; }
 
     public void FurniAdded(IReadOnlyCollection<string> names)
     {

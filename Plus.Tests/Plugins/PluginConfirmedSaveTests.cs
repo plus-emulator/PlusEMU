@@ -307,6 +307,7 @@ public sealed class PluginConfirmedSaveTests
         var events = new PluginEvents(harness.Manager);
         events.PlayerLoggedIn(Frank);
         events.PlayerChatted(42, 15, "one", Talk);
+        Assert.Equal("chats=1 text=one", harness.RunAndRead("saver", "saver"));
         var process = harness.Status("echo").ProcessId;
 
         harness.Manager.StopOperation("saver", "5d0e", now: false);

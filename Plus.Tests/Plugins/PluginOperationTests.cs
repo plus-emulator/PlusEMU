@@ -21,16 +21,72 @@ public sealed class PluginOperationTests
 
         var status = await hotel.Ask("status", "echo");
 
-        Assert.Equal(["id", "boot", "operation", "result", "reason", "state", "version", "files", "messages", "start", "restarts", "ran", "savedEvent", "doneEvent", "refused", "notRegistered", "sdk"],
+        Assert.Equal(["id", "boot", "operation", "result", "reason", "state", "version", "files", "messages", "start", "restarts", "ran", "savedEvent", "doneEvent", "refused", "refusedCount", "notRegistered", "sdk"],
             status.EnumerateObject().Select(field => field.Name));
         Assert.Equal(("echo", "", "", "", "Active", "1.2.3"), (status.Text("id"), status.Text("operation"), status.Text("result"), status.Text("reason"), status.Text("state"), status.Text("version")));
         Assert.Equal(MarketplaceHotel.HashOf(hotel.Folder("echo")), status.Text("files"));
         Assert.Equal((0, 1, 0, 0UL, 0UL), (status.GetProperty("messages").GetInt32(), status.GetProperty("start").GetInt32(), status.GetProperty("restarts").GetInt32(),
             status.GetProperty("savedEvent").GetUInt64(), status.GetProperty("doneEvent").GetUInt64()));
         Assert.False(status.Ran());
-        Assert.Equal(0, status.GetProperty("refused").GetArrayLength());
+        Assert.Equal((0, 0), (status.GetProperty("refused").GetArrayLength(), status.GetProperty("refusedCount").GetInt32()));
         Assert.Empty(NotRegistered(status));
         Assert.Equal(PluginManifest.HostSdk, status.Text("sdk"));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(250, 100)]
+    public async Task AStopShowsAtMost100RefusedRowsAndHowManyThereWere(int rows, int shown)
+    {
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process =>
+        {
+            process.Declare = [Stats];
+            process.BeforeAnswer = async (self, invoke) =>
+            {
+                if (invoke.Kind == InvokeKind.Pause) {
+                    var refused = Enumerable.Range(1, rows).Select(player => new RefusedRow(0, player, new string('r', 2000))).ToArray();
+                    await self.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(1, true, true, 0, [], refused)));
+                }
+
+                return null;
+            };
+        })).Install("echo").Started();
+
+        var stop = await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+
+        var lines = stop.GetProperty("refused").EnumerateArray().ToArray();
+        Assert.Equal(("failed", rows, shown), (stop.Text("result"), stop.GetProperty("refusedCount").GetInt32(), lines.Length));
+        Assert.Contains($"The database refused {rows} {(rows == 1 ? "row" : "rows")}.", stop.Text("reason"));
+        Assert.All(lines, line => Assert.Equal(("stats", new string('r', 500)), (line.Text("table"), line.Text("reason"))));
+    }
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("pause")]
+    [InlineData("stuck")]
+    public async Task ALongTextOfThePluginProcessIsCutInTheReason(string from)
+    {
+        var text = new string('x', 100_000);
+        await using var hotel = await new MarketplaceHotel(new FakeLauncher(process =>
+            process.BeforeAnswer = (_, invoke) => Task.FromResult(from == "start" && invoke.Kind == InvokeKind.Start || from == "pause" && invoke.Kind == InvokeKind.Pause ? text : null)),
+            options => options.FirstRestartDelayMs = 20_000).Install("echo").Started();
+
+        switch (from) {
+            case "start":
+                await hotel.Harness.WaitFor("echo", PluginState.Failed);
+                break;
+            case "pause":
+                await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+                break;
+            case "stuck":
+                hotel.Fake!.Current.SayStuck(0, text);
+                await hotel.Harness.WaitFor("echo", PluginState.Restarting);
+                break;
+        }
+
+        var reason = (await hotel.Ask("status", "echo")).Text("reason")!;
+        Assert.Contains(new string('x', 400), reason);
+        Assert.InRange(reason.Length, 400, 700);
     }
 
     private static string[] NotRegistered(JsonElement status) => status.GetProperty("notRegistered").EnumerateArray().Select(text => text.GetString()!).ToArray();

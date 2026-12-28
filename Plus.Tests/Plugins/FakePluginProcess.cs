@@ -244,6 +244,9 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     /// <summary>Says that a plugin handled this many events and invokes, whatever it really got.</summary>
     public void Claim(ushort plugin, ulong events, ulong invokes) => _childSide.Send(new Handled(plugin, events, invokes));
 
+    /// <summary>Says that a plugin hangs in this work.</summary>
+    public void SayStuck(ushort plugin, string what) => _childSide.Send(new Stuck(plugin, 30, what));
+
     private void Handled(ushort plugin, ulong events, ulong invokes)
     {
         var now = _handled.AddOrUpdate(plugin, (events, invokes), (_, was) => (was.Events + events, was.Invokes + invokes));

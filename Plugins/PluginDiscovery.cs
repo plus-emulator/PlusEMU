@@ -28,7 +28,7 @@ internal static class PluginDiscovery
         var entries = Directory.EnumerateFiles(pluginsDirectory, "*.dll")
             .Concat(Directory.EnumerateDirectories(pluginsDirectory).Where(folder => !System.IO.Path.GetFileName(folder).StartsWith('.')))
             .Order(StringComparer.Ordinal);
-        var candidates = entries.Select(entry => Read(entry) with { Marker = PluginMarker.Read(entry) }).ToList();
+        var candidates = entries.Select(entry => Read(entry, PluginMarker.Read(entry), marketplaceIds)).ToList();
         var marked = candidates.Where(candidate => candidate.Marker != null).SelectMany(candidate => new[] { candidate.Marker!.Id, candidate.Manifest?.Id }).ToHashSet();
         var owners = candidates.Where(candidate => candidate.Manifest != null).GroupBy(candidate => candidate.Manifest!.Id).ToDictionary(same => same.Key, same =>
             marketplaceIds?.Contains(same.Key) == true || marked.Contains(same.Key) ? MarketplaceFolder(same.Key, same) : same.First());
@@ -55,7 +55,7 @@ internal static class PluginDiscovery
             .ThenByDescending(candidate => System.IO.Path.GetFileName(candidate.Path) == id)
             .FirstOrDefault();
 
-    private static PluginCandidate Read(string entry)
+    private static PluginCandidate Read(string entry, PluginMarker? marker, IReadOnlySet<string>? marketplaceIds)
     {
         var assembly = entry;
 
@@ -63,26 +63,27 @@ internal static class PluginDiscovery
             assembly = System.IO.Path.Combine(entry, System.IO.Path.GetFileName(entry) + ".dll");
 
             if (!File.Exists(assembly)) {
-                return new(entry, assembly, null, $"The folder has no {System.IO.Path.GetFileName(assembly)}.");
+                return Refused($"The folder has no {System.IO.Path.GetFileName(assembly)}.");
             }
         }
 
+        if (PluginFolder.IsSpecial(assembly)) {
+            return Refused(marker != null || marketplaceIds?.Contains(System.IO.Path.GetFileName(entry)) == true ? PluginStartRule.HoldsSpecialFile : Unreadable);
+        }
+
         try {
-            return new(entry, assembly, PluginManifestReader.Read(assembly), null);
+            return new(entry, assembly, PluginManifestReader.Read(assembly), null) { Marker = marker };
         }
         catch (PluginRejectedException rejected) {
-            return new(entry, assembly, null, rejected.Message);
+            return Refused(rejected.Message);
         }
         catch (Exception) {
             // One file that cannot be read must not keep the other plugins from starting.
-            return new(entry, assembly, null, Unreadable);
+            return Refused(Unreadable);
         }
-    }
 
-    /// <summary>True when a folder has a link to a file or folder in it, at any depth. The search does not follow a link.</summary>
-    public static bool HoldsLink(string folder) =>
-        Directory.Exists(folder) && new DirectoryInfo(folder).EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, RecurseSubdirectories = true, IgnoreInaccessible = false })
-            .Any(entry => entry.LinkTarget != null);
+        PluginCandidate Refused(string reason) => new(entry, assembly, null, reason) { Marker = marker };
+    }
 }
 
 /// <summary>Copies plugin files to a private folder, so the owner can replace the originals while the plugin runs.</summary>

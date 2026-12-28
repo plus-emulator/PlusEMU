@@ -546,7 +546,7 @@ internal sealed partial class PluginManager
     private string? WhyNotAsItRuns(Entry entry)
     {
         var id = entry.Manifest.Id;
-        var refusal = PluginStartRule.ForCopy(PluginStartList.Read(_startListPath), id, PluginMarker.Read(entry.Candidate.Path), HistoryOf(id).Files).Refusal;
+        var refusal = PluginStartRule.ForCopy(ReadStartList(), id, PluginMarker.Read(entry.Candidate.Path), HistoryOf(id).Files).Refusal;
 
         return refusal == PluginStartRule.OtherFiles ? "The plugin runs with other files than the start list names. Stop it first." : refusal;
     }

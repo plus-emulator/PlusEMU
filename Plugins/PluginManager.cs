@@ -41,6 +41,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private ITimer? _checkMarks;
     private volatile bool _stopped;
 
+    /// <summary>The ids of the last start list that could be read.</summary>
+    private volatile IReadOnlySet<string> _listed = new HashSet<string>();
+
     public PluginManager(PluginOptions options, IPluginProcessLauncher launcher, IPluginEnvironment environment, ILogger logger, TimeProvider clock)
     {
         // The plugin process needs full paths. The folder in the config is relative to the emulator's folder.
@@ -261,11 +264,25 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
+    /// <summary>Reads the start list. When it cannot be used, the plugins that it named last still belong to the marketplace.</summary>
+    private PluginStartList ReadStartList()
+    {
+        var list = PluginStartList.Read(_startListPath);
+
+        if (list.Problem != null) {
+            return list with { Ids = list.Ids.Concat(_listed).ToHashSet() };
+        }
+
+        _listed = list.Ids;
+
+        return list;
+    }
+
     /// <summary>Reads the folder and the owner's choices. Keeps what is known about plugins that are still there.</summary>
     /// <param name="only">The one id to look at, or null for all.</param>
     private void Rescan(string? only = null)
     {
-        var list = PluginStartList.Read(_startListPath);
+        var list = ReadStartList();
         var candidates = PluginDiscovery.Scan(_options.Directory, list.Ids);
         var choices = _stateFile.Read();
 
@@ -324,7 +341,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// <param name="only">The plugins to start, or null for every plugin that has no process and is not off.</param>
     private List<(string Name, List<Entry> Members)> PlanGroups(IEnumerable<Entry>? only = null)
     {
-        var list = PluginStartList.Read(_startListPath);
+        var list = ReadStartList();
 
         lock (_lock) {
             return (only ?? _entries.Values)
@@ -406,7 +423,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             }
         }
 
-        var list = PluginStartList.Read(_startListPath);
+        var list = ReadStartList();
         var loads = new List<PluginLoad>();
         var started = new List<Entry>();
         Group group;
@@ -561,7 +578,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
             files = null;
         }
 
-        return PluginStartRule.ForCopy(PluginStartList.Read(_startListPath), member.Manifest.Id, PluginMarker.Read(folder), files, member.History.NewRan);
+        return PluginStartRule.ForCopy(ReadStartList(), member.Manifest.Id, PluginMarker.Read(folder), files, member.History.NewRan);
     }
 
     /// <summary>Notes what a process gets, right before it gets it. From then on code of the plugin can run.</summary>
@@ -590,8 +607,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// <summary>Copies the files of a plugin and says what the copy holds. For a marketplace plugin only the copy counts, not the folder.</summary>
     private PluginCopy CopyOf(Entry member)
     {
-        if (member.Managed && PluginDiscovery.HoldsLink(member.Candidate.Path)) {
-            throw new PluginRejectedException(PluginStartRule.HoldsLink);
+        if (member.Managed && PluginFolder.Problem(member.Candidate.Path) is { } problem) {
+            throw new PluginRejectedException(problem);
         }
 
         var assembly = _staging.Stage(member.Candidate, fresh: member.Managed);

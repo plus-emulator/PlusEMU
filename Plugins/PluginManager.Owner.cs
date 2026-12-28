@@ -239,7 +239,7 @@ internal sealed partial class PluginManager
     /// </summary>
     private async Task RestartProcessOfAsync(Entry entry)
     {
-        var rule = PluginStartRule.For(PluginStartList.Read(_startListPath), entry.Manifest.Id, PluginMarker.Read(entry.Candidate.Path));
+        var rule = PluginStartRule.For(ReadStartList(), entry.Manifest.Id, PluginMarker.Read(entry.Candidate.Path));
         var names = new HashSet<string>();
         List<Group> groups;
 

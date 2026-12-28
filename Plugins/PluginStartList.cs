@@ -132,8 +132,14 @@ internal sealed record PluginMarker(string Id, long Install)
             return null;
         }
 
+        var file = Path.Combine(folder, FileName);
+
+        if (PluginFolder.IsSpecial(file)) {
+            return Broken;
+        }
+
         try {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(Path.Combine(folder, FileName)), new() { AllowDuplicateProperties = false });
+            using var document = JsonDocument.Parse(File.ReadAllBytes(file), new() { AllowDuplicateProperties = false });
 
             return new(document.RootElement.GetProperty("id").GetString() ?? "", document.RootElement.GetProperty("install").GetInt64());
         }
@@ -161,6 +167,8 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
     public const string OtherFiles = "The plugin files are not the files that the start list names.";
     public const string OldAfterNew = "The new version ran, and the version before it may not be able to use its data.";
     public const string HoldsLink = "The plugin folder holds a link. A marketplace plugin can only have real files and folders.";
+    public const string HoldsSpecialFile = "The plugin folder holds a special file, such as a pipe. A marketplace plugin can only have real files and folders.";
+    public const string BadFileName = "The name of a file in the plugin folder is not valid text.";
 
     /// <summary>The rule for everything that the files themselves do not decide.</summary>
     public static PluginStartRule For(PluginStartList list, string id, PluginMarker? marker)
@@ -205,9 +213,13 @@ internal readonly record struct PluginStartRule(bool Managed, string? Refusal, b
 /// <summary>The hash of a plugin folder. Plus Manager works out the same value, so the form is fixed to the byte.</summary>
 internal static class PluginFilesHash
 {
-    /// <summary>Null when a file name cannot stand in the lines of the hash.</summary>
+    /// <summary>Null when the folder holds something else than real files, or a file name that cannot stand in the lines of the hash.</summary>
     public static string? Of(string folder)
     {
+        if (PluginFolder.Problem(folder) != null) {
+            return null;
+        }
+
         var lines = new List<(byte[] Path, string Line)>();
 
         foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories)) {

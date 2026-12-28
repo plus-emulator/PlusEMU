@@ -51,6 +51,18 @@ The owner's `plugins` command works over RCON too. The answer has the lines that
 
 RCON can use every word of the console command: `list`, `info`, `enable`, `disable`, `reload`, `restart` and `forget`. A request with words that the command does not know answers `status` 1 and `invalid_payload`, with the usage in `detail`.
 
+### When a command breaks off
+
+When the emulator has an error during a `plugins` command, the answer has `status` 1, the message `internal_error` and a sentence in `detail`:
+
+```json
+{"status": 1, "message": "internal_error", "result": {"id": "fishing", "reason": "...", "reasonCode": "emulator_error"}, "detail": "The command failed in the emulator. The log has the error."}
+```
+
+- Only the commands that answer with an object have `result`: `status`, `stop`, `start`, `cancel` and every `purge` command. `id` is empty for `cancel`. The other commands have no `result`.
+- The log of the emulator has a line with the error and the name of the command, such as `The command [plugins purge fishing plan] failed`. The log never has the code of a purge.
+- The command can have done a part of its work, or all of it. Ask for the status, or send the same command again. A number that the emulator knows is not used twice.
+
 ## Operations with a number
 
 Plus Manager installs and updates plugins with four more words, and deletes the data of a plugin with [`plugins purge`](#delete-the-data-of-a-plugin). A plugin does not need them. The server console has them too. The chat command `:plugins` does not. Over RCON they need a secret: without `Rcon:Secret` the answer is `status` 1 and `secret_required`.
@@ -151,7 +163,7 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `runs_other_files` | A start was refused, because the plugin runs with other files than the start list names. |
 | `plugins_switched_off` | The configuration switches all plugins off. |
 | `emulator_stops` | The emulator is shutting down. |
-| `emulator_error` | The operation broke off in the emulator. The log has the error. |
+| `emulator_error` | The operation or the command broke off in the emulator. The log has the error. |
 | `stopped` | An operation stopped the plugin. |
 | `cancelled` | A start was cancelled before the plugin ran. |
 | `calls_still_run_after_stop` | A stop is `done`, but calls of the plugin still run. |

@@ -30,12 +30,16 @@ public sealed class PluginStopEndTests
 
         /// <summary>Runs in a new process before the start of its plugin fails.</summary>
         public Action<FakePluginProcess>? BeforeItFails;
+
+        /// <summary>Runs once, when the next process is launched and has no files yet.</summary>
+        public Action? AtLaunch;
         public string Old = "";
 
         private Update(Action<PluginOptions>? configure) =>
             Hotel = new(new FakeLauncher(process =>
             {
                 process.Events = ["PlayerChatted"];
+                Interlocked.Exchange(ref AtLaunch, null)?.Invoke();
 
                 if (Fails is { } fails) {
                     process.BeforeAnswer = (_, invoke) =>
@@ -163,6 +167,21 @@ public sealed class PluginStopEndTests
 
         await update.AssertOldRuns();
         await update.UntilGot("one");
+        Assert.False((await update.Hotel.Ask("start", "echo", "77aa")).Ran());
+    }
+
+    [Fact]
+    public async Task AStartThatArrivesWhileTheOldVersionComesBackFailsAndDidNotRun()
+    {
+        await using var update = await Update.Stopped();
+        update.Replace(afterRun: false);
+        update.AtLaunch = () => update.Hotel.Harness.Manager.StartOperation("echo", "77aa", "5d0e");
+        update.Clock.Advance(Hold);
+        await PluginHarness.Until(() => update.Processes == 2, "the process of the old version starts");
+        var start = await update.Hotel.Settled("echo", "77aa");
+
+        Assert.Equal(("failed", "The stop '5d0e' has ended.", false), (start.Text("result"), start.Text("reason"), start.Ran()));
+        await update.AssertOldRuns();
     }
 
     [Fact]

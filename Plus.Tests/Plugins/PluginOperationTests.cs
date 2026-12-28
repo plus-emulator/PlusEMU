@@ -253,7 +253,7 @@ public sealed class PluginOperationTests
 
         var status = await hotel.Ask("status", "echo");
         Assert.Equal(("5d0e", "ended", "Active"), (status.Text("operation"), status.Text("result"), status.Text("state")));
-        Assert.True(status.Ran());
+        Assert.False(status.Ran());
     }
 
     [Fact]

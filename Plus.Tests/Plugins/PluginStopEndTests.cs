@@ -672,6 +672,37 @@ public sealed class PluginStopEndTests
         Assert.Equal("The plugin started again.", (await update.Hotel.Ask("stop", "echo", "66bb")).Text("reason"));
     }
 
+    [Theory]
+    [InlineData("throws", "Failed")]
+    [InlineData("blocked", "Rejected")]
+    public async Task APluginThatDidNotComeBackAfterARefusedLastSaveStaysOffAfterTheNextStop(string fault, string state)
+    {
+        await using var update = await Update.Running();
+        update.Process.BeforeAnswer = (_, invoke) =>
+        {
+            if (invoke.Kind != InvokeKind.Stop) {
+                return Task.FromResult<string?>(null);
+            }
+
+            update.Fails = fault == "throws" ? "It threw on purpose." : null;
+            update.Hotel.List("echo", fault == "blocked" ? "blocked" : "on");
+
+            return Task.FromResult<string?>("The last save was refused.");
+        };
+        var stop = await update.Hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        Assert.Equal(("failed", state), (stop.Text("result"), stop.Text("state")));
+        var processes = update.Processes;
+        update.Fails = null;
+        update.Hotel.List("echo");
+
+        // The plugin was off when this stop came, so there is nothing to give back.
+        await update.Stop("66bb");
+        await update.Hotel.Ask("cancel", "66bb");
+        await Task.Delay(300);
+
+        Assert.Equal((PluginState.Stopped, processes), (update.Echo.State, update.Processes));
+    }
+
     [Fact]
     public async Task AnUploadedPluginStartsAgain()
     {

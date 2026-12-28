@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -89,6 +90,8 @@ internal sealed class PluginStaging
 {
     public const string CompleteMarker = ".complete";
 
+    private static readonly TimeSpan LongestDelete = TimeSpan.FromSeconds(3);
+
     private readonly string _directory;
 
     public PluginStaging(string stagingDirectory) => _directory = stagingDirectory;
@@ -119,13 +122,27 @@ internal sealed class PluginStaging
 
         File.WriteAllBytes(Path.Combine(temporary, CompleteMarker), []);
 
-        if (Directory.Exists(target)) {
-            Delete(target);
-        }
-
+        DeleteWhenFree(target);
         Directory.Move(temporary, target);
 
         return stagedAssembly;
+    }
+
+    /// <summary>On Windows a process that has ended can keep its files open for a moment.</summary>
+    private void DeleteWhenFree(string folder)
+    {
+        var started = Stopwatch.GetTimestamp();
+
+        while (Directory.Exists(folder)) {
+            try {
+                Delete(folder);
+
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && Stopwatch.GetElapsedTime(started) < LongestDelete) {
+                Thread.Sleep(100);
+            }
+        }
     }
 
     /// <summary>Deletes staged copies that are not in the list.</summary>

@@ -664,11 +664,19 @@ internal sealed partial class PluginManager
             entry.Paused = false;
             entry.Keeping = false;
             entry.Overloaded = false;
+            entry.RowsSent.Clear();
+            DropEvents(entry);
+            ForgetHandled(entry);
+        }
+    }
+
+    /// <summary>Drops what waits for a plugin and what it did not save.</summary>
+    private static void DropEvents(Entry entry)
+    {
+        lock (entry.EventGate) {
             entry.Pending.Clear();
             entry.WaitingInvokes = 0;
             entry.Unsaved.Clear();
-            entry.RowsSent.Clear();
-            ForgetHandled(entry);
         }
     }
 

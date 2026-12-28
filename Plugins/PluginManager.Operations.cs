@@ -880,6 +880,9 @@ internal sealed partial class PluginManager
 
         /// <summary>How many processes got files of this plugin, and what the last one got.</summary>
         public long Runs;
+
+        /// <summary>The installation number of the last files that a process got, 0 for an upload of the owner, or null when no process got files.</summary>
+        public long? Install;
         public string Version = "";
         public string Files = "";
 
@@ -907,6 +910,7 @@ internal sealed partial class PluginManager
         /// <summary>Forgets what was kept of the plugin. The numbers of its operations stay known.</summary>
         public void ForgetInstallation()
         {
+            Install = null;
             KeptOff = false;
             RunsHeld = false;
             OtherRan = false;

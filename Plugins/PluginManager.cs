@@ -628,6 +628,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
         lock (_lock) {
             foreach (var copy in copies.Where(copy => copy.Member.Group == group)) {
                 var history = copy.Member.History;
+                var install = copy.Member.Managed ? copy.Marker!.Install : 0;
+
+                if (history.Install is > 0 && history.Install != install) {
+                    _logger.LogInformation("The plugin {Plugin} is installed anew, so it does not get the events that waited for the installation before", copy.Member.Manifest.Id);
+                    DropEvents(copy.Member);
+                }
+
+                history.Install = install;
 
                 // The version may fail before it takes an event.
                 copy.Member.LeavesEvents |= history.KeepsEvents;

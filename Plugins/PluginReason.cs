@@ -83,6 +83,23 @@ public enum ReasonCode
 
     // Why a purge was refused.
     PurgeUnavailable,
+    NotSwitchedOff,
+    PluginRuns,
+    OtherInstall,
+    PurgeRuns,
+    PurgeUnknown,
+    PurgeCancelled,
+    PurgeReplaced,
+    PurgeOver,
+    PurgeBegun,
+    CodeWrong,
+    CodeOld,
+    PlanOutdated,
+    PurgesUnread,
+
+    // How a purge goes.
+    PurgeStepFailed,
+    RowsAdded,
 }
 
 /// <summary>Why something is as it is: a fixed word for a program and a text for a person.</summary>

@@ -453,7 +453,7 @@ internal static class PluginConsole
 {
     public const string Usage = "plugins list | info <id> | enable <id> | disable <id> | reload [id] | restart [id] | forget <id>"
         + " | status <id> | stop <id> <operation> [now] | start <id> <operation> [after <stop>] | cancel <operation>"
-        + " | purge <id> estimate [page]";
+        + " | purge <id> estimate [page] | purge <id> plan <install> <removal> | purge <id> run <removal> <code> | purge <id> cancel <removal> | purge <id> status <removal> [page]";
 
     private const string OnlyOnTheConsole = "Use the server console for this.";
 
@@ -491,8 +491,15 @@ internal static class PluginConsole
     {
         [var id, "estimate"] when PluginManifest.IsId(id) => manager.EstimatePurgeAsync(id, 1),
         [var id, "estimate", var page] when PluginManifest.IsId(id) && IsPage(page, out var number) => manager.EstimatePurgeAsync(id, number),
+        [var id, "plan", var install, var removal] when PluginManifest.IsId(id) && IsInstall(install, out var number) && IsNumber(removal) => manager.PlanPurgeAsync(id, number, removal),
+        [var id, "run", var removal, var code] when PluginManifest.IsId(id) && IsNumber(removal) && IsNumber(code) => manager.RunPurgeAsync(id, removal, code),
+        [var id, "cancel", var removal] when PluginManifest.IsId(id) && IsNumber(removal) => manager.CancelPurgeAsync(id, removal),
+        [var id, "status", var removal] when PluginManifest.IsId(id) && IsNumber(removal) => manager.PurgeStatusAsync(id, removal, 1),
+        [var id, "status", var removal, var page] when PluginManifest.IsId(id) && IsNumber(removal) && IsPage(page, out var number) => manager.PurgeStatusAsync(id, removal, number),
         _ => Task.FromResult(Usage),
     };
+
+    private static bool IsInstall(string text, out long install) => long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out install) && install > 0;
 
     private static bool IsPage(string text, out int page) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out page) && page > 0;
 

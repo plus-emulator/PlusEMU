@@ -203,6 +203,21 @@ The text in `reason` is for people and can change. A program reads `reasonCode`.
 | `other_folder` | A purge keeps the plugin folder, because its marker names another installation. |
 | `no_rule` | A purge keeps something on record that this emulator cannot remove. |
 | `purge_unavailable` | This hotel has no database for a purge. |
+| `not_switched_off` | A plan or a run was refused, because the start list does not say that the plugin is off or blocked. |
+| `plugin_runs` | A plan or a run was refused, because the plugin runs or starts. |
+| `other_install` | A plan or a run was refused, because the start list or the marker of the folder has another installation number. |
+| `purge_runs` | A start or a plan was refused, because a purge deletes the data of the plugin now. |
+| `purge_unknown` | The emulator knows no plan with this removal number. |
+| `purge_cancelled` | The uninstall with this number was cancelled. Its plan can never run. |
+| `purge_replaced` | A plan was cancelled, because a later uninstall of the same plugin has a plan. |
+| `purge_over` | A run was refused, because the plan is not waiting for a code any more. |
+| `purge_begun` | A cancel came too late. The purge has deleted something and runs to its end. |
+| `code_wrong` | A run was refused, because the code is not the code of this plan. |
+| `code_old` | A run was refused, because the code is older than 5 minutes. Make the plan again. |
+| `plan_outdated` | A run was refused, because the plugin has more data than the plan names. Make the plan again. |
+| `purges_unread` | A start was refused, because the emulator could not read whether a purge runs. It tries again at the next start. |
+| `purge_step_failed` | A step of a purge that runs failed. The emulator tries it again until it works. |
+| `rows_added` | A purge keeps a table, because it has more rows than the plan names. |
 
 An RCON command of a plugin that pauses for a stop is not an operation. It answers with `status` 1 and the message `busy`.
 

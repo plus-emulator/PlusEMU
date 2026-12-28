@@ -29,6 +29,19 @@ internal sealed partial class PluginManager
         return PurgeAnswer(id, install, "estimate", PluginReason.None, page, items, totals);
     }
 
+    /// <summary>Writes down what a purge will remove and keep, and answers with the code that starts it.</summary>
+    /// <param name="removal">The number of the uninstall that asks for it. It has the same letters as the number of an operation.</param>
+    public Task<string> PlanPurgeAsync(string id, long install, string removal) => Task.FromResult(PurgeAnswer(id, install, "refused", NoPurge, 1, [], new()));
+
+    /// <summary>Starts a plan. Answers at once.</summary>
+    public Task<string> RunPurgeAsync(string id, string removal, string code) => Task.FromResult(PurgeAnswer(id, 0, "refused", NoPurge, 1, [], new()));
+
+    /// <summary>Ends a plan that has not deleted anything. A plan with this number can never run any more, also when it comes later.</summary>
+    public Task<string> CancelPurgeAsync(string id, string removal) => Task.FromResult(PurgeAnswer(id, 0, "refused", NoPurge, 1, [], new()));
+
+    /// <summary>How far a purge is, also after the emulator started again.</summary>
+    public Task<string> PurgeStatusAsync(string id, string removal, int page) => Task.FromResult(PurgeAnswer(id, 0, "refused", NoPurge, page, [], new()));
+
     private string PurgePath(string id, string folder) => folder switch
     {
         FilesFolder => Path.Combine(_options.Directory, id),

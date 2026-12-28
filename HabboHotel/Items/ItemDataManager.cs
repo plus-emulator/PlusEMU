@@ -16,7 +16,7 @@ public class ItemDataManager : IItemDataManager, IStartable
     private readonly ILogger<ItemDataManager> _logger;
     private readonly IDatabase _database;
     private readonly Lock _swap = new();
-    private readonly List<DataTable> _added = [];
+    private readonly List<DataTable> _changes = [];
     public Dictionary<int, uint> Gifts { get; private set; } = new(0); //<SpriteId, Item>
     public Dictionary<uint, ItemDefinition> Items { get; private set; } = new(0);
 
@@ -33,7 +33,7 @@ public class ItemDataManager : IItemDataManager, IStartable
 
     private async Task LoadAsync()
     {
-        var addedSince = AddedRows;
+        var changedSince = Changes;
         using var connection = _database.Connection();
         var rows = await connection.QueryAsync("SELECT * FROM `furniture`");
         var table = new DataTable();
@@ -54,25 +54,25 @@ public class ItemDataManager : IItemDataManager, IStartable
             table.Rows.Add(row);
         }
 
-        Load(table, addedSince);
+        Load(table, changedSince);
     }
 
-    /// <summary>How many tables of new rows were added. A reload notes it before it reads the table <c>furniture</c>.</summary>
-    internal int AddedRows
+    /// <summary>How many times the loaded rows were changed. A reload notes it before it reads the table <c>furniture</c>.</summary>
+    internal int Changes
     {
         get
         {
             lock (_swap) {
-                return _added.Count;
+                return _changes.Count;
             }
         }
     }
 
-    internal void Load(DataTable? itemData) => Load(itemData, AddedRows);
+    internal void Load(DataTable? itemData) => Load(itemData, Changes);
 
     // Builds new tables and swaps them in, so a reload never shows readers a half-loaded furniture table. Rows that a plugin added
     // after the read began are kept, because the read may not have seen them.
-    internal void Load(DataTable? itemData, int addedSince)
+    internal void Load(DataTable? itemData, int changedSince)
     {
         var gifts = new Dictionary<int, uint>();
         var items = new Dictionary<uint, ItemDefinition>();
@@ -111,7 +111,7 @@ public class ItemDataManager : IItemDataManager, IStartable
         }
 
         lock (_swap) {
-            foreach (var definition in _added.Skip(addedSince).SelectMany(rows => rows.Rows.Cast<DataRow>()).Select(Read)) {
+            foreach (var definition in _changes.Skip(changedSince).SelectMany(rows => rows.Rows.Cast<DataRow>()).Select(Read)) {
                 if (items.TryAdd(definition.Id, definition)) {
                     gifts.TryAdd(definition.SpriteId, definition.Id);
                 }
@@ -179,7 +179,7 @@ public class ItemDataManager : IItemDataManager, IStartable
     internal void Add(DataTable rows)
     {
         lock (_swap) {
-            _added.Add(rows);
+            _changes.Add(rows);
             var items = new Dictionary<uint, ItemDefinition>(Items);
             var gifts = new Dictionary<int, uint>(Gifts);
 

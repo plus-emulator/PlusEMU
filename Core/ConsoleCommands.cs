@@ -55,10 +55,7 @@ public static class ConsoleCommands
                             break;
                         }
 
-                        foreach (var line in _plugins.RunCommandAsync(parameters[1..], staff: false).GetAwaiter().GetResult()) {
-                            Logger.LogInformation("{Line}", line);
-                        }
-
+                        RunPlugins(_plugins, parameters[1..], Logger, Console.Out);
                         break;
                     }
                 default: {
@@ -69,6 +66,13 @@ public static class ConsoleCommands
         }
         catch (Exception e) {
             Logger.LogError(e, "Error in command [{Input}]", inputData);
+        }
+    }
+
+    internal static void RunPlugins(IPluginService plugins, string[] words, ILogger logger, TextWriter console)
+    {
+        foreach (var line in plugins.RunCommandAsync(words, staff: false).GetAwaiter().GetResult()) {
+            logger.LogInformation("{Line}", line);
         }
     }
 

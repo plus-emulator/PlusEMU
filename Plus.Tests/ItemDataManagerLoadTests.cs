@@ -52,7 +52,7 @@ public class ItemDataManagerLoadTests
         plugin.Rows.Add("4", "16", "tfrow_lamp", "Lamp", "s", "1", "1", "1", true, false, DBNull.Value, true, true, false, true, true,
             "tfrow_lamp", "0", "0", "2", "", "0", "0", false, false);
 
-        var mark = manager.AddedRows;
+        var mark = manager.Changes;
         manager.Add(plugin);
         manager.Load(hotel, mark);
 

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using Plus.Plugin.Protocol;
@@ -189,6 +190,80 @@ public sealed class PluginStopEndTests
         await update.AssertOldRuns();
         await update.UntilGot("one");
         Assert.False((await update.Hotel.Ask("start", "echo", "77aa")).Ran());
+    }
+
+    /// <summary>Plus Manager settles its job with the first answer that says "ended", so that answer has to be the last word.</summary>
+    [Theory]
+    [InlineData("comes back", "ended_old_version_back")]
+    [InlineData("fails", "ended_old_version_failed")]
+    [InlineData("not allowed", "ended_stays_off")]
+    [InlineData("was off", "ended_was_off")]
+    public async Task TheResultAndTheCodeOfAnEndedStopAreWrittenOnce(string how, string code)
+    {
+        await using var update = await Update.Running();
+
+        if (how == "was off") {
+            await update.Hotel.Run("disable", "echo");
+        }
+
+        await update.Stop("5d0e");
+        update.Replace(afterRun: false, state: how == "not allowed" ? "blocked" : "on");
+        var seen = new ConcurrentQueue<(string?, string?, string?)>();
+        void Read() => seen.Enqueue(JsonSerializer.Deserialize<JsonElement>(update.Hotel.Harness.Manager.StopOperation("echo", "5d0e", now: false)) is var stop ? (stop.Text("result"), stop.Text("reasonCode"), stop.Text("reason")) : default);
+        update.AtLaunch = Read;
+        update.BeforeItFails = _ => Read();
+        update.Fails = how == "fails" ? "It threw on purpose." : null;
+        using var over = new CancellationTokenSource();
+        var reader = Task.Run(() =>
+        {
+            while (!over.IsCancellationRequested) {
+                Read();
+            }
+        });
+
+        update.Clock.Advance(Hold);
+        await PluginHarness.Until(() => seen.Any(stop => stop.Item2 == code), $"the stop ends with {code}");
+        await Task.Delay(100);
+        await over.CancelAsync();
+        await reader;
+
+        Assert.Equal(("ended", code), Assert.Single(seen.Where(stop => stop.Item1 != "done").Distinct()) is var (result, last, _) ? (result, last) : default);
+        Assert.DoesNotContain(seen, stop => stop.Item1 == "done" && stop.Item2!.StartsWith("ended"));
+        Assert.Equal("ended", seen.Last().Item1);
+    }
+
+    [Fact]
+    public async Task ACancelWhileTheOldVersionComesBackChangesNothing()
+    {
+        await using var update = await Update.Stopped();
+        update.Replace(afterRun: false);
+        var answer = "";
+        update.AtLaunch = () => answer = update.Hotel.Harness.Manager.CancelOperation("5d0e");
+
+        await update.Ended(reason: RunsAgain);
+
+        Assert.Equal("done", JsonSerializer.Deserialize<JsonElement>(answer).Text("result"));
+        Assert.Equal(2, update.Processes);
+        await update.AssertOldRuns();
+    }
+
+    [Fact]
+    public async Task AnEndThatBreaksOffSaysSo()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        await using var hotel = new MarketplaceHotel(clock: clock);
+        hotel.Harness.Add("echo").Add("faulty");
+        await hotel.Started();
+        await hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+        var shared = hotel.Fake!.Current;
+
+        shared.HideEnd = true;
+        clock.Advance(Hold);
+        JsonElement stop = default;
+        await PluginHarness.Until(() => (stop = hotel.Ask("stop", "echo", "5d0e").Result).Text("result") == "ended", "the stop has ended");
+        shared.HideEnd = false;
+
+        Assert.Equal(("emulator_error", "Failed"), (stop.Text("reasonCode"), stop.Text("state")));
     }
 
     [Fact]

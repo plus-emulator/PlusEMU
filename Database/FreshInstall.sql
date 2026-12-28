@@ -2001,6 +2001,25 @@ CREATE TABLE `plugin_once_keys` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `plugin_records`
+--
+
+DROP TABLE IF EXISTS `plugin_records`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `plugin_records` (
+  `kind` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'furniture, catalog_page, catalog_offer or resource',
+  `target_id` bigint(20) unsigned NOT NULL,
+  `name` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL COMMENT 'The name of the row when it was made',
+  `plugin_id` varchar(24) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `install` bigint(20) NOT NULL COMMENT 'The number of the installation, or 0 for a plugin that the owner uploaded',
+  `made_at` datetime NOT NULL,
+  PRIMARY KEY (`kind`,`target_id`),
+  KEY `idx_plugin_records_plugin` (`plugin_id`,`install`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `plugin_registrations`
 --
 
@@ -111077,6 +111096,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('215_QuestsOnCampaigns.sql','23dbf26ba7f7c416767752c66ec8230c1a33295c74a65a3528c1cb543cdaaec9','fresh_install',UTC_TIMESTAMP(6)),
 ('216_UserWired.sql','326967521b6043b478bbcc9518671e3f79e8cf4726541f59c7a457ed945b730f','fresh_install',UTC_TIMESTAMP(6)),
 ('217_PluginWholeSaves.sql','828e6af0eb28bfa0aaea0aacfafdbd64152715a1be1c758b0811aac8d8523cf7','fresh_install',UTC_TIMESTAMP(6)),
+('218_PluginRecords.sql','2617977bbeb204582b8c29d32952ef409b7ee4516bbe2c447fea524949c3addf','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),

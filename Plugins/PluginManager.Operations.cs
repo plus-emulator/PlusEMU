@@ -540,7 +540,7 @@ internal sealed partial class PluginManager
             return operation.CancelAsked ? (OperationResult.Cancelled, "") : (OperationResult.Failed, OldCallsRun);
         }
 
-        Rescan(id);
+        await RescanAsync(id);
 
         if (!_entries.TryGetValue(id, out entry)) {
             return (OperationResult.Failed, Absent(id));
@@ -670,7 +670,7 @@ internal sealed partial class PluginManager
             var ended = await CallsEndAsync(id, _options.StopSeconds);
 
             // The files can be other ones than before the stop, and a start that failed can have left another state.
-            Rescan(id);
+            await RescanAsync(id);
 
             if (!ended && _entries.TryGetValue(id, out entry)) {
                 Fail(entry, OldCallsRun);
@@ -712,7 +712,6 @@ internal sealed partial class PluginManager
         var history = _histories.GetValueOrDefault(id);
         var ranHere = history is { Runs: > 0 };
         var rejected = entry == null ? _rejected.FirstOrDefault(plugin => plugin.Id == id) : null;
-        var (saved, done) = entry == null ? (0, 0) : SavedAndDone(entry);
 
         return JsonSerializer.Serialize(new
         {
@@ -728,8 +727,8 @@ internal sealed partial class PluginManager
             start = entry?.Starts ?? 0,
             restarts = entry?.Restarts ?? 0,
             ran = operation is { Ran: true },
-            savedEvent = saved,
-            doneEvent = done,
+            savedEvent = history?.SavedEvent ?? 0UL,
+            doneEvent = DoneEvent(entry ?? history?.Shelved),
             refused = operation?.Refused.Take(MostRefusedShown) ?? [],
             notRegistered = entry is { Group: { HasEnded: false } group } && entry.NotRegistered.Of == group ? entry.NotRegistered.Texts : [],
             sdk = PluginManifest.HostSdk,
@@ -739,10 +738,14 @@ internal sealed partial class PluginManager
     /// <summary>Texts of a plugin have no length limit of their own. The status shows the start of a long one.</summary>
     private static string Cut(string text) => text.Length <= LongestTextShown ? text : text[..LongestTextShown];
 
-    private static (ulong Saved, ulong Done) SavedAndDone(Entry entry)
+    private static ulong DoneEvent(Entry? entry)
     {
+        if (entry == null) {
+            return 0;
+        }
+
         lock (entry.EventGate) {
-            return (entry.SavedEvent, entry.DoneEvent);
+            return entry.DoneEvent;
         }
     }
 
@@ -835,6 +838,10 @@ internal sealed partial class PluginManager
         public long Runs;
         public string Version = "";
         public string Files = "";
+
+        /// <summary>The last event of a save that the database took whole. It is read from the database once, and each save changes it.</summary>
+        public ulong SavedEvent;
+        public volatile bool SavedEventIsKnown;
         public int Messages;
 
         /// <summary>The last stop that has not ended. It took over every stop before it.</summary>
@@ -844,6 +851,12 @@ internal sealed partial class PluginManager
         /// <summary>The stop that keeps the plugin off, or null. A start of the owner goes on, and so does a start that names no stop or this one.</summary>
         public Operation? Holding =>
             LastStop is { } stop && (stop.Result == OperationResult.Running || !OwnerStarts && (Starting == null || Starting.After != null && Starting.After != stop)) ? stop : null;
+
+        public void NoteSaved(ulong last)
+        {
+            Volatile.Write(ref SavedEvent, last);
+            SavedEventIsKnown = true;
+        }
 
         public bool IsLastStop(Operation stop) => LastStop == stop;
 

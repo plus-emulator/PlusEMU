@@ -484,7 +484,7 @@ internal sealed partial class PluginManager
             }
 
             if (refused.Length == 0) {
-                entry.SavedEvent = Math.Max(entry.SavedEvent, save.LastEvent);
+                entry.History.NoteSaved(Math.Max(entry.History.SavedEvent, save.LastEvent));
             }
             else if (save.Whole) {
                 return;

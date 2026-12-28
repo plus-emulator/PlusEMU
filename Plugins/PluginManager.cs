@@ -74,7 +74,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         await _gate.WaitAsync();
 
         try {
-            Rescan();
+            await RescanAsync();
             await StartGroupsAsync(PlanGroups());
             _staging.Prune(StagedInUse());
             _memoryCheck ??= _clock.CreateTimer(_ => CheckMemory(), null, MemoryCheckEvery, MemoryCheckEvery);
@@ -300,7 +300,13 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     /// <summary>Reads the folder and the owner's choices. Keeps what is known about plugins that are still there.</summary>
     /// <param name="only">The one id to look at, or null for all.</param>
-    private void Rescan(string? only = null)
+    private async Task RescanAsync(string? only = null)
+    {
+        Rescan(only);
+        await ReadSavedEventsAsync();
+    }
+
+    private void Rescan(string? only)
     {
         var list = ReadStartList();
         var candidates = PluginDiscovery.Scan(_options.Directory, list.Ids);
@@ -976,10 +982,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
         public ulong Sequence;
 
-        /// <summary>The last event that went to the plugin, the last one it is known to have finished, and the last one of a save that the database took whole.</summary>
+        /// <summary>The last event that went to the plugin, and the last one it is known to have finished.</summary>
         public ulong SentEvent;
         public ulong DoneEvent;
-        public ulong SavedEvent;
 
         /// <summary>The event number that the database had when this run of the plugin declared its tables.</summary>
         public ulong StoredEvent;

@@ -152,7 +152,7 @@ internal sealed partial class PluginManager
                     // Event numbers go on from the last save, also after a restart of the emulator.
                     member.Sequence = Math.Max(member.Sequence, last);
                     member.StoredEvent = last;
-                    member.SavedEvent = Math.Max(member.SavedEvent, saved);
+                    member.History.NoteSaved(saved);
                 }
 
                 // The plugin hears of every login and logout, so the rows of a player are loaded and saved at the right time.
@@ -180,6 +180,32 @@ internal sealed partial class PluginManager
         }
         finally {
             member.DataGate.Release();
+        }
+    }
+
+    /// <summary>Reads the number of the last save of each plugin that no process has told it for, so the status has it for a plugin that is off.</summary>
+    private async Task ReadSavedEventsAsync()
+    {
+        if (_environment.Storage is not { } storage) {
+            return;
+        }
+
+        List<(string Id, History History)> unknown;
+
+        lock (_lock) {
+            unknown = _entries.Where(entry => !entry.Value.History.SavedEventIsKnown).Select(entry => (entry.Key, entry.Value.History)).ToList();
+        }
+
+        foreach (var (id, history) in unknown) {
+            try {
+                history.NoteSaved(await storage.SavedEventAsync(id));
+            }
+            catch (Exception e) {
+                // The other reads would most likely fail too, and a start waits for this.
+                _logger.LogError(e, "The last saved event of the plugin {Plugin} could not be read", id);
+
+                return;
+            }
         }
     }
 

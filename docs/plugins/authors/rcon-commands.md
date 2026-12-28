@@ -127,8 +127,8 @@ The answer comes at once, before the work is done. Ask for the status until `res
 | `start` | Goes up each time the plugin is started. It stays the same when the emulator restarts the process after a crash. |
 | `restarts` | How many times the process ended and was started again. |
 | `ran` | True when this operation gave the files of the plugin to a process. It stays as it is when the operation has a result. A version that comes back after a stop does not change it. |
-| `savedEvent` | The last event of a save that the database took whole. The emulator still knows it after a restart. It is 0 for a plugin without player data. |
-| `doneEvent` | The last event that the plugin finished. For a marketplace plugin it also goes up with each check mark. |
+| `savedEvent` | The last event of a save that the database took whole. The emulator reads it from the database when it finds the plugin, so it is also there for a plugin that is off, after a restart, and while the folder is moved away. It is 0 for a plugin without player data. |
+| `doneEvent` | The last event that the plugin finished. For a marketplace plugin it also goes up with each check mark. It is 0 until the first process of the plugin runs. |
 | `refused` | The rows that kept this stop from a confirmed save, at most 100: `{"table": "visits", "player": 42, "reason": "..."}`. |
 | `notRegistered` | What the plugin wanted to add at its start and the emulator refused, such as a command whose name is taken, a message handler, a hook, a Wired box or a furniture row. Each text is the line of the plugin log, for example `The command 'fish' was not added: ...`. There are at most 20 texts of at most 500 characters. The list belongs to the process that runs now, so it is empty when none runs. A refused table is not in it: the plugin then does not start. |
 | `sdk` | The SDK version of the emulator. |

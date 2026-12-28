@@ -126,14 +126,14 @@ internal sealed partial class PluginManager
 
             if (id == null) {
                 await StopGroupsAsync(Groups());
-                Rescan();
+                await RescanAsync();
                 await StartGroupsAsync(PlanGroups());
                 _staging.Prune(StagedInUse());
 
                 return Summary("Reloaded.");
             }
 
-            Rescan();
+            await RescanAsync();
 
             // A plugin whose file is gone still runs in its process. That process is replaced too.
             var withRemoved = Groups().Where(group => group.Members.Any(member => !_entries.TryGetValue(member.Manifest.Id, out var current) || current != member)).ToList();

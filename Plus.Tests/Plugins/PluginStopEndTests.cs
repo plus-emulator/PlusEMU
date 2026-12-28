@@ -103,6 +103,26 @@ public sealed class PluginStopEndTests
             return stop;
         }
 
+        /// <summary>The process that runs asks for something that the hotel does not finish until the result is set.</summary>
+        public TaskCompletionSource HoldACall()
+        {
+            var hold = Hotel.Harness.Hotel.HoldCurrency = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Ask(Process);
+            SpinWait.SpinUntil(() => Volatile.Read(ref Hotel.Harness.Hotel.CurrencyCalls) > 0, TimeSpan.FromSeconds(10));
+
+            return hold;
+        }
+
+        /// <summary>The same for the next process, right before its start fails.</summary>
+        public TaskCompletionSource HoldACallOfTheNextProcess()
+        {
+            BeforeItFails = Ask;
+
+            return Hotel.Harness.Hotel.HoldCurrency = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        private static void Ask(FakePluginProcess process) => process.CallAsync(0, CallKind.PlayerCurrency, WireCodec.Encode(new CurrencyChange(42, -1, 50, "level:42:2", false)));
+
         public void Chat(string line) => new PluginEvents(Hotel.Harness.Manager).PlayerChatted(42, 15, line, 0);
 
         public Task UntilGot(string lines) => PluginHarness.Until(() => string.Join(",", Process.EventsSeen
@@ -387,8 +407,7 @@ public sealed class PluginStopEndTests
     {
         await using var update = await Update.Stopped(options => options.StopSeconds = 1);
         update.Replace(afterRun: true);
-        var write = update.Hotel.Harness.Hotel.HoldCurrency = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        update.BeforeItFails = process => process.CallAsync(0, CallKind.PlayerCurrency, WireCodec.Encode(new CurrencyChange(42, -1, 50, "level:42:2", false)));
+        var write = update.HoldACallOfTheNextProcess();
         await update.NewVersionFails();
         Assert.Equal(1, update.Hotel.Harness.Hotel.CurrencyCalls);
 
@@ -404,6 +423,75 @@ public sealed class PluginStopEndTests
             return update.Echo.State == PluginState.Active;
         }, "the old version runs");
         await update.AssertOldRuns();
+    }
+
+    [Fact]
+    public async Task AVersionDoesNotStartWhileCallsOfTheOneBeforeItRun()
+    {
+        await using var update = await Update.Stopped(options => options.StopSeconds = 1);
+        update.Replace(afterRun: true);
+        var write = update.HoldACallOfTheNextProcess();
+        await update.NewVersionFails();
+
+        var early = await update.Hotel.Do("echo", "88bb", "start", "echo", "88bb", "after", "5d0e");
+        Assert.Equal(("failed", "Calls of the version before this one still run. Start the plugin again in a moment.", false), (early.Text("result"), early.Text("reason"), early.Ran()));
+        Assert.Equal(2, update.Processes);
+
+        write.SetResult();
+        Assert.Equal("done", (await update.Hotel.Do("echo", "99cc", "start", "echo", "99cc", "after", "5d0e")).Text("result"));
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("now")]
+    public async Task AStopIsDoneOnlyWhenTheLastCallsOfThePluginAreDone(params string[] now)
+    {
+        await using var update = await Update.Running(options => options.StopSeconds = 1);
+        var write = update.HoldACall();
+        await update.Hotel.Ask(["stop", "echo", "5d0e", .. now]);
+        await PluginHarness.Until(() => update.Process.HasExited, "the process ends");
+        await Task.Delay(1300);
+        Assert.Equal(("running", "Stopped"), await Now());
+
+        write.SetResult();
+        var stop = await update.Hotel.Settled("echo", "5d0e");
+        Assert.Equal(("done", "Stopped by the operation 5d0e."), (stop.Text("result"), stop.Text("reason")));
+
+        async Task<(string?, string?)> Now()
+        {
+            var status = await update.Hotel.Ask("stop", "echo", "5d0e");
+
+            return (status.Text("result"), status.Text("state"));
+        }
+    }
+
+    [Fact]
+    public async Task AStopDoesNotWaitForeverForTheLastCalls()
+    {
+        await using var update = await Update.Running(options => options.StopSeconds = 1);
+        var write = update.HoldACall();
+
+        var stop = await update.Hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+
+        Assert.Equal(("done", "The process has ended, but calls of the plugin still run. What they write can still arrive."), (stop.Text("result"), stop.Text("reason")));
+        Assert.Equal("failed", (await update.Hotel.Do("echo", "77aa", "start", "echo", "77aa", "after", "5d0e")).Text("result"));
+        write.SetResult();
+        Assert.Equal("done", (await update.Hotel.Do("echo", "88bb", "start", "echo", "88bb", "after", "5d0e")).Text("result"));
+    }
+
+    [Fact]
+    public async Task ACancelBringsThePluginBackAfterItsLastCalls()
+    {
+        await using var update = await Update.Running(options => options.StopSeconds = 1);
+        var write = update.HoldACall();
+        await update.Hotel.Do("echo", "5d0e", "stop", "echo", "5d0e");
+
+        await update.Hotel.Ask("cancel", "5d0e");
+        await Task.Delay(300);
+        Assert.Equal(1, update.Processes);
+
+        write.SetResult();
+        await update.Hotel.Harness.WaitFor("echo", PluginState.Active);
     }
 
     [Fact]

@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Plus.Plugins.Purge;
 
@@ -13,34 +15,147 @@ internal sealed partial class PluginManager
     private const string CopiesFolder = "copies";
     private const string DataFolder = "data";
 
+    private const int PurgeCodeBytes = 16;
+    private static readonly TimeSpan PurgeCodeHolds = TimeSpan.FromMinutes(5);
+
+    private static readonly PluginReason PurgeHolds = new(ReasonCode.PurgeRuns, "The data of this plugin is being deleted. It can start again when that is done.");
     private static readonly PluginReason NoPurge = new(ReasonCode.PurgeUnavailable, "This hotel has no database for a purge.");
+
+    /// <summary>One change of a purge at a time, so a cancel never meets a plan or a run halfway.</summary>
+    private readonly SemaphoreSlim _purgeGate = new(1, 1);
 
     /// <summary>Counts what a purge would remove and keep. The plugin can run.</summary>
     public async Task<string> EstimatePurgeAsync(string id, int page)
     {
-        var install = ReadStartList().Plugins.GetValueOrDefault(id)?.Install ?? 0;
+        var plugin = new PluginInstallation(id, ReadStartList().Plugins.GetValueOrDefault(id)?.Install ?? 0);
 
         if (_environment.Purge is not { } purge) {
-            return PurgeAnswer(id, install, "refused", NoPurge, page, [], new());
+            return Refused(plugin, "", NoPurge);
         }
 
-        var (items, totals) = await purge.SurveyAsync(new(id, install), PurgeFolders(id, install));
+        var (items, totals) = await purge.SurveyAsync(plugin, PurgeFolders(plugin));
 
-        return PurgeAnswer(id, install, "estimate", PluginReason.None, page, items, totals);
+        return PurgeAnswer(plugin, "", "estimate", PluginReason.None, totals, items, page);
     }
 
     /// <summary>Writes down what a purge will remove and keep, and answers with the code that starts it.</summary>
     /// <param name="removal">The number of the uninstall that asks for it. It has the same letters as the number of an operation.</param>
-    public Task<string> PlanPurgeAsync(string id, long install, string removal) => Task.FromResult(PurgeAnswer(id, install, "refused", NoPurge, 1, [], new()));
+    public Task<string> PlanPurgeAsync(string id, long install, string removal) => InPurgeGate(new(id, install), removal, async purge =>
+    {
+        var plugin = new PluginInstallation(id, install);
+
+        if (purge.Plan(id, removal) is { State: not (PurgeState.Planned or PurgeState.Failed) } known) {
+            return Answer(purge, known);
+        }
+
+        if (WhyNoPurge(plugin) is { } reason) {
+            return Refused(plugin, removal, reason);
+        }
+
+        var (items, totals) = await purge.SurveyAsync(plugin, PurgeFolders(plugin));
+        var code = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(PurgeCodeBytes));
+
+        return purge.SavePlan(plugin, removal, items, totals, HashOfCode(code), (_clock.GetUtcNow() + PurgeCodeHolds).UtcDateTime)
+            ? Answer(purge, purge.Plan(id, removal)!, code: code)
+            : Refused(plugin, removal, PurgeHolds);
+    });
 
     /// <summary>Starts a plan. Answers at once.</summary>
-    public Task<string> RunPurgeAsync(string id, string removal, string code) => Task.FromResult(PurgeAnswer(id, 0, "refused", NoPurge, 1, [], new()));
+    public Task<string> RunPurgeAsync(string id, string removal, string code) => InPurgeGate(new(id, 0), removal, purge =>
+    {
+        if (purge.Plan(id, removal) is not { } plan) {
+            return Task.FromResult(UnknownPurge(id, removal));
+        }
+
+        if (plan.State != PurgeState.Planned) {
+            return Task.FromResult(plan.State == PurgeState.Failed ? Refused(plan.Plugin, removal, new(ReasonCode.PurgeOver, "The plan is not waiting for a code any more. Make it again.")) : Answer(purge, plan));
+        }
+
+        if (!CryptographicOperations.FixedTimeEquals(plan.CodeHash, HashOfCode(code))) {
+            return Task.FromResult(Refused(plan.Plugin, removal, new(ReasonCode.CodeWrong, "The code is not the code of this plan.")));
+        }
+
+        if (_clock.GetUtcNow().UtcDateTime > plan.CodeUntil) {
+            return Task.FromResult(Refused(plan.Plugin, removal, new(ReasonCode.CodeOld, "The code is older than 5 minutes. Make the plan again.")));
+        }
+
+        return Task.FromResult(Answer(purge, plan));
+    });
 
     /// <summary>Ends a plan that has not deleted anything. A plan with this number can never run any more, also when it comes later.</summary>
-    public Task<string> CancelPurgeAsync(string id, string removal) => Task.FromResult(PurgeAnswer(id, 0, "refused", NoPurge, 1, [], new()));
+    public Task<string> CancelPurgeAsync(string id, string removal) => InPurgeGate(new(id, 0), removal, purge =>
+    {
+        var before = purge.Plan(id, removal);
+        purge.Cancel(id, removal);
+        var plan = purge.Plan(id, removal)!;
+
+        if (plan.State != PurgeState.Cancelled) {
+            return Task.FromResult(Answer(purge, plan, new(ReasonCode.PurgeBegun, "The purge has begun to delete and runs to its end.")));
+        }
+
+        if (before is { State: not PurgeState.Cancelled }) {
+            _environment.Audit(id, $"purge {removal} of installation {plan.Plugin.Install} was cancelled");
+        }
+
+        return Task.FromResult(Answer(purge, plan));
+    });
 
     /// <summary>How far a purge is, also after the emulator started again.</summary>
-    public Task<string> PurgeStatusAsync(string id, string removal, int page) => Task.FromResult(PurgeAnswer(id, 0, "refused", NoPurge, page, [], new()));
+    public Task<string> PurgeStatusAsync(string id, string removal, int page) =>
+        Task.FromResult(_environment.Purge is not { } purge ? Refused(new(id, 0), removal, NoPurge) : purge.Plan(id, removal) is { } plan ? Answer(purge, plan, page: page) : UnknownPurge(id, removal));
+
+    private async Task<string> InPurgeGate(PluginInstallation plugin, string removal, Func<PluginPurge, Task<string>> work)
+    {
+        if (_environment.Purge is not { } purge) {
+            return Refused(plugin, removal, NoPurge);
+        }
+
+        await _purgeGate.WaitAsync();
+
+        try {
+            return await work(purge);
+        }
+        finally {
+            _purgeGate.Release();
+        }
+    }
+
+    private static byte[] HashOfCode(string code) => SHA256.HashData(Encoding.UTF8.GetBytes(code));
+
+    /// <summary>
+    /// Why nothing of this installation may be deleted now, or null. The start list has to say that the plugin is off or blocked, with this number.
+    /// A marker in the folder has to agree, and no process and no call of the plugin may run.
+    /// </summary>
+    private PluginReason? WhyNoPurge(PluginInstallation plugin)
+    {
+        var list = ReadStartList();
+
+        if (list.Problem != null || !list.Plugins.TryGetValue(plugin.Id, out var entry)) {
+            return new(ReasonCode.ListRefused, list.Problem ?? PluginStartRule.NotNamed);
+        }
+
+        if (entry.State == StartListState.On) {
+            return new(ReasonCode.NotSwitchedOff, "The start list does not say that this plugin is off.");
+        }
+
+        if (entry.Install != plugin.Install) {
+            return new(ReasonCode.OtherInstall, $"The start list has the installation number {entry.Install}.");
+        }
+
+        if (PluginMarker.Read(PurgePath(plugin.Id, FilesFolder)) is { } marker && marker != new PluginMarker(plugin.Id, plugin.Install)) {
+            return new(ReasonCode.OtherInstall, "The .managed marker of the plugin folder does not name this installation.");
+        }
+
+        lock (_lock) {
+            return WhyItRuns(plugin.Id);
+        }
+    }
+
+    /// <summary>Runs under the lock of the manager.</summary>
+    private PluginReason? WhyItRuns(string id) =>
+        _entries.TryGetValue(id, out var entry) && (IsOn(entry.State) || entry.Group != null) || _groups.Any(group => group.Members.Any(member => member.Manifest.Id == id && member.Group == group))
+            ? new(ReasonCode.PluginRuns, "The plugin runs. Stop it first.")
+            : _histories.TryGetValue(id, out var history) && Volatile.Read(ref history.CallsInFlight) > 0 ? CallsNeverEnded : null;
 
     private string PurgePath(string id, string folder) => folder switch
     {
@@ -49,32 +164,40 @@ internal sealed partial class PluginManager
         _ => Path.Combine(_options.Directory, ".data", id),
     };
 
-    private List<PurgeItem> PurgeFolders(string id, long install) =>
-        new[] { FilesFolder, CopiesFolder, DataFolder }.Where(folder => Directory.Exists(PurgePath(id, folder)))
-            .Select(folder => new PurgeItem(PurgeKind.Folder, folder) { Keep = WhyFolderStays(id, install, folder) }).ToList();
+    private List<PurgeItem> PurgeFolders(PluginInstallation plugin) =>
+        new[] { FilesFolder, CopiesFolder, DataFolder }.Where(folder => Directory.Exists(PurgePath(plugin.Id, folder)))
+            .Select(folder => new PurgeItem(PurgeKind.Folder, folder) { Keep = WhyFolderStays(plugin, folder) }).ToList();
 
-    private PluginReason WhyFolderStays(string id, long install, string folder) =>
-        folder == FilesFolder && PluginMarker.Read(PurgePath(id, folder)) != new PluginMarker(id, install)
+    private PluginReason WhyFolderStays(PluginInstallation plugin, string folder) =>
+        folder == FilesFolder && PluginMarker.Read(PurgePath(plugin.Id, folder)) != new PluginMarker(plugin.Id, plugin.Install)
             ? new(ReasonCode.OtherFolder, "Kept, the .managed marker of the folder does not name this installation.")
             : PluginReason.None;
 
-    private string PurgeAnswer(string id, long install, string result, PluginReason reason, int page, IReadOnlyList<PurgeItem> items, PurgeTotals totals)
+    private string Refused(PluginInstallation plugin, string removal, PluginReason reason) => PurgeAnswer(plugin, removal, "refused", reason, new(), [], 1);
+
+    private string UnknownPurge(string id, string removal) => PurgeAnswer(new(id, 0), removal, "unknown", new(ReasonCode.PurgeUnknown, $"There is no plan for the uninstall '{removal}'."), new(), [], 1);
+
+    private string Answer(PluginPurge purge, PurgePlan plan, PluginReason? reason = null, string code = "", int page = 1) =>
+        PurgeAnswer(plan.Plugin, plan.Removal, plan.State.ToString().ToLowerInvariant(), reason ?? plan.Reason, plan.Totals, purge.Items(plan), page, code, plan.Begun);
+
+    /// <summary>The fixed format of every answer about a purge.</summary>
+    private string PurgeAnswer(PluginInstallation plugin, string removal, string result, PluginReason reason, PurgeTotals totals, IReadOnlyList<PurgeItem> items, int page, string code = "", bool begun = false)
     {
         var pages = PurgePages(items);
 
         return JsonSerializer.Serialize(new
         {
-            id,
+            id = plugin.Id,
             boot = _boot,
-            install,
-            removal = "",
+            install = plugin.Install,
+            removal,
             result,
             reason = reason.Text,
             reasonCode = PluginReason.Word(reason.Code),
-            step = "",
-            begun = false,
-            code = "",
-            codeSeconds = 0,
+            step = result == "running" && items.FirstOrDefault(item => !item.Done) is { } next ? PurgeItem.Word(next.Kind) : "",
+            begun,
+            code,
+            codeSeconds = code.Length > 0 ? (int)PurgeCodeHolds.TotalSeconds : 0,
             totals,
             page,
             pages = pages.Count,

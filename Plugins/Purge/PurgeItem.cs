@@ -30,6 +30,9 @@ internal readonly record struct PurgeUse(string What, long Count);
 /// <param name="Count">The rows of a table, the number of once-only keys, or 1.</param>
 internal sealed record PurgeItem(PurgeKind Kind, string Name, long Count = 1)
 {
+    /// <summary>The place in the plan.</summary>
+    public int Position { get; init; }
+
     /// <summary>The id of the row in the table of its kind, or 0 when the name says which one it is.</summary>
     public long Target { get; init; }
 

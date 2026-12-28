@@ -87,4 +87,56 @@ public sealed class FakeWordFilterTests
         var refused = await Assert.ThrowsAsync<PluginCallException>(async () => await filter.CheckAsync(new string('é', 4097)));
         Assert.Equal(CallError.Invalid, refused.Error);
     }
+
+    [Fact]
+    public async Task ABannedWordIsAlsoReplacedInTheText()
+    {
+        var (hotel, filter) = await Start();
+        await using var _ = hotel;
+        hotel.AddBannedWord("spam");
+
+        var result = await filter.CheckAsync("SPAM here");
+
+        Assert.True(result.HasBannedWord);
+        Assert.DoesNotContain("spam", result.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith(" here", result.Text);
+        Assert.NotEqual(" here", result.Text);
+    }
+
+    [Fact]
+    public async Task ABannedWordCanHaveItsOwnReplacement()
+    {
+        var (hotel, filter) = await Start();
+        await using var _ = hotel;
+        hotel.AddBannedWord("spam", "***");
+
+        Assert.Equal(new FilteredText("*** here", true), await filter.CheckAsync("SPAM here"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abcdefghijklmnop")]
+    public async Task ARoomFilterWordThatIsEmptyOrLongerThan15CharactersIsRefused(string word)
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var room = hotel.Rooms.AddRoom(Fake.Lobby);
+        room.FilteredWords.Add("abcdefghijklmno");
+
+        Assert.ThrowsAny<ArgumentException>(() => room.FilteredWords.Add(word));
+
+        Assert.Equal("abcdefghijklmno", Assert.Single(room.FilteredWords));
+    }
+
+    [Fact]
+    public async Task TheSpacesAtTheEndOfATextStay()
+    {
+        var (hotel, filter) = await Start();
+        await using var _ = hotel;
+        hotel.AddFilteredWord("bad", "***");
+        var room = hotel.Rooms.AddRoom(Fake.Lobby);
+        room.FilteredWords.Add("pizza");
+
+        Assert.Equal("***   ", (await filter.CheckAsync("bad   ")).Text);
+        Assert.Equal("*** Bobba  ", (await filter.CheckAsync("bad pizza  ", room.Info.Id)).Text);
+    }
 }

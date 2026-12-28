@@ -45,4 +45,45 @@ public sealed class FakeCatalogTests
         Assert.Equal([3], first.Pages.Select(shown => shown.Id));
         Assert.Equal([3, 4], second.Pages.Select(shown => shown.Id));
     }
+
+    [Fact]
+    public async Task TwoPagesWithOneIdAreRefused()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var catalog = hotel.Services.GetRequiredService<ICatalog>();
+        hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Furni", []));
+        var before = await catalog.PagesAsync();
+
+        Assert.ThrowsAny<ArgumentException>(() => hotel.LoadCatalog(new(4, -1, "One", []), new(4, -1, "Two", [])));
+
+        var after = await catalog.PagesAsync();
+        Assert.Equal((before.Revision, 3), (after.Revision, Assert.Single(after.Pages).Id));
+    }
+
+    [Fact]
+    public async Task APageWithoutACaptionOrTextsHasAnEmptyCaptionAndNoTexts()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        hotel.LoadCatalog(new CatalogPageInfo(3, -1, null!, null!));
+
+        var page = Assert.Single((await hotel.Services.GetRequiredService<ICatalog>().PagesAsync()).Pages);
+
+        Assert.Equal("", page.Caption);
+        Assert.NotNull(page.Texts);
+        Assert.Empty(page.Texts);
+    }
+
+    [Fact]
+    public async Task AChangeOfTheListOfTextsDoesNotChangeTheLoadedCatalogue()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var texts = new List<string> { "header" };
+        hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Furni", texts));
+
+        texts[0] = "changed";
+        texts.Add("more");
+
+        var page = Assert.Single((await hotel.Services.GetRequiredService<ICatalog>().PagesAsync()).Pages);
+        Assert.Equal(["header"], page.Texts);
+    }
 }

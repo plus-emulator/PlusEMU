@@ -160,6 +160,9 @@ public sealed class CatalogCommand(ICatalog catalog) : ICommand
                 _ => "unknown",
             });
         }
+        catch (PluginCallException e) {
+            context.Reply($"error {e.Error}");
+        }
         catch (Exception e) {
             context.Reply($"error {e.GetType().Name}: {e.Message}");
         }
@@ -193,6 +196,14 @@ public sealed class FilterCommand(IWordFilter filter) : ICommand
             if (words[0] == "long") {
                 var checkedText = await filter.CheckAsync(new string('é', int.Parse(words[1], CultureInfo.InvariantCulture)));
                 context.Reply($"{checkedText.Text.Length}|{checkedText.HasBannedWord}");
+
+                return;
+            }
+
+            // The length only: the text itself may be too long to whisper back.
+            if (words[0] == "size") {
+                var filtered = await filter.CheckAsync(words[1]);
+                context.Reply($"{filtered.Text.Length}|{filtered.HasBannedWord}");
 
                 return;
             }

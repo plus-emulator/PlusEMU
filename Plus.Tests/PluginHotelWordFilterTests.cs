@@ -92,4 +92,22 @@ public sealed class PluginHotelWordFilterTests
         Assert.Equal(("*** pizza", false), hotel.FilterText("bad pizza", 42));
         Assert.Equal(("*** pizza", false), hotel.FilterText("bad pizza", 99));
     }
+
+    [Fact]
+    public void TheSpacesAtTheEndOfATextStay()
+    {
+        var hotel = Hotel(new WordFilter("bad", "***", true, false));
+
+        Assert.Equal(("***   ", false), hotel.FilterText("bad   ", 0));
+        Assert.Equal(("*** Bobba  ", false), hotel.FilterText("bad pizza  ", 42));
+    }
+
+    [Fact]
+    public void ARoomThatIsUnloadingDoesNotFailTheCall()
+    {
+        // An unloading room has given up its words while the hotel still finds it.
+        _room.GetFilter().Cleanup();
+
+        Assert.Equal(("*** pizza", false), Hotel(new WordFilter("bad", "***", true, false)).FilterText("bad pizza", 42));
+    }
 }

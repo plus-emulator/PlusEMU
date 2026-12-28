@@ -1,3 +1,4 @@
+using Plus.Plugins;
 using Xunit;
 
 namespace Plus.Tests.Plugins;
@@ -37,5 +38,21 @@ public sealed class PluginWordFilterTests
         Assert.Equal("error Invalid", Filter(harness, "long", "4097"));
 
         Assert.Equal(4096, Assert.Single(harness.Hotel.FilterAsks).Text.Length);
+    }
+
+    [Fact]
+    public async Task AFilteredTextOfMoreThan1MbIsRefusedAndThePluginProcessStaysAlive()
+    {
+        await using var harness = await Roomer();
+        var process = harness.Status("roomer").ProcessId;
+        harness.Hotel.BadWordReplacement = new string('x', 900_000);
+        Assert.Equal("900000|False", Filter(harness, "size", "bad"));
+
+        harness.Hotel.BadWordReplacement = new string('x', 1_100_000);
+        Assert.Equal("error Invalid", Filter(harness, "size", "bad"));
+
+        Assert.Equal("fine|False", Filter(harness, "check", "-", "fine"));
+        var status = harness.Status("roomer");
+        Assert.Equal((PluginState.Active, process, 0), (status.State, status.ProcessId, status.Restarts));
     }
 }

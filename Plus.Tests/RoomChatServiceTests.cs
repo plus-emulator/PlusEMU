@@ -1045,6 +1045,23 @@ public sealed class RoomChatServiceTests
         Assert.Equal([0, 0, 8], events.ChatTargets);
     }
 
+    [Fact]
+    public async Task AWhisperToAPlayerWhoIgnoresTheSenderIsToldToPluginsWithoutATarget()
+    {
+        var (plugins, events) = Plugins();
+        var world = new World(plugins: plugins);
+        plugins.PlayerLoggedIn(world.Recipient.GetHabbo());
+        plugins.PlayerEnteredRoom(world.Recipient.GetHabbo(), world.Room, world.RecipientUser);
+        world.Recipient.GetHabbo().IgnoresComponent = new([7]);
+        events.Forget();
+
+        await world.Service.Whisper(world.Sender, "Bob psst", 1);
+
+        Assert.Empty(world.RecipientPackets);
+        Assert.Equal(["chatting 7 room 42 Whisper: psst", "chat 7 room 42 Whisper: psst"], events.Seen);
+        Assert.Equal([0], events.ChatTargets);
+    }
+
     private const int ExactMatch = 1;
     private const int MatchAllText = 2;
 

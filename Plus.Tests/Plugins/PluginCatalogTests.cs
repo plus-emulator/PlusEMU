@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Plus.Plugin.Protocol;
 using Plus.Plugins;
 using Xunit;
 
@@ -71,5 +73,61 @@ public sealed class PluginCatalogTests
         var answer = Catalog(harness, "loads");
 
         Assert.Contains(answer, new[] { $"2 pages={ManyPages} captions=first", $"3 pages={ManyPages} captions=second" });
+    }
+
+    /// <summary>A small page, and one with more text than one answer holds.</summary>
+    private static void LoadATooLargePage(PluginHarness harness) =>
+        harness.Hotel.LoadCatalog(new(1, -1, "Small", ["a"]), new(987_654, -1, "Large", [new string('a', 1_100_000)]));
+
+    [Fact]
+    public async Task APageWithMoreThan1MbOfTextIsRefused()
+    {
+        await using var harness = await Roomer();
+        LoadATooLargePage(harness);
+
+        Assert.Equal("error Invalid", Catalog(harness, "loads"));
+        Assert.Equal(PluginState.Active, harness.Status("roomer").State);
+    }
+
+    [Fact]
+    public async Task APageWithMoreThan1MbOfTextGivesOneWarningThatNamesThePage()
+    {
+        await using var harness = await Roomer();
+        LoadATooLargePage(harness);
+
+        Catalog(harness, "loads");
+
+        var warnings = harness.EmulatorLog.Where(line => line.Level == LogLevel.Warning).Select(line => line.Message)
+            .Concat(harness.Hotel.Logs.Where(line => line.Level == PluginLogLevel.Warning).Select(line => line.Message));
+        Assert.Single(warnings, message => message.Contains("987654"));
+    }
+
+    [Theory]
+    [InlineData(4, "6 pages=2 captions=page")]
+    [InlineData(5, "error Unavailable")]
+    public async Task ACatalogueReadGivesUpAfterFiveReadsThatEachMetANewLoad(int newLoads, string answer)
+    {
+        await using var harness = await Roomer();
+        // Too much text for one part, so each read of the catalogue takes two.
+        CatalogPageData[] pages = [new(1, -1, "page", [new string('a', 300_000)]), new(2, -1, "page", [new string('b', 300_000)])];
+        harness.Hotel.LoadCatalog(pages);
+        var parts = 0;
+        var loads = 0;
+
+        void LoadAfterEachFirstPart()
+        {
+            if (++parts % 2 == 1) {
+                loads++;
+                harness.Hotel.LoadCatalog(pages);
+            }
+
+            if (loads < newLoads) {
+                harness.Hotel.AfterNextCatalogRead(LoadAfterEachFirstPart);
+            }
+        }
+
+        harness.Hotel.AfterNextCatalogRead(LoadAfterEachFirstPart);
+
+        Assert.Equal(answer, Catalog(harness, "loads"));
     }
 }

@@ -43,10 +43,13 @@ internal sealed partial class FakeHotel
     /// <summary>The texts and rooms that plugins asked the word filter about, in order.</summary>
     public ConcurrentQueue<(string Text, int RoomId)> FilterAsks { get; } = new();
 
+    /// <summary>The text that the word filter puts in the place of "bad".</summary>
+    public string BadWordReplacement { get; set; } = "***";
+
     public (string Text, bool HasBannedWord) FilterText(string text, int roomId)
     {
         FilterAsks.Enqueue((text, roomId));
 
-        return (text.Replace("bad", "***"), text.Contains("spam"));
+        return (text.Replace("bad", BadWordReplacement), text.Contains("spam"));
     }
 }

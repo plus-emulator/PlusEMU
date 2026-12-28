@@ -11,6 +11,8 @@ public sealed class PluginHotelCatalogTests
     private int _revision = 3;
     private List<CatalogPage> _pages = [];
     private Action? _afterRead;
+    private Action? _afterRevisionRead;
+    private CatalogLoad? _published;
 
     private IPluginEnvironment Hotel() =>
         new HotelPluginEnvironment(null!, TestGameClientManager.Empty, TestRoomSettings.Empty, TestLanguageManager.RoomItems, NullLoggerFactory.Instance)
@@ -19,19 +21,31 @@ public sealed class PluginHotelCatalogTests
             {
                 switch (method) {
                     case "get_Revision":
-                        return _revision;
-                    case "get_Pages":
-                        var load = _pages;
-                        var then = _afterRead;
-                        _afterRead = null;
-                        then?.Invoke();
+                        var revision = _revision;
+                        var reload = _afterRevisionRead;
+                        _afterRevisionRead = null;
+                        reload?.Invoke();
 
-                        return load;
+                        return revision;
+                    case "get_Pages":
+                        return ReadPages();
+                    case "get_CurrentLoad":
+                        return _published ?? new CatalogLoad(_revision, ReadPages());
                     default:
                         throw new InvalidOperationException(method);
                 }
             }),
         };
+
+    private List<CatalogPage> ReadPages()
+    {
+        var load = _pages;
+        var then = _afterRead;
+        _afterRead = null;
+        then?.Invoke();
+
+        return load;
+    }
 
     private static CatalogPage Page(int id, int parentId, string? caption, params string[] texts) =>
         new() { Id = id, ParentId = parentId, Caption = caption, Texts = [.. texts], Enabled = true, Visible = true };
@@ -74,5 +88,32 @@ public sealed class PluginHotelCatalogTests
         var answer = Show(Hotel().CatalogPages());
 
         Assert.Contains(answer, new[] { "3:1/-1/first[];2/-1/first[]", "4:1/-1/second[];2/-1/second[]" });
+    }
+
+    [Fact]
+    public void ACatalogueThatIsLoadedAgainWhenItsRevisionIsReadGivesPagesWithTheirOwnRevision()
+    {
+        _pages = [Page(1, -1, "first"), Page(2, -1, "first")];
+        _afterRevisionRead = () =>
+        {
+            _pages = [Page(1, -1, "second"), Page(2, -1, "second")];
+            _revision = 4;
+        };
+
+        var answer = Show(Hotel().CatalogPages());
+
+        Assert.Contains(answer, new[] { "3:1/-1/first[];2/-1/first[]", "4:1/-1/second[];2/-1/second[]" });
+    }
+
+    [Fact]
+    public void ThePagesOfALoadThatIsNotPublishedYetNeverComeUnderTheOldRevision()
+    {
+        // A load is under way: its pages are in place, its revision is not.
+        _published = new(3, [Page(1, -1, "first")]);
+        _pages = [Page(1, -1, "second")];
+        var hotel = Hotel();
+
+        Assert.Equal("3:1/-1/first[]", Show(hotel.CatalogPages()));
+        Assert.Equal(3, hotel.CatalogRevision());
     }
 }

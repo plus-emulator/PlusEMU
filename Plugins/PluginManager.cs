@@ -70,6 +70,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// <summary>Starts every enabled plugin. Returns when each one is active or has failed, or when the start limit has passed.</summary>
     public async Task StartAsync()
     {
+        // A purge that was stopped halfway goes on, also when plugins are switched off since.
+        ReadPurges();
+
         if (!_options.Enabled) {
             return;
         }
@@ -305,6 +308,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// <param name="only">The one id to look at, or null for all.</param>
     private async Task RescanAsync(string? only = null)
     {
+        ReadPurges();
         Rescan(only);
         await ReadSavedEventsAsync();
     }
@@ -389,7 +393,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
     {
         entry.Managed = rule.Managed;
 
-        if (entry.History.Holding is { } stop) {
+        if (HeldByPurge(entry.Manifest.Id, rule.Managed) is { } purge) {
+            Refuse(entry, PluginState.Rejected, purge);
+        }
+        else if (entry.History.Holding is { } stop) {
             Refuse(entry, PluginState.Stopped, StoppedBy(stop));
         }
         else if (entry.History.Starting is { CancelAsked: true } start) {

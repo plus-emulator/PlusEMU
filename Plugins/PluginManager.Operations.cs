@@ -633,6 +633,7 @@ internal sealed partial class PluginManager
     private PluginReason? WhyNotNow(Operation start) =>
         _stopped ? ShutDown
         : !_options.Enabled ? AllOff
+        : _purging.ContainsKey(start.Plugin) ? PurgeHolds
         : start.After is not { } stop ? null
         : stop.IsStart || stop.Plugin != start.Plugin ? new(ReasonCode.NotAStop, $"The operation '{stop.Number}' is not a stop of this plugin.")
         : stop.Result != OperationResult.Done ? new(ReasonCode.StopEnded, $"The stop '{stop.Number}' has ended.")
@@ -902,6 +903,19 @@ internal sealed partial class PluginManager
         }
 
         public bool IsLastStop(Operation stop) => LastStop == stop;
+
+        /// <summary>Forgets what was kept of the plugin. The numbers of its operations stay known.</summary>
+        public void ForgetInstallation()
+        {
+            KeptOff = false;
+            RunsHeld = false;
+            OtherRan = false;
+            StaysOff = null;
+            Shelved = null;
+            Held = null;
+            HeldIsNoted = false;
+            Interlocked.Exchange(ref NotKept, 0);
+        }
 
         public void ForgetHeld()
         {

@@ -88,6 +88,8 @@ internal sealed partial class PluginStorage : IPluginStorage
         _declared[pluginId] = declared;
     }
 
+    public void Forget(string pluginId) => _declared.TryRemove(pluginId, out _);
+
     public async Task<TableResult> QueryAsync(string pluginId, TableQuery query)
     {
         var table = Table(pluginId, query.Table);

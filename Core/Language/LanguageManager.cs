@@ -51,5 +51,12 @@ public class LanguageManager : ILanguageManager
         return stored;
     }
 
+    public void Forget(IReadOnlyCollection<string> keys)
+    {
+        lock (_ensureLock) {
+            _values = _values.Where(text => !keys.Contains(text.Key)).ToDictionary();
+        }
+    }
+
     public string TryGetValue(string value) => _values.ContainsKey(value) ? _values[value] : $"No language locale found for [{value}]";
 }

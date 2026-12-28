@@ -12,6 +12,10 @@ internal sealed partial class PluginManager
                 return ShutDown.Text;
             }
 
+            if (PurgeText(id) is { } purge) {
+                return purge;
+            }
+
             if (!_entries.TryGetValue(id, out var entry)) {
                 return Absent(id).Text;
             }
@@ -114,6 +118,10 @@ internal sealed partial class PluginManager
                 return ShutDown.Text;
             }
 
+            if (id != null && PurgeText(id) is { } purge) {
+                return purge;
+            }
+
             lock (_lock) {
                 foreach (var (plugin, history) in _histories) {
                     history.OwnerStarts = id == null || plugin == id;
@@ -172,6 +180,10 @@ internal sealed partial class PluginManager
         try {
             if (_stopped) {
                 return ShutDown.Text;
+            }
+
+            if (id != null && PurgeText(id) is { } purge) {
+                return purge;
             }
 
             if (id == null) {

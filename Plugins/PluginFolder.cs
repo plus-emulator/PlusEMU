@@ -119,6 +119,31 @@ internal static class PluginFolder
         }
     }
 
+    /// <summary>Deletes a folder with everything in it. A link is removed and not followed. A folder that the plugin closed for reading is opened first.</summary>
+    public static void Delete(string path)
+    {
+        var folder = new DirectoryInfo(path);
+
+        if (folder.LinkTarget != null) {
+            folder.Delete();
+        }
+        else if (folder.Exists) {
+            Unlock(folder);
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private static void Unlock(DirectoryInfo folder)
+    {
+        if (!OperatingSystem.IsWindows()) {
+            folder.UnixFileMode |= UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        }
+
+        foreach (var inner in folder.EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }).Where(inner => inner.LinkTarget == null)) {
+            Unlock(inner);
+        }
+    }
+
     /// <summary>Null when the question failed. An old system does not know the question, and there every file counts as a real one.</summary>
     private static int? KindOf(int directory, string path, int flags)
     {

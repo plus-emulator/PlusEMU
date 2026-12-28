@@ -50,6 +50,13 @@ public class SettingsManager : ISettingsManager
         return stored;
     }
 
+    public void Forget(IReadOnlyCollection<string> keys)
+    {
+        lock (_ensureLock) {
+            _settings = _settings.Where(setting => !keys.Contains(setting.Key)).ToDictionary();
+        }
+    }
+
     public string TryGetValue(string value) => TryGetValue(value, "0");
 
     public string TryGetValue(string value, string defaultValue) => _settings.TryGetValue(value, out var setting) ? setting : defaultValue;

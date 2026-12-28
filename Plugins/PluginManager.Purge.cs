@@ -48,7 +48,7 @@ internal sealed partial class PluginManager
             return Answer(purge, known);
         }
 
-        if (WhyNoPurge(plugin) is { } reason) {
+        if (WhyNoPurge(plugin, removal) is { } reason) {
             return Refused(plugin, removal, reason);
         }
 
@@ -61,25 +61,21 @@ internal sealed partial class PluginManager
     });
 
     /// <summary>Starts a plan. Answers at once.</summary>
-    public Task<string> RunPurgeAsync(string id, string removal, string code) => InPurgeGate(new(id, 0), removal, purge =>
+    public Task<string> RunPurgeAsync(string id, string removal, string code) => InPurgeGate(new(id, 0), removal, async purge =>
     {
         if (purge.Plan(id, removal) is not { } plan) {
-            return Task.FromResult(UnknownPurge(id, removal));
+            return UnknownPurge(id, removal);
         }
 
         if (plan.State != PurgeState.Planned) {
-            return Task.FromResult(plan.State == PurgeState.Failed ? Refused(plan.Plugin, removal, new(ReasonCode.PurgeOver, "The plan is not waiting for a code any more. Make it again.")) : Answer(purge, plan));
+            return plan.State == PurgeState.Failed ? Refused(plan.Plugin, removal, new(ReasonCode.PurgeOver, "The plan is not waiting for a code any more. Make it again.")) : Answer(purge, plan);
         }
 
-        if (!CryptographicOperations.FixedTimeEquals(plan.CodeHash, HashOfCode(code))) {
-            return Task.FromResult(Refused(plan.Plugin, removal, new(ReasonCode.CodeWrong, "The code is not the code of this plan.")));
-        }
+        var reason = !CryptographicOperations.FixedTimeEquals(plan.CodeHash, HashOfCode(code)) ? new(ReasonCode.CodeWrong, "The code is not the code of this plan.")
+            : _clock.GetUtcNow().UtcDateTime > plan.CodeUntil ? new(ReasonCode.CodeOld, "The code is older than 5 minutes. Make the plan again.")
+            : await StartPurgeAsync(purge, plan);
 
-        if (_clock.GetUtcNow().UtcDateTime > plan.CodeUntil) {
-            return Task.FromResult(Refused(plan.Plugin, removal, new(ReasonCode.CodeOld, "The code is older than 5 minutes. Make the plan again.")));
-        }
-
-        return Task.FromResult(Answer(purge, plan));
+        return reason != null ? Refused(plan.Plugin, removal, reason) : Answer(purge, purge.Plan(id, removal)!);
     });
 
     /// <summary>Ends a plan that has not deleted anything. A plan with this number can never run any more, also when it comes later.</summary>
@@ -92,6 +88,8 @@ internal sealed partial class PluginManager
         if (plan.State != PurgeState.Cancelled) {
             return Task.FromResult(Answer(purge, plan, new(ReasonCode.PurgeBegun, "The purge has begun to delete and runs to its end.")));
         }
+
+        EndPurge(plan);
 
         if (before is { State: not PurgeState.Cancelled }) {
             _environment.Audit(id, $"purge {removal} of installation {plan.Plugin.Install} was cancelled");
@@ -126,7 +124,8 @@ internal sealed partial class PluginManager
     /// Why nothing of this installation may be deleted now, or null. The start list has to say that the plugin is off or blocked, with this number.
     /// A marker in the folder has to agree, and no process and no call of the plugin may run.
     /// </summary>
-    private PluginReason? WhyNoPurge(PluginInstallation plugin)
+    /// <param name="asks">The number of the uninstall that asks.</param>
+    private PluginReason? WhyNoPurge(PluginInstallation plugin, string asks)
     {
         var list = ReadStartList();
 
@@ -147,13 +146,13 @@ internal sealed partial class PluginManager
         }
 
         lock (_lock) {
-            return WhyItRuns(plugin.Id);
+            return _purging.TryGetValue(plugin.Id, out var removal) && removal != asks ? PurgeHolds : WhyItRuns(plugin.Id);
         }
     }
 
-    /// <summary>Runs under the lock of the manager.</summary>
+    /// <summary>A plugin that waits for its start counts as one that runs, except when a purge holds that start back. Runs under the lock of the manager.</summary>
     private PluginReason? WhyItRuns(string id) =>
-        _entries.TryGetValue(id, out var entry) && (IsOn(entry.State) || entry.Group != null) || _groups.Any(group => group.Members.Any(member => member.Manifest.Id == id && member.Group == group))
+        _entries.TryGetValue(id, out var entry) && (entry.Group != null || IsOn(entry.State) && !_purging.ContainsKey(id)) || _groups.Any(group => group.Members.Any(member => member.Manifest.Id == id && member.Group == group))
             ? new(ReasonCode.PluginRuns, "The plugin runs. Stop it first.")
             : _histories.TryGetValue(id, out var history) && Volatile.Read(ref history.CallsInFlight) > 0 ? CallsNeverEnded : null;
 
@@ -178,7 +177,15 @@ internal sealed partial class PluginManager
     private string UnknownPurge(string id, string removal) => PurgeAnswer(new(id, 0), removal, "unknown", new(ReasonCode.PurgeUnknown, $"There is no plan for the uninstall '{removal}'."), new(), [], 1);
 
     private string Answer(PluginPurge purge, PurgePlan plan, PluginReason? reason = null, string code = "", int page = 1) =>
-        PurgeAnswer(plan.Plugin, plan.Removal, plan.State.ToString().ToLowerInvariant(), reason ?? plan.Reason, plan.Totals, purge.Items(plan), page, code, plan.Begun);
+        PurgeAnswer(plan.Plugin, plan.Removal, StateOf(plan).ToString().ToLowerInvariant(), reason ?? plan.Reason, plan.Totals, purge.Items(plan), page, code, plan.Begun);
+
+    /// <summary>A purge is done when the id is free again, a moment after its last delete.</summary>
+    private PurgeState StateOf(PurgePlan plan)
+    {
+        lock (_lock) {
+            return plan.State == PurgeState.Done && _purging.GetValueOrDefault(plan.Plugin.Id) == plan.Removal ? PurgeState.Running : plan.State;
+        }
+    }
 
     /// <summary>The fixed format of every answer about a purge.</summary>
     private string PurgeAnswer(PluginInstallation plugin, string removal, string result, PluginReason reason, PurgeTotals totals, IReadOnlyList<PurgeItem> items, int page, string code = "", bool begun = false)

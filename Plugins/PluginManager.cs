@@ -458,6 +458,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         var list = ReadStartList();
         var loads = new List<PluginLoad>();
         var started = new List<Entry>();
+        var installs = new List<long>();
         Group group;
 
         lock (_lock) {
@@ -472,13 +473,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 copy.Member.Staged = copy.Assembly;
                 loads.Add(new((ushort)started.Count, copy.Member.Manifest.Id, copy.Member.Manifest.Version, copy.Assembly, copy.Data));
                 started.Add(copy.Member);
+                installs.Add(copy.Member.Managed ? copy.Marker!.Install : 0);
             }
 
             if (started.Count == 0) {
                 return;
             }
 
-            group = new(this, name, started);
+            group = new(this, name, started) { Installs = installs };
             _groups.Add(group);
 
             for (var i = 0; i < started.Count; i++) {

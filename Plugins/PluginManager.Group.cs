@@ -42,6 +42,9 @@ internal sealed partial class PluginManager
 
         public string Name { get; }
         public List<Entry> Members { get; }
+
+        /// <summary>The number of the installation that each member of this process got its files from, by the number of the member. 0 for a plugin that the owner uploaded.</summary>
+        public required IReadOnlyList<long> Installs { get; init; }
         public int MemoryLimitMb => _manager._options.MemoryLimitMb + Members.Count * _manager._options.MemoryPerPluginMb;
         public IPluginChild? Child { get; private set; }
         public FrameConnection Connection { get; private set; } = null!;
@@ -594,7 +597,7 @@ internal sealed partial class PluginManager
                         status = _manager.FireWiredTrigger(member, WireCodec.Decode<WiredTriggerFire>(call.Body));
                         break;
                     case CallKind.FurniRegister:
-                        answer = _manager.RegisterFurni(member, WireCodec.Decode<FurniRegistration>(call.Body));
+                        answer = _manager.RegisterFurni(new(member.Manifest.Id, Installs[call.Plugin]), member, WireCodec.Decode<FurniRegistration>(call.Body));
                         break;
                     case CallKind.BallTune:
                         answer = _manager.TuneBalls(member, WireCodec.Decode<BallList>(call.Body));

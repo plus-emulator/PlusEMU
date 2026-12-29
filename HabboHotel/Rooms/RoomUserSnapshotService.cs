@@ -14,7 +14,7 @@ namespace Plus.HabboHotel.Rooms;
 public sealed record RoomUserSnapshot(int Id, string Name, string Motto, string Look, int VirtualId, int X, int Y,
     string Z, int Rotation, int Kind, string Gender, int GroupId, string GroupName, int AchievementPoints,
     bool IsPet, int PetType, int OwnerId, string OwnerName, bool HasSaddle, bool IsRidden, int PetLevel = 0, IReadOnlyList<short>? BotSkills = null,
-    int BadgesRank = -1, bool HasBreedingPermission = false, RoomUserPlantState? Plant = null, int GroupStatus = 0, int RoomGroupRole = 0);
+    int BadgesRank = -1, bool HasBreedingPermission = false, RoomUserPlantState? Plant = null, int GroupStatus = 0, int RoomGroupRole = 0, string Posture = "");
 
 /// <summary>The monster plant part of a pet's Users entry.</summary>
 public sealed record RoomUserPlantState(int Rarity, bool CanBreed, bool CanRevive, bool BreedingPermission, string Posture);
@@ -76,9 +76,10 @@ public sealed class RoomUserSnapshotService(IGroupManager groups, IGameClientMan
                 : null;
 
             return new(ai.BaseId, user.BotData.Name, user.BotData.Motto, pet.Look.ToLowerInvariant(),
-                user.VirtualId, user.X, user.Y, TextHandling.GetString(user.Z), 0, kind, "", 0, "", 0,
+                user.VirtualId, user.X, user.Y, TextHandling.GetString(user.Z), user.RotBody, kind, "", 0, "", 0,
                 true, pet.Type, pet.OwnerId, pet.OwnerName, pet.Saddle > 0,
-                user.RidingHorse, pet.Plant?.Level(now) ?? pet.Level, HasBreedingPermission: pet.AllowBreeding, Plant: plant);
+                user.HasRider, pet.Plant?.Level(now) ?? pet.Level, HasBreedingPermission: pet.AllowBreeding, Plant: plant,
+                Posture: user.Statusses.Keys.FirstOrDefault(status => status is not ("mv" or "gst")) ?? "std");
         }
 
         // A bot's entry carries the direction it faces.

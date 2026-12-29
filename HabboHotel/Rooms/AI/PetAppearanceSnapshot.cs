@@ -27,6 +27,6 @@ public static class PetAppearanceSnapshots
         var pet = user.PetData ?? throw new InvalidOperationException("Only a placed pet has a horse appearance.");
 
         return new(pet.VirtualId, pet.PetId, pet.Type, int.Parse(pet.Race, CultureInfo.InvariantCulture),
-            pet.Color.ToLowerInvariant(), pet.PetHair, HorseProducts.HairPalette(pet.HairDye), pet.Saddle, user.RidingHorse);
+            pet.Color.ToLowerInvariant(), pet.PetHair, HorseProducts.HairPalette(pet.HairDye), pet.Saddle, user.HasRider);
     }
 }

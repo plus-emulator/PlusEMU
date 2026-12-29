@@ -7,7 +7,7 @@ namespace Plus.HabboHotel.Rooms.AI;
 
 public sealed record PetInformationSnapshot(int Id, string Name, int Level, int MaxLevel, int Experience,
     int ExperienceGoal, int Energy, int MaxEnergy, int Nutrition, int MaxNutrition, int Respect, int OwnerId,
-    int AgeInDays, string OwnerName, bool HasSaddle, int AnyoneCanRide, IReadOnlyList<int> SkillThresholds, bool HasBreedingPermission = false, PetPlantInformation? Plant = null);
+    int AgeInDays, string OwnerName, bool HasSaddle, int AnyoneCanRide, IReadOnlyList<int> SkillThresholds, bool HasBreedingPermission = false, PetPlantInformation? Plant = null, bool HasRider = false);
 
 /// <summary>The monster plant fields of the pet information window.</summary>
 public sealed record PetPlantInformation(int BreedId, bool CanBreed, bool CanRevive, int Rarity, int MaxWellbeingSeconds,
@@ -42,7 +42,7 @@ public sealed class PetInformationService(TimeProvider clock) : IPetInformationS
                 return;
             }
 
-            session.Send(new PetInformationComposer(Capture(pet.PetData)));
+            session.Send(new PetInformationComposer(Capture(pet.PetData) with { HasRider = pet.HasRider }));
 
             return;
         }

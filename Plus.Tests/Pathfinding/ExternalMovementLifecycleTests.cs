@@ -165,7 +165,7 @@ public partial class PlacedFurniRoomTests
         Assert.Equal((2, 1, 0d), (horse.X, horse.Y, horse.Z));
     }
     [Fact]
-    public void RideHorseDismountCancelsTheOldGroupBatchBeforeTheLegacyDismountMove()
+    public void RideHorseDismountFinishesTheStepAndDropsTheRestOfTheWalk()
     {
         var rider = ExecutorActor(0, 1);
         var horse = ExternalLifecycleHorse(0, 1);
@@ -173,22 +173,20 @@ public partial class PlacedFurniRoomTests
         EstablishExternalMountedGroup(rider, horse);
         rider.MoveTo(2, 1);
         ExecutorTick();
-        var oldLanding = _room.GetGameMap().Navigation!.Grid.Reference(5);
         RideExternalHorse(horse, mount: false);
         Assert.True(rider.RidingHorse);
         Assert.True(horse.RidingHorse);
         ExecutorTick();
         Assert.False(rider.RidingHorse);
         Assert.False(horse.RidingHorse);
-        Assert.Equal((0, 1), (rider.X, rider.Y));
-        Assert.Equal((0, 1), (horse.X, horse.Y));
-        Assert.Equal((2, 3), (rider.GoalX, rider.GoalY));
-        Assert.DoesNotContain(oldLanding, rider.Movement.Pending.Take(rider.Movement.PendingCount));
+        Assert.Equal((1, 1), (rider.X, rider.Y));
+        Assert.Equal((1, 1), (horse.X, horse.Y));
         Assert.Equal(0, horse.Movement.PendingCount);
         Assert.False(horse.HasStatus("mv"));
         ExecutorTick();
-        Assert.Equal(2, rider.Y);
-        Assert.Equal((0, 1), (horse.X, horse.Y));
+        ExecutorTick();
+        Assert.Equal((1, 0), (rider.X, rider.Y));
+        Assert.Equal((1, 1), (horse.X, horse.Y));
     }
     [Fact]
     public void PickUpPetCancelsTheMountedGroupBeforeAnyPendingHorseLanding()

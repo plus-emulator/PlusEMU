@@ -48,18 +48,7 @@ internal class KickPetsCommand : IChatCommand
                 new { pet.Experience, pet.Energy, pet.Nutrition, pet.Respect, petId = pet.PetId }, transaction);
             transaction.Commit();
 
-            if (bot.RidingHorse) {
-                var rider = room.GetRoomUserManager().GetRoomUserByVirtualId(bot.HorseId);
-
-                if (rider != null) {
-                    rider.RidingHorse = false;
-                    rider.ApplyEffect(-1);
-                    rider.MoveTo(new(rider.X + 1, rider.Y + 1));
-                }
-                else {
-                    bot.RidingHorse = false;
-                }
-            }
+            room.GetGameMap().Navigation!.Mounts.DetachPickedUpHorse(bot);
 
             pet.RoomId = 0;
             pet.PlacedInRoom = false;

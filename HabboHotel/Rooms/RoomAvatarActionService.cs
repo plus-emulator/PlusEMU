@@ -49,7 +49,7 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
             room.GetWired().Dispatch(new(WiredEventKind.ClickTile) { Actor = user, X = x, Y = y });
         }
 
-        if (!user.CanWalk) {
+        if (!user.CanWalk || user.WalkingToHorse != null) {
             return;
         }
 

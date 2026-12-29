@@ -103,6 +103,16 @@ public class RoomUser
 
     public int PrevTime;
     public bool RidingHorse = false;
+
+    /// <summary>The horse this user is walking to in order to ride it.</summary>
+    internal RoomUser? WalkingToHorse;
+
+    /// <summary>Whether a user is walking to this horse to ride it.</summary>
+    internal bool AwaitsRider;
+
+    /// <summary>Whether this horse has a rider, also one who is still on the way.</summary>
+    internal bool HasRider => RidingHorse || AwaitsRider;
+
     public int RidingEffect = HorseProducts.DefaultRidingEffect;
 
     // The swim effects. A swimming avatar cannot sit or lay.
@@ -743,7 +753,7 @@ public class RoomUser
     {
         ApproachRequests++;
 
-        if (MayWalkTo(target.X, target.Y)) {
+        if (WalkingToHorse == null && MayWalkTo(target.X, target.Y)) {
             MoveTo(target);
         }
     }

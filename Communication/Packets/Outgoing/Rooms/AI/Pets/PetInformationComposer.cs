@@ -25,7 +25,7 @@ public sealed class PetInformationComposer(PetInformationSnapshot pet) : IServer
         packet.WriteString(pet.OwnerName);
         packet.WriteInteger(pet.Plant?.BreedId ?? 1);
         packet.WriteBoolean(pet.HasSaddle);
-        packet.WriteBoolean(false);
+        packet.WriteBoolean(pet.HasRider);
         packet.WriteInteger(pet.SkillThresholds.Count);
 
         foreach (var level in pet.SkillThresholds) {

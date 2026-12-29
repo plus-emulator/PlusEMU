@@ -3,7 +3,6 @@ using System.Globalization;
 using Dapper;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Rooms.AI.Pets;
-using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -89,8 +88,7 @@ public sealed class HorseCustomizationService(
     IRoomManager roomManager,
     IItemDataManager itemDataManager,
     IItemFactory itemFactory,
-    IHorseCustomizationStore store,
-    IPetInformationService petInformation) : IHorseCustomizationService
+    IHorseCustomizationStore store) : IHorseCustomizationService
 {
     public void RemoveSaddle(GameClient session, int petId)
     {
@@ -113,7 +111,6 @@ public sealed class HorseCustomizationService(
         petUser.PetData.Saddle = 0;
 
         GiveBack(session, inventory.Furniture, returned);
-        room.SendUser(petUser);
         room.SendPacket(new PetHorseFigureInformationComposer(PetAppearanceSnapshots.Horse(petUser)));
     }
 
@@ -126,7 +123,6 @@ public sealed class HorseCustomizationService(
         var anyoneCanRide = pet.PetData.AnyoneCanRide == 1 ? 0 : 1;
         store.UpdatePet(pet.PetData.PetId, "anyone_ride", anyoneCanRide);
         pet.PetData.AnyoneCanRide = anyoneCanRide;
-        room.SendPacket(new PetInformationComposer(petInformation.Capture(pet.PetData)));
     }
 
     public void ApplyEffect(Room room, GameClient session, uint itemId, int petId)
@@ -199,7 +195,6 @@ public sealed class HorseCustomizationService(
             GiveBack(session, owned.Furniture, returned);
         }
 
-        room.SendUser(petUser);
         room.SendPacket(new PetHorseFigureInformationComposer(PetAppearanceSnapshots.Horse(petUser)));
     }
 

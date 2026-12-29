@@ -50,7 +50,7 @@ public partial class PlacedFurniRoomTests
         var factory = Proxy<IItemFactory>((method, args) => failReturn ? throw new InvalidOperationException("Could not return saddle") : method == "CreateSingleItemNullable" && args[2] is ItemDefinition definition
             ? new Item { Id = 77, OwnerId = 7, UserId = 7, Definition = definition }
             : throw new InvalidOperationException(method));
-        var service = new HorseCustomizationService(null!, items, factory, new SwapStore(), new PetInformationService(TimeProvider.System));
+        var service = new HorseCustomizationService(null!, items, factory, new SwapStore());
 
         if (failReturn) {
             Assert.Throws<InvalidOperationException>(() => service.ApplyEffect(_room, _client, 40, horse.PetId));

@@ -271,7 +271,13 @@ internal sealed class AnnounceService(Room room, RoomNavigation navigation, Move
         EndArrival(actor);
         var z = target.Z + context.Graph.RiderOffset(actor, target.Slot);
         actor.SetStatus("mv", $"{target.X},{target.Y},{TextHandling.GetString(z)}");
-        actor.RotBody = actor.RotHead = Rotation.Calculate(actor.X, actor.Y, target.X, target.Y, actor.MoonwalkEnabled);
+        actor.RotBody = Rotation.Calculate(actor.X, actor.Y, target.X, target.Y, actor.MoonwalkEnabled);
+
+        // A rider keeps looking the old way when that is one turn from the way the horse goes.
+        if (!actor.RidingHorse || actor.IsBot || (actor.RotBody - actor.RotHead + 8) % 8 is not (1 or 7)) {
+            actor.RotHead = actor.RotBody;
+        }
+
         actor.SetStep = true;
         actor.SetX = target.X;
         actor.SetY = target.Y;
@@ -400,7 +406,7 @@ internal sealed class AnnounceService(Room room, RoomNavigation navigation, Move
             horse.SetY = actor.SetY;
             horse.SetZ = actor.SetZ;
             horse.RotBody = actor.RotBody;
-            horse.RotHead = actor.RotHead;
+            horse.RotHead = actor.RotBody;
             horse.IsWalking = actor.IsWalking;
         }
         else {

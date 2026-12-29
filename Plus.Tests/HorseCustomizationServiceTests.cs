@@ -18,7 +18,7 @@ public sealed class HorseCustomizationServiceTests
         var (room, pet) = Horse(ownerId: 7, anyoneCanRide: 0);
         var (session, _) = HabbiconTestSupport.Client(new Habbo { Id = 7 });
         var store = new RecordingStore();
-        var service = new HorseCustomizationService(null!, null!, null!, store, new PetInformationService(TimeProvider.System));
+        var service = new HorseCustomizationService(null!, null!, null!, store);
 
         service.ToggleRiding(room, session, pet.PetId);
 
@@ -35,7 +35,7 @@ public sealed class HorseCustomizationServiceTests
         var (room, pet) = Horse(ownerId: 7, anyoneCanRide: 0);
         var (session, _) = HabbiconTestSupport.Client(new Habbo { Id = 8 });
         var store = new RecordingStore();
-        var service = new HorseCustomizationService(null!, null!, null!, store, new PetInformationService(TimeProvider.System));
+        var service = new HorseCustomizationService(null!, null!, null!, store);
 
         service.ToggleRiding(room, session, pet.PetId);
 
@@ -48,7 +48,7 @@ public sealed class HorseCustomizationServiceTests
     {
         var (room, pet) = Horse(ownerId: 7, anyoneCanRide: 0);
         var (session, _) = HabbiconTestSupport.Client(new Habbo { Id = 7 });
-        var service = new HorseCustomizationService(null!, null!, null!, new RecordingStore { Fail = true }, new PetInformationService(TimeProvider.System));
+        var service = new HorseCustomizationService(null!, null!, null!, new RecordingStore { Fail = true });
 
         Assert.Throws<InvalidOperationException>(() => service.ToggleRiding(room, session, pet.PetId));
         Assert.Equal(0, pet.AnyoneCanRide);

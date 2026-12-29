@@ -545,15 +545,14 @@ public class Gamemap
     }
 
     // V2 only: the walkability ConstructMapForItem writes when an item is the top of its cell
-    // (1 walkable or an open floor gate, 3 seat/bed/small tent, otherwise 0). Mirrors that legacy rule.
+    // (1 walkable or an open gate, 3 seat/bed/small tent, otherwise 0). Mirrors that legacy rule.
     internal byte ItemWalkState(Item item)
     {
         if (item.Definition.Walkable) {
             return 1;
         }
 
-        if (item.GetZ <= Model.SqFloorHeight[item.GetX, item.GetY] + 0.1 && item.Definition.InteractionType == InteractionType.Gate
-            && item.LegacyDataString == "1") {
+        if (item.Definition.InteractionType == InteractionType.Gate && item.LegacyDataString == "1") {
             return 1;
         }
 
@@ -851,8 +850,7 @@ public class Gamemap
                         GameMap[coord.X, coord.Y] = 1;
                     }
                 }
-                else if (item.GetZ <= Model.SqFloorHeight[item.GetX, item.GetY] + 0.1 && item.Definition.InteractionType == InteractionType.Gate &&
-                         item.LegacyDataString == "1") // If this item is a gate, open, and on the floor, allow users to walk here.
+                else if (item.Definition.InteractionType == InteractionType.Gate && item.LegacyDataString == "1") // An open gate lets users walk here.
                 {
                     if (GameMap[coord.X, coord.Y] != 3) {
                         GameMap[coord.X, coord.Y] = 1;

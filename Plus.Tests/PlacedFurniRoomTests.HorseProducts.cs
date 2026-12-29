@@ -52,7 +52,7 @@ public partial class PlacedFurniRoomTests
     };
 
     private HorseCustomizationService Service(IHorseCustomizationStore store) =>
-        new(null!, null!, null!, store, new PetInformationService(TimeProvider.System));
+        new(null!, null!, null!, store);
 
     private Pet PlaceHorse(int ownerId)
     {

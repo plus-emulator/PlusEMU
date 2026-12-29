@@ -53,7 +53,7 @@ internal sealed class ForcePlacementService(Room room, RoomNavigation navigation
         horse.GoalX = actor.X;
         horse.GoalY = actor.Y;
         horse.RotBody = actor.RotBody;
-        horse.RotHead = actor.RotHead;
+        horse.RotHead = actor.RotBody;
         horse.RemoveStatus("mv");
         horse.SetStep = false;
         horse.IsWalking = false;

@@ -103,8 +103,7 @@ public class WiredTemporaryPacketGuardTests
                             : parameter.ParameterType == typeof(IItemRedemptionService)
                                 ? new ItemRedemptionService(new ItemRedemptionStore(database), new EnabledExchangeSettings())
                                 : parameter.ParameterType == typeof(IHorseCustomizationService)
-                                    ? new HorseCustomizationService(null!, null!, null!, new HorseCustomizationStore(database),
-                                        new PetInformationService(TimeProvider.System))
+                                    ? new HorseCustomizationService(null!, null!, null!, new HorseCustomizationStore(database))
                                     : null).ToArray();
         var handler = (IPacketEvent)constructor.Invoke(arguments);
         var packet = Packet(name);

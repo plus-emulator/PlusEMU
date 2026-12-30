@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 
@@ -22,8 +21,7 @@ internal class MutePetsCommand : IChatCommand
     {
         var muted = !session.GetHabbo().AllowPetSpeech;
         using var connection = _database.Connection();
-        connection.Execute("UPDATE users_settings SET pets_muted=@muted WHERE user_id=@userId LIMIT 1",
-            new { muted, userId = session.GetHabbo().Id });
+        UserCommandStore.SetPetsMuted(connection, session.GetHabbo().Id, muted);
         session.GetHabbo().AllowPetSpeech = muted;
 
         if (muted) {

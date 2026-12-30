@@ -28,12 +28,12 @@ public partial class PlacedFurniRoomTests
     {
         var (store, unloads) = LoadedRoom();
         var (_, viewer) = InRoom(_client);
-        var floor = _room.GetRoomItemHandler().GetItem(50);
+        var floor = PlacedItem(50);
         Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, floor, 3, 2, 2, false, false, false));
 
         await new WiredRoomUpdateEvent(RoomUpdates(unloads)).Parse(_room, _client, EditorTestSupport.Incoming(false));
 
-        Assert.Equal(1, unloads.Count);
+        Assert.Single(unloads);
         Assert.Contains(store.Saved, save => save is { Id: 50, X: 3, Y: 2, Rotation: 2 });
         Assert.Empty(store.Restored);
         AssertSentOutAndBack(viewer);
@@ -46,10 +46,10 @@ public partial class PlacedFurniRoomTests
         var (store, unloads) = LoadedRoom();
         var (_, viewer) = InRoom(_client);
         var handler = _room.GetRoomItemHandler();
-        var floor = handler.GetItem(50);
+        var floor = PlacedItem(50);
         Assert.True(handler.SetFloorItem(null!, floor, 3, 2, 2, false, false, false));
         floor.LegacyDataString = "1";
-        handler.GetItem(51).WallCoordinates = ":w=1,3 l=4,20 r";
+        PlacedItem(51).WallCoordinates = ":w=1,3 l=4,20 r";
         var placedLater = Furni(52, InteractionType.None, WiredBoxType.None);
         Assert.True(handler.SetFloorItem(null!, placedLater, 0, 0, 0, true, false, false));
         Assert.True(handler.SetFloorItem(null!, placedLater, 2, 2, 2, false, false, false));
@@ -73,8 +73,7 @@ public partial class PlacedFurniRoomTests
     {
         var (store, unloads) = LoadedRoom();
         InRoom(_client);
-        var handler = _room.GetRoomItemHandler();
-        var board = handler.GetItem(53);
+        var board = PlacedItem(53);
         Assert.IsType<HighscoreDataFormat>(board.ExtraData).Entries = [new HighscoreEntry(9, ["owner"])];
 
         await new WiredRoomUpdateEvent(RoomUpdates(unloads)).Parse(_room, _client, EditorTestSupport.Incoming(true));

@@ -36,8 +36,8 @@ public class MovementIntakeTests
         actor.IsWalking = true;
         actor.SetStatus("mv", "2,1,0");
         actor.ClearMovement(true);
-        Assert.Equal(true, actor.IsWalking);
-        Assert.Equal(true, actor.Statusses.ContainsKey("mv"));
+        Assert.True(actor.IsWalking);
+        Assert.True(actor.Statusses.ContainsKey("mv"));
     }
 
     private static RoomUser CreateActor()

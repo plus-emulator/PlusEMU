@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging.Abstractions;
 using Plus.Communication.Flash;
@@ -184,6 +185,6 @@ public class TelevisionPresentationTests
         public Dictionary<int, TelevisionItem> Televisions { get; } = new();
         public ICollection<TelevisionItem> TelevisionList => Televisions.Values;
         public void Init() { }
-        public bool TryGet(int itemId, out TelevisionItem? televisionItem) => Televisions.TryGetValue(itemId, out televisionItem);
+        public bool TryGet(int itemId, [NotNullWhen(true)] out TelevisionItem? televisionItem) => Televisions.TryGetValue(itemId, out televisionItem);
     }
 }

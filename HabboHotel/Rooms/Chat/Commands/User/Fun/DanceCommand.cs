@@ -13,7 +13,7 @@ internal class DanceCommand : IChatCommand
 
     public void Execute(GameClient session, Room room, string[] parameters)
     {
-        var thisUser = session.GetHabbo().CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id);
+        var thisUser = room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id);
 
         if (thisUser == null) {
             return;
@@ -33,7 +33,7 @@ internal class DanceCommand : IChatCommand
             }
 
             thisUser.DanceId = danceId;
-            session.GetHabbo().CurrentRoom.SendPacket(new DanceComposer(thisUser.VirtualId, danceId));
+            room.SendPacket(new DanceComposer(thisUser.VirtualId, danceId));
         }
         else {
             session.SendWhisper("Please enter a valid dance ID.");

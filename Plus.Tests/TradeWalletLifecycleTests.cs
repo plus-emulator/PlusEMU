@@ -23,6 +23,7 @@ public class TradeWalletLifecycleTests
             OwnerId = 1,
             Definition = new ItemDefinition { Id = 900, Type = ItemType.Floor, SpriteId = 11, PublicName = "Chair", AllowTrade = true }
         };
+        Assert.NotNull(alice.Habbo.Inventory);
         Assert.True(alice.Habbo.Inventory.Furniture.AddItem(item));
         alice.Habbo.Credits = 100;
         bob.Habbo.Credits = 200;
@@ -55,6 +56,7 @@ public class TradeWalletLifecycleTests
         Assert.Equal(0, fixture.Store.CommitCalls);
         Assert.Empty(fixture.Store.Logged);
         Assert.Same(item, alice.Habbo.Inventory.Furniture.GetItem(item.Id));
+        Assert.NotNull(bob.Habbo.Inventory);
         Assert.Null(bob.Habbo.Inventory.Furniture.GetItem(item.Id));
         Assert.Equal((100, 200), (alice.Habbo.Credits, bob.Habbo.Credits));
     }

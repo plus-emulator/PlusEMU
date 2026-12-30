@@ -128,12 +128,17 @@ public class ItemDataManager : IItemDataManager, IStartable
     {
         var productType = Convert.ToString(row["type"])?.ToLowerInvariant() ?? "s";
 
+        var itemName = Convert.ToString(row["item_name"]) ?? string.Empty;
+        var interaction = Convert.ToString(row["interaction_type"]) ?? string.Empty;
+        var vending = Convert.ToString(row["vending_ids"]);
+        var heights = Convert.ToString(row["height_adjustable"]);
+
         return new ItemDefinition
         {
             Id = Convert.ToUInt32(row["id"]),
             SpriteId = Convert.ToInt32(row["sprite_id"]),
-            ItemName = Convert.ToString(row["item_name"]),
-            PublicName = Convert.ToString(row["public_name"]),
+            ItemName = itemName,
+            PublicName = Convert.ToString(row["public_name"]) ?? string.Empty,
             FurniName = row.Table.Columns.Contains("name") ? Convert.ToString(row["name"]) ?? "" : "",
             ProductType = productType,
             Type = productType == "s" ? ItemType.Floor : ItemType.Wall,
@@ -148,25 +153,25 @@ public class ItemDataManager : IItemDataManager, IStartable
             AllowMarketplaceSell = FurnitureNumbers.BooleanFromCell(row["allow_marketplace_sell"]),
             AllowGift = FurnitureNumbers.BooleanFromCell(row["allow_gift"]),
             AllowInventoryStack = FurnitureNumbers.BooleanFromCell(row["allow_inventory_stack"]),
-            InteractionType = ReadInteractionType(Convert.ToString(row["item_name"]), Convert.ToString(row["interaction_type"]), ReadWiredType(row["wired_id"])),
+            InteractionType = ReadInteractionType(itemName, interaction, ReadWiredType(row["wired_id"])),
             WiredType = ReadWiredType(row["wired_id"]),
-            InteractionName = Convert.ToString(row["interaction_type"]) ?? string.Empty,
+            InteractionName = interaction,
             BehaviourData = Convert.ToInt32(row["behaviour_data"]),
             Modes = Convert.ToInt32(row["interaction_modes_count"]),
-            VendingIds = (!string.IsNullOrEmpty(Convert.ToString(row["vending_ids"])) && Convert.ToString(row["vending_ids"]) != "0")
-                ? Convert.ToString(row["vending_ids"]).Split(",").Select(FurnitureNumbers.ParseInt).ToList()
+            VendingIds = vending is { Length: > 0 } and not "0"
+                ? vending.Split(",").Select(FurnitureNumbers.ParseInt).ToList()
                 : new(0),
-            AdjustableHeights = (!string.IsNullOrEmpty(Convert.ToString(row["height_adjustable"])) && Convert.ToString(row["height_adjustable"]) != "0")
-                ? Convert.ToString(row["height_adjustable"]).Split(",").Select(FurnitureNumbers.Parse).ToList()
+            AdjustableHeights = heights is { Length: > 0 } and not "0"
+                ? heights.Split(",").Select(FurnitureNumbers.Parse).ToList()
                 : new(0),
             EffectId = Convert.ToInt32(row["effect_id"]),
             IsRare = FurnitureNumbers.BooleanFromCell(row["is_rare"]),
             ExtraRot = FurnitureNumbers.BooleanFromCell(row["extra_rot"]),
             FurniLine = row.Table.Columns.Contains("furni_line") ? Convert.ToString(row["furni_line"], CultureInfo.InvariantCulture) ?? "" : "",
-            Directions = FurnitureDirections.For(Convert.ToString(row["item_name"])),
+            Directions = FurnitureDirections.For(itemName),
             DefaultDirection = row.Table.Columns.Contains("default_dir") && row["default_dir"] is not DBNull ? Convert.ToInt32(row["default_dir"], CultureInfo.InvariantCulture) : 0,
             FigureSetIds = ReadFigureSetIds(row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
-            BreedingPetType = ReadBreedingPetType(Convert.ToString(row["item_name"]), row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
+            BreedingPetType = ReadBreedingPetType(itemName, row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
             PetPackage = ReadPetPackage(row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null)
                          ?? PetPackage.Hatchling(Convert.ToString(row["item_name"]) ?? ""),
             Revision = row.Table.Columns.Contains("revision") && row["revision"] is not DBNull ? Convert.ToInt32(row["revision"], CultureInfo.InvariantCulture) : 0,

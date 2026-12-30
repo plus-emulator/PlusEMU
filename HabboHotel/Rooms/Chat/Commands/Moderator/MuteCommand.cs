@@ -1,5 +1,4 @@
 using Plus.HabboHotel.Permissions;
-using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
@@ -36,7 +35,7 @@ internal class MuteCommand : ITargetChatCommand
             }
 
             using var connection = _database.Connection();
-            connection.Execute("UPDATE users SET time_muted=@time WHERE id=@id LIMIT 1", new { time, target.Id });
+            ModerationCommandStore.Mute(connection, target.Id, time);
 
             if (target.Client != null) {
                 target.TimeMuted = time;

@@ -154,7 +154,7 @@ public class Pet
     {
         Respect++;
         Nutrition = Math.Min(MaxNutrition, Nutrition + 10);
-        Room.SendPacket(new RespectPetNotificationComposer(VirtualId, PetId, Name, Color));
+        Room?.SendPacket(new RespectPetNotificationComposer(VirtualId, PetId, Name, Color));
         DbState = PetDatabaseUpdateState.NeedsUpdate;
 
         if (Experience <= MaxExperience) {

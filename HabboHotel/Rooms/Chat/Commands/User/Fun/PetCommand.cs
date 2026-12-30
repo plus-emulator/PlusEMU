@@ -13,7 +13,7 @@ internal class PetCommand : IChatCommand
 
     public void Execute(GameClient session, Room room, string[] parameters)
     {
-        var roomUser = session.GetHabbo().CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id);
+        var roomUser = room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id);
 
         if (roomUser == null) {
             return;

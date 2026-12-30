@@ -372,7 +372,7 @@ public sealed class WiredChestAction(Room room, Item item, WiredBoxDescriptor de
                 : items.Take(take).GroupBy(WiredChestItemType.Of).Select(group => new WiredChestNode(group.Count(), group.Key)).ToArray();
             var result = Chests.Move(actor.GetClient()!, new()
             {
-                RoomId = room.Id,
+                RoomId = Instance.Id,
                 UserId = actor.HabboId,
                 SourceId = Item.Id,
                 ChestIds = current.Select(chest => chest.Id).ToArray(),

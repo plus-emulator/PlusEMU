@@ -6,11 +6,11 @@ namespace Plus.HabboHotel.Rooms.Games;
 
 public class GameItemHandler
 {
-    private ConcurrentDictionary<uint, Item> _banzaiPyramids;
-    private ConcurrentDictionary<uint, Item> _banzaiTeleports;
+    private readonly ConcurrentDictionary<uint, Item> _banzaiPyramids;
+    private readonly ConcurrentDictionary<uint, Item> _banzaiTeleports;
     private readonly ConcurrentDictionary<uint, HiddenPyramid> _hiddenPyramids = new();
     internal Random Dice { get; set; } = Random.Shared;
-    private Room _room;
+    private readonly Room _room;
 
     public GameItemHandler(Room room)
     {
@@ -63,7 +63,7 @@ public class GameItemHandler
     // An avatar whose step this tick leaves the pyramid's tiles does not hold the pyramid up.
     private HashSet<RoomUser>? SteppingOff(Item pyramid)
     {
-        var tiles = pyramid.GetCoords;
+        var tiles = pyramid.OccupiedTiles;
         var leaving = _room.GetRoomUserManager().GetRoomUsers()
             .Where(user => user.IsWalking && tiles.Any(tile => tile.X == user.X && tile.Y == user.Y) && !tiles.Any(tile => tile.X == user.SetX && tile.Y == user.SetY))
             .ToHashSet();
@@ -168,17 +168,8 @@ public class GameItemHandler
 
     public void Dispose()
     {
-        if (_banzaiTeleports != null) {
-            _banzaiTeleports.Clear();
-        }
-
-        if (_banzaiPyramids != null) {
-            _banzaiPyramids.Clear();
-        }
-
+        _banzaiTeleports.Clear();
+        _banzaiPyramids.Clear();
         _hiddenPyramids.Clear();
-        _banzaiPyramids = null;
-        _banzaiTeleports = null;
-        _room = null;
     }
 }

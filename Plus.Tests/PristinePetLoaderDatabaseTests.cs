@@ -82,7 +82,7 @@ internal static class PristineStagedDatabase
     internal static void Run(string[] tables, Action<IDatabase, MySqlConnection> test)
     {
         SqlMapper.AddTypeHandler(new UtcDateTimeOffsetHandler());
-        var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("STAGED_LOADER_DATABASE"))
+        var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("STAGED_LOADER_DATABASE"))
         {
             Pooling = false,
             AllowZeroDateTime = true,

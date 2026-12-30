@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 
@@ -34,7 +33,7 @@ internal class DisableDiagonalCommand : IChatCommand
         room.DiagonalSqueeze = !room.DiagonalSqueeze;
 
         using var connection = _database.Connection();
-        connection.Execute("UPDATE rooms SET diagonal_squeeze=@squeeze WHERE id=@roomId LIMIT 1", new { squeeze = room.DiagonalSqueeze, roomId = room.Id });
+        RoomCommandStore.SetDiagonalSqueeze(connection, room.DiagonalSqueeze, room.Id);
 
         session.SendWhisper(room.DiagonalSqueeze
             ? "You can now walk diagonally between furniture in this room."

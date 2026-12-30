@@ -48,7 +48,7 @@ public sealed partial class WiredGlideConveyorTests
                 Assert.Equal(500, move.Duration);
             });
             Assert.All(furniture, move => Assert.Equal(("0.0", "0.0"), (move.FromZ, move.ToZ)));
-            var carry = Assert.Single(group.Where(move => move.Type == 0));
+            var carry = Assert.Single(group, move => move.Type == 0);
             Assert.Equal((3 + pulse, 4 + pulse, 300), (carry.FromX, carry.ToX, carry.Duration));
             Assert.Equal(0, group[^1].Type); // The rider's entry follows the tiles' entries.
             Assert.Equal((4 + pulse, 11), (rider.X, rider.Y));
@@ -168,7 +168,7 @@ public sealed partial class WiredGlideConveyorTests
         f.Engine.ObserveEvent = (evt, _) =>
         {
             if (evt.Kind == WiredEventKind.WalkOn) {
-                Assert.NotEmpty(ReadPublication(packets).Where(move => move.Type == 1));
+                Assert.Contains(ReadPublication(packets), move => move.Type == 1);
                 observed++;
             }
         };

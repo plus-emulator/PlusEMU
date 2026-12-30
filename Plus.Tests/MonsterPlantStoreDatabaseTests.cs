@@ -3,6 +3,7 @@ using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
 using Plus.Database;
+using Plus.Database.Migrator;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Rooms.AI;
 using Plus.HabboHotel.Rooms.AI.MonsterPlants;
@@ -212,7 +213,7 @@ public sealed class MonsterPlantStoreDatabaseTests
             root.Open();
             var schema = "plant_" + Guid.NewGuid().ToString("N");
             root.Execute($"CREATE DATABASE `{schema}`");
-            var cs = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"))
+            var cs = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE"))
             {
                 Database = schema,
                 AllowZeroDateTime = true,
@@ -239,7 +240,7 @@ public sealed class MonsterPlantStoreDatabaseTests
 
         private static string MigrationSql()
         {
-            using var stream = typeof(MonsterPlantStore).Assembly.GetManifestResourceStream("Plus.Migrations.146_MonsterPlants.sql")!;
+            using var stream = typeof(MigrationScripts).Assembly.GetManifestResourceStream("Plus.Migrations.146_MonsterPlants.sql")!;
 
             return new StreamReader(stream).ReadToEnd();
         }

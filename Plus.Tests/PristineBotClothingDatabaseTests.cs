@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Dapper;
 using MySqlConnector;
@@ -117,7 +118,7 @@ public sealed class PristineBotClothingDatabaseTests
     private sealed class ModeConnection(string connectionString, string mode) : IDbConnection
     {
         private readonly MySqlConnection _connection = new(connectionString);
-        public string ConnectionString { get => _connection.ConnectionString; set => _connection.ConnectionString = value; }
+        [AllowNull] public string ConnectionString { get => _connection.ConnectionString; set => _connection.ConnectionString = value ?? ""; }
         public int ConnectionTimeout => _connection.ConnectionTimeout;
         public string Database => _connection.Database;
         public ConnectionState State => _connection.State;

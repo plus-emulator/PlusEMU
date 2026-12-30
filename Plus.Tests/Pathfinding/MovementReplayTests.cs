@@ -204,7 +204,7 @@ public partial class PlacedFurniRoomTests
                 _room.GetGameMap().SetFloorStatus(input.X, input.Y, 0);
                 break;
             case ReplayInputKind.Height:
-                Assert.True(_room.GetRoomItemHandler().SetFloorItem(_room.GetRoomItemHandler().GetItem(input.ItemId), input.X, input.Y, input.Z));
+                Assert.True(_room.GetRoomItemHandler().SetFloorItem(Assert.IsType<Item>(_room.GetRoomItemHandler().GetItem(input.ItemId)), input.X, input.Y, input.Z));
                 break;
             default:
                 throw new InvalidOperationException($"Unexpected replay event {input.Kind}");

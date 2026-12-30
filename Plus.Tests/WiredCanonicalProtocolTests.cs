@@ -43,7 +43,7 @@ public sealed class WiredCanonicalProtocolTests
         var headers = new Plus.Communication.Revisions.RevisionsCache().InternalRevision.IncomingHeaders;
         Assert.True(headers.TryGetValue(name, out var header));
         Assert.Equal((uint)expected, header);
-        Assert.Single(headers.Where(pair => pair.Value == (uint)expected));
+        Assert.Single(headers, pair => pair.Value == (uint)expected);
     }
 
     [Fact]
@@ -66,7 +66,8 @@ public sealed class WiredCanonicalProtocolTests
         var handler = Handler(category, saves);
         await handler.Parse(null!, new FlashIncomingPacket { Buffer = frame });
         Assert.Empty(saves.Requests);
-        Assert.False(WiredLegacyProtocol.TryReadNative(new FlashIncomingPacket { Buffer = frame[4..] }, category, out _));
+        Assert.False(WiredLegacyProtocol.TryReadNative(new FlashIncomingPacket { Buffer = frame[4..] }, category, out _),
+            $"The {category} parser accepted a malformed frame ({failure}).");
 
         await handler.Parse(null!, Body(7, category));
         Assert.Single(saves.Requests);

@@ -1,4 +1,3 @@
-using Dapper;
 using Microsoft.Extensions.Logging;
 using Plus.Core;
 using Plus.Core.FigureData;
@@ -80,7 +79,7 @@ public sealed class ClubLifecycle(IAccessControl permissions, IClubRewards rewar
         if (look != habbo.Look) {
             habbo.Look = look;
             using var connection = database.Connection();
-            connection.Execute("UPDATE users SET look = @look WHERE id = @id", new { id = habbo.Id, look });
+            ClubLifecycleStore.SaveLook(connection, habbo.Id, look);
             habbo.ProfileChanged();
             habbo.Client?.Send(new AvatarAspectUpdateComposer(look, habbo.Gender));
 
@@ -111,8 +110,7 @@ public sealed class ClubLifecycle(IAccessControl permissions, IClubRewards rewar
         var limit = ClubLimits.For(habbo.Access, "visitors", settings);
 
         using (var connection = database.Connection()) {
-            connection.Execute("UPDATE rooms SET users_max = LEAST(users_max, @limit), allow_hidewall = IF(@club, allow_hidewall, 0), wallthick = IF(@club, wallthick, 0), floorthick = IF(@club, floorthick, 0) WHERE owner = @id",
-                new { id = habbo.Id, limit, club = level > 0 });
+            ClubLifecycleStore.ApplyRoomLimits(connection, habbo.Id, limit, level > 0);
         }
 
         foreach (var room in rooms.GetRooms().Where(room => room.OwnerId == habbo.Id)) {

@@ -1,11 +1,11 @@
 using System.Data;
-using System.Reflection;
 using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using MySqlConnector;
+using Plus.Core.Composition;
 using Plus.Database;
 using Plus.Database.Migrator;
 using Plus.Plugin.Protocol;
@@ -931,17 +931,7 @@ public sealed class PluginStorageTests : IDisposable
     private static ServiceProvider Services()
     {
         var collection = new ServiceCollection();
-        var defaults = typeof(Program).GetField("_defaultTypes", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previous = defaults.GetValue(null);
-
-        try {
-            defaults.SetValue(null, new Dictionary<ServiceLifetime, IEnumerable<Type>> { [ServiceLifetime.Singleton] = [], [ServiceLifetime.Scoped] = [] });
-            typeof(Program).GetMethod("AddDefaultRules", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, [collection, typeof(Program).Assembly]);
-        }
-        finally {
-            defaults.SetValue(null, previous);
-        }
-
+        collection.AddGameServiceTypes();
         collection.RemoveAll<IDatabase>();
         collection.AddSingleton(TimeProvider.System);
         collection.AddOptions();

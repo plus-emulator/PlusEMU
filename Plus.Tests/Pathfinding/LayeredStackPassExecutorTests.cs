@@ -53,7 +53,7 @@ public partial class PlacedFurniRoomTests
         var claims = LayeredNavigation.Executor.Claims;
         Assert.True(claims.TryClaim(actor, overflow, ClaimKind.Roller, TargetOccupancy.None));
         ExecutorFloor(60, 3, 3).Definition.InteractionType = InteractionType.Banzaifloor;
-        LayeredNavigation.Inputs.Attach(_room.GetRoomItemHandler().GetItem(60));
+        LayeredNavigation.Inputs.Attach(Assert.IsType<Item>(_room.GetRoomItemHandler().GetItem(60)));
 
         using (RoomOwnerScope.Enter(_room)) {
             LayeredNavigation.ApplyDirty();

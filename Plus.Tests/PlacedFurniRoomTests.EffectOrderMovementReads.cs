@@ -46,7 +46,7 @@ public partial class PlacedFurniRoomTests
         var engine = typeof(WiredComponent).GetField("_engine", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(wired)!;
         engine.GetType().GetField("_effectOrderRandom", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(engine, new Random(0));
         _client.GetHabbo().Effects = new Plus.HabboHotel.Users.Effects.EffectsComponent(TimeProvider.System);
-        ((Plus.HabboHotel.Users.Effects.EffectsComponent)_client.GetHabbo().Effects).Init(_client.GetHabbo());
+        OwnerEffects.Init(_client.GetHabbo());
         var furniRead = read == "-120";
         var target = Furni(MrTarget, InteractionType.None, WiredBoxType.None);
         Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, target, 3, 3, 0, true, false, false));

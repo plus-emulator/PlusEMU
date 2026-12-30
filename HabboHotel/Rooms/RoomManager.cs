@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Collections.Concurrent;
-using Dapper;
 using Microsoft.Extensions.Logging;
 using Plus.Core;
 using Plus.Core.Language;
@@ -81,18 +80,24 @@ public class RoomManager : IRoomManager, IStartable
             if (fullPass) {
                 _cycleLastExecution = RoomCycle.Boundary(now, monotonicMs);
 
-                foreach (var (id, room) in _rooms) {
-                    _pendingFullRooms[id] = room;
-                }
-            }
+                var retrying = !_pendingFullRooms.IsEmpty;
 
-            // A busy fast pass must not discard the due walking tick for another 500 ms.
-            // Retry once the shared task slot is free, before admitting any more fast Wired work.
-            foreach (var pair in _pendingFullRooms) {
-                var room = pair.Value;
+                foreach (var pair in _rooms) {
+                    var room = pair.Value;
 
-                if (room.IsCrashed || room.MDisposed || RoomCycle.TryStart(room, room.ProcessRoom)) {
-                    _pendingFullRooms.TryRemove(pair);
+                    if (room.IsCrashed || room.MDisposed) {
+                        _pendingFullRooms.TryRemove(pair);
+                        continue;
+                    }
+
+                    RoomCycle.RequestFull(room);
+
+                    if (!RoomCycle.TryStartFull(room)) {
+                        _pendingFullRooms[pair.Key] = room;
+                    }
+                    else if (retrying) {
+                        _pendingFullRooms.TryRemove(pair);
+                    }
                 }
             }
 
@@ -101,12 +106,22 @@ public class RoomManager : IRoomManager, IStartable
                 _wiredLastExecution = RoomCycle.Boundary(now, monotonicMs, RoomCycle.WiredInterval);
 
                 if (!fullPass && !_fastWiredRooms.IsEmpty) {
-                    foreach (var room in _fastWiredRooms.Values) {
+                    foreach (var (_, room) in _fastWiredRooms) {
                         if (_pendingFullRooms.ContainsKey(room.Id)) {
                             continue;
                         }
 
                         RoomCycle.TryStart(room, room.ProcessWiredOnly);
+                    }
+                }
+            }
+
+            if (!fullPass && !_pendingFullRooms.IsEmpty) {
+                foreach (var pair in _pendingFullRooms) {
+                    var room = pair.Value;
+
+                    if (room.IsCrashed || room.MDisposed || RoomCycle.TryStartFull(room)) {
+                        _pendingFullRooms.TryRemove(pair);
                     }
                 }
             }
@@ -116,9 +131,6 @@ public class RoomManager : IRoomManager, IStartable
         }
     }
 
-    private const string SelectModel = "SELECT id, door_x AS DoorX, door_y AS DoorY, door_z AS DoorZ, door_dir AS DoorDir, " +
-        "heightmap, required_club_level AS RequiredClubLevel, required_permission AS RequiredPermission, wall_height AS WallHeight, half_scale AS HalfScale, camera_x AS CameraX, camera_y AS CameraY, camera_z AS CameraZ FROM room_models ";
-
     public int StartOrder => 20;
     public Task Start() => LoadModelsAsync();
 
@@ -127,7 +139,7 @@ public class RoomManager : IRoomManager, IStartable
     private async Task LoadModelsAsync()
     {
         using var connection = _database.Connection();
-        var models = await connection.QueryAsync<ModelRow>(SelectModel + "WHERE custom = FALSE");
+        var models = await RoomDefinitionStore.StandardModels(connection);
         _roomModels.Clear();
 
         foreach (var row in models) {
@@ -154,31 +166,14 @@ public class RoomManager : IRoomManager, IStartable
     private RoomModel? ReadCustomModel(string id)
     {
         using var connection = _database.Connection();
-        var row = connection.QuerySingleOrDefault<ModelRow>(SelectModel + "WHERE custom = TRUE AND id = @id LIMIT 1", new { id });
+        var row = RoomDefinitionStore.CustomModel(connection, id);
 
         return row == null ? null : CreateModel(row, true);
     }
 
-    private static RoomModel CreateModel(ModelRow row, bool custom) => new(row.Id, row.DoorX, row.DoorY, row.DoorZ,
+    private static RoomModel CreateModel(RoomDefinitionStore.ModelRow row, bool custom) => new(row.Id, row.DoorX, row.DoorY, row.DoorZ,
         row.DoorDir, row.Heightmap, row.RequiredClubLevel, row.WallHeight, custom, new(row.HalfScale, row.CameraX, row.CameraY, row.CameraZ))
     { RequiredPermission = row.RequiredPermission };
-
-    private sealed class ModelRow
-    {
-        public string Id { get; set; } = string.Empty;
-        public int DoorX { get; set; }
-        public int DoorY { get; set; }
-        public double DoorZ { get; set; }
-        public int DoorDir { get; set; }
-        public string Heightmap { get; set; } = string.Empty;
-        public int RequiredClubLevel { get; set; }
-        public string? RequiredPermission { get; set; }
-        public int WallHeight { get; set; }
-        public bool HalfScale { get; set; } = true;
-        public int CameraX { get; set; }
-        public int CameraY { get; set; }
-        public float CameraZ { get; set; }
-    }
 
     public void ReloadModel(string id)
     {
@@ -230,7 +225,7 @@ public class RoomManager : IRoomManager, IStartable
 
         try {
             room.GetWired().ObserveFastWork(null);
-            _fastWiredRooms.TryRemove(roomId, out _);
+            _fastWiredRooms.TryRemove(new KeyValuePair<uint, Room>(roomId, room));
             _pendingFullRooms.TryRemove(new KeyValuePair<uint, Room>(roomId, room));
             room.Dispose();
         }
@@ -325,7 +320,7 @@ public class RoomManager : IRoomManager, IStartable
                         _fastWiredRooms[roomId] = myInstance;
                     }
                     else {
-                        _fastWiredRooms.TryRemove(roomId, out _);
+                        _fastWiredRooms.TryRemove(new KeyValuePair<uint, Room>(roomId, myInstance));
                     }
                 });
                 room = myInstance;
@@ -366,7 +361,7 @@ public class RoomManager : IRoomManager, IStartable
     public List<Room> GetOnGoingRoomPromotions(int mode, int amount = 50)
     {
         if (mode == 17) {
-            return _rooms.Values.Where(x => x.HasActivePromotion && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.Promotion.StartedAt).Take(amount).ToList();
+            return _rooms.Values.Where(x => x.HasActivePromotion && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.Promotion?.StartedAt).Take(amount).ToList();
         }
 
         return _rooms.Values.Where(x => x.HasActivePromotion && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.UsersNow).Take(amount).ToList();
@@ -374,7 +369,7 @@ public class RoomManager : IRoomManager, IStartable
 
     public List<Room> GetPromotedRooms(int categoryId, int amount = 50)
     {
-        return _rooms.Values.Where(x => x.HasActivePromotion && x.Promotion.CategoryId == categoryId && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.Promotion.StartedAt)
+        return _rooms.Values.Where(x => x.Promotion?.CategoryId == categoryId && x.Access != RoomAccess.Invisible).OrderByDescending(x => x.Promotion?.StartedAt)
             .Take(amount).ToList();
     }
 
@@ -419,10 +414,8 @@ public class RoomManager : IRoomManager, IStartable
         }
 
         using var connection = _database.Connection();
-        var roomId = connection.QuerySingle<uint>(
-            "INSERT INTO `rooms` (`roomtype`,`caption`,`description`,`owner`,`model_name`,`category`,`users_max`,`trade_settings`,`wallpaper`,`floor`,`landscape`,`wallthick`,`floorthick`) " +
-            "VALUES ('private',@name,@description,@ownerId,@modelId,@category,@maxVisitors,@tradeSettings,@wallpaper,@floor,@landscape,@wallthick,@floorthick); SELECT LAST_INSERT_ID()",
-            new { name, description, ownerId = owner.Id, modelId = model.Id, category, maxVisitors, tradeSettings, wallpaper, floor, landscape, wallthick, floorthick });
+        var roomId = RoomDefinitionStore.Create(connection, owner, name, description, category, maxVisitors, tradeSettings, model, wallpaper, floor,
+            landscape, wallthick, floorthick);
         var data = new RoomData(roomId, name, model.Id, owner.Name, owner.Id, "", 0, "public", "open", 0, maxVisitors, category, description, string.Empty,
             floor, landscape, true, true, false, false, wallthick, floorthick, wallpaper, 1, 1, 1, 1, 1, 1, 1, 8, tradeSettings, true, true, true, true, true, true, true, 0, 0, true, model)
         {

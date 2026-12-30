@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -1215,7 +1216,7 @@ public sealed class RoomChatServiceTests
         }
         public void Register(string commandText, ICommandBase command) => throw new NotSupportedException();
         public void LogCommand(int userId, string data, string? machineId) => throw new NotSupportedException();
-        public bool TryGetCommand(string command, out ICommandBase? chatCommand)
+        public bool TryGetCommand(string command, [NotNullWhen(true)] out ICommandBase? chatCommand)
         {
             chatCommand = null;
 
@@ -1246,7 +1247,7 @@ public sealed class RoomChatServiceTests
     {
         public void Init() { }
         public IReadOnlyList<int> GetAllowedStyleIds(Plus.HabboHotel.Permissions.UserAccess access) => [0, 1, 2, 3];
-        public bool TryGetStyle(int id, out ChatStyle? style)
+        public bool TryGetStyle(int id, [NotNullWhen(true)] out ChatStyle? style)
         {
             style = new(id, "test", "");
 

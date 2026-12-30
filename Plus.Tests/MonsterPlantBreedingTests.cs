@@ -47,6 +47,7 @@ public sealed class MonsterPlantBreedingTests
         Assert.False(world.Own.PetData!.Plant!.CanBreed);
         Assert.False(world.Other.PetData!.Plant!.CanBreed);
         Assert.Equal((0, Now.AddDays(2)), (world.Own.PetData.Plant.Rarity, world.Own.PetData.Plant.WellbeingUntil));
+        Assert.NotNull(world.Client.GetHabbo().Inventory);
         var seed = Assert.Single(world.Client.GetHabbo().Inventory.Furniture.GetItems);
         Assert.Equal((900u, 1), (seed.Id, MonsterPlantSeedRarity.Of(seed.ExtraData)));
     }
@@ -145,7 +146,9 @@ public sealed class MonsterPlantBreedingTests
         await world.Request(0, 21, 22);
         world.Sent.Clear();
 
+        Assert.NotNull(world.Own.BotAi);
         world.Own.BotAi.OnTimerTick();
+        Assert.NotNull(world.Other.BotAi);
         world.Other.BotAi.OnTimerTick();
 
         Assert.DoesNotContain(world.Sent, p => p.Header == ServerPacketHeader.PetStatusUpdateComposer);
@@ -204,6 +207,8 @@ public sealed class MonsterPlantBreedingTests
         await world.Request(state, own, other);
 
         Assert.Empty(world.Store.Bred);
+        Assert.NotNull(world.Client.GetHabbo().Inventory);
+        Assert.NotNull(world.Client.GetHabbo().Inventory);
         Assert.Empty(world.Client.GetHabbo().Inventory.Furniture.GetItems);
         Assert.DoesNotContain(world.Sent, p => p.Header is ServerPacketHeader.PetBreedingResultComposer or ServerPacketHeader.PetStatusUpdateComposer);
     }
@@ -219,6 +224,8 @@ public sealed class MonsterPlantBreedingTests
         Assert.Single(world.Store.Bred);
         Assert.True(world.Own.PetData!.Plant!.CanBreed);
         Assert.True(world.Other.PetData!.Plant!.CanBreed);
+        Assert.NotNull(world.Client.GetHabbo().Inventory);
+        Assert.NotNull(world.Client.GetHabbo().Inventory);
         Assert.Empty(world.Client.GetHabbo().Inventory.Furniture.GetItems);
         Assert.Empty(world.Sent);
     }
@@ -335,6 +342,7 @@ public sealed class MonsterPlantBreedingTests
         var speeches = new List<RandomSpeech>();
         var user = room.GetRoomUserManager().DeployBot(new(petId, room.RoomId, "pet", "stand", name, "", pet.Look, x, y, 0, 0, 0, 0, 0, 0,
             ref speeches, "", 0, 1, false, 0, false, 0), pet);
+        Assert.NotNull(user.BotAi);
         user.BotAi.OnSelfEnterRoom();
         user.UpdateNeeded = false;
 

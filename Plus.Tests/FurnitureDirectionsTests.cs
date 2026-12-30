@@ -211,6 +211,15 @@ public class FurnitureDirectionsTests
         Assert.Equal(expected, rotation);
     }
 
+    [Fact]
+    public void InteriorTilesRepeatInLengthThenWidthOrder()
+    {
+        var tiles = Gamemap.GetAffectedTiles(3, 2, 5, 7, 1);
+
+        Assert.Equal(new[] { (6, 7, 1), (6, 8, 1), (7, 7, 2), (7, 8, 2), (5, 8, 1), (6, 8, 1), (7, 8, 2) },
+            tiles.Values.Select(tile => (tile.X, tile.Y, tile.Z)));
+    }
+
     // The client rounds a diagonal up to the next quarter turn.
     [Theory]
     [InlineData(1, 2)]

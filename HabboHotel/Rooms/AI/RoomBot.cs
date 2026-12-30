@@ -30,7 +30,7 @@ public class RoomBot
     public List<RandomSpeech> RandomSpeech;
     public uint RoomId;
 
-    public RoomUser RoomUser;
+    public RoomUser? RoomUser;
     public int Rot;
     public int SpeakingInterval;
     public int VirtualId;
@@ -64,7 +64,6 @@ public class RoomBot
         MaxX = maxX;
         MaxY = maxY;
         VirtualId = -1;
-        RoomUser = null;
         DanceId = dance;
         LoadRandomSpeech(speeches);
         OwnerId = ownerId;
@@ -87,6 +86,7 @@ public class RoomBot
 
     public int ChatBubble { get; set; }
 
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(RandomSpeech))]
     public void LoadRandomSpeech(List<RandomSpeech> speeches)
     {
         RandomSpeech = new();

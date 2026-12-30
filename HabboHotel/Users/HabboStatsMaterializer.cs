@@ -1,7 +1,3 @@
-using System.Runtime.CompilerServices;
-
-[assembly: InternalsVisibleTo("Plus.Tests")]
-
 namespace Plus.HabboHotel.Users;
 
 internal static class HabboStatsMaterializer

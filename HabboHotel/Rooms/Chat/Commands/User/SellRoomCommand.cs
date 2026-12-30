@@ -1,5 +1,4 @@
 using Plus.Database;
-using Dapper;
 using Plus.HabboHotel.GameClients;
 
 namespace Plus.HabboHotel.Rooms.Chat.Commands.User;
@@ -49,16 +48,16 @@ internal class SellRoomCommand : IChatCommand
         }
 
         using var connection = _database.Connection();
-        connection.Execute("UPDATE rooms SET sale_price=@price WHERE id=@roomId LIMIT 1", new { price, roomId = room.Id });
+        RoomCommandStore.SetSalePrice(connection, room.Id, price);
         session.SendNotification(
             "Your room is now up for sale. The the current room visitors have been alerted, any item that belongs to you in this room will be transferred to the new owner once purchased. Other items shall be ejected.");
 
         foreach (var user in room.GetRoomUserManager().GetRoomUsers()) {
-            if (user == null || user.GetClient() == null) {
+            if (user == null || user.GetClient() is not { } client) {
                 continue;
             }
 
-            user.GetClient().SendWhisper($"Attention! This room has been put up for sale, you can buy it now for {price} credits! Use the :buyroom command.");
+            client.SendWhisper($"Attention! This room has been put up for sale, you can buy it now for {price} credits! Use the :buyroom command.");
         }
     }
 }

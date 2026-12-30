@@ -12,7 +12,8 @@ public class Freeze
 {
     private readonly ConcurrentDictionary<uint, Item> _freezeBlocks;
     private readonly ConcurrentDictionary<uint, Item> _freezeTiles;
-    private Room _room;
+    private readonly Room _room;
+    private bool _disposed;
 
     public Freeze(Room room)
     {
@@ -67,7 +68,7 @@ public class Freeze
     // A player without a team on the field when a game starts gets effect 4 and leaves through an exit.
     private void ClearField()
     {
-        var field = _freezeTiles.Values.Select(tile => tile.Coordinate).ToHashSet();
+        var field = _freezeTiles.Values.Select(tile => tile.Position).ToHashSet();
 
         foreach (var user in _room.GetRoomUserManager().GetUserList().ToList()) {
             if (!user.IsBot && user.Team == Team.None && user.FreezeExitTicks == 0
@@ -137,7 +138,7 @@ public class Freeze
         }
 
         if (!userTriggered) {
-            _room.GetWired().TriggerEvent(WiredBoxType.TriggerGameEnds, null);
+            _room.GetWired().TriggerEvent(WiredBoxType.TriggerGameEnds);
         }
     }
 
@@ -313,7 +314,7 @@ public class Freeze
             user.ShieldActive = false;
             user.ShieldCounter = 11;
             _room.GetGameManager().AddPointToTeam(user.Team, 40, user);
-            user.GetClient().Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
+            user.GetClient()?.Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
         }
     }
 
@@ -331,7 +332,7 @@ public class Freeze
             _ => (Straight, 3)
         };
         var reached = new Dictionary<Point, int>();
-        var centre = item.Coordinate;
+        var centre = item.Position;
 
         if (SquareGotFreezeTile(GetItemsForSquare(centre))) {
             reached[centre] = 0;
@@ -448,7 +449,7 @@ public class Freeze
                         _room.GetGameManager().AddPointToTeam(user.Team, 10, user);
                     }
 
-                    user.GetClient().Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
+                    user.GetClient()?.Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
                     break;
                 }
             case FreezePowerUp.Shield: {
@@ -499,7 +500,7 @@ public class Freeze
 
     private void HandleUserFreeze(Point point, int delay)
     {
-        if (_room == null) {
+        if (_disposed) {
             return;
         }
 
@@ -526,7 +527,7 @@ public class Freeze
 
         _room.GetGameManager().AddPointToTeam(user.Team, -10, user);
         user.ApplyEffect(12, delay);
-        user.GetClient().Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
+        user.GetClient()?.Send(new GamePlayerValueComposer(user.VirtualId, user.FreezeLives));
     }
 
     private List<Item> GetItemsForSquare(Point point) => _room.GetGameMap().GetCoordinatedItems(point);
@@ -555,7 +556,7 @@ public class Freeze
 
     public void Dispose()
     {
-        _room = null;
+        _disposed = true;
         ExitTeleports.Clear();
         _freezeTiles.Clear();
         _freezeBlocks.Clear();

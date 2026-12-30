@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -571,7 +572,7 @@ public class GroupManagementTests : IDisposable
 
     private sealed class RecordingConnection(RecordingDatabase database) : IDbConnection
     {
-        public string ConnectionString { get; set; } = "";
+        [AllowNull] public string ConnectionString { get; set => field = value ?? ""; } = "";
         public int ConnectionTimeout => 1;
         public string Database => "";
         public ConnectionState State { get; private set; } = ConnectionState.Open;
@@ -595,7 +596,7 @@ public class GroupManagementTests : IDisposable
 
     private sealed class RecordingCommand(RecordingDatabase database) : IDbCommand
     {
-        public string CommandText { get; set; } = "";
+        [AllowNull] public string CommandText { get; set => field = value ?? ""; } = "";
         public int CommandTimeout { get; set; }
         public CommandType CommandType { get; set; } = CommandType.Text;
         public IDbConnection? Connection { get; set; }
@@ -733,9 +734,9 @@ public class GroupManagementTests : IDisposable
 
     private sealed class RecordingParameters : List<RecordingParameter>, IDataParameterCollection
     {
-        public object? this[string parameterName]
+        public object this[string parameterName]
         {
-            get => Find(parameter => parameter.ParameterName == parameterName);
+            get => Find(parameter => parameter.ParameterName == parameterName) ?? throw new IndexOutOfRangeException(parameterName);
             set => throw new NotSupportedException();
         }
         public bool Contains(string parameterName) => this.Any(parameter => parameter.ParameterName == parameterName);
@@ -751,8 +752,8 @@ public class GroupManagementTests : IDisposable
         public DbType DbType { get; set; }
         public ParameterDirection Direction { get; set; }
         public bool IsNullable => true;
-        public string ParameterName { get; set; } = "";
-        public string SourceColumn { get; set; } = "";
+        [AllowNull] public string ParameterName { get; set => field = value ?? ""; } = "";
+        [AllowNull] public string SourceColumn { get; set => field = value ?? ""; } = "";
         public DataRowVersion SourceVersion { get; set; }
         public object? Value { get; set; }
     }

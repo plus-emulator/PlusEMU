@@ -295,7 +295,7 @@ public sealed class WiredRemainderG4VariableTests
         Assert.True(world.Hall.Mutate(User(210), Player, WiredVariableMutation.Give, 25, world.HallFrame));
 
         Assert.Empty(world.Durable.GetHolders(210));
-        Assert.Empty(world.Hall.GetStoredHolders(210).Where(entry => entry.Key.DefinitionId == 210 && entry.Key.HolderId != Player.StableId));
+        Assert.DoesNotContain(world.Hall.GetStoredHolders(210), entry => entry.Key.DefinitionId == 210 && entry.Key.HolderId != Player.StableId);
         Assert.Single(world.Hall.GetStoredHolders(10));
     }
 
@@ -325,7 +325,7 @@ public sealed class WiredRemainderG4VariableTests
         Assert.False(world.Hall.Mutate(User(216), Player, WiredVariableMutation.Give, 1, world.HallFrame));
         Assert.Null(world.Hall.Read(User(218), Player, world.HallFrame));
         Assert.False(world.Hall.Mutate(User(218), Player, WiredVariableMutation.Give, 1, world.HallFrame));
-        Assert.Empty(world.Hall.DrainChanges().Where(change => change.Key.DefinitionId is 216 or 217 or 218));
+        Assert.DoesNotContain(world.Hall.DrainChanges(), change => change.Key.DefinitionId is 216 or 217 or 218);
     }
 
     [Fact]

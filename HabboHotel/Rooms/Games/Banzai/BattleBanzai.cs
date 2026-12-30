@@ -12,9 +12,9 @@ namespace Plus.HabboHotel.Rooms.Games.Banzai;
 
 public class BattleBanzai
 {
-    private ConcurrentDictionary<uint, Item> _banzaiTiles;
-    private ConcurrentDictionary<uint, Item> _pucks;
-    private Room _room;
+    private readonly ConcurrentDictionary<uint, Item> _banzaiTiles;
+    private readonly ConcurrentDictionary<uint, Item> _pucks;
+    private readonly Room _room;
     private readonly TimeProvider _clock;
     private readonly IAchievementManager _achievements;
     private DateTimeOffset? _startedAt;
@@ -96,7 +96,7 @@ public class BattleBanzai
 
         ResetTiles();
         IsBanzaiActive = true;
-        _room.GetWired().TriggerEvent(WiredBoxType.TriggerGameStarts, null);
+        _room.GetWired().TriggerEvent(WiredBoxType.TriggerGameStarts);
 
         foreach (var user in _room.GetRoomUserManager().GetRoomUsers()) {
             user.LockedTilesCount = 0;
@@ -129,7 +129,7 @@ public class BattleBanzai
         _room.GetGameManager().StopGame(now);
 
         if (!triggeredByUser) {
-            _room.GetWired().TriggerEvent(WiredBoxType.TriggerGameEnds, null);
+            _room.GetWired().TriggerEvent(WiredBoxType.TriggerGameEnds);
         }
 
         var winners = _room.GetGameManager().GetWinningTeam();
@@ -149,65 +149,40 @@ public class BattleBanzai
         _blinking = winners == Team.None ? [] : [.. _banzaiTiles.Values.Where(tile => tile.Team == winners && tile.Value == 3)];
         _blinksLeft = _blinking.Count > 0 ? 10 : 0;
 
-        if (winners != Team.None) {
-            foreach (var user in _room.GetRoomUserManager().GetRoomUsers().ToList()) {
-                if (user.Team != Team.None) {
-                    if (awardsProgress) {
-                        _achievements.ProgressAchievement(user.GetClient(), "ACH_BattleBallTilesLocked", user.LockedTilesCount);
-                        _achievements.ProgressAchievement(user.GetClient(), "ACH_BattleBallPlayer", 1);
-                    }
-                }
+        if (winners == Team.None) {
+            return;
+        }
 
-                if (winners == Team.Blue) {
-                    if (user.CurrentEffect == 35) {
-                        if (awardsProgress) {
-                            _achievements.ProgressAchievement(user.GetClient(), "ACH_BattleBallWinner", 1);
-                        }
+        var winningEffect = (int)winners + 32;
 
-                        _room.SendPacket(new ActionComposer(user.VirtualId, 1));
-                    }
-                }
-                else if (winners == Team.Red) {
-                    if (user.CurrentEffect == 33) {
-                        if (awardsProgress) {
-                            _achievements.ProgressAchievement(user.GetClient(), "ACH_BattleBallWinner", 1);
-                        }
-
-                        _room.SendPacket(new ActionComposer(user.VirtualId, 1));
-                    }
-                }
-                else if (winners == Team.Green) {
-                    if (user.CurrentEffect == 34) {
-                        if (awardsProgress) {
-                            _achievements.ProgressAchievement(user.GetClient(), "ACH_BattleBallWinner", 1);
-                        }
-
-                        _room.SendPacket(new ActionComposer(user.VirtualId, 1));
-                    }
-                }
-                else if (winners == Team.Yellow) {
-                    if (user.CurrentEffect == 36) {
-                        if (awardsProgress) {
-                            _achievements.ProgressAchievement(user.GetClient(), "ACH_BattleBallWinner", 1);
-                        }
-
-                        _room.SendPacket(new ActionComposer(user.VirtualId, 1));
-                    }
-                }
+        foreach (var user in _room.GetRoomUserManager().GetRoomUsers().ToList()) {
+            if (awardsProgress && user.Team != Team.None && user.GetClient() is { } player) {
+                _achievements.ProgressAchievement(player, "ACH_BattleBallTilesLocked", user.LockedTilesCount);
+                _achievements.ProgressAchievement(player, "ACH_BattleBallPlayer", 1);
             }
+
+            if (user.CurrentEffect != winningEffect) {
+                continue;
+            }
+
+            if (awardsProgress && user.GetClient() is { } winner) {
+                _achievements.ProgressAchievement(winner, "ACH_BattleBallWinner", 1);
+            }
+
+            _room.SendPacket(new ActionComposer(user.VirtualId, 1));
         }
     }
 
     internal bool HasMinimumPlayTimeAt(DateTimeOffset now) =>
         _startedAt is { } startedAt && now - startedAt > TimeSpan.FromSeconds(5);
 
-    public void MovePuck(Item item, GameClient mover, int newX, int newY, Team team)
+    public void MovePuck(Item item, GameClient? mover, int newX, int newY, Team team)
     {
         if (!_room.GetGameMap().ItemCanBePlaced(newX, newY)) {
             return;
         }
 
-        var oldRoomCoord = item.Coordinate;
+        var oldRoomCoord = item.Position;
 
         if (oldRoomCoord.X == newX && oldRoomCoord.Y == newY) {
             return;
@@ -220,13 +195,8 @@ public class BattleBanzai
         _room.SendPacket(new SlideObjectBundleComposer(item.GetX, item.GetY, item.GetZ, newX, newY, newZ, 0, 0, item.Id));
         _room.GetRoomItemHandler().SetFloorItem(mover, item, newX, newY, item.Rotation, false, false, false);
 
-        if (mover == null || mover.GetHabbo() == null) {
-            return;
-        }
-
-        var user = mover.GetHabbo().CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(mover.GetHabbo().Id);
-
-        if (IsBanzaiActive) {
+        if (IsBanzaiActive && mover?.GetHabbo() is { } player && player.CurrentRoom == _room &&
+            _room.GetRoomUserManager().GetRoomUserByHabbo(player.Id) is { } user) {
             HandleBanzaiTiles(new(newX, newY), team, user);
         }
     }
@@ -309,12 +279,12 @@ public class BattleBanzai
         var lockedBy = new Dictionary<Point, Team>();
 
         foreach (var item in floors.Where(item => item.Value == 3)) {
-            lockedBy[item.Coordinate] = item.Team;
+            lockedBy[item.Position] = item.Team;
         }
 
-        var enclosed = BanzaiEnclosure.EnclosedTiles(floors.Select(item => item.Coordinate).ToHashSet(), lockedBy, team).ToHashSet();
+        var enclosed = BanzaiEnclosure.EnclosedTiles(floors.Select(item => item.Position).ToHashSet(), lockedBy, team).ToHashSet();
 
-        foreach (var item in floors.Where(item => item.Value < 3 && enclosed.Contains(item.Coordinate))) {
+        foreach (var item in floors.Where(item => item.Value < 3 && enclosed.Contains(item.Position))) {
             item.Value = 3;
             item.Team = team;
             ShowState(item);
@@ -349,9 +319,5 @@ public class BattleBanzai
     {
         _banzaiTiles.Clear();
         _pucks.Clear();
-
-        _room = null;
-        _banzaiTiles = null;
-        _pucks = null;
     }
 }

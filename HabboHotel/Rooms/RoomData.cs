@@ -120,28 +120,28 @@ public class RoomData
     }
 
     public uint Id { get; set; }
-    public string Name { get; set; }
-    public string ModelName { get; set; }
-    public string OwnerName { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string ModelName { get; set; } = string.Empty;
+    public string OwnerName { get; set; } = string.Empty;
     public int OwnerId { get; set; }
     public int OwnerAccountLevel { get; set; } = Users.Habbo.DefaultAccountLevel;
-    public string Password { get; set; }
+    public string Password { get; set; } = string.Empty;
     public int Score { get; set; }
     public RoomAccess Access { get; set; }
-    public string Type { get; set; }
+    public string Type { get; set; } = string.Empty;
     public int UsersMax { get; set; }
     public int UsersNow { get; set; }
     public int Category { get; set; }
-    public string Description { get; set; }
-    public string Floor { get; set; }
-    public string Landscape { get; set; }
+    public string Description { get; set; } = string.Empty;
+    public string Floor { get; set; } = string.Empty;
+    public string Landscape { get; set; } = string.Empty;
     public bool AllowPets { get; set; }
     public bool AllowPetsEating { get; set; }
     public bool RoomBlockingEnabled { get; set; }
     public bool Hidewall { get; set; }
     public int WallThickness { get; set; }
     public int FloorThickness { get; set; }
-    public string Wallpaper { get; set; }
+    public string Wallpaper { get; set; } = string.Empty;
     public int WhoCanMute { get; set; }
     public int WhoCanBan { get; set; }
     public int WhoCanKick { get; set; }
@@ -170,7 +170,7 @@ public class RoomData
 
     public RoomModel Model { get; set; }
 
-    public RoomPromotion Promotion { get; set; }
+    public RoomPromotion? Promotion { get; set; }
 
     public Group? Group
     {

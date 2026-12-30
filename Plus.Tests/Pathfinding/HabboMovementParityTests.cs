@@ -317,7 +317,7 @@ public partial class PlacedFurniRoomTests
     private void HabboParityMove(uint id, int x, int y)
     {
         var z = y <= 6 ? 1d : x <= 6 && y >= 9 ? 0.01 : 0d;
-        Assert.True(_room.GetRoomItemHandler().SetFloorItem(_room.GetRoomItemHandler().GetItem(id), x, y, z));
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(Assert.IsType<Item>(_room.GetRoomItemHandler().GetItem(id)), x, y, z));
     }
 
     private List<(int X, int Y, double Z)> HabboParityWalk(RoomUser actor, int x, int y,

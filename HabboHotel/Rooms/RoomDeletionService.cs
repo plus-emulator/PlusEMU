@@ -1,8 +1,9 @@
+using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
-using Dapper;
-using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Users.Authentication;
+using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -12,67 +13,112 @@ public interface IRoomDeletionService
     void Delete(Room room);
 }
 
-public sealed class RoomDeletionService : IRoomDeletionService
+public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager rooms, IRoomDeletionStore store,
+    IAccountSessionGate accounts, ILogger<RoomDeletionService>? logger = null) : IRoomDeletionService
 {
-    private readonly IGameClientManager _clientManager;
-    private readonly IRoomManager _roomManager;
-    private readonly IDatabase _database;
-
-    public RoomDeletionService(IGameClientManager clientManager, IRoomManager roomManager, IDatabase database)
-    {
-        _clientManager = clientManager;
-        _roomManager = roomManager;
-        _database = database;
-    }
-
     public void Delete(Room room)
     {
         var roomId = room.Id;
-        var itemsToRemove = new List<Item>();
 
-        foreach (var item in room.GetRoomItemHandler().GetWallAndFloor.ToList()) {
-            if (item == null) {
-                continue;
-            }
-
-            itemsToRemove.Add(item);
+        if (room.GetRoomItemHandler() is not { } handler || !handler.TryBeginDeletion()) {
+            return;
         }
 
-        using (var connection = _database.Connection()) {
-            connection.Open();
-            using var transaction = connection.BeginTransaction();
-            connection.Execute("UPDATE room_music_players player JOIN items item ON item.id=player.item_id SET player.started_at=NULL,player.version=player.version+1,item.extra_data='0' WHERE item.room_id=@roomId", new { roomId }, transaction);
-            connection.Execute("UPDATE items SET room_id=0 WHERE room_id=@roomId", new { roomId }, transaction);
-            // Bots and pets go back to their owners' inventories too.
-            connection.Execute("UPDATE bots SET room_id=0 WHERE room_id=@roomId", new { roomId }, transaction);
-            connection.Execute("DELETE FROM user_roomvisits WHERE room_id=@roomId", new { roomId }, transaction);
-            connection.Execute("DELETE FROM user_favorites WHERE room_id=@roomId", new { roomId }, transaction);
-            connection.Execute("DELETE FROM room_rights WHERE room_id=@roomId", new { roomId }, transaction);
-            connection.Execute("UPDATE users_settings SET home_room=0 WHERE home_room=@roomId", new { roomId }, transaction);
-            connection.Execute("DELETE FROM rooms WHERE id=@roomId LIMIT 1", new { roomId }, transaction);
-            transaction.Commit();
+        Item[] items;
+        IReadOnlyDictionary<uint, int> owners;
+
+        try {
+            items = handler.GetWallAndFloor.Where(item => item is { IsTemporary: false }).ToArray();
+            owners = store.Delete(roomId);
+        }
+        catch {
+            handler.CancelDeletion();
+            throw;
         }
 
-        foreach (var item in itemsToRemove) {
-            if (Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
-                item.LegacyDataString = "0";
+        try {
+            var returns = owners.GroupBy(pair => pair.Value)
+                .ToDictionary(group => group.Key, group => new ReturnedFurniture(group.Select(pair => pair.Key).ToArray()));
+
+            foreach (var item in items) {
+                try {
+                    var ownerId = owners.GetValueOrDefault(item.Id);
+
+                    if (Detach(handler, item, ownerId)) {
+                        Publish(ownerId, item, returns[ownerId]);
+                    }
+                }
+                catch (Exception error) {
+                    logger?.LogError(error, "Could not return item {ItemId} after deleting room {RoomId}", item.Id, roomId);
+                }
+            }
+        }
+        finally {
+            rooms.UnloadRoom(roomId);
+        }
+    }
+
+    private bool Detach(RoomItemHandling handler, Item item, int ownerId)
+    {
+        if (Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
+            item.LegacyDataString = "0";
+        }
+
+        var client = ownerId > 0 && item.OwnerId == ownerId ? clients.GetClientByUserId(ownerId) : null;
+        var owner = client?.GetHabbo();
+        var inventory = owner?.Id == ownerId ? owner.Inventory : null;
+
+        return handler.RemoveFurniture(inventory == null ? null! : client!, item, transfer: null)
+            && ownerId > 0 && item.OwnerId == ownerId;
+    }
+
+    private void Publish(int ownerId, Item item, ReturnedFurniture batch)
+    {
+        GameClient? client;
+
+        using (accounts.Enter(ownerId)) {
+            client = clients.GetClientByUserId(ownerId);
+            var owner = client?.GetHabbo();
+
+            if (client == null || owner?.Id != ownerId || owner.Inventory == null) {
+                return;
             }
 
-            var targetClient = _clientManager.GetClientByUserId(item.UserId);
+            lock (owner.WalletSync) {
+                if (owner.AccessClosed || !ReferenceEquals(client.GetHabbo(), owner)) {
+                    return;
+                }
 
-            // An owner whose inventory is not loaded is handled like an offline one: the item moves in storage only.
-            if (targetClient?.GetHabbo()?.Inventory is { } targetInventory) //Again, do we have an active client?
-            {
-                room.GetRoomItemHandler().RemoveFurniture(targetClient, item.Id);
-                targetInventory.Furniture.AddItem(item.ToInventoryItem());
-                targetClient.Send(new FurniListUpdateComposer());
-            }
-            else //No, query time.
-            {
-                room.GetRoomItemHandler().RemoveFurniture(null, item.Id);
+                var inventory = owner.Inventory.Furniture;
+
+                if (!batch.CanReturn(store, ownerId, inventory, item.Id) || !inventory.AddItem(item.ToInventoryItem())) {
+                    return;
+                }
             }
         }
 
-        _roomManager.UnloadRoom(roomId);
+        client.Send(new FurniListUpdateComposer());
+    }
+
+    private sealed class ReturnedFurniture(uint[] ids)
+    {
+        private FurnitureInventoryComponent? _inventory;
+        private long _removalVersion;
+        private IReadOnlySet<uint>? _available;
+
+        public bool CanReturn(IRoomDeletionStore store, int ownerId, FurnitureInventoryComponent inventory, uint id)
+        {
+            // A clear or login between two notifications invalidates the batch.
+            var version = inventory.RemovalVersion;
+
+            if (_available == null || !ReferenceEquals(inventory, _inventory) || version != _removalVersion) {
+                var pending = ids.Where(candidate => !inventory.HasItem(candidate)).ToArray();
+                _available = pending.Length == 0 ? new HashSet<uint>() : store.AvailableReturnedIds(ownerId, pending);
+                _inventory = inventory;
+                _removalVersion = version;
+            }
+
+            return _available.Contains(id);
+        }
     }
 }

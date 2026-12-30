@@ -5,7 +5,7 @@ namespace Plus.PluginHost;
 /// <summary>The entry point of a plugin process.</summary>
 public static class PluginHostProgram
 {
-    public const string Switch = "--plugin-host";
+    public const string Switch = Plugin.Protocol.PluginProcess.Switch;
 
     /// <summary>
     /// Runs until the emulator asks to stop or the connection ends. Returns the exit code.

@@ -1,5 +1,4 @@
 using Plus.HabboHotel.Permissions;
-using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 
@@ -50,7 +49,7 @@ internal class SetMaxCommand : IChatCommand
 
             room.UsersMax = maxAmount;
             using var connection = _database.Connection();
-            connection.Execute("UPDATE rooms SET users_max=@maxAmount WHERE id=@roomId LIMIT 1", new { maxAmount, roomId = room.Id });
+            RoomCommandStore.SetVisitorLimit(connection, room.Id, maxAmount);
         }
         else {
             session.SendWhisper("Invalid amount, please enter a valid number.");

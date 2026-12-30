@@ -4,6 +4,7 @@
 		<Nullable>enable</Nullable>
 		<TargetFramework>net11.0</TargetFramework>
 		<Configurations>Debug;Release</Configurations>
+		<ServerGarbageCollection Condition="'$(Configuration)' == 'Release'">true</ServerGarbageCollection>
 		<OutputType>Exe</OutputType>
 		<RootNamespace>Plus</RootNamespace>
 		<AssemblyName>Plus Emulator</AssemblyName>
@@ -13,15 +14,20 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<InternalsVisibleTo Include="Plus.Tests" />
-	</ItemGroup>
-
-	<ItemGroup>
-		<!-- Kestrel hosts the login API (Communication/Http). -->
+		<!-- Kestrel hosts game WebSockets and the login API. -->
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 
+	<Import Project="Plus.Handlers\HandlerSources.props" />
+	<Import Project="Plus.Game\GameSources.props" />
+	<Import Project="Plus.Domain\DomainSources.props" />
+	<Import Project="Plus.Protocol\ProtocolSources.props" />
+
 	<ItemGroup>
+		<Compile Remove="@(HandlerSource);@(GameSource);@(DomainSource);@(ProtocolSource)" />
+		<Compile Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**;Plus.Handlers\**" />
+		<EmbeddedResource Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**;Plus.Handlers\**" />
+		<None Remove="Database\bin\**;Database\obj\**;Database\Plus.Database.csproj;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**;Plus.Handlers\**" />
 		<Compile Remove="tools\**" />
 		<Compile Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
 		<EmbeddedResource Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
@@ -35,21 +41,11 @@
 		<!-- The Web API docs page (Communication/Http/WebApiDocsEndpoints.cs) with swagger-ui-dist 5.32.4 (Apache-2.0, see its LICENSE). -->
 		<EmbeddedResource Include="Communication\Http\ApiDocs\index.html;Communication\Http\ApiDocs\swagger-ui-init.js;Communication\Http\ApiDocs\openapi.json" LogicalName="Plus.ApiDocs.%(Filename)%(Extension)" />
 		<EmbeddedResource Include="Communication\Http\ApiDocs\swagger-ui-dist\swagger-ui.css;Communication\Http\ApiDocs\swagger-ui-dist\swagger-ui-bundle.js;Communication\Http\ApiDocs\swagger-ui-dist\swagger-ui-standalone-preset.js;Communication\Http\ApiDocs\swagger-ui-dist\favicon-16x16.png;Communication\Http\ApiDocs\swagger-ui-dist\favicon-32x32.png" LogicalName="Plus.ApiDocs.swagger-ui-dist.%(Filename)%(Extension)" />
-		<!-- Habbo's metadata for the built-in (@) and smart (~) variable catalogue rows (WiredNativeCatalogProjection.Builtins). -->
-		<EmbeddedResource Include="HabboHotel\Items\Wired\Variables\WiredBuiltinCatalogue.json" LogicalName="Plus.Wired.BuiltinCatalogue.json" />
-		<!-- Each floor furni's directions from its .hab asset. -->
-		<EmbeddedResource Include="HabboHotel\Items\FurnitureDirections.tsv" LogicalName="Plus.Items.FurnitureDirections.tsv" />
-		<!-- Schema migrations the emulator applies at startup (Database/Migrator), and the schema for an empty database. -->
-		<EmbeddedResource Include="Database\Migrations\*.sql" LogicalName="Plus.Migrations.%(Filename)%(Extension)" />
-		<EmbeddedResource Include="Resources\SQLs\Updates\*.sql" LogicalName="Plus.Migrations.Updates.%(Filename)%(Extension)" />
-		<EmbeddedResource Include="Database\FreshInstall.sql" LogicalName="Plus.Database.FreshInstall.sql" />
 	</ItemGroup>
 
 	<ItemGroup>
 		<PackageReference Include="Dapper" Version="2.0.123" />
-		<PackageReference Include="Dapper.Contrib" Version="2.0.78" />
 		<PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="2.2.1" />
-		<PackageReference Include="MySqlConnector" Version="2.2.5" />
 		<PackageReference Include="NetCoreServer" Version="7.0.0" />
 		<PackageReference Include="NLog" Version="5.1.1" />
 		<PackageReference Include="NLog.Extensions.Logging" Version="5.2.1" />
@@ -57,18 +53,19 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="Plus.Handlers\Plus.Handlers.csproj" />
+		<ProjectReference Include="Plus.Game\Plus.Game.csproj" />
+		<ProjectReference Include="Plus.Domain\Plus.Domain.csproj" />
+		<ProjectReference Include="Plus.Protocol\Plus.Protocol.csproj" />
+		<ProjectReference Include="Plus.Transport\Plus.Transport.csproj" />
+		<ProjectReference Include="Database\Plus.Database.csproj" />
 		<ProjectReference Include="Plus.Plugin.Protocol\Plus.Plugin.Protocol.csproj" />
 		<ProjectReference Include="Plus.PluginHost\Plus.PluginHost.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
-		<Reference Include="HabboEncryption">
-			<HintPath>Resources\libs\HabboEncryption.dll</HintPath>
-		</Reference>
-	</ItemGroup>
-
-	<ItemGroup>
-		<None Update="LICENSE;README.md">
+		<None Include="docs\architecture.md;Plus.Tests\Performance\*.md" />
+		<None Update="LICENSE;README.md;CONTRIBUTING.md;docs\architecture.md;Plus.Tests\Performance\*.md">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
 			<ExcludeFromSingleFile>true</ExcludeFromSingleFile>
@@ -94,11 +91,4 @@
 			<TargetPath>snowstorm\%(Filename)%(Extension)</TargetPath>
 		</ContentWithTargetPath>
 	</ItemGroup>
-
-	<Target Name="PostBuild" AfterTargets="PostBuildEvent" Condition=" '$(OS)' == 'Windows_NT' ">
-		<Exec Command="powershell -Command '[Environment]::SetEnvironmentVariable(&quot;PLUS_EMULATOR_HOME&quot;, &quot;$([System.IO.Path]::GetFullPath('$(OutDir)'))&quot;, [System.EnvironmentVariableTarget]::Machine)'" />
-	</Target>
-	<Target Name="PreBuild" BeforeTargets="PreBuildEvent">
-		<Exec Command="echo Configuration: $(Configuration)&#xD;&#xA;echo DevEnvDir: $(DevEnvDir)&#xD;&#xA;echo OutDir: $(OutDir)&#xD;&#xA;echo ProjectDir: $(ProjectDir)&#xD;&#xA;echo VisualStudioVersion: $(VisualStudioVersion)&#xD;&#xA;echo AssemblySearchPaths: $(AssemblySearchPaths)&#xD;&#xA;echo AssemblyName: $(AssemblyName)&#xD;&#xA;echo BaseIntermediateOutputPath: $(BaseIntermediateOutputPath)&#xD;&#xA;echo CscToolPath: $(CscToolPath)" />
-	</Target>
 </Project>

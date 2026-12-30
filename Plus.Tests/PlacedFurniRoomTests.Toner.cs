@@ -137,7 +137,7 @@ public partial class PlacedFurniRoomTests
 
         await PickUpToner(86);
 
-        var inventoryItem = Assert.IsType<InventoryItem>(_client.GetHabbo().Inventory.Furniture.GetItem(86));
+        var inventoryItem = Assert.IsType<InventoryItem>(FurnitureOf(_client).GetItem(86));
         Assert.Equal([1, 255, 0, 255], Assert.IsType<IntArrayDataFormat>(inventoryItem.ExtraData).Data);
 
         _client.Packets.Clear();

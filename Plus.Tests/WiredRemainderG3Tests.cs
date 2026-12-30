@@ -161,7 +161,7 @@ public sealed partial class WiredRemainderG3Tests
         Assert.True(WiredNativeEditorProjection.TryCompile(action.Item.Id, descriptor, native, out var compiled));
         Assert.True(WiredConfigurationSave.TrySave(action, compiled, TestWiredConfigurationStore.Instance, out var error), error);
         Assert.True(action.Execute(new WiredRuntimeContext(room, new(WiredEventKind.Use), new(() => items.Values.ToArray(), () => []), new G3Operations())));
-        var copy = Assert.Single(room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary));
+        var copy = Assert.Single(room.GetRoomItemHandler().GetFloor, item => item.IsTemporary);
         Assert.Equal((2, 1, "1"), (copy.GetX, copy.GetY, copy.LegacyDataString));
     }
 

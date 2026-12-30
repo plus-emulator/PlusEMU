@@ -102,12 +102,12 @@ public partial class PlacedFurniRoomTests
         Assert.True(LegacyUsers().TryAdd(9, new RoomUser(9, RoomId, 9, _room, targetClient, TestChatEmotions.Unused, TestRewardProgress.Unused)));
         _room.RespectNotificationsEnabled = true;
         _gameField.SetValue(null, Proxy<IGame>((method, _) => method == "get_ClientManager"
-            ? Proxy<IGameClientManager>((_, args) => (int)args[0] == 9 ? targetClient : _client) : null));
+            ? Proxy<IGameClientManager>((_, args) => Assert.IsType<int>(args[0]) == 9 ? targetClient : _client) : null));
         var order = new List<string>();
         var service = RespectService((_, args) =>
         {
             Assert.Equal(2, Assert.IsType<HabboStats>(_client.GetHabbo().HabboStats).DailyPetRespectPoints);
-            order.Add((string)args[1]);
+            order.Add(Assert.IsType<string>(args[1]));
         }, (_, args) =>
         {
             Assert.Equal(QuestType.SocialRespect, args[1]);

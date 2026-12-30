@@ -10,7 +10,7 @@ internal static class FoundationRuntimeDatabase
 {
     internal static async Task Run(Func<IDatabase, MySqlConnection, Task> test)
     {
-        var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("FOUNDATION_RUNTIME_DATABASE"))
+        var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("FOUNDATION_RUNTIME_DATABASE"))
         {
             Database = "mysql",
             Pooling = false,

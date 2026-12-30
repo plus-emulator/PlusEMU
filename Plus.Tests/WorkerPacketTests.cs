@@ -145,6 +145,71 @@ public sealed class WorkerPacketTests
         Assert.Equal(expired, WorkerSupervisor.MissedCheck(46, host, worker));
     }
 
+    [Theory]
+    [InlineData(30)]
+    [InlineData(45)]
+    [InlineData(60)]
+    public async Task ALoginCannotWaitForAnUnavailableWorkerForever(int firstCheck)
+    {
+        using var handshake = new PacketManager([], NullLogger<PacketManager>.Instance);
+        var gateway = new GameGateway(handshake, NullLogger<GameGateway>.Instance);
+        var client = Client();
+        var clock = new FakeTimeProvider();
+        client.StartLoginDeadline(clock);
+        await gateway.TryExecutePacket(client, ClientPacketHeader.SSOTicketEvent, HabbiconTestSupport.Incoming("data"));
+        clock.Advance(TimeSpan.FromSeconds(firstCheck));
+
+        if (firstCheck < 60) {
+            Assert.False(client.Closed.IsCancellationRequested);
+            clock.Advance(TimeSpan.FromSeconds(60 - firstCheck));
+        }
+
+        Assert.True(client.Closed.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task LoginTrafficIsBoundedWhileTheWorkerIsUnavailable()
+    {
+        using var handshake = new PacketManager([], NullLogger<PacketManager>.Instance);
+        var gateway = new GameGateway(handshake, NullLogger<GameGateway>.Instance);
+        var client = Client();
+        using var stream = PlusMemoryStream.GetStream();
+        var packet = new FlashIncomingPacket(stream) { Buffer = new byte[GameClient.ReceiveBufferLimit / 8] };
+
+        for (var i = 0; i < 8; i++) {
+            await gateway.TryExecutePacket(client, ClientPacketHeader.UniqueIdEvent, packet);
+        }
+
+        Assert.False(client.Closed.IsCancellationRequested);
+        await gateway.TryExecutePacket(client, ClientPacketHeader.SSOTicketEvent, packet);
+        Assert.True(client.Closed.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task GamePacketsOnlyReachTheWorkerAfterTheTicket()
+    {
+        using var link = new FrameConnectionTests.Link(4096);
+        using var handshake = new PacketManager([], NullLogger<PacketManager>.Instance);
+        var gateway = new GameGateway(handshake, NullLogger<GameGateway>.Instance);
+        var client = Client();
+        client.RemoteAddress = new(IPAddress.Loopback, false);
+        gateway.Ready(link.Left, false);
+        await Send(ClientPacketHeader.UniqueIdEvent);
+        Assert.Equal(Operation.Open, Receive().Kind);
+        gateway.Deliver(link.Left, new(Operation.Open, client.Id));
+        await Send(ClientPacketHeader.InfoRetrieveEvent);
+        await Send(ClientPacketHeader.PongEvent);
+        await Send(ClientPacketHeader.SSOTicketEvent);
+        await Send(ClientPacketHeader.InfoRetrieveEvent);
+        Assert.Equal(ClientPacketHeader.UniqueIdEvent, Receive().Number);
+        Assert.Equal(ClientPacketHeader.PongEvent, Receive().Number);
+        Assert.Equal(ClientPacketHeader.SSOTicketEvent, Receive().Number);
+        Assert.Equal(ClientPacketHeader.InfoRetrieveEvent, Receive().Number);
+
+        Task Send(uint header) => gateway.TryExecutePacket(client, header, HabbiconTestSupport.Incoming("data"));
+        GameMessage Receive() => WireCodec.Decode<GameMessage>(link.RightReceived.Take(TestTimeouts.Token()).Body);
+    }
+
     [Fact]
     public async Task LoginWaitsForTheWorkerToAcceptTheConnection()
     {
@@ -165,7 +230,11 @@ public sealed class WorkerPacketTests
         await Send(ClientPacketHeader.LatencyPingRequestEvent);
         gateway.Ready(next.Left, false);
         Assert.Equal(Operation.Open, Receive().Kind);
-        gateway.Deliver(new GameMessage(Operation.Open, client.Id));
+        gateway.Deliver(dying.Left, new GameMessage(Operation.Close, client.Id));
+        gateway.Deliver(dying.Left, new GameMessage(Operation.Resume, client.Id));
+        Assert.False(client.Closed.IsCancellationRequested);
+        Assert.False(client.IsAuthenticated);
+        gateway.Deliver(next.Left, new GameMessage(Operation.Open, client.Id));
         await Send(ClientPacketHeader.InfoRetrieveEvent);
         Assert.Equal(ClientPacketHeader.UniqueIdEvent, Receive().Number);
         Assert.Equal(ClientPacketHeader.SSOTicketEvent, Receive().Number);

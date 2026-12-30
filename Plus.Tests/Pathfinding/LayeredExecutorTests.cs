@@ -460,7 +460,7 @@ public partial class PlacedFurniRoomTests
         var claims = LayeredNavigation.Executor.Claims;
         Assert.Equal(TargetOccupancy.ExclusiveClaim, claims.OccupancyAt(overflow, 0) & TargetOccupancy.ExclusiveClaim);
         ExecutorFloor(60, 3, 3).Definition.InteractionType = InteractionType.Banzaifloor;
-        LayeredNavigation.Inputs.Attach(_room.GetRoomItemHandler().GetItem(60));
+        LayeredNavigation.Inputs.Attach(Assert.IsType<Item>(_room.GetRoomItemHandler().GetItem(60)));
 
         using (RoomOwnerScope.Enter(_room)) {
             LayeredNavigation.ApplyDirty();
@@ -483,7 +483,7 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(new SurfaceRef(primary, 22, SurfaceKind.Top), LayeredNavigation.Grid.Reference(primary));
         Assert.True(claims.TryClaim(actor, primary, ClaimKind.Roller, TargetOccupancy.None));
         ExecutorFloor(60, 3, 3).Definition.InteractionType = InteractionType.Banzaifloor;
-        LayeredNavigation.Inputs.Attach(_room.GetRoomItemHandler().GetItem(60));
+        LayeredNavigation.Inputs.Attach(Assert.IsType<Item>(_room.GetRoomItemHandler().GetItem(60)));
 
         using (RoomOwnerScope.Enter(_room)) {
             LayeredNavigation.ApplyDirty();

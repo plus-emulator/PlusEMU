@@ -300,14 +300,14 @@ public sealed class RoomWiredBuiltinVariables(Room room,
         if (holder.Target == WiredVariableTarget.Furni && key is "~background_color.hue" or "~background_color.saturation" or "~background_color.lightness") {
             var item = FindItem(holder, frame);
 
-            if (item is null || !IsToner(item) || metadataStore is null || value is < 0 or > 255) {
+            if (item is null || TonerFor(item) is not { } toner || metadataStore is null || value is < 0 or > 255) {
                 return false;
             }
 
             return RoomItemMetadataService.SetTonerFromWired(room, item, new(item.Id,
-                key == "~background_color.hue" ? value : room.TonerData.Hue,
-                key == "~background_color.saturation" ? value : room.TonerData.Saturation,
-                key == "~background_color.lightness" ? value : room.TonerData.Lightness), metadataStore);
+                key == "~background_color.hue" ? value : toner.Hue,
+                key == "~background_color.saturation" ? value : toner.Saturation,
+                key == "~background_color.lightness" ? value : toner.Lightness), metadataStore);
         }
 
         // ~recolorable_furni.color.rgb is listed as writable and its red, green and blue parts only read. A write to a Builders Club class (every recolourable class is one) is
@@ -422,9 +422,9 @@ public sealed class RoomWiredBuiltinVariables(Room room,
             "@position" => (item.GetX << 8) | item.GetY,
             "@occupation" => (item.GetX << 16) | (item.GetY << 8) | FurnitureDirections.RotationIndex(item.Definition, item.Rotation),
             "~teleport.target_id" when InteractionTypes.IsLinkedPair(item.Definition.InteractionType) => travelStore?.FindLinkedTeleporter(item.Id),
-            "~background_color.hue" when IsToner(item) => room.TonerData.Hue,
-            "~background_color.saturation" when IsToner(item) => room.TonerData.Saturation,
-            "~background_color.lightness" when IsToner(item) => room.TonerData.Lightness,
+            "~background_color.hue" when TonerFor(item) is { } toner => toner.Hue,
+            "~background_color.saturation" when TonerFor(item) is { } toner => toner.Saturation,
+            "~background_color.lightness" when TonerFor(item) is { } toner => toner.Lightness,
             "~recolorable_furni.color.rgb" when item.ExtraData is Plus.HabboHotel.Items.DataFormat.RecolorableDataFormat color => color.Rgb,
             "~recolorable_furni.color.rgb.red" when item.ExtraData is Plus.HabboHotel.Items.DataFormat.RecolorableDataFormat color => color.Red,
             "~recolorable_furni.color.rgb.green" when item.ExtraData is Plus.HabboHotel.Items.DataFormat.RecolorableDataFormat color => color.Green,
@@ -516,7 +516,8 @@ public sealed class RoomWiredBuiltinVariables(Room room,
             _ => null
         };
     }
-    private bool IsToner(Item item) => item.Definition.InteractionType == InteractionType.Toner && room.TonerData?.ItemId == item.Id;
+    private Plus.HabboHotel.Items.Data.Toner.TonerData? TonerFor(Item item) =>
+        item.Definition.InteractionType == InteractionType.Toner && room.TonerData is { } toner && toner.ItemId == item.Id ? toner : null;
     private long? ReadPet(string key, RoomUser avatar)
     {
         if (!avatar.IsPet || avatar.PetData is not { } pet) {

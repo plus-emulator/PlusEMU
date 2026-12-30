@@ -16,7 +16,7 @@ namespace Plus.Tests;
 internal sealed class WiredRawSave : IDisposable
 {
     internal sealed record Result(string Answer, string? Key, int[] Ints, string Text, int[] Furni, int[] Users, int? Quantifier, int? Delay,
-        string[]? Variables = null, IReadOnlyDictionary<string, string>? ErrorParameters = null)
+        string[] Variables, IReadOnlyDictionary<string, string>? ErrorParameters = null)
     {
         public bool Accepted => Answer == "ok";
 

@@ -66,11 +66,11 @@ public partial class PlacedFurniRoomTests
         Assert.DoesNotContain(ServerPacketHeader.HandItemReceivedComposer, _client.Sent);
     }
 
-    private RoomUser AddHandTarget(int x = 0, int y = 0, int danceId = 0)
+    private RoomUser AddHandTarget(int x = 0, int y = 0, int danceId = 0, IRewardTrackManager? rewards = null)
     {
         var client = new TestClient();
         client.SetHabbo(new Plus.HabboHotel.Users.Habbo { Id = 9, Username = "target", CurrentRoom = _room });
-        var target = new RoomUser(9, RoomId, 9, _room, client, TestChatEmotions.Unused, new TestRewardProgress()) { X = x, Y = y, DanceId = danceId };
+        var target = new RoomUser(9, RoomId, 9, _room, client, TestChatEmotions.Unused, rewards ?? new TestRewardProgress()) { X = x, Y = y, DanceId = danceId };
         Assert.True(LegacyUsers().TryAdd(9, target));
 
         return target;

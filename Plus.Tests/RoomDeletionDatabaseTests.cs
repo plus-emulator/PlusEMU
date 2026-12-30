@@ -45,7 +45,32 @@ public sealed class RoomDeletionDatabaseTests : IDisposable
             .SetValue(_room, new RoomItemHandling(_room, new RoomItemStore(_database), TestRoomItemMetadataStore.Instance, TestGameClientManager.Empty, TestLanguageManager.RoomItems, TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
         var manager = DispatchProxy.Create<IRoomManager, ManagerProxy>();
         _manager = (ManagerProxy)(object)manager;
-        _service = new(new SharedTestClients(), manager, _database);
+        _service = new(new SharedTestClients(), manager, new RoomDeletionStore(_database), new Plus.HabboHotel.Users.Authentication.AccountSessionGate());
+    }
+
+    [TradingLockDatabaseFact]
+    public void FavoritesUseTheRoomModelAndAreRemovedOnDeletion()
+    {
+        using (var favorites = new HabboHotel.Navigator.NavigatorFavoriteStore(_database)) {
+            Assert.Equal("model_a", favorites.FindRoomModel(RoomId));
+            favorites.Remove(UserId, RoomId);
+            Assert.Equal(0, FavoriteCount());
+            favorites.Add(UserId, RoomId);
+            Assert.Equal(1, FavoriteCount());
+        }
+
+        _service.Delete(_room);
+
+        using var store = new HabboHotel.Navigator.NavigatorFavoriteStore(_database);
+        Assert.Null(store.FindRoomModel(RoomId));
+        Assert.Equal(0, FavoriteCount());
+
+        int FavoriteCount()
+        {
+            using var connection = _database.Connection();
+
+            return connection.QuerySingle<int>("SELECT COUNT(*) FROM user_favorites WHERE room_id=@RoomId AND user_id=@UserId", Values);
+        }
     }
 
     [TradingLockDatabaseFact]
@@ -58,6 +83,19 @@ public sealed class RoomDeletionDatabaseTests : IDisposable
         Assert.Equal("#0053F7,200,1", connection.QuerySingle<string>("SELECT preset_one FROM room_items_moodlight WHERE item_id=@ItemId", Values));
         Assert.Equal(0, RemainingRoomRows(connection));
         Assert.Equal(1, _manager.Unloads);
+    }
+
+    [TradingLockDatabaseFact]
+    public void StoreReportsOnlyItemsReturnedFromTheDeletedRoom()
+    {
+        using var connection = _database.Connection();
+        connection.Execute("INSERT INTO items(id,user_id,room_id,base_item,extra_data) VALUES (@ItemId+1,@UserId,0,1,'')", Values);
+
+        var returned = new RoomDeletionStore(_database).Delete(RoomId);
+
+        Assert.Single(returned);
+        Assert.Equal(UserId, returned[ItemId]);
+        Assert.Equal(0, connection.QuerySingle<int>("SELECT room_id FROM items WHERE id=@ItemId", Values));
     }
 
     [TradingLockDatabaseFact]
@@ -85,7 +123,7 @@ public sealed class RoomDeletionDatabaseTests : IDisposable
         connection.Execute("""
             DROP TRIGGER IF EXISTS refactor_room_cleanup_failure;
             DELETE FROM room_items_moodlight WHERE item_id=@ItemId;
-            DELETE FROM items WHERE id=@ItemId;
+            DELETE FROM items WHERE id IN (@ItemId,@ItemId+1);
             DELETE FROM room_rights WHERE room_id=@RoomId;
             DELETE FROM user_favorites WHERE room_id=@RoomId;
             DELETE FROM user_roomvisits WHERE room_id=@RoomId;

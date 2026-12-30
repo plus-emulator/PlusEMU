@@ -55,6 +55,34 @@ public class CameraCheckoutTests
     }
 
     [CameraDatabaseFact]
+    public void RenderedMediaKeepsThePhotoPairAndOnlyTheLatestThumbnail()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+
+        try {
+            var store = new CameraMediaStore(_database, directory.FullName);
+            var id = Guid.NewGuid();
+            var image = new CameraRenderedImage([1, 2, 3], [4, 5]);
+            store.SavePhoto(id, UserId, _media.RoomId, _media.CreatedAt, image);
+            store.SaveThumbnail(_media.RoomId, image.Png);
+            store.SaveThumbnail(_media.RoomId, image.SmallPng);
+
+            using var connection = _database.Connection();
+            Assert.Equal(1, connection.QuerySingle<int>(
+                "SELECT COUNT(*) FROM camera_media WHERE id=@id AND user_id=@userId AND room_id=@roomId AND created_at=@createdAt",
+                new { id = id.ToString("D"), userId = UserId, roomId = _media.RoomId, createdAt = _media.CreatedAt.UtcDateTime }));
+            Assert.Equal(image.Png, File.ReadAllBytes(Path.Combine(directory.FullName, id + ".png")));
+            Assert.Equal(image.SmallPng, File.ReadAllBytes(Path.Combine(directory.FullName, id + "_small.png")));
+            var thumbnail = Assert.Single(Directory.GetFiles(Path.Combine(directory.FullName, "thumbnail")));
+            Assert.Equal(_media.RoomId + ".png", Path.GetFileName(thumbnail));
+            Assert.Equal(image.SmallPng, File.ReadAllBytes(thumbnail));
+        }
+        finally {
+            directory.Delete(true);
+        }
+    }
+
+    [CameraDatabaseFact]
     public void CaptureAndEditQuotasAreIndependentAndSurviveRecreation()
     {
         var quota = new CameraQuota(_database, _settings, _clock);

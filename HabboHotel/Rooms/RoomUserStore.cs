@@ -48,8 +48,8 @@ public sealed class RoomUserStore(IDatabase database) : IRoomUserStore
             return;
         }
 
-        connection.Execute("UPDATE bots SET x = @X, y = @Y, z = @Z WHERE id = @Id AND room_id = @RoomId", pet, transaction);
         connection.Execute("""
+            UPDATE bots SET x = @X, y = @Y, z = @Z WHERE id = @Id AND room_id = @RoomId;
             UPDATE bots_petdata SET experience = @Experience, energy = @Energy, nutrition = @Nutrition, respect = @Respect
             WHERE id = @Id LIMIT 1
             """, pet, transaction);
@@ -72,9 +72,9 @@ public sealed class RoomUserStore(IDatabase database) : IRoomUserStore
         using var transaction = connection.BeginTransaction();
         connection.Execute("""
             UPDATE user_roomvisits SET exit_timestamp = @exitedAt
-            WHERE room_id = @roomId AND user_id = @userId ORDER BY entry_timestamp DESC, id DESC LIMIT 1
-            """, new { exitedAt = exitedAt.UtcDateTime, roomId, userId }, transaction);
-        connection.Execute("UPDATE rooms SET users_now = @usersNow WHERE id = @roomId LIMIT 1", new { usersNow, roomId }, transaction);
+            WHERE room_id = @roomId AND user_id = @userId ORDER BY entry_timestamp DESC, id DESC LIMIT 1;
+            UPDATE rooms SET users_now = @usersNow WHERE id = @roomId LIMIT 1
+            """, new { exitedAt = exitedAt.UtcDateTime, roomId, userId, usersNow }, transaction);
         transaction.Commit();
     }
 }

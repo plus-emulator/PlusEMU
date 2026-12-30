@@ -14,9 +14,7 @@ internal class DeleteGroupCommand(IGroupRemovalService removal, IAccessControl a
 
     public void Execute(GameClient session, Room room, string[] parameters)
     {
-        room = session.GetHabbo().CurrentRoom;
-
-        if (room == null) {
+        if (session.GetHabbo().CurrentRoom != room) {
             return;
         }
 

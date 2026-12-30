@@ -304,11 +304,11 @@ public class Habbo
         }
     }
 
-    [Obsolete("Each loading task should be moved to their own IUserDataLoadingTask")]
-    public void Init(GameClient client)
+    [Obsolete("Use the authentication service to attach a session.")]
+    public void Init(GameClient client) => AttachSession(client);
+
+    internal void AttachSession(GameClient client)
     {
-        // Move each of these loading tasks to their own IUserDataLoadingTask implementation.
-        //foreach (var id in data.FavouritedRooms) FavoriteRooms.Add(id);
         Client = client;
         _disconnected = false;
     }

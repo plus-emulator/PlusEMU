@@ -101,7 +101,7 @@ public partial class PlacedFurniRoomTests
         var tile = FreezeTile(10, 1, 1);
         FreezeTile(11, 2, 1);
         var red = FreezePlayer(Viewer(2, 1), Team.Red);
-        _client.GetHabbo().Effects.Init(_client.GetHabbo());
+        OwnerEffects.Init(_client.GetHabbo());
         FreezePlayer(SecondFreezeUser(3, 3), Team.Blue);
         var freeze = _room.GetFreeze();
         freeze.StartGame();

@@ -16,6 +16,47 @@ namespace Plus.Tests;
 
 public partial class PlacedFurniRoomTests
 {
+    [Fact]
+    public void RestoringARoomPreservesAnUnrecognizedStoredWallPosition()
+    {
+        var store = WallSnapshotInstallStore();
+        var wall = WallSnapshotItem(301, ":w=bad l=1,2 l");
+        var handler = _room.GetRoomItemHandler();
+        handler.LoadFurniture([wall]);
+        handler.RestoreLoadedStateOnDispose();
+        handler.Dispose();
+
+        Assert.Empty(store.Writes);
+        Assert.False(Assert.Single(store.Restored).SaveWallPosition);
+    }
+
+    [Theory]
+    [InlineData(":w=001,02 l=003,04 l", ":w=1,2 l=3,4 l")]
+    [InlineData(":w=-1000,-1 l=-1,-1000 r", ":w=-1000,-1 l=-1,-1000 r")]
+    [InlineData(":w=700,700 l=700,700 l", ":w=700,700 l=700,700 l")]
+    [InlineData(":w=700,700 l=700,701 l", null)]
+    [InlineData(":w=700,700 l=700,701 l a=0", ":w=700,700 l=700,701 l a=0")]
+    [InlineData(":w=701,700 l=700,701 l a=0", null)]
+    [InlineData(":w=1,2 l=3,4\t l", null)]
+    [InlineData(":w=1,2 l=3,4\r r", null)]
+    public void WallPlacementAndSnapshotAgreeOnCoordinatesAndAltitude(string input, string? expected)
+    {
+        Assert.Equal(expected, _room.GetRoomItemHandler().WallPositionCheck(input));
+        Assert.Equal(expected != null, WiredWallSnapshot.TryParse(input, out var snapshot));
+        Assert.Equal(expected, snapshot?.ToString());
+    }
+
+    [Theory]
+    [InlineData(":w=1,2,3 l=4,5,6 l", ":w=1,2 l=4,5 l")]
+    [InlineData("abc1,2 xy4,5 r", ":w=1,2 l=4,5 r")]
+    [InlineData(":w=1,2,3 l=4,5,6 l a=1", null)]
+    [InlineData("abc1,2 xy4,5 r a=1", null)]
+    public void OnlyLegacyWallPlacementAcceptsExtraCoordinatesAndAlternatePrefixes(string input, string? expected)
+    {
+        Assert.Equal(expected, _room.GetRoomItemHandler().WallPositionCheck(input));
+        Assert.False(WiredWallSnapshot.TryParse(input, out _));
+    }
+
     [Theory]
     [InlineData(":w=1,2 l=11,53 l", ":w=2,1 l=20,80 l")]
     [InlineData(":w=1,2 l=11,53 r", ":w=2,1 l=20,80 r")]
@@ -252,6 +293,7 @@ public partial class PlacedFurniRoomTests
     private sealed class WallSnapshotStore : IRoomItemStore
     {
         public List<(uint Id, string Location)> Writes { get; } = [];
+        public List<RoomItemSave> Restored { get; } = [];
         public bool Fail { get; set; }
         public void AssignOwner(uint itemId, int userId) { }
         public void ClearRoom(uint itemId) { }
@@ -264,6 +306,7 @@ public partial class PlacedFurniRoomTests
             Writes.Add((itemId, wallPosition));
         }
         public void MoveWall(uint itemId, uint roomId, string wallPosition) => SaveWallPosition(itemId, wallPosition);
+        public void Restore(IReadOnlyList<RoomItemSave> items) => Restored.AddRange(items);
         public void SaveMoved(IReadOnlyList<RoomItemSave> items) { }
         public void PlaceFloor(uint itemId, uint roomId, int x, int y, double z, int rotation) { }
         public void PlaceWall(uint itemId, uint roomId, int x, int y, double z, int rotation, string wallPosition) { }

@@ -119,7 +119,7 @@ public class InteractorTeleport(TimeProvider clock) : IFurniInteractor, IApproac
     public bool Approaches(Item item, RoomUser user) => !AtEntry(user, item) && user.CanWalk;
 
     private static bool AtEntry(RoomUser user, Item item)
-        => user.Coordinate == item.Coordinate || user.Coordinate == item.SquareInFront;
+        => user.Coordinate == item.Position || user.Coordinate == item.SquareInFront;
 
     // Fine. But is this tele even free?
     private static bool TryEnter(Item item, RoomUser user, Plus.HabboHotel.Users.Habbo habbo, DateTimeOffset now)
@@ -134,7 +134,7 @@ public class InteractorTeleport(TimeProvider clock) : IFurniInteractor, IApproac
         }
 
         user.TeleDelay = 2;
-        item.InteractingUser = user.GetClient().GetHabbo().Id;
+        item.InteractingUser = habbo.Id;
 
         return true;
     }

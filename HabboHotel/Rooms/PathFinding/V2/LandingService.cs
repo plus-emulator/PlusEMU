@@ -2,7 +2,7 @@ using Plus.HabboHotel.Items.Plugins;
 
 namespace Plus.HabboHotel.Rooms.PathFinding;
 
-internal sealed class LandingService(Room room, RoomNavigation navigation, MovementContext context, MovementCancellation cancellation)
+internal sealed class LandingService(Room room, RoomNavigation navigation, MovementContext context)
 {
     public void Land(RoomUser actor, SurfaceRef surface, GraphView view, bool wiredOnArrival = false)
     {

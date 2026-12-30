@@ -4,6 +4,8 @@ namespace Plus.Communication.Flash;
 
 public interface IGameServer
 {
+    bool SkipsClientExtensions => false;
+
     bool Start();
     bool Stop();
 

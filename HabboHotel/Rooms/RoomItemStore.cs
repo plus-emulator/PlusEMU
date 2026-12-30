@@ -1,4 +1,5 @@
 using System.Data;
+using System.Data.Common;
 using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.Items;
@@ -116,16 +117,38 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
 
     public void Restore(IReadOnlyList<RoomItemSave> items) => Write(items, saveEmptyData: true);
 
+    private const int MaxBatchItems = 100;
+    private const int MaxBatchCharacters = 128 * 1024;
+    private const string UpdateMoved = """
+        UPDATE items SET x = IF(@SavePosition, @X, x), y = IF(@SavePosition, @Y, y),
+            z = IF(@SavePosition, @Z, z), rot = IF(@SavePosition, @Rotation, rot),
+            extra_data = COALESCE(@ExtraData, extra_data),
+            wall_pos = IF(@SavePosition AND @SaveWallPosition, @WallPosition, wall_pos)
+        WHERE id = @Id AND room_id = @RoomId AND user_id = @OwnerId AND base_item = @BaseItem
+        """;
+
     private void Write(IReadOnlyList<RoomItemSave> items, bool saveEmptyData)
     {
+        if (items.Count == 0) {
+            return;
+        }
+
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
 
         // A pickup can place the same item back in this room. Check the placement only after locking the rows.
-        var rows = connection.Query<(uint Id, string Data)>(
-            "SELECT id, extra_data FROM items WHERE id IN @ids ORDER BY id FOR UPDATE",
-            new { ids = items.Select(item => item.Id) }, transaction).ToDictionary(row => row.Id, row => row.Data);
+        var lockRows = items.Any(item => item.Origin?.Board != null)
+            ? "SELECT id, extra_data FROM items WHERE id IN @ids ORDER BY id FOR UPDATE"
+            : "SELECT id, '' FROM items WHERE id IN @ids ORDER BY id FOR UPDATE";
+        var rows = LockItems(connection, transaction, lockRows, items);
+        using var batch = items.Count > 1 && connection is DbConnection { CanCreateBatch: true } db && transaction is DbTransaction
+            ? db.CreateBatch() : null;
+        var characters = 0;
+
+        if (batch != null) {
+            batch.Transaction = (DbTransaction)transaction;
+        }
 
         foreach (var item in items) {
             if (!rows.TryGetValue(item.Id, out var stored)) {
@@ -152,16 +175,91 @@ public sealed class RoomItemStore(IDatabase database) : IRoomItemStore
                 data = null;
             }
 
-            connection.Execute("""
-                UPDATE items SET x = IF(@SavePosition, @X, x), y = IF(@SavePosition, @Y, y),
-                    z = IF(@SavePosition, @Z, z), rot = IF(@SavePosition, @Rotation, rot),
-                    extra_data = COALESCE(@ExtraData, extra_data),
-                    wall_pos = IF(@SavePosition AND @SaveWallPosition, @WallPosition, wall_pos)
-                WHERE id = @Id AND room_id = @RoomId AND user_id = @OwnerId AND base_item = @BaseItem
-                """, item with { ExtraData = data, SavePosition = savePosition }, transaction);
+            var update = item with { ExtraData = data, SavePosition = savePosition };
+
+            if (batch == null) {
+                connection.Execute(UpdateMoved, update, transaction);
+                continue;
+            }
+
+            // Close and restore can span many batches. Keep one transaction and preserve input order.
+            var length = (long)(data?.Length ?? 0) + (item.WallPosition?.Length ?? 0);
+
+            if (batch.BatchCommands.Count == MaxBatchItems || length + characters > MaxBatchCharacters) {
+                Flush(batch);
+                characters = 0;
+            }
+
+            if (length > MaxBatchCharacters) {
+                connection.Execute(UpdateMoved, update, transaction);
+                continue;
+            }
+
+            AddMove(batch, update);
+            characters += (int)length;
+        }
+
+        if (batch != null) {
+            Flush(batch);
         }
 
         transaction.Commit();
+    }
+
+    private static Dictionary<uint, string> LockItems(IDbConnection connection, IDbTransaction transaction, string sql, IReadOnlyList<RoomItemSave> items)
+    {
+        const int limit = 500;
+        var ids = items.Select(item => item.Id);
+
+        if (items.Count <= limit) {
+            return connection.Query<(uint Id, string Data)>(sql, new { ids }, transaction).ToDictionary(row => row.Id, row => row.Data);
+        }
+
+        // Lock in ID order across chunks before checking placements. Writes still follow the original order.
+        var rows = new Dictionary<uint, string>(items.Count);
+
+        foreach (var chunk in ids.Distinct().Order().Chunk(limit)) {
+            foreach (var row in connection.Query<(uint Id, string Data)>(sql, new { ids = chunk }, transaction)) {
+                rows.Add(row.Id, row.Data);
+            }
+        }
+
+        return rows;
+    }
+
+    private static void Flush(DbBatch batch)
+    {
+        if (batch.BatchCommands.Count != 0) {
+            batch.ExecuteNonQuery();
+            batch.BatchCommands.Clear();
+        }
+    }
+
+    private static void AddMove(DbBatch batch, in RoomItemSave item)
+    {
+        var command = batch.CreateBatchCommand();
+        command.CommandText = UpdateMoved;
+        Add(nameof(item.Id), item.Id);
+        Add(nameof(item.RoomId), item.RoomId);
+        Add(nameof(item.OwnerId), item.OwnerId);
+        Add(nameof(item.BaseItem), item.BaseItem);
+        Add(nameof(item.SavePosition), item.SavePosition);
+        Add(nameof(item.X), item.X);
+        Add(nameof(item.Y), item.Y);
+        Add(nameof(item.Z), item.Z);
+        Add(nameof(item.Rotation), item.Rotation);
+        Add(nameof(item.ExtraData), item.ExtraData);
+        Add(nameof(item.SaveWallPosition), item.SaveWallPosition);
+        Add(nameof(item.WallPosition), item.WallPosition);
+        batch.BatchCommands.Add(command);
+
+        void Add(string name, object? value)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value ?? DBNull.Value;
+            command.Parameters.Add(parameter);
+        }
     }
 
     private void Execute(string sql, object parameters)

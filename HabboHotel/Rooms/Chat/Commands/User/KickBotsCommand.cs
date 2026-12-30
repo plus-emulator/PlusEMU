@@ -1,6 +1,5 @@
 using Plus.HabboHotel.Users.Inventory.Bots;
 using Plus.Communication.Packets.Outgoing.Inventory.Bots;
-using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 
@@ -45,7 +44,7 @@ internal class KickBotsCommand : IChatCommand
             }
 
             using var connection = _database.Connection();
-            connection.Execute("UPDATE bots SET room_id=0 WHERE id=@id LIMIT 1", new { user.BotData.Id });
+            BotCommandStore.RemoveBot(connection, user.BotData.Id);
             inventory.Bots.AddBot(new(Convert.ToInt32(botData.Id), Convert.ToInt32(botData.OwnerId), botData.Name, botData.Motto,
                 botData.Look, botData.Gender));
             session.Send(new BotInventoryComposer(BotInventorySnapshot.Capture(inventory.Bots.Bots.Values)));

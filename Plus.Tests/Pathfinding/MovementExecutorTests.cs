@@ -445,7 +445,7 @@ public partial class PlacedFurniRoomTests
         public bool Execute(params object[] arguments)
         {
             var actor = Instance.GetRoomUserManager().GetRoomUserByHabbo(((Plus.HabboHotel.Users.Habbo)arguments[0]).Id);
-            events.Add(new(kind, ((Item)arguments[1]).Id, actor.Statusses.GetValueOrDefault("mv")));
+            events.Add(new(kind, (Assert.IsType<Item>(arguments[1])).Id, actor.Statusses.GetValueOrDefault("mv")));
 
             return false;
         }

@@ -161,7 +161,7 @@ public sealed class PetPlacementServiceTests
     [PetPlacementDatabaseFact]
     public void StoreCommitsBothRowsAndRollsBackPartialMoves()
     {
-        var rootBuilder = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"))
+        var rootBuilder = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE"))
         {
             AllowZeroDateTime = true,
             ConvertZeroDateTime = true,

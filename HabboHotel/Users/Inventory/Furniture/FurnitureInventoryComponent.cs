@@ -9,12 +9,6 @@ using Plus.HabboHotel.Items.DataFormat;
 
 namespace Plus.HabboHotel.Users.Inventory.Furniture;
 
-public enum ItemType
-{
-    Floor,
-    Wall
-}
-
 public enum FurniCategory
 {
     Default = 1,
@@ -106,6 +100,9 @@ public class FurnitureInventoryComponent
     private readonly ConcurrentDictionary<uint, InventoryItem> _floorItems;
     private readonly ConcurrentDictionary<uint, InventoryItem> _wallItems;
 
+    private long _removalVersion;
+
+    internal long RemovalVersion => Interlocked.Read(ref _removalVersion);
     public IReadOnlyDictionary<uint, InventoryItem> Floor => _floorItems;
     public IReadOnlyDictionary<uint, InventoryItem> Wall => _wallItems;
 
@@ -138,10 +135,13 @@ public class FurnitureInventoryComponent
         }
     }
 
+    internal void InvalidatePendingReturns() => Interlocked.Increment(ref _removalVersion);
+
     public void ClearItems()
     {
         _floorItems.Clear();
         _wallItems.Clear();
+        InvalidatePendingReturns();
     }
 
     public InventoryItem? GetItem(uint itemId)
@@ -176,5 +176,12 @@ public class FurnitureInventoryComponent
 
     public bool HasItem(uint itemId) => _floorItems.ContainsKey(itemId) || _wallItems.ContainsKey(itemId);
 
-    public bool RemoveItem(uint itemId) => _floorItems.TryRemove(itemId, out _) || _wallItems.TryRemove(itemId, out _);
+    public bool RemoveItem(uint itemId)
+    {
+        var removed = _floorItems.TryRemove(itemId, out _) || _wallItems.TryRemove(itemId, out _);
+        // A clear can delete a returned item before it reaches the live inventory.
+        InvalidatePendingReturns();
+
+        return removed;
+    }
 }

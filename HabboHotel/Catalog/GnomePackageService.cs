@@ -62,6 +62,12 @@ public sealed class GnomePackageService(
                 return;
             }
 
+            using var placement = room.GetRoomItemHandler().BeginPlacement();
+
+            if (!placement.Allowed) {
+                return;
+            }
+
             if (package != null) {
                 OpenPetPackage(room, session, item, package, furni, petName);
 

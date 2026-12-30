@@ -23,10 +23,8 @@ public class MarketplacePurchaseTests
     {
         var store = new ClaimStore(Claim());
         var (client, sent) = HabbiconTestSupport.Client(Buyer(credits: 1000));
-        var averages = new Dictionary<int, int>();
-        var counts = new Dictionary<int, int>();
 
-        await Buy(store, averages, counts).Parse(client, Packet(5));
+        await Buy(store).Parse(client, Packet(5));
 
         Assert.Equal(899, client.GetHabbo().Credits);
         Assert.Equal(900u, Assert.IsType<InventoryComponent>(client.GetHabbo().Inventory).Furniture.GetItem(77)!.Definition.Id);
@@ -36,9 +34,7 @@ public class MarketplacePurchaseTests
             ServerPacketHeader.FurniListAddComposer, ServerPacketHeader.FurniListUpdateComposer, ServerPacketHeader.MarketplaceBuyOfferResultComposer,
         }, sent.Select(message => message.Header));
         Assert.Equal(new byte[] { 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5 }, sent[^1].Payload);
-        Assert.Empty(averages);
-        Assert.Empty(counts);
-        Assert.Equal(5, store.Requests.Single().OfferId);
+        Assert.Equal(5, Assert.Single(store.Requests).OfferId);
     }
 
     [Fact]
@@ -49,7 +45,7 @@ public class MarketplacePurchaseTests
         var (client, _) = HabbiconTestSupport.Client(buyer);
         client.SendCallback = _ => throw new IOException("Transport closed");
 
-        Assert.Throws<IOException>(() => Service(store, new(), new()).Buy(client, 5));
+        Assert.Throws<IOException>(() => Service(store).Buy(client, 5));
 
         Assert.Equal(899, buyer.Credits);
         Assert.NotNull(buyer.Inventory!.Furniture.GetItem(77));
@@ -63,7 +59,7 @@ public class MarketplacePurchaseTests
         var buyer = Buyer(credits: 1000);
         buyer.TradingLockExpiresAt = Now.AddMinutes(1);
         var (client, sent) = HabbiconTestSupport.Client(buyer);
-        await Buy(store, new(), new()).Parse(client, Packet(5));
+        await Buy(store).Parse(client, Packet(5));
         Assert.Empty(store.Requests);
         Assert.Equal(1000, buyer.Credits);
         Assert.DoesNotContain(ServerPacketHeader.CreditBalanceComposer, sent.Select(message => message.Header));
@@ -76,7 +72,7 @@ public class MarketplacePurchaseTests
         var buyer = Buyer(credits: 1000);
         var (client, _) = HabbiconTestSupport.Client(buyer);
         var policy = new MarketplaceFeePolicy(new TestRoomSettings(new() { ["catalog.marketplace.expiration_hours"] = "168" }));
-        Assert.Equal(MarketplacePurchaseOutcome.Bought, Service(store, new(), new(), policy).Buy(client, 5));
+        Assert.Equal(MarketplacePurchaseOutcome.Bought, Service(store, policy).Buy(client, 5));
         Assert.Equal(Now.AddDays(-7), Assert.Single(store.Requests).ListedBefore);
     }
 
@@ -88,7 +84,7 @@ public class MarketplacePurchaseTests
         buyer.Inventory = null;
         var (client, sent) = HabbiconTestSupport.Client(buyer);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Buy(store, new(), new()).Parse(client, Packet(5)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Buy(store).Parse(client, Packet(5)));
 
         Assert.Empty(store.Requests);
         Assert.Equal(1000, buyer.Credits);
@@ -108,7 +104,7 @@ public class MarketplacePurchaseTests
         var store = new ClaimStore(refusal);
         var (client, sent) = HabbiconTestSupport.Client(Buyer(credits: 1000));
 
-        await Buy(store, new(), new()).Parse(client, Packet(5));
+        await Buy(store).Parse(client, Packet(5));
 
         Assert.Equal(1000, client.GetHabbo().Credits);
         Assert.Null(Assert.IsType<InventoryComponent>(client.GetHabbo().Inventory).Furniture.GetItem(77));
@@ -126,7 +122,7 @@ public class MarketplacePurchaseTests
         var store = new ClaimStore(new MarketplaceCommitFailedException(new InvalidOperationException("rolled back")));
         var (client, sent) = HabbiconTestSupport.Client(Buyer(credits: 1000));
 
-        await Buy(store, new(), new()).Parse(client, Packet(5));
+        await Buy(store).Parse(client, Packet(5));
 
         Assert.Equal(1000, client.GetHabbo().Credits);
         var answer = Assert.Single(sent, message => message.Header == ServerPacketHeader.MarketplaceBuyOfferResultComposer);
@@ -141,7 +137,7 @@ public class MarketplacePurchaseTests
         buyer.TradingLockExpiresAt = Now.AddHours(1);
         var (client, sent) = HabbiconTestSupport.Client(buyer);
 
-        await Buy(store, new(), new()).Parse(client, Packet(5));
+        await Buy(store).Parse(client, Packet(5));
 
         Assert.Empty(store.Requests);
         var answer = Assert.Single(sent, message => message.Header == ServerPacketHeader.MarketplaceBuyOfferResultComposer);
@@ -153,7 +149,7 @@ public class MarketplacePurchaseTests
     {
         var store = new ClaimStore(Claim(), MarketplacePurchaseRefusal.Sold);
         var (client, _) = HabbiconTestSupport.Client(Buyer(credits: 1000));
-        var parser = Buy(store, new(), new());
+        var parser = Buy(store);
 
         await parser.Parse(client, Packet(5));
         await parser.Parse(client, Packet(5));
@@ -168,7 +164,7 @@ public class MarketplacePurchaseTests
         var store = new ClaimStore(new InvalidOperationException("forced delivery failure"));
         var (client, sent) = HabbiconTestSupport.Client(Buyer(credits: 1000));
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Buy(store, new(), new()).Parse(client, Packet(5)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Buy(store).Parse(client, Packet(5)));
 
         Assert.Equal(1000, client.GetHabbo().Credits);
         Assert.Empty(sent);
@@ -189,7 +185,7 @@ public class MarketplacePurchaseTests
         var database = new GroupManagementTests.RecordingDatabase { OfferRows = offer, Scalar = 899 };
         var (client, _) = HabbiconTestSupport.Client(Buyer(credits: 1000));
 
-        Assert.Equal(MarketplacePurchaseOutcome.Bought, Service(new MarketplacePurchaseStore(database), new(), new()).Buy(client, 5));
+        Assert.Equal(MarketplacePurchaseOutcome.Bought, Service(new MarketplacePurchaseStore(database)).Buy(client, 5));
 
         Assert.Equal(899, client.GetHabbo().Credits);
         Assert.Equal(new[] { "commit", "dispose" }, database.Transactions);
@@ -205,7 +201,7 @@ public class MarketplacePurchaseTests
         typeof(Habbo).GetField("_disconnected", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(habbo, true);
         var (client, sent) = HabbiconTestSupport.Client(habbo);
 
-        Assert.Equal(MarketplacePurchaseOutcome.WalletClosed, Service(store, new(), new()).Buy(client, 5));
+        Assert.Equal(MarketplacePurchaseOutcome.WalletClosed, Service(store).Buy(client, 5));
 
         Assert.Empty(store.Requests);
         Assert.Empty(sent);
@@ -220,12 +216,12 @@ public class MarketplacePurchaseTests
         var buyer = Buyer(credits: 1000);
         var (client, sent) = HabbiconTestSupport.Client(buyer);
 
-        Assert.Equal(MarketplacePurchaseOutcome.Bought, Service(store, new(), new(), groups: MarketplaceCancellationDatabaseTests.GroupLook(5)).Buy(client, 5));
+        Assert.Equal(MarketplacePurchaseOutcome.Bought, Service(store, groups: MarketplaceCancellationDatabaseTests.GroupLook(5)).Buy(client, 5));
 
         Assert.Equal(5, buyer.Inventory!.Furniture.GetItem(77)!.GroupId);
         var added = new FlashIncomingPacket { Buffer = Assert.Single(sent, message => message.Header == ServerPacketHeader.FurniListAddComposer).Payload };
         Assert.Equal(1, added.ReadInt());
-        Assert.Equal(["0", "5", "b01010s21084", "84de00", "9844e7"], GroupFurniInventoryTests.Entry.Read(added).Strings);
+        Assert.Equal(["0", "5", "b01010s21084", "84de00", "9844e7"], Assert.IsType<string[]>(GroupFurniInventoryTests.Entry.Read(added).Strings));
     }
 
     private sealed class PreparingStore(MarketplaceDelivery delivery) : IMarketplacePurchaseStore
@@ -234,22 +230,15 @@ public class MarketplacePurchaseTests
             new(null, new MarketplaceClaimedOffer(101, 55, request.Prepare(delivery), 899));
     }
 
-    private static BuyOfferEvent Buy(IMarketplacePurchaseStore store, Dictionary<int, int> averages, Dictionary<int, int> counts) =>
-        new(Service(store, averages, counts));
+    private static BuyOfferEvent Buy(IMarketplacePurchaseStore store) => new(Service(store));
 
-    private static MarketplacePurchaseService Service(IMarketplacePurchaseStore store, Dictionary<int, int> averages, Dictionary<int, int> counts, IMarketplaceFeePolicy? policy = null,
+    private static MarketplacePurchaseService Service(IMarketplacePurchaseStore store, IMarketplaceFeePolicy? policy = null,
         Plus.HabboHotel.Groups.IGroupManager? groups = null)
     {
         var definitions = new Dictionary<uint, ItemDefinition> { [900] = Definition() };
         var items = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((method, _) => method == "get_Items" ? definitions : throw new InvalidOperationException(method));
-        var marketplace = CatalogSnapshotTestSupport.Proxy<IMarketplaceManager>((method, _) => method switch
-        {
-            "get_MarketAverages" => averages,
-            "get_MarketCounts" => counts,
-            _ => throw new InvalidOperationException(method),
-        });
 
-        return new MarketplacePurchaseService(store, items, marketplace, new FixedClock(Now), policy, groups);
+        return new MarketplacePurchaseService(store, items, new FixedClock(Now), policy, groups);
     }
 
     private static MarketplaceClaimedOffer Claim() => new(101, 55, new InventoryItem { Id = 77, OwnerId = 8, Definition = Definition(), ExtraData = FurniObjectData.Empty }, 899);

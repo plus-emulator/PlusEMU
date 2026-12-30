@@ -20,6 +20,57 @@ public sealed class RoomComponentDatabaseFactAttribute : FactAttribute
 public sealed class RoomComponentDatabaseTests
 {
     [WiredChestDatabaseFact]
+    public void LargeEscapedMovesPreserveWriteOrderAndRollBackTogether()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        db.Connection.Execute("""
+            ALTER TABLE items ADD x INT DEFAULT 0 CHECK (x >= 0), ADD y INT DEFAULT 0,
+                ADD z DOUBLE DEFAULT 0, ADD rot INT DEFAULT 0, ADD wall_pos TEXT,
+                MODIFY extra_data MEDIUMTEXT CHARACTER SET utf8mb4
+            """);
+        var store = new RoomItemStore(db.Database);
+        var text = string.Concat(Enumerable.Repeat(@"ø'\;", 18000));
+        var first = new RoomItemSave(203, 42, 1, 1, 1, 0, 0, 2, text, null, false);
+        var second = first with { X = 2 };
+        var large = first with { X = 3, ExtraData = text + text };
+        Assert.Throws<MySqlException>(() => store.Restore([first, second, large, first with { X = -1 }]));
+        Assert.Equal(0, db.Connection.ExecuteScalar<int>("SELECT x FROM items WHERE id=203"));
+        store.Restore([first, second, large]);
+        Assert.Equal((3, large.ExtraData), db.Connection.QuerySingle<(int, string)>("SELECT x,extra_data FROM items WHERE id=203"));
+    }
+
+    [WiredChestDatabaseFact]
+    public void FurnitureWritesRollBackAcrossBatchesAndRetryInOrder()
+    {
+        using var db = new WiredChestDatabaseTests.Fixture();
+        db.Connection.Execute("""
+            ALTER TABLE items ADD x INT DEFAULT 0 CHECK (x >= 0), ADD y INT DEFAULT 0,
+                ADD z DOUBLE DEFAULT 0, ADD rot INT DEFAULT 0, ADD wall_pos TEXT
+            """);
+        var store = new RoomItemStore(db.Database);
+        var moves = Enumerable.Range(1, 501).Select(i => new RoomItemSave(
+            (uint)(1000 + i), 42, 7, 1, i, -i, i + 0.25, i % 8, i % 3 == 0 ? "" : $"data';{i}",
+            i % 2 == 0 ? $":w=1,2 l={i},53 l" : null, i % 2 == 0)).ToArray();
+        db.Connection.Execute("""
+            INSERT INTO items(id,user_id,room_id,base_item,extra_data,wall_pos) VALUES (@Id,7,42,1,'original','wall')
+            """, moves.Select(move => new { move.Id }));
+
+        var invalid = moves.ToArray();
+        invalid[^1] = invalid[^1] with { X = -1 };
+        Assert.Throws<MySqlException>(() => store.SaveMoved(invalid));
+        Assert.Equal(0, db.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items WHERE x <> 0"));
+
+        store.SaveMoved(moves);
+        Assert.Equal(moves.Select(move => (move.Id, move.X, move.Y, move.Z, move.Rotation,
+                move.ExtraData == "" ? "original" : move.ExtraData, move.WallPosition ?? "wall")),
+            db.Connection.Query<(uint, int, int, double, int, string?, string)>(
+                "SELECT id,x,y,z,rot,extra_data,wall_pos FROM items WHERE id > 1000 ORDER BY id"));
+
+        store.Restore([moves[0], moves[0] with { X = 10, ExtraData = "" }]);
+        Assert.Equal((10, ""), db.Connection.QuerySingle<(int, string)>("SELECT x,extra_data FROM items WHERE id=1001"));
+    }
+
+    [WiredChestDatabaseFact]
     public void MovedFurnitureMustStillHaveTheSameRoomOwnerAndDefinition()
     {
         using var db = new WiredChestDatabaseTests.Fixture();
@@ -50,7 +101,7 @@ public sealed class RoomComponentDatabaseTests
                     motto VARCHAR(50) NOT NULL DEFAULT '', look VARCHAR(100) NOT NULL DEFAULT '', x INT NOT NULL, y INT NOT NULL,
                     z DOUBLE NOT NULL, rotation INT NOT NULL DEFAULT 0, ai_type VARCHAR(20) NOT NULL, walk_mode VARCHAR(20) NOT NULL,
                     automatic_chat BOOL NOT NULL, speaking_interval INT NOT NULL, mix_sentences BOOL NOT NULL, chat_bubble INT NOT NULL);
-                CREATE TABLE bots_speech (bot_id INT NOT NULL, text VARCHAR(255) NOT NULL);
+                CREATE TABLE bots_speech (id INT AUTO_INCREMENT PRIMARY KEY, bot_id INT NOT NULL, text VARCHAR(255) NOT NULL);
                 CREATE TABLE bots_petdata (
                     id INT PRIMARY KEY, type INT NOT NULL, race VARCHAR(20) NOT NULL, color VARCHAR(20) NOT NULL,
                     experience INT NOT NULL CHECK (experience >= 0), energy INT NOT NULL, nutrition INT NOT NULL, respect INT NOT NULL,
@@ -88,7 +139,7 @@ public sealed class RoomComponentDatabaseTests
                     (11, 8, 42, 'pet', '', '', 4, 5, 1.5, 0, 'pet', 'freeroam', FALSE, 0, FALSE, 0),
                     (12, 9, 99, 'other', '', '', 0, 0, 0, 0, 'generic', 'freeroam', FALSE, 1, FALSE, 0),
                     (16, 8, 0, 'inventory pet', '', '', 0, 0, 0, 0, 'pet', 'freeroam', FALSE, 0, FALSE, 0);
-                INSERT INTO bots_speech VALUES (10, 'first'), (10, 'second');
+                INSERT INTO bots_speech (bot_id, text) VALUES (10, 'first'), (10, 'second');
                 INSERT INTO bots_petdata VALUES (11, 2, '3', 'ffffff', 4, 5, 6, 7, 2200000000.123456, 1, 0, 9, 10, 'hat');
                 INSERT INTO bots_petdata VALUES (14, 2, '3', 'ffffff', 0, 100, 0, 0, 0, 0, 0, 1, -1, '-1');
                 INSERT INTO bots_petdata VALUES (15, 2, '3', 'ffffff', 0, 100, 0, 0, NULL, 0, 0, 1, -1, '-1');
@@ -154,14 +205,16 @@ public sealed class RoomComponentDatabaseTests
             var bot = Assert.Single(RoomBotsComponent.Load(productionConnection, 42));
             Assert.True(bot.AutomaticChat);
             Assert.True(bot.MixSentences);
-            Assert.Equal(["first", "second"], RoomBotsComponent.LoadSpeech(productionConnection, bot.Id));
+            var speeches = RoomBotsComponent.LoadSpeech(productionConnection, [bot.Id]);
+            Assert.Equal(["first", "second"], speeches[bot.Id].Select(line => line.Message));
             var pet = Assert.Single(RoomPetsComponent.Load(productionConnection, 42));
-            var data = Assert.IsType<RoomPetsComponent.PetData>(RoomPetsComponent.LoadData(productionConnection, pet.Id));
+            var details = RoomPetsComponent.LoadData(productionConnection, [pet.Id, 14, 15]);
+            var data = details[pet.Id];
             Assert.Equal((11, 42u, 1.5), (pet.Id, pet.RoomId, pet.Z));
             Assert.Equal((2, "3", "hat"), (data.Type, data.Race, data.GnomeClothing));
             Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(2_200_000_000).AddTicks(1_234_560), data.CreatedAt);
-            Assert.Null(RoomPetsComponent.LoadData(productionConnection, 14)!.CreatedAt);
-            Assert.Null(RoomPetsComponent.LoadData(productionConnection, 15)!.CreatedAt);
+            Assert.Null(details[14].CreatedAt);
+            Assert.Null(details[15].CreatedAt);
             Assert.Equal("pet owner", pet.OwnerName);
             var inventoryPet = Assert.Single(PetLoader.Load(productionConnection, 8));
             var loadedInventoryPet = Assert.Single(new PetLoader(new ProbeDatabase(productionDatabaseConnection)).GetPetsForUser(8));
@@ -300,6 +353,46 @@ public sealed class RoomComponentDatabaseTests
                 (loadedItem.Id, loadedItem.OwnerId, loadedItem.Username, loadedItem.GroupId, loadedItem.GetX, loadedItem.GetY, loadedItem.GetZ,
                     loadedItem.Rotation, loadedItem.UniqueNumber, loadedItem.UniqueSeries));
             Assert.Equal("200;1", loadedItem.LegacyDataString);
+        }
+        finally {
+            connection.Execute("USE information_schema");
+            connection.Execute($"DROP DATABASE `{schema}`");
+        }
+    }
+
+    [RoomComponentDatabaseFact]
+    public void FullAndPartialChatlogBatchesPreserveOrderAndUtcTimes()
+    {
+        using var connection = new MySqlConnection(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"));
+        connection.Open();
+        var schema = "room_component_" + Guid.NewGuid().ToString("N");
+        connection.Execute($"CREATE DATABASE `{schema}`");
+
+        try {
+            connection.Execute($"USE `{schema}`");
+            connection.Execute("""
+                CREATE TABLE chatlogs (
+                    id INT AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, room_id INT UNSIGNED NOT NULL,
+                    message TEXT NOT NULL, `timestamp` DATETIME(6) NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+            var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!) { Database = schema };
+            var probe = new ModernWiredDatabaseProbe.ProbeDatabase(options.ConnectionString);
+            var chatlogs = new Plus.HabboHotel.Rooms.Chat.Logs.ChatlogManager(probe);
+            var at = new DateTimeOffset(2026, 8, 1, 15, 20, 0, TimeSpan.FromHours(2));
+            var entries = Enumerable.Range(1, 13).Select(i => new Plus.HabboHotel.Rooms.Chat.Logs.ChatlogEntry(
+                i, (uint)(42 + i), $"line {i} ' ; @room0 \\ ☺", at.AddMicroseconds(i))).ToArray();
+
+            foreach (var entry in entries) {
+                chatlogs.StoreChatlog(entry);
+            }
+
+            Assert.Equal(1, probe.Commands);
+            Assert.Equal(10, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM chatlogs"));
+            chatlogs.FlushAndSave();
+            Assert.Equal(2, probe.Commands);
+            Assert.Equal(entries.Select(e => (e.PlayerId, e.RoomId, e.Message, e.CreatedAt.UtcDateTime)),
+                connection.Query<(int, uint, string, DateTime)>("SELECT user_id, room_id, message, `timestamp` FROM chatlogs ORDER BY id"));
         }
         finally {
             connection.Execute("USE information_schema");

@@ -5,7 +5,7 @@ internal sealed class CommitService(Room room, RoomNavigation navigation, Moveme
 {
     private readonly MovementRules _rules = new(navigation.Grid, navigation.Settings);
     private readonly WalkSurfaceResolver _surfaces = new(context);
-    private readonly LandingService _landing = new(room, navigation, context, cancellation);
+    private readonly LandingService _landing = new(room, navigation, context);
     public bool Commit(RoomUser actor)
     {
         var state = actor.Movement;

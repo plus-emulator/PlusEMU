@@ -26,7 +26,7 @@ public sealed partial class WiredGlideConveyorTests
         typeof(RoomItemHandling).GetMethod("SaveFurniture", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(handler, null);
 
         foreach (var id in Enumerable.Range(1, 7)) {
-            var saved = Assert.Single(store.Saved.Where(item => item.Id == id));
+            var saved = Assert.Single(store.Saved, item => item.Id == id);
             Assert.Equal((f.Items[(uint)id].GetX, f.Items[(uint)id].GetY, f.Items[(uint)id].GetZ), (saved.X, saved.Y, saved.Z));
             Assert.Equal(reset ? 3 + id : 4 + id, saved.X);
         }

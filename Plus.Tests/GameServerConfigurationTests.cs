@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -50,6 +51,28 @@ public class GameServerConfigurationTests
         Assert.Equal(2200, nitro.Port);
         Assert.Equal("192.0.2.11", flash.Hostname);
         Assert.Equal(1200, flash.Port);
+    }
+
+    [Fact]
+    public async Task OldTransportSettingCannotOverrideKestrelOrDisableOriginChecks()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Nitro:Transport"] = "NetCoreServer",
+            ["Nitro:AllowedOrigins:0"] = "https://hotel.example",
+            ["Nitro:MaxConnections"] = "200",
+            ["Nitro:MaxConnectionsPerIp"] = "3"
+        }).Build();
+        using var settings = Bind(configuration);
+        var nitro = settings.GetRequiredService<IOptions<NitroServerConfiguration>>().Value;
+        using var provider = NitroTestSupport.Services(nitro);
+
+        var server = NitroTestSupport.Start(provider);
+        await Assert.ThrowsAsync<WebSocketException>(() => NitroTestSupport.Connect(server.Port));
+        using var accepted = await NitroTestSupport.Connect(server.Port, "https://hotel.example");
+        Assert.Equal(WebSocketState.Open, accepted.State);
+        Assert.Equal(200, nitro.MaxConnections);
+        Assert.Equal(3, nitro.MaxConnectionsPerIp);
     }
 
     [Fact]

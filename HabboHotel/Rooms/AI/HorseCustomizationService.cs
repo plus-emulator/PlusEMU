@@ -157,7 +157,7 @@ public sealed class HorseCustomizationService(
     {
         var pet = petUser.PetData;
 
-        if (pet.Type != HorseProducts.HorseType || !int.TryParse(pet.Race, NumberStyles.Integer, CultureInfo.InvariantCulture, out var palette)) {
+        if (pet == null || pet.Type != HorseProducts.HorseType || !int.TryParse(pet.Race, NumberStyles.Integer, CultureInfo.InvariantCulture, out var palette)) {
             return;
         }
 

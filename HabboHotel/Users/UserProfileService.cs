@@ -1,5 +1,3 @@
-using System.Data;
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Handshake;
 using Plus.Communication.Packets.Outgoing.Moderation;
 using Plus.Communication.Packets.Outgoing.Rooms.Avatar;
@@ -72,7 +70,10 @@ public sealed class UserProfileService(
         var look = figureManager.ProcessFigure(request.Figure, gender, wardrobe.GetClothingParts,
             ClubAccess.LevelFor(habbo.Access));
 
-        SaveLook(habbo, look, gender);
+        using (var store = new UserProfileStore(database)) {
+            store.SaveLook(habbo.Id, look, gender);
+        }
+
         habbo.Look = look;
         habbo.Gender = gender;
         habbo.ProfileChanged();
@@ -98,30 +99,16 @@ public sealed class UserProfileService(
     public async Task SetChatPreference(GameClient session, bool enabled)
     {
         var habbo = session.GetHabbo();
-        using var connection = database.Connection();
-        var updated = await connection.ExecuteAsync(
-            "UPDATE users_settings SET chat_preference = @enabled WHERE user_id = @userId LIMIT 1",
-            new { enabled, userId = habbo.Id });
-
-        if (updated != 1) {
-            throw new DBConcurrencyException($"Settings for user {habbo.Id} no longer exist.");
-        }
-
+        using var store = new UserProfileStore(database);
+        await store.SetChatPreference(habbo.Id, enabled);
         habbo.ChatPreference = enabled;
     }
 
     public async Task SetMessengerInvitePreference(GameClient session, bool enabled)
     {
         var habbo = session.GetHabbo();
-        using var connection = database.Connection();
-        var updated = await connection.ExecuteAsync(
-            "UPDATE users_settings SET ignore_invites = @enabled WHERE user_id = @userId LIMIT 1",
-            new { enabled, userId = habbo.Id });
-
-        if (updated != 1) {
-            throw new DBConcurrencyException($"Settings for user {habbo.Id} no longer exist.");
-        }
-
+        using var store = new UserProfileStore(database);
+        await store.SetMessengerInvitePreference(habbo.Id, enabled);
         habbo.AllowMessengerInvites = enabled;
     }
 
@@ -131,15 +118,8 @@ public sealed class UserProfileService(
         // A save without a wired volume keeps the stored one, or none.
         int[] wired = request.Wired is { } requested ? [NormalizeVolume(requested)] : [.. habbo.ClientVolume.Skip(3).Take(1)];
         int[] volumes = [NormalizeVolume(request.System), NormalizeVolume(request.Furni), NormalizeVolume(request.Music), .. wired];
-        using var connection = database.Connection();
-        var updated = await connection.ExecuteAsync(
-            "UPDATE users_settings SET volume = @volume WHERE user_id = @userId LIMIT 1",
-            new { volume = string.Join(",", volumes), userId = habbo.Id });
-
-        if (updated != 1) {
-            throw new DBConcurrencyException($"Settings for user {habbo.Id} no longer exist.");
-        }
-
+        using var store = new UserProfileStore(database);
+        await store.SetSoundVolumes(habbo.Id, volumes);
         habbo.ClientVolume = volumes.ToList();
     }
 
@@ -187,7 +167,11 @@ public sealed class UserProfileService(
         }
 
         var liveLook = figureManager.FilterFigure(look);
-        SaveLook(habbo, look, gender);
+
+        using (var store = new UserProfileStore(database)) {
+            store.SaveLook(habbo.Id, look, gender);
+        }
+
         habbo.LastClothingUpdatedAt = now;
         questManager.ProgressUserQuest(session, QuestType.ProfileChangeLook);
         habbo.Look = liveLook;
@@ -222,7 +206,10 @@ public sealed class UserProfileService(
             return false;
         }
 
-        SaveLook(habbo, look, gender);
+        using (var store = new UserProfileStore(database)) {
+            store.SaveLook(habbo.Id, look, gender);
+        }
+
         habbo.Look = figureManager.FilterFigure(look);
         habbo.Gender = gender.ToLower();
         habbo.ProfileChanged();
@@ -235,16 +222,6 @@ public sealed class UserProfileService(
     /// <summary>The set type and id of each part, such as "hr-100", without colours.</summary>
     private static HashSet<string> ClothingSets(string figure) =>
         figure.ToLowerInvariant().Split('.', StringSplitOptions.RemoveEmptyEntries).Select(part => string.Join('-', part.Split('-').Take(2))).ToHashSet(StringComparer.Ordinal);
-
-    private void SaveLook(Habbo habbo, string look, string gender)
-    {
-        using var connection = database.Connection();
-        var updated = connection.Execute("UPDATE users SET look=@look, gender=@gender WHERE id=@userId LIMIT 1", new { look, gender, userId = habbo.Id });
-
-        if (updated != 1) {
-            throw new DBConcurrencyException($"User {habbo.Id} no longer exists.");
-        }
-    }
 
     private static void ShowLook(GameClient session, Habbo habbo)
     {
@@ -290,7 +267,11 @@ public sealed class UserProfileService(
         }
 
         newMotto = FilterMotto(habbo, newMotto);
-        SaveMotto(habbo, newMotto);
+
+        using (var store = new UserProfileStore(database)) {
+            store.SaveMotto(habbo.Id, newMotto);
+        }
+
         habbo.LastMottoUpdatedAt = now;
         habbo.Motto = newMotto;
         habbo.ProfileChanged();
@@ -310,7 +291,10 @@ public sealed class UserProfileService(
             return;
         }
 
-        SaveMotto(habbo, newMotto);
+        using (var store = new UserProfileStore(database)) {
+            store.SaveMotto(habbo.Id, newMotto);
+        }
+
         habbo.Motto = newMotto;
         habbo.ProfileChanged();
         ShowMotto(habbo);
@@ -324,16 +308,6 @@ public sealed class UserProfileService(
     }
 
     private string FilterMotto(Habbo habbo, string motto) => habbo.Access.Can(PermissionKeys.ChatFilterBypass) ? motto : wordFilterManager.CheckMessage(motto);
-
-    private void SaveMotto(Habbo habbo, string motto)
-    {
-        using var connection = database.Connection();
-        var updated = connection.Execute("UPDATE users SET motto=@motto WHERE id=@userId LIMIT 1", new { userId = habbo.Id, motto });
-
-        if (updated != 1) {
-            throw new DBConcurrencyException($"User {habbo.Id} no longer exists.");
-        }
-    }
 
     private static void ShowMotto(Habbo habbo)
     {
@@ -357,13 +331,8 @@ public sealed class UserProfileService(
                 return Task.CompletedTask;
             }
 
-            using var connection = database.Connection();
-            var updated = connection.Execute("UPDATE users SET bubble_id=@bubbleId WHERE id=@userId LIMIT 1",
-                new { bubbleId, userId = habbo.Id });
-
-            if (updated != 1) {
-                throw new DBConcurrencyException($"User {habbo.Id} no longer exists.");
-            }
+            using var store = new UserProfileStore(database);
+            store.SetChatStylePreference(habbo.Id, bubbleId);
 
             habbo.CustomBubbleId = bubbleId;
         }
@@ -378,7 +347,12 @@ public sealed class UserProfileService(
         }
 
         var habbo = session.GetHabbo();
-        UpdateSettings(habbo, "chat_mode = @chatMode, chat_bubble_width = @bubbleWidth, chat_scroll_speed = @scrollSpeed", new { chatMode, bubbleWidth, scrollSpeed, userId = habbo.Id });
+        var userId = habbo.Id;
+
+        using (var store = new UserProfileStore(database)) {
+            store.SetChatDisplayPreferences(userId, chatMode, bubbleWidth, scrollSpeed);
+        }
+
         habbo.ChatDisplay = habbo.ChatDisplay with { ChatMode = chatMode, BubbleWidth = bubbleWidth, ScrollSpeed = scrollSpeed };
 
         return Task.CompletedTask;
@@ -391,7 +365,12 @@ public sealed class UserProfileService(
         }
 
         var habbo = session.GetHabbo();
-        UpdateSettings(habbo, "chat_font_size = @chatSize", new { chatSize, userId = habbo.Id });
+        var userId = habbo.Id;
+
+        using (var store = new UserProfileStore(database)) {
+            store.SetChatSize(userId, chatSize);
+        }
+
         habbo.ChatDisplay = habbo.ChatDisplay with { ChatSize = chatSize };
 
         return Task.CompletedTask;
@@ -404,7 +383,12 @@ public sealed class UserProfileService(
         }
 
         var habbo = session.GetHabbo();
-        UpdateSettings(habbo, "friend_online_indicator = @preference", new { preference, userId = habbo.Id });
+        var userId = habbo.Id;
+
+        using (var store = new UserProfileStore(database)) {
+            store.SetOnlineIndicatorPreference(userId, preference);
+        }
+
         habbo.ChatDisplay = habbo.ChatDisplay with { OnlineIndicator = preference };
 
         return Task.CompletedTask;
@@ -417,23 +401,18 @@ public sealed class UserProfileService(
         }
 
         var habbo = session.GetHabbo();
-        UpdateSettings(habbo, "keyboard_layout = @layout", new { layout, userId = habbo.Id });
+        var userId = habbo.Id;
+
+        using (var store = new UserProfileStore(database)) {
+            store.SetKeyboardLayout(userId, layout);
+        }
+
         habbo.KeyboardLayout = (KeyboardLayout)layout;
 
         return Task.CompletedTask;
     }
 
     private static bool InRange(int value, int max) => value >= 0 && value <= max;
-
-    private void UpdateSettings(Habbo habbo, string assignments, object values)
-    {
-        using var connection = database.Connection();
-        var updated = connection.Execute($"UPDATE users_settings SET {assignments} WHERE user_id = @userId LIMIT 1", values);
-
-        if (updated != 1) {
-            throw new DBConcurrencyException($"Settings for user {habbo.Id} no longer exist.");
-        }
-    }
 
     public void SetUiFlags(GameClient session, int flags)
     {
@@ -447,17 +426,8 @@ public sealed class UserProfileService(
         }
 
         var habbo = session.GetHabbo();
-        using var connection = database.Connection();
-        var updated = connection.Execute(
-            "UPDATE users_settings SET wired_menu_button = @MenuButton, wired_inspect_button = @InspectButton, wired_play_test = @PlayTestMode, " +
-            "wired_whisper_disabled = @WhisperDisabled, wired_show_all_notifications = @ShowAllNotifications, wired_ui_style = @UiStyle " +
-            "WHERE user_id = @userId LIMIT 1",
-            new { preferences.MenuButton, preferences.InspectButton, preferences.PlayTestMode, preferences.WhisperDisabled, preferences.ShowAllNotifications, preferences.UiStyle, userId = habbo.Id });
-
-        if (updated != 1) {
-            throw new DBConcurrencyException($"Settings for user {habbo.Id} no longer exist.");
-        }
-
+        using var store = new UserProfileStore(database);
+        store.SetWiredPreferences(habbo.Id, preferences);
         habbo.WiredPreferences = preferences;
 
         return Task.CompletedTask;
@@ -466,9 +436,8 @@ public sealed class UserProfileService(
     public void SetFocusPreference(GameClient session, bool enabled)
     {
         var habbo = session.GetHabbo();
-        using var connection = database.Connection();
-        connection.Execute("UPDATE users_settings SET focus_preference=@enabled WHERE user_id=@userId LIMIT 1",
-            new { enabled, userId = habbo.Id });
+        using var store = new UserProfileStore(database);
+        store.SetFocusPreference(habbo.Id, enabled);
         habbo.FocusPreference = enabled;
     }
 }

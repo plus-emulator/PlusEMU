@@ -138,6 +138,7 @@ public sealed class RoomDecorationServiceTests
     private static IIncomingPacket Packet(params object[] values)
     {
         using var stream = new MemoryStream();
+        Span<byte> number = stackalloc byte[4];
 
         foreach (var value in values) {
             if (value is string text) {
@@ -147,9 +148,8 @@ public sealed class RoomDecorationServiceTests
                 stream.Write(bytes);
             }
             else {
-                Span<byte> bytes = stackalloc byte[4];
-                System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(bytes, (int)value);
-                stream.Write(bytes);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(number, (int)value);
+                stream.Write(number);
             }
         }
 

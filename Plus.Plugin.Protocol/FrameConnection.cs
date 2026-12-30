@@ -25,7 +25,7 @@ internal sealed class FrameConnection : IDisposable
     private readonly int _largestIncomingFrame;
     private readonly string _name;
     private readonly Lock _sendLock = new();
-    private readonly BlockingCollection<byte[]>? _sendQueue;
+    private readonly BlockingCollection<(byte[] Frame, int Charge)>? _sendQueue;
     private readonly int _sendQueueBytes;
     private IFrameHandler? _handler;
     private int _waitingBytes;
@@ -50,7 +50,7 @@ internal sealed class FrameConnection : IDisposable
 
     public bool IsOpen => Volatile.Read(ref _closed) == 0 && Volatile.Read(ref _refusing) == 0;
 
-    /// <summary>The bytes that wait to be written to the other side.</summary>
+    /// <summary>The bytes waiting to be delivered, including referenced payloads.</summary>
     public int WaitingBytes => Volatile.Read(ref _waitingBytes);
 
     public void Start(IFrameHandler handler)
@@ -64,12 +64,15 @@ internal sealed class FrameConnection : IDisposable
     }
 
     /// <summary>Returns false when the connection is closed.</summary>
-    public bool Send<T>(in T message) where T : IWireMessage<T>
+    public bool Send<T>(in T message) where T : IWireMessage<T> => Send(message, 0);
+
+    internal bool Send<T>(in T message, int referencedBytes) where T : IWireMessage<T>
     {
         if (!IsOpen) {
             return false;
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegative(referencedBytes);
         var writer = _writer ??= new(1024);
         writer.Reset();
         var header = writer.Skip(HeaderSize);
@@ -77,7 +80,7 @@ internal sealed class FrameConnection : IDisposable
         writer.PatchInt32(header, writer.Length - HeaderSize);
         writer.PatchByte(header + 4, (byte)T.Wire);
 
-        return _sendQueue == null ? Write(writer.Written) : Queue(writer.Written.ToArray());
+        return _sendQueue == null ? Write(writer.Written) : Queue(writer.Written.ToArray(), checked(writer.Length + referencedBytes));
     }
 
     private bool Write(ReadOnlySpan<byte> frame)
@@ -115,9 +118,26 @@ internal sealed class FrameConnection : IDisposable
         }
     }
 
-    private bool Queue(byte[] frame)
+    private bool TryCharge(int bytes)
     {
-        if (Interlocked.Add(ref _waitingBytes, frame.Length) > _sendQueueBytes) {
+        var current = WaitingBytes;
+
+        while (bytes <= _sendQueueBytes - current) {
+            var previous = Interlocked.CompareExchange(ref _waitingBytes, current + bytes, current);
+
+            if (previous == current) {
+                return true;
+            }
+
+            current = previous;
+        }
+
+        return false;
+    }
+
+    private bool Queue(byte[] frame, int charge)
+    {
+        if (!TryCharge(charge)) {
             // The sender may hold locks of its own, and the close handler takes other locks. So the close runs on another thread.
             // Another thread may close first, for example the one that writes. It then closes with this reason.
             var error = new IOException($"More than {_sendQueueBytes} bytes wait to be sent. The other side does not read.");
@@ -129,28 +149,76 @@ internal sealed class FrameConnection : IDisposable
         }
 
         try {
-            _sendQueue!.Add(frame);
+            _sendQueue!.Add((frame, charge));
 
             return true;
         }
         catch (InvalidOperationException) {
+            Interlocked.Add(ref _waitingBytes, -charge);
+
             return false;
         }
     }
 
     private void WriteLoop()
     {
-        foreach (var frame in _sendQueue!.GetConsumingEnumerable()) {
-            if (!Write(frame)) {
-                break;
+        try {
+            DrainQueue();
+        }
+        finally {
+            lock (_sendLock) {
+                CloseOutput();
+            }
+        }
+    }
+
+    private void DrainQueue()
+    {
+        const int capacity = 16 * 1024;
+        byte[]? batch = null;
+
+        foreach (var (frame, initialCharge) in _sendQueue!.GetConsumingEnumerable()) {
+            var charge = initialCharge;
+            ReadOnlySpan<byte> pending = frame;
+
+            // Combine frames already waiting. Never hold the last frame for a later send.
+            while (pending.Length < capacity && _sendQueue.TryTake(out var next)) {
+                if (next.Frame.Length > capacity - pending.Length) {
+                    if (!WriteQueued(pending, charge)) {
+                        return;
+                    }
+
+                    pending = next.Frame;
+                    charge = next.Charge;
+                    break;
+                }
+
+                batch ??= new byte[capacity];
+
+                if (pending.Length == frame.Length) {
+                    pending.CopyTo(batch);
+                }
+
+                next.Frame.CopyTo(batch, pending.Length);
+                charge += next.Charge;
+                pending = batch.AsSpan(0, pending.Length + next.Frame.Length);
             }
 
-            Interlocked.Add(ref _waitingBytes, -frame.Length);
+            if (!WriteQueued(pending, charge)) {
+                break;
+            }
+        }
+    }
+
+    private bool WriteQueued(ReadOnlySpan<byte> frames, int charge)
+    {
+        if (!Write(frames)) {
+            return false;
         }
 
-        lock (_sendLock) {
-            CloseOutput();
-        }
+        Interlocked.Add(ref _waitingBytes, -charge);
+
+        return true;
     }
 
     public void Dispose() => Close(null);

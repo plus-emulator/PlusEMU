@@ -256,6 +256,98 @@ public sealed class UserOnlineFlagTests
         });
     }
 
+    [RoomComponentDatabaseFact]
+    public void FailedRegularSaveRetriesWithCurrentBalancesAndThenResumesItsNormalInterval()
+    {
+        InSchema((connection, database) =>
+        {
+            var clients = new SharedTestClients();
+            var clock = new FakeTimeProvider();
+            var (player, _) = Session(clients);
+            using var process = StartSaving(player, clock, clients, database);
+            player.Credits = 37;
+            clock.Advance(TimeSpan.FromMinutes(1));
+            database.BeforeConnection = () => throw new IOException("Save unavailable");
+            clock.Advance(TimeSpan.FromMinutes(1));
+            database.BeforeConnection = null;
+            player.Credits = 41;
+            clock.Advance(TimeSpan.FromMinutes(1));
+
+            int Credits() => connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7");
+
+            Assert.Equal(41, Credits());
+            player.Credits = 49;
+            clock.Advance(TimeSpan.FromMinutes(1));
+            clock.Advance(TimeSpan.FromMinutes(1));
+            Assert.Equal(41, Credits());
+            clock.Advance(TimeSpan.FromMinutes(1));
+            Assert.Equal(49, Credits());
+        });
+    }
+
+    [RoomComponentDatabaseFact]
+    public void CurrencyBatchesKeepInputOrderAndValidateEveryTypeBeforeWriting()
+    {
+        InSchema((connection, _) =>
+        {
+            var amounts = Enumerable.Range(0, 130).Select(type => KeyValuePair.Create(type, type + 2)).ToArray();
+            Assert.Throws<ArgumentOutOfRangeException>(() => UserCurrencyStore.SetMany(connection, UserId, amounts.Append(new(-1, 5))));
+            Assert.Empty(UserCurrencyStore.Load(connection, UserId));
+
+            long Inserts() => connection.QuerySingle<long>(
+                "SELECT VARIABLE_VALUE FROM information_schema.SESSION_STATUS WHERE VARIABLE_NAME='COM_INSERT'");
+
+            var before = Inserts();
+            UserCurrencyStore.SetMany(connection, UserId, amounts.Append(new(1, -3)).Append(new(1, 200)));
+            Assert.Equal(3, Inserts() - before);
+            amounts[1] = new(1, 200);
+            Assert.Equal(amounts, UserCurrencyStore.Load(connection, UserId));
+        });
+    }
+
+    [RoomComponentDatabaseFact]
+    public void FailedProgressSaveRollsBackEveryBalanceAndKeepsProgressForRetry()
+    {
+        InSchema((connection, database) =>
+        {
+            using var settings = database.Connection();
+            var probe = new ModernWiredDatabaseProbe.ProbeDatabase(settings.ConnectionString);
+            var clients = new SharedTestClients();
+            var (player, _) = Session(clients);
+            var store = new UserPersistenceService(probe, TimeProvider.System, clients);
+            player.Credits = 91;
+            connection.Execute("UPDATE users SET credits=12 WHERE id=7; " +
+                "INSERT INTO user_achievements (userid, `group`, level, progress) VALUES (7,'group_1',3,90)");
+
+            for (var i = 0; i < 130; i++) {
+                player.Currencies[i] = i + 1;
+                player.Achievements[$"group_{i}"] = new($"group_{i}", 1, i + 2) { ProgressUnsaved = true };
+            }
+
+            probe.FailSqlPrefix = "INSERT INTO user_achievements";
+            Assert.Throws<ModernWiredDatabaseProbe.InjectedCommandFailure>(() => store.SaveOnline(player));
+            Assert.Equal(12, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+            Assert.Empty(UserCurrencyStore.Load(connection, UserId));
+            Assert.All(player.Achievements.Values, a => Assert.True(a.ProgressUnsaved));
+
+            probe.FailSqlPrefix = null;
+            probe.Commands = 0;
+            store.SaveOnline(player);
+            Assert.Equal(7, probe.Commands);
+            Assert.Equal(91, connection.QuerySingle<int>("SELECT credits FROM users WHERE id=7"));
+            Assert.Equal(player.Currencies.Snapshot(), UserCurrencyStore.Load(connection, UserId));
+            Assert.All(player.Achievements.Values, a => Assert.False(a.ProgressUnsaved));
+            var saved = connection.Query<(string Name, int Level, int Progress)>(
+                "SELECT `group`, level, progress FROM user_achievements WHERE userid=7").ToDictionary(row => row.Name);
+            Assert.Equal(130, saved.Count);
+
+            for (var i = 0; i < 130; i++) {
+                var row = saved[$"group_{i}"];
+                Assert.Equal(i == 1 ? (3, 90) : (1, i + 2), (row.Level, row.Progress));
+            }
+        });
+    }
+
     private static void ThreeMinutes(FakeTimeProvider clock)
     {
         for (var i = 0; i < 3; i++) {

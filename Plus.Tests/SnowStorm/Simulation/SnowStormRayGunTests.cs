@@ -183,7 +183,7 @@ public class SnowStormRayGunTests
                 bursts.AddRange(rules.ScheduleRayGunBursts());
             }
 
-            Assert.Equal(1, bursts.Count);
+            Assert.Single(bursts);
         }
     }
 }

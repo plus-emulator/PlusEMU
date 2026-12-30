@@ -17,7 +17,7 @@ public class ItemDataManagerLoadTests
     [InlineData(1, true)]
     [InlineData(0, false)]
     [InlineData(null, false)]
-    public void FurnitureBooleanCellsSupportNativeAndLegacyValues(object value, bool expected) =>
+    public void FurnitureBooleanCellsSupportNativeAndLegacyValues(object? value, bool expected) =>
         Assert.Equal(expected, FurnitureNumbers.BooleanFromCell(value));
 
     [Fact]

@@ -1,5 +1,4 @@
 using System.Globalization;
-using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
@@ -42,7 +41,7 @@ internal abstract class RoleCommand(IDatabase database, IAccessControl access, T
         }
 
         using var connection = database.Connection();
-        var targetId = connection.QuerySingleOrDefault<int>("SELECT id FROM users WHERE username = @username LIMIT 1", new { username = parameters[0] });
+        var targetId = ModerationCommandStore.FindUserId(connection, parameters[0]);
 
         if (targetId == 0) {
             session.SendWhisper($"Unknown user '{parameters[0]}'.");
@@ -50,10 +49,10 @@ internal abstract class RoleCommand(IDatabase database, IAccessControl access, T
             return;
         }
 
-        var roleId = connection.QuerySingleOrDefault<int>("SELECT id FROM roles WHERE slug = @slug LIMIT 1", new { slug = parameters[1] });
+        var roleId = ModerationCommandStore.FindRoleId(connection, parameters[1]);
 
         if (!access.TryGetRole(roleId, out var role)) {
-            var roles = connection.Query<int>("SELECT id FROM roles ORDER BY slug")
+            var roles = ModerationCommandStore.RoleIdsBySlug(connection)
                 .Select(id => access.TryGetRole(id, out var candidate) ? candidate : null).OfType<AccessRole>().ToArray();
             var registry = PermissionKeys.All.Concat(PermissionKeys.ForRoles(roles.Select(candidate => candidate.Slug))).Select(definition => definition.Key);
             var actorAccess = access.Resolve(actor.Id);

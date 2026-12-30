@@ -20,7 +20,10 @@ internal sealed class GameSocket : IDisposable
 
     public NetworkStream Stream => Tcp.GetStream();
 
-    public static async Task<GameSocket> Connect(TcpServer server, int? receiveBufferSize = null)
+    public static Task<GameSocket> Connect(TcpServer server, int? receiveBufferSize = null) =>
+        Connect(((IPEndPoint)server.Endpoint).Port, receiveBufferSize);
+
+    public static async Task<GameSocket> Connect(int port, int? receiveBufferSize = null)
     {
         var tcp = new TcpClient { NoDelay = true };
 
@@ -28,7 +31,7 @@ internal sealed class GameSocket : IDisposable
             tcp.ReceiveBufferSize = size;
         }
 
-        await tcp.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)server.Endpoint).Port);
+        await tcp.ConnectAsync(IPAddress.Loopback, port);
 
         return new(tcp);
     }

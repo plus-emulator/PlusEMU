@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Rooms.Avatar;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Database;
@@ -34,7 +33,7 @@ internal class MimicCommand : ITargetChatCommand
             return Task.CompletedTask;
         }
 
-        var targetUser = session.GetHabbo().CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(target.Id);
+        var targetUser = room.GetRoomUserManager().GetRoomUserByHabbo(target.Id);
 
         if (targetUser == null) {
             session.SendWhisper("An error occoured whilst finding that user, maybe they're not online or in this room.");
@@ -47,11 +46,10 @@ internal class MimicCommand : ITargetChatCommand
             return Task.CompletedTask;
         }
 
-        session.GetHabbo().Gender = targetUser.GetClient().GetHabbo().Gender;
+        session.GetHabbo().Gender = target.Gender;
         session.GetHabbo().Look = _figures.ProcessFigure(target.Look, session.GetHabbo().Gender, wardrobe.GetClothingParts, Plus.HabboHotel.Subscriptions.ClubAccess.LevelFor(session.GetHabbo().Access));
         using var connection = _database.Connection();
-        connection.Execute("UPDATE users SET gender=@gender,look=@look WHERE id=@id LIMIT 1",
-            new { session.GetHabbo().Gender, session.GetHabbo().Look, session.GetHabbo().Id });
+        UserCommandStore.SaveGenderAndLook(connection, session.GetHabbo().Gender, session.GetHabbo().Look, session.GetHabbo().Id);
         session.GetHabbo().ProfileChanged();
         var user = room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id);
 

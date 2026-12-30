@@ -53,7 +53,7 @@ public sealed partial class WiredGlideConveyorTests
                 Assert.Equal(11, move.ToY);
                 Assert.Equal(500, move.Duration);
             });
-            var carry = Assert.Single(moves.Where(move => move.Type == 0));
+            var carry = Assert.Single(moves, move => move.Type == 0);
 
             Assert.Equal(3 + pulse, carry.FromX);
             Assert.Equal(4 + pulse, carry.ToX);
@@ -109,7 +109,7 @@ public sealed partial class WiredGlideConveyorTests
                 Assert.Equal("0.0", move.ToZ);
                 Assert.Equal(500, move.Duration);
             });
-            var carry = Assert.Single(groups.SelectMany(group => group).Where(move => move.Type == 0));
+            var carry = Assert.Single(groups.SelectMany(group => group), move => move.Type == 0);
             Assert.Equal((3 + pulse, 4 + pulse, 11, 200, "1.0", "1.0"),
                 (carry.FromX, carry.ToX, carry.ToY, carry.Duration, carry.FromZ, carry.ToZ));
             Assert.Equal((4 + pulse, 11, 1.0), (rider.X, rider.Y, rider.Z));
@@ -512,7 +512,7 @@ public sealed partial class WiredGlideConveyorTests
         Assert.True(changed);
         Assert.Equal(new[] { 1, 2 }, appended);
         var moves = ReadPublication(packets);
-        Assert.NotEmpty(moves.Where(move => move.Type == 1));
+        Assert.Contains(moves, move => move.Type == 1);
         Assert.Equal(second.VirtualId, Assert.Single(moves, move => move.Type == 0).Id);
         Assert.Equal((5, 8), (first.X, second.X));
         Assert.Equal(0, f.Engine.ReadStats().Pending);
@@ -563,7 +563,7 @@ public sealed partial class WiredGlideConveyorTests
                 Assert.Equal(500, move.Duration);
                 Assert.Null(move.Overshoot);
             });
-            Assert.Equal(100, Assert.Single(moves.Where(move => move.Type == 0)).Strength);
+            Assert.Equal(100, Assert.Single(moves, move => move.Type == 0).Strength);
             Assert.Single(bodies);
             Assert.Equal((4 + pulse, 11, 1.0), (rider.X, rider.Y, rider.Z));
             Assert.Equal(0, f.Engine.ReadStats().Pending);
@@ -682,7 +682,7 @@ public sealed partial class WiredGlideConveyorTests
         f.DrainMovement();
 
         // The rider goes out once, in the same publication as the queue it rides.
-        var avatar = Assert.Single(packets.Where(bytes => IsMovementBody(bytes) && ReadPublication([bytes]).Any(move => move.Type == 0)));
+        var avatar = Assert.Single(packets, bytes => IsMovementBody(bytes) && ReadPublication([bytes]).Any(move => move.Type == 0));
         Assert.Single(ReadPublication([avatar]), move => move.Type == 0);
         Assert.Equal(5, rider.X);
     }

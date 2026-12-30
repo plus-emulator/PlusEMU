@@ -10,20 +10,21 @@ namespace Plus.HabboHotel.Rooms.Games.Football;
 
 public class Soccer
 {
-    private ConcurrentDictionary<uint, Item> _balls;
+    private readonly ConcurrentDictionary<uint, Item> _balls;
     private readonly Dictionary<uint, Flight> _flights = [];
     private readonly Dictionary<uint, DribbleStreak> _dribbles = [];
     private readonly Action<double, Action> _schedule;
     private readonly Func<int, int> _random;
-    private Item[] _gates;
-    private Room _room;
+    private readonly Item?[] _gates;
+    private readonly Room _room;
+    private bool _disposed;
 
     /// <param name="schedule">Runs a ball tick after the given milliseconds, on the room's own pass.</param>
     /// <param name="random">Returns a number from 0 to the given bound, exclusive.</param>
     public Soccer(Room room, Action<double, Action>? schedule = null, Func<int, int>? random = null)
     {
         _room = room;
-        _gates = new Item[4];
+        _gates = new Item?[4];
         _balls = new();
         _schedule = schedule ?? ((delay, tick) => WiredWakeClock.Shared.After(delay, () => Task.Run(() => room.RunFastPass(tick))));
         _random = random ?? Random.Shared.Next;
@@ -37,7 +38,7 @@ public class Soccer
         GameIsStarted = false;
 
         if (!triggeredByUser) {
-            _room.GetWired().TriggerEvent(WiredBoxType.TriggerGameEnds, null);
+            _room.GetWired().TriggerEvent(WiredBoxType.TriggerGameEnds);
         }
     }
 
@@ -67,7 +68,7 @@ public class Soccer
     /// </summary>
     public void OnStepAnnounced(RoomUser actor, int x, int y, bool lastStep)
     {
-        if (_room == null || actor.IsBot) {
+        if (_disposed || actor.IsBot) {
             return;
         }
 
@@ -120,7 +121,7 @@ public class Soccer
 
     private void Tick(Item ball, Flight flight)
     {
-        if (_room == null || !_flights.TryGetValue(ball.Id, out var current) || !ReferenceEquals(current, flight)
+        if (_disposed || !_flights.TryGetValue(ball.Id, out var current) || !ReferenceEquals(current, flight)
             || !ReferenceEquals(_room.GetRoomItemHandler().GetItem(ball.Id), ball)) {
             return;
         }
@@ -246,7 +247,7 @@ public class Soccer
         goal.UpdateState();
         _schedule(numbers.GoalFlashMilliseconds, () =>
         {
-            if (_room != null && ReferenceEquals(_room.GetRoomItemHandler().GetItem(goal.Id), goal)) {
+            if (!_disposed && ReferenceEquals(_room.GetRoomItemHandler().GetItem(goal.Id), goal)) {
                 goal.LegacyDataString = "0";
                 goal.UpdateState();
             }
@@ -348,10 +349,8 @@ public class Soccer
     public void Dispose()
     {
         Array.Clear(_gates, 0, _gates.Length);
-        _gates = null;
-        _room = null;
+        _disposed = true;
         _balls.Clear();
-        _balls = null;
         _flights.Clear();
         _dribbles.Clear();
     }

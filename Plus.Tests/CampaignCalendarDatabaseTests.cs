@@ -38,7 +38,7 @@ namespace Plus.Tests
             Assert.Equal([(0, 24), (5, 35)], connection.Query<(int, int)>("SELECT type,amount FROM user_currencies WHERE user_id=7 ORDER BY type"));
             Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM user_badges WHERE user_id=7 AND badge_id='TEST'"));
             Assert.Equal(10u, connection.QuerySingle<uint>("SELECT base_item FROM items WHERE id=@id AND user_id=7 AND room_id=0", new { id = result.ItemId }));
-            var membership = connection.QuerySingle<ClubMembershipRow>("SELECT " + ClubMembership.Columns + " FROM user_club_memberships WHERE user_id=7").ToMembership();
+            var membership = connection.QuerySingle<ClubMembershipRow>("SELECT " + ClubMembershipRow.Columns + " FROM user_club_memberships WHERE user_id=7").ToMembership();
             Assert.Equal(now.AddDays(2), membership.ExpiresAt);
             Assert.Equal(now, membership.StartedAt);
             Assert.Equal(new[] { 6 }, new CampaignCalendarStore(fixture).Opened(7, 1));
@@ -66,7 +66,7 @@ namespace Plus.Tests
             var offer = Assert.IsType<CalendarOffer>(store.Find("configured", now));
             var reward = Assert.Single(offer.Rewards);
             var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => store.Claim(7, offer.Campaign, reward, 6, false, now, 13, 24, 35, "TEST"))));
-            Assert.Single(results.Where(result => result != null));
+            Assert.Single(results, result => result != null);
             Assert.Equal(1, fixture.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items"));
             fixture.Connection.Execute("UPDATE campaign_calendar_rewards SET credits=9 WHERE id=2");
             Assert.Null(store.Claim(7, offer.Campaign, reward, 5, false, now, 22, 28, 40, "TEST"));
@@ -111,7 +111,7 @@ namespace Plus.Tests
             public Database()
             {
                 SqlMapper.AddTypeHandler(new UtcDateTimeOffsetHandler());
-                _options = new(Environment.GetEnvironmentVariable("CAMPAIGN_CALENDAR_DATABASE")) { Pooling = false, AllowZeroDateTime = true, ConvertZeroDateTime = true };
+                _options = new(TestDatabaseSettings.Require("CAMPAIGN_CALENDAR_DATABASE")) { Pooling = false, AllowZeroDateTime = true, ConvertZeroDateTime = true };
                 Connection = new(_options.ConnectionString);
                 Connection.Open();
                 Connection.Execute($"CREATE DATABASE `{_schema}`");

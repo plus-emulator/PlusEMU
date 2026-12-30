@@ -1,5 +1,4 @@
 using Plus.Database;
-using Dapper;
 using Plus.HabboHotel.GameClients;
 
 namespace Plus.HabboHotel.Rooms.Chat.Commands.User;
@@ -24,8 +23,7 @@ internal class DisableMimicCommand : IChatCommand
         var value = !habbo.AllowMimic;
         using var connection = _database.Connection();
 
-        if (connection.Execute("UPDATE users_settings SET allow_mimic = @value WHERE user_id = @userId LIMIT 1",
-                new { value, userId = habbo.Id }) != 1) {
+        if (!UserCommandStore.SetMimicAllowed(connection, habbo.Id, value)) {
             throw new InvalidOperationException("User settings were not persisted.");
         }
 

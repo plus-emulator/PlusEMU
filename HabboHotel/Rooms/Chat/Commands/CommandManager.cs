@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Plus.HabboHotel.Permissions;
-using Dapper;
 using System.Collections.Concurrent;
 using System.Text;
 using Plus.Communication.Packets.Outgoing.Notifications;
@@ -86,12 +85,22 @@ public class CommandManager : ICommandManager
                 return false;
             }
 
-            session.GetHabbo().ChatCommand = command;
-            session.GetHabbo().CurrentRoom.GetWired().TriggerEvent(WiredBoxType.TriggerUserSaysCommand, session.GetHabbo(), this);
+            var sender = session.GetHabbo();
+
+            if (sender.CurrentRoom is not { } room) {
+                return false;
+            }
+
+            sender.ChatCommand = command;
+            room.GetWired().TriggerEvent(WiredBoxType.TriggerUserSaysCommand, sender, this);
+
+            if (sender.CurrentRoom != room) {
+                return true;
+            }
 
             try {
                 if (command is IChatCommand chatCommand) {
-                    chatCommand.Execute(session, session.GetHabbo().CurrentRoom, parameters);
+                    chatCommand.Execute(session, room, parameters);
                 }
                 else if (command is ITargetChatCommand targetChatCommand) {
                     if (!parameters.Any()) {
@@ -110,13 +119,13 @@ public class CommandManager : ICommandManager
                         return true;
                     }
 
-                    if (targetChatCommand.MustBeInSameRoom && session.GetHabbo().CurrentRoom != target.GetHabbo().CurrentRoom) {
+                    if (targetChatCommand.MustBeInSameRoom && room != target.GetHabbo().CurrentRoom) {
                         session.SendWhisper($"You must be in the same room as {username} to execute this command.");
 
                         return true;
                     }
 
-                    await targetChatCommand.Execute(session, session.GetHabbo().CurrentRoom, target.GetHabbo(), parameters);
+                    await targetChatCommand.Execute(session, room, target.GetHabbo(), parameters);
                 }
             }
             catch (Exception e) {
@@ -172,8 +181,7 @@ public class CommandManager : ICommandManager
     {
         using var connection = _database.Connection();
         var timestamp = _clock.GetUtcNow().UtcDateTime;
-        connection.Execute("INSERT INTO logs_client_staff (user_id,data_string,machine_id,`timestamp`) VALUES (@userId,@data,@machineId,@timestamp)",
-            new { userId, data, machineId = machineId ?? string.Empty, timestamp });
+        CommandLogStore.Log(connection, userId, data, machineId, timestamp);
     }
 
     public bool TryGetCommand(string command, [NotNullWhen(true)] out ICommandBase? chatCommand) => _commands.TryGetValue(command, out chatCommand);

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Plus.Core.Processes;
-using Plus.PluginHost;
+using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
 
@@ -20,7 +20,7 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
     }
 
     /// <summary>The launcher for a running emulator: it starts its own executable again.</summary>
-    public static PluginProcessLauncher ForThisProcess() => new(ChildProcess.Executable, ChildProcess.Arguments(PluginHostProgram.Switch));
+    public static PluginProcessLauncher ForThisProcess() => new(ChildProcess.Executable, ChildProcess.Arguments(PluginProcess.Switch));
 
     public IPluginChild Start(string group, int memoryLimitMb, PluginOptions options)
     {

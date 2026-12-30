@@ -1,5 +1,3 @@
-using System.Data;
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Database;
@@ -21,9 +19,7 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
 {
     public IReadOnlyList<IncomeReward> Pending(int userId)
     {
-        using var connection = database.Connection();
-        var rewards = connection.Query<(byte Category, byte Type, int Amount)>("SELECT category, reward_type, amount FROM user_income_rewards WHERE user_id = @userId", new { userId })
-            .Select(row => new IncomeReward((IncomeRewardCategory)row.Category, (IncomeRewardType)row.Type, row.Amount)).ToList();
+        var rewards = IncomeRewardStore.Pending(database, userId);
         var sold = marketplace.SoldCredits(userId);
 
         // Sold offers stay in the marketplace table until they are claimed.
@@ -41,20 +37,25 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
                 return false;
             }
 
-            var credits = habbo.Credits;
-            var duckets = habbo.Duckets;
-            var paid = MarketplaceCommit.Guard(habbo, () => PayStored(habbo, category), false);
+            var before = new IncomeBalance(habbo.Credits, habbo.Duckets);
+            var balance = MarketplaceCommit.Guard(habbo, () => IncomeRewardStore.Claim(database, habbo.Id, category, before), null);
+            var paid = balance.HasValue;
+
+            if (balance is { } updated) {
+                habbo.Credits = updated.Credits;
+                habbo.Duckets = updated.Duckets;
+            }
 
             if (category is null or IncomeRewardCategory.Marketplace) {
                 paid |= PaySold(habbo);
             }
 
-            if (habbo.Credits != credits) {
+            if (habbo.Credits != before.Credits) {
                 habbo.Client?.Send(new CreditBalanceComposer(habbo.Credits));
             }
 
-            if (habbo.Duckets != duckets) {
-                habbo.Client?.Send(new HabboActivityPointNotificationComposer(habbo.Duckets, habbo.Duckets - duckets, ActivityPointType.Duckets));
+            if (habbo.Duckets != before.Duckets) {
+                habbo.Client?.Send(new HabboActivityPointNotificationComposer(habbo.Duckets, habbo.Duckets - before.Duckets, ActivityPointType.Duckets));
             }
 
             return paid;
@@ -69,76 +70,6 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
         }
 
         habbo.Credits = credits;
-
-        return true;
-    }
-
-    private bool PayStored(Habbo habbo, IncomeRewardCategory? category)
-    {
-        using var connection = database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-        var filter = new { id = habbo.Id, category = (byte?)category };
-
-        if (connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @id FOR UPDATE", filter, transaction) == null) {
-            return false;
-        }
-
-        var rewards = connection.Query<(byte Type, int Amount)>("SELECT reward_type, amount FROM user_income_rewards WHERE user_id = @id AND (@category IS NULL OR category = @category) FOR UPDATE",
-            filter, transaction).ToArray();
-        var credits = rewards.Where(reward => reward.Type == (byte)IncomeRewardType.Credits).Sum(reward => (long)reward.Amount);
-        var duckets = rewards.Where(reward => reward.Type == (byte)IncomeRewardType.Duckets).Sum(reward => (long)reward.Amount);
-
-        // A reward the wallet cannot hold stays in the vault.
-        if (rewards.Length == 0 || credits > int.MaxValue || duckets > int.MaxValue ||
-            CreditBalance.AddToBalance(habbo.Credits, (int)credits) is not { } newCredits || CreditBalance.AddToBalance(habbo.Duckets, (int)duckets) is not { } newDuckets) {
-            transaction.Rollback();
-
-            return false;
-        }
-
-        connection.Execute("DELETE FROM user_income_rewards WHERE user_id = @id AND (@category IS NULL OR category = @category)", filter, transaction);
-
-        if (credits > 0) {
-            connection.Execute("UPDATE users SET credits = @newCredits WHERE id = @id", new { id = habbo.Id, newCredits }, transaction);
-        }
-
-        if (duckets > 0) {
-            UserCurrencyStore.Set(connection, habbo.Id, ActivityPointType.Duckets, newDuckets, transaction);
-        }
-
-        MarketplaceCommit.Complete(database, connection, transaction, habbo.Id, "income");
-        habbo.Credits = newCredits;
-        habbo.Duckets = newDuckets;
-
-        return true;
-    }
-}
-
-/// <summary>Writes earnings into the vault inside the caller's transaction.</summary>
-public static class IncomeRewardStore
-{
-    public static void Add(IDbConnection connection, IDbTransaction? transaction, int userId, IncomeRewardCategory category, IncomeRewardType type, int amount)
-    {
-        if (amount <= 0) {
-            return;
-        }
-
-        connection.Execute("INSERT INTO user_income_rewards (user_id, category, reward_type, amount) VALUES (@userId, @category, @type, @amount) " +
-            "ON DUPLICATE KEY UPDATE amount = LEAST(amount + VALUES(amount), 2147483647)", new { userId, category = (byte)category, type = (byte)type, amount }, transaction);
-    }
-
-    /// <summary>Adds the full amount, or nothing when the row cannot hold it. The caller holds the user's row lock.</summary>
-    public static bool TryAdd(IDbConnection connection, IDbTransaction transaction, int userId, IncomeRewardCategory category, IncomeRewardType type, int amount)
-    {
-        var stored = connection.QuerySingleOrDefault<int>("SELECT amount FROM user_income_rewards WHERE user_id = @userId AND category = @category AND reward_type = @type FOR UPDATE",
-            new { userId, category = (byte)category, type = (byte)type }, transaction);
-
-        if (stored > int.MaxValue - amount) {
-            return false;
-        }
-
-        Add(connection, transaction, userId, category, type, amount);
 
         return true;
     }

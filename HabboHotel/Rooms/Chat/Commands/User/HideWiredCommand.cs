@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 
@@ -30,7 +29,7 @@ internal class HideWiredCommand : IChatCommand
         room.SetWiredHidden(!room.HideWired);
 
         using var connection = _database.Connection();
-        connection.Execute("UPDATE rooms SET hide_wired=@hidden WHERE id=@roomId LIMIT 1", new { hidden = room.HideWired, roomId = room.Id });
+        RoomCommandStore.SetWiredHidden(connection, room.HideWired, room.Id);
 
         session.SendWhisper(room.HideWired ? "Wired is now hidden. Type :hidewired again to show it." : "Wired is now shown.");
     }

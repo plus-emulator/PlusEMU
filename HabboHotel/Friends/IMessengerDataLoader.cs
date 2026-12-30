@@ -11,6 +11,10 @@ public interface IMessengerDataLoader
     Task<List<MessengerBuddy>> GetBuddiesForUser(int userId);
     Task<List<MessengerRequest>> GetRequestsForUser(int userId);
     Task<List<int>> GetOutstandingRequestsForUser(int userId);
+
+    async Task<(List<MessengerBuddy> Buddies, List<MessengerRequest> Requests, List<int> Outstanding)> LoadMessenger(int userId) =>
+        (await GetBuddiesForUser(userId), await GetRequestsForUser(userId), await GetOutstandingRequestsForUser(userId));
+
     Task<FriendAcceptResult> AcceptFriendRequest(int acceptorId, int fromId);
     Task<MessengerBuddy> CreateBuddy(int userId);
     Task<MessengerBuddy?> GetBuddy(int userId, int friendId);

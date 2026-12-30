@@ -106,8 +106,7 @@ internal class Authenticator : IAuthenticator
             var loaded = habbo;
             loaded.Disconnected += (_, _) => OnHabboDisconnected(loaded);
 
-            // TODO @80O: Remove after splitting up
-            loaded.Init(session);
+            loaded.AttachSession(session);
 
             // A connection that closed while this login waited must never become a registered session.
             if (!session.TryAttach(loaded, () => _gameClientManager.RegisterClient(session, loaded.Id, loaded.Username))) {

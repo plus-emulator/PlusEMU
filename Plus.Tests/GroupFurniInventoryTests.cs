@@ -23,7 +23,7 @@ public sealed class GroupFurniInventoryTests
         var entry = await ListedEntry(item, Groups(5));
 
         Assert.Equal(17, entry.Category);
-        Assert.Equal(["0", "5", "b01010s21084", "84de00", "9844e7"], entry.Strings);
+        Assert.Equal(["0", "5", "b01010s21084", "84de00", "9844e7"], Assert.IsType<string[]>(entry.Strings));
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public sealed class GroupFurniInventoryTests
         var entry = await ListedEntry(Item(InteractionType.GuildItem, groupId: 9), Groups(5));
 
         Assert.Equal(17, entry.Category);
-        Assert.Equal(["0", "9", "", "", ""], entry.Strings);
+        Assert.Equal(["0", "9", "", "", ""], Assert.IsType<string[]>(entry.Strings));
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public sealed class GroupFurniInventoryTests
 
         var entry = await ListedEntry(Item(InteractionType.GuildItem, 5), groups);
 
-        Assert.Equal(["0", "5", "badge", "19", "37"], entry.Strings);
+        Assert.Equal(["0", "5", "badge", "19", "37"], Assert.IsType<string[]>(entry.Strings));
     }
 
     [Fact]

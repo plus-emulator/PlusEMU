@@ -63,7 +63,7 @@ namespace Plus.Tests
             var requests = new[] { Task.Run(() => store.Add(30, 42, 7, 0, 31, 100, 0, 10, 0, null)),
                 Task.Run(() => store.Add(30, 42, 7, 0, 31, 100, 0, 10, 0, null)) };
             var results = await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Single(results.Where(state => state != null));
+            Assert.Single(results, state => state != null);
             Assert.Equal(1, await fixture.Connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM room_music_playlist"));
             Assert.Equal(3, await fixture.Connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM items WHERE id IN(31,32,33)"));
         }
@@ -167,7 +167,7 @@ namespace Plus.Tests
             {
                 SqlMapper.AddTypeHandler(new UtcDateTimeOffsetHandler());
                 var schema = "room_music_" + Guid.NewGuid().ToString("N");
-                var builder = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_MUSIC_DATABASE"))
+                var builder = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_MUSIC_DATABASE"))
                 { Database = "", Pooling = false, AllowZeroDateTime = true, ConvertZeroDateTime = true };
                 var server = new MySqlConnection(builder.ConnectionString);
                 await server.OpenAsync();

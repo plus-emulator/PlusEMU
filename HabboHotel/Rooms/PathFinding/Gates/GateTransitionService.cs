@@ -472,7 +472,7 @@ public sealed class GateTransitionService(Room room, Func<IGateOccupancy> occupa
     private (bool Refused, LegacyDataFormat? Data) ValidateAndWrite(Item item, string closedState, IReadOnlySet<RoomUser>? departing)
     {
         lock (room.GetGameMap().PlacementSync) {
-            if (occupancy().IsBlocked(item.GetCoords, departing)) {
+            if (occupancy().IsBlocked(item.OccupiedTiles, departing)) {
                 return (true, null);
             }
 

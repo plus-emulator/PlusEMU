@@ -684,10 +684,11 @@ public class RewardTrackLiveTests
         services.AddSingleton<IGameClientManager>(DailyTaskTests.ClientList.Create([]));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
-        Plus.Program.AddAssignableTo<IStartable>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<IDailyTaskStore>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<ICampaignStore>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<ICampaignListener>(services, typeof(Plus.Program).Assembly);
+        var gameAssembly = typeof(RewardTrackManager).Assembly;
+        Plus.Program.AddAssignableTo<IStartable>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<IDailyTaskStore>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<ICampaignStore>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<ICampaignListener>(services, gameAssembly);
         using var provider = services.BuildServiceProvider();
 
         var campaigns = Assert.Single(provider.GetServices<ICampaigns>());
@@ -1012,7 +1013,12 @@ public class RewardTrackLiveTests
 
     private sealed class FakeDatabase : IDatabase
     {
-        public Dictionary<string, DataTable> Tables { get; } = new();
+        public Dictionary<string, DataTable> Tables { get; } = new()
+        {
+            ["FROM users_reward_tracks "] = Table(("TrackId", ""), ("Points", 0), ("Premium", 0)).Clone(),
+            ["FROM users_reward_track_tasks "] = Table(("TrackId", ""), ("TaskId", ""), ("ProgressCount", 0)).Clone(),
+            ["FROM users_reward_track_prizes "] = Table(("TrackId", ""), ("PrizeId", "")).Clone()
+        };
         public List<List<string>> Committed { get; } = new();
         public int RolledBack { get; set; }
         public string? FailOn { get; set; }
@@ -1100,7 +1106,16 @@ public class RewardTrackLiveTests
             return 1;
         }
 
-        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => Owner.Select(CommandText).CreateDataReader();
+        protected override DbDataReader ExecuteDbDataReader(CommandBehavior behavior)
+        {
+            if (!CommandText.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)) {
+                return Owner.Select(CommandText).CreateDataReader();
+            }
+
+            var queries = CommandText.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+            return new DataTableReader(queries.Select(Owner.Select).ToArray());
+        }
     }
 
     private sealed class FakeParameter : DbParameter

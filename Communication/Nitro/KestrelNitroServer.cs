@@ -140,7 +140,7 @@ internal sealed class KestrelNitroServer(IOptions<NitroServerConfiguration> opti
         }
     }
 
-    private async Task Upgrade(HttpContext context)
+    internal async Task Upgrade(HttpContext context)
     {
         if (!context.WebSockets.IsWebSocketRequest) {
             context.Response.Headers.Connection = "close";

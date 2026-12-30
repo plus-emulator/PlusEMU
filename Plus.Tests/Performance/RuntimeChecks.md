@@ -115,8 +115,10 @@ in-memory room benchmark to compare builds.
 ## Staged rollout
 
 Each transport change needs a full emulator restart, which disconnects everyone.
-Back up the database and `Config/` first. Write down your stop conditions, based
-on your own baseline.
+A normal stop clears outstanding login tickets. Issue fresh tickets when players
+return. A full restart also clears marketplace statistics in
+`catalog_marketplace_data`. Existing offers remain. Back up the database and
+`Config/` first. Write down your stop conditions based on your own baseline.
 
 1. Run the smoke checks on a test hotel with `NetCoreServer`.
 2. Switch the test hotel to Kestrel and run them again. Use the same proxy and TLS
@@ -139,7 +141,9 @@ spread.
 3. Restart the whole emulator.
 4. Repeat the login, movement and room checks.
 
-This changes only the transport. A build rollback is a separate operation.
+Clearing `AllowedOrigins` turns off the server's origin check. If your hotel
+requires it, enforce the same list at the reverse proxy before switching.
+The server keeps running the new build.
 
 ## Multiplayer smoke checks
 
@@ -156,7 +160,7 @@ supports it.
 | Room transitions | A leaves by the door, uses a teleport and enters again several times. | A appears once in the right room. C and D see each exit and entry once. |
 | Worker restart | Force the worker process to end while all four are in a room. | The game sockets stay open. A new worker starts, and logged-in players return to their room. |
 | Repeated restart | Force the new worker to end within 10 minutes. | Logged-in players return to the hotel view. |
-| Session drain | Use the staff disconnect command on B while the room is busy. | B gets the packets already waiting if the client keeps up. B then closes and leaves the room once. The others stay connected. |
+| Session drain | Have a staff member who outranks B disconnect B while the room is busy. | B gets the packets already waiting if the client keeps up. B then closes and leaves the room once. The others stay connected. |
 | Slow drain | Stop B's client from reading, then disconnect B. | The drain ends after at most two seconds. B can log in again. |
 | Planned stop | Stop the emulator normally. | Players see the shutdown message, their sessions close and the emulator exits. |
 

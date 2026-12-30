@@ -24,8 +24,7 @@ namespace Plus.Tests;
 // Choices for details the spec leaves open:
 // - Reading a wallet that is not the user's (score, collections) sends nothing. Actions on such a wallet answer with their failure
 //   result and change nothing.
-// - The wallet reply is CollectibleWalletAddresses (the Collector Wallet and no linked wallets) and EmeraldBalance. No test checks the
-//   order of replies, only which packets came and what they hold.
+// - The wallet reply is CollectibleWalletAddresses (the Collector Wallet and no linked wallets) and EmeraldBalance.
 // - Set claims: claim id "<collection id>.bonus" or "<collection id>.reward", limit 1, status 0 only while the claim would succeed
 //   now, else 1. A collection's status is always 0.
 // - A shop offer's minted count is every collectible of its product, whatever the source.

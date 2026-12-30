@@ -3,6 +3,7 @@ using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Users.Authentication;
+using Plus.HabboHotel.Users.Inventory.Furniture;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -36,31 +37,19 @@ public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager
         }
 
         try {
-            var returns = new Dictionary<int, List<Item>>();
+            var returns = owners.GroupBy(pair => pair.Value)
+                .ToDictionary(group => group.Key, group => new ReturnedFurniture(group.Select(pair => pair.Key).ToArray()));
 
             foreach (var item in items) {
                 try {
                     var ownerId = owners.GetValueOrDefault(item.Id);
 
                     if (Detach(handler, item, ownerId)) {
-                        if (!returns.TryGetValue(ownerId, out var batch)) {
-                            returns.Add(ownerId, batch = []);
-                        }
-
-                        batch.Add(item);
+                        Publish(ownerId, item, returns[ownerId]);
                     }
                 }
                 catch (Exception error) {
                     logger?.LogError(error, "Could not return item {ItemId} after deleting room {RoomId}", item.Id, roomId);
-                }
-            }
-
-            foreach (var (ownerId, batch) in returns) {
-                try {
-                    Publish(ownerId, batch);
-                }
-                catch (Exception error) {
-                    logger?.LogError(error, "Could not update inventory for owner {OwnerId} after deleting room {RoomId}", ownerId, roomId);
                 }
             }
         }
@@ -83,10 +72,9 @@ public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager
             && ownerId > 0 && item.OwnerId == ownerId;
     }
 
-    private void Publish(int ownerId, List<Item> batch)
+    private void Publish(int ownerId, Item item, ReturnedFurniture batch)
     {
         GameClient? client;
-        var added = 0;
 
         using (accounts.Enter(ownerId)) {
             client = clients.GetClientByUserId(ownerId);
@@ -96,29 +84,41 @@ public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager
                 return;
             }
 
-            // A clear or a login can finish between the room commit and the account gate.
-            var available = store.AvailableReturnedIds(ownerId, batch.Select(item => item.Id).ToArray());
-
             lock (owner.WalletSync) {
                 if (owner.AccessClosed || !ReferenceEquals(client.GetHabbo(), owner)) {
                     return;
                 }
 
-                foreach (var item in batch) {
-                    if (available.Contains(item.Id) && owner.Inventory.Furniture.AddItem(item.ToInventoryItem())) {
-                        added++;
-                    }
+                var inventory = owner.Inventory.Furniture;
+
+                if (!batch.CanReturn(store, ownerId, inventory, item.Id) || !inventory.AddItem(item.ToInventoryItem())) {
+                    return;
                 }
             }
         }
 
-        for (var i = 0; i < added; i++) {
-            try {
-                client.Send(new FurniListUpdateComposer());
+        client.Send(new FurniListUpdateComposer());
+    }
+
+    private sealed class ReturnedFurniture(uint[] ids)
+    {
+        private FurnitureInventoryComponent? _inventory;
+        private long _removalVersion;
+        private IReadOnlySet<uint>? _available;
+
+        public bool CanReturn(IRoomDeletionStore store, int ownerId, FurnitureInventoryComponent inventory, uint id)
+        {
+            // A clear or login between two notifications invalidates the batch.
+            var version = inventory.RemovalVersion;
+
+            if (_available == null || !ReferenceEquals(inventory, _inventory) || version != _removalVersion) {
+                var pending = ids.Where(candidate => !inventory.HasItem(candidate)).ToArray();
+                _available = pending.Length == 0 ? new HashSet<uint>() : store.AvailableReturnedIds(ownerId, pending);
+                _inventory = inventory;
+                _removalVersion = version;
             }
-            catch (Exception error) {
-                logger?.LogError(error, "Could not notify owner {OwnerId} of returned furniture", ownerId);
-            }
+
+            return _available.Contains(id);
         }
     }
 }

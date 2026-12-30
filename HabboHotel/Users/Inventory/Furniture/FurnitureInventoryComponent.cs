@@ -100,6 +100,9 @@ public class FurnitureInventoryComponent
     private readonly ConcurrentDictionary<uint, InventoryItem> _floorItems;
     private readonly ConcurrentDictionary<uint, InventoryItem> _wallItems;
 
+    private long _removalVersion;
+
+    internal long RemovalVersion => Interlocked.Read(ref _removalVersion);
     public IReadOnlyDictionary<uint, InventoryItem> Floor => _floorItems;
     public IReadOnlyDictionary<uint, InventoryItem> Wall => _wallItems;
 
@@ -136,6 +139,7 @@ public class FurnitureInventoryComponent
     {
         _floorItems.Clear();
         _wallItems.Clear();
+        Interlocked.Increment(ref _removalVersion);
     }
 
     public InventoryItem? GetItem(uint itemId)
@@ -170,5 +174,12 @@ public class FurnitureInventoryComponent
 
     public bool HasItem(uint itemId) => _floorItems.ContainsKey(itemId) || _wallItems.ContainsKey(itemId);
 
-    public bool RemoveItem(uint itemId) => _floorItems.TryRemove(itemId, out _) || _wallItems.TryRemove(itemId, out _);
+    public bool RemoveItem(uint itemId)
+    {
+        var removed = _floorItems.TryRemove(itemId, out _) || _wallItems.TryRemove(itemId, out _);
+        // A clear can delete a returned item before it reaches the live inventory.
+        Interlocked.Increment(ref _removalVersion);
+
+        return removed;
+    }
 }

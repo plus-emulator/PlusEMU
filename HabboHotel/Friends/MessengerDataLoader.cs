@@ -23,30 +23,49 @@ internal class MessengerDataLoader : IMessengerDataLoader
         _clock = clock;
     }
 
+    private const string Buddies = """
+        SELECT users.id, users.username, users.motto, users.look, users.last_online AS LastOnlineAt, messenger_friendships.relationship
+        FROM users JOIN users_settings ON users_settings.user_id = users.id
+        JOIN messenger_friendships ON users.id = messenger_friendships.user_two_id
+        WHERE messenger_friendships.user_one_id = @userId
+        """;
+    private const string Requests = """
+        SELECT messenger_requests.from_id, messenger_requests.to_id, users.username
+        FROM users JOIN messenger_requests ON users.id = messenger_requests.from_id
+        WHERE messenger_requests.to_id = @userId
+        """;
+    private const string Outstanding = "SELECT to_id FROM messenger_requests WHERE from_id = @userId";
+
+    public async Task<(List<MessengerBuddy> Buddies, List<MessengerRequest> Requests, List<int> Outstanding)> LoadMessenger(int userId)
+    {
+        using var connection = _database.Connection();
+        using var results = await connection.QueryMultipleAsync(Buddies + ";" + Requests + ";" + Outstanding, new { userId });
+        var buddies = (await results.ReadAsync<MessengerBuddy>()).AsList();
+        var requests = (await results.ReadAsync<MessengerRequest>()).AsList();
+        var outstanding = (await results.ReadAsync<int>()).AsList();
+
+        return (buddies, requests, outstanding);
+    }
+
     public async Task<List<MessengerBuddy>> GetBuddiesForUser(int userId)
     {
         using var connection = _database.Connection();
-        var query = "SELECT users.id,users.username,users.motto,users.look,users.last_online AS LastOnlineAt, messenger_friendships.relationship FROM users JOIN users_settings ON users_settings.user_id = users.id JOIN messenger_friendships ON users.id = messenger_friendships.user_two_id WHERE messenger_friendships.user_one_id = @userId";
 
-        return (await connection.QueryAsync<MessengerBuddy>(query, new { userId })).ToList();
+        return (await connection.QueryAsync<MessengerBuddy>(Buddies, new { userId })).AsList();
     }
 
     public async Task<List<MessengerRequest>> GetRequestsForUser(int userId)
     {
         using var connection = _database.Connection();
 
-        return (await connection.QueryAsync<MessengerRequest>("SELECT messenger_requests.from_id,messenger_requests.to_id,users.username FROM users JOIN messenger_requests ON users.id = messenger_requests.from_id WHERE messenger_requests.to_id = @userId",
-            new
-            {
-                userId
-            })).ToList();
+        return (await connection.QueryAsync<MessengerRequest>(Requests, new { userId })).AsList();
     }
 
     public async Task<List<int>> GetOutstandingRequestsForUser(int userId)
     {
         using var connection = _database.Connection();
 
-        return (await connection.QueryAsync<int>("SELECT to_id FROM messenger_requests WHERE from_id = @userId", new { userId })).ToList();
+        return (await connection.QueryAsync<int>(Outstanding, new { userId })).AsList();
     }
 
     // Read committed: under repeatable read, the existence probes and deletes take gap locks that block inserts of unrelated pairs in the same key gap. Every writer of a pair already holds both users rows FOR UPDATE, so the pair checks stay exact without gap locks.

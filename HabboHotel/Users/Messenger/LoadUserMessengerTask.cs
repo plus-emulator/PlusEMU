@@ -19,10 +19,11 @@ public class LoadUserMessengerTask : IUserDataLoadingTask
 
     public async Task Load(Habbo habbo)
     {
+        var (buddies, requests, outstanding) = await _messengerDataLoader.LoadMessenger(habbo.Id);
         habbo.Messenger = new(
-            (await _messengerDataLoader.GetBuddiesForUser(habbo.Id)).ToDictionary(buddy => buddy.Id),
-            (await _messengerDataLoader.GetRequestsForUser(habbo.Id)).ToDictionary(request => request.FromId),
-            await _messengerDataLoader.GetOutstandingRequestsForUser(habbo.Id),
+            buddies.ToDictionary(buddy => buddy.Id),
+            requests.ToDictionary(request => request.FromId),
+            outstanding,
             _clock);
         habbo.Messenger.FriendLimit = () => Plus.HabboHotel.Subscriptions.ClubLimits.For(habbo.Access, "friends", _settings);
     }

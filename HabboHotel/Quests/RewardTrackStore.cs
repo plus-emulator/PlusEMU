@@ -66,22 +66,19 @@ internal static class RewardTrackStore
 
     internal static Dictionary<string, UserRewardTrackState> LoadUser(IDbConnection connection, int userId)
     {
-        var points = connection.Query<UserTrackRow>(
-            "SELECT track_id AS TrackId, points AS Points, premium <> 0 AS Premium FROM users_reward_tracks WHERE user_id = @userId",
-            new { userId });
-        var tasks = connection.Query<UserTaskRow>(
-            "SELECT track_id AS TrackId, task_id AS TaskId, progress_count AS ProgressCount FROM users_reward_track_tasks WHERE user_id = @userId",
-            new { userId });
-        var prizes = connection.Query<UserPrizeRow>(
-            "SELECT track_id AS TrackId, prize_id AS PrizeId FROM users_reward_track_prizes WHERE user_id = @userId",
-            new { userId });
+        using var rows = connection.QueryMultiple(
+            """
+            SELECT track_id AS TrackId, points AS Points, premium <> 0 AS Premium FROM users_reward_tracks WHERE user_id = @userId;
+            SELECT track_id AS TrackId, task_id AS TaskId, progress_count AS ProgressCount FROM users_reward_track_tasks WHERE user_id = @userId;
+            SELECT track_id AS TrackId, prize_id AS PrizeId FROM users_reward_track_prizes WHERE user_id = @userId
+            """, new { userId });
         var states = new Dictionary<string, UserRewardTrackState>(StringComparer.Ordinal);
 
-        foreach (var row in points) {
+        foreach (var row in rows.Read<UserTrackRow>(buffered: false)) {
             states[row.TrackId] = new UserRewardTrackState(row.TrackId, row.Points, row.Premium != 0);
         }
 
-        foreach (var row in tasks) {
+        foreach (var row in rows.Read<UserTaskRow>(buffered: false)) {
             if (!states.TryGetValue(row.TrackId, out var state)) {
                 state = new UserRewardTrackState(row.TrackId, 0, false);
                 states[row.TrackId] = state;
@@ -91,7 +88,7 @@ internal static class RewardTrackStore
             state.SetPeak(row.TaskId, row.ProgressCount);
         }
 
-        foreach (var row in prizes) {
+        foreach (var row in rows.Read<UserPrizeRow>(buffered: false)) {
             if (!states.TryGetValue(row.TrackId, out var state)) {
                 state = new UserRewardTrackState(row.TrackId, 0, false);
                 states[row.TrackId] = state;

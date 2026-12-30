@@ -107,6 +107,45 @@ public sealed class MessengerFriendMutationDatabaseTests(MessengerFriendSchema s
     }
 
     [MessengerFriendDatabaseFact]
+    public async Task LoginLoadsBuddiesAndBothRequestDirectionsTogether()
+    {
+        Account(9001);
+        Account(9002);
+        Account(9003);
+        Account(9004);
+        Execute("INSERT INTO messenger_friendships (user_one_id, user_two_id, relationship) VALUES (9001, 9002, 2)");
+        Execute("INSERT INTO messenger_requests (from_id, to_id) VALUES (9003, 9001), (9001, 9004), (9003, 9004)");
+        var connections = 0;
+        var database = new HabbiconDatabaseTests.TestDatabase(schema.ConnectionString) { BeforeConnection = () => connections++ };
+        var task = new LoadUserMessengerTask(Loader(database), Clock, Settings());
+        var user = new Habbo { Id = 9001 };
+
+        await task.Load(user);
+
+        Assert.Equal(1, connections);
+        var messenger = Assert.IsType<HabboMessenger>(user.Messenger);
+        var buddy = Assert.Single(messenger.Friends).Value;
+        Assert.Equal((9002, "friend_9002", 2), (buddy.Id, buddy.Username, buddy.Relationship));
+        var request = Assert.Single(messenger.Requests).Value;
+        Assert.Equal((9003, 9001, "friend_9003"), (request.FromId, request.ToId, request.Username));
+        Assert.Equal(9004, Assert.Single(messenger.OutstandingFriendRequests));
+    }
+
+    [MessengerFriendDatabaseFact]
+    public async Task LoginReadsOutgoingRequestsAfterEmptyBuddyAndIncomingLists()
+    {
+        Account(9011);
+        Account(9012);
+        Execute("INSERT INTO messenger_requests (from_id, to_id) VALUES (9011, 9012)");
+
+        var (buddies, requests, outstanding) = await Loader().LoadMessenger(9011);
+
+        Assert.Empty(buddies);
+        Assert.Empty(requests);
+        Assert.Equal(9012, Assert.Single(outstanding));
+    }
+
+    [MessengerFriendDatabaseFact]
     public async Task AcceptCommitsBothRowsAndConsumesOnlyTheSendersRequest()
     {
         Account(9101);

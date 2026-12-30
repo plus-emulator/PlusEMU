@@ -18,6 +18,33 @@ namespace Plus.Tests;
 public class RewardTrackUtcDatabaseTests
 {
     [RewardTrackUtcDatabaseFact]
+    public async Task LoadUserKeepsProgressAndClaimsEvenWithoutAPointsRow()
+    {
+        await WithSchema(async connectionString =>
+        {
+            using var connection = new MySqlConnection(connectionString);
+            await connection.ExecuteAsync("""
+                CREATE TABLE users_reward_tracks (user_id INT, track_id VARCHAR(64), points INT, premium TINYINT);
+                CREATE TABLE users_reward_track_tasks (user_id INT, track_id VARCHAR(64), task_id VARCHAR(64), progress_count INT);
+                CREATE TABLE users_reward_track_prizes (user_id INT, track_id VARCHAR(64), prize_id VARCHAR(64));
+                INSERT INTO users_reward_tracks VALUES (1,'a',12,1), (2,'a',80,0);
+                INSERT INTO users_reward_track_tasks VALUES (1,'b','visit',7), (2,'b','visit',23);
+                INSERT INTO users_reward_track_prizes VALUES (1,'c','first'), (2,'c','second')
+                """);
+
+            var states = RewardTrackStore.LoadUser(connection, 1);
+            Assert.Equal(3, states.Count);
+            Assert.True(states["a"].Premium);
+            Assert.Equal(12, states["a"].Points);
+            Assert.Equal(7, states["b"].ProgressOf("visit"));
+            Assert.Equal(7, states["b"].PeakOf("visit"));
+            Assert.True(states["c"].IsClaimed("first"));
+            Assert.False(states["c"].IsClaimed("second"));
+            Assert.Empty(RewardTrackStore.LoadUser(connection, 3));
+        });
+    }
+
+    [RewardTrackUtcDatabaseFact]
     public async Task MigratedWindowsMoveToTheTrackCampaignsWithExactBounds()
     {
         await WithSchema(async connectionString =>

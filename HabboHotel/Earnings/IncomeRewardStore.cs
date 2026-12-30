@@ -1,42 +1,54 @@
 using System.Data;
 using Dapper;
+using Plus.Database;
+using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Earnings;
 
-/// <summary>Reads pending rewards and writes them inside the caller's transaction.</summary>
 public static class IncomeRewardStore
 {
-    internal static List<IncomeReward> Pending(IDbConnection connection, int userId)
+    internal static List<IncomeReward> Pending(IDatabase database, int userId)
     {
+        using var connection = database.Connection();
+
         return connection.Query<(byte Category, byte Type, int Amount)>("SELECT category, reward_type, amount FROM user_income_rewards WHERE user_id = @userId", new { userId })
             .Select(row => new IncomeReward((IncomeRewardCategory)row.Category, (IncomeRewardType)row.Type, row.Amount)).ToList();
     }
 
-    internal static (byte Type, int Amount)[]? LockRewards(IDbConnection connection, IDbTransaction transaction, int userId, IncomeRewardCategory? category)
+    internal static IncomeBalance? Claim(IDatabase database, int userId, IncomeRewardCategory? category, IncomeBalance balance)
     {
+        using var connection = database.Connection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
         var filter = new { id = userId, category = (byte?)category };
 
         if (connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @id FOR UPDATE", filter, transaction) == null) {
             return null;
         }
 
-        return connection.Query<(byte Type, int Amount)>("SELECT reward_type, amount FROM user_income_rewards WHERE user_id = @id AND (@category IS NULL OR category = @category) FOR UPDATE",
-            filter, transaction).ToArray();
-    }
+        var rewards = connection.Query<(byte Type, int Amount)>("SELECT reward_type, amount FROM user_income_rewards WHERE user_id = @id AND (@category IS NULL OR category = @category) FOR UPDATE",
+            filter, transaction);
 
-    internal static void Pay(IDbConnection connection, IDbTransaction transaction, int userId, IncomeRewardCategory? category, int? credits, int? duckets)
-    {
-        var filter = new { id = userId, category = (byte?)category };
+        if (balance.Apply(rewards) is not { } updated) {
+            transaction.Rollback();
+
+            return null;
+        }
+
         connection.Execute("DELETE FROM user_income_rewards WHERE user_id = @id AND (@category IS NULL OR category = @category)", filter, transaction);
 
-        if (credits is { } newCredits) {
-            connection.Execute("UPDATE users SET credits = @newCredits WHERE id = @id", new { id = userId, newCredits }, transaction);
+        if (updated.Credits != balance.Credits) {
+            connection.Execute("UPDATE users SET credits = @credits WHERE id = @id", new { id = userId, credits = updated.Credits }, transaction);
         }
 
-        if (duckets is { } newDuckets) {
-            UserCurrencyStore.Set(connection, userId, ActivityPointType.Duckets, newDuckets, transaction);
+        if (updated.Duckets != balance.Duckets) {
+            UserCurrencyStore.Set(connection, userId, ActivityPointType.Duckets, updated.Duckets, transaction);
         }
+
+        MarketplaceCommit.Complete(database, connection, transaction, userId, "income");
+
+        return updated;
     }
 
     public static void Add(IDbConnection connection, IDbTransaction? transaction, int userId, IncomeRewardCategory category, IncomeRewardType type, int amount)
@@ -55,7 +67,7 @@ public static class IncomeRewardStore
         var stored = connection.QuerySingleOrDefault<int>("SELECT amount FROM user_income_rewards WHERE user_id = @userId AND category = @category AND reward_type = @type FOR UPDATE",
             new { userId, category = (byte)category, type = (byte)type }, transaction);
 
-        if (stored > int.MaxValue - amount) {
+        if (amount <= 0 || stored < 0 || stored > int.MaxValue - amount) {
             return false;
         }
 

@@ -148,6 +148,65 @@ public sealed class IncomeRewardDatabaseTests : IDisposable
     }
 
     [ClubDatabaseFact]
+    public void AClaimThatOverflowsOneCurrencyKeepsBothRewards()
+    {
+        Add(IncomeRewardCategory.Achievements, IncomeRewardType.Credits, 10);
+        Add(IncomeRewardCategory.Achievements, IncomeRewardType.Duckets, int.MaxValue);
+
+        Assert.False(_service.Claim(_habbo, IncomeRewardCategory.Achievements));
+
+        Assert.Equal(1000, _habbo.Credits);
+        Assert.Equal(10, _habbo.Duckets);
+        Assert.Equal(new[] { int.MaxValue, 10 }, _service.Pending(User).OrderBy(reward => reward.Type).Select(reward => reward.Amount));
+        Assert.Empty(_sent);
+    }
+
+    [ClubDatabaseFact]
+    public void AnInvalidRewardLeavesTheWholeClaimUntouched()
+    {
+        Add(IncomeRewardCategory.Achievements, IncomeRewardType.Credits, 17);
+        Sql("INSERT INTO user_income_rewards(user_id, category, reward_type, amount) VALUES(957021, 2, 0, -3)");
+
+        Assert.False(_service.Claim(_habbo, IncomeRewardCategory.Achievements));
+
+        Assert.Equal(1000, _habbo.Credits);
+        Assert.Equal(10, _habbo.Duckets);
+        Assert.Equal(1000, Scalar("SELECT credits FROM users WHERE id = 957021"));
+        Assert.Equal(10, Scalar("SELECT amount FROM user_currencies WHERE user_id = 957021 AND type = 0"));
+        Assert.Equal(new[] { -3, 17 }, _service.Pending(User).OrderBy(reward => reward.Type).Select(reward => reward.Amount));
+        Assert.Empty(_sent);
+    }
+
+    [ClubDatabaseFact]
+    public void ACommitWithALostReplyStillPaysExactlyOnce()
+    {
+        Add(IncomeRewardCategory.Achievements, IncomeRewardType.Credits, 17);
+        var service = new IncomeRewardService(new MarketplaceCommitFaultDatabase(_database, commit: true), new MarketplaceOfferStore(_database));
+
+        Assert.True(service.Claim(_habbo, IncomeRewardCategory.Achievements));
+        Assert.False(service.Claim(_habbo, IncomeRewardCategory.Achievements));
+
+        Assert.Equal(1017, _habbo.Credits);
+        Assert.Equal(1017, Scalar("SELECT credits FROM users WHERE id = 957021"));
+        Assert.Empty(_service.Pending(User));
+        Assert.Equal(ServerPacketHeader.CreditBalanceComposer, Assert.Single(_sent).Header);
+    }
+
+    [ClubDatabaseFact]
+    public void AFailedCommitKeepsBothTheRewardAndTheLiveBalance()
+    {
+        Add(IncomeRewardCategory.Achievements, IncomeRewardType.Credits, 17);
+        var service = new IncomeRewardService(new MarketplaceCommitFaultDatabase(_database, commit: false), new MarketplaceOfferStore(_database));
+
+        Assert.False(service.Claim(_habbo, IncomeRewardCategory.Achievements));
+
+        Assert.Equal(1000, _habbo.Credits);
+        Assert.Equal(1000, Scalar("SELECT credits FROM users WHERE id = 957021"));
+        Assert.Single(_service.Pending(User));
+        Assert.Empty(_sent);
+    }
+
+    [ClubDatabaseFact]
     public void AClosedWalletClaimsNothing()
     {
         Add(IncomeRewardCategory.HabboClub, IncomeRewardType.Credits, 14);

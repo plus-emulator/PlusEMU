@@ -170,6 +170,19 @@ public sealed class WiredVaultRewardDatabaseTests
     }
 
     [WiredChestLogDatabaseFact]
+    public void ANegativeVaultBalanceCannotConsumePartOfAChestReward()
+    {
+        using var hotel = new Hotel(coins: 20);
+        hotel.Sql("INSERT INTO user_income_rewards VALUES (2,11,1,-3)");
+
+        var result = hotel.Store.Transfer(hotel.Reward(2, 10));
+
+        Assert.Equal(WiredChestFailure.ExceedsCapacity, result.Failure);
+        Assert.Equal((20, -3, 100), (hotel.ChestCoins(), hotel.VaultCredits(2), hotel.Wallet(2)));
+        Assert.Equal(0, hotel.Number("SELECT COUNT(*) FROM wired_chest_transactions"));
+    }
+
+    [WiredChestLogDatabaseFact]
     public void AClaimWhoseCommitAnswerIsLostIsPaidOnceAndARolledBackOneKeepsTheReward()
     {
         using var hotel = new Hotel(coins: 20);

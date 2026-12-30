@@ -19,8 +19,7 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
 {
     public IReadOnlyList<IncomeReward> Pending(int userId)
     {
-        using var connection = database.Connection();
-        var rewards = IncomeRewardStore.Pending(connection, userId);
+        var rewards = IncomeRewardStore.Pending(database, userId);
         var sold = marketplace.SoldCredits(userId);
 
         // Sold offers stay in the marketplace table until they are claimed.
@@ -38,20 +37,25 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
                 return false;
             }
 
-            var credits = habbo.Credits;
-            var duckets = habbo.Duckets;
-            var paid = MarketplaceCommit.Guard(habbo, () => PayStored(habbo, category), false);
+            var before = new IncomeBalance(habbo.Credits, habbo.Duckets);
+            var balance = MarketplaceCommit.Guard(habbo, () => IncomeRewardStore.Claim(database, habbo.Id, category, before), null);
+            var paid = balance.HasValue;
+
+            if (balance is { } updated) {
+                habbo.Credits = updated.Credits;
+                habbo.Duckets = updated.Duckets;
+            }
 
             if (category is null or IncomeRewardCategory.Marketplace) {
                 paid |= PaySold(habbo);
             }
 
-            if (habbo.Credits != credits) {
+            if (habbo.Credits != before.Credits) {
                 habbo.Client?.Send(new CreditBalanceComposer(habbo.Credits));
             }
 
-            if (habbo.Duckets != duckets) {
-                habbo.Client?.Send(new HabboActivityPointNotificationComposer(habbo.Duckets, habbo.Duckets - duckets, ActivityPointType.Duckets));
+            if (habbo.Duckets != before.Duckets) {
+                habbo.Client?.Send(new HabboActivityPointNotificationComposer(habbo.Duckets, habbo.Duckets - before.Duckets, ActivityPointType.Duckets));
             }
 
             return paid;
@@ -66,38 +70,6 @@ public sealed class IncomeRewardService(IDatabase database, IMarketplaceOfferSto
         }
 
         habbo.Credits = credits;
-
-        return true;
-    }
-
-    private bool PayStored(Habbo habbo, IncomeRewardCategory? category)
-    {
-        using var connection = database.Connection();
-        connection.Open();
-        using var transaction = connection.BeginTransaction();
-        var userId = habbo.Id;
-        var rewards = IncomeRewardStore.LockRewards(connection, transaction, userId, category);
-
-        if (rewards == null) {
-            return false;
-        }
-
-        var credits = rewards.Where(reward => reward.Type == (byte)IncomeRewardType.Credits).Sum(reward => (long)reward.Amount);
-        var duckets = rewards.Where(reward => reward.Type == (byte)IncomeRewardType.Duckets).Sum(reward => (long)reward.Amount);
-
-        // A reward the wallet cannot hold stays in the vault.
-        if (rewards.Length == 0 || credits > int.MaxValue || duckets > int.MaxValue ||
-            CreditBalance.AddToBalance(habbo.Credits, (int)credits) is not { } newCredits || CreditBalance.AddToBalance(habbo.Duckets, (int)duckets) is not { } newDuckets) {
-            transaction.Rollback();
-
-            return false;
-        }
-
-        IncomeRewardStore.Pay(connection, transaction, userId, category,
-            credits: credits > 0 ? newCredits : null, duckets: duckets > 0 ? newDuckets : null);
-        MarketplaceCommit.Complete(database, connection, transaction, userId, "income");
-        habbo.Credits = newCredits;
-        habbo.Duckets = newDuckets;
 
         return true;
     }

@@ -11,6 +11,8 @@
     <DomainSource Include="HabboHotel\Catalog\Vouchers\VoucherType.cs" />
     <DomainSource Include="HabboHotel\Catalog\Vouchers\VoucherUtility.cs" />
 
+    <DomainSource Include="HabboHotel\Earnings\IncomeReward.cs" />
+
     <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormArena.cs" />
     <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormEvents.cs" />
     <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormGameObject.cs" />

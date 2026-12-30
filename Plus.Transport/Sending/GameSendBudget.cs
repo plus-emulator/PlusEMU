@@ -4,11 +4,10 @@ internal sealed class GameSendBudget
 {
     internal const int SmallQueueBytes = 256 * 1024;
     private const int PacketLimit = 512 * 1024;
-    private readonly Lock _gate = new();
     private readonly int _byteLimit;
     private readonly int _reserve;
-    private int _pendingBytes;
-    private int _pendingPackets;
+    // Change the byte and packet counts together. Neither may pass its limit while another writer reserves space.
+    private long _pending;
 
     internal GameSendBudget() : this(256 * 1024 * 1024, 32 * 1024 * 1024) { }
 
@@ -25,23 +24,27 @@ internal sealed class GameSendBudget
         var byteLimit = small ? _byteLimit : _byteLimit - _reserve;
         var packetLimit = small ? PacketLimit : PacketLimit * 7 / 8;
 
-        lock (_gate) {
-            if (_pendingPackets >= packetLimit || bytes > byteLimit - _pendingBytes) {
+        var current = Volatile.Read(ref _pending);
+
+        while (true) {
+            var pendingBytes = unchecked((int)current);
+            var pendingPackets = (int)(current >> 32);
+
+            if (pendingPackets >= packetLimit || bytes > byteLimit - pendingBytes) {
                 return false;
             }
 
-            _pendingBytes += bytes;
-            _pendingPackets++;
+            var previous = Interlocked.CompareExchange(ref _pending, current + Counts(bytes, 1), current);
 
-            return true;
+            if (previous == current) {
+                return true;
+            }
+
+            current = previous;
         }
     }
 
-    internal void Release(int bytes, int packets = 1)
-    {
-        lock (_gate) {
-            _pendingBytes -= bytes;
-            _pendingPackets -= packets;
-        }
-    }
+    internal void Release(int bytes, int packets = 1) => Interlocked.Add(ref _pending, -Counts(bytes, packets));
+
+    private static long Counts(int bytes, int packets) => ((long)packets << 32) + bytes;
 }

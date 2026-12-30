@@ -148,6 +148,42 @@ public sealed class KestrelBoundaryTests
         await AssertClosed(socket, timeout.Token);
     }
 
+    [Theory]
+    [InlineData(NitroWebSocketSession.FragmentSize)]
+    [InlineData(NitroWebSocketSession.FragmentSize + 1)]
+    [InlineData(NitroWebSocketSession.FragmentSize * 2)]
+    [InlineData(500_000)]
+    public async Task LargeUpdateAndFollowingPacketRemainSeparateDuringDrain(int size)
+    {
+        var capture = new SessionCapture();
+        using var provider = Services(new(), packets: capture);
+        using var socket = await Connect(Start(provider).Port);
+        using var timeout = new CancellationTokenSource(Timeout);
+        await socket.SendAsync(Packet(6).AsMemory(), WebSocketMessageType.Binary, true, timeout.Token);
+        var client = await capture.Received.Task.WaitAsync(timeout.Token);
+        var update = new byte[size];
+        new Random(7).NextBytes(update);
+        client.SendEncoded(update);
+        client.SendEncoded(Packet(6, 42));
+        client.DisconnectAfterSends();
+
+        var actual = new byte[size + 1];
+        var length = 0;
+        ValueWebSocketReceiveResult result;
+
+        do {
+            result = await socket.ReceiveAsync(actual.AsMemory(length), timeout.Token);
+            Assert.Equal(WebSocketMessageType.Binary, result.MessageType);
+            length += result.Count;
+            Assert.True(length <= size);
+        } while (!result.EndOfMessage);
+
+        Assert.Equal(size, length);
+        Assert.True(actual.AsSpan(0, length).SequenceEqual(update));
+        Assert.Equal(Packet(6, 42), await ReceiveBinary(socket, timeout.Token));
+        await AssertClosed(socket, timeout.Token);
+    }
+
     [Fact]
     public async Task LargestGamePacketReachesTheHandler()
     {

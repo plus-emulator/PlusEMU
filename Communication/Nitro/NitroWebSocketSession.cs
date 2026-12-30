@@ -57,10 +57,29 @@ internal sealed class NitroWebSocketSession(WebSocket socket, GameClient client,
         }
     }
 
-    private ValueTask Send(ReadOnlyMemory<byte> data, CancellationToken token) =>
-        _discardPending || socket.State == WebSocketState.CloseReceived
-            ? ValueTask.CompletedTask
-            : socket.SendAsync(data, WebSocketMessageType.Binary, true, token);
+    // Leave space for the WebSocket header in the same pooled block.
+    internal const int FragmentSize = 16 * 1024 - 14;
+
+    private ValueTask Send(ReadOnlyMemory<byte> data, CancellationToken token)
+    {
+        if (_discardPending || socket.State == WebSocketState.CloseReceived) {
+            return ValueTask.CompletedTask;
+        }
+
+        return data.Length <= FragmentSize
+            ? socket.SendAsync(data, WebSocketMessageType.Binary, true, token)
+            : SendFragments(data, token);
+    }
+
+    private async ValueTask SendFragments(ReadOnlyMemory<byte> data, CancellationToken token)
+    {
+        while (data.Length > FragmentSize) {
+            await socket.SendAsync(data[..FragmentSize], WebSocketMessageType.Binary, false, token);
+            data = data[FragmentSize..];
+        }
+
+        await socket.SendAsync(data, WebSocketMessageType.Binary, true, token);
+    }
 
     private async Task<WebSocketCloseStatus?> ReceiveMessages(CancellationToken cancellation)
     {

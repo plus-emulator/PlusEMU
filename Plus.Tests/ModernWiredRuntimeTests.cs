@@ -4406,7 +4406,7 @@ public partial class ModernWiredRuntimeTests
             Assert.True(WiredNativeTestSupport.TryValidateRuntime(action, new()
             {
                 TemporaryPlacement = new(Altitude: WiredPlaceAltitudeType.SourceAltitude),
-                Snapshots = [new(900, baseId, 1, 1, 0, 2, "0")]
+                Snapshots = [new(template.Id, baseId, 1, 1, 0, 2, "0")]
             }, out var raw, out _));
             action.ApplyConfiguration(raw);
             Assert.True(action.Execute(Context(f.Room, new(WiredEventKind.Use), f.Items.Values.ToArray(), [f.User])));
@@ -4419,12 +4419,16 @@ public partial class ModernWiredRuntimeTests
             Assert.False(removal.ReadBool());
             Assert.Equal((int)userId, removal.ReadInt());
             Assert.Equal(0, removal.ReadInt());
+            Assert.False(removal.ReadBool());
             Assert.False(removal.HasDataRemaining());
+            var secondTemplate = MakeItem(901, "template", buildersClub: true);
+            secondTemplate.Definition = definition;
+            f.Items[secondTemplate.Id] = secondTemplate;
             var config = WiredTemporaryFurnitureActions.Defaults("wf_act_place_furni") with
             {
                 TemporaryPlacement = new(Altitude: WiredPlaceAltitudeType.SourceAltitude, SpawnWithVariable: true, Value: 37),
                 VariableIds = [$"furni:{variableId}", "n"],
-                Snapshots = [new(0, baseId, 1, 1, 0, 0, "1"), new(0, baseId, 2, 1, 0, 0, "0")]
+                Snapshots = [new(template.Id, baseId, 1, 1, 0, 0, "1"), new(secondTemplate.Id, baseId, 2, 1, 0, 0, "0")]
             };
             Assert.True(WiredNativeTestSupport.TryValidateRuntime(action, config, out config, out _));
             action.ApplyConfiguration(config);
@@ -4458,6 +4462,7 @@ public partial class ModernWiredRuntimeTests
             context.VariableFrame = operandFrame;
             Assert.True(action.Execute(context));
             copies = f.Room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary).ToArray();
+            Assert.Equal(2, copies.Length);
             holders = copies.Select(WiredVariableRuntimeFrames.FurniHolder).ToArray();
             frame = new(roomId, holders);
             Assert.All(holders, holder => Assert.Equal(42, module.Read(reference, holder, frame)!.Value));

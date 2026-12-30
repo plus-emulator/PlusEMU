@@ -18,10 +18,10 @@ using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Items.Wired.Modern.Triggers;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Instance;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Plus.Tests;
 
@@ -35,7 +35,7 @@ public sealed class WiredVariableDatabaseFactAttribute : FactAttribute
     }
 }
 
-public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
+public sealed class WiredVariableDatabaseTests
 {
     [WiredVariableDatabaseFact]
     public async Task RealMySqlPersistenceAuthorizationConcurrencyAndBatchedReads()
@@ -52,22 +52,41 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             var suffix = Guid.NewGuid().ToString("N")[..10];
             var owner = Insert(admin, "users", new() { ["username"] = "wv_" + suffix, ["password"] = Guid.NewGuid().ToString("N"), ["mail"] = suffix + "@invalid" });
             users.Add(owner);
-            var room = Insert(admin, "rooms", new() { ["owner"] = owner.ToString(), ["caption"] = "Disposable wired variable probe", ["model_name"] = admin.QueryFirst<string>("SELECT id FROM room_models LIMIT 1") });
+            var room = Insert(admin, "rooms", new() { ["owner"] = owner, ["caption"] = "Disposable wired variable probe", ["model_name"] = admin.QueryFirst<string>("SELECT id FROM room_models LIMIT 1") });
             rooms.Add(room);
             var database = new ProbeDatabase(connectionString);
             var directory = new DatabaseWiredVariableDirectory(database);
             var store = new DatabaseWiredVariableStore(database);
             var baseItem = admin.QueryFirst<uint>("SELECT id FROM furniture LIMIT 1");
 
+            WiredConfiguration Variable(uint itemId, string name, string text, params int[] parameters)
+            {
+                Assert.True(WiredBoxRegistry.TryGet(name, out var descriptor));
+                var native = WiredNativeEditorProjection.DefaultNative(descriptor) with { Text = text, OwnedIntParams = [.. parameters] };
+                Assert.True(WiredNativeEditorProjection.TryCompile(itemId, descriptor, native, out var configuration));
+
+                return configuration;
+            }
+
+            WiredConfiguration StoreDefinition(uint itemId, string name, string text, params int[] parameters)
+            {
+                var configuration = Variable(itemId, name, text, parameters);
+                Assert.True(WiredBoxRegistry.TryGet(name, out var descriptor));
+                new WiredConfigurationStore(database).Save(itemId, descriptor, configuration);
+
+                return configuration;
+            }
+
+            void SetOwner(long id) => admin.Execute("UPDATE rooms SET owner=@id WHERE id=@room", new { id, room });
+
             for (var i = 0; i < 6; i++) {
                 var item = Insert(admin, "items", new() { ["user_id"] = owner, ["room_id"] = room, ["base_item"] = baseItem, ["extra_data"] = "", ["wall_pos"] = "" });
                 items.Add(item);
-                admin.Execute("INSERT INTO wired_item_configurations(item_id,box_name,schema_version,configuration) VALUES (@item,'wf_var_user',1,@configuration)",
-                    new { item, configuration = JsonSerializer.Serialize(new WiredConfiguration { IntParams = [1, 10], Text = "probe" + i }) });
+                StoreDefinition(item, "wf_var_user", "probe" + i, 10, 1);
             }
 
             Assert.Equal(owner, directory.GetRoomOwner(room));
-            Assert.Equal(owner, directory.Find(items[0])!.OwnerId);
+            Assert.Equal(owner, Assert.IsType<WiredVariableDefinition>(directory.Find(items[0])).OwnerId);
             var holders = Enumerable.Range(1, 200).Select(i =>
             {
                 var id = Insert(admin, "users", new() { ["username"] = $"wv_{suffix}_{i}", ["password"] = Guid.NewGuid().ToString("N"), ["mail"] = $"{suffix}_{i}@invalid" });
@@ -75,6 +94,7 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
 
                 return new WiredVariableHolder(WiredVariableTarget.User, id, i);
             }).ToArray();
+            var otherOwner = holders[1].StableId;
             var frame = new WiredVariableFrame(room, holders);
             var module = new WiredVariableModule(room, directory, store, new FixedTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(1000)));
             var reference = new WiredVariableReference(WiredVariableTarget.User, $"custom:{items[0]}");
@@ -101,10 +121,10 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
                 transactionDb.BeforeConnection = () =>
                 {
                     if (change == "owner") {
-                        admin.Execute("UPDATE rooms SET owner='malformed-owner' WHERE id=@room", new { room });
+                        SetOwner(otherOwner);
                     }
                     else if (change == "configuration") {
-                        admin.Execute("UPDATE wired_item_configurations SET configuration=@config WHERE item_id=@id", new { id = items[0], config = JsonSerializer.Serialize(new WiredConfiguration { IntParams = [1, 10], Text = "changed" }) });
+                        StoreDefinition(items[0], "wf_var_user", "changed", 10, 1);
                     }
                     else {
                         admin.Execute("UPDATE items SET room_id=0 WHERE id=@id", new { id = items[0] });
@@ -113,19 +133,24 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
                 Assert.False(race.Mutate(reference, holders[0], WiredVariableMutation.Set, 999, frame));
                 Assert.Empty(race.DrainChanges());
                 Assert.Equal(41, store.Read(new(items[0], WiredVariableTarget.User, holders[0].StableId))!.Value);
-                admin.Execute("UPDATE rooms SET owner=@owner WHERE id=@room", new { owner = owner.ToString(), room });
+                SetOwner(owner);
                 admin.Execute("UPDATE items SET room_id=@room WHERE id=@id", new { room, id = items[0] });
-                admin.Execute("UPDATE wired_item_configurations SET configuration=@config WHERE item_id=@id", new { id = items[0], config = JsonSerializer.Serialize(new WiredConfiguration { IntParams = [1, 10], Text = "probe0" }) });
+                StoreDefinition(items[0], "wf_var_user", "probe0", 10, 1);
             }
 
-            admin.Execute("UPDATE rooms SET owner=@owner WHERE id=@room", new { owner = owner + "junk", room });
-            Assert.Null(directory.GetRoomOwner(room));
+            // The owner foreign key only admits existing user IDs. Exercise invalid text at the parsing boundary.
+            Assert.Null(DatabaseWiredVariableDirectory.ParseOwner(owner + "junk"));
+            Assert.Null(DatabaseWiredVariableDirectory.ParseOwner("malformed-owner"));
+            Assert.Null(DatabaseWiredVariableDirectory.ParseOwner("invalid-owner"));
+            Assert.Null(DatabaseWiredVariableDirectory.ParseOwner("0"));
+            Assert.Null(directory.GetRoomOwner(0));
+            admin.Execute("UPDATE items SET room_id=0 WHERE id=@id", new { id = items[0] });
             Assert.Null(directory.Find(items[0]));
-            admin.Execute("UPDATE rooms SET owner=@owner WHERE id=@room", new { owner = owner.ToString(), room });
+            admin.Execute("UPDATE items SET room_id=@room WHERE id=@id", new { room, id = items[0] });
 
             foreach (var item in items) {
                 foreach (var holder in holders) {
-                    admin.Execute("INSERT INTO wired_variable_values(definition_id,target_kind,holder_id,value,created_at,updated_at) VALUES (@item,0,@holder,25,'1970-01-01 00:00:01.000000','1970-01-01 00:00:01.000000') ON DUPLICATE KEY UPDATE value=25", new { item, holder = holder.StableId });
+                    admin.Execute("INSERT INTO wired_variable_values(definition_id,target_kind,holder_id,value,created_at,updated_at) VALUES (@item,0,@holder,25,'1970-01-01 00:00:01.000000','1970-01-01 00:00:01.000000') ON DUPLICATE KEY UPDATE value=25,created_at=VALUES(created_at),updated_at=VALUES(updated_at)", new { item, holder = holder.StableId });
                 }
             }
 
@@ -141,7 +166,6 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             }
 
             Assert.Equal(13, database.Commands);
-            output.WriteLine("Actual MySQL 200 holders × 6 variables: 13 commands; 1200 populated values.");
 
             database.Commands = 0;
             var holderPage = store.ReadPage(items[0], WiredVariableTarget.User, 2, 15, -1);
@@ -154,7 +178,6 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             Assert.Equal(3, filteredPage.Total);
             Assert.Equal(3, filteredPage.Holders.Count);
             Assert.Empty(store.ReadPage(items[0], WiredVariableTarget.User, int.MaxValue, 200, 0).Holders);
-            output.WriteLine("Actual MySQL bounded holder page: 2 commands, 15 of 200 rows; filtered and overflow pages passed.");
 
             var globalItem = Insert(admin, "items", new() { ["user_id"] = owner, ["room_id"] = room, ["base_item"] = baseItem, ["extra_data"] = "", ["wall_pos"] = "" });
             items.Add(globalItem);
@@ -162,78 +185,36 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             liveRoom.Id = room;
             liveRoom.OwnerId = (int)owner;
             var atomicDb = new ProbeDatabase(connectionString);
-            var roomVariables = new WiredRoomVariables(liveRoom, atomicDb, new FixedTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(5000)));
+            var quests = new WiredQuestVariableTests.Quests([new(5, "social", 1, QuestType.SocialChat, 50, "chat", 0, "", 0, null)]);
+            var roomVariables = new WiredRoomVariables(liveRoom, atomicDb, new FixedTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(5000)), quests: quests);
             var itemHandler = new RoomItemHandling(liveRoom, TestRoomItemStore.Instance, TestRoomItemMetadataStore.Instance, TestGameClientManager.Empty, TestLanguageManager.RoomItems, TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards);
             typeof(Room).GetField("_roomItemHandling", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(liveRoom, itemHandler);
-            var roomUsers = new RoomUserManager(liveRoom, TestRoomUserStore.Instance, TimeProvider.System, new TestRewardProgress(), TestChatEmotions.Unused, TestBotAiFactory.Inert, TestGameClientManager.Empty, TestItemRuntime.Travel, TestItemRuntime.Settings);
+            var roomUsers = new RoomUserManager(liveRoom, TestRoomUserStore.Instance, new FixedTimeProvider(FixedTimeProvider.Epoch), new TestRewardProgress(), TestChatEmotions.Unused, TestBotAiFactory.Inert, TestGameClientManager.Empty, TestItemRuntime.Travel, TestItemRuntime.Settings);
             typeof(Room).GetField("_roomUserManager", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(liveRoom, roomUsers);
             var floor = (ConcurrentDictionary<uint, Item>)typeof(RoomItemHandling).GetField("_floorItems", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(itemHandler)!;
-            var userDefinitionItem = new Item { Id = items[0], OwnerId = owner, Definition = new() { InteractionName = "wf_var_user" } };
+            var userDefinitionItem = new Item { Id = items[0], RoomId = room, OwnerId = owner, Definition = new() { InteractionName = "wf_var_user" } };
             floor[userDefinitionItem.Id] = userDefinitionItem;
             var userDefinition = roomVariables.CreateBox(userDefinitionItem)!;
-            userDefinition.ApplyConfiguration(new() { IntParams = [1, 10], Text = "probe0" });
+            userDefinition.ApplyConfiguration(Variable(items[0], "wf_var_user", "probe0", 10, 1));
             roomVariables.ConfigurationLoaded(userDefinition);
             var fxItemId = Insert(admin, "items", new() { ["user_id"] = owner, ["room_id"] = room, ["base_item"] = baseItem, ["extra_data"] = "", ["wall_pos"] = "" });
             items.Add(fxItemId);
-            var fxItem = new Item { Id = fxItemId, OwnerId = owner, Definition = new() { InteractionName = "wf_xtra_var_fx_health" } };
+            var fxItem = new Item { Id = fxItemId, RoomId = room, OwnerId = owner, Definition = new() { InteractionName = "wf_xtra_var_fx_health" } };
             floor[fxItem.Id] = fxItem;
             var fxBox = Assert.IsType<WiredVariableMetadataBox>(roomVariables.CreateBox(fxItem));
             roomVariables.ConfigurationLoaded(fxBox);
             var sentFx = new List<uint>();
             var fxClient = new FlashGameClient(TestGameServer.Instance, new FlashPacketFactory(), TestLogging.GameClient)
             {
-                Revision = new Revision
-                {
-                    InternalIdToOutgoingIdMapping = new Dictionary<uint, uint>
-                    {
-                        [3340] = 3340,
-                        [1418] = 1418,
-                        [1943] = 1943,
-                        [2532] = 2532
-                    }
-                },
+                Revision = new RevisionsCache().InternalRevision,
                 SendCallback = args => { sentFx.Add(BinaryPrimitives.ReadUInt16BigEndian(args.MemoryBuffer.Span.Slice(4, 2))); return true; }
             };
             var fxPlayer = new Habbo { Id = (int)holders[0].StableId, Client = fxClient, CurrentRoom = liveRoom };
             fxClient.SetHabbo(fxPlayer);
-            var fxUser = new RoomUser(fxPlayer.Id, 0, holders[0].EntityId, liveRoom, fxClient, TestChatEmotions.Unused, TestRewardProgress.Unused);
+            var fxUser = new RoomUser(fxPlayer.Id, room, holders[0].EntityId, liveRoom, fxClient, TestChatEmotions.Unused, TestRewardProgress.Unused);
             var liveUsers = (ConcurrentDictionary<int, RoomUser>)typeof(RoomUserManager).GetField("_users", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(roomUsers)!;
             liveUsers[fxUser.VirtualId] = fxUser;
-            var signFrame = new WiredVariableFrame(room, [WiredVariableRuntimeFrames.UserHolder(fxUser)]);
-            var signReference = new WiredVariableReference(WiredVariableTarget.User, "internal:@sign");
-            Assert.Equal(-1, roomVariables.Module.Read(signReference, signFrame.Holders[0], signFrame)!.Value);
-            fxUser.SetStatus("sign", "7");
-            Assert.Equal(7, roomVariables.Module.Read(signReference, signFrame.Holders[0], signFrame)!.Value);
-            fxUser.RemoveStatus("sign");
-            Assert.Equal(-1, roomVariables.Module.Read(signReference, signFrame.Holders[0], signFrame)!.Value);
-            var legacySnapshot = new WiredVariableMenu(liveRoom, roomVariables).Snapshot();
-            Assert.Equal(holders[0].StableId, Assert.Single(legacySnapshot.Assignments).Key.HolderId);
-            Assert.Single(legacySnapshot.Definitions);
-            var fxFrame = new WiredVariableFrame(room, [holders[0]]);
-            var viewers = new[] { new WiredVariableFxViewer(fxUser, [holders[0]]) };
-            Assert.True(roomVariables.FlushFx(fxFrame, viewers, (client, packet) => client.Send(packet), exception => throw exception));
-            Assert.Equal(new uint[] { 3340, 1943 }, sentFx);
-            sentFx.Clear();
-            atomicDb.Commands = 0;
-            Assert.False(roomVariables.FlushFx(fxFrame, viewers, (client, packet) => client.Send(packet), exception => throw exception));
-            Assert.Equal(0, atomicDb.Commands);
-            Assert.Empty(sentFx);
-            roomVariables.InvalidateFx();
-            var failedSend = false;
-            roomVariables.Fx.RemoveViewer(fxPlayer.Id);
-            roomVariables.FlushFx(fxFrame, viewers, (_, _) => throw new IOException("Injected enqueue failure"), _ => failedSend = true);
-            Assert.True(failedSend);
-            Assert.True(roomVariables.FxDirty);
-            roomVariables.FlushFx(fxFrame, viewers, (client, packet) => client.Send(packet), exception => throw exception);
-            Assert.Equal(new uint[] { 3340, 1943 }, sentFx);
-            sentFx.Clear();
-            fxItem.SetState(1, 1, 0);
-            roomVariables.FlushFx(fxFrame, viewers, (client, packet) => client.Send(packet), exception => throw exception);
-            Assert.Equal(new uint[] { 2532 }, sentFx);
-            output.WriteLine("Actual room FX binding/composition: initial configs/status, unchanged flush zero SQL, enqueue-failure retry, and moved-off-variable removal passed.");
-            // Exercise production readiness and cycle entry with the same actual SQL module, not FlushFx directly.
             TestRoomUserSnapshots.Install(liveRoom);
-            roomVariables.Fx.RemoveViewer(fxPlayer.Id); // End the preceding module-only simulated viewer session.
             var nativeWired = new WiredComponent(liveRoom, TestLogging.Logger, TimeProvider.System, TestRoomSettings.Empty, TestWiredRoomSettingsFactory.Instance, TestWiredConfigurationStore.Instance, TestWiredDatabase.Instance, TestWiredRewardService.Instance, TestBotManagementStore.Instance, TestWiredClients.Empty, TestGroupManager.Empty, TestWiredDefinitions.Unused, TestWiredCommands.Unused, TestWiredAccess.Unused, TestItemRuntime.Travel);
             typeof(Room).GetField("_wiredComponent", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(liveRoom, nativeWired);
             typeof(WiredComponent).GetField("_variables", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(nativeWired, new Lazy<WiredRoomVariables>(() => roomVariables));
@@ -247,8 +228,44 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             fxPlayer.HabboStats = new(0, 0, 0, 0, 0, 0, 0, 0, 0, "");
             fxPlayer.Effects = new(new FixedTimeProvider(FixedTimeProvider.Epoch));
             fxPlayer.Access = EditorTestSupport.Access([]);
-            fxClient.Revision.InternalIdToOutgoingIdMapping = typeof(ServerPacketHeader).GetFields(BindingFlags.Public | BindingFlags.Static)
-                .Where(field => field.FieldType == typeof(uint)).Select(field => (uint)field.GetValue(null)!).Distinct().ToDictionary(id => id, id => id);
+            fxPlayer.Quests = new() { [5] = 17 };
+
+            var signFrame = new WiredVariableFrame(room, [WiredVariableRuntimeFrames.UserHolder(fxUser)]);
+            var signReference = new WiredVariableReference(WiredVariableTarget.User, "internal:@sign");
+            Assert.Null(roomVariables.Module.Read(signReference, signFrame.Holders[0], signFrame));
+            fxUser.ShowSign(7, FixedTimeProvider.Epoch.AddSeconds(5));
+            Assert.Equal(7, roomVariables.Module.Read(signReference, signFrame.Holders[0], signFrame)!.Value);
+            fxUser.RemoveStatus("sign");
+            roomUsers.UpdateSignStatus(fxUser);
+            Assert.Equal(7, roomVariables.Module.Read(signReference, signFrame.Holders[0], signFrame)!.Value);
+            fxUser.SignExpiresAt = FixedTimeProvider.Epoch;
+            roomUsers.UpdateSignStatus(fxUser);
+            Assert.Null(roomVariables.Module.Read(signReference, signFrame.Holders[0], signFrame));
+            var legacySnapshot = new WiredVariableMenu(liveRoom, roomVariables).Snapshot();
+            Assert.Equal(holders[0].StableId, Assert.Single(legacySnapshot.Assignments).Key.HolderId);
+            Assert.Single(legacySnapshot.Definitions);
+            var fxFrame = new WiredVariableFrame(room, [holders[0]]);
+            var viewers = new[] { new WiredVariableFxViewer(fxUser, [holders[0]]) };
+            Assert.True(roomVariables.FlushFx(fxFrame, viewers, (client, packet) => client.Send(packet), exception => throw exception));
+            Assert.Equal(new uint[] { ServerPacketHeader.WiredVariableFxConfigsComposer, ServerPacketHeader.WiredVariableFxStatusComposer }, sentFx);
+            sentFx.Clear();
+            atomicDb.Commands = 0;
+            Assert.False(roomVariables.FlushFx(fxFrame, viewers, (client, packet) => client.Send(packet), exception => throw exception));
+            Assert.Equal(0, atomicDb.Commands);
+            Assert.Empty(sentFx);
+            roomVariables.InvalidateFx();
+            var failedSend = false;
+            roomVariables.Fx.RemoveViewer(fxPlayer.Id);
+            roomVariables.FlushFx(fxFrame, viewers, (_, _) => throw new IOException("Injected enqueue failure"), _ => failedSend = true);
+            Assert.True(failedSend);
+            Assert.True(roomVariables.FxDirty);
+            roomVariables.FlushFx(fxFrame, viewers, (client, packet) => client.Send(packet), exception => throw exception);
+            Assert.Equal(new uint[] { ServerPacketHeader.WiredVariableFxConfigsComposer, ServerPacketHeader.WiredVariableFxStatusComposer }, sentFx);
+            sentFx.Clear();
+            fxItem.SetState(1, 1, 0);
+            roomVariables.FlushFx(fxFrame, viewers, (client, packet) => client.Send(packet), exception => throw exception);
+            Assert.Equal(new uint[] { ServerPacketHeader.WiredVariableFxStatusRemovedComposer }, sentFx);
+            roomVariables.Fx.RemoveViewer(fxPlayer.Id); // End the preceding module-only simulated viewer session.
             var failSnapshot = false;
             var failFx = false;
             var failedFx = false;
@@ -260,7 +277,7 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
                     throw new IOException("Injected native snapshot enqueue failure");
                 }
 
-                if (header is 3340 or 1418 or 1943 or 2532) {
+                if (header is ServerPacketHeader.WiredVariableFxConfigsComposer or ServerPacketHeader.WiredVariableFxConfigsRemovedComposer or ServerPacketHeader.WiredVariableFxStatusComposer or ServerPacketHeader.WiredVariableFxStatusRemovedComposer) {
                     if (failFx) {
                         failedFx = true;
                         throw new IOException("Injected native FX enqueue failure");
@@ -288,7 +305,7 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             Assert.Single(nativeWired.CaptureFxViewers());
             atomicDb.Commands = 0;
             nativeWired.OnCycle();
-            Assert.Equal(new uint[] { 3340, 1943 }, sentFx);
+            Assert.Equal(new uint[] { ServerPacketHeader.WiredVariableFxConfigsComposer, ServerPacketHeader.WiredVariableFxStatusComposer }, sentFx);
             var nativeReadCommands = atomicDb.Commands;
             Assert.InRange(nativeReadCommands, 1, 5);
             sentFx.Clear();
@@ -305,26 +322,26 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             Assert.Empty(sentFx);
             failFx = false;
             nativeWired.OnCycle();
-            Assert.Equal(new uint[] { 3340, 1943 }, sentFx);
+            Assert.Equal(new uint[] { ServerPacketHeader.WiredVariableFxConfigsComposer, ServerPacketHeader.WiredVariableFxStatusComposer }, sentFx);
             sentFx.Clear();
-            admin.Execute("UPDATE rooms SET owner='invalid-owner' WHERE id=@room", new { room });
+            SetOwner(otherOwner);
             roomVariables.InvalidateFx();
             nativeWired.OnCycle();
-            Assert.Contains(2532u, sentFx);
+            Assert.Contains(ServerPacketHeader.WiredVariableFxStatusRemovedComposer, sentFx);
             sentFx.Clear();
-            admin.Execute("UPDATE rooms SET owner=@owner WHERE id=@room", new { owner = owner.ToString(), room });
+            SetOwner(owner);
             roomVariables.InvalidateFx();
             nativeWired.OnCycle();
-            Assert.Contains(1943u, sentFx);
+            Assert.Contains(ServerPacketHeader.WiredVariableFxStatusComposer, sentFx);
             sentFx.Clear();
-            var replacementViewer = new RoomUser(fxPlayer.Id, 0, fxUser.VirtualId, liveRoom, fxClient, TestChatEmotions.Unused, TestRewardProgress.Unused);
+            var replacementViewer = new RoomUser(fxPlayer.Id, room, fxUser.VirtualId, liveRoom, fxClient, TestChatEmotions.Unused, TestRewardProgress.Unused);
             liveUsers[replacementViewer.VirtualId] = replacementViewer;
             nativeWired.OnCycle();
             Assert.Empty(sentFx);
             Assert.Empty(nativeWired.CaptureFxViewers());
             liveRoom.SendObjects(fxClient);
             nativeWired.OnCycle();
-            Assert.Equal(new uint[] { 3340, 1943 }, sentFx);
+            Assert.Equal(new uint[] { ServerPacketHeader.WiredVariableFxConfigsComposer, ServerPacketHeader.WiredVariableFxStatusComposer }, sentFx);
             sentFx.Clear();
             liveUsers[fxUser.VirtualId] = fxUser;
             liveRoom.SendObjects(fxClient);
@@ -332,57 +349,88 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             sentFx.Clear();
             fxItem.SetState(1, 1, 0);
             nativeWired.OnCycle();
-            Assert.Equal(new uint[] { 2532 }, sentFx);
+            Assert.Equal(new uint[] { ServerPacketHeader.WiredVariableFxStatusRemovedComposer }, sentFx);
             sentFx.Clear();
-            output.WriteLine($"Actual SQL + native Room.SendObjects/OnCycle FX: initial {nativeReadCommands} SQL commands; unchanged0; no pre-snapshot FX; failed snapshot/send retry; owner recheck; same-ID viewer replacement; detach-placement removal passed.");
             var global = Assert.IsType<WiredVariableDefinitionBox>(roomVariables.CreateBox(new Item
             { Id = globalItem, Definition = new() { InteractionName = "wf_var_room" } }));
             Assert.False(global.HasPersistedConfiguration);
             var engine = new WiredStackEngine(() => 5000, box => ReferenceEquals(box, global), _ => true, _ => { }, _ => { });
             engine.Add(global);
-            void SaveGlobal(WiredConfiguration candidate) => Assert.True(WiredConfigurationSave.TrySave(global, candidate, new RejectConfigurationStore(), out _, publish: engine.PublishConfigured));
-            var original = new WiredConfiguration { IntParams = [10, 7], Text = "atomic" };
-            SaveGlobal(original);
-            roomVariables.ConfigurationSaved(global);
-            Assert.Equal(7, roomVariables.Module.Read(new(WiredVariableTarget.Global, $"custom:{globalItem}"), new(WiredVariableTarget.Global, 0, 0), new(room, []))!.Value);
-            roomVariables.DrainChanges();
 
+            void SaveGlobal(WiredConfiguration candidate)
+            {
+                Assert.True(WiredConfigurationSave.TrySave(global, candidate, new RejectConfigurationStore(), out var error, publish: engine.PublishConfigured), error);
+                roomVariables.ConfigurationSaved(global);
+            }
+
+            var globalReference = new WiredVariableReference(WiredVariableTarget.Global, $"custom:{globalItem}");
+            var globalHolder = new WiredVariableHolder(WiredVariableTarget.Global, 0, 0);
+            var unsaved = global.Configuration;
+            var original = Variable(globalItem, "wf_var_room", "atomic", 10);
+            var proposed = Variable(globalItem, "wf_var_room", "proposed", 10);
+
+            // The first save creates the global value. Later edits preserve it without a value write.
             foreach (var prefix in new[] { "INSERT INTO wired_item_configurations", "INSERT INTO wired_variable_values" }) {
                 atomicDb.FailSqlPrefix = prefix;
-                Assert.Throws<InjectedCommandFailure>(() => SaveGlobal(original with { IntParams = [10, 42], Text = "proposed" }));
+                Assert.Throws<InjectedCommandFailure>(() => SaveGlobal(proposed));
                 atomicDb.FailSqlPrefix = null;
-                Assert.Same(original, global.Configuration);
-                Assert.Equal("atomic", JsonSerializer.Deserialize<WiredConfiguration>(admin.QuerySingle<string>("SELECT configuration FROM wired_item_configurations WHERE item_id=@id", new { id = globalItem }))!.Text);
-                Assert.Equal(7, store.Read(new(globalItem, WiredVariableTarget.Global, 0))!.Value);
+                Assert.Same(unsaved, global.Configuration);
+                Assert.False(global.HasPersistedConfiguration);
+                Assert.Equal(0, admin.ExecuteScalar<int>("SELECT COUNT(*) FROM wired_item_configurations WHERE item_id=@id", new { id = globalItem }));
+                Assert.Null(store.Read(new(globalItem, WiredVariableTarget.Global, 0)));
                 Assert.Empty(roomVariables.DrainChanges());
             }
 
-            atomicDb.BeforeConnection = () => admin.Execute("UPDATE rooms SET owner='invalid-owner' WHERE id=@room", new { room });
-            Assert.Throws<InvalidOperationException>(() => SaveGlobal(original with { IntParams = [10, 42] }));
-            admin.Execute("UPDATE rooms SET owner=@owner WHERE id=@room", new { owner = owner.ToString(), room });
+            SaveGlobal(original);
+            Assert.Equal(0, store.Read(new(globalItem, WiredVariableTarget.Global, 0))!.Value);
+            Assert.Single(roomVariables.DrainChanges());
+            Assert.True(roomVariables.Module.Mutate(globalReference, globalHolder, WiredVariableMutation.Set, 7, frame));
+            Assert.Equal(7, roomVariables.Module.Read(globalReference, globalHolder, frame)!.Value);
+            Assert.Single(roomVariables.DrainChanges());
+
+            atomicDb.FailSqlPrefix = "INSERT INTO wired_item_configurations";
+            Assert.Throws<InjectedCommandFailure>(() => SaveGlobal(proposed));
+            atomicDb.FailSqlPrefix = null;
+            Assert.Same(original, global.Configuration);
+            Assert.Equal("atomic", directory.Find(globalItem)!.Name);
+            Assert.Equal(7, store.Read(new(globalItem, WiredVariableTarget.Global, 0))!.Value);
+            Assert.Empty(roomVariables.DrainChanges());
+
+            atomicDb.BeforeConnection = () => SetOwner(otherOwner);
+            Assert.Throws<InvalidOperationException>(() => SaveGlobal(proposed));
+            SetOwner(owner);
+            Assert.Same(original, global.Configuration);
+            Assert.Equal("atomic", directory.Find(globalItem)!.Name);
+            Assert.Equal(7, store.Read(new(globalItem, WiredVariableTarget.Global, 0))!.Value);
+            Assert.Empty(roomVariables.DrainChanges());
+            StoreDefinition(globalItem, "wf_var_room", "external", 10);
+            Assert.Throws<InvalidOperationException>(() => SaveGlobal(proposed));
+            Assert.Equal("external", directory.Find(globalItem)!.Name);
             Assert.Same(original, global.Configuration);
             Assert.Equal(7, store.Read(new(globalItem, WiredVariableTarget.Global, 0))!.Value);
             Assert.Empty(roomVariables.DrainChanges());
-            var replacement = original with { Text = "external" };
-            admin.Execute("UPDATE wired_item_configurations SET configuration=@configuration WHERE item_id=@id", new { id = globalItem, configuration = JsonSerializer.Serialize(replacement) });
-            Assert.Throws<InvalidOperationException>(() => SaveGlobal(original with { IntParams = [10, 42] }));
-            Assert.Equal("external", JsonSerializer.Deserialize<WiredConfiguration>(admin.QuerySingle<string>("SELECT configuration FROM wired_item_configurations WHERE item_id=@id", new { id = globalItem }))!.Text);
-            Assert.Same(original, global.Configuration);
+            StoreDefinition(globalItem, "wf_var_room", "atomic", 10);
+            atomicDb.FailSqlPrefix = "INSERT INTO wired_variable_values";
+            SaveGlobal(Variable(globalItem, "wf_var_room", "accepted", 10));
+            atomicDb.FailSqlPrefix = null;
+            Assert.Equal("accepted", directory.Find(globalItem)!.Name);
+            Assert.Equal(7, store.Read(new(globalItem, WiredVariableTarget.Global, 0))!.Value);
             Assert.Empty(roomVariables.DrainChanges());
-            admin.Execute("UPDATE wired_item_configurations SET configuration=@configuration WHERE item_id=@id", new { id = globalItem, configuration = JsonSerializer.Serialize(original) });
-            var accepted = original with { IntParams = [10, 42], Text = "accepted" };
-            SaveGlobal(accepted);
-            roomVariables.ConfigurationSaved(global);
+            Assert.True(roomVariables.Module.Mutate(globalReference, globalHolder, WiredVariableMutation.Set, 42, frame));
             Assert.Equal(42, store.Read(new(globalItem, WiredVariableTarget.Global, 0))!.Value);
             Assert.Single(roomVariables.DrainChanges());
-            var activeConfiguration = accepted with { IntParams = [1, 21] };
+            var activeConfiguration = Variable(globalItem, "wf_var_room", "active", 1);
             SaveGlobal(activeConfiguration);
-            roomVariables.DrainChanges();
+            Assert.Equal(0, roomVariables.Module.Read(globalReference, globalHolder, frame)!.Value);
+            Assert.Single(roomVariables.DrainChanges());
+            Assert.True(roomVariables.Module.Mutate(globalReference, globalHolder, WiredVariableMutation.Set, 21, frame));
+            Assert.Single(roomVariables.DrainChanges());
             atomicDb.FailSqlPrefix = "INSERT INTO wired_item_configurations";
-            Assert.Throws<InjectedCommandFailure>(() => SaveGlobal(activeConfiguration with { IntParams = [1, 31] }));
+            Assert.Throws<InjectedCommandFailure>(() => SaveGlobal(Variable(globalItem, "wf_var_room", "rejected", 1)));
             atomicDb.FailSqlPrefix = null;
             Assert.Same(activeConfiguration, global.Configuration);
-            Assert.Equal(21, roomVariables.Module.Read(new(WiredVariableTarget.Global, $"custom:{globalItem}"), new(WiredVariableTarget.Global, 0, 0), new(room, []))!.Value);
+            Assert.Equal("active", directory.Find(globalItem)!.Name);
+            Assert.Equal(21, roomVariables.Module.Read(globalReference, globalHolder, frame)!.Value);
             Assert.Empty(roomVariables.DrainChanges());
 
             var firstSaveItem = Insert(admin, "items", new() { ["user_id"] = owner, ["room_id"] = room, ["base_item"] = baseItem, ["extra_data"] = "", ["wall_pos"] = "" });
@@ -391,7 +439,7 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             var firstSaveBoxes = firstSaveModules.Select(m => Assert.IsType<WiredVariableDefinitionBox>(m.CreateBox(new Item { Id = firstSaveItem, Definition = new() { InteractionName = "wf_var_room" } }))).ToArray();
             var firstSaves = await Task.WhenAll(firstSaveBoxes.Select((box, index) => Task.Run(() =>
             {
-                var candidate = new WiredConfiguration { IntParams = [10, 100 + index], Text = "first" + index };
+                var candidate = Variable(firstSaveItem, "wf_var_room", "first" + index, 10);
 
                 try {
                     return WiredConfigurationSave.TrySave(box, candidate, new RejectConfigurationStore(), out _);
@@ -402,48 +450,54 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             })));
             Assert.Single(firstSaves.Where(x => x));
             Assert.Equal(1, firstSaveModules.Sum(x => x.DrainChanges().Count));
-            Assert.Equal(100 + Array.IndexOf(firstSaves, true), store.Read(new(firstSaveItem, WiredVariableTarget.Global, 0))!.Value);
-            output.WriteLine("Atomic definition/global save: configuration-command failure, value-command failure, owner race and stale sidecar rejected without active publication or events; successful combined commit passed.");
-            output.WriteLine("Active global rollback and concurrent first sidecar/value save passed: one winner, one rejected stale save, one event.");
+            Assert.Equal("first" + Array.IndexOf(firstSaves, true), directory.Find(firstSaveItem)!.Name);
+            Assert.Equal(0, store.Read(new(firstSaveItem, WiredVariableTarget.Global, 0))!.Value);
 
             var levelItem = new Item { Id = 1100000000, Definition = new() { InteractionName = "wf_xtra_var_lvlup_system" } };
             var timeItem = new Item { Id = 1100000001, Definition = new() { InteractionName = "wf_xtra_var_time_util" } };
             floor[levelItem.Id] = levelItem;
             floor[timeItem.Id] = timeItem;
             var levelBox = Assert.IsType<WiredVariableMetadataBox>(roomVariables.CreateBox(levelItem));
-            levelBox.ApplyConfiguration(new() { Text = "{\"mode\":1,\"stepSize\":10,\"maxLevel\":10,\"subvariables\":[0,2]}" });
+            WiredNativeTestSupport.Install(levelBox, WiredNativeEditorProjection.DefaultNative(levelBox.Descriptor) with { OwnedIntParams = [5, 1, 10, 10] });
             roomVariables.ConfigurationLoaded(levelBox);
             var timeBox = Assert.IsType<WiredVariableMetadataBox>(roomVariables.CreateBox(timeItem));
-            timeBox.ApplyConfiguration(new() { IntParams = [(1 << 2) | (1 << 21), 1] });
+            WiredNativeTestSupport.Install(timeBox, WiredNativeEditorProjection.DefaultNative(timeBox.Descriptor) with { OwnedIntParams = [(1 << 2) | (1 << 21), 1] });
             roomVariables.ConfigurationLoaded(timeBox);
             var levelId = WiredRoomVariables.SyntheticId(WiredVariableTarget.User, items[0], 0, false)!.Value;
             var timeId = WiredRoomVariables.SyntheticId(WiredVariableTarget.User, items[0], 21, true)!.Value;
             var levelRef = new WiredVariableReference(WiredVariableTarget.User, $"custom:{levelId}");
+            var timeRef = new WiredVariableReference(WiredVariableTarget.User, $"custom:{timeId}");
             Assert.Equal(3, roomVariables.Module.Read(levelRef, holders[0], frame)!.Value);
-            Assert.Equal(1, roomVariables.Module.Read(new(WiredVariableTarget.User, $"custom:{timeId}"), holders[0], frame)!.Value);
+            Assert.Equal(1, roomVariables.Module.Read(timeRef, holders[0], frame)!.Value);
             Assert.False(roomVariables.Module.Mutate(levelRef, holders[0], WiredVariableMutation.Set, 99, frame));
             Assert.Contains(roomVariables.Catalog().Variables, x => x.Definition.ItemId == levelId && x.ReadOnly && !x.CanReadTimestamps);
             atomicDb.Commands = 0;
 
-            using (var reads = roomVariables.Module.CaptureReads([levelRef, new(WiredVariableTarget.User, $"custom:{timeId}")], frame)) {
+            using (var reads = roomVariables.Module.CaptureReads([levelRef, timeRef], frame)) {
                 foreach (var holder in holders) {
                     Assert.Equal(3, reads.Read(levelRef, holder, frame)!.Value);
+                    Assert.Equal(1, reads.Read(timeRef, holder, frame)!.Value);
                 }
             }
 
-            Assert.Equal(3, atomicDb.Commands); // One owner, one base definition, one bulk value query for both derived fields.
-            admin.Execute("UPDATE rooms SET owner=@changed WHERE id=@room", new { changed = "0", room });
+            Assert.Equal(2, atomicDb.Commands); // The definition is loaded. Both fields share one owner check and one bulk read.
+            SetOwner(otherOwner);
             Assert.Null(roomVariables.Module.Read(levelRef, holders[0], frame));
-            admin.Execute("UPDATE rooms SET owner=@owner WHERE id=@room", new { owner = owner.ToString(), room });
+            SetOwner(owner);
             levelItem.SetState(1, 0, 0);
             Assert.Null(roomVariables.Module.Read(levelRef, holders[0], frame));
-            var questItem = new Item { Id = 1100000002, Definition = new() { InteractionName = "wf_var_quest" } };
+            var questItemId = Insert(admin, "items", new() { ["user_id"] = owner, ["room_id"] = room, ["base_item"] = baseItem, ["extra_data"] = "", ["wall_pos"] = "" });
+            items.Add(questItemId);
+            var questItem = new Item { Id = questItemId, RoomId = room, OwnerId = owner, Definition = new() { InteractionName = "wf_var_quest" } };
             floor[questItem.Id] = questItem;
-            var questBox = Assert.IsType<WiredVariableMetadataBox>(roomVariables.CreateBox(questItem));
-            questBox.ApplyConfiguration(new() { IntParams = [50] });
+            var questBox = Assert.IsType<WiredVariableDefinitionBox>(roomVariables.CreateBox(questItem));
+            questBox.ApplyConfiguration(StoreDefinition(questItemId, "wf_var_quest", "probequest\tchat"));
             roomVariables.ConfigurationLoaded(questBox);
-            Assert.Equal(25, roomVariables.Module.Read(levelRef, holders[0], frame)!.Value);
-            Assert.Contains(roomVariables.Catalog().Variables, x => x.Definition.ItemId == levelId && x.Definition.Name == "probe0.progress");
+            var progressId = WiredRoomVariables.SyntheticId(WiredVariableTarget.User, questItemId, 0, false)!.Value;
+            Assert.Equal(17, roomVariables.Module.Read(new(WiredVariableTarget.User, $"custom:{progressId}"), holders[0], frame)!.Value);
+            Assert.Null(roomVariables.Module.Read(levelRef, holders[0], frame));
+            Assert.Contains(roomVariables.Catalog().Variables, x => x.Definition.ItemId == progressId && x.Definition.Name == "probequest.progress");
+            Assert.Empty(store.GetHolders(progressId));
             Assert.Empty(store.GetHolders(levelId));
             Assert.Empty(store.GetHolders(timeId));
             roomVariables.ItemDetached(questItem);
@@ -452,13 +506,10 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             roomVariables.ItemDetached(timeItem);
             floor.TryRemove(levelItem.Id, out _);
             floor.TryRemove(timeItem.Id, out _);
-            output.WriteLine("Derived level/time catalog and public reads: real base values, read-only mutation rejection, 400 derived values in 3 SQL commands, owner revocation and moved metadata invalidation passed.");
 
             var contextItemId = Insert(admin, "items", new() { ["user_id"] = owner, ["room_id"] = room, ["base_item"] = baseItem, ["extra_data"] = "", ["wall_pos"] = "" });
             items.Add(contextItemId);
-            var contextConfiguration = new WiredConfiguration { IntParams = [1], Text = "captured" };
-            admin.Execute("INSERT INTO wired_item_configurations(item_id,box_name,schema_version,configuration) VALUES (@id,'wf_var_context',1,@config)",
-                new { id = contextItemId, config = JsonSerializer.Serialize(contextConfiguration) });
+            var contextConfiguration = StoreDefinition(contextItemId, "wf_var_context", "captured", 1);
             var contextItem = new Item { Id = contextItemId, Definition = new() { InteractionName = "wf_var_context" } };
             floor[contextItemId] = contextItem;
             var contextBox = roomVariables.CreateBox(contextItem)!;
@@ -467,19 +518,21 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             var captureItem = new Item { Id = 1100000003, Definition = new() { InteractionName = "wf_xtra_text_input_variable" } };
             floor[captureItem.Id] = captureItem;
             var captureBox = Assert.IsType<WiredVariableTextInputBox>(roomVariables.CreateBox(captureItem));
-            Assert.True(captureBox.TryValidateConfiguration(new() { IntParams = [1], Text = $"{contextItemId}\tamount" }, out var captureConfiguration, out _));
-            captureBox.ApplyConfiguration(captureConfiguration);
+            WiredNativeTestSupport.Install(captureBox, WiredNativeEditorProjection.DefaultNative(captureBox.Descriptor) with
+            {
+                OwnedIntParams = [0], VariableIds = [$"ctx:{contextItemId}"], Text = "amount"
+            });
             roomVariables.ConfigurationLoaded(captureBox);
             Assert.True(WiredBoxRegistry.TryGet("wf_trg_says_something", out var speechDescriptor));
-            var speechTrigger = new WiredModernTrigger(liveRoom, new Item { Id = 1100000004 }, speechDescriptor);
-            speechTrigger.ApplyConfiguration(new() { IntParams = [1, 0, 0], Text = "set #amount#" });
+            var speechTrigger = new WiredModernTrigger(liveRoom, new Item { Id = 1100000004, Definition = new() { InteractionName = "wf_trg_says_something" } }, speechDescriptor);
+            WiredNativeTestSupport.InstallRuntime(speechTrigger, new() { IntParams = [1, 0, 0], Text = "set #(amount)" });
             var speech = new WiredRuntimeContext(liveRoom, new(WiredEventKind.Speech) { Actor = fxUser, Message = "set 42" },
                 new(() => floor.Values.ToArray(), () => [fxUser]), new UnusedOperations());
             Assert.True(roomVariables.CaptureSpeech(speech, speechTrigger));
             Assert.Equal(42, roomVariables.Module.Read(new(WiredVariableTarget.Context, $"custom:{contextItemId}"), new(WiredVariableTarget.Context, 0, 0), speech.VariableFrame!)!.Value);
             var unrelated = new WiredVariableFrame(room, []);
             Assert.Null(roomVariables.Module.Read(new(WiredVariableTarget.Context, $"custom:{contextItemId}"), new(WiredVariableTarget.Context, 0, 0), unrelated));
-            speechTrigger.ApplyConfiguration(new() { IntParams = [1, 0, 1], Text = "set #amount#" });
+            WiredNativeTestSupport.InstallRuntime(speechTrigger, new() { IntParams = [1, 0, 1], Text = "set #(amount)" });
             var forbiddenSpeech = new WiredRuntimeContext(liveRoom, speech.Event, speech.Targets, new UnusedOperations());
             Assert.False(roomVariables.CaptureSpeech(forbiddenSpeech, speechTrigger));
             Assert.Null(forbiddenSpeech.VariableFrame);
@@ -487,7 +540,6 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             roomVariables.ItemDetached(captureItem);
             floor.TryRemove(captureItem.Id, out _);
             Assert.Null(roomVariables.CaptureSpeech(speech, speechTrigger));
-            output.WriteLine("Actual room text capture: current authorized context definition receives42, unrelated firing empty, owner-only rejection before publication, detached capturer falls back, no durable context rows.");
 
             var clearDb = new ProbeDatabase(connectionString);
             var clearModule = new WiredVariableModule(room, directory, new DatabaseWiredVariableStore(clearDb), new FixedTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(7000)));
@@ -501,7 +553,6 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             Assert.Equal(200, clearModule.DrainChanges().Count);
             Assert.True(clearModule.Mutate(new(WiredVariableTarget.User, $"custom:{items[1]}"), holders[0], WiredVariableMutation.Give, 7, frame));
             Assert.Equal(7, store.Read(new(items[1], WiredVariableTarget.User, holders[0].StableId))!.Value);
-            output.WriteLine("Atomic owner-only clear: injected DELETE failure retained all 200 rows with no events; successful clear removed 200 and retained assignable definition.");
 
             // The real room adapter must detach two explicit temporary identities independently.
             var temporaryItems = new[] { new Item { Id = uint.MaxValue, IsTemporary = true, Definition = new() },
@@ -514,8 +565,7 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             var temporaryHolders = temporaryItems.Select(WiredVariableRuntimeFrames.FurniHolder).ToArray();
             var temporaryFrame = new WiredVariableFrame(room, temporaryHolders);
             var temporaryReference = new WiredVariableReference(WiredVariableTarget.Furni, $"custom:{items[2]}");
-            admin.Execute("UPDATE wired_item_configurations SET box_name='wf_var_furni',configuration=@config WHERE item_id=@id",
-                new { id = items[2], config = JsonSerializer.Serialize(new WiredConfiguration { IntParams = [1, 10], Text = "tempProbe" }) });
+            StoreDefinition(items[2], "wf_var_furni", "tempProbe", 1, 10);
             atomicDb.FailSqlPrefix = "INSERT INTO wired_variable_values";
 
             foreach (var holder in temporaryHolders) {
@@ -525,8 +575,7 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
 
             atomicDb.FailSqlPrefix = null;
             Assert.DoesNotContain(store.GetHolders(items[2]).Keys, key => key.HolderId <= 0);
-            admin.Execute("UPDATE wired_item_configurations SET configuration=@config WHERE item_id=@id",
-                new { id = items[2], config = JsonSerializer.Serialize(new WiredConfiguration { IntParams = [1, 1], Text = "tempProbe" }) });
+            StoreDefinition(items[2], "wf_var_furni", "tempProbe", 1, 1);
             Assert.True(roomVariables.Module.Mutate(temporaryReference, temporaryHolders[0], WiredVariableMutation.Give, 10, temporaryFrame));
             Assert.True(roomVariables.Module.Mutate(temporaryReference, temporaryHolders[1], WiredVariableMutation.Give, 20, temporaryFrame));
             roomVariables.ItemDetached(temporaryItems[0]);
@@ -537,13 +586,11 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
             floor.TryRemove(temporaryItems[1].Id, out _);
             Assert.Null(roomVariables.Module.Read(temporaryReference, temporaryHolders[1], temporaryFrame));
             roomVariables.ItemDetached(uint.MaxValue); // Already detached: never classify from sign or throw.
-            output.WriteLine("Two actual marked temporary room items: independent active values, durable insert rejected, Item/uint detach cleaned both without signed-ID overflow.");
 
             Assert.Equal(200, module.DeleteDefinition(items[0]));
             Assert.Empty(store.GetHolders(items[0]));
             Assert.Throws<InvalidOperationException>(() => module.Mutate(reference, holders[0], WiredVariableMutation.Give, 7, frame));
             Assert.DoesNotContain(module.DrainChanges(), x => x.After?.Value == 7);
-            output.WriteLine("Persistence/reconnect, 40 concurrent increments, concurrent creation, transactional ownership/configuration/placement rejection and deletion tombstone passed.");
         }
         finally {
             foreach (var id in items) {
@@ -561,7 +608,6 @@ public sealed class WiredVariableDatabaseTests(ITestOutputHelper output)
                 admin.Execute("DELETE FROM users WHERE id=@id", new { id });
             }
 
-            output.WriteLine("All disposable probe rows removed.");
         }
     }
 

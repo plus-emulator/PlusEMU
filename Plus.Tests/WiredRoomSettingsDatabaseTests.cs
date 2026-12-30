@@ -12,6 +12,7 @@ using Plus.Core.FigureData;
 using Plus.Communication.Packets.Incoming.Rooms.Furni.Wired;
 using Plus.Communication.Packets.Incoming.WiredVariables;
 using Plus.Communication.Packets.Outgoing;
+using Plus.Communication.Revisions;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
@@ -56,7 +57,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             users.Add(guestId);
             roomId = Insert(connection, "rooms", new()
             {
-                ["owner"] = ownerId.ToString(),
+                ["owner"] = ownerId,
                 ["caption"] = "Disposable Wired settings probe",
                 ["model_name"] = connection.QueryFirst<string>("SELECT id FROM room_models LIMIT 1")
             });
@@ -68,6 +69,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             room.OwnerName = "owner";
             room.Type = "private";
             room.UsersWithRights = [];
+            Set(room, "_interactionClock", TimeProvider.System);
             var manager = new RoomUserManager(room, TestRoomUserStore.Instance, TimeProvider.System, new TestRewardProgress(), TestChatEmotions.Unused, TestBotAiFactory.Inert, TestGameClientManager.Empty, TestItemRuntime.Travel, TestItemRuntime.Settings);
             Set(room, "_roomUserManager", manager);
             var owner = Client(room, (int)ownerId, "owner", manager, 1);
@@ -78,16 +80,19 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             Set(room, "_wiredComponent", wired);
             var settings = wired.Settings;
             var settingsService = new WiredRoomSettingsService(TestLogging.For<WiredRoomSettingsService>());
+            Assert.Null(settingsStore.Load(roomId));
             Assert.Null(settings.ExplicitTimeZone);
+            Assert.True(settings.CanManage(owner.Client));
             await new WiredRoomSettingsRequestEvent(settingsService).Parse(room, guest.Client, Packet());
             var initial = Assert.Single(guest.Packets).Payload;
             Assert.Equal((int)roomId, initial.ReadInt());
-            Assert.Equal(2, initial.ReadInt());
-            Assert.Equal(2, initial.ReadInt());
+            Assert.Equal(8, initial.ReadInt());
+            Assert.Equal(8, initial.ReadInt());
             Assert.False(initial.ReadBool());
             Assert.False(initial.ReadBool());
             Assert.False(initial.ReadBool());
             Assert.Equal("", initial.ReadString());
+            Assert.False(initial.HasDataRemaining());
             guest.Packets.Clear();
             owner.Packets.Clear();
 
@@ -95,8 +100,8 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             Assert.Equal(new(1, 0, "Europe/Berlin"), settings.Snapshot);
             Assert.Equal(settings.Snapshot, new DatabaseWiredRoomSettingsStore(database).Load(roomId));
             Assert.Equal("Europe/Berlin", settings.ExplicitTimeZone!.Id);
-            Assert.Single(owner.Packets);
-            Assert.Single(guest.Packets);
+            AssertSettingsAndPermissions(owner.Packets, canModify: true, canRead: true);
+            AssertSettingsAndPermissions(guest.Packets, canModify: false, canRead: true);
             Assert.True(settings.CanInspect(guest.Client));
             Assert.False(settings.CanModify(guest.Client));
             var saved = settings.Snapshot;
@@ -105,7 +110,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             await new WiredMenuPermissionsSaveEvent(settingsService).Parse(room, guest.Client, Packet(2, 2, "UTC"));
             Assert.Same(saved, settings.Snapshot);
             Assert.Equal(saved, new DatabaseWiredRoomSettingsStore(database).Load(roomId));
-            Assert.Contains(guest.Packets, p => p.Id == 156);
+            Assert.Equal([ServerPacketHeader.WiredValidationErrorComposer, 5102u], guest.Packets.Select(packet => packet.Id));
             Assert.Empty(owner.Packets);
 
             owner.Packets.Clear();
@@ -130,22 +135,23 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
                 ExtraData = new LegacyDataFormat { Data = "1" },
                 Definition = new() { Type = ItemType.Floor, ItemName = "wf_act_toggle_state" }
             };
-            Set(item, "_room", room);
-            ((ConcurrentDictionary<uint, Item>)typeof(RoomItemHandling).GetField("_floorItems", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(itemHandler)!).TryAdd(itemId, item);
+            item.Attach(room, TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards);
+            var floor = (ConcurrentDictionary<uint, Item>)typeof(RoomItemHandling).GetField("_floorItems", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(itemHandler)!;
+            Assert.True(floor.TryAdd(itemId, item));
             var box = wired.CreateConfiguredBox(item)!;
             Assert.True(wired.AddBox(box));
             var original = box.Configuration;
             await new WiredMenuPermissionsSaveEvent(settingsService).Parse(room, owner.Client, Packet(0, 1, "Europe/Berlin"));
             guest.Packets.Clear();
-            await new OpenWiredEvent().Parse(room, guest.Client, ItemPacket(itemId, false));
-            Assert.Equal(1428u, Assert.Single(guest.Packets).Id);
+            await new OpenWiredEvent().Parse(room, guest.Client, Packet((int)itemId));
+            Assert.Equal(ServerPacketHeader.WiredEffectConfigComposer, Assert.Single(guest.Packets).Id);
             Assert.Same(original, box.Configuration);
             room.UsersWithRights.Add((int)guestId);
             Assert.True(room.CheckRights(guest.Client, false, true));
             var configurationService = new WiredConfigurationService(new WiredConfigurationStore(database),
                 DispatchProxy.Create<IFigureDataManager, WiredTestProxy.UnusedFigure>(), null!, TestLogging.For<WiredConfigurationService>(), new EverySaveInItsOwnSlot());
             guest.Packets.Clear();
-            await new SaveWiredEffectConfigEvent(configurationService).Parse(guest.Client, ItemPacket(itemId, true));
+            await new SaveWiredEffectConfigEvent(configurationService).Parse(guest.Client, Packet((int)itemId, 1, 0, "", 0, 0, 1, 100, 0, 0, 0));
             Assert.Empty(guest.Packets);
             Assert.Same(original, box.Configuration);
             Assert.Equal(0, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM wired_item_configurations WHERE item_id=@Id", new { Id = itemId }));
@@ -158,9 +164,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
                 ["extra_data"] = "",
                 ["wall_pos"] = ""
             });
-            var variableConfig = new WiredConfiguration { IntParams = [10, 7], Text = "settings_menu_probe" };
-            connection.Execute("INSERT INTO wired_item_configurations(item_id,box_name,schema_version,configuration) VALUES (@Id,'wf_var_room',1,@Json)",
-                new { Id = variableId, Json = JsonSerializer.Serialize(variableConfig) });
+            var variableConfig = SaveVariable(database, variableId, "wf_var_room", "settings_menu_probe", 10);
             var variableItem = new Item
             {
                 Id = variableId,
@@ -168,13 +172,14 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
                 OwnerId = ownerId,
                 Definition = new() { ItemName = "wf_var_room", InteractionName = "wf_var_room", Type = ItemType.Floor }
             };
-            ((ConcurrentDictionary<uint, Item>)typeof(RoomItemHandling).GetField("_floorItems", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(itemHandler)!).TryAdd(variableId, variableItem);
-            var variables = new WiredRoomVariables(room, database, new FixedTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(1234)));
-            Set(wired, "_variables", new Lazy<WiredRoomVariables>(() => variables));
+            variableItem.Attach(room, TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards);
+            Assert.True(floor.TryAdd(variableId, variableItem));
+            var variables = wired.Variables;
             var definition = variables.CreateBox(variableItem)!;
             Assert.True(definition.TryValidateConfiguration(variableConfig, out variableConfig, out _));
             definition.ApplyConfiguration(variableConfig);
             variables.ConfigurationLoaded(definition);
+            Assert.True(variables.Module.SaveGlobalValue(variableId, 7));
             userVariableId = Insert(connection, "items", new()
             {
                 ["user_id"] = ownerId,
@@ -183,9 +188,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
                 ["extra_data"] = "",
                 ["wall_pos"] = ""
             });
-            var userVariableConfig = new WiredConfiguration { IntParams = [1, 10], Text = "settings_clear_probe" };
-            connection.Execute("INSERT INTO wired_item_configurations(item_id,box_name,schema_version,configuration) VALUES (@Id,'wf_var_user',1,@Json)",
-                new { Id = userVariableId, Json = JsonSerializer.Serialize(userVariableConfig) });
+            SaveVariable(database, userVariableId, "wf_var_user", "settings_clear_probe", 10, 1);
             connection.Execute("INSERT INTO wired_variable_values(definition_id,target_kind,holder_id,value,created_at,updated_at) VALUES (@Id,0,@Holder,12,'1970-01-01 00:00:01.234000','1970-01-01 00:00:01.234000')",
                 new { Id = userVariableId, Holder = guestId });
             await AssertVariableMenuSettingsGates(room, settings, variables, owner.Client, guest.Client, guest.Packets, connection, variableId, userVariableId);
@@ -205,20 +208,20 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             await new WiredMenuPermissionsSaveEvent(settingsService).Parse(room, owner.Client, Packet(0, 1, "UTC"));
             Assert.Same(accepted, settings.Snapshot);
             Assert.Equal(accepted, new DatabaseWiredRoomSettingsStore(database).Load(roomId));
-            Assert.Equal(156u, owner.Packets[0].Id);
+            Assert.Equal(ServerPacketHeader.WiredValidationErrorComposer, owner.Packets[0].Id);
             Assert.Equal(5102u, owner.Packets[1].Id);
             Assert.Equal(2, owner.Packets.Count);
             Assert.Empty(guest.Packets);
             connection.Execute($"DROP TRIGGER `{trigger}`");
 
             // Ownership changed in storage while the room still has its previous owner snapshot.
-            connection.Execute("UPDATE rooms SET owner=@Owner WHERE id=@Id", new { Owner = guestId.ToString(), Id = roomId });
+            connection.Execute("UPDATE rooms SET owner=@Owner WHERE id=@Id", new { Owner = guestId, Id = roomId });
             owner.Packets.Clear();
             await new WiredMenuPermissionsSaveEvent(settingsService).Parse(room, owner.Client, Packet(0, 1, "UTC"));
             Assert.Same(accepted, settings.Snapshot);
-            Assert.Equal(156u, owner.Packets[0].Id);
+            Assert.Equal(ServerPacketHeader.WiredValidationErrorComposer, owner.Packets[0].Id);
             Assert.Equal(5102u, owner.Packets[1].Id);
-            connection.Execute("UPDATE rooms SET owner=@Owner WHERE id=@Id", new { Owner = ownerId.ToString(), Id = roomId });
+            connection.Execute("UPDATE rooms SET owner=@Owner WHERE id=@Id", new { Owner = ownerId, Id = roomId });
 
             var stale = new DatabaseWiredRoomSettingsStore(database).Load(roomId);
             var store = new DatabaseWiredRoomSettingsStore(database);
@@ -230,7 +233,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             guest.Packets.Clear();
             await new WiredMenuPermissionsSaveEvent(settingsService).Parse(room, owner.Client, Packet(2, 2, "Europe/Berlin"));
             Assert.Same(accepted, settings.Snapshot);
-            Assert.Equal(156u, owner.Packets[0].Id);
+            Assert.Equal(ServerPacketHeader.WiredValidationErrorComposer, owner.Packets[0].Id);
             Assert.Equal(5102u, owner.Packets[1].Id);
             Assert.Empty(guest.Packets);
             owner.Packets.Clear();
@@ -245,8 +248,8 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             await new WiredMenuPermissionsSaveEvent(settingsService).Parse(room, owner.Client, Packet(2, 2, "Europe/Berlin"));
             Assert.Equal(new(2, 2, "Europe/Berlin"), settings.Snapshot);
             Assert.Equal(settings.Snapshot, store.Load(roomId));
-            Assert.Equal(5102u, Assert.Single(owner.Packets).Id);
-            Assert.Equal(5102u, Assert.Single(guest.Packets).Id);
+            AssertSettingsAndPermissions(owner.Packets, canModify: true, canRead: true);
+            AssertSettingsAndPermissions(guest.Packets, canModify: false, canRead: false);
             output.WriteLine("Actual 10022/10023/1936 routes, 5102 fields, guest denial, invalid input, reload, UPDATE rollback, owner-row authorization and expected-row concurrency passed.");
         }
         finally {
@@ -281,20 +284,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
         var packets = new List<(uint, FlashIncomingPacket)>();
         var client = new FlashGameClient(TestGameServer.Instance, new FlashPacketFactory(), TestLogging.GameClient)
         {
-            Revision = new()
-            {
-                InternalIdToOutgoingIdMapping = new Dictionary<uint, uint>
-                {
-                    [ServerPacketHeader.WiredRoomSettingsDataComposer] = 5102,
-                    [ServerPacketHeader.WiredEffectConfigComposer] = 1428,
-                    [ServerPacketHeader.WiredValidationErrorComposer] = 156,
-                    [ServerPacketHeader.WiredAllVariablesHashComposer] = 1646,
-                    [ServerPacketHeader.WiredAllVariablesDiffComposer] = 2498,
-                    [ServerPacketHeader.WiredVariableHoldersComposer] = 9462,
-                    [ServerPacketHeader.WiredVariableHoldersPageComposer] = 9461,
-                    [ServerPacketHeader.WiredUserVariablesDataComposer] = 5103
-                }
-            },
+            Revision = new RevisionsCache().InternalRevision,
             SendCallback = args => { packets.Add(((uint)FlashGameClient.DecodeInt16(args.MemoryBuffer.Slice(4, 2)), new() { Buffer = args.MemoryBuffer[6..].ToArray() })); return true; }
         };
         client.SetHabbo(new Habbo { Id = id, Username = name, CurrentRoom = room, Client = client, Access = EditorTestSupport.Access([]) });
@@ -319,7 +309,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
             () => new WiredVariableHoldersRequestEvent(new WiredVariableMenuService()).Parse(room, guest, Packet(token)),
             () => new WiredVariableHoldersPageEvent(new WiredVariableMenuService()).Parse(room, guest, Packet(token, 1, 15, 0, -1)),
             () => new WiredUserVariablesRequestEvent(new WiredVariableMenuService()).Parse(room, guest, Packet())];
-        uint[] headers = [1646, 2498, 9462, 9461, 5103];
+        uint[] headers = [940, 1020, 9462, 9461, 5103];
 
         for (var index = 0; index < reads.Length; index++) {
             packets.Clear();
@@ -333,7 +323,8 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
         await new WiredUserVariableUpdateEvent(new WiredVariableMenuService()).Parse(room, guest, Packet(3, (int)room.Id, (int)definitionId, 99));
         await new WiredUserVariableManageEvent(new WiredVariableMenuService()).Parse(room, guest, Packet(0, 3, (int)room.Id, (int)definitionId, 88));
         await new WiredUserVariableManageEvent(new WiredVariableMenuService()).Parse(room, guest, Packet(2, 0, guest.GetHabbo().Id, (int)clearDefinitionId, 0));
-        Assert.Empty(packets);
+        Assert.Equal([ServerPacketHeader.BroadcastMessageAlertComposer, 5103u, ServerPacketHeader.BroadcastMessageAlertComposer, 5103u,
+            ServerPacketHeader.BroadcastMessageAlertComposer, 5103u], packets.Select(packet => packet.Id));
         Assert.Equal(7, Value());
 
         room.UsersWithRights.Add(guest.GetHabbo().Id);
@@ -351,7 +342,8 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
         packets.Clear();
         await new WiredUserVariableManageEvent(new WiredVariableMenuService()).Parse(room, guest, Packet(2, 0, guest.GetHabbo().Id, (int)clearDefinitionId, 0));
         Assert.Equal(10, Value());
-        Assert.Equal(5103u, Assert.Single(packets).Id); // Editing never grants offline clear.
+        Assert.Equal([ServerPacketHeader.BroadcastMessageAlertComposer, 5103u], packets.Select(packet => packet.Id));
+        Assert.Equal("You do not have permission to clear variable holders.", packets[0].Payload.ReadString());
         Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM wired_variable_values WHERE definition_id=@Id", new { Id = clearDefinitionId }));
 
         Assert.True(settings.TrySave(owner, 0, 0, "Europe/Berlin", out _));
@@ -368,7 +360,7 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
         packets.Clear();
         await new WiredUserVariableUpdateEvent(new WiredVariableMenuService()).Parse(room, guest, Packet(3, (int)room.Id, (int)definitionId, 99));
         await new WiredUserVariableManageEvent(new WiredVariableMenuService()).Parse(room, guest, Packet(0, 3, (int)room.Id, (int)definitionId, 88));
-        Assert.Empty(packets);
+        Assert.Equal([ServerPacketHeader.BroadcastMessageAlertComposer, ServerPacketHeader.BroadcastMessageAlertComposer], packets.Select(packet => packet.Id));
         Assert.Equal(10, Value());
         Assert.True(settings.CanManage(owner));
         await new WiredUserVariableManageEvent(new WiredVariableMenuService()).Parse(room, owner, Packet(2, 0, guest.GetHabbo().Id, (int)clearDefinitionId, 0));
@@ -393,24 +385,25 @@ public class WiredRoomSettingsDatabaseTests(ITestOutputHelper output)
 
         return new() { Buffer = stream.ToArray().AsMemory(6) };
     }
-    private static FlashIncomingPacket ItemPacket(uint id, bool save)
+    private static WiredConfiguration SaveVariable(IDatabase database, uint itemId, string name, string text, params int[] parameters)
     {
-        using var stream = PlusMemoryStream.GetStream();
-        var packet = new FlashOutgoingPacket(stream);
-        packet.WriteUInteger(id);
+        Assert.True(WiredBoxRegistry.TryGet(name, out var descriptor));
+        var native = WiredNativeEditorProjection.DefaultNative(descriptor) with { OwnedIntParams = [.. parameters], Text = text };
+        Assert.True(WiredNativeEditorProjection.TryCompile(itemId, descriptor, native, out var runtime, storedRow: true));
+        new WiredConfigurationStore(database).Save(itemId, descriptor, runtime);
 
-        if (save) {
-            packet.WriteInteger(2);
-            packet.WriteInteger(0);
-            packet.WriteInteger(100);
-            packet.WriteString("");
-            packet.WriteInteger(0);
-            packet.WriteInteger(0);
-            packet.WriteInteger(0);
-        }
-
-        return new() { Buffer = stream.ToArray().AsMemory(6) };
+        return runtime;
     }
+
+    private static void AssertSettingsAndPermissions(List<(uint Id, FlashIncomingPacket Payload)> packets, bool canModify, bool canRead)
+    {
+        Assert.Equal([5102u, ServerPacketHeader.WiredPermissionsComposer], packets.Select(packet => packet.Id));
+        var permissions = packets[1].Payload;
+        Assert.Equal(canModify, permissions.ReadBool());
+        Assert.Equal(canRead, permissions.ReadBool());
+        Assert.False(permissions.HasDataRemaining());
+    }
+
     private static void Set(object target, string field, object value) => target.GetType().GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(target, value);
     private static string GuardedConnectionString()
     {

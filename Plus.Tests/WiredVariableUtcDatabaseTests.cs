@@ -101,8 +101,8 @@ public sealed class WiredVariableUtcDatabaseTests
                 """, new { configuration = JsonSerializer.Serialize(current) });
             var database = new ProbeDatabase(connectionString);
             var clock = new CountingTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(3000));
-            var module = new WiredVariableModule(1, new DatabaseWiredVariableDirectory(database),
-                new DatabaseWiredVariableStore(database), clock);
+            var directory = new DatabaseWiredVariableDirectory(database);
+            var module = new WiredVariableModule(1, directory, new DatabaseWiredVariableStore(database), clock);
             var room = (Room)RuntimeHelpers.GetUninitializedObject(typeof(Room));
             room.Id = 1;
             room.OwnerId = 5;
@@ -113,6 +113,14 @@ public sealed class WiredVariableUtcDatabaseTests
             // Saved rows hold the native editor record.
             connection.Execute("UPDATE wired_item_configurations SET schema_version=2,configuration=@configuration WHERE item_id=10",
                 new { configuration = JsonSerializer.Serialize(box.Configuration.Origin!.Native) });
+
+            Assert.Equal(5u, directory.GetRoomOwner(1));
+            Assert.Equal(5u, Assert.IsType<WiredVariableDefinition>(directory.Find(10)).OwnerId);
+            connection.Execute("UPDATE rooms SET owner='5junk' WHERE id=1");
+            Assert.Null(directory.GetRoomOwner(1));
+            Assert.Null(directory.Find(10));
+            connection.Execute("UPDATE rooms SET owner='5' WHERE id=1");
+
             Assert.True(WiredNativeEditorProjection.TryCompile(10, descriptor,
                 WiredNativeTestSupport.FromLegacyVariableDraft(descriptor, current with { IntParams = [11, 0] }), out var changed));
 

@@ -19,6 +19,7 @@ namespace Plus.Communication.Worker;
 internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets, IRevisionsCache revisions, FlashPacketFactory factory,
     ILogger<GameClient> logger, ISsoLoginService login, IRoomManager rooms, WorkerStart start, PlannedShutdown shutdown) : IGameServer, IFrameHandler
 {
+    private readonly WorkerPacketWriter _broadcasts = new(pipe);
     private readonly Dictionary<Guid, Client> _clients = [];
     private readonly SemaphoreSlim _resumes = new(4);
 
@@ -172,6 +173,18 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
         : FlashGameClient(server, factory, logger)
     {
         internal override bool SkipsClientExtensions => flash;
+
+        internal override bool TrySendShared(ReadOnlyMemory<byte> packet)
+        {
+            if (packet.Length > SendBufferLimit) {
+                CloseOverLimit("send buffer");
+            }
+            else if (!PlusEnvironment.Crashed) {
+                server._broadcasts.Send(Id, packet);
+            }
+
+            return true;
+        }
 
         internal override void UpdateResumeState()
         {

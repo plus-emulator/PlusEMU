@@ -99,12 +99,12 @@ public sealed class FrameConnectionTests
         private readonly AnonymousPipeServerStream _leftToRight = new(PipeDirection.Out);
         private readonly AnonymousPipeServerStream _rightToLeft = new(PipeDirection.Out);
 
-        public Link(int largestIncomingFrame, MessageKind? failOnKind = null)
+        public Link(int largestIncomingFrame, MessageKind? failOnKind = null, Func<Stream, Stream, FrameConnection>? connect = null)
         {
             var rightIn = new AnonymousPipeClientStream(PipeDirection.In, _leftToRight.ClientSafePipeHandle);
             var leftIn = new AnonymousPipeClientStream(PipeDirection.In, _rightToLeft.ClientSafePipeHandle);
-            Left = new(leftIn, _leftToRight, largestIncomingFrame, "left");
-            Right = new(rightIn, _rightToLeft, largestIncomingFrame, "right");
+            Left = connect?.Invoke(leftIn, _leftToRight) ?? new(leftIn, _leftToRight, largestIncomingFrame, "left");
+            Right = connect?.Invoke(rightIn, _rightToLeft) ?? new(rightIn, _rightToLeft, largestIncomingFrame, "right");
             Left.Start(new Recorder(new(), LeftClosed, null));
             Right.Start(new Recorder(RightReceived, RightClosed, failOnKind));
         }

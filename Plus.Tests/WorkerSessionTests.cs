@@ -5,6 +5,7 @@ using Plus.Communication.Flash;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming;
 using Plus.Communication.Packets.Incoming.Handshake;
+using Plus.Communication.Packets.Outgoing.Rooms.Chat;
 using Plus.Communication.Revisions;
 using Plus.Communication.Worker;
 using Plus.HabboHotel.GameClients;
@@ -105,6 +106,56 @@ public sealed class WorkerSessionTests
         var client = new FlashGameClient(TestGameServer.Instance, new FlashPacketFactory(), TestLogging.GameClient);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => server.Resume(client, 1, 0));
+    }
+
+    [Fact]
+    public void SharedRoomFramesStillCheckEachVisitAndKeepEncryptedSendsPrivate()
+    {
+        using var opened = new System.Collections.Concurrent.BlockingCollection<GameClient>();
+        var login = CatalogSnapshotTestSupport.Proxy<ISsoLoginService>((_, args) =>
+        {
+            opened.Add((GameClient)args[0]!);
+
+            return Task.CompletedTask;
+        });
+        using var link = new FrameConnectionTests.Link(4096);
+        using var packets = new PacketManager([new SSOTicketEvent(login)], NullLogger<PacketManager>.Instance);
+        var server = new WorkerServer(link.Left, packets, new RevisionsCache(), new FlashPacketFactory(), TestLogging.GameClient,
+            login, null!, new(false, []), null!);
+        var composer = new ChatComposer(7, new string('x', 1600), 0, 0, 0);
+        var revision = new Revision { InternalIdToOutgoingIdMapping = new Dictionary<uint, uint> { [composer.MessageId] = 123 } };
+
+        GameClient Open()
+        {
+            var id = Guid.NewGuid();
+            var open = new OpenClient("127.0.0.1", true, false, false, null);
+            Send(new(Operation.Open, id, Data: JsonSerializer.SerializeToUtf8Bytes(open)));
+            Assert.Equal(Operation.Open, Receive().Kind);
+            Send(new(Operation.Packet, id, ClientPacketHeader.SSOTicketEvent, HabbiconTestSupport.Incoming("login").Buffer));
+            var client = opened.Take(TestTimeouts.Token());
+            client.Revision = revision;
+
+            return client;
+        }
+
+        var first = Open();
+        var departed = Open();
+        var encrypted = Open();
+        var last = Open();
+        encrypted.ActivateLegacyCrypto([1, 2, 3, 4, 5]);
+        GameClient.SendBroadcast(composer, [first, departed, encrypted, last], client => client != departed);
+        var shared = Receive();
+        var personal = Receive();
+        var repeat = Receive();
+        Assert.Equal((first.Id, Operation.SharedPacket), (shared.Client, shared.Kind));
+        Assert.Equal((encrypted.Id, Operation.Packet), (personal.Client, personal.Kind));
+        Assert.False(shared.Data.Span.SequenceEqual(personal.Data.Span));
+        Assert.Equal((last.Id, Operation.RepeatPacket, shared.Number), (repeat.Client, repeat.Kind, repeat.Number));
+        Assert.True(repeat.Data.IsEmpty);
+        Assert.Empty(link.RightReceived);
+
+        void Send(GameMessage message) => server.OnFrame(MessageKind.Game, WireCodec.Encode(message));
+        GameMessage Receive() => WireCodec.Decode<GameMessage>(link.RightReceived.Take(TestTimeouts.Token()).Body);
     }
 
     [Fact]

@@ -29,6 +29,25 @@ For example, `IncomeRewardService` holds the wallet lock and checks balance limi
 4. Compose the resulting messages and send them in order. A room entry snapshot describes current state. A live broadcast reports a change. A callback can move a player or replace an item before the next send, so recheck the visit and item revision.
 5. The host queues encoded bytes per session. A slow connection can reach a queue limit and close. A partial write leaves the remaining bytes at the front of the queue.
 
+## Broadcast delivery
+
+A broadcast owns the encoded bytes for each client revision, packet factory,
+client type and outgoing header. It checks each visit before delivery. A client
+with outgoing encryption receives its own transformed copy.
+
+For an unencrypted broadcast between 1 KiB and 256 KiB, the worker can send
+the payload once and send its sequence number with each subsequent client ID.
+The writer tracks one immutable slice. Switching slices starts a new sequence.
+The host expands each reference before looking up the client. A stale first
+recipient cannot prevent delivery to the others. References expire with the
+worker connection. Deploy matching worker and host binaries.
+
+The worker queue counts the full payload for each delivery. Its writer can
+combine frames that are already queued into one pipe write. The host still
+checks the worker and socket budget for each client. Large WebSocket messages
+use binary fragments with one final fragment. The queue retains the full
+message until that last write completes.
+
 ## Room scheduling and movement
 
 The game loop requests a full update every 500 ms on a monotonic clock.

@@ -129,7 +129,7 @@ internal sealed class GameSendQueue : IAsyncDisposable
     private async Task RunAsync(Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask> send, Action disconnect)
     {
         try {
-            while (await _packets.Reader.WaitToReadAsync().ConfigureAwait(false)) {
+            while (await _packets.Reader.WaitToReadAsync(_stop.Token).ConfigureAwait(false)) {
                 while (_packets.Reader.TryRead(out var payload)) {
                     try {
                         _stop.Token.ThrowIfCancellationRequested();

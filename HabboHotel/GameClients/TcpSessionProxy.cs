@@ -7,12 +7,13 @@ namespace Plus.HabboHotel.GameClients;
 
 public class TcpSessionProxy : TcpSession
 {
+    private static readonly GameSendBudget SendBudget = new();
     private readonly GameClient _client;
     private readonly TimeProvider _clock;
     private readonly ConnectionAdmission? _admission;
+    private readonly TcpSendQueue _outbound;
     private IDisposable? _connectionSlot;
     private bool _refused;
-    private long _bytesSending;
 
     public TcpSessionProxy(TcpServer server, GameClient client, TimeProvider? clock = null, ConnectionAdmission? admission = null) : base(server)
     {
@@ -21,38 +22,32 @@ public class TcpSessionProxy : TcpSession
         _admission = admission;
         OptionReceiveBufferLimit = GameClient.ReceiveBufferLimit;
         _client.Id = Id;
-        _client.SendCallback = args =>
+        _outbound = new TcpSendQueue(
+            (packet, token) => Socket.SendAsync(packet[..Math.Min(packet.Length, 64 * 1024)], SocketFlags.None, token),
+            limit => client.CloseOverLimit(limit == TcpSendLimit.Shared ? "shared TCP send budget" : "send buffer"),
+            client.CloseAfterSendFailure, SendBudget, _clock);
+        _client.SendOwned = packet =>
         {
-            if (!Socket.Connected) {
-                return false;
+            if (!_client.Closed.IsCancellationRequested && Socket.Connected) {
+                // Encoded packets own their arrays. An unencrypted broadcast can share one across sessions.
+                _outbound.Send(packet);
             }
-
-            // Sends go straight to the socket, so a client that stops reading would keep every pending send in memory.
-            var size = args.Count;
-
-            if (Interlocked.Add(ref _bytesSending, size) > GameClient.SendBufferLimit) {
-                Interlocked.Add(ref _bytesSending, -size);
-                _client.CloseOverLimit("send buffer");
-
-                return false;
-            }
-
-            args.Completed += (_, _) => Interlocked.Add(ref _bytesSending, -size);
-
-            try {
-                if (Socket.SendAsync(args)) {
-                    return true;
-                }
-            }
-            catch (Exception) // TODO 80O: Maybe handle some potential errors.
-            {
-            }
-
-            Interlocked.Add(ref _bytesSending, -size);
-
-            return false;
         };
+
         _client.DisconnectRequested = () => Disconnect();
+        _client.DrainRequested = () => _ = DrainAsync();
+    }
+
+    private async Task DrainAsync()
+    {
+        try {
+            await _outbound.FinishAsync().WaitAsync(GameClient.DrainTimeout, _clock).ConfigureAwait(false);
+            Disconnect();
+        }
+        catch (Exception error) {
+            _outbound.Stop();
+            _client.CloseAfterSendFailure(error);
+        }
     }
 
     /// <summary>Runs before the first receive, so every packet sees the address. Raw TCP has no proxy headers.</summary>
@@ -81,6 +76,11 @@ public class TcpSessionProxy : TcpSession
 
     protected override void OnDisconnected()
     {
+        _outbound.Stop();
+        _client.SendOwned = null;
+        _client.DisconnectRequested = null;
+        _client.DrainRequested = null;
+
         _connectionSlot?.Dispose();
         _client.OnTransportDisconnected();
     }

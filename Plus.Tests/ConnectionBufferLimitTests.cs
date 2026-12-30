@@ -20,6 +20,29 @@ public sealed class ConnectionBufferLimitTests
     private const int FillerPacketSize = 16 * 1024;
     private const int TinyChunkData = GameClient.ReceiveBufferLimit / 32;
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SendFailureClosesTheClientEvenWhenLoggingFails(bool closeFails)
+    {
+        var log = CatalogSnapshotTestSupport.Proxy<ILogger<GameClient>>((_, _) => throw new IOException("Log unavailable"));
+        var client = new FlashGameClient(TestGameServer.Instance, new FlashPacketFactory(), log);
+        var attempts = 0;
+        client.DisconnectRequested = () =>
+        {
+            attempts++;
+
+            if (closeFails) {
+                throw new IOException("Socket already closed");
+            }
+        };
+
+        client.CloseAfterSendFailure(new IOException("Write failed"));
+
+        Assert.True(client.Closed.IsCancellationRequested);
+        Assert.Equal(1, attempts);
+    }
+
     [Fact]
     public async Task AWebSocketMessageOverTheReceiveLimitClosesTheConnection()
     {

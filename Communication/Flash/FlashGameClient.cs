@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Plus.HabboHotel.GameClients;
@@ -9,7 +8,7 @@ public class FlashGameClient : GameClient
 {
     protected override bool SupportsLegacyCrypto => true;
     private bool _hasReceivedData;
-    private static byte[] XmlPolicy = Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?>\r\n" +
+    private static readonly byte[] XmlPolicy = Encoding.UTF8.GetBytes("<?xml version=\"1.0\"?>\r\n" +
                                                              "<!DOCTYPE cross-domain-policy SYSTEM \"/xml/dtds/cross-domain-policy.dtd\">\r\n" +
                                                              "<cross-domain-policy>\r\n" +
                                                              "<allow-access-from domain=\"*\" to-ports=\"1-31111\" />\r\n" +
@@ -46,28 +45,14 @@ public class FlashGameClient : GameClient
             _hasReceivedData = true;
 
             if (Rc4Client == null && buffer[offset] == (byte)'<') {
-                SendPolicy();
-                Disconnect();
+                SendEncoded(XmlPolicy);
+                DisconnectAfterSends();
 
                 return;
             }
         }
 
         base.OnReceived(buffer, offset, size);
-    }
-
-    private void SendPolicy()
-    {
-        var args = new SocketAsyncEventArgs();
-        args.SetBuffer(XmlPolicy);
-
-        if (SendCallback is not { } send) {
-            args.Dispose();
-
-            return;
-        }
-
-        send(args);
     }
 
     public override void CreateHeader(Memory<byte> memory, uint messageId)

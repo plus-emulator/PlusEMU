@@ -29,6 +29,7 @@ public class WsSessionProxy : WsSession
     private IDisposable? _connectionSlot;
     private IPAddress? _peer;
     private bool _refused;
+    private TaskCompletionSource? _drained;
 
     public WsSessionProxy(WsServer server, GameClient client, ILogger? logger = null, ConnectionAdmission? admission = null, TimeProvider? clock = null) : base(server)
     {
@@ -43,19 +44,43 @@ public class WsSessionProxy : WsSession
         OptionReceiveBufferLimit = GameClient.ReceiveBufferLimit;
         OptionSendBufferLimit = GameClient.SendBufferLimit;
         _client.Id = Id;
-        _client.SendCallback = args =>
+        _client.SendOwned = data =>
         {
-            if (!Socket.Connected) {
-                return false;
+            if (!data.IsEmpty && !_client.Closed.IsCancellationRequested && Socket.Connected) {
+                SendBinaryAsync(data.Span);
             }
-
-            var buffer = args.MemoryBuffer.ToArray();
-            SendBinaryAsync(buffer, 0, buffer.Length);
-
-            // The WebSocket queue owns a copy; no SocketAsyncEventArgs operation is pending.
-            return false;
         };
         _client.DisconnectRequested = () => Disconnect();
+        _client.DrainRequested = () => _ = DrainAsync();
+    }
+
+    private async Task DrainAsync()
+    {
+        var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        if (Interlocked.CompareExchange(ref _drained, drained, null) != null) {
+            return;
+        }
+
+        try {
+            if (BytesPending != 0 || BytesSending != 0) {
+                try {
+                    await drained.Task.WaitAsync(GameClient.DrainTimeout, _clock).ConfigureAwait(false);
+                }
+                catch (TimeoutException) { }
+            }
+
+            Disconnect();
+        }
+        catch (Exception error) {
+            _client.CloseAfterSendFailure(error);
+        }
+    }
+
+    protected override void OnEmpty()
+    {
+        base.OnEmpty();
+        Volatile.Read(ref _drained)?.TrySetResult();
     }
 
     /// <summary>The library's lock around its shared frame send buffer; every frame this session writes takes it.</summary>
@@ -124,6 +149,10 @@ public class WsSessionProxy : WsSession
 
     protected override void OnDisconnected()
     {
+        _client.DrainRequested = null;
+        _client.DisconnectRequested = null;
+        _client.SendOwned = null;
+        Volatile.Read(ref _drained)?.TrySetResult();
         Interlocked.Exchange(ref _connectionSlot, Disconnected)?.Dispose();
         _client.OnTransportDisconnected();
     }

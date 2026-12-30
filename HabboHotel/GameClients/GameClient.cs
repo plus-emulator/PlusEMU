@@ -24,6 +24,8 @@ public abstract class GameClient
     private Habbo? _habbo;
     private readonly object _lifecycle = new();
     private readonly CancellationTokenSource _closed = new();
+    private TimeProvider _loginClock = TimeProvider.System;
+    private long _openedAt;
     private ITimer? _loginDeadline;
     private bool _loggingIn;
     private bool _loginDeadlinePassed;
@@ -33,7 +35,7 @@ public abstract class GameClient
 
     public RecyclableMemoryStream? _incompleteStream;
     public Arc4? Rc4Client { get; set; }
-    private Arc4? _outgoingRc4;
+    private volatile Arc4? _outgoingRc4;
     protected virtual bool SupportsLegacyCrypto => false;
 
     /// <summary>Whether this connection RC4-encrypts what it sends once the Diffie-Hellman handshake completes.</summary>
@@ -103,6 +105,9 @@ public abstract class GameClient
 
     // True only when the supplied args have a pending operation that will raise Completed; unset until a transport attaches.
     internal Func<SocketAsyncEventArgs, bool>? SendCallback { get; set; }
+    // The transport can keep the encoded bytes until its write completes.
+    internal Action<ReadOnlyMemory<byte>>? SendOwned { get; set; }
+    internal Action? DrainRequested { get; set; }
     internal Action? DisconnectRequested { get; set; }
 
     public Guid Id { get; set; }
@@ -114,6 +119,7 @@ public abstract class GameClient
 
     /// <summary>A connection that has not logged in this long after it opened is closed.</summary>
     internal static readonly TimeSpan LoginDeadline = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(2);
 
     /// <summary>
     /// The most received data a connection may have waiting for the packet handler, and the most its transport may
@@ -126,6 +132,7 @@ public abstract class GameClient
     /// counts this much against <see cref="ReceiveBufferLimit"/> on top of its data.
     /// </summary>
     private const int WaitingChunkOverhead = 512;
+    internal const int MaxReceiveChunk = ReceiveBufferLimit - WaitingChunkOverhead;
 
     /// <summary>The most a connection may have waiting to be sent. A client that leaves more unread is not reading.</summary>
     internal const int SendBufferLimit = 8 * 1024 * 1024;
@@ -137,6 +144,13 @@ public abstract class GameClient
 
 
     private Revision RequiredRevision => Revision ?? throw new InvalidOperationException("The client has no packet revision.");
+
+    // A worker can send a refusal just before it closes the session.
+    internal void DisconnectAfterSends()
+    {
+        Close();
+        (DrainRequested ?? DisconnectRequested)?.Invoke();
+    }
 
     public void Disconnect()
     {
@@ -158,6 +172,23 @@ public abstract class GameClient
 
     /// <summary>Cancelled once the connection is closing, including after a packet timeout; session work should stop.</summary>
     internal CancellationToken Closed => _closed.Token;
+
+    internal void CloseAfterSendFailure(Exception error)
+    {
+        try {
+            try {
+                Disconnect();
+            }
+            catch (Exception closeError) {
+                _logger.LogError(closeError, "Failed to close connection {ConnectionId}", Id);
+            }
+
+            _logger.LogDebug(error, "Send failed for connection {ConnectionId}", Id);
+        }
+        catch (Exception) {
+            // A logging provider must not throw from a socket completion thread.
+        }
+    }
 
     protected GameClient(IGameServer server, IPacketFactory packetFactory, ILogger<GameClient> logger)
     {
@@ -219,11 +250,15 @@ public abstract class GameClient
         }
     }
 
-    internal void StartLoginDeadline(TimeProvider clock) =>
+    internal void StartLoginDeadline(TimeProvider clock)
+    {
+        _loginClock = clock;
+        _openedAt = clock.GetTimestamp();
         _loginDeadline = clock.CreateTimer(static client => ((GameClient)client!).CloseUnlessLoggedIn(), this, LoginDeadline, Timeout.InfiniteTimeSpan);
+    }
 
     /// <summary>
-    /// Holds the login deadline off until <see cref="EndLogin"/>, because a login uses up its ticket before it ends.
+    /// Allows a login one extra deadline interval because it uses up its ticket before it ends.
     /// False when the connection already closed.
     /// </summary>
     internal bool TryBeginLogin()
@@ -264,10 +299,13 @@ public abstract class GameClient
                     return;
                 }
 
-                if (_loggingIn) {
+                if (_loggingIn && !_loginDeadlinePassed) {
                     _loginDeadlinePassed = true;
+                    var remaining = LoginDeadline + LoginDeadline - _loginClock.GetElapsedTime(_openedAt);
 
-                    return;
+                    if (remaining > TimeSpan.Zero && _loginDeadline?.Change(remaining, Timeout.InfiniteTimeSpan) == true) {
+                        return;
+                    }
                 }
 
                 Close();
@@ -570,39 +608,45 @@ public abstract class GameClient
     internal void SendEncoded(Memory<byte> buffer, Func<bool>? canSend = null)
     {
         if (!SupportsLegacyCrypto || _outgoingRc4 == null) {
-            SendEncodedCore(buffer, canSend);
+            SendEncodedCore(buffer, canSend, null);
 
             return;
         }
 
         lock (_sendLock) {
-            SendEncodedCore(buffer, canSend);
+            SendEncodedCore(buffer, canSend, _outgoingRc4);
         }
     }
 
-    private void SendEncodedCore(Memory<byte> buffer, Func<bool>? canSend)
+    private void SendEncodedCore(Memory<byte> buffer, Func<bool>? canSend, Arc4? outgoing)
     {
+        // A visit may have ended while a previous recipient was receiving the same packet.
+        if (canSend != null && !canSend()) {
+            return;
+        }
+
+        if (outgoing != null) {
+            buffer = buffer.ToArray();
+            outgoing.Transform(buffer.Span);
+        }
+
+        if (SendOwned is { } sendOwned) {
+            sendOwned(buffer);
+
+            return;
+        }
+
+        if (SendCallback is not { } send) {
+            return;
+        }
+
         var args = new SocketAsyncEventArgs();
-        args.SetBuffer(buffer);
-        args.Completed += static (_, completed) => completed.Dispose();
 
         try {
-            // Visit-scoped packets can expire during encoding or a prior recipient's synchronous send.
-            // Recheck at the transport boundary, without holding a room/network lock across the callback.
-            if (canSend != null && !canSend()) {
-                args.Dispose();
+            args.SetBuffer(buffer);
+            args.Completed += static (_, completed) => completed.Dispose();
 
-                return;
-            }
-
-            if (SupportsLegacyCrypto && _outgoingRc4 != null) {
-                buffer = buffer.ToArray();
-                _outgoingRc4.Transform(buffer.Span);
-                args.SetBuffer(buffer);
-            }
-
-            // Without an attached transport nothing is pending, so the args are released like a completed send.
-            if (SendCallback is not { } send || !send(args)) {
+            if (!send(args)) {
                 args.Dispose();
             }
         }

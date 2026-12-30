@@ -24,11 +24,7 @@ public abstract class GameClient
     private Habbo? _habbo;
     private readonly object _lifecycle = new();
     private readonly CancellationTokenSource _closed = new();
-    private TimeProvider _loginClock = TimeProvider.System;
-    private long _openedAt;
-    private ITimer? _loginDeadline;
-    private bool _loggingIn;
-    private bool _loginDeadlinePassed;
+    private ClientLoginDeadline? _loginDeadline;
     private readonly GameReceiveBudget _receiveBudget = new();
 
     public RecyclableMemoryStream? _incompleteStream;
@@ -116,7 +112,7 @@ public abstract class GameClient
     public ClientAddress? RemoteAddress { get; internal set; }
 
     /// <summary>A connection that has not logged in this long after it opened is closed.</summary>
-    internal static readonly TimeSpan LoginDeadline = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan LoginDeadline = ClientLoginDeadline.Interval;
     internal static readonly TimeSpan DrainTimeout = TransportLimits.DrainTimeout;
 
     internal const int ReceiveBufferLimit = TransportLimits.ReceiveBufferLimit;
@@ -234,9 +230,9 @@ public abstract class GameClient
 
     internal void StartLoginDeadline(TimeProvider clock)
     {
-        _loginClock = clock;
-        _openedAt = clock.GetTimestamp();
-        _loginDeadline = clock.CreateTimer(static client => ((GameClient)client!).CloseUnlessLoggedIn(), this, LoginDeadline, Timeout.InfiniteTimeSpan);
+        lock (_lifecycle) {
+            _loginDeadline = new ClientLoginDeadline(clock, static client => ((GameClient)client!).CloseUnlessLoggedIn(), this);
+        }
     }
 
     /// <summary>
@@ -250,7 +246,7 @@ public abstract class GameClient
                 return false;
             }
 
-            _loggingIn = true;
+            _loginDeadline?.BeginLogin();
 
             return true;
         }
@@ -260,9 +256,7 @@ public abstract class GameClient
     internal void EndLogin()
     {
         lock (_lifecycle) {
-            _loggingIn = false;
-
-            if (!_loginDeadlinePassed || IsAuthenticated) {
+            if (_loginDeadline?.EndLogin() != true || IsAuthenticated) {
                 return;
             }
 
@@ -277,17 +271,8 @@ public abstract class GameClient
     {
         try {
             lock (_lifecycle) {
-                if (IsAuthenticated) {
+                if (IsAuthenticated || _loginDeadline?.TryExtend() == true) {
                     return;
-                }
-
-                if (_loggingIn && !_loginDeadlinePassed) {
-                    _loginDeadlinePassed = true;
-                    var remaining = LoginDeadline + LoginDeadline - _loginClock.GetElapsedTime(_openedAt);
-
-                    if (remaining > TimeSpan.Zero && _loginDeadline?.Change(remaining, Timeout.InfiniteTimeSpan) == true) {
-                        return;
-                    }
                 }
 
                 Close();

@@ -1,10 +1,12 @@
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Abstractions;
 using Plus.Communication.Flash;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming;
 using Plus.Communication.Worker;
+using Plus.HabboHotel.GameClients;
 using Plus.Plugin.Protocol;
 using Plus.Tests.Plugins;
 using Xunit;
@@ -72,6 +74,37 @@ public sealed class GatewayLoginOrderingTests : IDisposable
         ExpectPacket(replacement, ClientPacketHeader.SSOTicketEvent, "ticket");
         ExpectPacket(replacement, ClientPacketHeader.LatencyPingRequestEvent, 17);
         ExpectPacket(replacement, ClientPacketHeader.LatencyPingRequestEvent, 23);
+        Assert.Equal(Operation.Close, Receive(replacement).Kind);
+    }
+
+    [Fact]
+    public async Task AReplacementWorkerCanCompleteLoginDuringTheGracePeriod()
+    {
+        using var first = new FrameConnectionTests.Link(4096);
+        using var replacement = new FrameConnectionTests.Link(4096);
+        var clock = new FakeTimeProvider();
+        _client.StartLoginDeadline(clock);
+        _gateway.Ready(first.Left, false);
+        await Send(ClientPacketHeader.SSOTicketEvent, "ticket");
+        Assert.Equal(Operation.Open, Receive(first).Kind);
+        _gateway.Unavailable(first.Left);
+
+        clock.Advance(GameClient.LoginDeadline + TimeSpan.FromSeconds(1));
+        Assert.False(_client.Closed.IsCancellationRequested);
+        Assert.False(_client.IsAuthenticated);
+        _gateway.Ready(replacement.Left, false);
+        Assert.Equal(Operation.Open, Receive(replacement).Kind);
+        Accept(replacement);
+        ExpectPacket(replacement, ClientPacketHeader.SSOTicketEvent, "ticket");
+        var state = """{"UserId":7,"MachineId":"machine","RoomId":0}"""u8.ToArray();
+        _gateway.Deliver(replacement.Left, new(Operation.Resume, _client.Id, Data: state));
+
+        clock.Advance(GameClient.LoginDeadline);
+        Assert.True(_client.IsAuthenticated);
+        Assert.False(_client.Closed.IsCancellationRequested);
+        await Send(ClientPacketHeader.LatencyPingRequestEvent, 17);
+        ExpectPacket(replacement, ClientPacketHeader.LatencyPingRequestEvent, 17);
+        _client.Disconnect();
         Assert.Equal(Operation.Close, Receive(replacement).Kind);
     }
 

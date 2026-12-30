@@ -29,10 +29,11 @@ preserves their real indexed occupancy and verifies every bot moved each time.
 It includes fixture path setup and a movement check. Timing on this shared VPS
 varies; allocation totals are the more stable result.
 
-The baseline is commit 220e5ec0. To reproduce it with exactly the same harness:
+Use commit `92f467baf` to compare the current send paths with the same fixture.
+The small chat case checks the encoded header, message, sender order and total deliveries.
 
 ```bash
-git worktree add --detach /tmp/plusemu-room-performance-baseline 220e5ec0
+git worktree add --detach /tmp/plusemu-room-performance-baseline 92f467baf
 mkdir -p /tmp/plusemu-room-performance-baseline/Plus.Tests/Performance
 cp Plus.Tests/Performance/RoomPerformanceBenchmarks.cs \
   /tmp/plusemu-room-performance-baseline/Plus.Tests/Performance/
@@ -52,9 +53,10 @@ environment variables unchanged.
 dotnet build 'Plus Emulator.sln' -c Release -p:Platform="Any CPU"
 ```
 
-## Recorded comparison
+## Historical comparison
 
-.NET 10.0.12, Release, AnyCPU, tiered compilation disabled, 20 warmups per workload.
+The original comparison used baseline `220e5ec0` and an older fixture.
+Its results belong to .NET 10.0.12, Release, AnyCPU, tiered compilation disabled, 20 warmups per workload.
 Times are milliseconds per operation; allocations are bytes per operation.
 
 | Workload | Baseline ms | Fixed ms | Baseline bytes | Fixed bytes |

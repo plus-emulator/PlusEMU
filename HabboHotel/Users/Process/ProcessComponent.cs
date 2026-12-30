@@ -111,8 +111,10 @@ public sealed class ProcessComponent(ILogger<ProcessComponent> logger, TimeProvi
             }
 
             if (--_minutesUntilSave == 0) {
-                _minutesUntilSave = SaveIntervalMinutes;
+                // A failed save retries on the next timer tick, using the current session and balances.
+                _minutesUntilSave = 1;
                 player.Persistence.SaveOnline(player);
+                _minutesUntilSave = SaveIntervalMinutes;
             }
         }
         catch (Exception exception) {

@@ -21,13 +21,14 @@ public static class IncomeRewardStore
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
-        var filter = new { id = userId, category = (byte?)category };
+        const string rewardsFilter = " WHERE user_id = @userId AND (@category IS NULL OR category = @category)";
+        var filter = new { userId, category = (byte?)category };
 
-        if (connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @id FOR UPDATE", filter, transaction) == null) {
+        if (connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @userId FOR UPDATE", filter, transaction) == null) {
             return null;
         }
 
-        var rewards = connection.Query<(byte Type, int Amount)>("SELECT reward_type, amount FROM user_income_rewards WHERE user_id = @id AND (@category IS NULL OR category = @category) FOR UPDATE",
+        var rewards = connection.Query<(byte Type, int Amount)>("SELECT reward_type, amount FROM user_income_rewards" + rewardsFilter + " FOR UPDATE",
             filter, transaction);
 
         if (balance.Apply(rewards) is not { } updated) {
@@ -36,15 +37,17 @@ public static class IncomeRewardStore
             return null;
         }
 
-        connection.Execute("DELETE FROM user_income_rewards WHERE user_id = @id AND (@category IS NULL OR category = @category)", filter, transaction);
+        const string remove = "DELETE FROM user_income_rewards" + rewardsFilter;
+        const string credits = "UPDATE users SET credits = @credits WHERE id = @userId";
+        var payment = (updated.Credits != balance.Credits, updated.Duckets != balance.Duckets) switch
+        {
+            (true, true) => remove + ";" + credits + ";" + UserCurrencyStore.SetSql,
+            (true, false) => remove + ";" + credits,
+            (false, true) => remove + ";" + UserCurrencyStore.SetSql,
+            _ => throw new InvalidOperationException("An income payment must change a balance.")
+        };
 
-        if (updated.Credits != balance.Credits) {
-            connection.Execute("UPDATE users SET credits = @credits WHERE id = @id", new { id = userId, credits = updated.Credits }, transaction);
-        }
-
-        if (updated.Duckets != balance.Duckets) {
-            UserCurrencyStore.Set(connection, userId, ActivityPointType.Duckets, updated.Duckets, transaction);
-        }
+        connection.Execute(payment, new { userId, filter.category, credits = updated.Credits, type = ActivityPointType.Duckets, amount = updated.Duckets }, transaction);
 
         MarketplaceCommit.Complete(database, connection, transaction, userId, "income");
 

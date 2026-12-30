@@ -1,5 +1,7 @@
+using System.Data;
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 
 namespace Plus.HabboHotel.Users;
@@ -109,18 +111,33 @@ public sealed class UserPersistenceService(IDatabase database, TimeProvider cloc
         // Achievement progress without a level-up is only kept in memory until the session is saved; levels are written when unlocked.
         var achievements = habbo.Achievements.Values.Where(achievement => achievement.ProgressUnsaved).ToList();
 
-        if (achievements.Count > 0) {
-            connection.Execute(
-                "INSERT INTO `user_achievements` (`userid`,`group`,`level`,`progress`) VALUES (@UserId, @Group, @Level, @Progress) " +
-                "ON DUPLICATE KEY UPDATE `progress` = IF(`level` = VALUES(`level`), VALUES(`progress`), `progress`)",
-                achievements.Select(achievement => new { UserId = habbo.Id, Group = achievement.AchievementGroup, achievement.Level, achievement.Progress }),
-                transaction);
-        }
+        SaveProgress(connection, transaction, habbo.Id, achievements);
 
         transaction.Commit();
 
         foreach (var achievement in achievements) {
             achievement.ProgressUnsaved = false;
+        }
+    }
+
+    private static readonly string[] ProgressBatches = UserSaveBatch.Statements(
+        "INSERT INTO user_achievements (userid, `group`, level, progress) VALUES ", 3,
+        " ON DUPLICATE KEY UPDATE progress = IF(level = VALUES(level), VALUES(progress), progress)");
+
+    private static void SaveProgress(IDbConnection connection, IDbTransaction transaction, int userId, List<UserAchievement> achievements)
+    {
+        for (var start = 0; start < achievements.Count; start += UserSaveBatch.Limit) {
+            var count = Math.Min(UserSaveBatch.Limit, achievements.Count - start);
+            var parameters = new UserSaveBatch(userId, count, 3);
+
+            for (var i = start; i < start + count; i++) {
+                var achievement = achievements[i];
+                parameters.Add(achievement.AchievementGroup);
+                parameters.Add(achievement.Level);
+                parameters.Add(achievement.Progress);
+            }
+
+            connection.Execute(ProgressBatches[count], parameters, transaction);
         }
     }
 

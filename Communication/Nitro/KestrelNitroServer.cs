@@ -192,7 +192,9 @@ internal sealed class KestrelNitroServer(IOptions<NitroServerConfiguration> opti
     private async Task<WebSocketCloseStatus?> RunSession(WebSocket socket, GameClient client, CancellationToken cancellation)
     {
         await using var queue = new GameSendQueue(
-            (data, token) => socket.SendAsync(data, WebSocketMessageType.Binary, true, token),
+            (data, token) => socket.State == WebSocketState.CloseReceived
+                ? ValueTask.CompletedTask
+                : socket.SendAsync(data, WebSocketMessageType.Binary, true, token),
             client.Disconnect, _budget, clock, _logger);
         var draining = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.DrainRequested = () => draining.TrySetResult();
@@ -207,17 +209,17 @@ internal sealed class KestrelNitroServer(IOptions<NitroServerConfiguration> opti
             var receive = ReceiveMessages(socket, client, draining.Task, cancellation);
             await Task.WhenAny(receive, draining.Task);
 
-            if (!draining.Task.IsCompleted) {
+            if (!draining.Task.IsCompleted && socket.State != WebSocketState.CloseReceived) {
                 return await receive;
             }
 
-            // A worker can request a close while the socket waits for another message.
+            // Cancelling an active write would abort the socket before it could reply to Close.
             using var deadline = new CancellationTokenSource(GameClient.DrainTimeout, clock);
             using var abort = deadline.Token.Register(socket.Abort);
 
             try {
                 await queue.FinishAsync().WaitAsync(deadline.Token);
-                await CloseOutput(socket, WebSocketCloseStatus.NormalClosure, deadline.Token);
+                await CloseOutput(socket, socket.CloseStatus ?? WebSocketCloseStatus.NormalClosure, deadline.Token);
             }
             finally {
                 await receive;

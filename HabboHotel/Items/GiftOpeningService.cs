@@ -86,6 +86,12 @@ public sealed class GiftOpeningService(IGiftStore store, IItemDataManager items,
                 return Task.CompletedTask;
             }
 
+            using var placement = room.GetRoomItemHandler().BeginPlacement();
+
+            if (!placement.Allowed) {
+                return Task.CompletedTask;
+            }
+
             var content = store.Find(gift.Id);
             var fields = gift.LegacyDataString.Split((char)5);
             var purchaserValid = fields.Length > 2 && int.TryParse(fields[2], out var purchaserId) && cache.GenerateUser(purchaserId) != null;

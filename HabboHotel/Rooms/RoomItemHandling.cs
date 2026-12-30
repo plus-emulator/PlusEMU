@@ -70,6 +70,12 @@ public partial class RoomItemHandling
 
     public Item? PlaceTemporaryWallItem(ItemDefinition definition, uint ownerId, string position, string state)
     {
+        using var admission = BeginPlacement();
+
+        if (!admission.Allowed) {
+            return null;
+        }
+
         if (definition.Type != ItemType.Wall || WallPositionCheck(position) is not { } validated) {
             return null;
         }
@@ -839,6 +845,12 @@ public partial class RoomItemHandling
 
     private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false, Action? create = null)
     {
+        using var admission = BeginPlacement();
+
+        if (!admission.Allowed) {
+            return false;
+        }
+
         // A user's move or placement stores only a direction the furni has (FurnitureDirections.Place). A republish in place, such as a
         // data save, is not a move: it keeps the stored rotation (a background saved at 2 keeps 2 though its asset lacks it).
         var inPlace = !newItem && newX == item.GetX && newY == item.GetY && newRot == item.Rotation;
@@ -1237,6 +1249,12 @@ public partial class RoomItemHandling
 
     public bool SetWallItem(GameClient session, Item item, Action? create = null, Action? announcing = null)
     {
+        using var admission = BeginPlacement();
+
+        if (!admission.Allowed) {
+            return false;
+        }
+
         if (!item.IsWallItem || _wallItems.ContainsKey(item.Id)) {
             return false;
         }

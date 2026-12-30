@@ -109,7 +109,9 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.NotInInventory;
         }
 
-        if (!inventoryItem.TryReserve()) {
+        using var placement = room.GetRoomItemHandler().BeginPlacement();
+
+        if (!placement.Allowed || !inventoryItem.TryReserve()) {
             return FurniRefusal.Ignored;
         }
 
@@ -421,7 +423,9 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return;
         }
 
-        if (!item.TryReserve()) {
+        using var placement = room.GetRoomItemHandler().BeginPlacement();
+
+        if (!placement.Allowed || !item.TryReserve()) {
             return;
         }
 

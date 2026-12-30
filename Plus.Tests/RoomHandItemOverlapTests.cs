@@ -178,6 +178,51 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(5, Assert.Single(delivered));
     }
 
+    [Fact]
+    public void TwoPendingRoomEntriesCannotDelayTheGiftUntilAfterItsReceipt()
+    {
+        var receiver = AdmitOwner();
+        receiver.CarryItem(5);
+        var giver = AddHandTarget(receiver.X, receiver.Y);
+        var first = AddMysteryGuest(10, "first");
+        var second = AddMysteryGuest(11, "second");
+        var delivered = new List<(uint Header, int Avatar, int Item)>();
+        first.BeforeCapture = header =>
+        {
+            if (header == ServerPacketHeader.CarryObjectComposer) {
+                first.BeforeCapture = null;
+                _room.SendObjects(second);
+            }
+        };
+        second.BeforeCapture = header =>
+        {
+            if (header == ServerPacketHeader.CarryObjectComposer) {
+                second.BeforeCapture = null;
+                giver.CarryItem(7);
+                _client.SendCallback = args =>
+                {
+                    var bytes = args.MemoryBuffer.Span;
+                    uint header = BinaryPrimitives.ReadUInt16BigEndian(bytes[4..]);
+
+                    if (header is ServerPacketHeader.CarryObjectComposer or ServerPacketHeader.HandItemReceivedComposer) {
+                        delivered.Add((header, BinaryPrimitives.ReadInt32BigEndian(bytes[6..]), BinaryPrimitives.ReadInt32BigEndian(bytes[10..])));
+                    }
+
+                    return false;
+                };
+                new RoomAvatarActionService(TimeProvider.System, null!, null!).GiveHandItem(_room, giver.GetClient()!, receiver.HabboId);
+            }
+        };
+
+        _room.SendObjects(first);
+
+        Assert.Equal([
+            (ServerPacketHeader.CarryObjectComposer, receiver.VirtualId, 7),
+            (ServerPacketHeader.CarryObjectComposer, giver.VirtualId, 0),
+            (ServerPacketHeader.HandItemReceivedComposer, giver.VirtualId, 7)
+        ], delivered);
+    }
+
     [Theory]
     [InlineData(false, 7)]
     [InlineData(true, 5)]

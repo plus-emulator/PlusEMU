@@ -1,6 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Plus.Communication.Packets;
-using Plus.Communication.Packets.Incoming.Handshake;
+using Plus.Communication.Packets.Incoming;
 using Plus.Core.Composition;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Permissions;
@@ -23,7 +23,8 @@ public sealed class GameServiceRegistrationTests
             .Where(type => !type.IsDefined(typeof(Utilities.DependencyInjection.NotInjectedAttribute), false))
             .ToArray();
 
-        Assert.Contains(typeof(SSOTicketEvent), handlers);
+        var headers = typeof(ClientPacketHeader).GetFields().Where(field => field.IsLiteral && field.FieldType == typeof(uint));
+        Assert.All(headers, header => Assert.Single(handlers, handler => handler.Name == header.Name));
         Assert.All(handlers, handler => Assert.Single(services, descriptor => descriptor.ServiceType == handler));
         Assert.Equal(handlers.Length, services.Count(descriptor => descriptor.ServiceType == typeof(IPacketEvent)));
     }

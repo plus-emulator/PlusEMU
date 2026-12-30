@@ -32,7 +32,7 @@ public class RoomBroadcastTests
         fixture.Clients[^1].Revision = changedRevision;
 
         foreach (var client in fixture.Clients) {
-            client.SendCallback = args => { received.Add(args.MemoryBuffer); return true; };
+            client.SendOwned = received.Add;
         }
 
         var composer = new CountingPacket(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(fixture.Users)));
@@ -98,7 +98,7 @@ public class RoomBroadcastTests
     {
         var client = RoomPerformanceFixture.Create(0, 1).Clients[0];
         ReadOnlyMemory<byte> pending = default;
-        client.SendCallback = args => { pending = args.MemoryBuffer; return true; };
+        client.SendOwned = data => pending = data;
         var composer = new ChatComposer(1, "pending async TCP send", 0, 2, 1);
         client.Send(composer);
         var expected = pending.ToArray();
@@ -112,7 +112,7 @@ public class RoomBroadcastTests
     }
 
     [Fact]
-    public void SynchronousAndCopiedWebSocketSendsDisposeTheirEventArgs()
+    public void SynchronousCallbacksDisposeTheirEventArgs()
     {
         var client = RoomPerformanceFixture.Create(0, 1).Clients[0];
         SocketAsyncEventArgs? synchronous = null;
@@ -120,24 +120,23 @@ public class RoomBroadcastTests
         var composer = new ChatComposer(1, "test", 0, 2, 1);
         client.Send(composer);
         Assert.Throws<ObjectDisposedException>(() => synchronous!.SetBuffer(Array.Empty<byte>()));
-
-        SocketAsyncEventArgs? websocket = null;
-        byte[]? queued = null;
-        client.SendCallback = args =>
-        {
-            websocket = args;
-            queued = args.MemoryBuffer.ToArray();
-
-            // WsSessionProxy reports no pending args even when the WebSocket queue accepts data.
-            return false;
-        };
-        client.Send(composer);
-        Assert.Throws<ObjectDisposedException>(() => websocket!.SetBuffer(Array.Empty<byte>()));
-        Assert.Equal(Encode(client, composer), queued);
     }
 
     [Fact]
-    public void PendingTcpSendDisposesEventArgsOnlyAfterCompletion()
+    public void OwnedSendsBypassTheSocketEventCallback()
+    {
+        var client = RoomPerformanceFixture.Create(0, 1).Clients[0];
+        var composer = new ChatComposer(1, "test", 0, 2, 1);
+        ReadOnlyMemory<byte> queued = default;
+        client.SendCallback = _ => throw new InvalidOperationException("Unexpected socket event callback");
+        client.SendOwned = data => queued = data;
+        client.Send(composer);
+
+        Assert.Equal(Encode(client, composer), queued.ToArray());
+    }
+
+    [Fact]
+    public void PendingCallbacksDisposeEventArgsOnlyAfterCompletion()
     {
         var client = RoomPerformanceFixture.Create(0, 1).Clients[0];
         SocketAsyncEventArgs? pending = null;

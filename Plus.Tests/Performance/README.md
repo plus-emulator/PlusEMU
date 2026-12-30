@@ -2,8 +2,9 @@
 
 This is an in-memory microbenchmark of the real RoomUserManager, Room.SendPacket,
 RoomUser.Chat, UserUpdateComposer, Flash packet factory and GameClient.Send paths.
-It does not start a hotel, use a database or open sockets. The callback accepts
-encoded bytes in memory. All workloads retain 500 entities; bot cases add one
+It does not start a hotel, use a database or open sockets. The harness selects
+`SendOwned` during setup when available. Older builds use `SendCallback`.
+Both accept encoded bytes in memory. All workloads retain 500 entities. Bot cases add one
 observer where indicated. The bot movement fixture has no AI timer and uses
 precomputed paths, so it measures manager movement rather than pathfinding or
 GenericBot target selection.
@@ -96,19 +97,19 @@ microbenchmark observations, not a guarantee of live room tick duration.
 - Direct and broadcast sends use owned byte arrays. The old direct send returned
   its recyclable stream to the pool before TCP completion, and a regression test
   proves the pending bytes were overwritten on the baseline. The owned copy adds
-  roughly 18 KB to a standalone 500-avatar send. SocketAsyncEventArgs is disposed
-  on synchronous completion or its async Completed event. The WebSocket adapter
-  reports no pending event-args operation after copying into its queue.
+  roughly 18 KB to a standalone 500-avatar send. The TCP and WebSocket adapters
+  accept the owned memory directly. Callers that use `SocketAsyncEventArgs`
+  release it on synchronous completion or its async `Completed` event.
 - RoomUser.GetClient already caches the real client and returns immediately for
   bots; no registry/cache redesign was needed. Square lookup already uses the
   occupancy index; the empty-square list allocation is unchanged and owned by
   the separate map worker.
 - Disabled Debug logging no longer formats a string per recipient. The benchmark
   has no configured logging targets. Enabled Debug/Trace console/file I/O is not
-  measured; the checked-in config enables Trace, so that can still add cost. One
-  event-args object and one transport send per recipient remain necessary here.
-  WsSessionProxy still copies the encoded bytes for each recipient; that copy
-  and the WebSocket library queue/framing cost are outside these timings.
+  measured. The checked-in config enables Trace, so that can still add cost.
+  The recorded comparison used one event-args object per recipient.
+  The current harness passes shared encoded bytes to each recipient.
+  The WebSocket framing and queue costs remain outside these timings.
 - Temporary bots no longer restore/capture/zero walkability bytes while
   walking or in fallback removal. UpdateUserMovement still maintains occupancy.
   Ordinary bots/users keep their existing reservations. The roaming worker owns
@@ -118,7 +119,7 @@ microbenchmark observations, not a guarantee of live room tick duration.
 
 RoomBroadcastTests checks 500-recipient wire bytes, revision headers, factory and
 client-header isolation, changed-state rebroadcasts, buffer stability after pool
-reuse, synchronous/WebSocket/TCP completion behavior, bot/pet preferences and
+reuse, owned sends, callback completion behavior, bot/pet preferences and
 bubbles, rights-only filtering, status flags, 500 overlapping committed steps,
 and ordinary-bot/fallback-removal reservation controls. Three tests fail through
 the original baseline call paths: 500 compositions instead of two revision

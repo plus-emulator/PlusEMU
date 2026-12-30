@@ -34,7 +34,13 @@ internal static class RoomCycle
     /// pool and a new thread takes as long to start on a loaded server.</param>
     public static bool TryStart(Room room, Action pass, WiredWakeWorkers? workers = null, double startAtMs = 0)
     {
-        if (room.IsCrashed || room.MDisposed || Interlocked.Exchange(ref room.CycleSlot, 1) != 0) {
+        if (room.IsCrashed || room.MDisposed) {
+            return false;
+        }
+
+        if (Interlocked.Exchange(ref room.CycleSlot, 1) != 0) {
+            RoomCycleMetrics.CountOverlap();
+
             return false;
         }
 
@@ -54,7 +60,7 @@ internal static class RoomCycle
             if (workers != null) {
                 var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 room.ProcessTask = done.Task;
-                workers.Enqueue(() =>
+                workers.Enqueue(RoomCycleMetrics.Track(() =>
                 {
                     try {
                         Run();
@@ -62,10 +68,10 @@ internal static class RoomCycle
                     finally {
                         done.TrySetResult();
                     }
-                }, startAtMs);
+                }, startAtMs), startAtMs);
             }
             else {
-                room.ProcessTask = Task.Run(Run);
+                room.ProcessTask = Task.Run(RoomCycleMetrics.Track(Run));
             }
         }
         catch {

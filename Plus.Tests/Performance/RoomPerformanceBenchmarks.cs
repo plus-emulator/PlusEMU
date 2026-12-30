@@ -32,6 +32,13 @@ public class RoomPerformanceBenchmarks
         var users = RoomPerformanceFixture.Create(0, 500);
         var noRecipients = RoomPerformanceFixture.Create(500, 0);
         var committedWalking = RoomPerformanceFixture.Create(500, 0);
+        var owned = typeof(GameClient).GetProperty("SendOwned", BindingFlags.Instance | BindingFlags.NonPublic);
+        Action<ReadOnlyMemory<byte>> accept = static _ => { };
+
+        foreach (var client in bots.Clients.Concat(users.Clients)) {
+            owned?.SetValue(client, accept);
+        }
+
         var results = new List<string> { $"Runtime: {Environment.Version}; entities: 500; sockets/database/hotel: none" };
         Measure("GetUserList (500 bots + observer)", 10000, () => GC.KeepAlive(bots.Manager.GetUserList()));
         Measure("GetRoomUsers (500 bots + observer)", 10000, () => GC.KeepAlive(bots.Manager.GetRoomUsers()));

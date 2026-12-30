@@ -34,6 +34,29 @@ On an empty database, the emulator creates all tables by itself.
 
 To connect a client, set its `socket.url` to `ws://127.0.0.1:2096`. See [Configuration](https://docs.plusemu.dev/getting-started/configuration/) for all settings.
 
+## Game WebSockets
+
+The web client uses the listener under `Nitro` in `Config/config.json`. Existing hotels keep `NetCoreServer`. To try Kestrel, update these two settings in the existing `Nitro` object and restart the emulator.
+
+```json
+{
+    "Transport": "Kestrel",
+    "AllowedOrigins": ["https://hotel.example"]
+}
+```
+
+Replace the example with the origin of each page that hosts your client. Include the scheme and any non-default port. Omit the path and trailing slash. With a list set, Kestrel requires a matching browser origin. An empty list turns off the origin check. Origin checks supplement the login ticket.
+
+Kestrel applies `MaxConnections` (default 10000) separately to HTTP connections and upgraded sockets. Both transports enforce `MaxConnectionsPerIp` for direct visitors and for visitors identified by a trusted proxy.
+
+Both listeners use the configured address, port and trusted proxies. For a public hotel, serve `wss://` through a TLS reverse proxy, keep the listener private and have the proxy set the visitor address. Only list proxies you control in `TrustedProxies`.
+
+Have the proxy overwrite `X-Real-IP` with the visitor address. If you use `X-Forwarded-For` instead, remove any incoming `X-Real-IP` and append the visitor address as the last entry. `X-Real-IP` takes precedence. Without a valid visitor address, connections from a trusted proxy skip the per-address limit.
+
+To switch back, set `Transport` to `NetCoreServer`, clear `AllowedOrigins` and restart. The server rejects an unknown transport or an origin list the selected transport cannot enforce. The AIR client keeps its TCP listener.
+
+See [Runtime checks](Plus.Tests/Performance/RuntimeChecks.md) for a transport comparison, room metrics and multiplayer checks.
+
 ## Update
 
 If you used the installer, run `sudo plusemu-update` (Linux) or `plusemu-update` (Windows).

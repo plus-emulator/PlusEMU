@@ -16,10 +16,8 @@ internal static class HostServices
         services.AddSingleton<IRevisionsCache, RevisionsCache>();
         services.AddSingleton<IHandshakeRsaKeyProvider, HandshakeRsaKeyProvider>();
         services.AddSingleton<FlashPacketFactory>();
-        services.AddSingleton<FlashClientFactory>();
-        services.AddSingleton<NitroClientFactory>();
         services.AddSingleton<IFlashServer, FlashServer>();
-        services.AddSingleton<INitroServer>(NitroServerConfiguration.CreateServer);
+        services.AddSingleton<INitroServer, KestrelNitroServer>();
         services.AddSingleton<IPacketEvent, ClientHelloEvent>();
         services.AddSingleton<IPacketEvent, InitDiffieHandshakeEvent>();
         services.AddSingleton<IPacketEvent, CompleteDiffieHandshakeEvent>();

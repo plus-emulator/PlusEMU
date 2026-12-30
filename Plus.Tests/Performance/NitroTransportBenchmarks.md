@@ -1,11 +1,11 @@
 # Nitro transport benchmark
 
-Compares the two game WebSocket transports, `NetCoreServer` and `Kestrel`, over
-real loopback sockets.
+Measures game packet round trip times over Kestrel WebSockets on loopback.
 
 ## Run it
 
-Build in Release first, then run:
+Build in Release first. Set `PLUSEMU_NITRO_BENCHMARK` to the output file.
+The benchmark skips the run when the variable is empty or missing.
 
 ```bash
 PLUSEMU_NITRO_BENCHMARK=/tmp/nitro-transport.txt \
@@ -13,11 +13,6 @@ PLUSEMU_NITRO_BENCHMARK=/tmp/nitro-transport.txt \
   --filter FullyQualifiedName~NitroTransportBenchmarks
 cat /tmp/nitro-transport.txt
 ```
-
-| Variable | Meaning |
-| --- | --- |
-| `PLUSEMU_NITRO_BENCHMARK` | The output file. Without it, the benchmark does nothing. |
-| `PLUSEMU_NITRO_TRANSPORT` | Optional. `NetCoreServer` or `Kestrel` runs only that transport. |
 
 ## What it does
 
@@ -27,8 +22,7 @@ cat /tmp/nitro-transport.txt
   the warmup before the measured part starts.
 - The 300 pairs fit in the burst of 500 packets that a connection may send. The
   packet limit stays on.
-- Each transport does one full run that is not counted, then four measured
-  rounds. Every second round runs the transports in reverse order.
+- The benchmark discards the first full run, then measures four rounds.
 - Every packet has a unique value. A lost, repeated, reordered or misrouted reply
   fails the benchmark, and no report is written.
 
@@ -39,14 +33,13 @@ cat /tmp/nitro-transport.txt
 - `throughput` is all measured pairs divided by the measured time. `rounds` shows
   the slowest and fastest round. A wide range means the machine was busy.
 - `process_allocated` is the managed memory that the whole process allocated per
-  pair. It includes the clients, so use it to compare the transports, not as the
-  cost of the server alone.
+  pair. This includes both the clients and the server.
 
 ## Limits
 
 - The clients and the server share one process and its processors.
 - Each client has one packet in flight, so throughput depends on round trip time.
-  It is not the most that a transport can handle.
+  The server may handle more packets with several in flight.
 - Packets are 10 bytes and the handler only echoes them. The benchmark does not
   cover large packets, broadcasts, slow readers, TLS, a proxy or game logic.
 - There are no time limits to pass. Compare results only from the same machine

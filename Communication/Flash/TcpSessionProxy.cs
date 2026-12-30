@@ -2,8 +2,9 @@ using System.Net;
 using System.Net.Sockets;
 using NetCoreServer;
 using Plus.Communication.Abstractions;
+using Plus.HabboHotel.GameClients;
 
-namespace Plus.HabboHotel.GameClients;
+namespace Plus.Communication.Flash;
 
 public class TcpSessionProxy : TcpSession
 {

@@ -1,7 +1,6 @@
 <Project>
   <ItemGroup>
-    <GameSource Include="$(GameRoot)HabboHotel\**\*.cs"
-                Exclude="$(GameRoot)HabboHotel\GameClients\*SessionProxy.cs" />
+    <GameSource Include="$(GameRoot)HabboHotel\**\*.cs" />
     <GameSource Include="$(GameRoot)Plugins\**\*.cs;$(GameRoot)Utilities\**\*.cs" />
     <GameSource Include="$(GameRoot)Core\**\*.cs"
                 Exclude="$(GameRoot)Core\Composition\**;$(GameRoot)Core\ConsoleCommands.cs;$(GameRoot)Core\PlannedShutdown.cs" />

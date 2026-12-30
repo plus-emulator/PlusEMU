@@ -46,80 +46,60 @@ public sealed class ConnectionBufferLimitTests
     [Fact]
     public async Task AWebSocketMessageOverTheReceiveLimitClosesTheConnection()
     {
-        using var server = new WsGameServer();
-        Assert.True(server.Start());
+        using var provider = NitroTestSupport.Services(new());
+        var server = NitroTestSupport.Start(provider);
+        using var socket = await GameSocket.Connect(server.Port);
+        await socket.Upgrade();
 
-        try {
-            using var socket = await GameSocket.Connect(server);
-            await socket.Upgrade();
+        var payloadLength = 2L * GameClient.ReceiveBufferLimit;
+        await WriteUntilClosed(socket, FrameHeader(payloadLength), GameClient.ReceiveBufferLimit + 64 * 1024);
 
-            var payloadLength = 2L * GameClient.ReceiveBufferLimit;
-            await WriteUntilClosed(socket, FrameHeader(payloadLength), GameClient.ReceiveBufferLimit + 64 * 1024);
-
-            Assert.True(await socket.IsClosed());
-        }
-        finally {
-            server.Stop();
-        }
+        Assert.True(await socket.IsClosed());
     }
 
     [Fact]
     public async Task AnUpgradeRequestOverTheReceiveLimitClosesTheConnection()
     {
-        using var server = new WsGameServer();
-        Assert.True(server.Start());
+        using var provider = NitroTestSupport.Services(new());
+        var server = NitroTestSupport.Start(provider);
+        using var socket = await GameSocket.Connect(server.Port);
+        var header = Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Filler: ");
+        await WriteUntilClosed(socket, header, GameClient.ReceiveBufferLimit + 64 * 1024, filler: (byte)'a');
 
-        try {
-            using var socket = await GameSocket.Connect(server);
-            var header = Encoding.ASCII.GetBytes("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Filler: ");
-            await WriteUntilClosed(socket, header, GameClient.ReceiveBufferLimit + 64 * 1024, filler: (byte)'a');
-
-            Assert.True(await socket.IsClosed());
-        }
-        finally {
-            server.Stop();
-        }
+        Assert.True(await socket.IsClosed());
     }
 
     [Fact]
     public async Task TheLargestGamePacketInOneWebSocketMessageKeepsTheConnection()
     {
-        using var server = new WsGameServer();
-        Assert.True(server.Start());
+        var handler = new NitroTestSupport.SessionCapture();
+        using var provider = NitroTestSupport.Services(new(), packets: handler);
+        var server = NitroTestSupport.Start(provider);
+        using var socket = await GameSocket.Connect(server.Port);
+        await socket.Upgrade();
 
-        try {
-            using var socket = await GameSocket.Connect(server);
-            await socket.Upgrade();
+        var packet = Packet(BulkMessageId, 500000 - 2);
+        await socket.Stream.WriteAsync(FrameHeader(packet.Length));
+        await socket.Stream.WriteAsync(packet);
+        var client = await handler.Received.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-            var packet = new byte[4 + 500000];
-            BinaryPrimitives.WriteInt32BigEndian(packet, 500000);
-            BinaryPrimitives.WriteUInt16BigEndian(packet.AsSpan(4), 4000);
-            await socket.Stream.WriteAsync(FrameHeader(packet.Length));
-            await socket.Stream.WriteAsync(packet);
-
-            Assert.True(await socket.StaysOpen());
-            Assert.False(server.Client!.Closed.IsCancellationRequested);
-        }
-        finally {
-            server.Stop();
-        }
+        Assert.True(await socket.StaysOpen());
+        Assert.False(client.Closed.IsCancellationRequested);
     }
 
     [Fact]
     public async Task AWebSocketClientThatStopsReadingIsDisconnected()
     {
-        using var server = new WsGameServer();
-        Assert.True(server.Start());
+        var handler = new NitroTestSupport.SessionCapture();
+        using var provider = NitroTestSupport.Services(new(), packets: handler);
+        var server = NitroTestSupport.Start(provider);
+        using var socket = await GameSocket.Connect(server.Port, receiveBufferSize: 4096);
+        await socket.Upgrade();
+        await socket.Stream.WriteAsync(MaskedFrame(Packet(BulkMessageId, 0)));
+        var client = await handler.Received.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        client.Revision!.InternalIdToOutgoingIdMapping = new Dictionary<uint, uint> { [BulkMessageId] = BulkMessageId };
 
-        try {
-            using var socket = await GameSocket.Connect(server, receiveBufferSize: 4096);
-            await socket.Upgrade();
-
-            Assert.True(await SendUntilClosed(server.Client!));
-        }
-        finally {
-            server.Stop();
-        }
+        Assert.True(await SendUntilClosed(client));
     }
 
     [Fact]
@@ -164,17 +144,17 @@ public sealed class ConnectionBufferLimitTests
     [Fact]
     public async Task ManyTinyWebSocketMessagesWhileAPacketIsHandledCloseTheConnection()
     {
-        var handler = new SlowHandler();
-        using var server = new SlowWsServer(handler);
-        Assert.True(server.Start());
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handler = new NitroTestSupport.SessionCapture(release.Task);
+        using var provider = NitroTestSupport.Services(new(), packets: handler);
+        var server = NitroTestSupport.Start(provider);
+        using var socket = await GameSocket.Connect(server.Port);
+        await socket.Upgrade();
 
         try {
-            using var socket = await GameSocket.Connect(server);
-            await socket.Upgrade();
-            await socket.Stream.WriteAsync(MaskedFrame(Packet(SlowMessageId, 0)));
-            await handler.Handling.WaitAsync(TimeSpan.FromSeconds(5));
+            await socket.Stream.WriteAsync(MaskedFrame(Packet(BulkMessageId, 0)));
+            var client = await handler.Received.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-            // Eight-byte frames in 8 KiB writes never split across reads; the library fails on a frame header that does.
             byte[] payload = [0, 0];
             var message = MaskedFrame(payload);
             const int messagesPerWrite = 1024;
@@ -185,7 +165,7 @@ public sealed class ConnectionBufferLimitTests
             }
 
             try {
-                for (var sent = 0; sent < TinyChunkData && !handler.Client!.Closed.IsCancellationRequested; sent += messagesPerWrite * payload.Length) {
+                for (var sent = 0; sent < TinyChunkData && !client.Closed.IsCancellationRequested; sent += messagesPerWrite * payload.Length) {
                     await socket.Stream.WriteAsync(batch);
                 }
             }
@@ -195,8 +175,7 @@ public sealed class ConnectionBufferLimitTests
             Assert.True(await socket.IsClosed());
         }
         finally {
-            handler.Release();
-            server.Stop();
+            release.TrySetResult();
         }
     }
 
@@ -387,18 +366,6 @@ public sealed class ConnectionBufferLimitTests
         }
     }
 
-    private sealed class WsGameServer() : WsServer(IPAddress.Loopback, 0)
-    {
-        public GameClient? Client { get; private set; }
-
-        protected override WsSession CreateSession()
-        {
-            Client = NewClient();
-
-            return new WsSessionProxy(this, Client);
-        }
-    }
-
     /// <summary>A packet handler whose slow message waits until the test releases it.</summary>
     private sealed class SlowHandler : IGameServer
     {
@@ -471,11 +438,6 @@ public sealed class ConnectionBufferLimitTests
     private sealed class SlowTcpServer(SlowHandler handler) : TcpServer(IPAddress.Loopback, 0)
     {
         protected override TcpSession CreateSession() => new TcpSessionProxy(this, handler.NewClient());
-    }
-
-    private sealed class SlowWsServer(SlowHandler handler) : WsServer(IPAddress.Loopback, 0)
-    {
-        protected override WsSession CreateSession() => new WsSessionProxy(this, handler.NewClient());
     }
 
     private sealed class TcpGameServer() : TcpServer(IPAddress.Loopback, 0)

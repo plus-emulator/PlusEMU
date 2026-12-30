@@ -1,10 +1,7 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
-using System.Net;
 using System.Net.WebSockets;
 using System.Runtime;
-using Microsoft.Extensions.DependencyInjection;
-using Plus.Communication.Nitro;
 using Plus.HabboHotel.GameClients;
 using Xunit;
 
@@ -36,42 +33,31 @@ public sealed class NitroTransportBenchmarks
         // The whole exchange must fit in one burst, or the server closes the connection.
         Assert.True(WarmupPairs + MeasuredPairs <= GameClient.PacketBurstLimit);
 
-        var selected = Environment.GetEnvironmentVariable("PLUSEMU_NITRO_TRANSPORT");
-        string[] transports = string.IsNullOrEmpty(selected) ? ["NetCoreServer", "Kestrel"] : [selected];
-        var runs = transports.ToDictionary(transport => transport, _ => new List<Run>());
+        await Measure();
+        var runs = new List<Run>(Rounds);
 
-        foreach (var transport in transports) {
-            await Measure(transport);
-        }
-
-        // Every second round runs in reverse, so neither transport always goes first.
         for (var round = 0; round < Rounds; round++) {
-            foreach (var transport in round % 2 == 0 ? transports : transports.Reverse()) {
-                runs[transport].Add(await Measure(transport));
-            }
+            runs.Add(await Measure());
         }
 
-        var reports = new List<string>
-        {
+        string[] reports =
+        [
             $"Runtime={Environment.Version}; processors={Environment.ProcessorCount}; server_gc={GCSettings.IsServerGC}; warmed; loopback sockets; clients and server share one process",
-            $"{Clients} concurrent clients; {WarmupPairs} warmup and {MeasuredPairs} measured pairs per client; {Rounds} rounds per transport; one pair in flight per client"
-        };
-        reports.AddRange(transports.Select(transport => Report(transport, runs[transport])));
+            $"{Clients} concurrent clients; {WarmupPairs} warmup and {MeasuredPairs} measured pairs per client; {Rounds} rounds; one pair in flight per client",
+            Report(runs)
+        ];
         await File.WriteAllLinesAsync(output, reports);
     }
 
-    private static async Task<Run> Measure(string transport)
+    private static async Task<Run> Measure()
     {
-        using var provider = NitroTransportTests.Services(new() { Transport = transport });
-        var server = provider.GetRequiredService<INitroServer>();
-        Assert.True(server.Start());
+        using var provider = NitroTestSupport.Services(new());
+        var server = NitroTestSupport.Start(provider);
         var sockets = new List<ClientWebSocket>(Clients);
 
         try {
-            var port = server is NitroServer legacy ? ((IPEndPoint)legacy.Endpoint).Port : ((KestrelNitroServer)server).Port;
-
             for (var client = 0; client < Clients; client++) {
-                sockets.Add(await NitroTransportTests.Connect(port));
+                sockets.Add(await NitroTestSupport.Connect(server.Port));
             }
 
             using var timeout = new CancellationTokenSource(ExchangeTimeout);
@@ -133,7 +119,7 @@ public sealed class NitroTransportBenchmarks
         }
     }
 
-    private static string Report(string transport, List<Run> runs)
+    private static string Report(List<Run> runs)
     {
         var samples = runs.SelectMany(run => run.Samples).ToArray();
         Array.Sort(samples);
@@ -141,7 +127,7 @@ public sealed class NitroTransportBenchmarks
         var rounds = runs.Select(run => run.Samples.Length / run.Elapsed.TotalSeconds).ToArray();
         var bytes = runs.Sum(run => run.Bytes) / samples.Length;
 
-        return $"{transport}: p50={Percentile(.5):F2}µs p95={Percentile(.95):F2}µs p99={Percentile(.99):F2}µs"
+        return $"Kestrel: p50={Percentile(.5):F2}µs p95={Percentile(.95):F2}µs p99={Percentile(.99):F2}µs"
             + $" throughput={throughput:F0} pairs/s (rounds {rounds.Min():F0}-{rounds.Max():F0}) process_allocated={bytes}B/pair n={samples.Length}";
 
         double Percentile(double fraction) => samples[Math.Clamp((int)Math.Ceiling(samples.Length * fraction) - 1, 0, samples.Length - 1)];

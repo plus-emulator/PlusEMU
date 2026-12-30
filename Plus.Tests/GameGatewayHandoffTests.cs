@@ -26,15 +26,12 @@ public sealed class GameGatewayHandoffTests
         var revisions = new RevisionsCache();
         var nitroOptions = Options.Create(new NitroServerConfiguration());
         using var flash = new FlashServer(Options.Create(new FlashServerConfiguration()),
-            new FlashClientFactory(packets, revisions, TestLogging.GameClient, TimeProvider.System), gateway, TestLogging.For<FlashServer>());
-        using var nitro = new NitroServer(nitroOptions,
-            new NitroClientFactory(packets, revisions, TestLogging.GameClient, TimeProvider.System), gateway, TestLogging.For<NitroServer>());
-        using var kestrel = new KestrelNitroServer(nitroOptions, packets, revisions, gateway, TestLogging.Factory, TimeProvider.System);
+            packets, revisions, gateway, TestLogging.Factory, TimeProvider.System);
+        using var nitro = new KestrelNitroServer(nitroOptions, packets, revisions, gateway, TestLogging.Factory, TimeProvider.System);
         gateway.Ready(worker.Left, false);
 
         Assert.True(await OpensAsFlash(flash));
         Assert.False(await OpensAsFlash(nitro));
-        Assert.False(await OpensAsFlash(kestrel));
 
         async Task<bool> OpensAsFlash(IGameServer server)
         {

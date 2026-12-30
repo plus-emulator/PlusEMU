@@ -2,6 +2,7 @@ using System.Data;
 using System.Reflection;
 using Plus.Communication.Abstractions;
 using Plus.Communication.Flash;
+using Plus.Communication.Nitro;
 using Plus.Communication.Packets;
 using Plus.Database;
 using Plus.HabboHotel;
@@ -101,12 +102,19 @@ public sealed class ServerArchitectureTests
         Assert.Equal("Plus.Handlers", type.Assembly.GetName().Name);
     }
 
+    [Fact]
+    public void KestrelIsTheOnlyNitroListener()
+    {
+        var listeners = typeof(Program).Assembly.GetTypes()
+            .Where(type => !type.IsAbstract && type.IsAssignableTo(typeof(INitroServer)));
+
+        Assert.Equal(typeof(KestrelNitroServer), Assert.Single(listeners));
+    }
+
     [Theory]
-    [InlineData(typeof(HabboHotel.GameClients.TcpSessionProxy))]
-    [InlineData(typeof(HabboHotel.GameClients.WsSessionProxy))]
+    [InlineData(typeof(TcpSessionProxy))]
     [InlineData(typeof(FlashServer))]
-    [InlineData(typeof(Communication.Nitro.NitroServer))]
-    [InlineData(typeof(Communication.Nitro.KestrelNitroServer))]
+    [InlineData(typeof(KestrelNitroServer))]
     [InlineData(typeof(Communication.Http.WebServer))]
     [InlineData(typeof(Communication.RCON.RconConnection))]
     [InlineData(typeof(Communication.Worker.WorkerServer))]

@@ -1,11 +1,10 @@
 # Runtime checks
 
-Use this guide to measure room passes and game sends, and to try the Kestrel
-transport safely.
+Use this guide to measure room passes and WebSocket sends.
 
 - [Room performance reproduction](README.md) covers room work in memory.
-- [Nitro transport benchmark](NitroTransportBenchmarks.md) compares the two
-  transports over loopback sockets.
+- [Nitro transport benchmark](NitroTransportBenchmarks.md) measures round trip
+  times over loopback sockets.
 - [Game WebSockets](../../README.md#game-websockets) explains the settings.
 
 ## Instruments
@@ -37,9 +36,7 @@ process id after each restart.
 
 ### Kestrel sends
 
-- Only the Kestrel transport publishes `Plus.Game.Send`. No data on
-  `NetCoreServer` or the AIR client's TCP listener does not mean that sends are
-  healthy.
+- `Plus.Game.Send` covers game WebSockets only. AIR uses a separate TCP listener.
 - `game.send.pending` is the bytes that wait in all Kestrel send queues,
   including the packet being written. It counts changes only while a collector
   listens. Attach before clients connect, or the value can be wrong or negative.
@@ -55,15 +52,6 @@ process id after each restart.
 
 There is no send time instrument, so you cannot read a p95 or p99 for live
 Kestrel sends. Use the transport benchmark for round trip times.
-
-## Transport choice
-
-`NetCoreServer` is the default. Kestrel is opt-in through `Transport` under
-`Nitro` in `Config/config.json`. The host reads the setting when it starts. A
-worker restart does not apply a change.
-
-One hotel uses one transport for all its web clients. You cannot move only some
-players. AIR clients keep their TCP listener with either choice.
 
 ## Limits to watch
 
@@ -82,15 +70,14 @@ players. AIR clients keep their TCP listener with either choice.
 
 ## Baseline and comparison
 
-1. Use the same machine, build, settings, log level, rooms and player actions for
-   each run. Change only the transport.
-2. Start on `NetCoreServer` and attach the collector to both processes.
+1. Use the same machine, settings, log level, rooms and player actions for
+   each build.
+2. Attach the collector to both processes before clients connect.
 3. Let the hotel warm up. Then record p50, p95, p99 and the number of passes for
-   both room histograms. Record the overlap rate, processor use and memory too.
+   both room histograms. Record the overlap rate, processor use, memory,
+   pending bytes and send failures by reason.
 4. Repeat the run several times to see the normal spread.
-5. Switch to Kestrel, restart the emulator and repeat the same runs. Record
-   pending bytes and failures by reason as well.
-6. Run the transport benchmark on the same machine for the round trip comparison.
+5. Run the transport benchmark on the same machine to compare round trip times.
 
 Read the results with these rules.
 
@@ -105,8 +92,6 @@ Read the results with these rules.
 - A higher duration points to work inside the pass. A higher start delay with a
   steady duration points to a busy machine or thread pool.
 - A pass longer than 0.5 s holds up the next full pass of that room.
-- Room passes run in the worker and sockets run in the host. A room change after a
-  transport switch can come from load or the machine, so repeat both runs.
 - Treat a difference as real only when it is larger than the normal spread.
 
 An older build without these instruments cannot give a room baseline. Use the
@@ -114,20 +99,20 @@ in-memory room benchmark to compare builds.
 
 ## Staged rollout
 
-Each transport change needs a full emulator restart, which disconnects everyone.
+Changes to `Nitro` settings require a full emulator restart. This disconnects everyone.
 A normal stop clears outstanding login tickets. Issue fresh tickets when players
 return. A full restart also clears marketplace statistics in
 `catalog_marketplace_data`. Existing offers remain. Back up the database and
 `Config/` first. Write down your stop conditions based on your own baseline.
 
-1. Run the smoke checks on a test hotel with `NetCoreServer`.
-2. Switch the test hotel to Kestrel and run them again. Use the same proxy and TLS
-   setup as the live hotel.
-3. Put the new build on the live hotel with `NetCoreServer`. Record a baseline
-   through a busy period.
-4. Only switch the live hotel if the comparison supports that choice. Schedule
-   a maintenance window, set `AllowedOrigins` to your client page origins,
-   check login and watch through a busy period.
+1. Review the [Game WebSockets settings](../../README.md#game-websockets)
+   before upgrading. Check the connection limits and allowed origins.
+2. Run the smoke checks on a test hotel with the same proxy and TLS setup as the
+   live hotel. Check that each client page can connect and that the server sees
+   the visitor address through the proxy. If you set
+   `AllowedOrigins`, check that Kestrel rejects requests without a matching origin.
+3. Schedule a maintenance window for the live update. Check login and watch the
+   metrics through a busy period.
 
 Stop if logins fail, sessions close without a known cause, pending bytes keep
 growing, limit or timeout failures repeat, or p95 or p99 stay above your baseline
@@ -136,18 +121,14 @@ spread.
 ## Rollback
 
 1. Save the logs and metrics.
-2. Set `Transport` to `NetCoreServer` and `AllowedOrigins` to `[]`. The emulator
-   refuses to start on `NetCoreServer` with an origin list.
+2. Restore the previous release and its configuration. If it lacks origin
+   checks, enforce any required origin list at the reverse proxy first.
 3. Restart the whole emulator.
 4. Repeat the login, movement and room checks.
 
-Clearing `AllowedOrigins` turns off the server's origin check. If your hotel
-requires it, enforce the same list at the reverse proxy before switching.
-The server keeps running the new build.
-
 ## Multiplayer smoke checks
 
-Run these on a test hotel with each transport. Use four accounts. A and B act,
+Run these on a test hotel. Use four accounts. A and B act,
 while C and D watch from separate clients. Include an AIR client if your hotel
 supports it.
 

@@ -109,8 +109,8 @@ public sealed class FlashConnectionAdmissionTests
 
     private static FlashServer Flash(FlashServerConfiguration configuration) =>
         new(Options.Create(configuration),
-            new FlashClientFactory(new FlashPacketFactory(), CatalogSnapshotTestSupport.Proxy<IRevisionsCache>((_, _) => null), TestLogging.GameClient, TimeProvider.System),
-            CatalogSnapshotTestSupport.Proxy<IPacketManager>((name, _) => throw new NotSupportedException(name)), NullLogger<FlashServer>.Instance);
+            new FlashPacketFactory(), CatalogSnapshotTestSupport.Proxy<IRevisionsCache>((_, _) => null),
+            CatalogSnapshotTestSupport.Proxy<IPacketManager>((name, _) => throw new NotSupportedException(name)), TestLogging.Factory, TimeProvider.System);
 
     private static async Task<bool> Eventually(Func<Task<bool>> attempt)
     {
@@ -127,8 +127,8 @@ public sealed class FlashConnectionAdmissionTests
 
     /// <summary>The real Flash server, with a weak reference to each session so a test can see which ones stay in memory.</summary>
     private sealed class TrackingFlashServer(FlashServerConfiguration configuration) : FlashServer(Options.Create(configuration),
-        new FlashClientFactory(new FlashPacketFactory(), CatalogSnapshotTestSupport.Proxy<IRevisionsCache>((_, _) => null), TestLogging.GameClient, TimeProvider.System),
-        CatalogSnapshotTestSupport.Proxy<IPacketManager>((name, _) => throw new NotSupportedException(name)), NullLogger<FlashServer>.Instance)
+        new FlashPacketFactory(), CatalogSnapshotTestSupport.Proxy<IRevisionsCache>((_, _) => null),
+        CatalogSnapshotTestSupport.Proxy<IPacketManager>((name, _) => throw new NotSupportedException(name)), TestLogging.Factory, TimeProvider.System)
     {
         private readonly List<WeakReference> _sessions = [];
 

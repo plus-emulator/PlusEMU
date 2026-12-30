@@ -6,13 +6,12 @@ using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.Flash;
 using Plus.Communication.Nitro;
 using Plus.Communication.Packets;
 using Plus.HabboHotel.GameClients;
 using Xunit;
-using static Plus.Tests.NitroTransportTests;
+using static Plus.Tests.NitroTestSupport;
 
 namespace Plus.Tests;
 
@@ -26,7 +25,7 @@ public sealed class KestrelBoundaryTests
     public async Task RefusalPacketsArriveInOrderBeforeTheServerCloses(bool inline)
     {
         var refusal = new Refusal(inline);
-        using var provider = Services(new() { Transport = "Kestrel" }, packets: refusal);
+        using var provider = Services(new(), packets: refusal);
         using var socket = await Connect(Start(provider).Port);
         using var timeout = new CancellationTokenSource(Timeout);
         await socket.SendAsync(Packet(6).AsMemory(), WebSocketMessageType.Binary, true, timeout.Token);
@@ -42,15 +41,17 @@ public sealed class KestrelBoundaryTests
         Assert.Equal(WebSocketCloseStatus.NormalClosure, socket.CloseStatus);
     }
 
-    [Fact]
-    public async Task PeerCloseFinishesOnlyTheActiveFrameAndEchoesTheCloseCode()
+    [Theory]
+    [InlineData(true, WebSocketCloseStatus.EndpointUnavailable)]
+    [InlineData(false, WebSocketCloseStatus.InvalidMessageType)]
+    public async Task ClosingFinishesOnlyTheActiveFrameBeforeSendingTheCloseCode(bool peerClose, WebSocketCloseStatus expected)
     {
         var clock = new ConnectionClock();
-        using var provider = Services(new() { Transport = "Kestrel" }, clock);
+        using var provider = Services(new(), clock);
         var server = Assert.IsType<KestrelNitroServer>(provider.GetRequiredService<INitroServer>());
         var client = new FlashGameClient(server, new FlashPacketFactory(), TestLogging.GameClient) { RemoteAddress = new(IPAddress.Loopback, true) };
         using var timeout = new CancellationTokenSource(Timeout);
-        using var stream = new ClosingPeer();
+        using var stream = new ClosingPeer(peerClose);
         var context = new DefaultHttpContext { RequestAborted = timeout.Token };
         context.Features.Set(client);
         context.Features.Set<IHttpWebSocketFeature>(stream);
@@ -60,16 +61,16 @@ public sealed class KestrelBoundaryTests
             client.SendEncoded(new byte[] { 1, 2, 3 });
             await stream.Writing.Task.WaitAsync(timeout.Token);
             client.SendEncoded(new byte[] { 4 });
-            stream.PeerClose.SetResult();
+            stream.SendFrame.SetResult();
             await Task.WhenAny(clock.DrainStarted.Task, session).WaitAsync(timeout.Token);
         }
         finally {
-            stream.PeerClose.TrySetResult();
+            stream.SendFrame.TrySetResult();
             stream.Resume.TrySetResult();
             await session.WaitAsync(Timeout);
         }
 
-        Assert.Equal(new byte[] { 0x82, 3, 1, 2, 3, 0x88, 2, 0x03, 0xe9 }, stream.ToArray());
+        Assert.Equal(new byte[] { 0x82, 3, 1, 2, 3, 0x88, 2, (byte)((int)expected >> 8), (byte)expected }, stream.ToArray());
         Assert.Null(client.SendOwned);
         Assert.Null(client.DrainRequested);
     }
@@ -79,7 +80,7 @@ public sealed class KestrelBoundaryTests
     {
         var clock = new ConnectionClock();
         var capture = new Refusal(false);
-        using var provider = Services(new() { Transport = "Kestrel", MaxConnectionsPerIp = 1 }, clock, capture);
+        using var provider = Services(new() { MaxConnectionsPerIp = 1 }, clock, capture);
         var server = Start(provider);
         const string visitor = "203.0.113.8";
         using var socket = await Connect(server.Port, visitor: visitor);
@@ -115,7 +116,6 @@ public sealed class KestrelBoundaryTests
     {
         using var provider = Services(new()
         {
-            Transport = "Kestrel",
             AllowedOrigins = ["https://hotel.example", "http://localhost:5173", "https://[::1]:9443"]
         });
         using var timeout = new CancellationTokenSource(Timeout);
@@ -134,7 +134,7 @@ public sealed class KestrelBoundaryTests
     [Fact]
     public async Task InitialPolicyRequestGetsTheEntireBinaryResponseBeforeDisconnect()
     {
-        using var provider = Services(new() { Transport = "Kestrel" });
+        using var provider = Services(new());
         using var socket = await Connect(Start(provider).Port);
         using var timeout = new CancellationTokenSource(Timeout);
         await socket.SendAsync("<policy-file-request/>\0"u8.ToArray().AsMemory(), WebSocketMessageType.Binary, true, timeout.Token);
@@ -151,7 +151,7 @@ public sealed class KestrelBoundaryTests
     [Fact]
     public async Task LargestGamePacketReachesTheHandler()
     {
-        using var provider = Services(new() { Transport = "Kestrel" });
+        using var provider = Services(new());
         using var socket = await Connect(Start(provider).Port);
         using var timeout = new CancellationTokenSource(Timeout);
         var packet = Packet(500000);
@@ -163,7 +163,7 @@ public sealed class KestrelBoundaryTests
     [Fact]
     public async Task EmptyFinalFragmentCompletesTheLargestAllowedMessage()
     {
-        using var provider = Services(new() { Transport = "Kestrel" });
+        using var provider = Services(new());
         using var socket = await Connect(Start(provider).Port);
         using var timeout = new CancellationTokenSource(Timeout);
         const int count = 5;
@@ -189,18 +189,18 @@ public sealed class KestrelBoundaryTests
     [InlineData(false)]
     public async Task EmptyReadsAreBoundedUntilANonemptyMessageCompletes(bool complete)
     {
-        using var provider = Services(new() { Transport = "Kestrel" });
+        using var provider = Services(new());
         using var socket = await Connect(Start(provider).Port);
         using var timeout = new CancellationTokenSource(Timeout);
 
-        for (var i = 0; i < KestrelNitroServer.EmptyFragmentLimit; i++) {
+        for (var i = 0; i < NitroWebSocketSession.EmptyFragmentLimit; i++) {
             await socket.SendAsync(ReadOnlyMemory<byte>.Empty, WebSocketMessageType.Binary, complete, timeout.Token);
         }
 
         await socket.SendAsync(Packet(6).AsMemory(), WebSocketMessageType.Binary, true, timeout.Token);
         Assert.Equal(Packet(6), await ReceiveBinary(socket, timeout.Token));
 
-        for (var i = 0; i <= KestrelNitroServer.EmptyFragmentLimit; i++) {
+        for (var i = 0; i <= NitroWebSocketSession.EmptyFragmentLimit; i++) {
             await socket.SendAsync(ReadOnlyMemory<byte>.Empty, WebSocketMessageType.Binary, complete, timeout.Token);
         }
 
@@ -232,7 +232,7 @@ public sealed class KestrelBoundaryTests
     [InlineData(false)]
     public async Task EnlargedBuffersReturnAfterACompleteMessageOrShutdown(bool complete)
     {
-        using var provider = Services(new() { Transport = "Kestrel" });
+        using var provider = Services(new());
         var server = Start(provider);
         using var socket = await Connect(server.Port);
         using var timeout = new CancellationTokenSource(Timeout);
@@ -262,7 +262,7 @@ public sealed class KestrelBoundaryTests
     [Fact]
     public async Task UpgradedConnectionsHaveTheirOwnGlobalLimit()
     {
-        using var provider = Services(new() { Transport = "Kestrel", MaxConnections = 1 });
+        using var provider = Services(new() { MaxConnections = 1 });
         var server = Start(provider);
         using var first = await Connect(server.Port, visitor: "203.0.113.1");
         await Assert.ThrowsAsync<WebSocketException>(() => Connect(server.Port, visitor: "203.0.113.2"));
@@ -274,7 +274,7 @@ public sealed class KestrelBoundaryTests
     [Fact]
     public async Task UnfinishedMessageClosesWhenFragmentsTogetherExceedTheReceiveLimit()
     {
-        using var provider = Services(new() { Transport = "Kestrel" });
+        using var provider = Services(new());
         using var socket = await Connect(Start(provider).Port);
         using var timeout = new CancellationTokenSource(Timeout);
         const int count = 16;
@@ -296,7 +296,6 @@ public sealed class KestrelBoundaryTests
         var clock = new ConnectionClock();
         using var provider = Services(new()
         {
-            Transport = "Kestrel",
             MaxConnectionsPerIp = perAddress,
             MaxConnections = total,
             TrustedProxies = []
@@ -324,24 +323,6 @@ public sealed class KestrelBoundaryTests
         BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(6), value);
 
         return packet;
-    }
-
-    private static async Task<byte[]> ReceiveBinary(ClientWebSocket socket, CancellationToken token)
-    {
-        var bytes = new byte[512];
-        var length = 0;
-
-        while (true) {
-            var result = await socket.ReceiveAsync(bytes.AsMemory(length), token);
-            Assert.Equal(WebSocketMessageType.Binary, result.MessageType);
-            length += result.Count;
-
-            if (result.EndOfMessage) {
-                return bytes[..length];
-            }
-
-            Assert.True(length < bytes.Length);
-        }
     }
 
     private static async Task AssertClosed(ClientWebSocket socket, CancellationToken token)
@@ -385,10 +366,10 @@ public sealed class KestrelBoundaryTests
         }
     }
 
-    private sealed class ClosingPeer : MemoryStream, IHttpWebSocketFeature
+    private sealed class ClosingPeer(bool peerClose) : MemoryStream, IHttpWebSocketFeature
     {
         internal readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal readonly TaskCompletionSource PeerClose = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource SendFrame = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public bool IsWebSocketRequest => true;
@@ -397,17 +378,19 @@ public sealed class KestrelBoundaryTests
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
         {
-            await PeerClose.Task.WaitAsync(token);
+            await SendFrame.Task.WaitAsync(token);
 
             if (buffer.IsEmpty) {
                 return 0;
             }
 
-            // Masked client close with status 1001.
-            byte[] close = [0x88, 0x82, 1, 2, 3, 4, 0x02, 0xeb];
-            close.AsSpan().CopyTo(buffer.Span);
+            // A masked close with status 1001 or a text message on the binary game socket.
+            byte[] frame = peerClose
+                ? [0x88, 0x82, 1, 2, 3, 4, 0x02, 0xeb]
+                : [0x81, 0x81, 1, 2, 3, 4, 0x40];
+            frame.AsSpan().CopyTo(buffer.Span);
 
-            return close.Length;
+            return frame.Length;
         }
 
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
@@ -415,27 +398,6 @@ public sealed class KestrelBoundaryTests
             Writing.TrySetResult();
             await Resume.Task.WaitAsync(token);
             await base.WriteAsync(buffer, token);
-        }
-    }
-
-    private sealed class ConnectionClock : TimeProvider
-    {
-        internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal readonly TaskCompletionSource DrainStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal readonly FakeTimeProvider Time = new();
-
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = Time.CreateTimer(callback, state, dueTime, period);
-
-            if (dueTime == GameClient.LoginDeadline) {
-                Started.TrySetResult();
-            }
-            else if (dueTime == GameClient.DrainTimeout) {
-                DrainStarted.TrySetResult();
-            }
-
-            return timer;
         }
     }
 }

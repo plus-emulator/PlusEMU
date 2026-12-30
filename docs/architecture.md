@@ -1,6 +1,6 @@
 # Server architecture
 
-The host owns the connections. A worker runs the hotel. A worker restart can keep a player's socket open. Plugins run in separate processes and exchange messages with the worker.
+The host runs Kestrel for game WebSockets and a TCP listener for AIR. A worker runs the hotel. A worker restart can keep a player's socket open. Plugins run in separate processes and exchange messages with the worker.
 
 ## Where a change belongs
 
@@ -8,11 +8,11 @@ The host owns the connections. A worker runs the hotel. A worker restart can kee
 | --- | --- | --- |
 | `Plus.Domain` | Hotel rules and values, including wallet arithmetic, room geometry, permissions, membership and game simulation | Use the .NET base libraries. Keep SQL, sessions and sockets out. |
 | `Plus.Protocol` | Header IDs, revision data, packet readers and writers | Decode and encode data without calling game services. |
-| `Plus.Transport` | Admission, byte budgets, rate limits and send queues | Treat packets as bytes. The host chooses the listener. |
+| `Plus.Transport` | Admission, byte budgets, rate limits and send queues | Treat packets as bytes. Keep listeners in the host. |
 | `Plus.Database` | Connection setup, migration scripts and schema checks | Keep startup and game logic out. |
 | `Plus.Game` | Hotel services, live state, stores, outgoing messages and plugin integration | Use the libraries above and plugin contracts. Depend on interfaces for server capabilities. |
 | `Plus.Handlers` | Packet dispatch, incoming handlers and the login handshake | Check permission, decode the request and call the game service. Keep SQL and listener implementations out. |
-| `Plus Emulator` | Startup, sockets, worker supervision, HTTP and RCON | Compose services and select the listener and process role. |
+| `Plus Emulator` | Startup, sockets, worker supervision, HTTP and RCON | Compose services, start listeners and select the process role. |
 | `Plus.Plugin.Sdk`, `Plus.Plugin.Protocol`, `Plus.PluginHost` | Plugin API, process messages and plugin execution | Keep plugin code independent of game implementation types. |
 
 The assemblies define the dependency boundaries. Some sources stay beside their feature. The project files share source lists so each file compiles once. New code inside `HabboHotel` belongs to `Plus.Game` by default. Put new independent rules in `Plus.Domain`. Place new transport adapters beside the listener in `Communication`.
@@ -33,7 +33,7 @@ For example, `IncomeRewardService` holds the wallet lock and checks balance limi
 
 `Core/Composition` separates shared, host, worker and game registrations. The host registers only the handshake handlers. The worker discovers game packet handlers in `Plus.Handlers`. Startup checks the schema before game services load. Startup services in the same phase can run concurrently. Give a dependent service a later start order.
 
-Build the solution with the `Any CPU` platform. Run `ServerArchitectureTests` for assembly dependencies and handler boundaries. `GameServiceRegistrationTests` matches headers to handlers. `GameServiceBoundaryTests` checks the game source for types that call both Dapper and packet delivery methods. It groups partial declarations together. This check uses method names. Test the actual transaction and packet order separately. Add tests for the rule, the transaction or service, and the packets seen by the affected players. For timing changes, cover disconnects, re-entry and overlapping actions. See [runtime checks](../Plus.Tests/Performance/RuntimeChecks.md) for profiling and transport comparisons.
+Build the solution with the `Any CPU` platform. Run `ServerArchitectureTests` for assembly dependencies and handler boundaries. `GameServiceRegistrationTests` matches headers to handlers. `GameServiceBoundaryTests` checks the game source for types that call both Dapper and packet delivery methods. It groups partial declarations together. This check uses method names. Test the actual transaction and packet order separately. Add tests for the rule, the transaction or service, and the packets seen by the affected players. For timing changes, cover disconnects, re-entry and overlapping actions. See [runtime checks](../Plus.Tests/Performance/RuntimeChecks.md) for profiling and multiplayer checks.
 
 Deploy all binaries and `snowstorm/` from the same release. Preserve the hotel's existing `Config/` values and merge new settings. Start the server from the deployment directory. It reads `Config/` there and writes `revisions/example.json` on startup. Move other revision JSON files aside to avoid stale or duplicate packet mappings.
 

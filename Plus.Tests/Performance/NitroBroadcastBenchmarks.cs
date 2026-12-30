@@ -78,8 +78,14 @@ public sealed class NitroBroadcastBenchmarks
             $"clients={sockets.Count} avatars={Avatars} chats={Chats} warmup={Warmups} measured={Rounds}"
         };
         var slowest = new double[Rounds];
+        using var process = Process.GetCurrentProcess();
+        var before = default(ProcessSample);
 
         for (var round = 0; round < Warmups + Rounds; round++) {
+            if (round == Warmups) {
+                before = ProcessSample.Read(process);
+            }
+
             var packets = Burst(round);
             expected.Clear();
 
@@ -111,11 +117,33 @@ public sealed class NitroBroadcastBenchmarks
                 + $" p50_ms={Percentile(times, .5):F3} p95_ms={Percentile(times, .95):F3} p99_ms={Percentile(times, .99):F3} last_ms={times[^1]:F3}");
         }
 
+        var after = ProcessSample.Read(process);
+        var deliveries = sockets.Count * (Chats + 1) * Rounds;
+        var allocated = after.Allocated - before.Allocated;
+        var elapsed = Stopwatch.GetElapsedTime(before.Timestamp, after.Timestamp);
+        var cpu = after.Cpu - before.Cpu;
+        var pauses = after.Pauses - before.Pauses;
+        var retained = GC.GetTotalMemory(forceFullCollection: true);
+        results.Add($"process_elapsed_ms={elapsed.TotalMilliseconds:F3} cpu_ms={cpu.TotalMilliseconds:F3} mean_cores={cpu / elapsed:F3}"
+            + $" allocated_bytes={allocated} allocated_bytes_per_delivery={(double)allocated / deliveries:F2}");
+        results.Add($"gen0={after.Gen0 - before.Gen0} gen1={after.Gen1 - before.Gen1} gen2={after.Gen2 - before.Gen2}"
+            + $" gc_pause_ms={pauses.TotalMilliseconds:F3} gc_pause_pct={100 * (pauses / elapsed):F3} retained_managed_bytes={retained}");
         Array.Sort(slowest);
-        results.Add($"verified_messages={sockets.Count * (Chats + 1) * Rounds} last_client_p50_ms={Percentile(slowest, .5):F3}"
+        results.Add($"verified_messages={deliveries} last_client_p50_ms={Percentile(slowest, .5):F3}"
             + $" last_client_p95_ms={Percentile(slowest, .95):F3} worst_ms={slowest[^1]:F3} rounds_over_500ms={slowest.Count(ms => ms > 500)}");
 
         return results;
+    }
+
+    private readonly record struct ProcessSample(long Timestamp, TimeSpan Cpu, long Allocated, TimeSpan Pauses, int Gen0, int Gen1, int Gen2)
+    {
+        public static ProcessSample Read(Process process)
+        {
+            process.Refresh();
+
+            return new(Stopwatch.GetTimestamp(), process.TotalProcessorTime, GC.GetTotalAllocatedBytes(precise: true),
+                GC.GetTotalPauseDuration(), GC.CollectionCount(0), GC.CollectionCount(1), GC.CollectionCount(2));
+        }
     }
 
     private static double Percentile(double[] sorted, double fraction) => sorted[(int)Math.Ceiling(sorted.Length * fraction) - 1];

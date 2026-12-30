@@ -77,3 +77,22 @@ The clients and Kestrel share one process on loopback. A test handler marks
 the sessions as logged in. The shared chat payload uses a fixed receiver
 field. The workload excludes room simulation, personalized chat delivery,
 worker communication, TLS and database work.
+
+### Broadcast process counters
+
+Run this benchmark alone. Two process samples surround all measured rounds.
+They include packet setup, reference encoding, server sends, client checks
+and recording each round. Warmup and shutdown are outside this interval.
+The server, clients and test runner share the measured memory and CPU.
+
+- `process_elapsed_ms` is wall time. `cpu_ms` sums processor time across
+  threads. `mean_cores` divides processor time by wall time.
+- `allocated_bytes` counts managed allocations across all threads.
+  `allocated_bytes_per_delivery` divides by verified messages across all clients.
+- `gen0`, `gen1` and `gen2` count collections for each generation. A higher
+  generation collection also counts for younger generations.
+- `gc_pause_ms` is total GC pause time. `gc_pause_pct` is its share of wall time.
+- `retained_managed_bytes` estimates live managed memory with the sockets
+  still connected. The test requests a full collection after the final
+  process sample. The estimate includes benchmark buffers and excludes
+  native memory. A single sample cannot establish a leak.

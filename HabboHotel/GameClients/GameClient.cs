@@ -491,7 +491,7 @@ public abstract class GameClient
                 encodedPackets.Add(key, buffer);
             }
 
-            client.SendEncoded(buffer, canSend == null ? null : () => canSend(client));
+            client.SendEncoded(buffer, canSend);
             client.LogPacket(composer, outgoingMessageId);
         }
     }
@@ -553,7 +553,7 @@ public abstract class GameClient
         }
     }
 
-    internal void SendEncoded(Memory<byte> buffer, Func<bool>? canSend = null)
+    internal void SendEncoded(Memory<byte> buffer, Func<GameClient, bool>? canSend = null)
     {
         if (!SupportsLegacyCrypto || _outgoingRc4 == null) {
             SendEncodedCore(buffer, canSend, null);
@@ -566,10 +566,10 @@ public abstract class GameClient
         }
     }
 
-    private void SendEncodedCore(Memory<byte> buffer, Func<bool>? canSend, Arc4? outgoing)
+    private void SendEncodedCore(Memory<byte> buffer, Func<GameClient, bool>? canSend, Arc4? outgoing)
     {
         // A visit may have ended while a previous recipient was receiving the same packet.
-        if (canSend != null && !canSend()) {
+        if (canSend != null && !canSend(this)) {
             return;
         }
 

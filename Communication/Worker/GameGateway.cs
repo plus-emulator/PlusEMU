@@ -14,7 +14,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
     private readonly GameSendBudget _loginBudget = new(64 * 1024 * 1024, 8 * 1024 * 1024);
     private readonly Lock _gate = new();
     private volatile FrameConnection? _worker;
-    private Func<bool>? _canDeliver;
+    private Func<GameClient, bool>? _canDeliver;
 
     public Task TryExecutePacket(GameClient session, uint messageId, IIncomingPacket packet)
     {
@@ -70,7 +70,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
             }
 
             _worker = worker;
-            _canDeliver = () => _worker == worker && worker.IsOpen;
+            _canDeliver = _ => _worker == worker && worker.IsOpen;
 
             foreach (var connection in _connections.Values) {
                 connection.Open(worker, hotelView);
@@ -100,7 +100,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
     internal void Deliver(FrameConnection source, GameMessage message)
     {
         Connection? connection;
-        Func<bool>? canDeliver;
+        Func<GameClient, bool>? canDeliver;
 
         lock (_gate) {
             if (source != _worker || !_connections.TryGetValue(message.Client, out connection) || connection.Client.Closed.IsCancellationRequested) {
@@ -136,7 +136,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
                 case Operation.Packet:
                     client.SendEncoded(message.Data, canDeliver);
                     break;
-                case Operation.Close when canDeliver?.Invoke() == true:
+                case Operation.Close when canDeliver?.Invoke(client) == true:
                     client.DisconnectAfterSends();
                     break;
                 case Operation.Resume:

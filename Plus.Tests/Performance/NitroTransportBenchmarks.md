@@ -44,3 +44,36 @@ cat /tmp/nitro-transport.txt
   cover large packets, broadcasts, slow readers, TLS, a proxy or game logic.
 - There are no time limits to pass. Compare results only from the same machine
   and the same settings.
+
+## Broadcasts to a crowd
+
+Use a separate output file for the broadcast benchmark. It runs only when
+`PLUSEMU_NITRO_BROADCAST` names a file. The client count defaults to 64 and
+accepts values from 1 to 1500.
+
+```bash
+PLUSEMU_NITRO_BROADCAST=/tmp/nitro-broadcast.txt \
+PLUSEMU_NITRO_BROADCAST_CLIENTS=64 \
+  dotnet test Plus.Tests/Plus.Tests.csproj -c Release -p:Platform=AnyCPU --no-build \
+  --filter FullyQualifiedName~NitroBroadcastBenchmarks
+cat /tmp/nitro-broadcast.txt
+```
+
+Each round sends 372 short chat messages and one update for 1500 avatars
+through `GameClient.SendBroadcast`. Every socket must receive the complete
+binary messages in order. The test compares each message with a separate
+single-client encoding and checks the closing handshake for extra messages.
+Three warmup rounds precede 30 measured rounds. A round starts only when
+every client has finished the previous round.
+
+Timing starts before encoding the first broadcast. `enqueue_ms` ends when
+the last broadcast call returns. The client percentiles and `last_ms` end
+when each client has verified all messages. The summary uses the last
+client in each measured round. `rounds_over_500ms` counts bursts that took
+longer to verify than one room cycle. This measures back-to-back bursts
+without a fixed send rate.
+
+The clients and Kestrel share one process on loopback. A test handler marks
+the sessions as logged in. The shared chat payload uses a fixed receiver
+field. The workload excludes room simulation, personalized chat delivery,
+worker communication, TLS and database work.

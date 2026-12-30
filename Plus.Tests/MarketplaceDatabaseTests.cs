@@ -164,7 +164,7 @@ public sealed class MarketplaceDatabaseTests
         var buyer = Buyer(credits: 90);
         buyer.Client.GetHabbo().Credits = 110;
 
-        Assert.Equal(MarketplacePurchaseOutcome.Bought, Purchase(buyer).Buy(buyer.Client, 1));
+        Assert.Equal(MarketplacePurchaseOutcome.Bought, Purchase().Buy(buyer.Client, 1));
 
         Assert.Equal(10, buyer.Client.GetHabbo().Credits);
         Assert.Equal(10, StoredCredits(BuyerId));
@@ -176,7 +176,7 @@ public sealed class MarketplaceDatabaseTests
         Insert(1, sprite: 55, asking: 699, total: 700, state: "1", timestamp: Now.ToUnixTimeSeconds() - 1000, seller: SellerId, furniId: 77);
         Insert(2, sprite: 55, asking: 699, total: 700, state: "1", timestamp: Now.ToUnixTimeSeconds() - 1000, seller: SellerId, furniId: 78);
         var buyer = Buyer(credits: 1000);
-        var purchase = Purchase(buyer);
+        var purchase = Purchase();
         using var start = new Barrier(2);
 
         var outcomes = await Task.WhenAll(Task.Run(() => { start.SignalAndWait(); return purchase.Buy(buyer.Client, 1); }),
@@ -408,7 +408,7 @@ public sealed class MarketplaceDatabaseTests
 
         var buyer = Buyer(credits: 1000);
 
-        Assert.Equal(MarketplacePurchaseOutcome.Bought, Purchase(buyer).Buy(buyer.Client, 1));
+        Assert.Equal(MarketplacePurchaseOutcome.Bought, Purchase().Buy(buyer.Client, 1));
 
         Assert.Equal(899, StoredCredits(BuyerId));
     }
@@ -429,20 +429,12 @@ public sealed class MarketplaceDatabaseTests
         return (HabbiconTestSupport.Client(habbo).Client, BuyerId);
     }
 
-    private MarketplacePurchaseService Purchase((GameClient Client, int Id) buyer)
+    private MarketplacePurchaseService Purchase()
     {
         var definitions = new Dictionary<uint, ItemDefinition> { [900] = new() { Id = 900, SpriteId = 55, PublicName = "Probe", ItemName = "probe", Type = ItemType.Floor } };
         var items = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((method, _) => method == "get_Items" ? definitions : throw new InvalidOperationException(method));
-        var averages = new Dictionary<int, int>();
-        var counts = new Dictionary<int, int>();
-        var marketplace = CatalogSnapshotTestSupport.Proxy<IMarketplaceManager>((method, _) => method switch
-        {
-            "get_MarketAverages" => averages,
-            "get_MarketCounts" => counts,
-            _ => throw new InvalidOperationException(method),
-        });
 
-        return new MarketplacePurchaseService(new MarketplacePurchaseStore(new MySqlDatabase(_connectionString)), items, marketplace, new FixedClock(Now));
+        return new MarketplacePurchaseService(new MarketplacePurchaseStore(new MySqlDatabase(_connectionString)), items, new FixedClock(Now));
     }
 
     private string[] States()
@@ -502,7 +494,7 @@ public sealed class MarketplaceDatabaseTests
     {
         Insert(1, sprite: 55, asking: 100, total: 101, state: "1", timestamp: Now.ToUnixTimeSeconds() - 1000, seller: SellerId, furniId: 77);
         var buyer = Buyer(credits: 1000);
-        var purchase = Purchase(buyer);
+        var purchase = Purchase();
 
         Assert.Equal(MarketplacePurchaseOutcome.Bought, purchase.Buy(buyer.Client, 1));
         Assert.Equal(MarketplacePurchaseOutcome.Sold, purchase.Buy(buyer.Client, 1));
@@ -522,13 +514,13 @@ public sealed class MarketplaceDatabaseTests
         Insert(3, sprite: 55, asking: 100, total: 101, state: "1", timestamp: Now.ToUnixTimeSeconds() - 1000, seller: SellerId, itemId: 901, furniId: 79);
         Insert(4, sprite: 55, asking: 100, total: 101, state: "1", timestamp: Now.ToUnixTimeSeconds() - 1000, seller: BuyerId, furniId: 80);
         var poor = Buyer(credits: 50);
-        var purchase = Purchase(poor);
+        var purchase = Purchase();
 
         Assert.Equal(MarketplacePurchaseOutcome.InsufficientCredits, purchase.Buy(poor.Client, 1));
         var buyer = Buyer(credits: 1000);
-        Assert.Equal(MarketplacePurchaseOutcome.Expired, Purchase(buyer).Buy(buyer.Client, 2));
-        Assert.Equal(MarketplacePurchaseOutcome.UnknownItem, Purchase(buyer).Buy(buyer.Client, 3));
-        Assert.Equal(MarketplacePurchaseOutcome.OwnOffer, Purchase(buyer).Buy(buyer.Client, 4));
+        Assert.Equal(MarketplacePurchaseOutcome.Expired, Purchase().Buy(buyer.Client, 2));
+        Assert.Equal(MarketplacePurchaseOutcome.UnknownItem, Purchase().Buy(buyer.Client, 3));
+        Assert.Equal(MarketplacePurchaseOutcome.OwnOffer, Purchase().Buy(buyer.Client, 4));
 
         Assert.Equal(new[] { "1", "1", "1", "1" }, States());
         Assert.Equal(0, CountItems("`id` IN (77, 78, 79, 80)"));
@@ -549,9 +541,9 @@ public sealed class MarketplaceDatabaseTests
 
         var buyer = Buyer(credits: 1000);
 
-        Assert.Equal(MarketplacePurchaseOutcome.InvalidOffer, Purchase(buyer).Buy(buyer.Client, 1));
-        Assert.Equal(MarketplacePurchaseOutcome.InvalidOffer, Purchase(buyer).Buy(buyer.Client, 2));
-        Assert.Equal(MarketplacePurchaseOutcome.InvalidOffer, Purchase(buyer).Buy(buyer.Client, 3));
+        Assert.Equal(MarketplacePurchaseOutcome.InvalidOffer, Purchase().Buy(buyer.Client, 1));
+        Assert.Equal(MarketplacePurchaseOutcome.InvalidOffer, Purchase().Buy(buyer.Client, 2));
+        Assert.Equal(MarketplacePurchaseOutcome.InvalidOffer, Purchase().Buy(buyer.Client, 3));
 
         Assert.Equal(new[] { "1", "1", "1" }, States());
         Assert.Equal(0, CountItems("`id` IN (77, 78, 79)"));
@@ -604,7 +596,7 @@ public sealed class MarketplaceDatabaseTests
 
         var buyer = Buyer(credits: 1000);
 
-        var error = Assert.Throws<MySqlException>(() => Purchase(buyer).Buy(buyer.Client, 1));
+        var error = Assert.Throws<MySqlException>(() => Purchase().Buy(buyer.Client, 1));
         Assert.Contains("Duplicate entry", error.Message, StringComparison.Ordinal);
 
         Assert.Equal(new[] { "1" }, States());

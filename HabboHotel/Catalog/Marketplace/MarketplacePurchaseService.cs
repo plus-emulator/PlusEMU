@@ -21,10 +21,9 @@ public interface IMarketplacePurchaseService
     MarketplacePurchaseOutcome Buy(GameClient session, int offerId);
 }
 
-public sealed class MarketplacePurchaseService(IMarketplacePurchaseStore store, IItemDataManager items, IMarketplaceManager marketplace,
-    TimeProvider time, IMarketplaceFeePolicy? policy = null, IGroupManager? groups = null) : IMarketplacePurchaseService
+public sealed class MarketplacePurchaseService(IMarketplacePurchaseStore store, IItemDataManager items, TimeProvider time,
+    IMarketplaceFeePolicy? policy = null, IGroupManager? groups = null) : IMarketplacePurchaseService
 {
-
     public MarketplacePurchaseOutcome Buy(GameClient session, int offerId)
     {
         var habbo = session.GetHabbo();

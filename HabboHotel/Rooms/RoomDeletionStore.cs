@@ -8,6 +8,7 @@ namespace Plus.HabboHotel.Rooms;
 public interface IRoomDeletionStore
 {
     IReadOnlyDictionary<uint, int> Delete(uint roomId);
+    IReadOnlySet<uint> AvailableReturnedIds(int ownerId, uint[] itemIds);
 }
 
 public sealed class RoomDeletionStore(IDatabase database) : IRoomDeletionStore
@@ -33,5 +34,17 @@ public sealed class RoomDeletionStore(IDatabase database) : IRoomDeletionStore
         transaction.Commit();
 
         return owners;
+    }
+
+    public IReadOnlySet<uint> AvailableReturnedIds(int ownerId, uint[] itemIds)
+    {
+        using var connection = database.Connection();
+
+        return connection.Query<uint>("""
+            SELECT id FROM items
+            WHERE user_id=@ownerId AND room_id=0 AND id IN @itemIds
+                AND NOT EXISTS (SELECT 1 FROM room_music_playlist link WHERE link.disc_id=items.id)
+                AND NOT EXISTS (SELECT 1 FROM items_builders_club club WHERE club.item_id=items.id)
+            """, new { ownerId, itemIds }).ToHashSet();
     }
 }

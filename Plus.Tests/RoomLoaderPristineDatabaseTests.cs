@@ -29,13 +29,14 @@ public sealed class RoomLoaderPristineDatabaseTests
             connection.Execute(CreateTable(pristine, "users"));
             connection.Execute("INSERT INTO users(id,username,auth_ticket) VALUES (9,'owner','ticket')");
             connection.Execute(CreateTable(pristine, "bots"));
+            connection.Execute(CreateTable(pristine, "bots_speech"));
             connection.Execute(CreateTable(pristine, "bots_petdata"));
             connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/155_PetBreedingPermission.sql")));
 
             Assert.Multiple(
                 () => Assert.Empty(RoomBotsComponent.Load(connection, 42)),
                 () => Assert.Empty(RoomPetsComponent.Load(connection, 42)),
-                () => Assert.Null(RoomPetsComponent.LoadData(connection, 12)));
+                () => Assert.Empty(RoomPetsComponent.LoadData(connection, [12])));
 
             connection.Execute("ALTER TABLE bots_petdata MODIFY createstamp INT NULL");
             connection.Execute("""
@@ -74,14 +75,17 @@ public sealed class RoomLoaderPristineDatabaseTests
             Assert.Equal("owner", pet.OwnerName);
             connection.Execute("DELETE FROM users WHERE id=9");
             Assert.Equal("", Assert.Single(RoomPetsComponent.Load(connection, 42)).OwnerName);
-            var data = Assert.IsType<RoomPetsComponent.PetData>(RoomPetsComponent.LoadData(connection, pet.Id));
+            var details = RoomPetsComponent.LoadData(connection, [pet.Id, 14, 15]);
+            var data = details[pet.Id];
             Assert.Equal((2, "3", "ffffff", 4, 5, 6, 7), (data.Type, data.Race, data.Color, data.Experience, data.Energy, data.Nutrition, data.Respect));
             Assert.Equal(((DateTimeOffset?)DateTimeOffset.FromUnixTimeSeconds(1487474034), 1, 0, 9, 10, "hat"), (data.CreatedAt, data.HaveSaddle, data.AnyoneRide, data.Hairdye, data.Pethair, data.GnomeClothing));
-            var nullableData = Assert.IsType<RoomPetsComponent.PetData>(RoomPetsComponent.LoadData(connection, 14));
+            var nullableData = details[14];
             Assert.Equal(("", "", ""), (nullableData.Race, nullableData.Color, nullableData.GnomeClothing));
-            Assert.Null(RoomPetsComponent.LoadData(connection, 15));
+            Assert.DoesNotContain(15, details.Keys);
             Assert.Empty(RoomBotsComponent.Load(connection, 100));
             Assert.Empty(RoomPetsComponent.Load(connection, 100));
+
+            CheckBatchReads(connection);
 
             connection.Execute("UPDATE bots SET room_id = @roomId WHERE id IN (10, 12)", new { roomId = uint.MaxValue });
             Assert.Equal(uint.MaxValue, Assert.Single(RoomBotsComponent.Load(connection, uint.MaxValue)).RoomId);
@@ -96,12 +100,43 @@ public sealed class RoomLoaderPristineDatabaseTests
             connection.Execute("UPDATE bots SET id = @id WHERE id = 14", new { id = uint.MaxValue });
             AssertOverflow(() => RoomPetsComponent.Load(connection, 99).ToArray());
             connection.Execute("UPDATE bots_petdata SET type = @type WHERE id = 12", new { type = (uint)int.MaxValue + 1 });
-            AssertOverflow(() => RoomPetsComponent.LoadData(connection, 12));
+            AssertOverflow(() => RoomPetsComponent.LoadData(connection, [12]));
         }
         finally {
             connection.Execute("USE information_schema");
             connection.Execute($"DROP DATABASE `{schema}`");
         }
+    }
+
+    private static void CheckBatchReads(MySqlConnection connection)
+    {
+        long Reads() => long.Parse(connection.QuerySingle<(string Name, string Value)>("SHOW SESSION STATUS LIKE 'Com_select'").Value);
+
+        connection.Execute("""
+            INSERT INTO bots_speech (id, bot_id, text) VALUES
+                (4, 10, 'third'), (2, 11, 'other'), (1, 10, 'first'), (3, 10, 'first')
+            """);
+        var before = Reads();
+        Assert.Empty(RoomBotsComponent.LoadSpeech(connection, []));
+        Assert.Empty(RoomPetsComponent.LoadData(connection, []));
+        Assert.Equal(before, Reads());
+
+        int[] missing = [.. Enumerable.Range(100, 499)];
+        var speech = RoomBotsComponent.LoadSpeech(connection, [11, .. missing, 10]);
+        var pets = RoomPetsComponent.LoadData(connection, [14, .. missing, 12]);
+        Assert.Equal(before + 4, Reads());
+        Assert.Equal(2, speech.Count);
+        Assert.Equal(["first", "first", "third"], speech[10].Select(line => line.Message));
+        Assert.All(speech[10], line => Assert.Equal(10, line.BotId));
+        Assert.Equal("other", Assert.Single(speech[11]).Message);
+        Assert.Equal(2, pets.Count);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1487474000), pets[14].CreatedAt);
+        Assert.Equal("hat", pets[12].GnomeClothing);
+
+        connection.Execute("UPDATE bots_speech SET text = 'changed' WHERE bot_id = 11");
+        connection.Execute("UPDATE bots_petdata SET energy = 77 WHERE id = 12");
+        Assert.Equal("changed", Assert.Single(RoomBotsComponent.LoadSpeech(connection, [11])[11]).Message);
+        Assert.Equal(77, RoomPetsComponent.LoadData(connection, [12])[12].Energy);
     }
 
     private static string CreateTable(string pristine, string table)

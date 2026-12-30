@@ -193,6 +193,10 @@ public partial class RoomItemHandling
                 }
             }
 
+            if (moves.Count == 0) {
+                return null;
+            }
+
             foreach (var move in moves) {
                 _movedItems.TryRemove(move.Id, out _);
             }

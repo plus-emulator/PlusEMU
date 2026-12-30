@@ -15,11 +15,13 @@ public sealed class RoomPetsComponent(IDatabase database) : IRoomComponent
     {
         using var connection = database.Connection();
 
-        var pets = Load(connection, _room.Id).Select(row => (Row: row, Data: LoadData(connection, row.Id))).ToArray();
-        var plants = MonsterPlantStore.LoadForPets(connection, pets.Where(pet => pet.Data?.Type == MonsterPlant.PetType).Select(pet => pet.Row.Id));
+        var pets = Load(connection, _room.Id);
+        var details = LoadData(connection, pets.Select(pet => pet.Id));
+        var plants = MonsterPlantStore.LoadForPets(connection, pets.Where(pet => details.GetValueOrDefault(pet.Id)?.Type == MonsterPlant.PetType)
+            .Select(pet => pet.Id));
 
-        foreach (var (row, data) in pets) {
-            if (data == null) {
+        foreach (var row in pets) {
+            if (!details.TryGetValue(row.Id, out var data)) {
                 continue;
             }
 
@@ -40,17 +42,25 @@ public sealed class RoomPetsComponent(IDatabase database) : IRoomComponent
         "SELECT b.id, b.user_id AS UserId, b.room_id AS RoomId, b.name, b.x, b.y, b.z, COALESCE(owner.username, '') AS OwnerName FROM bots b LEFT JOIN users owner ON owner.id = b.user_id WHERE b.room_id = @roomId AND b.ai_type = 'pet'", new { roomId })
         .Select(row => new PetLocation(checked((int)row.Id), checked((int)row.UserId), row.RoomId, row.Name, row.X, row.Y, row.Z, row.OwnerName)).ToArray();
 
-    internal static PetData? LoadData(System.Data.IDbConnection connection, int petId)
+    internal static Dictionary<int, PetData> LoadData(System.Data.IDbConnection connection, IEnumerable<int> petIds)
     {
-        var row = connection.QuerySingleOrDefault<PetDataSqlRow>("""
-            SELECT type, race, color, experience, energy, nutrition, respect, createstamp AS CreatedAt,
-                   have_saddle AS HaveSaddle, anyone_ride AS AnyoneRide, allow_breeding AS AllowBreeding, hairdye, pethair,
-                   gnome_clothing AS GnomeClothing
-            FROM bots_petdata WHERE id = @petId LIMIT 1
-            """, new { petId });
+        var details = new Dictionary<int, PetData>();
 
-        return row == null ? null : new(checked((int)row.Type), row.Race, row.Color, row.Experience, row.Energy,
-            row.Nutrition, row.Respect, row.CreatedAt, row.HaveSaddle, row.AnyoneRide, row.Hairdye, row.Pethair, row.GnomeClothing, row.AllowBreeding);
+        foreach (var ids in petIds.Chunk(500)) {
+            var rows = connection.Query<PetDataSqlRow>("""
+                SELECT id, type, race, color, experience, energy, nutrition, respect, createstamp AS CreatedAt,
+                       have_saddle AS HaveSaddle, anyone_ride AS AnyoneRide, allow_breeding AS AllowBreeding, hairdye, pethair,
+                       gnome_clothing AS GnomeClothing
+                FROM bots_petdata WHERE id IN @ids
+                """, new { ids });
+
+            foreach (var row in rows) {
+                details.Add(checked((int)row.Id), new(checked((int)row.Type), row.Race, row.Color, row.Experience, row.Energy,
+                    row.Nutrition, row.Respect, row.CreatedAt, row.HaveSaddle, row.AnyoneRide, row.Hairdye, row.Pethair, row.GnomeClothing, row.AllowBreeding));
+            }
+        }
+
+        return details;
     }
 
     internal sealed record PetLocation(int Id, int UserId, uint RoomId, string Name, int X, int Y, double Z, string OwnerName);
@@ -72,6 +82,7 @@ public sealed class RoomPetsComponent(IDatabase database) : IRoomComponent
 
     private sealed class PetDataSqlRow
     {
+        public uint Id { get; set; }
         public uint Type { get; set; }
         public string Race { get; set; } = string.Empty;
         public string Color { get; set; } = string.Empty;

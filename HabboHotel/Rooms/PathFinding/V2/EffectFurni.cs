@@ -80,9 +80,8 @@ internal static class EffectFurni
     private static void WalkOff(Room room, RoomUser user, EffectFurniStay stay)
     {
         var item = stay.Furni;
-        var handChanged = user.CarryItemId != stay.Hand.Id;
         user.EffectFurniStay = null;
-        var restored = user.Hand.SetSilently(stay.Hand.Id, stay.Hand.Ticks);
+        var restored = user.Hand.Restore(stay.Hand, out var handChanged);
 
         if (item.LegacyDataString == "1") {
             SetState(room, item, "0");

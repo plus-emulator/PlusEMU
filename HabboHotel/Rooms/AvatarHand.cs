@@ -47,6 +47,22 @@ internal sealed class AvatarHand(RoomUser avatar)
         }
     }
 
+    internal HandItem Restore(HandItem saved, out bool changed)
+    {
+        lock (_sync) {
+            changed = avatar.CarryItemId != saved.Id;
+
+            // An unchanged hand may still have a broadcast in flight.
+            if (!changed) {
+                avatar.CarryTimer = saved.Ticks;
+
+                return Current;
+            }
+
+            return Replace(saved.Id, saved.Ticks);
+        }
+    }
+
     internal void HideForEffect(HandItem captured)
     {
         HandItem empty;

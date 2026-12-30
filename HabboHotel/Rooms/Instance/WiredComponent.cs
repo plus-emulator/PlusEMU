@@ -897,10 +897,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
     private WiredSpeechAudience? _speechAudience;
     private bool _inSpeech;
     private readonly HashSet<Item> _pendingFlashes = [];
-    private readonly List<Item> _pendingObjectUpdates = [];
-    private readonly HashSet<Item> _changedInPlace = [];
-    private readonly HashSet<Item> _changedTile = [];
-    private readonly HashSet<Item> _turnedInPlace = [];
+    private readonly WiredDeferredObjectUpdates _objectUpdates = new();
 
     /// <summary>
     /// Holds the ObjectUpdate of a furni that a firing moved without WiredMovements. <see cref="FlushFlashData"/> sends it first, with the state the furni ends on.
@@ -910,52 +907,19 @@ public partial class WiredComponent : IWiredRuntimeOperations
     internal bool DeferObjectUpdate(Item item, bool onItsTile, bool noAnimation, bool turned = false)
     {
         lock (_pendingFlashes) {
-            if (!onItsTile) {
-                _changedInPlace.Remove(item);
-                _changedTile.Add(item);
-                _turnedInPlace.Remove(item);
-            }
-            else if (_changedInPlace.Contains(item) && noAnimation) {
-                _pendingObjectUpdates.Remove(item);
-                _turnedInPlace.Remove(item);
-
-                return true;
-            }
-            else if (!_changedTile.Contains(item)) {
-                _changedInPlace.Add(item);
-
-                if (turned && noAnimation) {
-                    _turnedInPlace.Add(item);
-                }
-            }
-
-            if (!_pendingObjectUpdates.Contains(item)) {
-                _pendingObjectUpdates.Add(item);
-            }
-
-            return false;
+            return _objectUpdates.Defer(item, onItsTile, noAnimation, turned);
         }
     }
 
     private void SendDeferredObjectUpdates()
     {
-        Item[] items;
-        HashSet<Item> turned;
+        Item[]? items;
+        HashSet<Item>? turned;
 
         lock (_pendingFlashes) {
-            _changedInPlace.Clear();
-            _changedTile.Clear();
-
-            if (_pendingObjectUpdates.Count == 0) {
-                _turnedInPlace.Clear();
-
+            if (!_objectUpdates.TryTake(out items, out turned)) {
                 return;
             }
-
-            items = [.. _pendingObjectUpdates];
-            _pendingObjectUpdates.Clear();
-            turned = [.. _turnedInPlace];
-            _turnedInPlace.Clear();
         }
 
         foreach (var item in items) {

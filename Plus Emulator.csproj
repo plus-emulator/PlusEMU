@@ -25,7 +25,7 @@
 		<Compile Remove="@(GameSource);@(DomainSource);@(ProtocolSource)" />
 		<Compile Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
 		<EmbeddedResource Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
-		<None Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
+		<None Remove="Database\bin\**;Database\obj\**;Database\Plus.Database.csproj;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
 		<Compile Remove="tools\**" />
 		<Compile Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
 		<EmbeddedResource Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />

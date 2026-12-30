@@ -116,7 +116,10 @@ public partial class RoomItemHandling
             _room.Music.Attach(musicPlayer);
         }
 
-        foreach (var item in _floorItems.Values.ToList()) {
+        var floorItems = _floorItems.Values.ToList();
+        var roomLoad = _room.GetWired()?.PrepareRoomLoad(floorItems);
+
+        foreach (var item in floorItems) {
             _room.GetWired()?.AttachRoomItem(item);
 
             if (item.Definition.InteractionType == InteractionType.Toner) {
@@ -125,7 +128,7 @@ public partial class RoomItemHandling
                 }
             }
             else if (item.IsWired) {
-                _room.GetWired()?.LoadWiredBox(item);
+                _room.GetWired()?.LoadWiredBox(item, roomLoad);
             }
             else if (item.Definition.InteractionType == InteractionType.Hopper) {
                 HopperCount++;

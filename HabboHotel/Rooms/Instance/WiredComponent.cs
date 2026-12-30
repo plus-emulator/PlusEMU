@@ -183,7 +183,22 @@ public partial class WiredComponent : IWiredRuntimeOperations
     internal Action<Action> HandOff { get; set; } = work => _ = Task.Run(work);
 
     private readonly Dictionary<uint, (long Firing, long At)> _tileChanges = [];
-    public IWiredItem? LoadWiredBox(Item item)
+
+    internal WiredConfigurationStore.RoomLoad? PrepareRoomLoad(IEnumerable<Item> items)
+    {
+        if (ConfigurationStore is not WiredConfigurationStore store) {
+            return null;
+        }
+
+        var ids = items.Where(item => item.IsWired && item.Definition.InteractionType != InteractionType.Toner).Select(item => item.Id).ToArray();
+
+        return ids.Length < 2 ? null : new(store, ids, error =>
+            _logger.LogWarning(error, "Reading Wired configurations individually after a batch failed in room {RoomId}", _room.Id));
+    }
+
+    public IWiredItem? LoadWiredBox(Item item) => LoadWiredBox(item, null);
+
+    internal IWiredItem? LoadWiredBox(Item item, WiredConfigurationStore.RoomLoad? roomLoad)
     {
         if (DescriptorOf(item) is not { } descriptor || CreateConfiguredBox(item, descriptor) is not { } configured) {
             _logger.LogWarning("Unsupported wired type {WiredType} on item {ItemId} in room {RoomId}",
@@ -193,7 +208,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
         }
 
         try {
-            var saved = ConfigurationStore.Load(item.Id, descriptor);
+            var saved = roomLoad == null ? ConfigurationStore.Load(item.Id, descriptor) : roomLoad.Load(item.Id, descriptor);
 
             // A card without a saved row keeps its compiled defaults and gains persistence only on a successful save.
             if (saved != null) {

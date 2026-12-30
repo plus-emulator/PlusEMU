@@ -520,7 +520,9 @@ public sealed class WiredVariableDatabaseTests
             var captureBox = Assert.IsType<WiredVariableTextInputBox>(roomVariables.CreateBox(captureItem));
             WiredNativeTestSupport.Install(captureBox, WiredNativeEditorProjection.DefaultNative(captureBox.Descriptor) with
             {
-                OwnedIntParams = [0], VariableIds = [$"ctx:{contextItemId}"], Text = "amount"
+                OwnedIntParams = [0],
+                VariableIds = [$"ctx:{contextItemId}"],
+                Text = "amount"
             });
             roomVariables.ConfigurationLoaded(captureBox);
             Assert.True(WiredBoxRegistry.TryGet("wf_trg_says_something", out var speechDescriptor));

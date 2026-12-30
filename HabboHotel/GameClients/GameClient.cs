@@ -12,7 +12,7 @@ using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.GameClients;
 
-public abstract class GameClient
+public abstract partial class GameClient
 {
     private static readonly AddressLogThrottle LimitWarnings = new(TimeProvider.System);
 
@@ -294,6 +294,24 @@ public abstract class GameClient
 
             _loginDeadline?.Dispose();
         }
+
+        ReleaseClosedInput();
+    }
+
+    private void ReleaseClosedInput()
+    {
+        // A handler may close its own connection. The active reader returns the buffer when it leaves.
+        if (_incompleteStream == null || !_receiveLock.Wait(0)) {
+            return;
+        }
+
+        try {
+            _incompleteStream?.Dispose();
+            _incompleteStream = null;
+        }
+        finally {
+            _receiveLock.Release();
+        }
     }
 
     internal abstract (bool Complete, bool Malformed, uint MessageId, int HeaderLength, int Length) GetMessageIdAndPacketLength(ReadOnlyMemory<byte> buffer);
@@ -368,8 +386,7 @@ public abstract class GameClient
                 Rc4Client!.Transform(received);
             }
 
-            await using var stream = PlusMemoryStream.GetStream(received);
-            var memory = stream.GetBuffer().AsMemory().Slice(0, (int)stream.Length);
+            var memory = received.AsMemory();
 
             if (_incompleteStream != null) {
                 _incompleteStream.Position = _incompleteStream.Length;
@@ -423,6 +440,10 @@ public abstract class GameClient
         }
         finally {
             _receiveLock.Release();
+
+            if (Closed.IsCancellationRequested) {
+                ReleaseClosedInput();
+            }
         }
     }
 
@@ -472,73 +493,19 @@ public abstract class GameClient
         LogPacket(composer, outgoingMessageId);
     }
 
-    // Encoding belongs to this broadcast only: composers can reference mutable room state.
-    internal static void SendBroadcast(IServerPacket composer, IEnumerable<GameClient> clients, Func<GameClient, bool>? canSend = null)
-    {
-        var encodedPackets = new Dictionary<(Revision, IPacketFactory, Type, uint), byte[]>();
-
-        foreach (var client in clients) {
-            // A client without a revision cannot receive packets; it is skipped rather than aborting everyone else's copy.
-            if (client.Revision is not { } revision || composer is Plus.Communication.Packets.Outgoing.IClientExtensionPacket && client.SkipsClientExtensions) {
-                continue;
-            }
-
-            var outgoingMessageId = revision.InternalIdToOutgoingIdMapping[composer.MessageId];
-            var key = (revision, client._packetFactory, client.GetType(), outgoingMessageId);
-
-            if (!encodedPackets.TryGetValue(key, out var buffer)) {
-                buffer = client.EncodePacket(composer, outgoingMessageId);
-                encodedPackets.Add(key, buffer);
-            }
-
-            client.SendEncoded(buffer, canSend);
-            client.LogPacket(composer, outgoingMessageId);
-        }
-    }
-
-    // One socket write per client: packets that belong together (a rider's and its horse's slides) cannot be
-    // split across sends when the transport is slow to complete the first write.
-    internal static void SendBroadcast(IReadOnlyList<IServerPacket> composers, IEnumerable<GameClient> clients)
-    {
-        foreach (var client in clients) {
-            if (client.Revision is not { } revision) {
-                continue;
-            }
-
-            var buffers = new List<(IServerPacket Composer, uint MessageId, byte[] Buffer)>(composers.Count);
-
-            foreach (var composer in composers) {
-                if (composer is Plus.Communication.Packets.Outgoing.IClientExtensionPacket && client.SkipsClientExtensions) {
-                    continue;
-                }
-
-                var outgoingMessageId = revision.InternalIdToOutgoingIdMapping[composer.MessageId];
-                buffers.Add((composer, outgoingMessageId, client.EncodePacket(composer, outgoingMessageId)));
-            }
-
-            if (buffers.Count == 0) {
-                continue;
-            }
-
-            client.SendEncoded(buffers.Count == 1 ? buffers[0].Buffer : buffers.SelectMany(entry => entry.Buffer).ToArray());
-
-            foreach (var entry in buffers) {
-                client.LogPacket(entry.Composer, entry.MessageId);
-            }
-        }
-    }
-
     private byte[] EncodePacket(IServerPacket composer, uint outgoingMessageId)
     {
         using var stream = PlusMemoryStream.GetStream();
         var packet = _packetFactory.CreateOutgoingPacket(stream);
         composer.Compose(packet);
 
-        var memory = stream.GetBuffer().AsMemory(0, (int)stream.Length);
-        CreateHeader(memory, outgoingMessageId);
+        // A send may outlive this stream. Copy its blocks into the final owned frame.
+        var frame = GC.AllocateUninitializedArray<byte>(checked((int)stream.Length));
+        stream.Position = 0;
+        stream.ReadExactly(frame);
+        CreateHeader(frame, outgoingMessageId);
 
-        // Socket.SendAsync can outlive this stream; never hand its pooled buffer to a send.
-        return memory.ToArray();
+        return frame;
     }
 
     public void ActivateLegacyCrypto(byte[] key)
@@ -553,20 +520,22 @@ public abstract class GameClient
         }
     }
 
-    internal void SendEncoded(Memory<byte> buffer, Func<GameClient, bool>? canSend = null)
+    internal virtual bool TrySendShared(ReadOnlyMemory<byte> packet) => false;
+
+    internal void SendEncoded(Memory<byte> buffer, Func<GameClient, bool>? canSend = null, bool broadcast = false)
     {
         if (!SupportsLegacyCrypto || _outgoingRc4 == null) {
-            SendEncodedCore(buffer, canSend, null);
+            SendEncodedCore(buffer, canSend, null, broadcast);
 
             return;
         }
 
         lock (_sendLock) {
-            SendEncodedCore(buffer, canSend, _outgoingRc4);
+            SendEncodedCore(buffer, canSend, _outgoingRc4, false);
         }
     }
 
-    private void SendEncodedCore(Memory<byte> buffer, Func<GameClient, bool>? canSend, Arc4? outgoing)
+    private void SendEncodedCore(Memory<byte> buffer, Func<GameClient, bool>? canSend, Arc4? outgoing, bool broadcast)
     {
         // A visit may have ended while a previous recipient was receiving the same packet.
         if (canSend != null && !canSend(this)) {
@@ -576,6 +545,10 @@ public abstract class GameClient
         if (outgoing != null) {
             buffer = buffer.ToArray();
             outgoing.Transform(buffer.Span);
+        }
+
+        if (broadcast && TrySendShared(buffer)) {
+            return;
         }
 
         if (SendOwned is { } sendOwned) {

@@ -12,6 +12,18 @@ namespace Plus.Tests;
 public class FlashFramingTests
 {
     [Fact]
+    public void DisconnectReturnsThePendingFrameWithoutAnotherRead()
+    {
+        var client = Client(new FakeServer(), 1u);
+        client.OnReceived([0, 0, 0, 2], 0, 4);
+        var pending = Assert.IsType<Microsoft.IO.RecyclableMemoryStream>(client._incompleteStream);
+        Assert.True(pending.CanRead);
+        client.Disconnect();
+        Assert.Null(client._incompleteStream);
+        Assert.False(pending.CanRead);
+    }
+
+    [Fact]
     public void DeclaredLengthOneIsMalformed()
     {
         var client = new FlashGameClient(new FakeServer(), new FlashPacketFactory(), TestLogging.GameClient);

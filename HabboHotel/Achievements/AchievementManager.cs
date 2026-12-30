@@ -1,5 +1,4 @@
 using System.Data;
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Earnings;
 using Plus.Communication.Packets.Outgoing.Inventory.Achievements;
 using Plus.Communication.Packets.Outgoing.Users;
@@ -125,22 +124,12 @@ public class AchievementManager : IAchievementManager, IStartable
                 }
 
                 var score = checked(stats.AchievementPoints + unlock.PointReward);
-                var row = new { habbo.Id, group = userData.AchievementGroup, unlock.Level, total, score };
+                var userId = habbo.Id;
                 using var connection = _database.Connection();
                 connection.Open();
                 using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
-                connection.ExecuteScalar<int>("SELECT id FROM users WHERE id = @Id FOR UPDATE", row, transaction);
 
-                if (connection.ExecuteScalar<int?>("SELECT level FROM user_achievements WHERE userid = @Id AND `group` = @group", row, transaction) >= unlock.Level) {
-                    return false;
-                }
-
-                connection.Execute("INSERT INTO user_achievements (userid, `group`, level, progress) VALUES (@Id, @group, @Level, @total) " +
-                    "ON DUPLICATE KEY UPDATE level = @Level, progress = @total", row, transaction);
-                badge?.Store(connection, transaction, habbo.Id);
-                IncomeRewardStore.Add(connection, transaction, habbo.Id, IncomeRewardCategory.Achievements, IncomeRewardType.Duckets, unlock.PixelReward);
-
-                if (unlock.PointReward != 0 && connection.Execute("UPDATE user_statistics SET AchievementScore = @score WHERE id = @Id", row, transaction) != 1) {
+                if (!AchievementStore.TryUnlock(connection, transaction, userId, userData.AchievementGroup, unlock, total, score, badge)) {
                     return false;
                 }
 

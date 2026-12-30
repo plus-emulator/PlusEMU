@@ -1,7 +1,6 @@
 using System.Data;
 using Plus.HabboHotel.Users.Inventory.Badges;
 using Plus.Core;
-using Dapper;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Inventory.Badges;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
@@ -36,7 +35,7 @@ public class BadgeManager : IBadgeManager, IStartable
     public async Task Init()
     {
         using var connection = _database.Connection();
-        _badges = (await connection.QueryAsync<BadgeDefinition>("SELECT * FROM badge_definitions")).ToDictionary(definition => definition.Code.ToUpper());
+        _badges = (await BadgeStore.Definitions(connection)).ToDictionary(definition => definition.Code.ToUpper());
         _logger.LogInformation("Loaded " + Badges.Count + " badge definitions.");
     }
 
@@ -62,11 +61,7 @@ public class BadgeManager : IBadgeManager, IStartable
             return null;
         }
 
-        connection.Execute("REPLACE INTO `user_badges` (`user_id`,`badge_id`,`badge_slot`) VALUES (@userId, @badge, '0');", new
-        {
-            userId = habbo.Id,
-            badge = badge.Code
-        }, transaction);
+        BadgeStore.Grant(connection, transaction, habbo.Id, badge.Code);
 
         return badge.Code;
     }
@@ -116,11 +111,7 @@ public class BadgeManager : IBadgeManager, IStartable
         try {
             worn = inventory.Badges.GetBadge(badge) is { Slot: > 0 };
             using var connection = _database.Connection();
-            await connection.ExecuteAsync("DELETE FROM user_badges WHERE badge_id = @badge AND user_id = @userId LIMIT 1", new
-            {
-                badge,
-                userId = habbo.Id
-            });
+            await BadgeStore.Remove(connection, habbo.Id, badge);
             inventory.Badges.RemoveBadge(badge);
         }
         finally {
@@ -138,7 +129,7 @@ public class BadgeManager : IBadgeManager, IStartable
     {
         using var connection = _database.Connection();
 
-        return (await connection.QueryAsync<Badge>("SELECT badge_id as code, badge_slot as slot FROM user_badges WHERE user_id = @userId", new { userId })).ToList();
+        return (await BadgeStore.ForUser(connection, userId)).ToList();
     }
 
     public async Task<List<Badge>> GetEquippedBadgesForUserAsync(int userId)
@@ -152,7 +143,7 @@ public class BadgeManager : IBadgeManager, IStartable
 
         using var connection = _database.Connection();
 
-        return (await connection.QueryAsync<Badge>("SELECT badge_id as code, badge_slot as slot FROM user_badges WHERE user_id = @userId AND badge_slot > 0", new { userId })).ToList();
+        return (await BadgeStore.Equipped(connection, userId)).ToList();
     }
 
     public async Task<BadgeEquipmentChange?> UpdateUserBadges(Habbo habbo, List<(int slot, string badge)> badgeUpdates)
@@ -184,12 +175,10 @@ public class BadgeManager : IBadgeManager, IStartable
             using var connection = _database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction();
-            await connection.ExecuteAsync("UPDATE user_badges SET badge_slot = 0 WHERE user_id = @userId",
-                new { userId = habbo.Id }, transaction);
+            await BadgeStore.ClearSlots(connection, transaction, habbo.Id);
 
             foreach (var (badge, slot) in prepared) {
-                await connection.ExecuteAsync("UPDATE user_badges SET badge_slot = @slot WHERE badge_id = @code AND user_id = @userId LIMIT 1",
-                    new { slot, code = badge.Code, userId = habbo.Id }, transaction);
+                await BadgeStore.SetSlot(connection, transaction, habbo.Id, badge.Code, slot);
             }
 
             transaction.Commit();
@@ -211,17 +200,6 @@ public class BadgeManager : IBadgeManager, IStartable
 
 public sealed record BadgeReplacement(string? Previous, string Code, int Slot, bool WornChanged)
 {
-    internal void Store(IDbConnection connection, IDbTransaction transaction, int userId)
-    {
-        if (!string.IsNullOrEmpty(Previous)) {
-            connection.Execute("DELETE FROM user_badges WHERE user_id = @userId AND badge_id = @Previous",
-                new { userId, Previous }, transaction);
-        }
-
-        connection.Execute("INSERT INTO user_badges (user_id, badge_id, badge_slot) VALUES (@userId, @Code, @Slot) " +
-            "ON DUPLICATE KEY UPDATE badge_slot = @Slot", new { userId, Code, Slot }, transaction);
-    }
-
     internal void Apply(BadgesInventoryComponent badges)
     {
         if (!string.IsNullOrEmpty(Previous)) {

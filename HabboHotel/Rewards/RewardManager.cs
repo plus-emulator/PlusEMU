@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Inventory.Purse;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Core;
@@ -31,18 +30,8 @@ public class RewardManager : IRewardManager, IStartable
     private async Task Load()
     {
         using var connection = _database.Connection();
-        var rewards = await connection.QueryAsync<RewardRow>("SELECT id, reward_start AS Start, reward_end AS End, reward_type AS Type, reward_data AS Data, message FROM server_rewards WHERE enabled = TRUE");
+        var rewards = await RewardStore.Enabled(connection);
         _rewards = rewards.Select(row => (row.Id, new Reward(row.Start, row.End, row.Type, row.Data, row.Message))).ToArray();
-    }
-
-    private sealed class RewardRow
-    {
-        public int Id { get; set; }
-        public DateTimeOffset? Start { get; set; }
-        public DateTimeOffset? End { get; set; }
-        public string Type { get; set; } = string.Empty;
-        public string Data { get; set; } = string.Empty;
-        public string Message { get; set; } = string.Empty;
     }
 
     public void CheckRewards(GameClient session)
@@ -61,7 +50,7 @@ public class RewardManager : IRewardManager, IStartable
         HashSet<int> claimed;
 
         using (var connection = _database.Connection()) {
-            claimed = connection.Query<int>("SELECT reward_id FROM server_reward_logs WHERE user_id = @Id", new { user.Id }).ToHashSet();
+            claimed = RewardStore.Claimed(connection, user.Id);
         }
 
         foreach (var (id, reward) in rewards) {
@@ -76,8 +65,7 @@ public class RewardManager : IRewardManager, IStartable
 
             if (!WalletTransaction.Apply(_database, user, credits, points, type, (connection, transaction) =>
                 {
-                    if (connection.Execute("INSERT IGNORE INTO server_reward_logs (user_id, reward_id) VALUES (@userId, @id)",
-                            new { userId = user.Id, id }, transaction) != 1) {
+                    if (!RewardStore.TryClaim(connection, transaction, user.Id, id)) {
                         return false;
                     }
 

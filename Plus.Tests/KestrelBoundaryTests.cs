@@ -3,7 +3,11 @@ using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Plus.Communication.Flash;
 using Plus.Communication.Nitro;
 using Plus.Communication.Packets;
 using Plus.HabboHotel.GameClients;
@@ -36,6 +40,38 @@ public sealed class KestrelBoundaryTests
         var result = await socket.ReceiveAsync(new byte[64].AsMemory(), timeout.Token);
         Assert.Equal(WebSocketMessageType.Close, result.MessageType);
         Assert.Equal(WebSocketCloseStatus.NormalClosure, socket.CloseStatus);
+    }
+
+    [Fact]
+    public async Task PeerCloseFinishesOnlyTheActiveFrameAndEchoesTheCloseCode()
+    {
+        var clock = new ConnectionClock();
+        using var provider = Services(new() { Transport = "Kestrel" }, clock);
+        var server = Assert.IsType<KestrelNitroServer>(provider.GetRequiredService<INitroServer>());
+        var client = new FlashGameClient(server, new FlashPacketFactory(), TestLogging.GameClient) { RemoteAddress = new(IPAddress.Loopback, true) };
+        using var timeout = new CancellationTokenSource(Timeout);
+        using var stream = new ClosingPeer();
+        var context = new DefaultHttpContext { RequestAborted = timeout.Token };
+        context.Features.Set(client);
+        context.Features.Set<IHttpWebSocketFeature>(stream);
+        var session = server.Upgrade(context);
+
+        try {
+            client.SendEncoded(new byte[] { 1, 2, 3 });
+            await stream.Writing.Task.WaitAsync(timeout.Token);
+            client.SendEncoded(new byte[] { 4 });
+            stream.PeerClose.SetResult();
+            await Task.WhenAny(clock.DrainStarted.Task, session).WaitAsync(timeout.Token);
+        }
+        finally {
+            stream.PeerClose.TrySetResult();
+            stream.Resume.TrySetResult();
+            await session.WaitAsync(Timeout);
+        }
+
+        Assert.Equal(new byte[] { 0x82, 3, 1, 2, 3, 0x88, 2, 0x03, 0xe9 }, stream.ToArray());
+        Assert.Null(client.SendOwned);
+        Assert.Null(client.DrainRequested);
     }
 
     [Fact]
@@ -346,6 +382,39 @@ public sealed class KestrelBoundaryTests
             session.SendEncoded(Packet(6, 11));
             session.SendEncoded(Packet(6, 22));
             session.DisconnectAfterSends();
+        }
+    }
+
+    private sealed class ClosingPeer : MemoryStream, IHttpWebSocketFeature
+    {
+        internal readonly TaskCompletionSource Writing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource PeerClose = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource Resume = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsWebSocketRequest => true;
+        public Task<WebSocket> AcceptAsync(WebSocketAcceptContext? context) =>
+            Task.FromResult(WebSocket.CreateFromStream(this, isServer: true, subProtocol: null, keepAliveInterval: System.Threading.Timeout.InfiniteTimeSpan));
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
+        {
+            await PeerClose.Task.WaitAsync(token);
+
+            if (buffer.IsEmpty) {
+                return 0;
+            }
+
+            // Masked client close with status 1001.
+            byte[] close = [0x88, 0x82, 1, 2, 3, 4, 0x02, 0xeb];
+            close.AsSpan().CopyTo(buffer.Span);
+
+            return close.Length;
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            Writing.TrySetResult();
+            await Resume.Task.WaitAsync(token);
+            await base.WriteAsync(buffer, token);
         }
     }
 

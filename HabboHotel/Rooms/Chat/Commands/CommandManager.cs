@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Plus.HabboHotel.Permissions;
-using Dapper;
 using System.Collections.Concurrent;
 using System.Text;
 using Plus.Communication.Packets.Outgoing.Notifications;
@@ -172,8 +171,7 @@ public class CommandManager : ICommandManager
     {
         using var connection = _database.Connection();
         var timestamp = _clock.GetUtcNow().UtcDateTime;
-        connection.Execute("INSERT INTO logs_client_staff (user_id,data_string,machine_id,`timestamp`) VALUES (@userId,@data,@machineId,@timestamp)",
-            new { userId, data, machineId = machineId ?? string.Empty, timestamp });
+        CommandLogStore.Log(connection, userId, data, machineId, timestamp);
     }
 
     public bool TryGetCommand(string command, [NotNullWhen(true)] out ICommandBase? chatCommand) => _commands.TryGetValue(command, out chatCommand);

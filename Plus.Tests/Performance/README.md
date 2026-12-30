@@ -184,3 +184,13 @@ identical records; all room callbacks execute outside the item navigation lock.
 Search and furniture reports include process CPU mean as well as wall-time
 percentiles so scheduling delays on a busy shared host remain visible. CPU mean
 includes runtime/GC work and is not a replacement for the wall-time targets.
+
+## Concurrent Wired rooms
+
+Set `PLUSEMU_WIRED_ROOM_BENCHMARK` to a writable CSV path. Run
+`dotnet test Plus.Tests -c Release --no-build --filter FullyQualifiedName~MeasureConcurrentConveyorRooms`.
+Each column after `slowest_ms` records the work time for one room.
+`all_rooms_ms` includes scheduling and waiting for every room to finish.
+Each room advances a conveyor and checks its rider, tiles and pending work.
+The clock is simulated. The fixture captures packets in memory and excludes
+sockets, database calls and the live room scheduler.

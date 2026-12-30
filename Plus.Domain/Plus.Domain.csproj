@@ -13,6 +13,7 @@
   <ItemGroup>
     <Compile Include="@(DomainSource->'..\%(Identity)')" />
     <InternalsVisibleTo Include="Plus.Game" />
+    <InternalsVisibleTo Include="Plus.Handlers" />
     <InternalsVisibleTo Include="Plus Emulator" />
     <InternalsVisibleTo Include="Plus.Tests" />
   </ItemGroup>

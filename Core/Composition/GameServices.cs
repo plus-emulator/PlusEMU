@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Plus.Communication.Http;
 using Plus.Communication.Http.Air;
+using Plus.Communication.Packets;
 using Plus.Communication.RCON;
 using Plus.Database;
 using Plus.Database.Migrator;
@@ -38,7 +39,7 @@ internal static class GameServices
 
     internal static IServiceCollection AddGameServiceTypes(this IServiceCollection services)
     {
-        Assembly[] assemblies = [typeof(Program).Assembly, typeof(IStartable).Assembly];
+        Assembly[] assemblies = [typeof(Program).Assembly, typeof(IPacketEvent).Assembly, typeof(IStartable).Assembly];
         var interfaces = assemblies.SelectMany(assembly => assembly.GetTypes()).Where(type => type.IsInterface).ToArray();
 
         AddMarkedServices<SingletonAttribute>(ServiceLifetime.Singleton);

@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Include="@(GameSource)" />
     <Compile Remove="@(DomainSource->'..\%(Identity)');@(ProtocolSource->'..\%(Identity)')" />
+    <InternalsVisibleTo Include="Plus.Handlers" />
     <InternalsVisibleTo Include="Plus Emulator" />
     <InternalsVisibleTo Include="Plus.Tests" />
     <EmbeddedResource Include="..\HabboHotel\Items\Wired\Variables\WiredBuiltinCatalogue.json" LogicalName="Plus.Wired.BuiltinCatalogue.json" />

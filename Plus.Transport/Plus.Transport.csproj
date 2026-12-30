@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Plus.Game" />
+    <InternalsVisibleTo Include="Plus.Handlers" />
     <InternalsVisibleTo Include="Plus Emulator" />
     <InternalsVisibleTo Include="Plus.Tests" />
   </ItemGroup>

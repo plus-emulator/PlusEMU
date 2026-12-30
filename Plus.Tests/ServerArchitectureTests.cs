@@ -21,6 +21,8 @@ public sealed class ServerArchitectureTests
     [InlineData(typeof(ConnectionAdmission), "Plus.Transport")]
     [InlineData(typeof(FlashIncomingPacket), "Plus.Protocol")]
     [InlineData(typeof(IDatabase), "Plus.Database")]
+    [InlineData(typeof(IGame), "Plus.Game", "Plus.Domain", "Plus.Protocol", "Plus.Transport", "Plus.Database", "Plus.Plugin.Sdk", "Plus.Plugin.Protocol")]
+    [InlineData(typeof(IPacketEvent), "Plus.Handlers", "Plus.Game", "Plus.Domain", "Plus.Protocol", "Plus.Transport")]
     [InlineData(typeof(PluginBase), "Plus.Plugin.Sdk")]
     [InlineData(typeof(FrameConnection), "Plus.Plugin.Protocol")]
     [InlineData(typeof(MessageContract), "Plus.Plugin.Contract", "Plus.Plugin.Sdk")]
@@ -91,6 +93,13 @@ public sealed class ServerArchitectureTests
     [Theory]
     [InlineData(typeof(IPacketEvent))]
     [InlineData(typeof(Communication.Packets.Incoming.Handshake.SSOTicketEvent))]
+    [InlineData(typeof(PacketManager))]
+    public void PacketDispatchBelongsToHandlers(Type type)
+    {
+        Assert.Equal("Plus.Handlers", type.Assembly.GetName().Name);
+    }
+
+    [Theory]
     [InlineData(typeof(HabboHotel.GameClients.TcpSessionProxy))]
     [InlineData(typeof(HabboHotel.GameClients.WsSessionProxy))]
     [InlineData(typeof(Communication.Http.WebServer))]
@@ -98,7 +107,7 @@ public sealed class ServerArchitectureTests
     [InlineData(typeof(Communication.Worker.WorkerServer))]
     [InlineData(typeof(Core.ConsoleCommands))]
     [InlineData(typeof(PlusEnvironment))]
-    public void IncomingPacketsAndServerHostsStayInTheExecutable(Type type)
+    public void ServerHostsStayInTheExecutable(Type type)
     {
         Assert.Same(typeof(Program).Assembly, type.Assembly);
     }
@@ -107,10 +116,12 @@ public sealed class ServerArchitectureTests
     [InlineData(typeof(SnowStormArena))]
     [InlineData(typeof(ConnectionAdmission))]
     [InlineData(typeof(FlashIncomingPacket))]
-    public void DomainTransportAndProtocolStayIndependentOfSql(Type representative)
+    [InlineData(typeof(IPacketEvent))]
+    public void RulesTransportProtocolAndHandlersStayIndependentOfSql(Type representative)
     {
         Assert.DoesNotContain(References(representative), name =>
-            name.StartsWith("System.Data", StringComparison.Ordinal)
+            name == "Plus.Database"
+            || name.StartsWith("System.Data", StringComparison.Ordinal)
             || name.StartsWith("Dapper", StringComparison.Ordinal)
             || name.StartsWith("MySql", StringComparison.Ordinal)
             || name == "Microsoft.Data.SqlClient");
@@ -123,6 +134,13 @@ public sealed class ServerArchitectureTests
             name.StartsWith("System.Net", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
             || name == "NetCoreServer");
+    }
+
+    [Fact]
+    public void PacketHandlersStayOutOfGameAndTheHost()
+    {
+        var otherTypes = typeof(IGame).Assembly.GetTypes().Concat(typeof(Program).Assembly.GetTypes());
+        Assert.DoesNotContain(otherTypes, typeof(IPacketEvent).IsAssignableFrom);
     }
 
     [Fact]

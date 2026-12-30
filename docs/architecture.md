@@ -11,7 +11,8 @@ The host owns the connections. A worker runs the hotel. A worker restart can kee
 | `Plus.Transport` | Admission, byte budgets, rate limits and send queues | Treat packets as bytes. The host chooses the listener. |
 | `Plus.Database` | Connection setup, migration scripts and schema checks | Keep startup and game logic out. |
 | `Plus.Game` | Hotel services, live state, stores, outgoing messages and plugin integration | Use the libraries above and plugin contracts. Depend on interfaces for server capabilities. |
-| `Plus Emulator` | Startup, sockets, worker supervision, incoming packet handlers, HTTP and RCON | Compose services here. Pass requests to the service that owns the operation. |
+| `Plus.Handlers` | Packet dispatch, incoming handlers and the login handshake | Check permission, decode the request and call the game service. Keep SQL and listener implementations out. |
+| `Plus Emulator` | Startup, sockets, worker supervision, HTTP and RCON | Compose services and select the listener and process role. |
 | `Plus.Plugin.Sdk`, `Plus.Plugin.Protocol`, `Plus.PluginHost` | Plugin API, process messages and plugin execution | Keep plugin code independent of game implementation types. |
 
 The assemblies define the dependency boundaries. Some sources stay beside their feature. The project files share source lists so each file compiles once. New code inside `HabboHotel` belongs to `Plus.Game` by default. Put new independent rules in `Plus.Domain`. Place new transport adapters beside the listener in `Communication`.
@@ -28,10 +29,10 @@ Inside `Plus.Game`, some services still own both SQL and packet delivery. For ne
 
 ## Startup and changes
 
-`Core/Composition` separates shared, host, worker and game registrations. Startup checks the schema before game services load. Startup services in the same phase can run concurrently. Give a dependent service a later start order.
+`Core/Composition` separates shared, host, worker and game registrations. The host registers only the handshake handlers. The worker discovers game packet handlers in `Plus.Handlers`. Startup checks the schema before game services load. Startup services in the same phase can run concurrently. Give a dependent service a later start order.
 
 Build the solution with the `Any CPU` platform. Run `ServerArchitectureTests` for assembly dependencies and packet handler boundaries. Add tests for the rule, the transaction or service, and the packets seen by the affected players. For timing changes, cover disconnects, re-entry and overlapping actions. See [runtime checks](../Plus.Tests/Performance/RuntimeChecks.md) for profiling and transport comparisons.
 
-Deploy all binaries and revision files from the same release. Preserve the hotel's existing `Config/` values and merge new settings. Start the server from the deployment directory. It reads `Config/` there and needs write access to `revisions/example.json`.
+Deploy all binaries, `revisions/` and `snowstorm/` from the same release. Preserve the hotel's existing `Config/` values and merge new settings. Start the server from the deployment directory. It reads `Config/` there and needs write access to `revisions/example.json`.
 
 Code compiled directly against types moved out of `Plus Emulator.dll` needs a rebuild. The supported plugin entry point remains the plugin SDK.

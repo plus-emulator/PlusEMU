@@ -13,6 +13,7 @@
         <ProtocolSource Include="HabboHotel\GameClients\IIncomingPacket.cs" />
         <ProtocolSource Include="HabboHotel\GameClients\IOutgoingPacket.cs" />
         <ProtocolSource Include="Communication\Encryption\Crypto\Prng\ARC4.cs" />
+        <ProtocolSource Include="Communication\Revisions\IRevisionsCache.cs" />
         <ProtocolSource Include="Communication\Revisions\Revision.cs" />
         <ProtocolSource Include="Communication\Packets\Incoming\ClientPacket.cs" />
         <ProtocolSource Include="Utilities\HabboEncoding.cs" />

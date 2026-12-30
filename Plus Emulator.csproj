@@ -17,15 +17,16 @@
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 
+	<Import Project="Plus.Handlers\HandlerSources.props" />
 	<Import Project="Plus.Game\GameSources.props" />
 	<Import Project="Plus.Domain\DomainSources.props" />
 	<Import Project="Plus.Protocol\ProtocolSources.props" />
 
 	<ItemGroup>
-		<Compile Remove="@(GameSource);@(DomainSource);@(ProtocolSource)" />
-		<Compile Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
-		<EmbeddedResource Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
-		<None Remove="Database\bin\**;Database\obj\**;Database\Plus.Database.csproj;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
+		<Compile Remove="@(HandlerSource);@(GameSource);@(DomainSource);@(ProtocolSource)" />
+		<Compile Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**;Plus.Handlers\**" />
+		<EmbeddedResource Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**;Plus.Handlers\**" />
+		<None Remove="Database\bin\**;Database\obj\**;Database\Plus.Database.csproj;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**;Plus.Handlers\**" />
 		<Compile Remove="tools\**" />
 		<Compile Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
 		<EmbeddedResource Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
@@ -53,6 +54,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="Plus.Handlers\Plus.Handlers.csproj" />
 		<ProjectReference Include="Plus.Game\Plus.Game.csproj" />
 		<ProjectReference Include="Plus.Domain\Plus.Domain.csproj" />
 		<ProjectReference Include="Plus.Protocol\Plus.Protocol.csproj" />
@@ -63,13 +65,8 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<Reference Include="HabboEncryption">
-			<HintPath>Resources\libs\HabboEncryption.dll</HintPath>
-		</Reference>
-	</ItemGroup>
-
-	<ItemGroup>
-		<None Update="LICENSE;README.md">
+		<None Include="docs\architecture.md;Plus.Tests\Performance\*.md" />
+		<None Update="LICENSE;README.md;CONTRIBUTING.md;docs\architecture.md;Plus.Tests\Performance\*.md">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 			<CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
 			<ExcludeFromSingleFile>true</ExcludeFromSingleFile>

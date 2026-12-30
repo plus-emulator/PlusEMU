@@ -52,6 +52,39 @@ public sealed class MarketplaceDatabaseTests
     }
 
     [MarketplaceDatabaseFact]
+    public void SearchCountsBeforePagingAndKeepsTheWinningOffersDataAndSaleType()
+    {
+        Insert(1, sprite: 1, asking: 1, total: 2, state: "1", timestamp: Now.ToUnixTimeSeconds());
+        using var connection = new MySqlConnection(_connectionString);
+        connection.Execute("""
+            INSERT INTO catalog_marketplace_offers
+                (offer_id,item_id,user_id,asking_price,total_price,public_name,sprite_id,item_type,listed_at,extra_data,furni_id)
+            SELECT seq,900,@buyer,seq,seq,'chair',seq,'1',@now,CONCAT('data-',seq),1 FROM seq_2_to_502;
+            UPDATE catalog_marketplace_offers SET limited_number=1, limited_stack=5, sprite_id=2 WHERE offer_id=502;
+            UPDATE catalog_marketplace_offers SET sprite_id=2 WHERE offer_id=3;
+            INSERT INTO marketplace_daily_sales (item_type,sprite_id,sale_date,sold,total_price)
+            VALUES (1,2,@today,2,11), (3,2,@today,1,77), (3,2,DATE_SUB(@today, INTERVAL 7 DAY),1,99)
+            """, new { buyer = BuyerId, now = Now.UtcDateTime, today = Now.UtcDateTime.Date });
+
+        var page = Search(new Manager(), -1, -1, 0);
+        Assert.Equal(501, page.TotalFound);
+        Assert.Equal(500, page.Offers.Length);
+        Assert.Equal(1u, page.Offers[0].OfferId);
+        Assert.Equal(2u, page.Offers[1].OfferId);
+        Assert.Equal(2, page.Offers[1].Count);
+        Assert.Equal("data-2", page.Offers[1].ExtraData);
+        Assert.Equal(6, page.Offers[1].AveragePrice);
+        Assert.Equal(501u, page.Offers[^1].OfferId);
+
+        var limited = Search(new Manager(), 3, -1, 1);
+        Assert.Equal(499, limited.TotalFound);
+        Assert.Equal(502u, limited.Offers[0].OfferId);
+        Assert.Equal(77, limited.Offers[0].AveragePrice);
+        Assert.Equal("data-502", limited.Offers[0].ExtraData);
+        Assert.Equal(4u, limited.Offers[^1].OfferId);
+    }
+
+    [MarketplaceDatabaseFact]
     public void SearchMaterializesTypedRowsInOrderWithinTheWindow()
     {
         Insert(1, sprite: 100, asking: 50, total: 55, state: "1", timestamp: Now.ToUnixTimeSeconds() - 1000);

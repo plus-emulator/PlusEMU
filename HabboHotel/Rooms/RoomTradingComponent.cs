@@ -106,12 +106,7 @@ public sealed class RoomTradingComponent(IDatabase database, TimeProvider clock,
                 return false;
             }
 
-            if (transfers.Any(transfer => transfer.Redeem)) {
-                MarketplaceCommit.Complete(database, connection, transaction, firstUserId, "trade");
-            }
-            else {
-                transaction.Commit();
-            }
+            MarketplaceCommit.Complete(database, connection, transaction, firstUserId, "trade");
 
             return true;
         }

@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
-using Dapper;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Plus.Communication.Packets.Outgoing.Camera;
@@ -27,14 +26,13 @@ public sealed class CameraService : ICameraService, IDisposable
     private readonly ConditionalWeakTable<GameClient, State> _sessions = new();
     private readonly CameraConfiguration _options;
     private readonly ISettingsManager _settings;
-    private readonly IDatabase _database;
+    private readonly CameraMediaStore _media;
     private readonly ICameraEffectCatalogue _catalogue;
     private readonly TimeProvider _time;
     private readonly ILogger<CameraService> _logger;
     private readonly IGamePlugins? _plugins;
     private readonly CameraRendererClient _renderer;
     private readonly CameraQuota _quota;
-    private readonly string _directory;
     private int _preparing;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
@@ -47,14 +45,12 @@ public sealed class CameraService : ICameraService, IDisposable
         _plugins = plugins;
         _options = options.Value;
         _settings = settings;
-        _database = database;
         _catalogue = catalogue;
         _time = time;
         _logger = logger;
         _renderer = new(options);
         _quota = new(database, settings, time);
-        _directory = Path.GetFullPath(_options.OutputDirectory);
-        Directory.CreateDirectory(_directory);
+        _media = new(database, _options.OutputDirectory);
     }
 
     private State Session(GameClient client) => _sessions.GetValue(client, session =>
@@ -328,11 +324,7 @@ public sealed class CameraService : ICameraService, IDisposable
                 }
 
                 if (thumbnail) {
-                    var directory = Path.Combine(_directory, "thumbnail");
-                    Directory.CreateDirectory(directory);
-                    string temp = Path.Combine(directory, Guid.NewGuid() + ".tmp");
-                    File.WriteAllBytes(temp, image.Png);
-                    File.Move(temp, Path.Combine(directory, room.RoomId + ".png"), overwrite: true);
+                    _media.SaveThumbnail(room.RoomId, image.Png);
                     session.Send(new ThumbnailStatusComposer(true));
                 }
                 else {
@@ -344,21 +336,7 @@ public sealed class CameraService : ICameraService, IDisposable
 
                     var mediaId = Guid.NewGuid();
                     var now = _time.GetUtcNow();
-                    string path = Path.Combine(_directory, mediaId.ToString("D"));
-
-                    try {
-                        using var connection = _database.Connection();
-                        connection.Execute("INSERT INTO camera_media (id,user_id,room_id,created_at) VALUES (@id,@userId,@roomId,@now)",
-                            new { id = mediaId.ToString("D"), userId = session.GetHabbo().Id, roomId = room.RoomId, now = now.UtcDateTime });
-                        // Persist the retry record before writing either file, including crash recovery.
-                        File.WriteAllBytes(path + ".png", image.Png);
-                        File.WriteAllBytes(path + "_small.png", image.SmallPng);
-                    }
-                    catch {
-                        File.Delete(path + ".png");
-                        File.Delete(path + "_small.png");
-                        throw;
-                    }
+                    _media.SavePhoto(mediaId, session.GetHabbo().Id, room.RoomId, now, image);
 
                     if (capturing) {
                         draft = new(Guid.NewGuid(), room.RoomId, now, scene, viewport);

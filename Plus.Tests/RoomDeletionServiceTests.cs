@@ -1,4 +1,5 @@
 using System.Data;
+using Dapper;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
@@ -244,6 +245,64 @@ public partial class PlacedFurniRoomTests
         Assert.Null(inventory.GetItem(transferred.Id));
         Assert.NotNull(inventory.GetItem(placed.Id));
         Assert.Single(_client.Sent, header => header == ServerPacketHeader.FurniListUpdateComposer);
+    }
+
+    [RoomMusicDatabaseFact]
+    public async Task RoomDeletionDoesNotRepublishFurnitureClearedBeforeTheOwnerGateOpens()
+    {
+        await using var fixture = await RoomMusicDatabaseTests.Fixture.Create();
+        await fixture.Connection.ExecuteAsync("""
+            CREATE TABLE rooms(id INT UNSIGNED PRIMARY KEY);
+            CREATE TABLE bots(room_id INT UNSIGNED);
+            CREATE TABLE user_roomvisits(room_id INT UNSIGNED);
+            CREATE TABLE user_favorites(room_id INT UNSIGNED);
+            CREATE TABLE room_rights(room_id INT UNSIGNED);
+            CREATE TABLE users_settings(home_room INT UNSIGNED);
+            INSERT INTO rooms VALUES (42);
+            UPDATE items SET room_id=42 WHERE id=33 AND user_id=8;
+            """);
+        var (_, _, _, player) = Music();
+        Inventory(MusicDisc(31));
+        var other = new TestClient();
+        other.SetHabbo(new() { Id = 8, Username = "other", Client = other, Inventory = new() { Furniture = new([], []) } });
+        var disc = MusicDisc(33).ToRoomObject(other.GetHabbo());
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, disc, 2, 1, 0, true, false, false));
+        var clients = new SharedTestClients { Online = { [7] = _client, [8] = other } };
+        var accounts = new AccountSessionGate(TimeSpan.Zero);
+        _client.BeforeCapture = header =>
+        {
+            if (header == ServerPacketHeader.FurniListUpdateComposer) {
+                // The notification must run after publication releases the owner's gate.
+                using var reacquired = accounts.Enter(7);
+            }
+        };
+        IReadOnlyList<uint> cleared = [];
+        var gate = Proxy<IAccountSessionGate>((method, args) =>
+        {
+            Assert.Equal(nameof(IAccountSessionGate.Enter), method);
+            var userId = (int)args[0]!;
+
+            if (userId == 8) {
+                // The other owner clears their inventory after the room commits and before publication gets the gate.
+                using var held = accounts.Enter(userId);
+                cleared = new InventoryClearStore(fixture.Database, fixture.Definitions).DeleteAll(other.GetHabbo()).Deleted;
+            }
+
+            return accounts.Enter(userId);
+        });
+        var unloads = 0;
+        var rooms = Proxy<IRoomManager>((_, _) => { unloads++; return null; });
+        var service = new RoomDeletionService(clients, rooms, new RoomDeletionStore(fixture.Database), accounts: gate);
+
+        service.Delete(_room);
+
+        Assert.Equal(disc.Id, Assert.Single(cleared));
+        Assert.Equal(0, await fixture.Connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM items WHERE id=33"));
+        Assert.Null(other.GetHabbo().Inventory!.Furniture.GetItem(disc.Id));
+        Assert.DoesNotContain(ServerPacketHeader.FurniListUpdateComposer, other.Sent);
+        Assert.NotNull(_client.GetHabbo().Inventory!.Furniture.GetItem(player.Id));
+        Assert.Single(_client.Sent, header => header == ServerPacketHeader.FurniListUpdateComposer);
+        Assert.Equal(1, unloads);
     }
 
     private RoomDeletionService DeletionService(Action delete, Action unload, IReadOnlyDictionary<uint, int>? owners = null) => new(

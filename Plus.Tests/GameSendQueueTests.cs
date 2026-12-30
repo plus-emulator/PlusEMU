@@ -186,6 +186,52 @@ public sealed class GameSendQueueTests
     }
 
     [Fact]
+    public async Task ATimeoutAlreadyQueuedWhenTheWriteFinishesDisconnectsTheIdleClient()
+    {
+        var clock = new DeferredTimerClock();
+        var released = Signal();
+        var disconnected = Signal();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, self) =>
+        {
+            if (instrument.Meter.Name == "Plus.Game.Send" && instrument.Name == "game.send.pending") {
+                self.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>((_, bytes, _, _) =>
+        {
+            if (bytes == -1) {
+                released.TrySetResult();
+            }
+        });
+        listener.Start();
+
+        await using var queue = new GameSendQueue((_, _) =>
+        {
+            clock.Time.Advance(GameSendQueue.SendTimeout + TimeSpan.FromSeconds(1));
+
+            return ValueTask.CompletedTask;
+        }, disconnected.SetResult, new(), clock);
+
+        Assert.True(queue.TrySend([1]));
+        await released.Task.WaitAsync(TestTimeout);
+        Assert.NotNull(clock.QueuedCallback);
+        clock.QueuedCallback();
+
+        await disconnected.Task.WaitAsync(TestTimeout);
+        Assert.False(queue.TrySend([2]));
+    }
+
+    private sealed class DeferredTimerClock : TimeProvider
+    {
+        internal readonly FakeTimeProvider Time = new();
+        internal Action? QueuedCallback { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            Time.CreateTimer(value => QueuedCallback = () => callback(value), state, dueTime, period);
+    }
+
+    [Fact]
     public async Task AFailedWriteDropsTheBacklogBeforeDisconnectCanSendAgain()
     {
         var started = Signal();

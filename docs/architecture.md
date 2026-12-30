@@ -17,7 +17,9 @@ The host owns the connections. A worker runs the hotel. A worker restart can kee
 
 The assemblies define the dependency boundaries. Some sources stay beside their feature. The project files share source lists so each file compiles once. New code inside `HabboHotel` belongs to `Plus.Game` by default. Put new independent rules in `Plus.Domain`. Place new transport adapters beside the listener in `Communication`.
 
-Inside `Plus.Game`, some services still own both SQL and packet delivery. For new operations, keep the transaction in a store, keep the decision in the domain, and let the game service apply the result to live state and send updates. A store that participates in a larger transaction must use the caller's connection and transaction.
+Inside `Plus.Game`, code that sends packets delegates SQL to stores. Keep independent rules in the domain. The game service coordinates the operation, applies the result to live state and sends updates. Some operations need to hold a lock across several stores. Give each store the caller's connection and transaction, commit once and publish changes in their original order.
+
+For example, `IncomeRewardService` holds the wallet lock and checks balance limits. `IncomeRewardStore` reads and writes the reward rows. The service publishes balances after the commit. The same lock protects both the decision and the update to the live wallet.
 
 ## Following a player action
 
@@ -31,7 +33,7 @@ Inside `Plus.Game`, some services still own both SQL and packet delivery. For ne
 
 `Core/Composition` separates shared, host, worker and game registrations. The host registers only the handshake handlers. The worker discovers game packet handlers in `Plus.Handlers`. Startup checks the schema before game services load. Startup services in the same phase can run concurrently. Give a dependent service a later start order.
 
-Build the solution with the `Any CPU` platform. Run `ServerArchitectureTests` for assembly dependencies and packet handler boundaries. Add tests for the rule, the transaction or service, and the packets seen by the affected players. For timing changes, cover disconnects, re-entry and overlapping actions. See [runtime checks](../Plus.Tests/Performance/RuntimeChecks.md) for profiling and transport comparisons.
+Build the solution with the `Any CPU` platform. Run `ServerArchitectureTests` for assembly dependencies and handler boundaries. `GameServiceRegistrationTests` matches headers to handlers. `GameServiceBoundaryTests` checks the game source for types that call both Dapper and packet delivery methods. It groups partial declarations together. This check uses method names. Test the actual transaction and packet order separately. Add tests for the rule, the transaction or service, and the packets seen by the affected players. For timing changes, cover disconnects, re-entry and overlapping actions. See [runtime checks](../Plus.Tests/Performance/RuntimeChecks.md) for profiling and transport comparisons.
 
 Deploy all binaries and `snowstorm/` from the same release. Preserve the hotel's existing `Config/` values and merge new settings. Start the server from the deployment directory. It reads `Config/` there and writes `revisions/example.json` on startup. Move other revision JSON files aside to avoid stale or duplicate packet mappings.
 

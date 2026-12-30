@@ -80,11 +80,13 @@ public sealed class ServerArchitectureTests
         Assert.Equal("Plus.Game", type.Assembly.GetName().Name);
     }
 
-    [Fact]
-    public void GameDoesNotDependOnTheExecutableOrServerHosts()
+    [Theory]
+    [InlineData(typeof(IGame))]
+    [InlineData(typeof(IPacketEvent))]
+    public void GameAndHandlersStayIndependentOfTheExecutableAndServerHosts(Type representative)
     {
         var emulator = typeof(Program).Assembly.GetName().Name;
-        Assert.DoesNotContain(References(typeof(IGame)), name => name == emulator
+        Assert.DoesNotContain(References(representative), name => name == emulator
             || name == "NetCoreServer"
             || name.StartsWith("Microsoft.AspNetCore.Hosting", StringComparison.Ordinal)
             || name.StartsWith("Microsoft.AspNetCore.Server", StringComparison.Ordinal));
@@ -102,6 +104,9 @@ public sealed class ServerArchitectureTests
     [Theory]
     [InlineData(typeof(HabboHotel.GameClients.TcpSessionProxy))]
     [InlineData(typeof(HabboHotel.GameClients.WsSessionProxy))]
+    [InlineData(typeof(FlashServer))]
+    [InlineData(typeof(Communication.Nitro.NitroServer))]
+    [InlineData(typeof(Communication.Nitro.KestrelNitroServer))]
     [InlineData(typeof(Communication.Http.WebServer))]
     [InlineData(typeof(Communication.RCON.RconConnection))]
     [InlineData(typeof(Communication.Worker.WorkerServer))]

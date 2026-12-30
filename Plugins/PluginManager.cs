@@ -776,7 +776,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public readonly HashSet<string> Commands = [];
         public readonly HashSet<string> CommandsThisRun = [];
         public readonly List<DateTimeOffset> Faults = [];
-        public readonly CallBudget Budget = new();
+        public readonly PluginCallBudget Budget = new();
 
         public PluginManifest Manifest => Candidate.Manifest!;
 
@@ -815,35 +815,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     ClientErrors = ClientErrors.ToList(),
                 };
             }
-        }
-    }
-
-    /// <summary>Lets a plugin make a set number of calls per second. Only the reader thread of its process uses it.</summary>
-    private sealed class CallBudget
-    {
-        private double _left = -1;
-        private long _lastRefill;
-
-        public bool TryTake(int perSecond)
-        {
-            var now = Stopwatch.GetTimestamp();
-
-            if (_left < 0) {
-                _left = perSecond;
-            }
-            else {
-                _left = Math.Min(perSecond, _left + (Stopwatch.GetElapsedTime(_lastRefill, now).TotalSeconds * perSecond));
-            }
-
-            _lastRefill = now;
-
-            if (_left < 1) {
-                return false;
-            }
-
-            _left--;
-
-            return true;
         }
     }
 }

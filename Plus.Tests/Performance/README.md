@@ -5,9 +5,10 @@ RoomUser.Chat, UserUpdateComposer, Flash packet factory and GameClient.Send path
 It does not start a hotel, use a database or open sockets. The harness selects
 `SendOwned` during setup when available. Older builds use `SendCallback`.
 Both accept encoded bytes in memory. All workloads retain 500 entities. Bot cases add one
-observer where indicated. The bot movement fixture has no AI timer and uses
-precomputed paths, so it measures manager movement rather than pathfinding or
-GenericBot target selection.
+observer where indicated. The movement fixture has no AI timer. Both walking cases call
+`MoveTo` inside the timed work. The single cycle includes setup and navigation.
+Only the two-cycle case checks that each bot reaches the next tile.
+The chat case includes queuing head turns. It does not process them.
 
 ## Run
 
@@ -43,15 +44,12 @@ DOTNET_TieredCompilation=0 PLUSEMU_ROOM_BENCHMARK=/tmp/room-performance-baseline
   --filter FullyQualifiedName~RoomPerformanceBenchmarks
 ```
 
-Run the two benchmarks sequentially without concurrent builds. The solution maps
-the emulator to x86, which can overwrite test dependencies with an assembly the
-Linux test host cannot load. Rebuild the test project with Platform=AnyCPU after
-building the solution. The solution's example plugin also needs the existing
-PLUS_EMULATOR_HOME setting to find the emulator assembly:
+Run benchmarks sequentially without concurrent builds. Use the same platform
+for the solution and the test host. The server build leaves the machine's
+environment variables unchanged.
 
 ```bash
-PLUS_EMULATOR_HOME="$PWD/bin/Release/net11.0" \
-  dotnet build 'Plus Emulator.sln' -c Release
+dotnet build 'Plus Emulator.sln' -c Release -p:Platform="Any CPU"
 ```
 
 ## Recorded comparison

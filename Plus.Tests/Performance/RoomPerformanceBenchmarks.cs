@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Reflection;
@@ -55,7 +56,7 @@ public class RoomPerformanceBenchmarks
             }
         });
         Measure("CycleUsers (500 idle bots)", 1000, noRecipients.Manager.OnCycle);
-        Measure("CycleUsers (500 walking bots, precomputed paths)", 1000, () => { noRecipients.PrepareWalking(); noRecipients.Manager.OnCycle(); });
+        Measure("CycleUsers (500 walking bots, setup and one cycle)", 1000, () => { noRecipients.PrepareWalking(); noRecipients.Manager.OnCycle(); });
         Measure("Two cycles (500 walking bots, committed steps)", 1000, () =>
         {
             var beforeX = committedWalking.Bots[0].X;
@@ -90,12 +91,43 @@ public class RoomPerformanceBenchmarks
             noRecipients.Manager.SerializeStatusUpdates();
         });
         Measure("500-avatar single GameClient.Send", 1000, () => users.Clients[0].Send(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(users.Users))));
+        var sender = users.Clients[0];
+        var callback = sender.SendCallback;
+        var delivered = 0;
+        Action<ReadOnlyMemory<byte>> check = message =>
+        {
+            var bytes = message.Span;
+
+            if (bytes.Length < 16 || BinaryPrimitives.ReadInt32BigEndian(bytes) != bytes.Length - 4
+                || BinaryPrimitives.ReadUInt16BigEndian(bytes[4..]) != 222
+                || BinaryPrimitives.ReadInt32BigEndian(bytes[6..]) != delivered
+                || BinaryPrimitives.ReadUInt16BigEndian(bytes[10..]) != 4 || !bytes[12..16].SequenceEqual("test"u8)) {
+                throw new InvalidOperationException("Wrong chat packet or delivery order");
+            }
+
+            delivered++;
+        };
+        owned?.SetValue(sender, check);
+        sender.SendCallback = args =>
+        {
+            check(args.MemoryBuffer.Slice(args.Offset, args.Count));
+
+            return false;
+        };
         Measure("500 small GameClient.Send calls", 1000, () =>
         {
+            delivered = 0;
+
             for (var i = 0; i < 500; i++) {
-                users.Clients[0].Send(new ChatComposer(i, "test", 0, 2, 0));
+                sender.Send(new ChatComposer(i, "test", 0, 2, 0));
+            }
+
+            if (delivered != 500) {
+                throw new InvalidOperationException("Missing chat packets");
             }
         });
+        sender.SendCallback = callback;
+        owned?.SetValue(sender, accept);
         Measure("500 avatar packet to 500 recipients", 30, () => users.Room.SendPacket(new UserUpdateComposer(RoomUserStatusSnapshot.Capture(users.Users))));
         Measure("500 avatar status updates to 500 recipients", 30, () =>
         {

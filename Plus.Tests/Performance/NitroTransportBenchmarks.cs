@@ -113,12 +113,22 @@ public sealed class NitroTransportBenchmarks
             BinaryPrimitives.WriteInt32BigEndian(request.AsSpan(6), (client + 1) << 16 | (first + index));
             var start = Stopwatch.GetTimestamp();
             await socket.SendAsync(request.AsMemory(), WebSocketMessageType.Binary, true, token);
-            var received = await socket.ReceiveAsync(response.AsMemory(), token);
+            var count = 0;
+            ValueWebSocketReceiveResult received;
+
+            do {
+                received = await socket.ReceiveAsync(response.AsMemory(count), token);
+                count += received.Count;
+
+                if (received.MessageType != WebSocketMessageType.Binary || count == response.Length && !received.EndOfMessage) {
+                    Assert.Fail($"Client {client} got an invalid echo for pair {first + index}.");
+                }
+            } while (!received.EndOfMessage);
+
             samples[index] = Stopwatch.GetElapsedTime(start).TotalMicroseconds;
 
-            if (received.MessageType != WebSocketMessageType.Binary || !received.EndOfMessage
-                || received.Count != request.Length || !response.AsSpan().SequenceEqual(request)) {
-                Assert.Fail($"Client {client} got a wrong reply to pair {first + index}: {received.MessageType}, {received.Count} bytes, {Convert.ToHexString(response)}");
+            if (!response.AsSpan(0, count).SequenceEqual(request)) {
+                Assert.Fail($"Client {client} got a wrong reply to pair {first + index}: {Convert.ToHexString(response.AsSpan(0, count))}");
             }
         }
     }

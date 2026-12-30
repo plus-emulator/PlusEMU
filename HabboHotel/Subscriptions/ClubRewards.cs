@@ -1,6 +1,5 @@
 using System.Data;
 using System.Globalization;
-using Dapper;
 using Plus.Core.Settings;
 using Plus.Database;
 using Plus.HabboHotel.Catalog;
@@ -34,7 +33,7 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
     private IReadOnlyList<ClubGift> GiftOffers(Habbo habbo)
     {
         using var connection = database.Connection();
-        var requirements = connection.Query<(int Id, int Days)>("SELECT offer_id, days_required FROM club_gift_offers WHERE enabled = 1 AND days_required >= 0").ToDictionary(row => row.Id, row => row.Days);
+        var requirements = ClubRewardStore.GiftRequirements(connection);
 
         return catalog.Pages.Where(page => page.CanOpen(habbo)).SelectMany(page => page.Offers.Values).DistinctBy(offer => offer.Id)
             .Where(offer => requirements.ContainsKey(offer.Id) && offer.Enabled && offer.CanPurchase(habbo) && !offer.IsLimited &&
@@ -75,9 +74,7 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
         using var connection = database.Connection();
         connection.Open();
         using var transaction = connection.BeginTransaction();
-        connection.ExecuteScalar<int>("SELECT id FROM users WHERE id = @id FOR UPDATE", new { id = habbo.Id }, transaction);
-        var row = connection.QuerySingleOrDefault<ClubMembershipRow>("SELECT " + ClubMembershipRow.Columns + " FROM user_club_memberships WHERE user_id = @id FOR UPDATE", new { id = habbo.Id }, transaction);
-        var membership = row?.ToMembership();
+        var membership = ClubRewardStore.LockMembership(connection, transaction, habbo.Id);
         var now = clock.GetUtcNow();
 
         if (membership == null || !membership.Active(now) ||
@@ -86,24 +83,22 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
         }
 
         // Recheck enabled state under the transaction as well as the catalog snapshot.
-        var required = connection.ExecuteScalar<int?>("SELECT days_required FROM club_gift_offers WHERE offer_id = @id AND enabled = 1 FOR UPDATE", new { id = gift.Offer.Id }, transaction);
+        var required = ClubRewardStore.LockGiftOffer(connection, transaction, gift.Offer.Id);
 
         if (required == null || required < 0 || membership.Elapsed(now) / ClubMembership.Day < required) {
             return null;
         }
 
-        connection.Execute("INSERT INTO club_gift_claims (user_id, gift_number, offer_id, claimed_at) VALUES (@id, @number, @offer, @now)",
-            new { id = habbo.Id, number = membership.GiftsClaimed + 1, offer = gift.Offer.Id, now = now.UtcDateTime }, transaction);
+        ClubRewardStore.RecordGift(connection, transaction, habbo.Id, membership.GiftsClaimed + 1, gift.Offer.Id, now);
 
         var definition = gift.Offer.Definition!;
 
         for (var i = 0; i < gift.Offer.Amount; i++) {
-            var id = connection.ExecuteScalar<uint>("INSERT INTO items (user_id, base_item, extra_data) VALUES (@user, @item, ''); SELECT LAST_INSERT_ID()",
-                new { user = habbo.Id, item = definition.Id }, transaction);
+            var id = ClubRewardStore.CreateGiftItem(connection, transaction, habbo.Id, definition.Id);
             received.Add(new InventoryItem { Id = id, OwnerId = (uint)habbo.Id, Definition = definition });
         }
 
-        connection.Execute("UPDATE user_club_memberships SET gifts_claimed = gifts_claimed + 1 WHERE user_id = @id", new { id = habbo.Id }, transaction);
+        ClubRewardStore.IncrementGiftsClaimed(connection, transaction, habbo.Id);
         transaction.Commit();
         // Refresh only the membership holder; the caller publishes the gift and updated status.
         permissions.Refresh(habbo.Id);
@@ -118,7 +113,7 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
     internal static void RecordSpending(IDbConnection connection, IDbTransaction? transaction, int userId, int credits, DateTimeOffset now, bool member)
     {
         if (member && credits > 0) {
-            connection.Execute("INSERT INTO club_credit_spending (user_id, credits, spent_at) VALUES (@userId, @credits, @now)", new { userId, credits, now = now.UtcDateTime }, transaction);
+            ClubRewardStore.RecordSpending(connection, transaction, userId, credits, now);
         }
     }
     public bool Charge(Habbo habbo, int credits, int points = 0, int pointsType = ActivityPointType.Duckets, Func<IDbConnection, IDbTransaction, bool>? deliver = null, bool kickbackEligible = true)
@@ -143,9 +138,7 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
         var membership = habbo.Access.Membership;
         var streak = membership.Active(now) && membership.StartedAt is { } running ? (int)(ClubMembership.WholeSeconds(now - running) / ClubMembership.Day) : 0;
         using var connection = database.Connection();
-        var spent = connection.ExecuteScalar<long>("SELECT COALESCE(SUM(credits), 0) FROM club_credit_spending WHERE user_id = @id AND spent_at >= @start AND spent_at < @end", new { id = habbo.Id, start, end = NextPayday(now).UtcDateTime });
-        var rewarded = connection.ExecuteScalar<long>("SELECT COALESCE(SUM(streak_bonus + spending_bonus), 0) FROM club_paydays WHERE user_id = @id AND paid = 1", new { id = habbo.Id });
-        var missed = connection.ExecuteScalar<long>("SELECT COALESCE(SUM(streak_bonus + spending_bonus), 0) FROM club_paydays WHERE user_id = @id AND paid = 0", new { id = habbo.Id });
+        var (spent, rewarded, missed) = ClubRewardStore.KickbackTotals(connection, habbo.Id, start, NextPayday(now).UtcDateTime);
 
         return new(streak, membership.FirstStartedAt is { } first ? first.ToString("dd-MM-yyyy", CultureInfo.InvariantCulture) : "", Percentage,
             (int)Math.Min(int.MaxValue, missed), (int)Math.Min(int.MaxValue, rewarded), (int)Math.Min(int.MaxValue, spent), StreakBonus(streak), SpendingBonus(spent, Percentage), (int)((NextPayday(now) - now).TotalMinutes));
@@ -155,11 +148,11 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
     {
         var now = clock.GetUtcNow();
         using var connection = database.Connection();
-        var members = connection.Query<IntervalStartRow>("SELECT user_id AS UserId, MIN(started_at) AS Started FROM club_membership_intervals GROUP BY user_id").ToArray();
+        var members = ClubRewardStore.MembershipStarts(connection);
 
         foreach (var member in members) {
             var due = NextPayday(member.Started);
-            var last = connection.ExecuteScalar<DateTimeOffset?>("SELECT MAX(payday) FROM club_paydays WHERE user_id = @id", new { id = member.UserId });
+            var last = ClubRewardStore.LastPayday(connection, member.UserId);
 
             if (last is { } previous) {
                 due = previous.AddMonths(1);
@@ -172,12 +165,6 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
         }
     }
 
-    private sealed class IntervalStartRow
-    {
-        public int UserId { get; set; }
-        public DateTimeOffset Started { get; set; }
-    }
-
     private void Pay(int userId, DateTimeOffset payday)
     {
         using var account = sessionGate.Enter(userId);
@@ -186,19 +173,18 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
         using var transaction = connection.BeginTransaction();
         var due = payday.UtcDateTime;
 
-        if (connection.ExecuteScalar<int?>("SELECT id FROM users WHERE id = @userId FOR UPDATE", new { userId }, transaction) == null ||
-            connection.ExecuteScalar<int>("SELECT COUNT(*) FROM club_paydays WHERE user_id = @userId AND payday = @due", new { userId, due }, transaction) > 0) {
+        if (!ClubRewardStore.LockForPayday(connection, transaction, userId, due)) {
             return;
         }
 
-        var interval = connection.ExecuteScalar<DateTimeOffset?>("SELECT MIN(started_at) FROM club_membership_intervals WHERE user_id = @userId AND started_at <= @due AND expires_at > @due", new { userId, due }, transaction);
-        var spent = connection.ExecuteScalar<long>("SELECT COALESCE(SUM(credits), 0) FROM club_credit_spending WHERE user_id = @userId AND spent_at >= @start AND spent_at < @due", new { userId, start = payday.AddMonths(-1).UtcDateTime, due }, transaction);
+        var interval = ClubRewardStore.ActiveSince(connection, transaction, userId, due);
+        var spent = ClubRewardStore.Spending(connection, transaction, userId, payday.AddMonths(-1).UtcDateTime, due);
         var streak = interval is { } started ? (int)(ClubMembership.WholeSeconds(payday - started) / ClubMembership.Day) : 0;
         var streakBonus = StreakBonus(streak);
         var spendingBonus = SpendingBonus(spent, Percentage);
         var paid = interval.HasValue;
         var reward = paid ? (int)Math.Min(int.MaxValue, (long)streakBonus + spendingBonus) : 0;
-        connection.Execute("INSERT INTO club_paydays (user_id, payday, spent, streak_bonus, spending_bonus, paid) VALUES (@userId, @due, @spent, @streakBonus, @spendingBonus, @paid)", new { userId, due, spent = (int)Math.Min(int.MaxValue, spent), streakBonus, spendingBonus, paid }, transaction);
+        ClubRewardStore.RecordPayday(connection, transaction, userId, due, (int)Math.Min(int.MaxValue, spent), streakBonus, spendingBonus, paid);
         IncomeRewardStore.Add(connection, transaction, userId, IncomeRewardCategory.HabboClub, IncomeRewardType.Credits, reward);
         transaction.Commit();
 

@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
 using Plus.Core;
@@ -163,10 +162,10 @@ public sealed class LandingEffects
             return false;
         }
 
-        var linked = ReadId("SELECT `tele_two_id` FROM `room_items_tele_links` WHERE `tele_one_id` = @id LIMIT 1", item.Id);
+        var linked = LandingArrowStore.LinkedItem(_database, item.Id);
         var target = _room.GetRoomItemHandler().GetItem(linked);
         var roomId = linked == 0 ? 0 : target != null ? _room.RoomId
-            : ReadId("SELECT `room_id` FROM `items` WHERE `id` = @id LIMIT 1", linked);
+            : LandingArrowStore.ItemRoom(_database, linked);
 
         if (roomId == 0) {
             actor.UnlockWalking();
@@ -199,13 +198,6 @@ public sealed class LandingEffects
         habbo.TeleporterId = linked;
         _room.GetGameMap().Navigation?.Remove(actor);
         _prepareRoom(habbo, roomId);
-    }
-
-    private uint ReadId(string sql, uint id)
-    {
-        using var connection = _database.Connection();
-
-        return connection.QuerySingleOrDefault<uint?>(sql, new { id }) ?? 0;
     }
 
     private void ApplyGames(RoomUser actor, Location location)

@@ -256,7 +256,7 @@ public abstract class GameClient
     internal void EndLogin()
     {
         lock (_lifecycle) {
-            if (_loginDeadline?.EndLogin() != true || IsAuthenticated) {
+            if (_closed.IsCancellationRequested || _loginDeadline?.EndLogin() != true || IsAuthenticated) {
                 return;
             }
 
@@ -271,7 +271,7 @@ public abstract class GameClient
     {
         try {
             lock (_lifecycle) {
-                if (IsAuthenticated || _loginDeadline?.TryExtend() == true) {
+                if (_closed.IsCancellationRequested || IsAuthenticated || _loginDeadline?.TryExtend() == true) {
                     return;
                 }
 

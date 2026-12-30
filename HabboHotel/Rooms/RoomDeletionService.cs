@@ -36,12 +36,31 @@ public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager
         }
 
         try {
+            var returns = new Dictionary<int, List<Item>>();
+
             foreach (var item in items) {
                 try {
-                    ReturnFurniture(handler, item, owners.GetValueOrDefault(item.Id));
+                    var ownerId = owners.GetValueOrDefault(item.Id);
+
+                    if (Detach(handler, item, ownerId)) {
+                        if (!returns.TryGetValue(ownerId, out var batch)) {
+                            returns.Add(ownerId, batch = []);
+                        }
+
+                        batch.Add(item);
+                    }
                 }
                 catch (Exception error) {
                     logger?.LogError(error, "Could not return item {ItemId} after deleting room {RoomId}", item.Id, roomId);
+                }
+            }
+
+            foreach (var (ownerId, batch) in returns) {
+                try {
+                    Publish(ownerId, batch);
+                }
+                catch (Exception error) {
+                    logger?.LogError(error, "Could not update inventory for owner {OwnerId} after deleting room {RoomId}", ownerId, roomId);
                 }
             }
         }
@@ -50,7 +69,7 @@ public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager
         }
     }
 
-    private void ReturnFurniture(RoomItemHandling handler, Item item, int ownerId)
+    private bool Detach(RoomItemHandling handler, Item item, int ownerId)
     {
         if (Music.RoomMusicDefinition.IsPlayer(item.Definition)) {
             item.LegacyDataString = "0";
@@ -60,19 +79,46 @@ public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager
         var owner = client?.GetHabbo();
         var inventory = owner?.Id == ownerId ? owner.Inventory : null;
 
-        if (!handler.RemoveFurniture(inventory == null ? null! : client!, item, transfer: null) || ownerId <= 0 || item.OwnerId != ownerId) {
-            return;
-        }
+        return handler.RemoveFurniture(inventory == null ? null! : client!, item, transfer: null)
+            && ownerId > 0 && item.OwnerId == ownerId;
+    }
+
+    private void Publish(int ownerId, List<Item> batch)
+    {
+        GameClient? client;
+        var added = 0;
 
         using (accounts.Enter(ownerId)) {
             client = clients.GetClientByUserId(ownerId);
-            owner = client?.GetHabbo();
+            var owner = client?.GetHabbo();
 
-            if (owner?.Id != ownerId || owner.Inventory?.Furniture.AddItem(item.ToInventoryItem()) != true) {
+            if (client == null || owner?.Id != ownerId || owner.Inventory == null) {
                 return;
+            }
+
+            // A clear or a login can finish between the room commit and the account gate.
+            var available = store.AvailableReturnedIds(ownerId, batch.Select(item => item.Id).ToArray());
+
+            lock (owner.WalletSync) {
+                if (owner.AccessClosed || !ReferenceEquals(client.GetHabbo(), owner)) {
+                    return;
+                }
+
+                foreach (var item in batch) {
+                    if (available.Contains(item.Id) && owner.Inventory.Furniture.AddItem(item.ToInventoryItem())) {
+                        added++;
+                    }
+                }
             }
         }
 
-        client!.Send(new FurniListUpdateComposer());
+        for (var i = 0; i < added; i++) {
+            try {
+                client.Send(new FurniListUpdateComposer());
+            }
+            catch (Exception error) {
+                logger?.LogError(error, "Could not notify owner {OwnerId} of returned furniture", ownerId);
+            }
+        }
     }
 }

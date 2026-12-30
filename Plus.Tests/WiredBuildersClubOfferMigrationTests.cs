@@ -81,7 +81,7 @@ public sealed class WiredBuildersClubOfferMigrationTests
             Assert.Contains($"({offer},'{key}',{credits},0,0,0,1,1,'')", fresh);
         }
 
-        Assert.Equal(0, Regex.Matches(fresh, @"\(19000003\d\d,'(wf_act_set_highlight|wf_act_set_visibility|wf_trg_room_initializes|wf_var_pointer|wf_xtra_var_import|wf_xtra_var_share|wf_label|wf_xtra_var_leaderboard)'").Count);
+        Assert.Empty(Regex.Matches(fresh, @"\(19000003\d\d,'(wf_act_set_highlight|wf_act_set_visibility|wf_trg_room_initializes|wf_var_pointer|wf_xtra_var_import|wf_xtra_var_share|wf_label|wf_xtra_var_leaderboard)'"));
         Assert.Contains("'WIRED Effect: Set Highlight'", fresh);
         Assert.Contains("'WIRED Effect: Set Visibility'", fresh);
         Assert.DoesNotContain("Set Furni Highlight'", fresh);

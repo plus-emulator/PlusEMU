@@ -426,6 +426,7 @@ public partial class PlacedFurniRoomTests
         Set("_roomItemHandling", new RoomItemHandling(_room, store, TestRoomItemMetadataStore.Instance, TestGameClientManager.Empty, TestLanguageManager.RoomItems, TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
         _room.GetRoomItemHandler().LoadFurniture([ItemLoader.ReadRoomItem(row, RoomId, definition)]);
         var tile = _room.GetRoomItemHandler().GetItem(10);
+        Assert.NotNull(tile);
         Assert.Equal("200;1", tile.LegacyDataString);
         typeof(RoomItemHandling).GetMethod("SaveFurniture", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(_room.GetRoomItemHandler(), null);
@@ -435,7 +436,7 @@ public partial class PlacedFurniRoomTests
         // The persistent prefix and physical altitude survive another real room load.
         row["extra_data"] = saved.ExtraData!;
         _room.GetRoomItemHandler().LoadFurniture([ItemLoader.ReadRoomItem(row, RoomId, definition)]);
-        Assert.Equal("200;1", _room.GetRoomItemHandler().GetItem(10).LegacyDataString);
+        Assert.Equal("200;1", Assert.IsType<Item>(_room.GetRoomItemHandler().GetItem(10)).LegacyDataString);
     }
 
 
@@ -1007,7 +1008,7 @@ public partial class PlacedFurniRoomTests
         await flush.WaitAsync(TimeSpan.FromSeconds(15));
         map.FlushPlacementUpdates();
         Assert.False(sendUnderLock);
-        var entry = Assert.Single(_client.Packets.Where(packet => packet.Header == ServerPacketHeader.HeightMapComposer));
+        var entry = Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.HeightMapComposer);
         var full = new FlashIncomingPacket { Buffer = entry.Body.ToArray() };
         Assert.Equal(4, full.ReadInt());
         Assert.Equal(16, full.ReadInt());

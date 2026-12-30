@@ -79,6 +79,7 @@ public sealed class TradeSettingsDependencyTests
         var bob = fixture.Join(2, 8);
         bob.Habbo.Credits = int.MaxValue;
         var voucher = new InventoryItem { Id = 100, OwnerId = 1, Definition = new ItemDefinition { InteractionType = InteractionType.Exchange, BehaviourData = 1 } };
+        Assert.NotNull(alice.Habbo.Inventory);
         Assert.True(alice.Habbo.Inventory.Furniture.AddItem(voucher));
         var trade = fixture.Start(alice, bob);
         trade.Users[0].OfferedItems.Add(voucher.Id, voucher);
@@ -145,6 +146,8 @@ public sealed class TradeSettingsDependencyTests
                 AllowMarketplaceSell = true
             }
         };
+        Assert.NotNull(alice.Habbo.Inventory);
+        Assert.NotNull(alice.Habbo.Inventory);
         Assert.True(alice.Habbo.Inventory.Furniture.AddItem(item));
         var trade = fixture.Start(alice, bob);
         trade.Users[0].OfferedItems.Add(item.Id, item);
@@ -169,6 +172,8 @@ public sealed class TradeSettingsDependencyTests
             OwnerId = 1,
             Definition = new ItemDefinition { Id = 900, Type = ItemType.Floor, SpriteId = 11, PublicName = "Chair", AllowTrade = true, AllowMarketplaceSell = true }
         };
+        Assert.NotNull(alice.Habbo.Inventory);
+        Assert.NotNull(alice.Habbo.Inventory);
         Assert.True(alice.Habbo.Inventory.Furniture.AddItem(item));
         var trade = fixture.Start(alice, bob);
         trade.Users[0].OfferedItems.Add(item.Id, item);

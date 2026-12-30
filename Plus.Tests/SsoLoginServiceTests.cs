@@ -235,7 +235,7 @@ public class SsoLoginServiceTests
         var invitations = Proxy<IGroupInvitationService>((method, args) =>
         {
             Assert.Equal(nameof(IGroupInvitationService.SendCount), method);
-            ((GameClient)args[0]!).Send(new GroupInvitationCountComposer(0));
+            Assert.IsAssignableFrom<GameClient>(Assert.Single(args ?? [])).Send(new GroupInvitationCountComposer(0));
 
             return null;
         });

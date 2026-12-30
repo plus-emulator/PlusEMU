@@ -128,7 +128,9 @@ public partial class PlacedFurniRoomTests
             _room.ChatDistance = 2;
         }
         else {
-            visitor.GetClient().GetHabbo().TentId = 77;
+            var client = visitor.GetClient();
+            Assert.NotNull(client);
+            client.GetHabbo().TentId = 77;
         }
 
         Say(visitor, "vis hello");
@@ -152,7 +154,7 @@ public partial class PlacedFurniRoomTests
 
         Say(visitor, "vis hello");
 
-        Assert.Empty(speaker.Packets.Where(packet => packet.Header == ServerPacketHeader.WhisperComposer));
+        Assert.DoesNotContain(speaker.Packets, packet => packet.Header == ServerPacketHeader.WhisperComposer);
         var whisper = Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.WhisperComposer);
         Assert.Equal(visitor.VirtualId, BinaryPrimitives.ReadInt32BigEndian(whisper.Body.AsSpan()[^21..^17]));
     }

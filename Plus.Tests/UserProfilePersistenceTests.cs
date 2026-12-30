@@ -227,7 +227,7 @@ public sealed class UserProfilePersistenceTests
             Proxy<IQuestManager>((method, args) =>
             {
                 if (method == nameof(IQuestManager.ProgressUserQuest)) {
-                    var name = (QuestType)args[1] == QuestType.ProfileChangeLook ? "look quest" : "motto quest";
+                    var name = Assert.IsType<QuestType>(args[1]) == QuestType.ProfileChangeLook ? "look quest" : "motto quest";
                     callback(name);
                     calls.Add(name);
                 }
@@ -239,7 +239,7 @@ public sealed class UserProfilePersistenceTests
             Proxy<IRewardTrackManager>((method, args) =>
             {
                 if (method == nameof(IRewardTrackManager.Progress)) {
-                    var name = (string)args[1] == RewardTrackActions.ChangeFigure ? "look reward" : "motto reward";
+                    var name = Assert.IsType<string>(args[1]) == RewardTrackActions.ChangeFigure ? "look reward" : "motto reward";
                     callback(name);
                     calls.Add(name);
                 }

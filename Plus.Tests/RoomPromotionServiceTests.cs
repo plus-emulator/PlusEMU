@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -366,7 +367,7 @@ public sealed class RoomPromotionServiceTests
     private sealed class Loader : IRoomDataLoader
     {
         public RoomData? Data { get; set; }
-        public bool TryGetData(uint roomId, out RoomData? data)
+        public bool TryGetData(uint roomId, [NotNullWhen(true)] out RoomData? data)
         {
             data = Data;
 

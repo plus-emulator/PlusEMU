@@ -304,7 +304,7 @@ public sealed class RewardTrackCampaignDatabaseTests(CampaignSchema fresh) : ICl
     [SchemaMigrationDatabaseFact]
     public async Task ANewHotelStartsWithEveryTrackOnALiveCampaign()
     {
-        var server = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(SchemaMigrationDatabaseFactAttribute.Variable));
+        var server = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require(SchemaMigrationDatabaseFactAttribute.Variable));
         var schema = "tracks_new_hotel_" + Guid.NewGuid().ToString("N");
         using var root = new MySqlConnection(server.ConnectionString);
         root.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");

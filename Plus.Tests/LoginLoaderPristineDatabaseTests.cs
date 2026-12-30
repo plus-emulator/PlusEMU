@@ -22,7 +22,7 @@ public sealed class LoginLoaderPristineDatabaseTests
     [LoginLoaderDatabaseFact]
     public void PristineInventoryBotsAndClothingMaterializeWithTheirDomainTypes()
     {
-        var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("LOGIN_LOADER_DATABASE"))
+        var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("LOGIN_LOADER_DATABASE"))
         {
             Pooling = false,
             AllowZeroDateTime = true,

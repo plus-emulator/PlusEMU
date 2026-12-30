@@ -90,7 +90,7 @@ public sealed class ScheduledCurrencyDatabaseTests
 
         public Fixture()
         {
-            var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"))
+            var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE"))
             {
                 Database = "information_schema"
             };

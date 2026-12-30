@@ -330,6 +330,7 @@ public sealed class WiredChestProtocolTests
         world.Module.Confirm(world.Client, true);
         Assert.Single(world.Store.Requests);
         Assert.False(world.Actor.IsTrading);
+        Assert.NotNull(world.Habbo.Inventory);
         Assert.Null(world.Habbo.Inventory.Furniture.GetItem(201));
         Assert.Equal(WiredEventKind.TransactionComplete, Assert.Single(world.Events).Kind);
         Assert.Equal(new WiredChestFigures(1, 1, 0, 0, 0), world.Events[0].Transaction);
@@ -360,6 +361,7 @@ public sealed class WiredChestProtocolTests
 
         Assert.Equal((int)reason, Assert.Single(world.Events).Code);
         Assert.Equal(WiredEventKind.TransactionFail, world.Events[0].Kind);
+        Assert.NotNull(world.Habbo.Inventory);
         Assert.NotNull(world.Habbo.Inventory.Furniture.GetItem(201));
         Assert.Empty(world.Store.Requests);
         Assert.False(world.Actor.IsTrading);
@@ -531,6 +533,7 @@ public sealed class WiredChestProtocolTests
         world.Module.Confirm(world.Client, false);
         world.Module.Confirm(world.Client, true);
         Assert.Equal(100, world.Habbo.Credits);
+        Assert.NotNull(world.Habbo.Inventory);
         Assert.NotNull(world.Habbo.Inventory.Furniture.GetItem(201));
         Assert.Equal(WiredEventKind.TransactionFail, Assert.Single(world.Events).Kind);
         Assert.Equal((int)WiredChestFailure.FundsGone, world.Events[0].Code);

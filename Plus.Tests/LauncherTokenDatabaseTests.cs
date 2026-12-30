@@ -81,7 +81,7 @@ public sealed class LauncherTokenDatabaseTests
         public ScratchDatabase()
         {
             SqlMapper.AddTypeHandler(new UtcDateTimeOffsetHandler());
-            _options = new(Environment.GetEnvironmentVariable("LAUNCHER_TOKEN_DATABASE")) { Pooling = false };
+            _options = new(TestDatabaseSettings.Require("LAUNCHER_TOKEN_DATABASE")) { Pooling = false };
             Connection = new(_options.ConnectionString);
             Connection.Open();
             Connection.Execute($"CREATE DATABASE `{_schema}`");

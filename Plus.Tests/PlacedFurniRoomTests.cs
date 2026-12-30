@@ -23,6 +23,7 @@ using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Instance;
 using Plus.HabboHotel.Users;
+using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Users.Inventory;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users.Inventory.Furniture;
@@ -165,15 +166,15 @@ public partial class PlacedFurniRoomTests : IDisposable
         Inventory(new InventoryItem { Id = 30, OwnerId = 99, Definition = Furni(30, InteractionType.None, WiredBoxType.None).Definition });
 
         await PlaceObject().Parse(_room, _client, ClientPacket("30 1 1 0"));
-        var placed = _room.GetRoomItemHandler().GetItem(30);
-        Assert.Null(Assert.IsType<InventoryComponent>(_client.GetHabbo().Inventory).Furniture.GetItem(30));
+        var placed = PlacedItem(30);
+        Assert.Null(FurnitureOf(_client).GetItem(30));
 
         _client.Sent.Clear();
         await PickupObject()
             .Parse(_client, ClientPacket(0, 30));
 
         Assert.Null(_room.GetRoomItemHandler().GetItem(30));
-        Assert.NotNull(Assert.IsType<InventoryComponent>(_client.GetHabbo().Inventory).Furniture.GetItem(30));
+        Assert.NotNull(FurnitureOf(_client).GetItem(30));
         Assert.Contains(ServerPacketHeader.FurniListAddComposer, _client.Sent);
         Assert.Equal((7, "owner", 7u), (placed.UserId, placed.Username, placed.OwnerId));
     }
@@ -186,7 +187,7 @@ public partial class PlacedFurniRoomTests : IDisposable
         await PlaceObject().Parse(_room, _client, ClientPacket("31 1 1 0"));
 
         Assert.Empty(_room.GetRoomItemHandler().GetWallAndFloor);
-        Assert.NotNull(Assert.IsType<InventoryComponent>(_client.GetHabbo().Inventory).Furniture.GetItem(30));
+        Assert.NotNull(FurnitureOf(_client).GetItem(30));
         Assert.Empty(_client.Sent);
     }
 
@@ -198,9 +199,15 @@ public partial class PlacedFurniRoomTests : IDisposable
 
         await new AddStickyNoteEvent(PlacementService(() => { })).Parse(_room, _client, ClientPacket(31, ":w=1,1 l=0,0 l"));
 
-        var placed = _room.GetRoomItemHandler().GetItem(31);
+        var placed = PlacedItem(31);
         Assert.Equal((7, "owner", 7u), (placed.UserId, placed.Username, placed.OwnerId));
     }
+
+    private Item PlacedItem(uint id) => Assert.IsAssignableFrom<Item>(_room.GetRoomItemHandler().GetItem(id));
+
+    private EffectsComponent OwnerEffects => Assert.IsType<EffectsComponent>(_client.GetHabbo().Effects);
+
+    private static FurnitureInventoryComponent FurnitureOf(GameClient client) => Assert.IsType<InventoryComponent>(client.GetHabbo().Inventory).Furniture;
 
     private static Item Furni(uint id, InteractionType interaction, WiredBoxType wired, ItemType type = ItemType.Floor) => new()
     {

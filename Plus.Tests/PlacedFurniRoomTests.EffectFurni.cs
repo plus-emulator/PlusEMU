@@ -691,6 +691,7 @@ public partial class PlacedFurniRoomTests
         EffectActor(0, 0);
         var bot = ExecutorAdditionalBot(1, 1, 5);
         var pet = ExecutorAdditionalBot(2, 2, 6);
+        Assert.NotNull(pet.BotData);
         pet.BotData.AiType = BotAiType.Pet;
         Tick();
 

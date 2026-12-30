@@ -213,7 +213,7 @@ public sealed class MonsterPlantStoreDatabaseTests
             root.Open();
             var schema = "plant_" + Guid.NewGuid().ToString("N");
             root.Execute($"CREATE DATABASE `{schema}`");
-            var cs = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"))
+            var cs = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE"))
             {
                 Database = schema,
                 AllowZeroDateTime = true,

@@ -59,8 +59,8 @@ public partial class PlacedFurniRoomTests
         Assert.True(_room.GetWired().TryUseCounter(timer, 1));
 
         Assert.Equal("0", counter.LegacyDataString);
-        Assert.Single(_client.Packets.Where(packet => packet.Header == ServerPacketHeader.ObjectsDataUpdateComposer
-            && DataItems(packet.Body).Any(item => item.Id == 10)));
+        Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectsDataUpdateComposer
+            && DataItems(packet.Body).Any(item => item.Id == 10));
     }
 
     [Fact]

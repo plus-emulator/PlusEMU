@@ -192,7 +192,7 @@ public sealed class MessengerFriendMutationDatabaseTests(MessengerFriendSchema s
         Assert.Equal(1, Scalar("SELECT COUNT(*) FROM messenger_requests WHERE from_id = 9402 AND to_id = 9401"));
         Assert.Equal(0, Scalar("SELECT COUNT(*) FROM messenger_friendships WHERE user_one_id = 9402"));
         Assert.True(Assert.IsType<HabboMessenger>(acceptor.Messenger).Requests.ContainsKey(9402));
-        Assert.Empty(acceptor.Messenger.Friends.Where(pair => pair.Key == 9402));
+        Assert.DoesNotContain(acceptor.Messenger.Friends, pair => pair.Key == 9402);
     }
 
     [MessengerFriendDatabaseFact]

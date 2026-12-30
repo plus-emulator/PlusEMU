@@ -42,7 +42,7 @@ public sealed class UnusedSchemaCleanupTests
     [SchemaMigrationDatabaseFact]
     public async Task ANewHotelStartsWithoutRunningAMigration()
     {
-        var server = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(SchemaMigrationDatabaseFactAttribute.Variable));
+        var server = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require(SchemaMigrationDatabaseFactAttribute.Variable));
         var schema = "unused_schema_start_" + Guid.NewGuid().ToString("N");
         using var root = new MySqlConnection(server.ConnectionString);
         root.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
@@ -65,7 +65,7 @@ public sealed class UnusedSchemaCleanupTests
     [SchemaMigrationDatabaseFact]
     public async Task TheMigrationRunsOnAHotelThatAlreadyHasALaterMigration()
     {
-        var server = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(SchemaMigrationDatabaseFactAttribute.Variable));
+        var server = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require(SchemaMigrationDatabaseFactAttribute.Variable));
         var schema = "unused_schema_later_" + Guid.NewGuid().ToString("N");
         using var root = new MySqlConnection(server.ConnectionString);
         root.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");

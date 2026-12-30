@@ -33,7 +33,7 @@ public sealed class RemainingPresentationHandlerTests
         var landing = CatalogSnapshotTestSupport.Proxy<ILandingViewPresentationService>((method, args) =>
         {
             Assert.Equal("RefreshCampaign", method);
-            campaigns.Add((string)args[1]);
+            campaigns.Add(Assert.IsType<string>(args[1]));
 
             return null;
         });
@@ -139,8 +139,8 @@ public sealed class RemainingPresentationHandlerTests
         var colours = new List<(int, bool)>();
         var groups = CatalogSnapshotTestSupport.Proxy<IGroupManager>((method, args) => method switch
         {
-            "GetGroupsForUser" => (int)args[0] == 1 ? new List<Group> { group } : new List<Group>(),
-            "GetColourCode" => Colour((int)args[0], (bool)args[1]),
+            "GetGroupsForUser" => Assert.IsType<int>(args[0]) == 1 ? new List<Group> { group } : new List<Group>(),
+            "GetColourCode" => Colour(Assert.IsType<int>(args[0]), Assert.IsType<bool>(args[1])),
             _ => throw new NotSupportedException(method)
         });
         string Colour(int id, bool primary)

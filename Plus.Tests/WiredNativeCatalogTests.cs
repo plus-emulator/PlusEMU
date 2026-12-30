@@ -181,7 +181,8 @@ public sealed class WiredNativeCatalogTests(Xunit.Abstractions.ITestOutputHelper
         field.SetValue(connector, capturedConfiguration);
         Assert.Equal("old", connector.TextConnector[2]);
         Assert.True(fixture.Variables.TryCaptureNativeCatalog(out var catalog));
-        var native = Assert.Single(Own(catalog!));
+        Assert.NotNull(catalog);
+        var native = Assert.Single(Own(catalog));
         Assert.Equal(new KeyValuePair<int, string>(1, "new"), Assert.Single(native.Connector!.Value));
         WiredNativeTestSupport.InstallLegacyVariableDraft(connector, new() { Text = "1=after" });
         Assert.Equal("new", Assert.Single(native.Connector.Value).Value);
@@ -274,7 +275,8 @@ public sealed class WiredNativeCatalogTests(Xunit.Abstractions.ITestOutputHelper
         var id = WiredRoomVariables.SyntheticId(WiredVariableTarget.User, 10, 0, false)!.Value;
         fixture.AddDefinition(11, "wf_var_echo", new() { Text = "{\"variableName\":\"unreachable\",\"sourceTargetType\":0,\"sourceVariableToken\":\"custom:" + id + "\"}" });
         Assert.True(fixture.Variables.TryCaptureNativeCatalog(out var catalog));
-        Assert.Equal(7, Own(catalog!).Length); // the user definition, the quest definition and its five derived keys
+        Assert.NotNull(catalog);
+        Assert.Equal(7, Own(catalog).Length); // the user definition, the quest definition and its five derived keys
         Assert.DoesNotContain(catalog.Variables, variable => variable.Id == "user:11");
         var derived = Own(catalog).Where(variable => variable.Name.Contains('.')).ToArray();
         Assert.Equal(5, derived.Length);
@@ -595,7 +597,7 @@ public sealed class WiredNativeCatalogTests(Xunit.Abstractions.ITestOutputHelper
         fixture.AddMetadata(20, "wf_xtra_var_time_util", new() { IntParams = [1 << 10, 0] });
         fixture.AddMetadata(21, "wf_xtra_var_lvlup_system", new() { Text = "{\"mode\":1,\"stepSize\":100,\"maxLevel\":3,\"subvariables\":[0,1,6]}" });
         Assert.True(fixture.Variables.TryCaptureNativeCatalog(out var catalog));
-        var part = Assert.Single(Own(catalog!).Where(row => row.Name.Contains('.')));
+        var part = Assert.Single(Own(catalog!), row => row.Name.Contains('.'));
 
         Assert.Equal("stamp.value.year", part.Name);
         Assert.Equal(-20, part.Target);

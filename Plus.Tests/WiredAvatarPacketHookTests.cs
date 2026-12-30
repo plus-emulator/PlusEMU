@@ -64,6 +64,7 @@ public partial class WiredAvatarPacketHookTests
     {
         var world = new World(1);
         var effects = world.Client.GetHabbo().Effects;
+        Assert.NotNull(effects);
         effects.CurrentEffect = 223;
 
         world.Actions.PerformAction(world.Room, world.Client, 1);

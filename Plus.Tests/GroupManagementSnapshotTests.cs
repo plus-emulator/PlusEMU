@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Plus.Communication.Packets.Outgoing.Groups;
@@ -159,7 +160,7 @@ public sealed class GroupManagementSnapshotTests
 
     private sealed class MissingRoomLoader : IRoomDataLoader
     {
-        public bool TryGetData(uint roomId, out RoomData? data)
+        public bool TryGetData(uint roomId, [NotNullWhen(true)] out RoomData? data)
         {
             data = null;
 

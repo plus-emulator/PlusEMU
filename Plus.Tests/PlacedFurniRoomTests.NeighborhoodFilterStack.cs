@@ -72,7 +72,7 @@ public partial class PlacedFurniRoomTests
         // Furni To User: no picks, no delay, furni from the selector (200), the triggering user (0).
         await new SaveWiredEffectConfigEvent(service).Parse(_client,
             ClientPacket((int)NbAction, 0, "", 0, 0, 1, 200, 1, 0, 0, 0));
-        Assert.Empty(_client.Packets.Where(packet => packet.Header == ServerPacketHeader.WiredValidationErrorComposer));
+        Assert.DoesNotContain(_client.Packets, packet => packet.Header == ServerPacketHeader.WiredValidationErrorComposer);
         Assert.Equal(4, _client.Packets.Count(packet => packet.Header == ServerPacketHeader.HideWiredConfigComposer));
 
         owner.OnChat(0, "go", false);

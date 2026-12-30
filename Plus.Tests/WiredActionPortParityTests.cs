@@ -21,11 +21,10 @@ using Plus.HabboHotel.Rooms.PathFinding;
 using Plus.HabboHotel.Rooms.Instance;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Xunit;
-using Xunit.Abstractions;
 
 namespace Plus.Tests;
 
-public sealed partial class WiredActionPortParityTests(ITestOutputHelper output)
+public sealed partial class WiredActionPortParityTests
 {
     [Fact]
     public void NearestPlayerUsesManhattanRangeAndOrdering()
@@ -293,7 +292,7 @@ public sealed partial class WiredActionPortParityTests(ITestOutputHelper output)
         var context = Context(room, [item], [user]);
         context.Policy.Addons.Physics = new(false, new HashSet<uint>(), throughUser ? new HashSet<int> { user.VirtualId } : new HashSet<int>(), new HashSet<uint>());
         action.Execute(context);
-        var collision = Assert.Single(collisions.Where(published => published.Kind == WiredEventKind.Collision));
+        var collision = Assert.Single(collisions, published => published.Kind == WiredEventKind.Collision);
         Assert.Same(user, collision.Actor);
         Assert.Same(item, collision.EventItem);
         Assert.Equal(moves ? (3, 2) : (2, 2), (item.GetX, item.GetY));

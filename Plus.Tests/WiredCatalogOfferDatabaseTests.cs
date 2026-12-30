@@ -94,7 +94,7 @@ public sealed class WiredCatalogOfferDatabaseTests : IDisposable
 
     private MySqlConnection Open()
     {
-        var builder = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(WiredCatalogDatabaseFactAttribute.Variable));
+        var builder = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require(WiredCatalogDatabaseFactAttribute.Variable));
 
         if (!builder.Database.StartsWith("task_wired_catalog_tests_", StringComparison.Ordinal)) {
             throw new InvalidOperationException("A disposable Wired catalogue database is required.");

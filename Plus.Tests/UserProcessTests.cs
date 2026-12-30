@@ -435,7 +435,7 @@ public class UserProcessTests
     [RoomComponentDatabaseFact]
     public void DailyRespectStoreWritesDistinctCountsAndCapturedCalendarDay()
     {
-        var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"));
+        var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE"));
         var schema = "task_user_process_" + Guid.NewGuid().ToString("N")[..12];
         options.Database = "information_schema";
         using var admin = new MySqlConnection(options.ConnectionString);

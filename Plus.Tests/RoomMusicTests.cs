@@ -57,6 +57,7 @@ namespace Plus.Tests
             Assert.Empty(store.Adds);
             disc.ReleaseReservation();
             var actor = _room.GetRoomUserManager().GetRoomUserByHabbo(7);
+            Assert.NotNull(actor);
             actor.IsTrading = true;
             music.Add(_client, 31, 0);
             actor.IsTrading = false;

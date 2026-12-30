@@ -27,14 +27,14 @@ public sealed class FurnitureInventoryPersistenceTests
         var store = new RecordingStore(() =>
         {
             context.Events.Add("store");
-            Assert.NotNull(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.GetItem(7));
+            Assert.NotNull(context.Furniture.GetItem(7));
             Assert.Empty(context.Sent);
         });
 
         Assert.True(new InventoryClearService(store, context.Gate, TestGameClientManager.Empty).TryClear(context.Client, context.Room));
 
         Assert.Equal(new[] { "gate-enter", "store", "gate-exit" }, context.Events);
-        Assert.Null(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.GetItem(7));
+        Assert.Null(context.Furniture.GetItem(7));
         Assert.Equal(new uint[] { ServerPacketHeader.FurniListUpdateComposer, ServerPacketHeader.BroadcastMessageAlertComposer },
             context.Sent.Select(packet => packet.Header));
         Assert.Empty(context.Sent[0].Payload);
@@ -51,7 +51,7 @@ public sealed class FurnitureInventoryPersistenceTests
 
         Assert.Throws<InvalidOperationException>(() => new InventoryClearService(store, context.Gate, TestGameClientManager.Empty).TryClear(context.Client, context.Room));
 
-        Assert.NotNull(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.GetItem(7));
+        Assert.NotNull(context.Furniture.GetItem(7));
         Assert.Empty(context.Sent);
         Assert.Equal(new[] { "gate-enter", "store", "gate-exit" }, context.Events);
     }
@@ -67,7 +67,7 @@ public sealed class FurnitureInventoryPersistenceTests
 
         Assert.Equal(100, store.LiveCredits);
         Assert.Equal(600, context.Habbo.Credits);
-        Assert.Null(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.GetItem(7));
+        Assert.Null(context.Furniture.GetItem(7));
         Assert.Equal(new uint[] { ServerPacketHeader.FurniListUpdateComposer, ServerPacketHeader.CreditBalanceComposer,
             ServerPacketHeader.BroadcastMessageAlertComposer, ServerPacketHeader.BroadcastMessageAlertComposer }, context.Sent.Select(packet => packet.Header));
         Assert.Equal("600.0", new Plus.Communication.Flash.FlashIncomingPacket { Buffer = context.Sent[1].Payload }.ReadString());
@@ -82,12 +82,12 @@ public sealed class FurnitureInventoryPersistenceTests
         var context = Context();
         context.Habbo.Credits = int.MaxValue;
         var chest = new InventoryItem { Id = 8, OwnerId = 1, Definition = new ItemDefinition { Id = 100, Type = ItemType.Floor } };
-        Assert.True(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.AddItem(chest));
+        Assert.True(context.Furniture.AddItem(chest));
         var store = new RecordingStore { Result = new([7], [], int.MaxValue, 0, 0, 1) };
 
         Assert.True(new InventoryClearService(store, context.Gate, TestGameClientManager.Empty).TryClear(context.Client, context.Room));
 
-        var furniture = Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture;
+        var furniture = context.Furniture;
         Assert.Null(furniture.GetItem(7));
         Assert.Same(chest, furniture.GetItem(8));
         Assert.Equal(int.MaxValue, context.Habbo.Credits);
@@ -107,7 +107,7 @@ public sealed class FurnitureInventoryPersistenceTests
         var store = new RecordingStore(() =>
         {
             context.Events.Add("store");
-            Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(8));
+            Assert.NotNull(context.Furniture.GetItem(8));
             Assert.Empty(context.Sent);
         });
 
@@ -115,9 +115,9 @@ public sealed class FurnitureInventoryPersistenceTests
 
         Assert.Equal(new uint[] { 7, 8 }, store.Deleted.Order());
         Assert.Equal(new[] { "gate-enter", "store", "gate-exit" }, context.Events);
-        Assert.Null(context.Habbo.Inventory.Furniture.GetItem(7));
-        Assert.Null(context.Habbo.Inventory.Furniture.GetItem(8));
-        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(9));
+        Assert.Null(context.Furniture.GetItem(7));
+        Assert.Null(context.Furniture.GetItem(8));
+        Assert.NotNull(context.Furniture.GetItem(9));
         Assert.Equal(new uint[] { ServerPacketHeader.FurniListRemoveComposer, ServerPacketHeader.FurniListRemoveComposer }, context.Sent.Select(packet => packet.Header));
         Assert.Equal(new uint[] { 7, 8 }, context.Sent.Select(packet => (uint)new Plus.Communication.Flash.FlashIncomingPacket { Buffer = packet.Payload }.ReadInt()).Order());
     }
@@ -131,7 +131,7 @@ public sealed class FurnitureInventoryPersistenceTests
 
         Assert.True(Service(store, context).TryDelete(context.Client, [7]));
 
-        Assert.Null(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.Null(context.Furniture.GetItem(7));
     }
 
     [Fact]
@@ -139,7 +139,7 @@ public sealed class FurnitureInventoryPersistenceTests
     {
         var context = Context();
         var foreign = new InventoryItem { Id = 8, OwnerId = 2, Definition = new ItemDefinition { Id = 100, Type = ItemType.Floor } };
-        Assert.True(context.Habbo.Inventory.Furniture.AddItem(foreign));
+        Assert.True(context.Furniture.AddItem(foreign));
         var store = new RecordingStore();
         var service = Service(store, context);
 
@@ -148,7 +148,7 @@ public sealed class FurnitureInventoryPersistenceTests
         Assert.False(service.TryDelete(context.Client, []));
 
         Assert.Equal(0, store.Calls);
-        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.NotNull(context.Furniture.GetItem(7));
         Assert.Empty(context.Sent);
     }
 
@@ -162,7 +162,7 @@ public sealed class FurnitureInventoryPersistenceTests
         Assert.False(Service(store, context).TryDelete(context.Client, [7]));
 
         Assert.Equal(0, store.Calls);
-        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.NotNull(context.Furniture.GetItem(7));
         Assert.Empty(context.Sent);
     }
 
@@ -171,14 +171,14 @@ public sealed class FurnitureInventoryPersistenceTests
     {
         var context = Context();
         AddItems(context, 8);
-        Assert.True(context.Habbo.Inventory.Furniture.GetItem(8)!.TryReserve());
+        Assert.True(Assert.IsType<InventoryItem>(context.Furniture.GetItem(8)).TryReserve());
         var store = new RecordingStore();
 
         Assert.False(Service(store, context).TryDelete(context.Client, [7, 8]));
 
         Assert.Equal(0, store.Calls);
-        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(7));
-        Assert.True(context.Habbo.Inventory.Furniture.GetItem(7)!.TryReserve());
+        Assert.NotNull(context.Furniture.GetItem(7));
+        Assert.True(Assert.IsType<InventoryItem>(context.Furniture.GetItem(7)).TryReserve());
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed class FurnitureInventoryPersistenceTests
         Assert.False(Service(store, context).TryDelete(context.Client, [7]));
 
         Assert.Equal(1, store.Calls);
-        Assert.NotNull(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.NotNull(context.Furniture.GetItem(7));
         Assert.Empty(context.Sent);
     }
 
@@ -227,7 +227,7 @@ public sealed class FurnitureInventoryPersistenceTests
     private static void AddItems(TestContext context, params uint[] ids)
     {
         foreach (var id in ids) {
-            Assert.True(context.Habbo.Inventory.Furniture.AddItem(new InventoryItem { Id = id, OwnerId = (uint)context.Habbo.Id, Definition = new ItemDefinition { Id = 100, Type = ItemType.Floor } }));
+            Assert.True(context.Furniture.AddItem(new InventoryItem { Id = id, OwnerId = (uint)context.Habbo.Id, Definition = new ItemDefinition { Id = 100, Type = ItemType.Floor } }));
         }
     }
 
@@ -243,7 +243,7 @@ public sealed class FurnitureInventoryPersistenceTests
         Assert.False(new InventoryClearService(store, context.Gate, TestGameClientManager.Empty).TryClear(context.Client, context.Room));
 
         Assert.Equal(0, store.Calls);
-        Assert.NotNull(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.GetItem(7));
+        Assert.NotNull(context.Furniture.GetItem(7));
         Assert.Empty(context.Sent);
     }
 
@@ -320,7 +320,7 @@ public sealed class FurnitureInventoryPersistenceTests
             await started.Task;
             Assert.False(worker.Wait(TimeSpan.FromMilliseconds(100)));
             Assert.Equal(0, store.Calls);
-            Assert.NotNull(Assert.IsType<InventoryComponent>(context.Habbo.Inventory).Furniture.GetItem(7));
+            Assert.NotNull(context.Furniture.GetItem(7));
             Assert.Empty(context.Sent);
         }
         finally {
@@ -336,7 +336,7 @@ public sealed class FurnitureInventoryPersistenceTests
 
         Assert.True(await worker!.WaitAsync(TimeSpan.FromSeconds(30)));
         Assert.Equal(1, store.Calls);
-        Assert.Null(context.Habbo.Inventory.Furniture.GetItem(7));
+        Assert.Null(context.Furniture.GetItem(7));
         Assert.Equal(2, context.Sent.Count);
     }
 
@@ -411,7 +411,7 @@ public sealed class FurnitureInventoryPersistenceTests
                 new InventoryClearService(store, failedClear.Gate, TestGameClientManager.Empty).TryClear(failedClear.Client, failedClear.Room)));
             Assert.Equal(new uint[] { 10, 11, 12 }, await connection.QueryAsync<uint>(
                 "SELECT id FROM items WHERE user_id=1 AND room_id=0 ORDER BY id"));
-            Assert.NotNull(Assert.IsType<InventoryComponent>(failedClear.Habbo.Inventory).Furniture.GetItem(10));
+            Assert.NotNull(failedClear.Furniture.GetItem(10));
             Assert.Empty(failedClear.Sent);
             await connection.ExecuteAsync("DROP TRIGGER fail_inventory_clear");
 
@@ -425,7 +425,7 @@ public sealed class FurnitureInventoryPersistenceTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => Task.Run(() =>
                 new InventoryClearService(store, missingOwner.Gate, TestGameClientManager.Empty).TryClear(missingOwner.Client, missingOwner.Room)));
             Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM items WHERE id=14 AND user_id=2 AND room_id=0"));
-            Assert.NotNull(Assert.IsType<InventoryComponent>(missingOwner.Habbo.Inventory).Furniture.GetItem(14));
+            Assert.NotNull(missingOwner.Furniture.GetItem(14));
             Assert.Empty(missingOwner.Sent);
 
             // A photo's image record must survive a relog, or it is placed without its image.
@@ -679,7 +679,10 @@ public sealed class FurnitureInventoryPersistenceTests
     }
 
     private sealed record TestContext(Room Room, RoomUser RoomUser, Habbo Habbo, GameClient Client,
-        List<(uint Header, byte[] Payload)> Sent, List<string> Events, RecordingGate Gate);
+        List<(uint Header, byte[] Payload)> Sent, List<string> Events, RecordingGate Gate)
+    {
+        public FurnitureInventoryComponent Furniture => Assert.IsType<InventoryComponent>(Habbo.Inventory).Furniture;
+    }
 
     private sealed class RecordingStore(Action? before = null) : IInventoryClearStore
     {

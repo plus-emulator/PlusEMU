@@ -52,11 +52,12 @@ public partial class PlacedFurniRoomTests
         await PickupObject().Parse(_client, ClientPacket(2, 30));
 
         var picked = Assert.IsType<InventoryComponent>(_client.GetHabbo().Inventory).Furniture.GetItem(30);
+        Assert.NotNull(picked);
         Assert.Equal(5, picked.GroupId);
 
         await PlaceObject().Parse(_room, _client, ClientPacket("30 2 2 0"));
 
-        Assert.Equal(5, _room.GetRoomItemHandler().GetItem(30).GroupId);
+        Assert.Equal(5, PlacedItem(30).GroupId);
     }
 
     [Fact]

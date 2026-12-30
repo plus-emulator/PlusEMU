@@ -33,7 +33,9 @@ public sealed class WiredGroupDependencyTests
         var groups = new TestGroupManager(id => { lookups++; return id == group.Id ? group : null; });
         var fixture = new Fixture(groups, group);
         var badge = (Plus.HabboHotel.Users.HabboStats)RuntimeHelpers.GetUninitializedObject(typeof(Plus.HabboHotel.Users.HabboStats));
-        fixture.Member.GetClient().GetHabbo().HabboStats = badge;
+        var client = fixture.Member.GetClient();
+        Assert.NotNull(client);
+        client.GetHabbo().HabboStats = badge;
         badge.FavouriteGroupId = group.Id;
         var selector = fixture.Selector([0, 0, 0, 0]);
         var addon = fixture.Addon();

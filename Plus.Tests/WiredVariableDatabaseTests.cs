@@ -448,7 +448,7 @@ public sealed class WiredVariableDatabaseTests
                     return false;
                 }
             })));
-            Assert.Single(firstSaves.Where(x => x));
+            Assert.Single(firstSaves, x => x);
             Assert.Equal(1, firstSaveModules.Sum(x => x.DrainChanges().Count));
             Assert.Equal("first" + Array.IndexOf(firstSaves, true), directory.Find(firstSaveItem)!.Name);
             Assert.Equal(0, store.Read(new(firstSaveItem, WiredVariableTarget.Global, 0))!.Value);

@@ -12,7 +12,7 @@ public sealed class RoomLoaderPristineDatabaseTests
     public void PristineBotAndPetRowsMaterializeWithTheirDomainTypes()
     {
         SqlMapper.AddTypeHandler(new UtcDateTimeOffsetHandler());
-        var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"))
+        var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE"))
         {
             Pooling = false,
             AllowZeroDateTime = true,

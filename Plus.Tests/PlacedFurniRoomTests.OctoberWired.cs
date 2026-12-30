@@ -83,13 +83,13 @@ public partial class PlacedFurniRoomTests
 
         wired.OnEvent(trigger.Item);
         wired.OnEvent(show.Item);
-        Assert.Empty(_client.Packets.Where(packet => packet.Header is ServerPacketHeader.ObjectsDataUpdateComposer or ServerPacketHeader.ObjectUpdateComposer));
+        Assert.DoesNotContain(_client.Packets, packet => packet.Header is ServerPacketHeader.ObjectsDataUpdateComposer or ServerPacketHeader.ObjectUpdateComposer);
         wired.FlushFlashes();
 
         var batch = Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectsDataUpdateComposer);
         var input = new Plus.Communication.Flash.FlashIncomingPacket { Buffer = batch.Body };
         Assert.Equal(2, input.ReadInt());
-        Assert.Empty(_client.Packets.Where(packet => packet.Header == ServerPacketHeader.ObjectUpdateComposer));
+        Assert.DoesNotContain(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectUpdateComposer);
     }
 
     // A box flash goes out with the chat that fired it. A second stack fired 200 ms later flashes at once, not on a shared 500 ms room interval.

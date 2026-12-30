@@ -66,7 +66,7 @@ namespace Plus.Tests
             var offer = Assert.IsType<CalendarOffer>(store.Find("configured", now));
             var reward = Assert.Single(offer.Rewards);
             var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => store.Claim(7, offer.Campaign, reward, 6, false, now, 13, 24, 35, "TEST"))));
-            Assert.Single(results.Where(result => result != null));
+            Assert.Single(results, result => result != null);
             Assert.Equal(1, fixture.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items"));
             fixture.Connection.Execute("UPDATE campaign_calendar_rewards SET credits=9 WHERE id=2");
             Assert.Null(store.Claim(7, offer.Campaign, reward, 5, false, now, 22, 28, 40, "TEST"));
@@ -111,7 +111,7 @@ namespace Plus.Tests
             public Database()
             {
                 SqlMapper.AddTypeHandler(new UtcDateTimeOffsetHandler());
-                _options = new(Environment.GetEnvironmentVariable("CAMPAIGN_CALENDAR_DATABASE")) { Pooling = false, AllowZeroDateTime = true, ConvertZeroDateTime = true };
+                _options = new(TestDatabaseSettings.Require("CAMPAIGN_CALENDAR_DATABASE")) { Pooling = false, AllowZeroDateTime = true, ConvertZeroDateTime = true };
                 Connection = new(_options.ConnectionString);
                 Connection.Open();
                 Connection.Execute($"CREATE DATABASE `{_schema}`");

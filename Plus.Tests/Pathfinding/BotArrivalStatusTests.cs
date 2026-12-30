@@ -77,6 +77,7 @@ public partial class PlacedFurniRoomTests
 
     private static void SendBot(RoomUser bot, HabboHotel.Items.Item item, WiredBotTargets targets)
     {
+        Assert.NotNull(bot.BotData);
         bot.BotData.ForcedUserTargetMovement = 0;
         bot.BotData.ForcedMovement = true;
         bot.BotData.TargetCoordinate = new(item.GetX, item.GetY);

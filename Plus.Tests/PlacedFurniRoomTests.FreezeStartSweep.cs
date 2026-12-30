@@ -24,7 +24,7 @@ public partial class PlacedFurniRoomTests
         freeze.AddExitTile(exit);
         var spectator = Viewer(2, 1);
         _room.GetGameMap().AddUserToMap(spectator, spectator.Coordinate);
-        _client.GetHabbo().Effects.Init(_client.GetHabbo());
+        OwnerEffects.Init(_client.GetHabbo());
         FreezePlayer(SecondFreezeUser(1, 1), Team.Red);
         FreezePlayer(ThirdFreezeUser(3, 3), Team.Blue);
         _client.Packets.Clear();
@@ -53,7 +53,7 @@ public partial class PlacedFurniRoomTests
     {
         FreezeTile(10, 1, 1);
         var spectator = Viewer(3, 3);
-        _client.GetHabbo().Effects.Init(_client.GetHabbo());
+        OwnerEffects.Init(_client.GetHabbo());
         FreezePlayer(SecondFreezeUser(1, 1), Team.Red);
         FreezePlayer(ThirdFreezeUser(3, 2), Team.Blue);
         _client.Packets.Clear();

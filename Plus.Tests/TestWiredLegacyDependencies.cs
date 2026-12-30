@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
@@ -15,7 +16,7 @@ internal sealed class TestWiredCommands : ICommandManager
         throw new InvalidOperationException("Unexpected command registration.");
     public void LogCommand(int userId, string data, string? machineId) =>
         throw new InvalidOperationException("Unexpected command logging.");
-    public bool TryGetCommand(string command, out ICommandBase? chatCommand) =>
+    public bool TryGetCommand(string command, [NotNullWhen(true)] out ICommandBase? chatCommand) =>
         throw new InvalidOperationException("Unexpected command lookup.");
 }
 

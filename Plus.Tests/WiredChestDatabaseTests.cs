@@ -144,8 +144,8 @@ public sealed class WiredChestDatabaseTests
         var requests = new[] { 1, 2 }.Select(user => fixture.Request(user, 100, 101) with
         { Wired = true, Reward = [new(10), new(1, new(false, 44))] }).ToArray();
         var results = await Task.WhenAll(requests.Select(request => Task.Run(() => fixture.Store.Transfer(request))));
-        Assert.Single(results.Where(result => result.Succeeded));
-        Assert.Single(results.Where(result => result.Failure == WiredChestFailure.FundsGone));
+        Assert.Single(results, result => result.Succeeded);
+        Assert.Single(results, result => result.Failure == WiredChestFailure.FundsGone);
         Assert.Equal(0, fixture.Connection.QuerySingle<int>("SELECT coins FROM wired_chests WHERE item_id=101"));
         Assert.Equal(210, fixture.Connection.QuerySingle<int>("SELECT SUM(credits) FROM users"));
         Assert.Equal(0, fixture.Connection.QuerySingle<int>("SELECT COUNT(*) FROM items WHERE chest_item_id=100"));

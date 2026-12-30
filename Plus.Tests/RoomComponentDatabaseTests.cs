@@ -360,6 +360,46 @@ public sealed class RoomComponentDatabaseTests
         }
     }
 
+    [RoomComponentDatabaseFact]
+    public void FullAndPartialChatlogBatchesPreserveOrderAndUtcTimes()
+    {
+        using var connection = new MySqlConnection(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"));
+        connection.Open();
+        var schema = "room_component_" + Guid.NewGuid().ToString("N");
+        connection.Execute($"CREATE DATABASE `{schema}`");
+
+        try {
+            connection.Execute($"USE `{schema}`");
+            connection.Execute("""
+                CREATE TABLE chatlogs (
+                    id INT AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, room_id INT UNSIGNED NOT NULL,
+                    message TEXT NOT NULL, `timestamp` DATETIME(6) NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+            var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")!) { Database = schema };
+            var probe = new ModernWiredDatabaseProbe.ProbeDatabase(options.ConnectionString);
+            var chatlogs = new Plus.HabboHotel.Rooms.Chat.Logs.ChatlogManager(probe);
+            var at = new DateTimeOffset(2026, 8, 1, 15, 20, 0, TimeSpan.FromHours(2));
+            var entries = Enumerable.Range(1, 13).Select(i => new Plus.HabboHotel.Rooms.Chat.Logs.ChatlogEntry(
+                i, (uint)(42 + i), $"line {i} ' ; @room0 \\ ☺", at.AddMicroseconds(i))).ToArray();
+
+            foreach (var entry in entries) {
+                chatlogs.StoreChatlog(entry);
+            }
+
+            Assert.Equal(1, probe.Commands);
+            Assert.Equal(10, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM chatlogs"));
+            chatlogs.FlushAndSave();
+            Assert.Equal(2, probe.Commands);
+            Assert.Equal(entries.Select(e => (e.PlayerId, e.RoomId, e.Message, e.CreatedAt.UtcDateTime)),
+                connection.Query<(int, uint, string, DateTime)>("SELECT user_id, room_id, message, `timestamp` FROM chatlogs ORDER BY id"));
+        }
+        finally {
+            connection.Execute("USE information_schema");
+            connection.Execute($"DROP DATABASE `{schema}`");
+        }
+    }
+
     // `chatlogs.message` holds 65535 bytes, so a longer entry is stored cut on a character boundary.
     [RoomComponentDatabaseFact]
     public void ChatlogEntriesFitTheColumn()

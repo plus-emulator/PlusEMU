@@ -514,8 +514,8 @@ public sealed class CollectiblesHubTests
             var replies = await hotel.Mint(hotel.JohnDoe, item, wallet);
 
             Assert.Equal(
-                new[] { ServerPacketHeader.FurniListRemoveComposer, ServerPacketHeader.EmeraldBalanceComposer, ServerPacketHeader.MintCollectibleResultComposer }.Order(),
-                replies.Select(p => p.Header).Order());
+                new[] { ServerPacketHeader.FurniListRemoveComposer, ServerPacketHeader.EmeraldBalanceComposer, ServerPacketHeader.MintCollectibleResultComposer },
+                replies.Select(p => p.Header));
             Assert.Equal(1, Read(replies, ServerPacketHeader.MintCollectibleResultComposer).Short());
             Assert.Equal((int)item.Id, Read(replies, ServerPacketHeader.FurniListRemoveComposer).Int());
             Assert.Equal(50, Read(replies, ServerPacketHeader.EmeraldBalanceComposer).Int());

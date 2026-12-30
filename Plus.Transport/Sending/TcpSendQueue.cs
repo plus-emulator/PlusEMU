@@ -1,5 +1,3 @@
-using Plus.HabboHotel.GameClients;
-
 namespace Plus.Communication.Abstractions;
 
 internal enum TcpSendLimit
@@ -36,7 +34,7 @@ internal sealed class TcpSendQueue(Func<ReadOnlyMemory<byte>, CancellationToken,
                 return;
             }
 
-            var available = GameClient.SendBufferLimit - _pendingBytes - _packets.Count * WaitingPacketOverhead;
+            var available = TransportLimits.SendBufferLimit - _pendingBytes - _packets.Count * WaitingPacketOverhead;
 
             if (packet.Length > available) {
                 rejection = TcpSendLimit.Client;

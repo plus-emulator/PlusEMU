@@ -3,6 +3,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Plus.Core;
+using Plus.Core.Composition;
 using Plus.Database;
 using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.Rooms.Trading;
@@ -33,19 +34,7 @@ public sealed class PlannedShutdownWiringTests
     private static ServiceProvider Services()
     {
         var collection = new ServiceCollection();
-        var defaults = typeof(Program).GetField("_defaultTypes", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previous = defaults.GetValue(null);
-
-        try {
-            defaults.SetValue(null, new Dictionary<ServiceLifetime, IEnumerable<Type>>
-            { [ServiceLifetime.Singleton] = [], [ServiceLifetime.Scoped] = [] });
-            typeof(Program).GetMethod("AddDefaultRules", BindingFlags.Static | BindingFlags.NonPublic)!
-                .Invoke(null, [collection, typeof(Program).Assembly]);
-        }
-        finally {
-            defaults.SetValue(null, previous);
-        }
-
+        collection.AddGameServiceTypes();
         collection.RemoveAll<IDatabase>();
         collection.AddSingleton<IDatabase, UnusedDatabase>();
         collection.AddSingleton(TimeProvider.System);

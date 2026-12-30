@@ -29,9 +29,7 @@ public abstract class GameClient
     private ITimer? _loginDeadline;
     private bool _loggingIn;
     private bool _loginDeadlinePassed;
-    private long _receivedUnhandled;
-    private double _packetAllowance = PacketBurstLimit;
-    private long _packetAllowanceAt;
+    private readonly GameReceiveBudget _receiveBudget = new();
 
     public RecyclableMemoryStream? _incompleteStream;
     public Arc4? Rc4Client { get; set; }
@@ -119,29 +117,13 @@ public abstract class GameClient
 
     /// <summary>A connection that has not logged in this long after it opened is closed.</summary>
     internal static readonly TimeSpan LoginDeadline = TimeSpan.FromSeconds(30);
-    internal static readonly TimeSpan DrainTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan DrainTimeout = TransportLimits.DrainTimeout;
 
-    /// <summary>
-    /// The most received data a connection may have waiting for the packet handler, and the most its transport may
-    /// buffer: room for four of the largest game packets.
-    /// </summary>
-    internal const int ReceiveBufferLimit = 2 * 1024 * 1024;
-
-    /// <summary>
-    /// A received chunk that waits for the handler also holds its copy and async state, just under 512 bytes, so it
-    /// counts this much against <see cref="ReceiveBufferLimit"/> on top of its data.
-    /// </summary>
-    private const int WaitingChunkOverhead = 512;
-    internal const int MaxReceiveChunk = ReceiveBufferLimit - WaitingChunkOverhead;
-
-    /// <summary>The most a connection may have waiting to be sent. A client that leaves more unread is not reading.</summary>
-    internal const int SendBufferLimit = 8 * 1024 * 1024;
-
-    /// <summary>The most packets a connection may send in one burst. It earns back <see cref="PacketsPerSecond"/> each second.</summary>
-    internal const int PacketBurstLimit = 500;
-
-    internal const int PacketsPerSecond = 50;
-
+    internal const int ReceiveBufferLimit = TransportLimits.ReceiveBufferLimit;
+    internal const int MaxReceiveChunk = TransportLimits.MaxReceiveChunk;
+    internal const int SendBufferLimit = TransportLimits.SendBufferLimit;
+    internal const int PacketBurstLimit = TransportLimits.PacketBurstLimit;
+    internal const int PacketsPerSecond = TransportLimits.PacketsPerSecond;
 
     private Revision RequiredRevision => Revision ?? throw new InvalidOperationException("The client has no packet revision.");
 
@@ -353,11 +335,8 @@ public abstract class GameClient
 
     private async void Receive(long size, Func<Task> receive)
     {
-        // Each chunk waits until the one before it is handled, so a slow handler must not let the queue grow without end.
-        var cost = size + WaitingChunkOverhead;
-
         try {
-            if (Interlocked.Add(ref _receivedUnhandled, cost) > ReceiveBufferLimit) {
+            if (!_receiveBudget.AddChunk(size)) {
                 CloseOverLimit("receive queue");
 
                 return;
@@ -376,7 +355,7 @@ public abstract class GameClient
             }
         }
         finally {
-            Interlocked.Add(ref _receivedUnhandled, -cost);
+            _receiveBudget.RemoveChunk(size);
         }
     }
 
@@ -428,7 +407,7 @@ public abstract class GameClient
                     break;
                 }
 
-                if (!TryTakePacket()) {
+                if (!_receiveBudget.TryTakePacket(Clock)) {
                     CloseOverLimit("packet rate");
 
                     break;
@@ -471,22 +450,6 @@ public abstract class GameClient
         catch (Exception e) {
             _logger.LogError(e, "Error handling packet {MessageId}", messageId);
         }
-    }
-
-    // Runs under the receive lock, so it needs no lock of its own.
-    private bool TryTakePacket()
-    {
-        var now = Clock.GetTimestamp();
-        _packetAllowance = Math.Min(PacketBurstLimit, _packetAllowance + Clock.GetElapsedTime(_packetAllowanceAt, now).TotalSeconds * PacketsPerSecond);
-        _packetAllowanceAt = now;
-
-        if (_packetAllowance < 1) {
-            return false;
-        }
-
-        _packetAllowance--;
-
-        return true;
     }
 
     public Habbo GetHabbo() => _habbo!;

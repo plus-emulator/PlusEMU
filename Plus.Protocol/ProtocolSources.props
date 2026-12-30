@@ -1,0 +1,16 @@
+<Project>
+    <ItemGroup>
+        <ProtocolSource Include="Communication\Flash\FlashIncomingPacket.cs" />
+        <ProtocolSource Include="Communication\Flash\FlashOutgoingPacket.cs" />
+        <ProtocolSource Include="Communication\Flash\FlashRevision.cs" />
+        <ProtocolSource Include="Communication\Flash\PlusMemoryStream.cs" />
+        <ProtocolSource Include="Communication\Packets\CustomPacketRanges.cs" />
+        <ProtocolSource Include="Communication\Packets\Incoming\ClientPacketHeader.cs" />
+        <ProtocolSource Include="Communication\Packets\IServerPacket.cs" />
+        <ProtocolSource Include="Communication\Packets\Outgoing\IClientExtensionPacket.cs" />
+        <ProtocolSource Include="Communication\Packets\Outgoing\ServerPacketHeader.cs" />
+        <ProtocolSource Include="Communication\Packets\ProtocolErrors.cs" />
+        <ProtocolSource Include="HabboHotel\GameClients\IIncomingPacket.cs" />
+        <ProtocolSource Include="HabboHotel\GameClients\IOutgoingPacket.cs" />
+    </ItemGroup>
+</Project>

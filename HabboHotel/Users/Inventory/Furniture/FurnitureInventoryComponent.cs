@@ -9,12 +9,6 @@ using Plus.HabboHotel.Items.DataFormat;
 
 namespace Plus.HabboHotel.Users.Inventory.Furniture;
 
-public enum ItemType
-{
-    Floor,
-    Wall
-}
-
 public enum FurniCategory
 {
     Default = 1,

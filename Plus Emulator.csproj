@@ -21,7 +21,14 @@
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 
+	<Import Project="Plus.Domain\DomainSources.props" />
+	<Import Project="Plus.Protocol\ProtocolSources.props" />
+
 	<ItemGroup>
+		<Compile Remove="@(DomainSource);@(ProtocolSource)" />
+		<Compile Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**" />
+		<EmbeddedResource Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**" />
+		<None Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**" />
 		<Compile Remove="tools\**" />
 		<Compile Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
 		<EmbeddedResource Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
@@ -39,10 +46,6 @@
 		<EmbeddedResource Include="HabboHotel\Items\Wired\Variables\WiredBuiltinCatalogue.json" LogicalName="Plus.Wired.BuiltinCatalogue.json" />
 		<!-- Each floor furni's directions from its .hab asset. -->
 		<EmbeddedResource Include="HabboHotel\Items\FurnitureDirections.tsv" LogicalName="Plus.Items.FurnitureDirections.tsv" />
-		<!-- Schema migrations the emulator applies at startup (Database/Migrator), and the schema for an empty database. -->
-		<EmbeddedResource Include="Database\Migrations\*.sql" LogicalName="Plus.Migrations.%(Filename)%(Extension)" />
-		<EmbeddedResource Include="Resources\SQLs\Updates\*.sql" LogicalName="Plus.Migrations.Updates.%(Filename)%(Extension)" />
-		<EmbeddedResource Include="Database\FreshInstall.sql" LogicalName="Plus.Database.FreshInstall.sql" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -57,6 +60,10 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="Plus.Domain\Plus.Domain.csproj" />
+		<ProjectReference Include="Plus.Protocol\Plus.Protocol.csproj" />
+		<ProjectReference Include="Plus.Transport\Plus.Transport.csproj" />
+		<ProjectReference Include="Database\Plus.Database.csproj" />
 		<ProjectReference Include="Plus.Plugin.Protocol\Plus.Plugin.Protocol.csproj" />
 		<ProjectReference Include="Plus.PluginHost\Plus.PluginHost.csproj" />
 	</ItemGroup>

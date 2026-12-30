@@ -1,0 +1,72 @@
+<Project>
+  <ItemGroup>
+    <DomainSource Include="HabboHotel\Achievements\Achievement.cs" />
+    <DomainSource Include="HabboHotel\Achievements\AchievementLevel.cs" />
+    <DomainSource Include="HabboHotel\Achievements\UserAchievement.cs" />
+
+    <DomainSource Include="HabboHotel\Catalog\CatalogPromotion.cs" />
+    <DomainSource Include="HabboHotel\Catalog\Marketplace\CreditBalance.cs" />
+    <DomainSource Include="HabboHotel\Catalog\Marketplace\MarketOffer.cs" />
+    <DomainSource Include="HabboHotel\Catalog\Vouchers\Voucher.cs" />
+    <DomainSource Include="HabboHotel\Catalog\Vouchers\VoucherType.cs" />
+    <DomainSource Include="HabboHotel\Catalog\Vouchers\VoucherUtility.cs" />
+
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormArena.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormEvents.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormGameObject.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormHuman.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormLevelData.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormMath.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormRayGun.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormServerRules.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormSnapshots.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormSnowball.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormSnowballSource.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormTile.cs" />
+    <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormTree.cs" />
+
+    <DomainSource Include="HabboHotel\Moderation\BanTypeUtility.cs" />
+    <DomainSource Include="HabboHotel\Moderation\ModerationBan.cs" />
+    <DomainSource Include="HabboHotel\Moderation\ModerationBanType.cs" />
+
+    <DomainSource Include="HabboHotel\Navigator\NavigatorCategoryType.cs" />
+    <DomainSource Include="HabboHotel\Navigator\NavigatorCategoryTypeUtility.cs" />
+    <DomainSource Include="HabboHotel\Navigator\NavigatorQuery.cs" />
+    <DomainSource Include="HabboHotel\Navigator\NavigatorSearchAllowance.cs" />
+    <DomainSource Include="HabboHotel\Navigator\NavigatorSearchAllowanceUtility.cs" />
+    <DomainSource Include="HabboHotel\Navigator\NavigatorViewMode.cs" />
+    <DomainSource Include="HabboHotel\Navigator\NavigatorViewModeUtility.cs" />
+    <DomainSource Include="HabboHotel\Navigator\SearchResultList.cs" />
+    <DomainSource Include="HabboHotel\Navigator\TopLevelItem.cs" />
+
+    <DomainSource Include="HabboHotel\Permissions\AccessLimits.cs" />
+    <DomainSource Include="HabboHotel\Permissions\AccessMutationPolicy.cs" />
+    <DomainSource Include="HabboHotel\Permissions\AccessRole.cs" />
+    <DomainSource Include="HabboHotel\Permissions\PermissionKeys.cs" />
+    <DomainSource Include="HabboHotel\Permissions\UserAccess.cs" />
+    <DomainSource Include="HabboHotel\Subscriptions\ClubMembership.cs" />
+
+    <DomainSource Include="HabboHotel\Quests\DailyTasks\DailyTaskDefinition.cs" />
+    <DomainSource Include="HabboHotel\Quests\RewardTrack.cs" />
+    <DomainSource Include="HabboHotel\Quests\RewardTrackActions.cs" />
+    <DomainSource Include="HabboHotel\Quests\RewardTrackGrant.cs" />
+    <DomainSource Include="HabboHotel\Quests\RewardTrackResults.cs" />
+    <DomainSource Include="HabboHotel\Quests\RewardTrackRules.cs" />
+    <DomainSource Include="HabboHotel\Quests\UserRewardTrackState.cs" />
+
+    <DomainSource Include="HabboHotel\Rewards\Reward.cs" />
+    <DomainSource Include="HabboHotel\Rewards\RewardType.cs" />
+    <DomainSource Include="HabboHotel\Rewards\RewardTypeUtility.cs" />
+
+    <DomainSource Include="HabboHotel\Rooms\AI\MonsterPlants\MonsterPlant.cs" />
+    <DomainSource Include="HabboHotel\Rooms\AI\PetCommandSet.cs" />
+    <DomainSource Include="HabboHotel\Rooms\RoomPromotion.cs" />
+
+    <DomainSource Include="HabboHotel\Users\Collectibles\CollectorBook.cs" />
+    <DomainSource Include="HabboHotel\Users\Inventory\Bots\Bot.cs" />
+    <DomainSource Include="HabboHotel\Users\Inventory\Bots\BotInventoryComponent.cs" />
+    <DomainSource Include="HabboHotel\Users\UserCurrencies.cs" />
+
+    <DomainSource Update="@(DomainSource)" Link="%(Identity)" />
+  </ItemGroup>
+</Project>

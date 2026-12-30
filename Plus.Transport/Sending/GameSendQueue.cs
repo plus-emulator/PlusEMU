@@ -1,7 +1,6 @@
 using System.Diagnostics.Metrics;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
-using Plus.HabboHotel.GameClients;
 
 namespace Plus.Communication.Abstractions;
 
@@ -67,7 +66,7 @@ internal sealed class GameSendQueue : IAsyncDisposable
                 return false;
             }
 
-            if (size > GameClient.SendBufferLimit - _pendingBytes) {
+            if (size > TransportLimits.SendBufferLimit - _pendingBytes) {
                 Close("client_limit");
 
                 return false;

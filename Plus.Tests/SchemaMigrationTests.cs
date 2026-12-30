@@ -68,6 +68,14 @@ public sealed class SchemaMigrationTests
     }
 
     [Fact]
+    public void MigratorEmbedsTheFreshInstallSchema()
+    {
+        var schema = File.ReadAllText(HabbiconPacketTests.Repo("Database/FreshInstall.sql"));
+
+        Assert.Equal(schema, MigrationScripts.FreshInstall(typeof(SchemaMigrator).Assembly));
+    }
+
+    [Fact]
     public void ChecksumIgnoresLineEndings() =>
         Assert.Equal(MigrationScripts.Checksum("SELECT 1;\nSELECT 2;\n"), MigrationScripts.Checksum("SELECT 1;\r\nSELECT 2;\r\n"));
 }

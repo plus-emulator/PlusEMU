@@ -76,7 +76,7 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
         connection.Open();
         using var transaction = connection.BeginTransaction();
         connection.ExecuteScalar<int>("SELECT id FROM users WHERE id = @id FOR UPDATE", new { id = habbo.Id }, transaction);
-        var row = connection.QuerySingleOrDefault<ClubMembershipRow>("SELECT " + ClubMembership.Columns + " FROM user_club_memberships WHERE user_id = @id FOR UPDATE", new { id = habbo.Id }, transaction);
+        var row = connection.QuerySingleOrDefault<ClubMembershipRow>("SELECT " + ClubMembershipRow.Columns + " FROM user_club_memberships WHERE user_id = @id FOR UPDATE", new { id = habbo.Id }, transaction);
         var membership = row?.ToMembership();
         var now = clock.GetUtcNow();
 

@@ -38,7 +38,7 @@ namespace Plus.Tests
             Assert.Equal([(0, 24), (5, 35)], connection.Query<(int, int)>("SELECT type,amount FROM user_currencies WHERE user_id=7 ORDER BY type"));
             Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM user_badges WHERE user_id=7 AND badge_id='TEST'"));
             Assert.Equal(10u, connection.QuerySingle<uint>("SELECT base_item FROM items WHERE id=@id AND user_id=7 AND room_id=0", new { id = result.ItemId }));
-            var membership = connection.QuerySingle<ClubMembershipRow>("SELECT " + ClubMembership.Columns + " FROM user_club_memberships WHERE user_id=7").ToMembership();
+            var membership = connection.QuerySingle<ClubMembershipRow>("SELECT " + ClubMembershipRow.Columns + " FROM user_club_memberships WHERE user_id=7").ToMembership();
             Assert.Equal(now.AddDays(2), membership.ExpiresAt);
             Assert.Equal(now, membership.StartedAt);
             Assert.Equal(new[] { 6 }, new CampaignCalendarStore(fixture).Opened(7, 1));

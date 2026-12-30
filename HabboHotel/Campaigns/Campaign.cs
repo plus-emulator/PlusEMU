@@ -2,8 +2,6 @@ using Plus.Plugin;
 
 namespace Plus.HabboHotel.Campaigns;
 
-public readonly record struct CampaignId(int Value);
-
 public readonly record struct CampaignCode
 {
     public const int MaxLength = 64;

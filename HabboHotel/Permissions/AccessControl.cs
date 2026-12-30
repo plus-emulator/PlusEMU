@@ -392,7 +392,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
 
         var overrides = connection.Query<OverrideRow>("SELECT permission_key AS PermissionKey, effect, expires_at AS ExpiresAt FROM user_permissions WHERE user_id = @userId", new { userId }, transaction)
             .Select(row => new UserPermissionOverride(row.PermissionKey, row.Effect == "deny", row.ExpiresAt));
-        var membership = connection.QuerySingleOrDefault<ClubMembershipRow>("SELECT " + ClubMembership.Columns + " FROM user_club_memberships WHERE user_id = @userId", new { userId }, transaction)?.ToMembership();
+        var membership = connection.QuerySingleOrDefault<ClubMembershipRow>("SELECT " + ClubMembershipRow.Columns + " FROM user_club_memberships WHERE user_id = @userId", new { userId }, transaction)?.ToMembership();
 
         return UserAccess.Create(assignments, overrides, _registry, _clock, membership);
     }

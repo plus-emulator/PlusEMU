@@ -5,7 +5,8 @@ internal sealed class WalkPlan(NavGrid grid, PlanningOccupancy occupancy)
 {
     internal NavGrid Grid { get; } = grid;
     internal PlanningOccupancy Occupancy { get; } = occupancy;
-    internal PathExclusions Exclusions { get; } = new();
+    internal PathExclusions? Exclusions { get; private set; }
+    internal PathExclusions GetOrCreateExclusions() => Exclusions ??= new();
     internal int RemainingSteps { get; private set; } = -1;
     internal bool Replanning { get; set; }
     internal bool PendingRecovery { get; set; }
@@ -35,7 +36,7 @@ internal sealed class WalkPlan(NavGrid grid, PlanningOccupancy occupancy)
 
             if (slot < 0 || liveRules.CanStep(actor, from, live.Position(slot), StepPurpose.Transit, OccupancyView.Planning).Reason
                     is StepReason.NotStandable or StepReason.FloorLocked) {
-                Exclusions.Block(Grid.Reference(original));
+                GetOrCreateExclusions().Block(Grid.Reference(original));
             }
         }
     }

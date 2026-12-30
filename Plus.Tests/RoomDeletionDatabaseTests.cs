@@ -45,7 +45,7 @@ public sealed class RoomDeletionDatabaseTests : IDisposable
             .SetValue(_room, new RoomItemHandling(_room, new RoomItemStore(_database), TestRoomItemMetadataStore.Instance, TestGameClientManager.Empty, TestLanguageManager.RoomItems, TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
         var manager = DispatchProxy.Create<IRoomManager, ManagerProxy>();
         _manager = (ManagerProxy)(object)manager;
-        _service = new(new SharedTestClients(), manager, new RoomDeletionStore(_database));
+        _service = new(new SharedTestClients(), manager, new RoomDeletionStore(_database), new Plus.HabboHotel.Users.Authentication.AccountSessionGate());
     }
 
     [TradingLockDatabaseFact]

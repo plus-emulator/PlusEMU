@@ -4,6 +4,7 @@ using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Xunit;
 
@@ -85,7 +86,7 @@ public partial class PlacedFurniRoomTests
 
             return null;
         });
-        var service = new RoomDeletionService(clients, rooms, new RoomDeletionStore(database));
+        var service = new RoomDeletionService(clients, rooms, new RoomDeletionStore(database), new AccountSessionGate());
 
         if (failLastWrite) {
             Assert.Throws<IOException>(() => service.Delete(_room));
@@ -255,5 +256,5 @@ public partial class PlacedFurniRoomTests
 
             return returned;
         }),
-        TestLogging.For<RoomDeletionService>());
+        new AccountSessionGate(), TestLogging.For<RoomDeletionService>());
 }

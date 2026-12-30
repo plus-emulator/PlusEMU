@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Users.Authentication;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -12,7 +13,7 @@ public interface IRoomDeletionService
 }
 
 public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager rooms, IRoomDeletionStore store,
-    ILogger<RoomDeletionService>? logger = null) : IRoomDeletionService
+    IAccountSessionGate accounts, ILogger<RoomDeletionService>? logger = null) : IRoomDeletionService
 {
     public void Delete(Room room)
     {
@@ -59,10 +60,19 @@ public sealed class RoomDeletionService(IGameClientManager clients, IRoomManager
         var owner = client?.GetHabbo();
         var inventory = owner?.Id == ownerId ? owner.Inventory : null;
 
-        // Deletion already excludes transfers. An unloaded inventory reads the committed items on login.
-        if (handler.RemoveFurniture(inventory == null ? null! : client!, item, transfer: null)
-            && inventory != null && item.OwnerId == ownerId && inventory.Furniture.AddItem(item.ToInventoryItem())) {
-            client!.Send(new FurniListUpdateComposer());
+        if (!handler.RemoveFurniture(inventory == null ? null! : client!, item, transfer: null) || ownerId <= 0 || item.OwnerId != ownerId) {
+            return;
         }
+
+        using (accounts.Enter(ownerId)) {
+            client = clients.GetClientByUserId(ownerId);
+            owner = client?.GetHabbo();
+
+            if (owner?.Id != ownerId || owner.Inventory?.Furniture.AddItem(item.ToInventoryItem()) != true) {
+                return;
+            }
+        }
+
+        client!.Send(new FurniListUpdateComposer());
     }
 }

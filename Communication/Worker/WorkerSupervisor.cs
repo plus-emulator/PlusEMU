@@ -223,7 +223,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                     stop.TrySetResult();
                     break;
                 default:
-                    gateway.Deliver(message);
+                    gateway.Deliver(pipe, message);
                     break;
             }
         }

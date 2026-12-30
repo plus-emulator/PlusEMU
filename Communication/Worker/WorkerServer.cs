@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -103,16 +104,16 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
             RemoteAddress = new(IPAddress.Parse(open.Address), open.Visitor),
         };
         _clients.Add(id, client);
-        client.SendCallback = args =>
+        client.SendOwned = packet =>
         {
-            if (args.Count > GameClient.SendBufferLimit) {
+            if (packet.Length > GameClient.SendBufferLimit) {
                 client.CloseOverLimit("send buffer");
-            }
-            else {
-                Send(new(Operation.Packet, id, Data: args.MemoryBuffer));
+
+                return;
             }
 
-            return false;
+            // The pipe copies the packet into its frame before Send returns.
+            Send(new(Operation.Packet, id, Data: MemoryMarshal.AsMemory(packet)));
         };
         client.DisconnectRequested = () => Send(new(Operation.Close, id));
 
@@ -125,23 +126,28 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
 
         if (state is { UserId: > 0 }) {
             var blocked = start.BlockedRooms.TryGetValue(state.RoomId, out var until) && until > DateTimeOffset.UtcNow;
-            client.QueuePacket(0, async () =>
-            {
-                await _resumes.WaitAsync();
-
-                try {
-                    if (!client.Closed.IsCancellationRequested) {
-                        await login.Resume(client, state.UserId, open.HotelView || blocked ? 0 : state.RoomId);
-                    }
-                }
-                finally {
-                    _resumes.Release();
-                }
-            });
+            client.QueuePacket(0, () => Resume(client, state.UserId, open.HotelView || blocked ? 0 : state.RoomId));
         }
         else {
             Send(new(Operation.Open, id));
         }
+    }
+
+    internal async Task Resume(GameClient client, int userId, uint roomId)
+    {
+        try {
+            await _resumes.WaitAsync(client.Closed);
+
+            try {
+                if (!client.Closed.IsCancellationRequested) {
+                    await login.Resume(client, userId, roomId);
+                }
+            }
+            finally {
+                _resumes.Release();
+            }
+        }
+        catch (OperationCanceledException) when (client.Closed.IsCancellationRequested) { }
     }
 
     public async Task PacketReceived(GameClient client, uint messageId, IIncomingPacket packet)

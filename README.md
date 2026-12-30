@@ -73,7 +73,7 @@ See [Update PlusEMU](https://docs.plusemu.dev/getting-started/updates/) for deta
 
 ## Contribute
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+See the [server architecture](docs/architecture.md) and [contribution guide](CONTRIBUTING.md).
 
 ## Licence
 

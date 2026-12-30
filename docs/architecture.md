@@ -1,0 +1,35 @@
+# Server architecture
+
+The host owns the connections. A worker runs the hotel. A worker restart can keep a player's socket open. Plugins run in separate processes and exchange messages with the worker.
+
+## Where a change belongs
+
+| Project | Owns | Dependency rule |
+| --- | --- | --- |
+| `Plus.Domain` | Hotel rules and values, including wallet arithmetic, room geometry, permissions, membership and game simulation | Use the .NET base libraries. Keep SQL, sessions and sockets out. |
+| `Plus.Protocol` | Header IDs, revision data, packet readers and writers | Decode and encode data without calling game services. |
+| `Plus.Transport` | Admission, byte budgets, rate limits and send queues | Treat packets as bytes. The host chooses the listener. |
+| `Plus.Database` | Connection setup, migration scripts and schema checks | Keep startup and game logic out. |
+| `Plus.Game` | Hotel services, live state, stores, outgoing messages and plugin integration | Use the libraries above and plugin contracts. Depend on interfaces for server capabilities. |
+| `Plus Emulator` | Startup, sockets, worker supervision, incoming packet handlers, HTTP and RCON | Compose services here. Pass requests to the service that owns the operation. |
+| `Plus.Plugin.Sdk`, `Plus.Plugin.Protocol`, `Plus.PluginHost` | Plugin API, process messages and plugin execution | Keep plugin code independent of game implementation types. |
+
+The assemblies define the dependency boundaries. Some sources stay beside their feature. The project files share source lists so each file compiles once. New code inside `HabboHotel` belongs to `Plus.Game` by default. Put new independent rules in `Plus.Domain`. Place new transport adapters beside the listener in `Communication`.
+
+Inside `Plus.Game`, some services still own both SQL and packet delivery. For new operations, keep the transaction in a store, keep the decision in the domain, and let the game service apply the result to live state and send updates. A store that participates in a larger transaction must use the caller's connection and transaction.
+
+## Following a player action
+
+1. The host checks admission and frames the request. The gateway handles the handshake and forwards traffic to the current worker. Only that worker may acknowledge a login or update resume state.
+2. The packet manager checks the header, authentication and required permissions. The handler reads the request and calls a game service. Check current ownership, room membership and permissions again at the point of mutation.
+3. The service applies domain rules under the relevant state owner's synchronization. For a wallet purchase, compute valid balances, commit the purchase and balances together, then publish the new balances.
+4. Compose the resulting messages and send them in order. A room entry snapshot describes current state. A live broadcast reports a change. A callback can move a player or replace an item before the next send, so recheck the visit and item revision.
+5. The host queues encoded bytes per session. A slow connection can reach a queue limit and close. A partial write leaves the remaining bytes at the front of the queue.
+
+## Startup and changes
+
+`Core/Composition` separates shared, host, worker and game registrations. Startup checks the schema before game services load. Startup services in the same phase can run concurrently. Give a dependent service a later start order.
+
+Build the solution with the `Any CPU` platform. Run `ServerArchitectureTests` for assembly dependencies and packet handler boundaries. Add tests for the rule, the transaction or service, and the packets seen by the affected players. For timing changes, cover disconnects, re-entry and overlapping actions. See [runtime checks](../Plus.Tests/Performance/RuntimeChecks.md) for profiling and transport comparisons.
+
+Deploy the complete published output. Code compiled directly against types moved out of `Plus Emulator.dll` needs a rebuild. The supported plugin entry point remains the plugin SDK.

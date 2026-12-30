@@ -2,8 +2,6 @@ using Plus.Core;
 using Plus.Communication.Packets.Outgoing.Navigator;
 using Plus.HabboHotel.GameClients;
 using System.Diagnostics.CodeAnalysis;
-using System.Data;
-using Dapper;
 using Microsoft.Extensions.Logging;
 using Plus.Core.Settings;
 using Plus.Database;
@@ -48,8 +46,8 @@ public sealed class NavigatorManager : INavigatorManager, IStartable
 
     private async Task Load()
     {
-        using var connection = _database.Connection();
-        var categories = await connection.QueryAsync<CategoryRow>("SELECT id, category, category_identifier AS CategoryIdentifier, public_name AS PublicName, COALESCE(required_permission, '') AS RequiredPermission, view_mode AS ViewMode, category_type AS CategoryType, search_allowance AS SearchAllowance, order_id AS OrderId FROM navigator_categories WHERE enabled = TRUE ORDER BY id");
+        using var store = new NavigatorStore(_database);
+        var categories = await store.LoadCategories();
         _searchResultLists.Clear();
 
         foreach (var category in categories) {
@@ -57,23 +55,10 @@ public sealed class NavigatorManager : INavigatorManager, IStartable
         }
 
         lock (_publicsSync) {
-            _featuredRooms = LoadPublics(connection);
+            _featuredRooms = store.LoadPublics();
         }
 
         _logger.LogInformation("Navigator -> LOADED");
-    }
-
-    private sealed class CategoryRow
-    {
-        public int Id { get; set; }
-        public string Category { get; set; } = string.Empty;
-        public string CategoryIdentifier { get; set; } = string.Empty;
-        public string PublicName { get; set; } = string.Empty;
-        public string RequiredPermission { get; set; } = string.Empty;
-        public string ViewMode { get; set; } = string.Empty;
-        public string CategoryType { get; set; } = string.Empty;
-        public string SearchAllowance { get; set; } = string.Empty;
-        public int OrderId { get; set; }
     }
 
     public List<SearchResultList> GetCategoriessForSearch(string category) => _searchResultLists.Where(cat => cat.Value.Category == category).OrderBy(cat => cat.Value.OrderId).Select(cat => cat.Value).ToList();
@@ -107,30 +92,20 @@ public sealed class NavigatorManager : INavigatorManager, IStartable
                 return isPublic ? PublicRoomChange.AlreadyPublic : PublicRoomChange.NotPublic;
             }
 
-            using var connection = _database.Connection();
+            using var store = new NavigatorStore(_database);
 
             if (isPublic) {
-                connection.Execute(
-                    """
-                    INSERT INTO navigator_publics (room_id, caption, description, image_url, order_num, enabled)
-                    SELECT @roomId, @caption, @description, '', COALESCE(MAX(order_num), 0) + 1, TRUE FROM navigator_publics
-                    ON DUPLICATE KEY UPDATE caption = VALUES(caption), description = VALUES(description), order_num = VALUES(order_num), enabled = TRUE
-                    """,
-                    new { roomId, caption = room.Name, description = room.Description });
+                store.AddPublic(roomId, room.Name, room.Description);
             }
             else {
-                connection.Execute("DELETE FROM navigator_publics WHERE room_id = @roomId", new { roomId });
+                store.RemovePublic(roomId);
             }
 
-            _featuredRooms = LoadPublics(connection);
+            _featuredRooms = store.LoadPublics();
         }
 
         return isPublic ? PublicRoomChange.Added : PublicRoomChange.Removed;
     }
-
-    private static Dictionary<uint, FeaturedRoom> LoadPublics(IDbConnection connection) => connection
-        .Query<FeaturedRoom>("SELECT room_id AS RoomId, caption, description, image_url AS Images FROM navigator_publics WHERE enabled = TRUE ORDER BY order_num")
-        .ToDictionary(room => (uint)room.RoomId);
 
     public Task SaveHomeRoom(GameClient session, uint roomId)
     {
@@ -143,15 +118,8 @@ public sealed class NavigatorManager : INavigatorManager, IStartable
             }
 
             if (exists) {
-                using var connection = _database.Connection();
-                var updated = connection.Execute(
-                    "UPDATE users_settings SET home_room = @roomId WHERE user_id = @userId LIMIT 1",
-                    new { roomId, userId = habbo.Id });
-
-                if (updated != 1) {
-                    throw new DBConcurrencyException($"Settings for user {habbo.Id} no longer exist.");
-                }
-
+                using var store = new NavigatorStore(_database);
+                store.SaveHomeRoom(habbo.Id, roomId);
                 habbo.HomeRoom = roomId;
             }
         }

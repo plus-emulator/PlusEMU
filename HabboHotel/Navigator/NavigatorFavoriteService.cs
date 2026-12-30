@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Navigator;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
@@ -18,9 +17,9 @@ public sealed class NavigatorFavoriteService(IDatabase database, IRoomManager ro
 
     public void Add(GameClient session, uint roomId)
     {
-        using var connection = database.Connection();
+        using var store = new NavigatorFavoriteStore(database);
 
-        if (!RoomExists(connection, roomId)) {
+        if (!RoomExists(store, roomId)) {
             return;
         }
 
@@ -31,8 +30,7 @@ public sealed class NavigatorFavoriteService(IDatabase database, IRoomManager ro
                 return;
             }
 
-            connection.Execute("INSERT INTO user_favorites (user_id, room_id) VALUES (@userId, @roomId)",
-                new { userId = habbo.Id, roomId });
+            store.Add(habbo.Id, roomId);
             habbo.FavoriteRooms.Add(roomId);
             session.Send(new UpdateFavouriteRoomComposer(roomId, true));
         }
@@ -43,23 +41,20 @@ public sealed class NavigatorFavoriteService(IDatabase database, IRoomManager ro
         var habbo = session.GetHabbo();
 
         lock (habbo.FavoriteRooms.SyncRoot) {
-            using var connection = database.Connection();
-            connection.Execute("DELETE FROM user_favorites WHERE user_id=@userId AND room_id=@roomId LIMIT 1",
-                new { userId = habbo.Id, roomId });
+            using var store = new NavigatorFavoriteStore(database);
+            store.Remove(habbo.Id, roomId);
             habbo.FavoriteRooms.Remove(roomId);
             session.Send(new UpdateFavouriteRoomComposer(roomId, false));
         }
     }
 
-    private bool RoomExists(System.Data.IDbConnection connection, uint roomId)
+    private bool RoomExists(NavigatorFavoriteStore store, uint roomId)
     {
         if (roomManager.TryGetRoom(roomId, out _)) {
             return true;
         }
 
-        var modelName = connection.QuerySingleOrDefault<string?>(
-            "SELECT rooms.model_name FROM rooms INNER JOIN users ON users.id=rooms.owner WHERE rooms.id=@roomId LIMIT 1",
-            new { roomId });
+        var modelName = store.FindRoomModel(roomId);
 
         return modelName != null && roomManager.TryGetModel(modelName, out _);
     }

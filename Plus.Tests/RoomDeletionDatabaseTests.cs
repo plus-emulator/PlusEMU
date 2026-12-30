@@ -49,6 +49,31 @@ public sealed class RoomDeletionDatabaseTests : IDisposable
     }
 
     [TradingLockDatabaseFact]
+    public void FavoritesUseTheRoomModelAndAreRemovedOnDeletion()
+    {
+        using (var favorites = new HabboHotel.Navigator.NavigatorFavoriteStore(_database)) {
+            Assert.Equal("model_a", favorites.FindRoomModel(RoomId));
+            favorites.Remove(UserId, RoomId);
+            Assert.Equal(0, FavoriteCount());
+            favorites.Add(UserId, RoomId);
+            Assert.Equal(1, FavoriteCount());
+        }
+
+        _service.Delete(_room);
+
+        using var store = new HabboHotel.Navigator.NavigatorFavoriteStore(_database);
+        Assert.Null(store.FindRoomModel(RoomId));
+        Assert.Equal(0, FavoriteCount());
+
+        int FavoriteCount()
+        {
+            using var connection = _database.Connection();
+
+            return connection.QuerySingle<int>("SELECT COUNT(*) FROM user_favorites WHERE room_id=@RoomId AND user_id=@UserId", Values);
+        }
+    }
+
+    [TradingLockDatabaseFact]
     public void CommittedCleanupReturnsPersistedItemsAndPreservesTheirMoodlight()
     {
         _service.Delete(_room);

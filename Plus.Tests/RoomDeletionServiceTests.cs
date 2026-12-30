@@ -55,6 +55,16 @@ public partial class PlacedFurniRoomTests
             }
         }, query: (sql, parameters) =>
         {
+            if (sql.Contains("room_id=0", StringComparison.Ordinal)) {
+                Assert.Equal(7, parameters["ownerId"].Value);
+                Assert.Equal("rooms", writes[^1]);
+                var available = new DataTable();
+                available.Columns.Add("id", typeof(uint));
+                available.Rows.Add(player.Id);
+
+                return available;
+            }
+
             Assert.Equal(RoomId, parameters["roomId"].Value);
             Assert.Contains("WHERE room_id=@roomId", sql);
             Assert.EndsWith("FOR UPDATE", sql);
@@ -308,8 +318,12 @@ public partial class PlacedFurniRoomTests
     private RoomDeletionService DeletionService(Action delete, Action unload, IReadOnlyDictionary<uint, int>? owners = null) => new(
         Proxy<IGameClientManager>((_, _) => _client),
         Proxy<IRoomManager>((_, _) => { unload(); return null; }),
-        Proxy<IRoomDeletionStore>((_, _) =>
+        Proxy<IRoomDeletionStore>((method, args) =>
         {
+            if (method == nameof(IRoomDeletionStore.AvailableReturnedIds)) {
+                return ((uint[])args[1]!).ToHashSet();
+            }
+
             var returned = owners ?? _room.GetRoomItemHandler().GetWallAndFloor.ToDictionary(item => item.Id, item => item.UserId);
             delete();
 

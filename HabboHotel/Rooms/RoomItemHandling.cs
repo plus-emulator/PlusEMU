@@ -271,51 +271,7 @@ public partial class RoomItemHandling
         _mRollerSpeed = p;
     }
 
-    public string? WallPositionCheck(string wallPosition)
-    {
-        //:w=3,2 l=9,63 l
-        try {
-            if (wallPosition.Contains(Convert.ToChar(13))) {
-                return null;
-            }
-
-            if (wallPosition.Contains(Convert.ToChar(9))) {
-                return null;
-            }
-
-            if (wallPosition.Split(' ').Length != 3) {
-                return Plus.HabboHotel.Items.Wired.Configuration.WiredWallSnapshot.TryParse(wallPosition, out var native)
-                    ? native!.ToString() : null;
-            }
-
-            var posD = wallPosition.Split(' ');
-
-            if (posD[2] != "l" && posD[2] != "r") {
-                return null;
-            }
-
-            var widD = posD[0].Substring(3).Split(',');
-            var widthX = int.Parse(widD[0]);
-            var widthY = int.Parse(widD[1]);
-
-            if (widthX < -1000 || widthY < -1 || widthX > 700 || widthY > 700) {
-                return null;
-            }
-
-            var lenD = posD[1].Substring(2).Split(',');
-            var lengthX = int.Parse(lenD[0]);
-            var lengthY = int.Parse(lenD[1]);
-
-            if (lengthX < -1 || lengthY < -1000 || lengthX > 700 || lengthY > 700) {
-                return null;
-            }
-
-            return $":w={widthX},{widthY} l={lengthX},{lengthY} {posD[2]}";
-        }
-        catch {
-            return null;
-        }
-    }
+    public string? WallPositionCheck(string wallPosition) => WallPosition.NormalizePlacement(wallPosition);
 
     public void LoadFurniture(IReadOnlyList<Item> items)
     {

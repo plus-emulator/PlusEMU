@@ -2,11 +2,6 @@ using Plus.HabboHotel.Quests;
 
 namespace Plus.HabboHotel.Rooms;
 
-internal readonly record struct HandItem(int Id, int Ticks, long Revision)
-{
-    internal bool Active => Id > 0 && Ticks > 0;
-}
-
 internal sealed class AvatarHand(RoomUser avatar)
 {
     private readonly Lock _sync = new();
@@ -87,7 +82,7 @@ internal sealed class AvatarHand(RoomUser avatar)
 
         lock (_sync) {
             previous = avatar.CarryItemId;
-            held = Replace(item, item > 0 ? 240 : 0);
+            held = Replace(item, item > 0 ? HandItem.LifetimeTicks : 0);
         }
 
         room.SendHandItem(avatar, held);

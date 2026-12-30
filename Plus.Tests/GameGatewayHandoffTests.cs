@@ -1,9 +1,12 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Plus.Communication.Flash;
+using Plus.Communication.Nitro;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming;
+using Plus.Communication.Revisions;
 using Plus.Communication.Worker;
 using Plus.Plugin.Protocol;
 using Plus.Tests.Plugins;
@@ -13,6 +16,42 @@ namespace Plus.Tests;
 
 public sealed class GameGatewayHandoffTests
 {
+    [Fact]
+    public async Task OnlyFlashConnectionsOpenAsFlashOnTheWorker()
+    {
+        using var worker = new FrameConnectionTests.Link(4096);
+        using var handshake = new PacketManager([], NullLogger<PacketManager>.Instance);
+        var gateway = new GameGateway(handshake, NullLogger<GameGateway>.Instance);
+        var packets = new FlashPacketFactory();
+        var revisions = new RevisionsCache();
+        var nitroOptions = Options.Create(new NitroServerConfiguration());
+        using var flash = new FlashServer(Options.Create(new FlashServerConfiguration()),
+            new FlashClientFactory(packets, revisions, TestLogging.GameClient, TimeProvider.System), gateway, TestLogging.For<FlashServer>());
+        using var nitro = new NitroServer(nitroOptions,
+            new NitroClientFactory(packets, revisions, TestLogging.GameClient, TimeProvider.System), gateway, TestLogging.For<NitroServer>());
+        using var kestrel = new KestrelNitroServer(nitroOptions, packets, revisions, gateway, TestLogging.Factory, TimeProvider.System);
+        gateway.Ready(worker.Left, false);
+
+        Assert.True(await OpensAsFlash(flash));
+        Assert.False(await OpensAsFlash(nitro));
+        Assert.False(await OpensAsFlash(kestrel));
+
+        async Task<bool> OpensAsFlash(IGameServer server)
+        {
+            var client = new FlashGameClient(server, packets, TestLogging.GameClient)
+            {
+                Id = Guid.NewGuid(),
+                RemoteAddress = new(IPAddress.Loopback, false)
+            };
+            await server.PacketReceived(client, ClientPacketHeader.UniqueIdEvent, HabbiconTestSupport.Incoming("data"));
+            var message = Receive(worker);
+            Assert.Equal(Operation.Open, message.Kind);
+            Assert.Equal(client.Id, message.Client);
+
+            return Assert.IsType<OpenClient>(JsonSerializer.Deserialize<OpenClient>(message.Data.Span)).Flash;
+        }
+    }
+
     [Fact]
     public async Task OnlyTheCurrentWorkerCanAcceptAHeldLogin()
     {

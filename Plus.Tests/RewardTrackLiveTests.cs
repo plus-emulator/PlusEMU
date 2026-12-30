@@ -684,10 +684,11 @@ public class RewardTrackLiveTests
         services.AddSingleton<IGameClientManager>(DailyTaskTests.ClientList.Create([]));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
-        Plus.Program.AddAssignableTo<IStartable>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<IDailyTaskStore>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<ICampaignStore>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<ICampaignListener>(services, typeof(Plus.Program).Assembly);
+        var gameAssembly = typeof(RewardTrackManager).Assembly;
+        Plus.Program.AddAssignableTo<IStartable>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<IDailyTaskStore>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<ICampaignStore>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<ICampaignListener>(services, gameAssembly);
         using var provider = services.BuildServiceProvider();
 
         var campaigns = Assert.Single(provider.GetServices<ICampaigns>());

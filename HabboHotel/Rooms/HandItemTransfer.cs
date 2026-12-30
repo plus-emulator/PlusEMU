@@ -30,7 +30,7 @@ internal static class HandItemTransfer
             return;
         }
 
-        var nearby = Math.Abs(actor.X - target.X) < 3 && Math.Abs(actor.Y - target.Y) < 3;
+        var nearby = HandItem.WithinReach(actor.X, actor.Y, target.X, target.Y);
 
         if (!nearby && !habbo.Access.Can(PermissionKeys.ModerationTool)) {
             return;
@@ -57,7 +57,7 @@ internal static class HandItemTransfer
         var toClear = gift;
 
         try {
-            if (gift.Id == 8) {
+            if (gift.IsCoffee) {
                 quests.ProgressUserQuest(session, QuestType.GiveCoffee);
             }
 

@@ -1,5 +1,6 @@
 using Plus.Communication.Packets.Outgoing.Catalog;
 using Plus.Core.FigureData;
+using Plus.Core.Language;
 using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Badges;
@@ -44,6 +45,7 @@ internal class UpdateCommand : IChatCommand
     private readonly IPetLocale _petLocale;
     private readonly IChatStyleManager _chatStyleManager;
     private readonly ICampaigns _campaigns;
+    private readonly ILanguageManager _languageManager;
     public string Key => "update";
 
     public string Parameters => "%variable%";
@@ -69,7 +71,8 @@ internal class UpdateCommand : IChatCommand
         IRewardManager rewardManager,
         IPetLocale petLocale,
         IChatStyleManager chatStyleManager,
-        ICampaigns campaigns)
+        ICampaigns campaigns,
+        ILanguageManager languageManager)
     {
         _catalogManager = catalogManager;
         _clientManager = clientManager;
@@ -91,6 +94,7 @@ internal class UpdateCommand : IChatCommand
         _petLocale = petLocale;
         _chatStyleManager = chatStyleManager;
         _campaigns = campaigns;
+        _languageManager = languageManager;
     }
 
     public void Execute(GameClient session, Room room, string[] parameters)
@@ -292,7 +296,7 @@ internal class UpdateCommand : IChatCommand
                         break;
                     }
 
-                    PlusEnvironment.LanguageManager.Reload();
+                    _languageManager.Reload();
                     session.SendWhisper("Locale cache successfully updated.");
                     break;
                 }

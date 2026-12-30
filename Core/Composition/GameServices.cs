@@ -38,18 +38,18 @@ internal static class GameServices
 
     internal static IServiceCollection AddGameServiceTypes(this IServiceCollection services)
     {
-        var assembly = typeof(Program).Assembly;
-        var interfaces = assembly.GetTypes().Where(type => type.IsInterface).ToArray();
+        Assembly[] assemblies = [typeof(Program).Assembly, typeof(IStartable).Assembly];
+        var interfaces = assemblies.SelectMany(assembly => assembly.GetTypes()).Where(type => type.IsInterface).ToArray();
 
         foreach (var type in interfaces.Where(type => type.GetCustomAttributes<SingletonAttribute>().Any())) {
-            services.AddAssignableTo(assembly, type, ServiceLifetime.Singleton);
+            services.AddAssignableTo(assemblies, type, ServiceLifetime.Singleton);
         }
 
         foreach (var type in interfaces.Where(type => type.GetCustomAttributes<ScopedAttribute>().Any())) {
-            services.AddAssignableTo(assembly, type, ServiceLifetime.Scoped);
+            services.AddAssignableTo(assemblies, type, ServiceLifetime.Scoped);
         }
 
-        services.Scan(scan => scan.FromAssemblies(assembly, typeof(IDatabase).Assembly)
+        services.Scan(scan => scan.FromAssemblies(assemblies.Append(typeof(IDatabase).Assembly))
             .AddClasses(classes => classes.Where(c => c.GetInterface($"I{c.Name}") != null))
             .UsingRegistrationStrategy(RegistrationStrategy.Skip)
             .AsSelfWithInterfaces()

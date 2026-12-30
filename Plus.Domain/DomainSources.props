@@ -60,6 +60,7 @@
 
     <DomainSource Include="HabboHotel\Rooms\AI\MonsterPlants\MonsterPlant.cs" />
     <DomainSource Include="HabboHotel\Rooms\AI\PetCommandSet.cs" />
+    <DomainSource Include="HabboHotel\Rooms\PathFinding\ThreeDCoord.cs" />
     <DomainSource Include="HabboHotel\Rooms\RoomPromotion.cs" />
 
     <DomainSource Include="HabboHotel\Users\Collectibles\CollectorBook.cs" />

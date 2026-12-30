@@ -1,0 +1,12 @@
+<Project>
+  <ItemGroup>
+    <GameSource Include="$(GameRoot)HabboHotel\**\*.cs"
+                Exclude="$(GameRoot)HabboHotel\GameClients\*SessionProxy.cs" />
+    <GameSource Include="$(GameRoot)Plugins\**\*.cs;$(GameRoot)Utilities\**\*.cs" />
+    <GameSource Include="$(GameRoot)Core\**\*.cs"
+                Exclude="$(GameRoot)Core\Composition\**;$(GameRoot)Core\ConsoleCommands.cs;$(GameRoot)Core\PlannedShutdown.cs" />
+    <GameSource Include="$(GameRoot)Communication\Packets\Outgoing\**\*.cs" />
+    <GameSource Include="$(GameRoot)Communication\Packets\IPacketManager.cs" />
+    <GameSource Include="$(GameRoot)Communication\Flash\IGameServer.cs;$(GameRoot)Communication\Flash\IFlashServer.cs" />
+  </ItemGroup>
+</Project>

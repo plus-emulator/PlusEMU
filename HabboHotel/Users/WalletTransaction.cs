@@ -19,24 +19,11 @@ internal static class WalletTransaction
                 return false;
             }
 
-            var balance = (long)user.Credits + credits;
-
-            if (balance is < 0 or > int.MaxValue) {
+            if (WalletBalance.Apply(user.Credits, user.Currencies, credits, points) is not { } next) {
                 return false;
             }
 
-            var balances = new List<KeyValuePair<int, int>>(points.Count);
-
-            foreach (var (type, change) in points) {
-                var amount = (long)user.Currencies[type] + change;
-
-                if (amount is < 0 or > int.MaxValue) {
-                    return false;
-                }
-
-                balances.Add(new(type, (int)amount));
-            }
-
+            var (balance, balances) = next;
             using var connection = database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction(IsolationLevel.ReadCommitted);
@@ -52,7 +39,7 @@ internal static class WalletTransaction
 
             UserCurrencyStore.SetMany(connection, user.Id, balances, transaction);
             Commit(user, transaction);
-            user.Credits = (int)balance;
+            user.Credits = balance;
 
             foreach (var (type, amount) in balances) {
                 user.Currencies[type] = amount;

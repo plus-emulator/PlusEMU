@@ -13,22 +13,19 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<InternalsVisibleTo Include="Plus.Tests" />
-	</ItemGroup>
-
-	<ItemGroup>
 		<!-- Kestrel hosts the login API (Communication/Http). -->
 		<FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 
+	<Import Project="Plus.Game\GameSources.props" />
 	<Import Project="Plus.Domain\DomainSources.props" />
 	<Import Project="Plus.Protocol\ProtocolSources.props" />
 
 	<ItemGroup>
-		<Compile Remove="@(DomainSource);@(ProtocolSource)" />
-		<Compile Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**" />
-		<EmbeddedResource Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**" />
-		<None Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**" />
+		<Compile Remove="@(GameSource);@(DomainSource);@(ProtocolSource)" />
+		<Compile Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
+		<EmbeddedResource Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
+		<None Remove="Database\**;Plus.Domain\**;Plus.Protocol\**;Plus.Transport\**;Plus.Game\**" />
 		<Compile Remove="tools\**" />
 		<Compile Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
 		<EmbeddedResource Remove="Plus.Plugin.Sdk\**;Plus.Plugin.Protocol\**;Plus.PluginHost\**;Plus.Tests.Plugins\**;Plus.Plugin.Testing\**;Plus.Plugin.Contract\**;Plus.Plugin.Analyzers\**;examples\**;templates\**;docs\**" />
@@ -42,10 +39,6 @@
 		<!-- The Web API docs page (Communication/Http/WebApiDocsEndpoints.cs) with swagger-ui-dist 5.32.4 (Apache-2.0, see its LICENSE). -->
 		<EmbeddedResource Include="Communication\Http\ApiDocs\index.html;Communication\Http\ApiDocs\swagger-ui-init.js;Communication\Http\ApiDocs\openapi.json" LogicalName="Plus.ApiDocs.%(Filename)%(Extension)" />
 		<EmbeddedResource Include="Communication\Http\ApiDocs\swagger-ui-dist\swagger-ui.css;Communication\Http\ApiDocs\swagger-ui-dist\swagger-ui-bundle.js;Communication\Http\ApiDocs\swagger-ui-dist\swagger-ui-standalone-preset.js;Communication\Http\ApiDocs\swagger-ui-dist\favicon-16x16.png;Communication\Http\ApiDocs\swagger-ui-dist\favicon-32x32.png" LogicalName="Plus.ApiDocs.swagger-ui-dist.%(Filename)%(Extension)" />
-		<!-- Habbo's metadata for the built-in (@) and smart (~) variable catalogue rows (WiredNativeCatalogProjection.Builtins). -->
-		<EmbeddedResource Include="HabboHotel\Items\Wired\Variables\WiredBuiltinCatalogue.json" LogicalName="Plus.Wired.BuiltinCatalogue.json" />
-		<!-- Each floor furni's directions from its .hab asset. -->
-		<EmbeddedResource Include="HabboHotel\Items\FurnitureDirections.tsv" LogicalName="Plus.Items.FurnitureDirections.tsv" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -60,6 +53,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<ProjectReference Include="Plus.Game\Plus.Game.csproj" />
 		<ProjectReference Include="Plus.Domain\Plus.Domain.csproj" />
 		<ProjectReference Include="Plus.Protocol\Plus.Protocol.csproj" />
 		<ProjectReference Include="Plus.Transport\Plus.Transport.csproj" />

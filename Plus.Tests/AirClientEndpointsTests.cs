@@ -57,7 +57,7 @@ public sealed class AirClientEndpointsTests : IAsyncLifetime
         services.AddSingleton<ILauncherTokenStore>(_launcherTokens);
         services.AddSingleton(TimeProvider.System);
         services.AddLogging();
-        Program.AddAssignableTo<ILoginThrottle>(services, typeof(Program).Assembly);
+        Program.AddAssignableTo<ILoginThrottle>(services, typeof(LoginThrottle).Assembly);
         Program.AddAssignableTo<IWebServer>(services, typeof(Program).Assembly);
         _services = services.BuildServiceProvider();
         _server = _services.GetRequiredService<IWebServer>();

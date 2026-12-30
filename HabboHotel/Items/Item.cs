@@ -801,7 +801,6 @@ public class Item
                                                 room.GetGameMap().Navigation!.Remove(user);
 
                                                 hoppingClient.GetHabbo().PrepareRoom(roomHopId, "");
-                                                //User.GetClient().SendMessage(new RoomForwardComposer(RoomHopId));
                                                 InteractingUser = 0;
                                             }
                                         }
@@ -930,7 +929,6 @@ public class Item
                                             }
                                             else {
                                                 if (user.TeleDelay == 0) {
-                                                    // Let's run the teleport delegate to take futher care of this.. WHY DARIO?!
                                                     if (!user.IsBot && user.GetClient() is { } teleportClient &&
                                                         teleportClient.GetHabbo() != null) {
                                                         teleportClient.GetHabbo().IsTeleporting = true;
@@ -939,7 +937,6 @@ public class Item
                                                         room.GetGameMap().Navigation!.Remove(user);
 
                                                         teleportClient.GetHabbo().PrepareRoom(roomId, "");
-                                                        //User.GetClient().SendMessage(new RoomForwardComposer(RoomId));
                                                         InteractingUser = 0;
                                                     }
                                                 }
@@ -947,7 +944,6 @@ public class Item
                                                     user.TeleDelay--;
                                                     showTeleEffect = true;
                                                 }
-                                                //PlusEnvironment.GetGame().GetRoomManager().AddTeleAction(new TeleUserData(User.GetClient().GetMessageHandler(), User.GetClient().GetHabbo(), RoomId, TeleId));
                                             }
 
                                             room.GetGameMap().GenerateMaps();

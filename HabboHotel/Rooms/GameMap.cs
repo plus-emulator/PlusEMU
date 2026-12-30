@@ -1466,60 +1466,8 @@ public class Gamemap
         return true;
     }
 
-    public static Dictionary<int, ThreeDCoord> GetAffectedTiles(int length, int width, int posX, int posY, int rotation)
-    {
-        // A diagonal covers the tiles of the quarter turn it rounds up to: (direction + 45) % 360 / 90.
-        if (rotation is 1 or 3 or 5 or 7) {
-            rotation = (rotation + 1) % 8;
-        }
-
-        var x = 0;
-        var pointList = new Dictionary<int, ThreeDCoord>();
-
-        if (length > 1) {
-            if (rotation == 0 || rotation == 4) {
-                for (var i = 1; i < length; i++) {
-                    pointList.Add(x++, new(posX, posY + i, i));
-
-                    for (var j = 1; j < width; j++) {
-                        pointList.Add(x++, new(posX + j, posY + i, i < j ? j : i));
-                    }
-                }
-            }
-            else if (rotation == 2 || rotation == 6) {
-                for (var i = 1; i < length; i++) {
-                    pointList.Add(x++, new(posX + i, posY, i));
-
-                    for (var j = 1; j < width; j++) {
-                        pointList.Add(x++, new(posX + i, posY + j, i < j ? j : i));
-                    }
-                }
-            }
-        }
-
-        if (width > 1) {
-            if (rotation == 0 || rotation == 4) {
-                for (var i = 1; i < width; i++) {
-                    pointList.Add(x++, new(posX + i, posY, i));
-
-                    for (var j = 1; j < length; j++) {
-                        pointList.Add(x++, new(posX + i, posY + j, i < j ? j : i));
-                    }
-                }
-            }
-            else if (rotation == 2 || rotation == 6) {
-                for (var i = 1; i < width; i++) {
-                    pointList.Add(x++, new(posX, posY + i, i));
-
-                    for (var j = 1; j < length; j++) {
-                        pointList.Add(x++, new(posX + j, posY + i, i < j ? j : i));
-                    }
-                }
-            }
-        }
-
-        return pointList;
-    }
+    public static Dictionary<int, ThreeDCoord> GetAffectedTiles(int length, int width, int posX, int posY, int rotation) =>
+        RoomTileGeometry.GetAffectedTiles(length, width, posX, posY, rotation);
 
     public List<Item> GetItemsFromIds(List<uint> input)
     {
@@ -1604,20 +1552,9 @@ public class Gamemap
     public bool SquareHasUsers(int x, int y) => MapGotUser(new(x, y));
 
 
-    public static bool TilesTouching(int x1, int y1, int x2, int y2)
-    {
-        if (!(Math.Abs(x1 - x2) > 1 || Math.Abs(y1 - y2) > 1)) {
-            return true;
-        }
+    public static bool TilesTouching(int x1, int y1, int x2, int y2) => RoomTileGeometry.TilesTouching(x1, y1, x2, y2);
 
-        if (x1 == x2 && y1 == y2) {
-            return true;
-        }
-
-        return false;
-    }
-
-    public static int TileDistance(int x1, int y1, int x2, int y2) => Math.Abs(x1 - x2) + Math.Abs(y1 - y2);
+    public static int TileDistance(int x1, int y1, int x2, int y2) => RoomTileGeometry.TileDistance(x1, y1, x2, y2);
 
     // The open tile next to the furni that is nearest to (x, y). With freeOfUsers a tile with a user on it does not count.
     internal Point? NearestTouchingTile(Item item, int x, int y, bool freeOfUsers)

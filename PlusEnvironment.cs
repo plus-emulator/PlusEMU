@@ -1,5 +1,4 @@
 using System.Buffers;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -17,6 +16,7 @@ using Plus.Database;
 using Plus.Database.Migrator;
 using Plus.HabboHotel;
 using Plus.HabboHotel.Achievements;
+using Plus.HabboHotel.Cache;
 using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
@@ -57,8 +57,6 @@ public class PlusEnvironment : IPlusEnvironment
     private readonly IServerUptime _uptime;
 
     private static readonly SearchValues<char> AllowedChars = SearchValues.Create("abcdefghijklmnopqrstuvwxyz1234567890-.");
-
-    private static readonly ConcurrentDictionary<int, Habbo> _usersCached = new();
 
     private readonly IEnumerable<IStartable> _startableTasks;
     private readonly RconConfiguration _rconConfiguration;
@@ -228,12 +226,12 @@ public class PlusEnvironment : IPlusEnvironment
             var user = Clients.GetClientByUserId(userId)?.GetHabbo();
 
             if (user is { Id: > 0 }) {
-                _usersCached.TryRemove(userId, out _);
+                CacheManager.LegacyUsers.TryRemove(userId, out _);
 
                 return user;
             }
 
-            return _usersCached.TryGetValue(userId, out var cached) ? cached : null;
+            return CacheManager.LegacyUsers.TryGetValue(userId, out var cached) ? cached : null;
         }
         catch {
             return null;
@@ -348,20 +346,7 @@ public class PlusEnvironment : IPlusEnvironment
 
     private static T Constructed<T>(T? service) where T : class => service ?? throw new InvalidOperationException("The environment has not been constructed.");
 
-    public static ICollection<Habbo> CachedUsers => _usersCached.Values;
+    public static ICollection<Habbo> CachedUsers => CacheManager.LegacyUsers.Values;
 
-    public static bool RemoveFromCache(int id, out Habbo? data) => _usersCached.TryRemove(id, out data);
-
-    internal static IReadOnlyList<Habbo> RemoveExpiredCachedUsers(DateTimeOffset now)
-    {
-        List<Habbo> removed = [];
-
-        foreach (var entry in _usersCached.ToArray()) {
-            if (entry.Value.CacheExpiredAt(now) && ((ICollection<KeyValuePair<int, Habbo>>)_usersCached).Remove(entry)) {
-                removed.Add(entry.Value);
-            }
-        }
-
-        return removed;
-    }
+    public static bool RemoveFromCache(int id, out Habbo? data) => CacheManager.LegacyUsers.TryRemove(id, out data);
 }

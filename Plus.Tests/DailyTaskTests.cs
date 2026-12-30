@@ -354,9 +354,10 @@ public sealed class DailyTaskTests
         services.AddSingleton<IGameClientManager>(ClientList.Create([]));
         services.AddSingleton<TimeProvider>(new Clock(Now, Zone));
         services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
-        Plus.Program.AddAssignableTo<IStartable>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<IDailyTaskStore>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<Plus.HabboHotel.Campaigns.ICampaignStore>(services, typeof(Plus.Program).Assembly);
+        var gameAssembly = typeof(DailyTaskManager).Assembly;
+        Plus.Program.AddAssignableTo<IStartable>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<IDailyTaskStore>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<Plus.HabboHotel.Campaigns.ICampaignStore>(services, gameAssembly);
         using var provider = services.BuildServiceProvider();
 
         var daily = provider.GetRequiredService<IDailyTaskManager>();

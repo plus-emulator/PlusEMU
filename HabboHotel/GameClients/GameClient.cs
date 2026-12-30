@@ -465,7 +465,7 @@ public abstract class GameClient
     }
 
     // The official hotel sends no such message, so a Flash socket session gets none.
-    internal virtual bool SkipsClientExtensions => _server is Plus.Communication.Flash.FlashServer;
+    internal virtual bool SkipsClientExtensions => _server is { SkipsClientExtensions: true };
 
     public void Send(IServerPacket composer) => Send(composer, countPing: false);
 

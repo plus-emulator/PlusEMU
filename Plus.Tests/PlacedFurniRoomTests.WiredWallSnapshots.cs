@@ -17,6 +17,33 @@ namespace Plus.Tests;
 public partial class PlacedFurniRoomTests
 {
     [Theory]
+    [InlineData(":w=001,02 l=003,04 l", ":w=1,2 l=3,4 l")]
+    [InlineData(":w=-1000,-1 l=-1,-1000 r", ":w=-1000,-1 l=-1,-1000 r")]
+    [InlineData(":w=700,700 l=700,700 l", ":w=700,700 l=700,700 l")]
+    [InlineData(":w=700,700 l=700,701 l", null)]
+    [InlineData(":w=700,700 l=700,701 l a=0", ":w=700,700 l=700,701 l a=0")]
+    [InlineData(":w=701,700 l=700,701 l a=0", null)]
+    [InlineData(":w=1,2 l=3,4\t l", null)]
+    [InlineData(":w=1,2 l=3,4\r r", null)]
+    public void WallPlacementAndSnapshotAgreeOnCoordinatesAndAltitude(string input, string? expected)
+    {
+        Assert.Equal(expected, _room.GetRoomItemHandler().WallPositionCheck(input));
+        Assert.Equal(expected != null, WiredWallSnapshot.TryParse(input, out var snapshot));
+        Assert.Equal(expected, snapshot?.ToString());
+    }
+
+    [Theory]
+    [InlineData(":w=1,2,3 l=4,5,6 l", ":w=1,2 l=4,5 l")]
+    [InlineData("abc1,2 xy4,5 r", ":w=1,2 l=4,5 r")]
+    [InlineData(":w=1,2,3 l=4,5,6 l a=1", null)]
+    [InlineData("abc1,2 xy4,5 r a=1", null)]
+    public void OnlyLegacyWallPlacementAcceptsExtraCoordinatesAndAlternatePrefixes(string input, string? expected)
+    {
+        Assert.Equal(expected, _room.GetRoomItemHandler().WallPositionCheck(input));
+        Assert.False(WiredWallSnapshot.TryParse(input, out _));
+    }
+
+    [Theory]
     [InlineData(":w=1,2 l=11,53 l", ":w=2,1 l=20,80 l")]
     [InlineData(":w=1,2 l=11,53 r", ":w=2,1 l=20,80 r")]
     [InlineData(":w=0,6 l=11,1022 l a=200", ":w=0,7 l=20,1080 l a=720")]

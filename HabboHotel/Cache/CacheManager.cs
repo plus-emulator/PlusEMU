@@ -7,6 +7,7 @@ using Plus.Database;
 using Plus.HabboHotel.Cache.Process;
 using Plus.HabboHotel.Cache.Type;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Cache;
 
@@ -18,6 +19,7 @@ public class CacheManager : ICacheManager, IStartable
     private readonly IGameClientManager _gameClientManager;
     private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<int, CachedUser> _usersCached;
+    internal static readonly ConcurrentDictionary<int, Habbo> LegacyUsers = new();
 
     public CacheManager(IProcessComponent processComponent, IDatabase database, IGameClientManager gameClientManager, ILogger<CacheManager> logger, TimeProvider clock)
     {
@@ -97,7 +99,7 @@ public class CacheManager : ICacheManager, IStartable
             RemoveIfExpired(entry, now);
         }
 
-        foreach (var user in PlusEnvironment.RemoveExpiredCachedUsers(now)) {
+        foreach (var user in RemoveExpiredCachedUsers(now)) {
             try {
                 user.Dispose();
             }
@@ -105,6 +107,19 @@ public class CacheManager : ICacheManager, IStartable
                 _logger.LogError(e, "Failed to dispose expired legacy cached user {UserId}", user.Id);
             }
         }
+    }
+
+    private static IReadOnlyList<Habbo> RemoveExpiredCachedUsers(DateTimeOffset now)
+    {
+        List<Habbo> removed = [];
+
+        foreach (var entry in LegacyUsers.ToArray()) {
+            if (entry.Value.CacheExpiredAt(now) && ((ICollection<KeyValuePair<int, Habbo>>)LegacyUsers).Remove(entry)) {
+                removed.Add(entry.Value);
+            }
+        }
+
+        return removed;
     }
 
     internal bool RemoveIfExpired(KeyValuePair<int, CachedUser> entry, DateTimeOffset now) =>

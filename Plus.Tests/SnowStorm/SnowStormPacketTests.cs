@@ -124,9 +124,10 @@ public class SnowStormPacketTests
         }
 
         // Every incoming name has a handler class of the same name, and every outgoing name a composer.
-        var types = typeof(SnowStormManager).Assembly.GetTypes();
-        Assert.All(Incoming.Keys, name => Assert.Contains(types, type => type.Name == name && typeof(IPacketEvent).IsAssignableFrom(type)));
-        Assert.All(Outgoing.Keys, name => Assert.Contains(types, type => type.Name == name && typeof(IServerPacket).IsAssignableFrom(type)));
+        var handlers = typeof(Game2CheckGameDirectoryStatusEvent).Assembly.GetTypes();
+        var composers = typeof(Game2GameDirectoryStatusComposer).Assembly.GetTypes();
+        Assert.All(Incoming.Keys, name => Assert.Contains(handlers, type => type.Name == name && typeof(IPacketEvent).IsAssignableFrom(type)));
+        Assert.All(Outgoing.Keys, name => Assert.Contains(composers, type => type.Name == name && typeof(IServerPacket).IsAssignableFrom(type)));
     }
 
     [Fact]

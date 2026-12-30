@@ -176,7 +176,7 @@ public partial class RoomUserManager
                 return;
             }
 
-            var newZ = _room.GetGameMap().SqAbsoluteHeight(user.X, user.Y, itemsOnSquare.ToList());
+            var newZ = _room.GetGameMap().SqAbsoluteHeight(user.X, user.Y, itemsOnSquare);
 
             if (walkMagic == null && user.RidingHorse && !user.IsPet) {
                 newZ += 1;
@@ -202,7 +202,7 @@ public partial class RoomUserManager
                 user.LastItem = null;
             }
 
-            foreach (var item in itemsOnSquare.ToList()) {
+            foreach (var item in itemsOnSquare) {
                 if (item == null) {
                     continue;
                 }

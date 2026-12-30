@@ -69,6 +69,28 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void SeatStatusUsesTheCurrentItemsOnTheTile()
+    {
+        var map = _room.GetGameMap();
+        var user = Viewer(1, 1);
+        var seat = Add(10, 1, 1, z: .25, height: .5, seat: true);
+        var snapshot = map.GetAllRoomItemForSquare(1, 1);
+        Assert.Same(seat, Assert.Single(snapshot));
+        snapshot.Clear();
+
+        _room.GetRoomUserManager().UpdateUserStatus(user, false);
+
+        Assert.True(user.HasStatus("sit"));
+        Assert.Equal(.25, user.Z);
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(seat, 2, 1, 0));
+        _room.GetRoomUserManager().UpdateUserStatus(user, false);
+
+        Assert.False(user.HasStatus("sit"));
+        Assert.Equal(0, user.Z);
+        Assert.Empty(map.GetAllRoomItemForSquare(1, 1));
+    }
+
+    [Fact]
     public void WalkTileOverridesRaisedFurnitureBlockedBridgeAndSeatPosture()
     {
         Add(10, 1, 1, z: 5, height: 1, stackable: false);

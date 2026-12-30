@@ -63,6 +63,36 @@ public partial class PlacedFurniRoomTests
         Assert.Equal(0, actor.Movement.Route.Count);
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(513)]
+    public void OnlyTheActorThatLandedResetsItsStallCounter(int actorCount)
+    {
+        var player = ExecutorActor(0, 1);
+
+        for (var id = 2; id < actorCount; id++) {
+            ExecutorAdditionalBot(3, 3, id);
+        }
+
+        var bot = ExecutorAdditionalBot(0, 2, 9001);
+        ExecutorTick();
+        bot.MoveTo(3, 2);
+        ExecutorTick();
+        player.MoveTo(3, 1);
+        ExecutorTick();
+
+        Assert.Equal((1, 2), (bot.X, bot.Y));
+        Assert.Equal(0, bot.Movement.StallTicks);
+        Assert.Equal(1, player.Movement.StallTicks);
+        Assert.True(player.HasStatus("mv"));
+
+        ExecutorTick();
+
+        Assert.Equal((1, 1), (player.X, player.Y));
+        Assert.Equal(0, player.Movement.StallTicks);
+        Assert.Equal((2, 2), (bot.X, bot.Y));
+    }
+
     [Fact]
     public void AnnounceServiceContestedDestinationGrantsOnlyTheFirstVirtualIdAClaim()
     {

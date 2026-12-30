@@ -375,20 +375,8 @@ public partial class Gamemap
         return itemsToReturn;
     }
 
-    public List<Item> GetAllRoomItemForSquare(int x, int y)
-    {
-        var coord = new Point(x, y);
-        var items = new List<Item>();
-
-        if (_coordinatedItems.TryGetValue(coord, out var ids)) {
-            items = GetItemsFromIds(ids);
-        }
-        else {
-            items = new();
-        }
-
-        return items;
-    }
+    public List<Item> GetAllRoomItemForSquare(int x, int y) =>
+        _coordinatedItems.TryGetValue(new Point(x, y), out var ids) ? GetItemsFromIds(ids) : new();
 
     public bool SquareHasUsers(int x, int y) => MapGotUser(new(x, y));
 

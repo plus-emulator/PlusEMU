@@ -29,6 +29,23 @@ For example, `IncomeRewardService` holds the wallet lock and checks balance limi
 4. Compose the resulting messages and send them in order. A room entry snapshot describes current state. A live broadcast reports a change. A callback can move a player or replace an item before the next send, so recheck the visit and item revision.
 5. The host queues encoded bytes per session. A slow connection can reach a queue limit and close. A partial write leaves the remaining bytes at the front of the queue.
 
+## Room scheduling and movement
+
+The game loop requests a full update every 500 ms on a monotonic clock.
+A busy room keeps one pending update. New requests merge into it until the
+room can run. Fast Wired passes and direct wakes use the same slot and yield
+to the pending update. A slow room can wait while other rooms run.
+
+Use `RoomOwnerScope` to hold the navigation lock for synchronous room work.
+Release it on the acquiring thread before awaiting a task. Actions posted from
+another thread go through the room command queue. Check the actor's current
+visit and rights after waiting for ownership. Keep external calls outside the
+scope when the operation allows it.
+
+Movement takes one snapshot in virtual ID order. A slot in that snapshot
+records whether the actor landed a step. Recheck eligibility before announcing
+the next step. Send the movement update before the Wired effects of that step.
+
 ## Startup and changes
 
 `Core/Composition` separates shared, host, worker and game registrations. The host registers only the handshake handlers. The worker discovers game packet handlers in `Plus.Handlers`. Startup checks the schema before game services load. Startup services in the same phase can run concurrently. Give a dependent service a later start order.

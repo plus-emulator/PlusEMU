@@ -22,6 +22,7 @@ internal sealed partial class PluginManager
         private readonly HookBudgets.Window _hookWindow = new();
         private int _lateInARow;
         private int _silent;
+        private readonly Lock _lifecycle = new();
         private string? _endReason;
         private int _ended;
         private int _inFlight;
@@ -54,17 +55,44 @@ internal sealed partial class PluginManager
 
         public void Attach(IPluginChild child, int largestFrame)
         {
-            Child = child;
-            child.Output += OnOutput;
-            child.Exited += () => End("The plugin process ended.");
-            Connection = new(child.FromChild, child.ToChild, largestFrame, Name, SendQueueBytes);
-            Connection.Start(this);
+            // The process may exit as soon as we subscribe, or before we even get its pipes.
+            var connection = new FrameConnection(child.FromChild, child.ToChild, largestFrame, Name, SendQueueBytes);
+
+            lock (_lifecycle) {
+                if (_endReason == null) {
+                    Connection = connection;
+                    Child = child;
+                    child.Output += OnOutput;
+                    connection.Start(this);
+                }
+            }
+
+            if (Child == null) {
+                connection.Dispose();
+                child.Dispose();
+
+                return;
+            }
+
+            child.Exited += OnExited;
+
+            if (child.HasExited) {
+                OnExited();
+            }
         }
+
+        private void OnExited() => End("The plugin process ended.");
 
         /// <summary>Ends the process. The manager then handles the end like any other.</summary>
         public void End(string reason)
         {
-            Interlocked.CompareExchange(ref _endReason, reason, null);
+            lock (_lifecycle) {
+                if (_endReason != null || HasEnded) {
+                    return;
+                }
+
+                _endReason = reason;
+            }
 
             if (Child == null) {
                 Ended(null);

@@ -86,6 +86,22 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     public Stream ToChild => _toChild;
     public int ProcessId => 1;
     public bool HasExited => _ended;
+    public bool ExitOnSubscription { get; set; }
+    public bool ExitDelivered { get; private set; }
+
+    public event Action? Exited
+    {
+        add
+        {
+            if (ExitOnSubscription) {
+                _ended = true;
+                value?.Invoke();
+                ExitDelivered = true;
+            }
+        }
+        remove { }
+    }
+
     public long MemoryBytes { get; set; }
 
     /// <summary>The memory limit that the manager started this process with, in MB.</summary>

@@ -11,6 +11,19 @@ namespace Plus.Tests.Plugins;
 public sealed class PluginProcessFaultTests
 {
     [Fact]
+    public async Task AProcessCanExitWhileTheManagerSubscribesToItsExit()
+    {
+        var attempts = 0;
+        var launcher = new FakeLauncher(child => child.ExitOnSubscription = Interlocked.Increment(ref attempts) == 1);
+        await using var harness = new PluginHarness(launcher: launcher).Add("echo");
+        await harness.Manager.StartAsync();
+        var restarted = await harness.WaitFor("echo", PluginState.Active, seconds: 10);
+
+        Assert.True(launcher.Children[0].ExitDelivered);
+        Assert.Equal(1, restarted.Restarts);
+    }
+
+    [Fact]
     public async Task AProcessThatDiesWhileAProcessItStartedLivesOnIsStillNoticed()
     {
         if (OperatingSystem.IsWindows()) {

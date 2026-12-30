@@ -16,6 +16,7 @@ internal static class RoomCycleMetrics
     };
 
     private static long _overlaps;
+    private static long _coalescedTicks;
 
     private static readonly Meter Meter = new(MeterName);
     private static readonly Histogram<double> Duration = Meter.CreateHistogram(DurationName, "s",
@@ -27,16 +28,21 @@ internal static class RoomCycleMetrics
     internal static readonly ObservableCounter<long> Overlaps = Meter.CreateObservableCounter<long>(OverlapsName,
         () => Volatile.Read(ref _overlaps), "{attempt}", "Attempts to start a room pass while another pass held the room.");
 
+    internal static readonly ObservableCounter<long> CoalescedTicks = Meter.CreateObservableCounter<long>("room.cycle.coalesced",
+        () => Volatile.Read(ref _coalescedTicks), "{tick}", "Full ticks merged into a tick still waiting for its room.");
+
+    public static void CountCoalescedTick() => Interlocked.Increment(ref _coalescedTicks);
+
     public static void CountOverlap() => Interlocked.Increment(ref _overlaps);
 
     /// <summary>Measures <paramref name="work"/>, which must free the room's slot before it returns. Without a listener it is returned as it is.</summary>
-    public static Action Track(Action work, double startAtMs = 0) =>
-        Duration.Enabled || StartDelay.Enabled ? Measure(work, startAtMs) : work;
+    public static Action Track(Action work, double startAtMs = 0, double? requestedAt = null) =>
+        Duration.Enabled || StartDelay.Enabled ? Measure(work, startAtMs, requestedAt) : work;
 
     // Kept apart from Track, which would otherwise allocate the closure without a listener too.
-    private static Action Measure(Action work, double startAtMs)
+    private static Action Measure(Action work, double startAtMs, double? requestedAt)
     {
-        var readyAt = Math.Max(WiredWakeClock.Now, startAtMs);
+        var readyAt = Math.Max(requestedAt ?? WiredWakeClock.Now, startAtMs);
 
         return () =>
         {

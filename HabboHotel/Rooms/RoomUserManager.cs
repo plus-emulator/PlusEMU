@@ -117,12 +117,16 @@ public partial class RoomUserManager
         return null;
     }
 
+    private static bool IsPlayer(RoomUser actor) => !actor.IsBot && actor.Temporary == null;
+
+    internal bool HasPlayers() => _users.Any(static entry => IsPlayer(entry.Value));
+
     public List<RoomUser> GetRoomUsers()
     {
         var users = new List<RoomUser>();
 
         foreach (var entry in _users) {
-            if (!entry.Value.IsBot && entry.Value.Temporary == null) {
+            if (IsPlayer(entry.Value)) {
                 users.Add(entry.Value);
             }
         }

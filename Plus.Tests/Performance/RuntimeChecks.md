@@ -19,6 +19,7 @@ process id after each restart.
 | Worker | `Plus.Rooms` | `room.cycle.duration` | Histogram | `s` |
 | Worker | `Plus.Rooms` | `room.cycle.start_delay` | Histogram | `s` |
 | Worker | `Plus.Rooms` | `room.cycle.overlaps` | Observable counter | `{attempt}` |
+| Worker | `Plus.Rooms` | `room.cycle.coalesced` | Observable counter | `{tick}` |
 | Host | `Plus.Game.Send` | `game.send.pending` | Up-down counter | `By` |
 | Host | `Plus.Game.Send` | `game.send.failures` | Counter | None set, counts closed queues |
 
@@ -26,7 +27,10 @@ process id after each restart.
 
 - `room.cycle.duration` is the time a pass ran.
 - `room.cycle.start_delay` is the wait before a pass ran. It counts from the time
-  the pass was queued, or from its planned start if that is later.
+  the pass was queued, or from its planned start if that is later. For a full
+  tick it includes the wait for a busy room from the first request.
+- `room.cycle.coalesced` counts new full tick requests merged into a tick
+  still waiting for its room. It excludes intervals when the poller did not run.
 - `room.cycle.overlaps` counts attempts to start a pass while another pass held
   the room. One waiting pass can add several attempts, so this is not a count of
   lost passes. It starts again from zero with each worker.

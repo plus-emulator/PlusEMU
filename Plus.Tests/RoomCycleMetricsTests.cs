@@ -55,6 +55,16 @@ public class RoomCycleMetricsTests
     }
 
     [Fact]
+    public void AFullPassIncludesTheWaitForTheRoomInItsStartDelay()
+    {
+        using var recorder = new Recorder(NewRoom());
+        RoomCycleMetrics.Track(() => { }, requestedAt: WiredWakeClock.Now - 100)();
+        var recorded = recorder.WaitFor(2);
+
+        Assert.True(recorded.Single(entry => entry.Name == RoomCycleMetrics.StartDelayName).Value >= 0.1);
+    }
+
+    [Fact]
     public void APassThatRunsBeforeItsStartTimeIsNotLate()
     {
         using var recorder = new Recorder(NewRoom());
@@ -134,6 +144,12 @@ public class RoomCycleMetricsTests
         room.IsCrashed = true;
         TryMany(room, attempts);
         var afterCrashed = ReadOverlaps();
+        var reserved = NewRoom();
+        RoomCycle.RequestFull(reserved);
+        TryMany(reserved, attempts);
+        var afterReserved = ReadOverlaps();
+
+        Assert.True(afterReserved - afterCrashed < attempts);
 
         Assert.True(afterBusy - start >= attempts);
         Assert.True(afterCrashed - afterBusy < attempts);

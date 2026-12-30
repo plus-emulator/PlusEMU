@@ -33,6 +33,7 @@ public class TemporaryAvatarTests
 
         Assert.Null(refusal);
         Assert.Equal(30, ids.Distinct().Count());
+        Assert.False(manager.HasPlayers());
         Assert.Empty(manager.GetRoomUsers());
         Assert.Equal(0, manager.PetCount);
         Assert.All(manager.GetUserList(), user =>
@@ -91,6 +92,7 @@ public class TemporaryAvatarTests
         Assert.Equal(12, manager.TemporaryEntityCount);
         Assert.Equal(8, manager.RemoveTemporaryAvatars(Plugin, null));
         Assert.Equal(4, manager.RemoveTemporaryAvatars("other", null));
+        Assert.False(manager.HasPlayers());
         Assert.Same(regular, Assert.Single(manager.GetUserList()));
     }
 

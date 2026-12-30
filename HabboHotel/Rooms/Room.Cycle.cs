@@ -1,5 +1,6 @@
 using Plus.Core;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Rooms.PathFinding;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -29,60 +30,45 @@ public partial class Room
     // A game stop restarts the timer at once, so a pending restart only counts when it comes later.
     private void RestartTimer(DateTimeOffset at) => LastTimerResetAt = at > LastTimerResetAt ? at : LastTimerResetAt;
 
-    internal void ProcessWiredOnly()
+    internal void ProcessWiredOnly() => RunFastPass(() =>
+    {
+        GetWired().OnFastCycle();
+        _iceTag?.Cycle();
+    });
+
+    internal void RunFastPass(Action pass) => RunPass(pass);
+
+    public void ProcessRoom() => RunPass(null);
+
+    private void RunPass(Action? fastPass)
     {
         try {
-            lock (NavigationSync) {
-                ProcessWiredOwned();
+            using var owner = RoomOwnerScope.Enter(this);
+
+            if (IsCrashed || MDisposed) {
+                return;
             }
-        }
-        finally {
-            _music?.PublishPending();
-            _gameManager?.TellScores();
-        }
 
-        return;
-    }
-
-    // Serialized with ProcessRoom (one process task at a time), so it owns the room just like a full tick.
-    internal void RunFastPass(Action pass)
-    {
-        try {
-            lock (NavigationSync) {
-                RunOwnedPass(pass);
-            }
-        }
-        finally {
-            _music?.PublishPending();
-            _gameManager?.TellScores();
-        }
-
-        return;
-    }
-
-    public void ProcessRoom()
-    {
-        try {
-            lock (NavigationSync) {
+            if (fastPass == null) {
                 ProcessRoomOwned();
             }
+            else {
+                try {
+                    fastPass();
+                }
+                catch (Exception error) {
+                    ExceptionLogger.LogException(error);
+                }
+            }
         }
         finally {
             _music?.PublishPending();
             _gameManager?.TellScores();
         }
-
-        return;
     }
 
     private void ProcessRoomOwned()
     {
-        if (IsCrashed || MDisposed) {
-            return;
-        }
-
-        using var owner = Plus.HabboHotel.Rooms.PathFinding.RoomOwnerScope.Enter(this);
-
         try {
             if (!KeepRoomActive()) {
                 return;
@@ -159,7 +145,7 @@ public partial class Room
 
     private bool KeepRoomActive()
     {
-        if (GetRoomUserManager().GetRoomUsers().Count == 0) {
+        if (!GetRoomUserManager().HasPlayers()) {
             IdleTime++;
         }
         else if (IdleTime > 0) {
@@ -257,28 +243,5 @@ public partial class Room
 
         IsCrashed = true;
         _rooms.UnloadRoom(Id);
-    }
-
-    private void ProcessWiredOwned() => RunOwnedPass(() =>
-    {
-        GetWired().OnFastCycle();
-        _iceTag?.Cycle();
-    });
-
-    // The fast pass owns the room for the gate sequencer, so Wired closes run inline and in order.
-    private void RunOwnedPass(Action pass)
-    {
-        if (IsCrashed || MDisposed) {
-            return;
-        }
-
-        using var owner = Plus.HabboHotel.Rooms.PathFinding.RoomOwnerScope.Enter(this);
-
-        try {
-            pass();
-        }
-        catch (Exception e) {
-            ExceptionLogger.LogException(e);
-        }
     }
 }

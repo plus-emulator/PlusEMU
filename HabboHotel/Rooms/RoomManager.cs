@@ -80,18 +80,24 @@ public class RoomManager : IRoomManager, IStartable
             if (fullPass) {
                 _cycleLastExecution = RoomCycle.Boundary(now, monotonicMs);
 
-                foreach (var (id, room) in _rooms) {
-                    _pendingFullRooms[id] = room;
-                }
-            }
+                var retrying = !_pendingFullRooms.IsEmpty;
 
-            // A busy fast pass must not discard the due walking tick for another 500 ms.
-            // Retry once the shared task slot is free, before admitting any more fast Wired work.
-            foreach (var pair in _pendingFullRooms) {
-                var room = pair.Value;
+                foreach (var pair in _rooms) {
+                    var room = pair.Value;
 
-                if (room.IsCrashed || room.MDisposed || RoomCycle.TryStart(room, room.ProcessRoom)) {
-                    _pendingFullRooms.TryRemove(pair);
+                    if (room.IsCrashed || room.MDisposed) {
+                        _pendingFullRooms.TryRemove(pair);
+                        continue;
+                    }
+
+                    RoomCycle.RequestFull(room);
+
+                    if (!RoomCycle.TryStartFull(room)) {
+                        _pendingFullRooms[pair.Key] = room;
+                    }
+                    else if (retrying) {
+                        _pendingFullRooms.TryRemove(pair);
+                    }
                 }
             }
 
@@ -100,12 +106,22 @@ public class RoomManager : IRoomManager, IStartable
                 _wiredLastExecution = RoomCycle.Boundary(now, monotonicMs, RoomCycle.WiredInterval);
 
                 if (!fullPass && !_fastWiredRooms.IsEmpty) {
-                    foreach (var room in _fastWiredRooms.Values) {
+                    foreach (var (_, room) in _fastWiredRooms) {
                         if (_pendingFullRooms.ContainsKey(room.Id)) {
                             continue;
                         }
 
                         RoomCycle.TryStart(room, room.ProcessWiredOnly);
+                    }
+                }
+            }
+
+            if (!fullPass && !_pendingFullRooms.IsEmpty) {
+                foreach (var pair in _pendingFullRooms) {
+                    var room = pair.Value;
+
+                    if (room.IsCrashed || room.MDisposed || RoomCycle.TryStartFull(room)) {
+                        _pendingFullRooms.TryRemove(pair);
                     }
                 }
             }
@@ -209,7 +225,7 @@ public class RoomManager : IRoomManager, IStartable
 
         try {
             room.GetWired().ObserveFastWork(null);
-            _fastWiredRooms.TryRemove(roomId, out _);
+            _fastWiredRooms.TryRemove(new KeyValuePair<uint, Room>(roomId, room));
             _pendingFullRooms.TryRemove(new KeyValuePair<uint, Room>(roomId, room));
             room.Dispose();
         }
@@ -304,7 +320,7 @@ public class RoomManager : IRoomManager, IStartable
                         _fastWiredRooms[roomId] = myInstance;
                     }
                     else {
-                        _fastWiredRooms.TryRemove(roomId, out _);
+                        _fastWiredRooms.TryRemove(new KeyValuePair<uint, Room>(roomId, myInstance));
                     }
                 });
                 room = myInstance;

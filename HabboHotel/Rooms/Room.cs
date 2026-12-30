@@ -61,6 +61,7 @@ public partial class Room
     private Task? _regularSave;
 
     internal int CycleSlot;
+    internal double FullRequestedAt;
     internal int PassChecks = -1;
     private object? _navigationSync;
     private object? _monsterPlantSync;

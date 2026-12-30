@@ -74,10 +74,10 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
             return;
         }
 
-        lock (room.NavigationSync) {
-            using var owner = RoomOwnerScope.Enter(room);
-
-            if (room.GetGameMap().Navigation.HasRoute(user, x, y)) {
+        using (RoomOwnerScope.Enter(room)) {
+            if (!room.MDisposed && !room.IsCrashed && user.InteractingGate
+                && ReferenceEquals(room.GetRoomUserManager().GetRoomUserByVirtualId(user.VirtualId), user)
+                && room.GetGameMap().Navigation.HasRoute(user, x, y)) {
                 InteractorOneWayGate.Leave(user, room);
             }
         }

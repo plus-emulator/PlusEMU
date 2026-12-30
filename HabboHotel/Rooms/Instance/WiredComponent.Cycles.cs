@@ -156,22 +156,44 @@ public partial class WiredComponent
     internal void DispatchNow(WiredRuntimeEvent @event)
     {
         _linkArrivals.Enqueue(@event);
-        StartWakePass(WiredWakeClock.Now, 0, null, 1000, () => !_linkArrivals.IsEmpty);
+        WakeLinks(0);
     }
 
-    private void StartWakePass(double startAtMs, int attempt, Action? done = null, int maxAttempts = 10, Func<bool>? pending = null)
+    private int _linkRetryScheduled;
+
+    private void WakeLinks(int attempt)
     {
-        if (_room.MDisposed || _room.IsCrashed || pending?.Invoke() == false) {
+        if (_room.MDisposed || _room.IsCrashed || _linkArrivals.IsEmpty
+            || TryStartWake(WiredWakeClock.Now) || attempt >= 1000) {
             return;
         }
 
-        if (RoomCycle.TryStart(_room, _room.ProcessWiredOnly, workers: Workers, startAtMs: startAtMs) || attempt >= maxAttempts) {
-            done?.Invoke();
+        // All arrivals share one retry. A pass drains the queue in arrival order.
+        if (Interlocked.Exchange(ref _linkRetryScheduled, 1) == 0) {
+            WakeAfter(1, () =>
+            {
+                Volatile.Write(ref _linkRetryScheduled, 0);
+                WakeLinks(attempt + 1);
+            });
+        }
+    }
+
+    private bool TryStartWake(double startAtMs)
+        => RoomCycle.TryStart(_room, _room.ProcessWiredOnly, workers: Workers, startAtMs: startAtMs);
+
+    private void StartWakePass(double startAtMs, int attempt, Action done)
+    {
+        if (_room.MDisposed || _room.IsCrashed) {
+            return;
+        }
+
+        if (TryStartWake(startAtMs) || attempt >= 10) {
+            done();
 
             return;
         }
 
-        WakeAfter(1, () => StartWakePass(startAtMs, attempt + 1, done, maxAttempts, pending));
+        WakeAfter(1, () => StartWakePass(startAtMs, attempt + 1, done));
     }
 
     internal void OnFastCycle()

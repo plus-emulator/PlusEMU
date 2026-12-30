@@ -135,11 +135,13 @@ public class FurnitureInventoryComponent
         }
     }
 
+    internal void InvalidatePendingReturns() => Interlocked.Increment(ref _removalVersion);
+
     public void ClearItems()
     {
         _floorItems.Clear();
         _wallItems.Clear();
-        Interlocked.Increment(ref _removalVersion);
+        InvalidatePendingReturns();
     }
 
     public InventoryItem? GetItem(uint itemId)
@@ -178,7 +180,7 @@ public class FurnitureInventoryComponent
     {
         var removed = _floorItems.TryRemove(itemId, out _) || _wallItems.TryRemove(itemId, out _);
         // A clear can delete a returned item before it reaches the live inventory.
-        Interlocked.Increment(ref _removalVersion);
+        InvalidatePendingReturns();
 
         return removed;
     }

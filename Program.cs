@@ -165,7 +165,7 @@ public static class Program
         services.AddSingleton<FlashClientFactory>();
         services.AddSingleton<NitroClientFactory>();
         services.AddSingleton<IFlashServer, FlashServer>();
-        services.AddSingleton<INitroServer, NitroServer>();
+        services.AddSingleton<INitroServer>(NitroServerConfiguration.CreateServer);
         services.AddSingleton<IPacketEvent, ClientHelloEvent>();
         services.AddSingleton<IPacketEvent, InitDiffieHandshakeEvent>();
         services.AddSingleton<IPacketEvent, CompleteDiffieHandshakeEvent>();

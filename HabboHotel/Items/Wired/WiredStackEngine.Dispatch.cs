@@ -289,7 +289,7 @@ internal sealed partial class WiredStackEngine
                 continue;
             }
 
-            if (pending.Signal is { } delivered && _signalBudget.Exhausted(trigger, delivered.Context.SignalChainRuns)) {
+            if (pending.Signal is { } delivered && _signalBudget.Exhausted(trigger, delivered.Context.SignalChainRuns, _now())) {
                 CompleteDispatchSlot(pending);
                 continue;
             }

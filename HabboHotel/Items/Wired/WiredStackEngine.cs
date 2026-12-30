@@ -29,7 +29,7 @@ internal sealed partial class WiredStackEngine
     private readonly Action<Item> _flash;
     private readonly Action<Exception> _error;
     private readonly WiredEngineLimits _limits;
-    private readonly WiredSignalBudget _signalBudget;
+    private readonly WiredSignalBudget _signalBudget = new();
     private readonly WiredEngineStats _stats = new();
     private readonly WiredExecutionCost _cost = new();
     private WiredExecutionContext? _context;
@@ -54,7 +54,6 @@ internal sealed partial class WiredStackEngine
         WiredEngineLimits? limits = null, Func<object[], object?>? actorVisit = null, Random? effectOrderRandom = null)
     {
         _now = now;
-        _signalBudget = new(now);
         _effectOrderRandom = effectOrderRandom ?? Random.Shared;
         _attached = attached;
         _actorPresent = actorPresent;

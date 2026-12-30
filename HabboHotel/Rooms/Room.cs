@@ -757,7 +757,7 @@ public class Room
         }
 
         if (user.Hand.Snapshot is { Active: true } hand) {
-            HandItemDelivery.Send(this, user, hand, [(entrant, session)]);
+            HandItemDelivery.SendEntry(this, user, hand, entrant, session);
         }
 
         if (includeEffect && (!user.IsBot && user.ShownEffect > 0 || user.WiredEffect > 0)) {
@@ -985,7 +985,7 @@ public class Room
     {
         try {
             if (_roomUserManager is { } users) {
-                HandItemDelivery.Send(this, actor, hand, users.GetRoomUsers().Select(user => ((RoomUser?)user, user.GetClient())));
+                HandItemDelivery.Broadcast(this, actor, hand, users.GetRoomUsers());
             }
         }
         catch (Exception e) {

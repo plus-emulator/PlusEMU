@@ -5,23 +5,30 @@ namespace Plus.HabboHotel.Rooms;
 
 internal static class HandItemDelivery
 {
-    internal static void Send(Room room, RoomUser actor, HandItem hand, IEnumerable<(RoomUser? Visit, GameClient? Client)> viewers)
-    {
-        var users = room.GetRoomUserManager();
-        RoomUser? visit = null;
-        var sending = hand;
-        var accepted = false;
+    internal static void SendEntry(Room room, RoomUser actor, HandItem hand, RoomUser? entrant, GameClient session) =>
+        Send(room, actor, hand, [(entrant, session)]);
 
+    internal static void Broadcast(Room room, RoomUser actor, HandItem hand, IEnumerable<RoomUser> viewers)
+    {
         if (!actor.Hand.BeginDelivery(hand)) {
             return;
         }
 
         try {
-            GameClient.SendBroadcast(new CarryObjectComposer(actor.VirtualId, hand.Id), Recipients(), CanSend);
+            Send(room, actor, hand, viewers.Select(user => ((RoomUser?)user, user.GetClient())));
         }
         finally {
             actor.Hand.EndDelivery();
         }
+    }
+
+    private static void Send(Room room, RoomUser actor, HandItem hand, IEnumerable<(RoomUser? Visit, GameClient? Client)> viewers)
+    {
+        var users = room.GetRoomUserManager();
+        RoomUser? visit = null;
+        var sending = hand;
+        var accepted = false;
+        GameClient.SendBroadcast(new CarryObjectComposer(actor.VirtualId, hand.Id), Recipients(), CanSend);
 
         bool Current(GameClient client) => !room.MDisposed && users?.IsCurrentActor(actor) == true
             && (visit == null ? ReferenceEquals(client.GetHabbo()?.CurrentRoom, room) : users.IsCurrentVisit(visit, client));

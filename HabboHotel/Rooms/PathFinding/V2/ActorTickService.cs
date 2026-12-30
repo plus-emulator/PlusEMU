@@ -26,9 +26,7 @@ public sealed class ActorTickService(Room room)
             actor.FallAsleep(room);
         }
 
-        if (actor.CarryItemId > 0 && --actor.CarryTimer <= 0) {
-            actor.CarryItem(0);
-        }
+        actor.Hand.Tick();
 
         if (room.GotFreeze()) {
             room.GetFreeze().CycleUser(actor);

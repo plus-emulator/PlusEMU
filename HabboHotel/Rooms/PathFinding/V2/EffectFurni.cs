@@ -8,7 +8,7 @@ namespace Plus.HabboHotel.Rooms.PathFinding;
 /// The effect furni a user holds from the walk on to the walk off, with the hand item of the walk on.
 /// Since is null when the furni was moved under the user, so the stay gives no achievement.
 /// </summary>
-internal sealed record EffectFurniStay(Item Furni, DateTimeOffset? Since, int HandItem, int HandItemTicks);
+internal sealed record EffectFurniStay(Item Furni, DateTimeOffset? Since, HandItem Hand);
 
 // A player on a standing effect furni, such as the Gym Trampoline, wears its effect, just like Habbo. The furni shows 1 from the last walk on
 // to the next walk off, and the player carries the hand item of the walk on again at the walk off. Bots and pets change nothing.
@@ -69,13 +69,10 @@ internal static class EffectFurni
     private static void WalkOn(Room room, RoomUser user, Item item)
     {
         SetState(room, item, "1");
-        user.EffectFurniStay = new(item, room.InteractionClock.GetUtcNow(), user.CarryItemId, user.CarryTimer);
+        var stay = new EffectFurniStay(item, room.InteractionClock.GetUtcNow(), user.Hand.Snapshot);
+        user.EffectFurniStay = stay;
         FaceConsole(user);
-
-        if (user.CarryItemId > 0) {
-            user.CarryItem(0);
-        }
-
+        user.Hand.HideForEffect(stay.Hand);
         user.EffectAfterStatus = item.Definition.EffectId;
     }
 
@@ -83,17 +80,16 @@ internal static class EffectFurni
     private static void WalkOff(Room room, RoomUser user, EffectFurniStay stay)
     {
         var item = stay.Furni;
-        var handChanged = user.CarryItemId != stay.HandItem;
+        var handChanged = user.CarryItemId != stay.Hand.Id;
         user.EffectFurniStay = null;
-        user.CarryItemId = stay.HandItem;
-        user.CarryTimer = stay.HandItemTicks;
+        var restored = user.Hand.SetSilently(stay.Hand.Id, stay.Hand.Ticks);
 
         if (item.LegacyDataString == "1") {
             SetState(room, item, "0");
-            room.SendPacket(new CarryObjectComposer(user.VirtualId, user.CarryItemId));
+            room.SendHandItem(user, restored);
         }
         else if (handChanged) {
-            room.SendPacket(new CarryObjectComposer(user.VirtualId, user.CarryItemId));
+            room.SendHandItem(user, restored);
         }
 
         EndEffect(room, user, item);
@@ -128,12 +124,9 @@ internal static class EffectFurni
         }
 
         foreach (var user in reached) {
-            user.EffectFurniStay = new(item, null, user.CarryItemId, user.CarryTimer);
-
-            if (user.CarryItemId > 0) {
-                user.CarryItem(0);
-            }
-
+            var hand = user.Hand.Snapshot;
+            user.EffectFurniStay = new(item, null, hand);
+            user.Hand.HideForEffect(hand);
             user.EffectAfterStatus = item.Definition.EffectId;
         }
     }

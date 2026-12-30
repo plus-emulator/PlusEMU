@@ -703,7 +703,7 @@ public class Room
         GetWired()?.SendVisualizationState(session);
 
         foreach (var user in present) {
-            SendUserExtras(session, user, includeEffect: user.EffectFurniStay == null);
+            SendUserExtras(session, user, entrant, includeEffect: user.EffectFurniStay == null);
         }
 
         // Users with a pending update get their status from the next room tick, which reaches this session too.
@@ -735,7 +735,7 @@ public class Room
 
         if (entrant != null && _userSnapshots.Capture(entrant) is { } entrantSnapshot) {
             session.Send(new UsersComposer(entrantSnapshot));
-            SendUserExtras(session, entrant, includeEffect: false);
+            SendUserExtras(session, entrant, entrant, includeEffect: false);
             // A cycle that ran during admission sent the status before the client knew the avatar.
             entrant.UpdateNeeded = true;
         }
@@ -743,7 +743,7 @@ public class Room
         _wiredComponent?.SnapshotEnqueued(session, snapshotFurniture.Concat(snapshotWalls), snapshotUsers);
     }
 
-    private static void SendUserExtras(GameClient session, RoomUser user, bool includeEffect = true)
+    private void SendUserExtras(GameClient session, RoomUser user, RoomUser? entrant, bool includeEffect)
     {
         if (user.IsBot && user.BotData.DanceId > 0) {
             session.Send(new DanceComposer(user.VirtualId, user.BotData.DanceId));
@@ -756,8 +756,8 @@ public class Room
             session.Send(new SleepComposer(user.VirtualId, true));
         }
 
-        if (user.CarryItemId > 0 && user.CarryTimer > 0) {
-            session.Send(new CarryObjectComposer(user.VirtualId, user.CarryItemId));
+        if (user.Hand.Snapshot is { Active: true } hand) {
+            HandItemDelivery.Send(this, user, hand, [(entrant, session)]);
         }
 
         if (includeEffect && (!user.IsBot && user.ShownEffect > 0 || user.WiredEffect > 0)) {
@@ -978,6 +978,18 @@ public class Room
 
         if (snapshot != null) {
             SendPacket(new UsersComposer(snapshot), false, viewer => _wiredComponent?.ObjectEnqueued(viewer, null, user), user.GetClient());
+        }
+    }
+
+    internal void SendHandItem(RoomUser actor, HandItem hand)
+    {
+        try {
+            if (_roomUserManager is { } users) {
+                HandItemDelivery.Send(this, actor, hand, users.GetRoomUsers().Select(user => ((RoomUser?)user, user.GetClient())));
+            }
+        }
+        catch (Exception e) {
+            ExceptionLogger.LogException(e);
         }
     }
 

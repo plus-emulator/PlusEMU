@@ -6,9 +6,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items.Wired.Runtime;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Quests.DailyTasks;
-using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Subscriptions;
-using Plus.HabboHotel.Users;
 using Plus.Plugins;
 
 namespace Plus.HabboHotel.Rooms;
@@ -86,68 +84,10 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
     }
 
     public void GiveHandItem(Room room, GameClient session, int userId)
-    {
-        var habbo = session.GetHabbo();
-
-        if (!ReferenceEquals(habbo.CurrentRoom, room)) {
-            return;
-        }
-
-        var users = room.GetRoomUserManager();
-        var actor = users.GetRoomUserByHabbo(habbo.Id);
-        var target = users.GetRoomUserByHabbo(userId);
-
-        if (actor == null || target == null) {
-            return;
-        }
-
-        if (!InHandReach(habbo, actor, target)) {
-            return;
-        }
-
-        if (actor.CarryItemId <= 0 || actor.CarryTimer <= 0) {
-            return;
-        }
-
-        if (actor.CarryItemId == 8) {
-            questManager.ProgressUserQuest(session, QuestType.GiveCoffee);
-        }
-
-        target.CarryItem(actor.CarryItemId);
-        actor.CarryItem(0);
-        target.DanceId = 0;
-        target.GetClient()?.Send(new HandItemReceivedComposer(actor.VirtualId, target.CarryItemId));
-    }
+        => HandItemTransfer.Give(room, session, userId, toPet: false, questManager);
 
     public void GiveHandItemToPet(Room room, GameClient session, int petId)
-    {
-        var habbo = session.GetHabbo();
-
-        if (!ReferenceEquals(habbo.CurrentRoom, room)) {
-            return;
-        }
-
-        var users = room.GetRoomUserManager();
-        var actor = users.GetRoomUserByHabbo(habbo.Id);
-
-        if (actor == null || !users.TryGetPet(petId, out var pet)) {
-            return;
-        }
-
-        if (!InHandReach(habbo, actor, pet)) {
-            return;
-        }
-
-        if (actor.CarryItemId <= 0 || actor.CarryTimer <= 0) {
-            return;
-        }
-
-        // A pet cannot hold a hand item, so it only leaves the giver's hand.
-        actor.CarryItem(0);
-    }
-
-    private static bool InHandReach(Habbo habbo, RoomUser actor, RoomUser target) =>
-        (Math.Abs(actor.X - target.X) < 3 && Math.Abs(actor.Y - target.Y) < 3) || habbo.Access.Can(PermissionKeys.ModerationTool);
+        => HandItemTransfer.Give(room, session, petId, toPet: true, questManager);
 
     private sealed record ExpressionRule(WiredAvatarAction? Wired = null, TimeSpan? CountsFor = null, bool ClubOnly = false);
 

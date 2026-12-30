@@ -720,6 +720,14 @@ public partial class RoomUserManager
         _store.UpdateUserCount(_room.RoomId, count);
     }
 
+    internal bool IsCurrentActor(RoomUser user) =>
+        !_disposed && _room is { } room && user.IsAttachedTo(room)
+        && ReferenceEquals(_users?.GetValueOrDefault(user.VirtualId), user);
+
+    internal bool IsCurrentVisit(RoomUser user, GameClient? session) =>
+        IsCurrentActor(user) && (session == null ? user.Temporary != null
+            : ReferenceEquals(user.GetClient(), session) && ReferenceEquals(session.GetHabbo()?.CurrentRoom, _room));
+
     public RoomUser? GetRoomUserByVirtualId(int virtualId)
     {
         RoomUser? user = null;

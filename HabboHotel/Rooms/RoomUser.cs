@@ -61,8 +61,9 @@ public class RoomUser
     public BotAi? BotAi;
     public RoomBot? BotData;
     public bool CanWalk;
-    public int CarryItemId; //byte
-    public int CarryTimer; //byte
+    internal AvatarHand Hand { get; }
+    public int CarryItemId;
+    public int CarryTimer;
     public int ChatSpamCount;
     public int ChatSpamTicks = 16;
     public ItemEffectType CurrentItemEffect;
@@ -204,6 +205,7 @@ public class RoomUser
         _mClient = client;
         _chatEmotions = chatEmotions;
         _rewards = rewards;
+        Hand = new(this);
         AllowOverride = false;
         CanWalk = true;
         InternalRoomId = 0;
@@ -785,32 +787,7 @@ public class RoomUser
         GetRoom()?.GetGameMap().Navigation.ForcePlace(this, pX, pY, pZ, ForceResolution.ExactZ);
     }
 
-    public void CarryItem(int item)
-    {
-        var room = GetRoom();
-
-        if (room == null) {
-            return;
-        }
-
-        var previous = CarryItemId;
-        CarryItemId = item;
-
-        if (item > 0) {
-            CarryTimer = 240;
-        }
-        else {
-            CarryTimer = 0;
-        }
-
-        room.SendPacket(new CarryObjectComposer(VirtualId, item));
-        var client = GetClient();
-
-        if (item > 0 && item != previous && !IsBot && client != null) {
-            _rewards.Progress(client, RewardTrackActions.FindHandItem, 1, item.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-    }
-
+    public void CarryItem(int item) => Hand.Carry(item);
 
     /// <summary>Turns a standing avatar to face a tile, the way a look-at does. Returns false when it cannot turn.</summary>
     internal bool TurnToward(int x, int y)

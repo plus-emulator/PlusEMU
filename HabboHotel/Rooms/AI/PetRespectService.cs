@@ -1,5 +1,4 @@
 using Plus.Communication.Packets.Outgoing.Pets;
-using Plus.Communication.Packets.Outgoing.Rooms.Avatar;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Quests;
@@ -62,14 +61,13 @@ public sealed class PetRespectService(IAchievementManager achievements, IQuestMa
             stats.DailyPetRespectPoints--;
             stats.RespectGiven++;
             target.HabboStats.Respect++;
-            actor.CarryItemId = 999999999;
-            actor.CarryTimer = 5;
+            var scratch = actor.Hand.SetSilently(999999999, 5);
 
             if (room.RespectNotificationsEnabled) {
                 room.SendPacket(new RespectPetNotificationComposer(targetUser.VirtualId, target.Id, target.Username, "FFFFFF"));
             }
 
-            room.SendPacket(new CarryObjectComposer(actor.VirtualId, actor.CarryItemId));
+            room.SendHandItem(actor, scratch);
 
             return;
         }
@@ -80,14 +78,13 @@ public sealed class PetRespectService(IAchievementManager achievements, IQuestMa
 
         stats.DailyPetRespectPoints--;
         achievements.ProgressAchievement(session, "ACH_PetRespectGiver", 1);
-        actor.CarryItemId = 999999999;
-        actor.CarryTimer = 5;
+        var petScratch = actor.Hand.SetSilently(999999999, 5);
         pet.PetData.OnRespect();
         pet.Statusses["gst"] = "joy";
         pet.UpdateNeeded = true;
         PetVocals.Say(pet, PetVocal.Scratched);
         rewards.Progress(session, RewardTrackActions.PetRespect);
-        room.SendPacket(new CarryObjectComposer(actor.VirtualId, actor.CarryItemId));
+        room.SendHandItem(actor, petScratch);
     }
 
     /// <summary>Treating a plant uses no daily respect point: it refills a living plant's wellbeing and counts as respect.</summary>

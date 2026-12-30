@@ -464,6 +464,52 @@ public class ClubMembershipDatabaseTests : IDisposable
         Assert.Equal(new byte[] { 4 }, notice.Body);
         Assert.DoesNotContain(_sent, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.CreditBalanceComposer);
     }
+
+    [ClubDatabaseFact]
+    public void CatchUpStartsAfterEachMembersLatestPaydayIncludingMissedMonths()
+    {
+        Sql("""
+            INSERT INTO users (id, username, auth_ticket, credits) VALUES (957003, 'club_test_friend', '', 0);
+            INSERT INTO club_membership_intervals (user_id, started_at, expires_at) VALUES
+                (957001, '2026-09-10', '2026-10-10'), (957001, '2026-12-10', '2027-01-10'),
+                (957003, '2026-10-10', '2026-11-10'), (957003, '2026-12-10', '2027-01-10');
+            INSERT INTO club_paydays (user_id, payday, spent, streak_bonus, spending_bonus, paid) VALUES
+                (957001, '2026-10-01', 0, 5, 0, 1), (957001, '2026-12-01', 30, 0, 3, 0);
+            """);
+        _clock.Now = new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        _rewards.RunPaydays();
+        _rewards.RunPaydays();
+
+        Assert.Equal(3, Scalar("SELECT COUNT(*) FROM club_paydays WHERE user_id = 957001"));
+        Assert.Equal(0, Scalar("SELECT COUNT(*) FROM club_paydays WHERE user_id = 957001 AND payday = '2026-11-01'"));
+        Assert.Equal(3, Scalar("SELECT COUNT(*) FROM club_paydays WHERE user_id = 957003"));
+        Assert.Equal(1, Scalar("SELECT COUNT(*) FROM club_paydays WHERE user_id = 957003 AND payday = '2026-12-01' AND paid = 0"));
+        Assert.Equal(5, Assert.Single(Vault()).Amount);
+        Assert.Equal(10, Scalar("SELECT amount FROM user_income_rewards WHERE user_id = 957003"));
+    }
+
+    [ClubDatabaseFact]
+    public void KickbackKeepsMonthlySpendingSeparateFromLifetimePaidAndMissedBonuses()
+    {
+        _clock.Now = new(2026, 12, 10, 0, 0, 0, TimeSpan.Zero);
+        var empty = _rewards.Kickback(_habbo);
+        Assert.Equal((0, 0, 0), (empty.Spent, empty.Rewarded, empty.Missed));
+        Sql("""
+            INSERT INTO users (id, username, auth_ticket, credits) VALUES (957002, 'club_test_buyer', '', 0);
+            INSERT INTO club_credit_spending (user_id, credits, spent_at) VALUES
+                (957001, 10, '2026-11-30 23:59:59.999999'), (957001, 20, '2026-12-01'),
+                (957001, 30, '2026-12-31 23:59:59.999999'), (957001, 40, '2027-01-01'), (957002, 50, '2026-12-01');
+            INSERT INTO club_paydays (user_id, payday, spent, streak_bonus, spending_bonus, paid) VALUES
+                (957001, '2026-10-01', 20, 5, 2, 1), (957001, '2026-11-01', 30, 0, 3, 0),
+                (957001, '2026-12-01', 40, 10, 4, 1), (957002, '2026-12-01', 50, 0, 5, 1);
+            """);
+
+        var totals = _rewards.Kickback(_habbo);
+
+        Assert.Equal((50, 21, 3), (totals.Spent, totals.Rewarded, totals.Missed));
+    }
+
     [ClubDatabaseFact]
     public void AnOfflinePaydayWaitsInTheVault()
     {

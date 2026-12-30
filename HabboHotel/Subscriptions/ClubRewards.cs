@@ -148,15 +148,9 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
     {
         var now = clock.GetUtcNow();
         using var connection = database.Connection();
-        var members = ClubRewardStore.MembershipStarts(connection);
 
-        foreach (var member in members) {
-            var due = NextPayday(member.Started);
-            var last = ClubRewardStore.LastPayday(connection, member.UserId);
-
-            if (last is { } previous) {
-                due = previous.AddMonths(1);
-            }
+        foreach (var member in ClubRewardStore.PaydaySchedule(connection)) {
+            var due = member.LastPayday?.AddMonths(1) ?? NextPayday(member.Started);
 
             while (due <= now) {
                 Pay(member.UserId, due);

@@ -43,30 +43,29 @@ internal static class ClubRewardStore
             new { userId, credits, now = now.UtcDateTime }, transaction);
     }
 
-    internal static (long Spent, long Rewarded, long Missed) KickbackTotals(IDbConnection connection, int id, DateTime start, DateTime end)
-    {
-        var spent = connection.ExecuteScalar<long>(
-            "SELECT COALESCE(SUM(credits), 0) FROM club_credit_spending WHERE user_id = @id AND spent_at >= @start AND spent_at < @end",
-            new { id, start, end });
-        var rewarded = connection.ExecuteScalar<long>(
-            "SELECT COALESCE(SUM(streak_bonus + spending_bonus), 0) FROM club_paydays WHERE user_id = @id AND paid = 1", new { id });
-        var missed = connection.ExecuteScalar<long>(
-            "SELECT COALESCE(SUM(streak_bonus + spending_bonus), 0) FROM club_paydays WHERE user_id = @id AND paid = 0", new { id });
+    internal static (long Spent, long Rewarded, long Missed) KickbackTotals(IDbConnection connection, int id, DateTime start, DateTime end) =>
+        connection.QuerySingle<(long, long, long)>("""
+            SELECT (SELECT COALESCE(SUM(credits), 0) FROM club_credit_spending
+                    WHERE user_id = @id AND spent_at >= @start AND spent_at < @end),
+                   COALESCE(SUM(IF(paid = 1, streak_bonus + spending_bonus, 0)), 0),
+                   COALESCE(SUM(IF(paid = 0, streak_bonus + spending_bonus, 0)), 0)
+            FROM club_paydays WHERE user_id = @id
+            """, new { id, start, end });
 
-        return (spent, rewarded, missed);
-    }
+    internal static IEnumerable<PaydayRow> PaydaySchedule(IDbConnection connection) =>
+        connection.Query<PaydayRow>("""
+            SELECT m.user_id AS UserId, m.started AS Started, p.last_payday AS LastPayday
+            FROM (SELECT user_id, MIN(started_at) AS started FROM club_membership_intervals GROUP BY user_id) m
+            LEFT JOIN (SELECT user_id, MAX(payday) AS last_payday FROM club_paydays GROUP BY user_id) p ON p.user_id = m.user_id
+            ORDER BY m.user_id
+            """);
 
-    internal static IntervalStartRow[] MembershipStarts(IDbConnection connection) =>
-        connection.Query<IntervalStartRow>("SELECT user_id AS UserId, MIN(started_at) AS Started FROM club_membership_intervals GROUP BY user_id").ToArray();
-
-    internal sealed class IntervalStartRow
+    internal sealed class PaydayRow
     {
         public int UserId { get; set; }
         public DateTimeOffset Started { get; set; }
+        public DateTimeOffset? LastPayday { get; set; }
     }
-
-    internal static DateTimeOffset? LastPayday(IDbConnection connection, int id) =>
-        connection.ExecuteScalar<DateTimeOffset?>("SELECT MAX(payday) FROM club_paydays WHERE user_id = @id", new { id });
 
     internal static bool LockForPayday(IDbConnection connection, IDbTransaction transaction, int userId, DateTime due)
     {

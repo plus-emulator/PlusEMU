@@ -4,6 +4,7 @@
 		<Nullable>enable</Nullable>
 		<TargetFramework>net11.0</TargetFramework>
 		<Configurations>Debug;Release</Configurations>
+		<ServerGarbageCollection Condition="'$(Configuration)' == 'Release'">true</ServerGarbageCollection>
 		<OutputType>Exe</OutputType>
 		<RootNamespace>Plus</RootNamespace>
 		<AssemblyName>Plus Emulator</AssemblyName>

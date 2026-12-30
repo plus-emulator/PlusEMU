@@ -34,6 +34,13 @@ On an empty database, the emulator creates all tables by itself.
 
 To connect a client, set its `socket.url` to `ws://127.0.0.1:2096`. See [Configuration](https://docs.plusemu.dev/getting-started/configuration/) for all settings.
 
+## Garbage collection
+
+Release builds request server GC for the host and game worker. Plugin processes
+keep workstation GC and their own heap limits. On a memory-constrained machine,
+set `DOTNET_gcServer=0` before launch to compare workstation GC. Restart the
+host to apply a change. Check pause times and memory with the same game load.
+
 ## Game WebSockets
 
 Kestrel handles all game WebSockets. Send game packets as binary messages. Text messages close the connection with status 1003. The AIR client keeps its TCP listener. Configure WebSockets under `Nitro` in `Config/config.json` and restart the emulator.

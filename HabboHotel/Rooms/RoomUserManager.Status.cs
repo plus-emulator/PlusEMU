@@ -89,6 +89,42 @@ public partial class RoomUserManager
         return;
     }
 
+    private void ApplyTeamGate(RoomUser user, Item item, int offset, TeamManager teams)
+    {
+        if (user.GetClient()?.GetHabbo() is not { Effects: { } effects } player || player.CurrentRoom != _room) {
+            return;
+        }
+
+        var effect = (int)item.Team + offset;
+
+        if (user.Team == Team.None) {
+            if (!teams.CanEnterOnTeam(item.Team)) {
+                return;
+            }
+
+            user.Team = item.Team;
+            teams.AddUser(user);
+
+            if (effects.CurrentEffect != effect) {
+                effects.ApplyEffect(effect);
+            }
+        }
+        else if (user.Team != item.Team) {
+            teams.OnUserLeave(user);
+            user.Team = Team.None;
+            effects.ApplyEffect(0);
+        }
+        else {
+            teams.OnUserLeave(user);
+
+            if (effects.CurrentEffect == effect) {
+                effects.ApplyEffect(0);
+            }
+
+            user.Team = Team.None;
+        }
+    }
+
     public void UpdateUserStatus(RoomUser user, bool cyclegameitems)
     {
         if (user == null) {
@@ -140,18 +176,10 @@ public partial class RoomUserManager
                 return;
             }
 
-            double newZ;
+            var newZ = _room.GetGameMap().SqAbsoluteHeight(user.X, user.Y, itemsOnSquare.ToList());
 
-            if (itemsOnSquare != null || itemsOnSquare.Count != 0) {
-                if (walkMagic == null && user.RidingHorse && user.IsPet == false) {
-                    newZ = _room.GetGameMap().SqAbsoluteHeight(user.X, user.Y, itemsOnSquare.ToList()) + 1;
-                }
-                else {
-                    newZ = _room.GetGameMap().SqAbsoluteHeight(user.X, user.Y, itemsOnSquare.ToList());
-                }
-            }
-            else {
-                newZ = 1;
+            if (walkMagic == null && user.RidingHorse && !user.IsPet) {
+                newZ += 1;
             }
 
             if (newZ != user.Z) {
@@ -181,9 +209,7 @@ public partial class RoomUserManager
 
                 if (walkMagic == null && item.Definition.IsSeat) {
                     if (!user.Statusses.ContainsKey("sit")) {
-                        if (!user.Statusses.ContainsKey("sit")) {
-                            user.Statusses.Add("sit", TextHandling.GetString(item.Definition.Height) + " 0");
-                        }
+                        user.Statusses.Add("sit", TextHandling.GetString(item.Definition.Height) + " 0");
                     }
 
                     user.Z = item.GetZ;
@@ -214,40 +240,7 @@ public partial class RoomUserManager
                     case InteractionType.Banzaigatered:
                     case InteractionType.Banzaigateyellow: {
                             if (cyclegameitems) {
-                                var effectId = Convert.ToInt32(item.Team + 32);
-                                var t = user.GetClient().GetHabbo().CurrentRoom.GetTeamManagerForBanzai();
-
-                                if (user.Team == Team.None) {
-                                    if (t.CanEnterOnTeam(item.Team)) {
-                                        if (user.Team != Team.None) {
-                                            t.OnUserLeave(user);
-                                        }
-
-                                        user.Team = item.Team;
-                                        t.AddUser(user);
-
-                                        if (user.GetClient().GetHabbo().Effects.CurrentEffect != effectId) {
-                                            user.GetClient().GetHabbo().Effects.ApplyEffect(effectId);
-                                        }
-                                    }
-                                }
-                                else if (user.Team != Team.None && user.Team != item.Team) {
-                                    t.OnUserLeave(user);
-                                    user.Team = Team.None;
-                                    user.GetClient().GetHabbo().Effects.ApplyEffect(0);
-                                }
-                                else {
-                                    //usersOnTeam--;
-                                    t.OnUserLeave(user);
-
-                                    if (user.GetClient().GetHabbo().Effects.CurrentEffect == effectId) {
-                                        user.GetClient().GetHabbo().Effects.ApplyEffect(0);
-                                    }
-
-                                    user.Team = Team.None;
-                                }
-                                //Item.ExtraData = usersOnTeam.ToString();
-                                //Item.UpdateState(false, true);
+                                ApplyTeamGate(user, item, 32, _room.GetTeamManagerForBanzai());
                             }
 
                             break;
@@ -257,40 +250,7 @@ public partial class RoomUserManager
                     case InteractionType.FreezeGreenGate:
                     case InteractionType.FreezeBlueGate: {
                             if (cyclegameitems) {
-                                var effectId = Convert.ToInt32(item.Team + 39);
-                                var t = user.GetClient().GetHabbo().CurrentRoom.GetTeamManagerForFreeze();
-
-                                if (user.Team == Team.None) {
-                                    if (t.CanEnterOnTeam(item.Team)) {
-                                        if (user.Team != Team.None) {
-                                            t.OnUserLeave(user);
-                                        }
-
-                                        user.Team = item.Team;
-                                        t.AddUser(user);
-
-                                        if (user.GetClient().GetHabbo().Effects.CurrentEffect != effectId) {
-                                            user.GetClient().GetHabbo().Effects.ApplyEffect(effectId);
-                                        }
-                                    }
-                                }
-                                else if (user.Team != Team.None && user.Team != item.Team) {
-                                    t.OnUserLeave(user);
-                                    user.Team = Team.None;
-                                    user.GetClient().GetHabbo().Effects.ApplyEffect(0);
-                                }
-                                else {
-                                    //usersOnTeam--;
-                                    t.OnUserLeave(user);
-
-                                    if (user.GetClient().GetHabbo().Effects.CurrentEffect == effectId) {
-                                        user.GetClient().GetHabbo().Effects.ApplyEffect(0);
-                                    }
-
-                                    user.Team = Team.None;
-                                }
-                                //Item.ExtraData = usersOnTeam.ToString();
-                                //Item.UpdateState(false, true);
+                                ApplyTeamGate(user, item, 39, _room.GetTeamManagerForFreeze());
                             }
 
                             break;
@@ -303,20 +263,16 @@ public partial class RoomUserManager
                             break;
                         }
                     case InteractionType.Effect: {
-                            if (user == null) {
-                                return;
-                            }
-
                             if (!user.IsBot) {
-                                if (item == null || item.Definition == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().Effects == null) {
+                                if (user.GetClient()?.GetHabbo()?.Effects is not { } effects) {
                                     return;
                                 }
 
-                                if (item.Definition.EffectId == 0 && user.GetClient().GetHabbo().Effects.CurrentEffect == 0) {
+                                if (item.Definition.EffectId == 0 && effects.CurrentEffect == 0) {
                                     return;
                                 }
 
-                                user.GetClient().GetHabbo().Effects.ApplyEffect(item.Definition.EffectId);
+                                effects.ApplyEffect(item.Definition.EffectId);
                                 item.LegacyDataString = "1";
                                 item.UpdateState(false, true);
                                 item.RequestUpdate(2, true);
@@ -326,11 +282,11 @@ public partial class RoomUserManager
                         }
                     case InteractionType.Arrow: {
                             if (user.GoalX == item.GetX && user.GoalY == item.GetY) {
-                                if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null) {
+                                if (user.GetClient()?.GetHabbo() is not { } traveller) {
                                     continue;
                                 }
 
-                                var room = user.GetClient().GetHabbo().CurrentRoom;
+                                var room = traveller.CurrentRoom;
 
                                 if (room == null) {
                                     return;
@@ -347,29 +303,18 @@ public partial class RoomUserManager
                                         var targetItem = room.GetRoomItemHandler().GetItem(linkedTele);
 
                                         if (targetItem == null) {
-                                            if (user.GetClient() != null) {
-                                                user.GetClient().SendWhisper("Hey, that arrow is poorly!");
-                                            }
+                                            user.GetClient()?.SendWhisper("Hey, that arrow is poorly!");
 
                                             return;
                                         }
 
                                         room.GetGameMap().TeleportToItem(user, targetItem);
                                     }
-                                    else if (teleRoomId != room.RoomId) {
-                                        if (user != null && !user.IsBot && user.GetClient() != null && user.GetClient().GetHabbo() != null) {
-                                            user.GetClient().GetHabbo().IsTeleporting = true;
-                                            user.GetClient().GetHabbo().TeleportingRoomId = teleRoomId;
-                                            user.GetClient().GetHabbo().TeleporterId = linkedTele;
-                                            user.GetClient().GetHabbo().PrepareRoom(teleRoomId, "");
-                                        }
-                                    }
-                                    else if (_room.GetRoomItemHandler().GetItem(linkedTele) != null) {
-                                        user.SetPos(item.GetX, item.GetY, item.GetZ);
-                                        user.SetRot(item.Rotation, false);
-                                    }
-                                    else {
-                                        user.UnlockWalking();
+                                    else if (!user.IsBot && user.GetClient()?.GetHabbo() is { } player) {
+                                        player.IsTeleporting = true;
+                                        player.TeleportingRoomId = teleRoomId;
+                                        player.TeleporterId = linkedTele;
+                                        player.PrepareRoom(teleRoomId, "");
                                     }
                                 }
                             }

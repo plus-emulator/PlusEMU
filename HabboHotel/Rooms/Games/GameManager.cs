@@ -6,11 +6,11 @@ namespace Plus.HabboHotel.Rooms.Games;
 
 public class GameManager
 {
-    private ConcurrentDictionary<uint, Item> _blueTeamItems;
-    private ConcurrentDictionary<uint, Item> _greenTeamItems;
-    private ConcurrentDictionary<uint, Item> _redTeamItems;
-    private ConcurrentDictionary<uint, Item> _yellowTeamItems;
-    private Room _room;
+    private readonly ConcurrentDictionary<uint, Item> _blueTeamItems;
+    private readonly ConcurrentDictionary<uint, Item> _greenTeamItems;
+    private readonly ConcurrentDictionary<uint, Item> _redTeamItems;
+    private readonly ConcurrentDictionary<uint, Item> _yellowTeamItems;
+    private readonly Room _room;
     private readonly TimeProvider _clock;
     private readonly Lock _scoreGate = new();
 
@@ -210,16 +210,16 @@ public class GameManager
     {
         switch (team) {
             case Team.Blue:
-                _blueTeamItems.TryRemove(item.Id, out item);
+                _blueTeamItems.TryRemove(item.Id, out _);
                 break;
             case Team.Green:
-                _greenTeamItems.TryRemove(item.Id, out item);
+                _greenTeamItems.TryRemove(item.Id, out _);
                 break;
             case Team.Red:
-                _redTeamItems.TryRemove(item.Id, out item);
+                _redTeamItems.TryRemove(item.Id, out _);
                 break;
             case Team.Yellow:
-                _yellowTeamItems.TryRemove(item.Id, out item);
+                _yellowTeamItems.TryRemove(item.Id, out _);
                 break;
         }
     }
@@ -291,11 +291,5 @@ public class GameManager
         _blueTeamItems.Clear();
         _greenTeamItems.Clear();
         _yellowTeamItems.Clear();
-        Points = null;
-        _redTeamItems = null;
-        _blueTeamItems = null;
-        _greenTeamItems = null;
-        _yellowTeamItems = null;
-        _room = null;
     }
 }

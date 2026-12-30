@@ -7,6 +7,7 @@ using Plus.HabboHotel.Badges;
 using Plus.HabboHotel.Bots;
 using Plus.HabboHotel.Campaigns;
 using Plus.HabboHotel.Catalog;
+using Plus.HabboHotel.Catalog.Vouchers;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Games;
 using Plus.HabboHotel.Items;
@@ -26,6 +27,7 @@ namespace Plus.HabboHotel.Rooms.Chat.Commands.Administrator;
 internal class UpdateCommand : IChatCommand
 {
     private readonly ICatalogManager _catalogManager;
+    private readonly IVoucherManager _voucherManager;
     private readonly IGameClientManager _clientManager;
     private readonly IItemDataManager _itemDataManager;
     private readonly IRoomManager _roomManager;
@@ -53,6 +55,7 @@ internal class UpdateCommand : IChatCommand
     public string Description => "Reload a specific part of the hotel.";
 
     public UpdateCommand(ICatalogManager catalogManager,
+        IVoucherManager voucherManager,
         IGameClientManager clientManager,
         IItemDataManager itemDataManager,
         IRoomManager roomManager,
@@ -75,6 +78,7 @@ internal class UpdateCommand : IChatCommand
         ILanguageManager languageManager)
     {
         _catalogManager = catalogManager;
+        _voucherManager = voucherManager;
         _clientManager = clientManager;
         _itemDataManager = itemDataManager;
         _roomManager = roomManager;
@@ -264,7 +268,7 @@ internal class UpdateCommand : IChatCommand
                         break;
                     }
 
-                    _catalogManager.VoucherManager.Init();
+                    _voucherManager.Init();
                     session.SendWhisper("Catalogue vouche cache successfully updated.");
                     break;
                 }

@@ -22,7 +22,7 @@ public partial class RoomUserManager
 {
     public bool AddAvatarToRoom(GameClient session)
     {
-        if (_room == null) {
+        if (_disposed || _room == null) {
             return false;
         }
 
@@ -260,7 +260,7 @@ public partial class RoomUserManager
         RoomUser? removedUser = null;
 
         try {
-            if (_room == null) {
+            if (_disposed || _room == null) {
                 return;
             }
 

@@ -25,7 +25,7 @@ internal class FreezeCommand : ITargetChatCommand
             return Task.CompletedTask;
         }
 
-        var targetUser = session.GetHabbo().CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(target.Id);
+        var targetUser = room.GetRoomUserManager().GetRoomUserByHabbo(target.Id);
 
         if (targetUser != null) {
             targetUser.Frozen = true;

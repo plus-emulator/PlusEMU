@@ -88,17 +88,15 @@ public partial class RoomItemHandling
                 }
             }
             else if (item.IsWallItem) {
-                if (string.IsNullOrWhiteSpace(item.WallCoordinates)) {
-                    _store.SaveWallPosition(item.Id, ":w=0,2 l=11,53 l");
-                    item.WallCoordinates = ":w=0,2 l=11,53 l";
-                }
+                var parts = item.WallCoordinates?.Split(':');
 
-                try {
-                    item.WallCoordinates = WallPositionCheck($":{item.WallCoordinates.Split(':')[1]}");
+                if (parts is { Length: > 1 }) {
+                    // An unrecognized position must survive a room save until the item is moved.
+                    item.WallCoordinates = WallPositionCheck($":{parts[1]}") ?? string.Empty;
                 }
-                catch {
-                    _store.SaveWallPosition(item.Id, ":w=0,2 l=11,53 l");
+                else {
                     item.WallCoordinates = ":w=0,2 l=11,53 l";
+                    _store.SaveWallPosition(item.Id, item.WallCoordinates);
                 }
 
                 if (!_wallItems.ContainsKey(item.Id)) {
@@ -121,24 +119,13 @@ public partial class RoomItemHandling
         foreach (var item in _floorItems.Values.ToList()) {
             _room.GetWired()?.AttachRoomItem(item);
 
-            if (item.IsRoller) {
-                GotRollers = true;
-            }
-            else if (item.Definition.InteractionType == InteractionType.Toner) {
+            if (item.Definition.InteractionType == InteractionType.Toner) {
                 if (_room.TonerData == null) {
                     _room.TonerData = LoadToner(item);
                 }
             }
             else if (item.IsWired) {
-                if (_room == null) {
-                    continue;
-                }
-
-                if (_room.GetWired() == null) {
-                    continue;
-                }
-
-                _room.GetWired().LoadWiredBox(item);
+                _room.GetWired()?.LoadWiredBox(item);
             }
             else if (item.Definition.InteractionType == InteractionType.Hopper) {
                 HopperCount++;
@@ -247,7 +234,7 @@ public partial class RoomItemHandling
 
     private RoomItemSave ToSave(Item item, bool saveData = true) => new(
         item.Id, _room.Id, item.OwnerId, item.Definition.Id, item.GetX, item.GetY, item.GetZ, item.Rotation, saveData ? SavePayload(item) : null, item.WallCoordinates,
-        item.IsWallItem && (!item.Definition.ItemName.Contains("wallpaper_single") || !item.Definition.ItemName.Contains("floor_single") ||
+        item.IsWallItem && !string.IsNullOrEmpty(item.WallCoordinates) && (!item.Definition.ItemName.Contains("wallpaper_single") || !item.Definition.ItemName.Contains("floor_single") ||
             !item.Definition.ItemName.Contains("landscape_single")));
 
     public void UpdateItem(Item item)

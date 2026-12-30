@@ -9,7 +9,7 @@ namespace Plus.HabboHotel.Rooms;
 
 public partial class RoomItemHandling
 {
-    public void RemoveFurniture(GameClient session, uint id)
+    public void RemoveFurniture(GameClient? session, uint id)
     {
         var item = GetItem(id);
 
@@ -20,7 +20,7 @@ public partial class RoomItemHandling
 
     // announcing runs once the item has left the room, just before the clients hear about it.
     // pickerId is the user the clients show taking the item (its owner unless given); -1 names nobody.
-    public bool RemoveFurniture(GameClient session, Item item, Action? announcing = null, int? pickerId = null)
+    public bool RemoveFurniture(GameClient? session, Item item, Action? announcing = null, int? pickerId = null)
     {
         if (item.ExtraData is not Plus.HabboHotel.Items.DataFormat.HighscoreDataFormat) {
             return RemoveFurniture(session, item, null, announcing, pickerId);
@@ -42,7 +42,7 @@ public partial class RoomItemHandling
         return removed;
     }
 
-    internal bool RemoveFurniture(GameClient session, Item item, RoomItemTransfer? transfer, Action? announcing = null, int? pickerId = null)
+    internal bool RemoveFurniture(GameClient? session, Item item, RoomItemTransfer? transfer, Action? announcing = null, int? pickerId = null)
     {
         if (item.IsTemporary || !ReferenceEquals(GetItem(item.Id), item)) {
             return false;

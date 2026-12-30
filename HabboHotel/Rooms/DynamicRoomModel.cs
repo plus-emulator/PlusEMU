@@ -5,7 +5,7 @@ namespace Plus.HabboHotel.Rooms;
 public class DynamicRoomModel
 {
     private readonly string _relativeHeightmap;
-    private RoomModel _staticModel;
+    private readonly RoomModel _staticModel;
     public int DoorOrientation;
     public int DoorX;
     public int DoorY;
@@ -145,10 +145,11 @@ public class DynamicRoomModel
         Array.Clear(SqState, 0, SqState.Length);
         Array.Clear(SqFloorHeight, 0, SqFloorHeight.Length);
         Array.Clear(SqSeatRot, 0, SqSeatRot.Length);
-        _staticModel = null;
-        Heightmap = null;
-        SqState = null;
-        SqFloorHeight = null;
-        SqSeatRot = null;
+        Heightmap = string.Empty;
+        MapSizeX = 0;
+        MapSizeY = 0;
+        SqState = new SquareState[0, 0];
+        SqFloorHeight = new short[0, 0];
+        SqSeatRot = new byte[0, 0];
     }
 }

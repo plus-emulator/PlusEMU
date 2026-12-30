@@ -61,7 +61,8 @@ public sealed class LoveLockService(ILoveLockStore store, TimeProvider timeProvi
         var oneHabbo = oneClient?.GetHabbo();
         var twoHabbo = twoClient?.GetHabbo();
 
-        if (oneHabbo?.CurrentRoom != room || twoHabbo?.CurrentRoom != room) {
+        if (one == null || two == null || oneClient == null || twoClient == null
+            || oneHabbo?.CurrentRoom != room || twoHabbo?.CurrentRoom != room) {
             Cancel(item, one, two, oneClient, twoClient, session, true);
 
             return;
@@ -80,7 +81,7 @@ public sealed class LoveLockService(ILoveLockStore store, TimeProvider timeProvi
         }
 
         var actor = actorId;
-        var completes = actor == item.InteractingUser ? two!.LlPartner != 0 : one!.LlPartner != 0;
+        var completes = actor == item.InteractingUser ? two.LlPartner != 0 : one.LlPartner != 0;
 
         if (!completes) {
             if (actor == item.InteractingUser) {
@@ -95,7 +96,7 @@ public sealed class LoveLockService(ILoveLockStore store, TimeProvider timeProvi
             return;
         }
 
-        var data = $"1{(char)5}{one!.GetUsername()}{(char)5}{two!.GetUsername()}{(char)5}{oneHabbo.Look}{(char)5}{twoHabbo.Look}{(char)5}{timeProvider.GetUtcNow():dd/MM/yyyy}";
+        var data = $"1{(char)5}{one.GetUsername()}{(char)5}{two.GetUsername()}{(char)5}{oneHabbo.Look}{(char)5}{twoHabbo.Look}{(char)5}{timeProvider.GetUtcNow():dd/MM/yyyy}";
         store.Lock(item.Id, room.RoomId, data);
         item.ExtraData.Store(data);
         item.InteractingUser = item.InteractingUser2 = 0;

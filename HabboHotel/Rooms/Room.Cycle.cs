@@ -166,7 +166,7 @@ public partial class Room
             IdleTime = 0;
         }
 
-        if (HasActivePromotion && Promotion.HasExpired) {
+        if (Promotion is { HasExpired: true }) {
             EndPromotion();
         }
 
@@ -241,7 +241,7 @@ public partial class Room
                     continue;
                 }
 
-                user.GetClient().SendNotification("Sorry, it appears that room has crashed!"); //Unhandled exception in room: " + e);
+                user.GetClient()?.SendNotification("Sorry, it appears that room has crashed!"); //Unhandled exception in room: " + e);
 
                 try {
                     GetRoomUserManager().RemoveUserFromRoom(user.GetClient(), true);

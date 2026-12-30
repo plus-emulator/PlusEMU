@@ -474,7 +474,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.NotInRoom;
         }
 
-        Item item;
+        Item? item;
 
         if (room.Group != null) {
             if (!room.CheckRights(session, false, true)) {

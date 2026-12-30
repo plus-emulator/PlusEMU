@@ -95,7 +95,7 @@ public sealed class LandingEffects
     private static void ToggleTeam(RoomUser actor, Item item, TeamManager teams, int offset)
     {
         // Team membership is shown through the effect, so a user without loaded effects does not change team.
-        if (actor.GetClient().GetHabbo().Effects is not { } effects) {
+        if (actor.GetClient() is not { } client || client.GetHabbo()?.Effects is not { } effects) {
             return;
         }
 
@@ -107,7 +107,7 @@ public sealed class LandingEffects
             }
 
             actor.Team = item.Team;
-            actor.GetClient().Send(new YouArePlayingGameComposer(true));
+            client.Send(new YouArePlayingGameComposer(true));
             teams.AddUser(actor);
 
             if (effects.CurrentEffect != effect) {
@@ -117,8 +117,8 @@ public sealed class LandingEffects
             return;
         }
 
-        actor.GetClient().Send(new YouArePlayingGameComposer(false));
-        var room = actor.GetClient().GetHabbo().CurrentRoom;
+        client.Send(new YouArePlayingGameComposer(false));
+        var room = client.GetHabbo()?.CurrentRoom;
         var joined = room?.GetTeamManagerForBanzai() is { } banzai && banzai.Has(actor) ? banzai
             : room?.GetTeamManagerForFreeze() is { } freeze && freeze.Has(actor) ? freeze : teams;
         joined.OnUserLeave(actor);
@@ -175,7 +175,7 @@ public sealed class LandingEffects
 
         if (roomId == _room.RoomId) {
             if (target == null) {
-                actor.GetClient().SendWhisper("Hey, that arrow is poorly!");
+                actor.GetClient()?.SendWhisper("Hey, that arrow is poorly!");
             }
             else {
                 _room.GetGameMap().TeleportToItem(actor, target);

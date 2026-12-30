@@ -57,6 +57,6 @@ internal class FacelessCommand : IChatCommand
         UserCommandStore.SaveLook(connection, session.GetHabbo().Look, session.GetHabbo().Id);
         session.GetHabbo().ProfileChanged();
         session.Send(new UserChangeComposer(AvatarChangeSnapshot.Capture(user, true)));
-        session.GetHabbo().CurrentRoom.SendPacket(new UserChangeComposer(AvatarChangeSnapshot.Capture(user, false)));
+        room.SendPacket(new UserChangeComposer(AvatarChangeSnapshot.Capture(user, false)));
     }
 }

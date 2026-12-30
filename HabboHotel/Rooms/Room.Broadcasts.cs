@@ -106,11 +106,11 @@ public partial class Room
         var users = _tents[tentId];
 
         foreach (var user in users.ToList()) {
-            if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null) {
+            if (user?.GetClient()?.GetHabbo() is not { } member) {
                 continue;
             }
 
-            user.GetClient().GetHabbo().TentId = 0;
+            member.TentId = 0;
         }
 
         if (_tents.ContainsKey(tentId)) {
@@ -120,7 +120,7 @@ public partial class Room
 
     public void AddUserToTent(uint tentId, RoomUser user)
     {
-        if (user != null && user.GetClient() != null && user.GetClient().GetHabbo() != null) {
+        if (user != null && user.GetClient()?.GetHabbo() is { } member) {
             if (!_tents.ContainsKey(tentId)) {
                 _tents.Add(tentId, new());
             }
@@ -129,13 +129,13 @@ public partial class Room
                 _tents[tentId].Add(user);
             }
 
-            user.GetClient().GetHabbo().TentId = tentId;
+            member.TentId = tentId;
         }
     }
 
     public void RemoveUserFromTent(uint tentId, RoomUser user)
     {
-        if (user != null && user.GetClient() != null && user.GetClient().GetHabbo() != null) {
+        if (user != null && user.GetClient()?.GetHabbo() is { } member) {
             if (!_tents.ContainsKey(tentId)) {
                 _tents.Add(tentId, new());
             }
@@ -144,7 +144,7 @@ public partial class Room
                 _tents[tentId].Remove(user);
             }
 
-            user.GetClient().GetHabbo().TentId = 0;
+            member.TentId = 0;
         }
     }
 
@@ -155,12 +155,12 @@ public partial class Room
         }
 
         foreach (var user in _tents[tentId].ToList()) {
-            if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().IgnoresComponent.IsIgnored(id) ||
-                user.GetClient().GetHabbo().TentId != tentId || audience?.Hears(user) == false) {
+            if (user == null || user.GetClient() is not { } client || client.GetHabbo() is not { } member || member.IgnoresComponent?.IsIgnored(id) == true ||
+                member.TentId != tentId || audience?.Hears(user) == false) {
                 continue;
             }
 
-            user.GetClient().Send(chat(user.VirtualId));
+            client.Send(chat(user.VirtualId));
         }
     }
 
@@ -312,9 +312,7 @@ public partial class Room
             IEnumerable<GameClient> GetRecipients()
             {
                 foreach (var user in _roomUserManager.GetRoomUsers()) {
-                    var client = user?.GetClient();
-
-                    if (client == null || ReferenceEquals(client, except) || withRightsOnly && !CheckRights(client)) {
+                    if (user == null || user.GetClient() is not { } client || ReferenceEquals(client, except) || withRightsOnly && !CheckRights(client)) {
                         continue;
                     }
 

@@ -10,7 +10,7 @@ namespace Plus.HabboHotel.Rooms;
 
 public partial class RoomUserManager
 {
-    public RoomUser DeployBot(RoomBot bot, Pet pet)
+    public RoomUser DeployBot(RoomBot bot, Pet? pet)
     {
         var user = new RoomUser(0, _room.RoomId, Interlocked.Increment(ref _primaryPrivateUserId) - 1, _room, null, _chatEmotions, _rewards);
         bot.VirtualId = user.VirtualId;
@@ -35,14 +35,13 @@ public partial class RoomUserManager
         user.BotData = bot;
         user.BotAi = pet?.Type == MonsterPlant.PetType ? new MonsterPlantBot(_clock) : _botAiFactory.Create(bot.AiType, user.VirtualId);
 
+        user.BotAi.Init(bot.BotId, user.VirtualId, _room.RoomId, user, _room);
+
         if (user.IsPet) {
-            user.BotAi.Init(bot.BotId, user.VirtualId, _room.RoomId, user, _room);
+            ArgumentNullException.ThrowIfNull(pet);
             user.PetData = pet;
-            user.PetData.VirtualId = user.VirtualId;
-            user.PetData.Attach(_room, _clients, _rewards);
-        }
-        else {
-            user.BotAi.Init(bot.BotId, user.VirtualId, _room.RoomId, user, _room);
+            pet.VirtualId = user.VirtualId;
+            pet.Attach(_room, _clients, _rewards);
         }
 
         user.UpdateNeeded = true;
@@ -82,7 +81,7 @@ public partial class RoomUserManager
             return;
         }
 
-        if (_users == null || !_users.TryRemove(new KeyValuePair<int, RoomUser>(user.InternalRoomId, user))) {
+        if (_disposed || _users == null || !_users.TryRemove(new KeyValuePair<int, RoomUser>(user.InternalRoomId, user))) {
             return;
         }
 

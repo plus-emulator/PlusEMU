@@ -61,7 +61,7 @@ public static class FurniVisibility
             return false;
         }
 
-        return item.GetCoords.Any(tile => hiding.Areas.Any(state => AreaHideState.Covers(state, tile.X, tile.Y)));
+        return item.OccupiedTiles.Any(tile => hiding.Areas.Any(state => AreaHideState.Covers(state, tile.X, tile.Y)));
     }
 
     /// <summary>A hider that is on with its wall items option removes the wall items whose front tile it hides.</summary>

@@ -151,7 +151,7 @@ public partial class Item
                                 // Is this user okay?
                                 if (user != null) {
                                     // Is he in the tele?
-                                    if (user.Coordinate == Coordinate) {
+                                    if (user.Coordinate == Position) {
                                         //Remove the user from the square
                                         user.AllowOverride = false;
 
@@ -188,7 +188,7 @@ public partial class Item
 
                                         user.CanWalk = false;
                                         user.AllowOverride = false;
-                                        user.RequestInteractionStep(room, Coordinate);
+                                        user.RequestInteractionStep(room, Position);
                                     }
                                     // Not even near, do nothing and move on for the next user.
                                     else {
@@ -259,7 +259,7 @@ public partial class Item
                                 // Is this user okay?
                                 if (user != null) {
                                     // Is he in the tele?
-                                    if (user.Coordinate == Coordinate) {
+                                    if (user.Coordinate == Position) {
                                         //Remove the user from the square
                                         user.AllowOverride = false;
 
@@ -280,8 +280,8 @@ public partial class Item
                                                     user.SetPos(item.GetX, item.GetY, item.GetZ);
                                                     user.SetRot(item.Rotation, false);
 
-                                                    if (!user.IsBot) {
-                                                        _rewards!.Progress(user.GetClient(), RewardTrackActions.Teleport);
+                                                    if (!user.IsBot && user.GetClient() is { } client) {
+                                                        _rewards!.Progress(client, RewardTrackActions.Teleport);
                                                     }
 
                                                     // Force tele effect update (dirty)
@@ -334,7 +334,7 @@ public partial class Item
 
                                         user.CanWalk = false;
                                         user.AllowOverride = false;
-                                        user.RequestInteractionStep(room, Coordinate);
+                                        user.RequestInteractionStep(room, Position);
                                     }
                                     // Not even near, do nothing and move on for the next user.
                                     else {
@@ -629,7 +629,7 @@ public partial class Item
                                 break;
                             }
 
-                            var targetStart = Coordinate;
+                            var targetStart = Position;
                             var targetSquares = new List<Point>();
 
                             switch (Rotation) {

@@ -88,7 +88,7 @@ public partial class Gamemap
                 return;
             }
 
-            foreach (var point in item.GetCoords) {
+            foreach (var point in item.OccupiedTiles) {
                 _placementDirty.Add(point);
             }
         }

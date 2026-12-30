@@ -16,6 +16,20 @@ namespace Plus.Tests;
 
 public partial class PlacedFurniRoomTests
 {
+    [Fact]
+    public void RestoringARoomPreservesAnUnrecognizedStoredWallPosition()
+    {
+        var store = WallSnapshotInstallStore();
+        var wall = WallSnapshotItem(301, ":w=bad l=1,2 l");
+        var handler = _room.GetRoomItemHandler();
+        handler.LoadFurniture([wall]);
+        handler.RestoreLoadedStateOnDispose();
+        handler.Dispose();
+
+        Assert.Empty(store.Writes);
+        Assert.False(Assert.Single(store.Restored).SaveWallPosition);
+    }
+
     [Theory]
     [InlineData(":w=001,02 l=003,04 l", ":w=1,2 l=3,4 l")]
     [InlineData(":w=-1000,-1 l=-1,-1000 r", ":w=-1000,-1 l=-1,-1000 r")]
@@ -279,6 +293,7 @@ public partial class PlacedFurniRoomTests
     private sealed class WallSnapshotStore : IRoomItemStore
     {
         public List<(uint Id, string Location)> Writes { get; } = [];
+        public List<RoomItemSave> Restored { get; } = [];
         public bool Fail { get; set; }
         public void AssignOwner(uint itemId, int userId) { }
         public void ClearRoom(uint itemId) { }
@@ -291,6 +306,7 @@ public partial class PlacedFurniRoomTests
             Writes.Add((itemId, wallPosition));
         }
         public void MoveWall(uint itemId, uint roomId, string wallPosition) => SaveWallPosition(itemId, wallPosition);
+        public void Restore(IReadOnlyList<RoomItemSave> items) => Restored.AddRange(items);
         public void SaveMoved(IReadOnlyList<RoomItemSave> items) { }
         public void PlaceFloor(uint itemId, uint roomId, int x, int y, double z, int rotation) { }
         public void PlaceWall(uint itemId, uint roomId, int x, int y, double z, int rotation, string wallPosition) { }

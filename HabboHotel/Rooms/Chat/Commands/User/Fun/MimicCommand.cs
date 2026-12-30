@@ -33,7 +33,7 @@ internal class MimicCommand : ITargetChatCommand
             return Task.CompletedTask;
         }
 
-        var targetUser = session.GetHabbo().CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(target.Id);
+        var targetUser = room.GetRoomUserManager().GetRoomUserByHabbo(target.Id);
 
         if (targetUser == null) {
             session.SendWhisper("An error occoured whilst finding that user, maybe they're not online or in this room.");
@@ -46,7 +46,7 @@ internal class MimicCommand : ITargetChatCommand
             return Task.CompletedTask;
         }
 
-        session.GetHabbo().Gender = targetUser.GetClient().GetHabbo().Gender;
+        session.GetHabbo().Gender = target.Gender;
         session.GetHabbo().Look = _figures.ProcessFigure(target.Look, session.GetHabbo().Gender, wardrobe.GetClothingParts, Plus.HabboHotel.Subscriptions.ClubAccess.LevelFor(session.GetHabbo().Access));
         using var connection = _database.Connection();
         UserCommandStore.SaveGenderAndLook(connection, session.GetHabbo().Gender, session.GetHabbo().Look, session.GetHabbo().Id);

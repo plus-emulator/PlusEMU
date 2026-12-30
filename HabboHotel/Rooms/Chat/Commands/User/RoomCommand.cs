@@ -101,18 +101,18 @@ internal class RoomCommand : IChatCommand
 
                     if (!room.PetMorphsAllowed) {
                         foreach (var user in room.GetRoomUserManager().GetRoomUsers()) {
-                            if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null) {
+                            if (user == null || user.GetClient() is not { } client || client.GetHabbo() is not { } target) {
                                 continue;
                             }
 
-                            user.GetClient().SendWhisper("The room owner has disabled the ability to use a pet morph in this room.");
+                            client.SendWhisper("The room owner has disabled the ability to use a pet morph in this room.");
 
-                            if (user.GetClient().GetHabbo().PetId > 0) {
+                            if (target.PetId > 0) {
                                 //Tell the user what is going on.
-                                user.GetClient().SendWhisper("Oops, the room owner has just disabled pet-morphs, un-morphing you.");
+                                client.SendWhisper("Oops, the room owner has just disabled pet-morphs, un-morphing you.");
 
                                 //Change the users Pet Id.
-                                user.GetClient().GetHabbo().PetId = 0;
+                                target.PetId = 0;
 
                                 //Quickly remove the old user instance.
                                 room.SendPacket(new UserRemoveComposer(user.VirtualId));

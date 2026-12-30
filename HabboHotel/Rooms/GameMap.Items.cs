@@ -167,7 +167,7 @@ public partial class Gamemap
         var tmpItems = _room.GetRoomItemHandler().GetFloor.ToArray();
 
         foreach (var item in tmpItems) {
-            foreach (var coord in item.GetCoords) {
+            foreach (var coord in item.OccupiedTiles) {
                 AddCoordinatedItem(item, coord);
             }
         }
@@ -463,7 +463,7 @@ public partial class Gamemap
     {
         var isRemoved = false;
 
-        foreach (var coord in item.GetCoords.ToList()) {
+        foreach (var coord in item.OccupiedTiles) {
             if (RemoveCoordinatedItem(item, coord)) {
                 isRemoved = true;
             }
@@ -471,7 +471,7 @@ public partial class Gamemap
 
         var conflictedName = new ConcurrentDictionary<Point, List<Item>>();
 
-        foreach (var tile in item.GetCoords.ToList()) {
+        foreach (var tile in item.OccupiedTiles) {
             var point = new Point(tile.X, tile.Y);
 
             if (_coordinatedItems.ContainsKey(point)) {
@@ -551,7 +551,7 @@ public partial class Gamemap
             return true;
         }
 
-        foreach (var coord in item.GetCoords.ToList()) {
+        foreach (var coord in item.OccupiedTiles) {
             AddCoordinatedItem(item, new(coord.X, coord.Y));
         }
 
@@ -571,7 +571,7 @@ public partial class Gamemap
 
         var @return = true;
 
-        foreach (var coord in item.GetCoords) {
+        foreach (var coord in item.OccupiedTiles) {
             if (!ConstructMapForItem(item, coord)) {
                 @return = false;
             }

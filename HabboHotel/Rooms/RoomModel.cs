@@ -18,12 +18,12 @@ public class RoomModel
     public int MapSizeX;
     public int MapSizeY;
 
-    public byte[,] MRoomModelfx;
+    public byte[,]? MRoomModelfx;
     public short[,] SqFloorHeight;
     public byte[,] SqSeatRot;
     public SquareState[,] SqState;
 
-    public string StaticFurniMap;
+    public string? StaticFurniMap;
 
     public int WallHeight;
 
@@ -33,21 +33,21 @@ public class RoomModel
         IsCustom = custom;
         RequiredClubLevel = requiredClubLevel;
 
-        try {
-            Id = id;
-            DoorX = doorX;
-            DoorY = doorY;
-            DoorZ = doorZ;
-            DoorOrientation = doorOrientation;
-            WallHeight = wallHeight;
-            Heightmap = heightmap.ToLower();
-            var tmpHeightmap = heightmap.Split(Convert.ToChar(13));
-            MapSizeX = tmpHeightmap[0].Length;
-            MapSizeY = tmpHeightmap.Length;
-            SqState = new SquareState[MapSizeX, MapSizeY];
-            SqFloorHeight = new short[MapSizeX, MapSizeY];
-            SqSeatRot = new byte[MapSizeX, MapSizeY];
+        Id = id;
+        DoorX = doorX;
+        DoorY = doorY;
+        DoorZ = doorZ;
+        DoorOrientation = doorOrientation;
+        WallHeight = wallHeight;
+        Heightmap = heightmap.ToLower();
+        var tmpHeightmap = heightmap.Split(Convert.ToChar(13));
+        MapSizeX = tmpHeightmap[0].Length;
+        MapSizeY = tmpHeightmap.Length;
+        SqState = new SquareState[MapSizeX, MapSizeY];
+        SqFloorHeight = new short[MapSizeX, MapSizeY];
+        SqSeatRot = new byte[MapSizeX, MapSizeY];
 
+        try {
             for (var y = 0; y < MapSizeY; y++) {
                 var line = tmpHeightmap[y];
                 line = line.Replace("\r", "");
@@ -67,11 +67,8 @@ public class RoomModel
                 }
             }
         }
-        catch //(Exception e)
-        {
-            //Console.WriteLine("Note: " + id + " failed to load properly.");
-            //Console.WriteLine("Error during room modeldata loading for model " + Heightmap);
-            //throw e;
+        catch (Exception error) when (error is FormatException or IndexOutOfRangeException) {
+            // Keep the tiles decoded before a malformed row in a stored model.
         }
     }
 
@@ -168,9 +165,11 @@ public class RoomModel
 
     public void Destroy()
     {
-        Heightmap = null;
-        SqState = null;
-        SqFloorHeight = null;
-        SqSeatRot = null;
+        Heightmap = string.Empty;
+        MapSizeX = 0;
+        MapSizeY = 0;
+        SqState = new SquareState[0, 0];
+        SqFloorHeight = new short[0, 0];
+        SqSeatRot = new byte[0, 0];
     }
 }

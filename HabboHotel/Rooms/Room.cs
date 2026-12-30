@@ -25,15 +25,15 @@ public partial class Room
     private readonly IReadOnlyList<IRoomComponent> _components;
     private int _initiated;
     private RoomData? _data;
-    private BansComponent _bansComponent;
-    private FilterComponent _filterComponent;
-    private Dictionary<uint, List<RoomUser>> _tents;
-    private TradingComponent _tradingComponent;
+    private BansComponent? _bansComponent;
+    private FilterComponent? _filterComponent;
+    private readonly Dictionary<uint, List<RoomUser>> _tents = [];
+    private TradingComponent? _tradingComponent;
     private WiredComponent _wiredComponent;
-    private BattleBanzai _banzai;
-    private Freeze _freeze;
-    private GameItemHandler _gameItemHandler;
-    private GameManager _gameManager;
+    private BattleBanzai? _banzai;
+    private Freeze? _freeze;
+    private GameItemHandler? _gameItemHandler;
+    private GameManager? _gameManager;
 
     private Gamemap _gamemap;
     private RoomItemHandling _roomItemHandling;
@@ -41,7 +41,7 @@ public partial class Room
     private RoomUserManager _roomUserManager;
     private TimeProvider? _interactionClock;
     private IRoomUserSnapshotService _userSnapshots;
-    private Soccer _soccer;
+    private Soccer? _soccer;
     private IceTagGame? _iceTag;
 
     public bool IsCrashed;
@@ -50,11 +50,11 @@ public partial class Room
     public DateTimeOffset LastTimerResetAt;
     private DateTimeOffset? _timerRestartAt;
     public bool MDisposed;
-    public MoodlightData MoodlightData;
+    public MoodlightData? MoodlightData;
 
-    public ConcurrentDictionary<int, DateTimeOffset> MutedUsers;
+    public ConcurrentDictionary<int, DateTimeOffset> MutedUsers = new();
 
-    public Task ProcessTask;
+    public Task ProcessTask = Task.CompletedTask;
 
     private static readonly int SaveInterval = (int)(TimeSpan.FromSeconds(30) / RoomCycle.Interval);
     private int _saveTick;
@@ -73,12 +73,12 @@ public partial class Room
     private bool _closingIdle;
     public bool RoomMuted;
 
-    public TeamManager Teambanzai;
-    public TeamManager Teamfreeze;
+    public TeamManager? Teambanzai;
+    public TeamManager? Teamfreeze;
 
-    public TonerData TonerData;
+    public TonerData? TonerData;
 
-    public List<int> UsersWithRights;
+    public List<int> UsersWithRights = [];
 
     private readonly ILogger<RoomNavigation> _navigationLogger;
     private readonly ILogger _wiredLogger;
@@ -149,8 +149,6 @@ public partial class Room
         Unloaded = false;
         IdleTime = 0;
         RoomMuted = false;
-        MutedUsers = new();
-        _tents = new();
         _gamemap = gamemap;
         _roomItemHandling = items;
         _roomUserManager = users;
@@ -222,7 +220,7 @@ public partial class Room
     public RoomBehaviorSettings Behavior { get => Data.Behavior; set => Data.Behavior = value; }
     public bool DiagonalSqueeze { get => Data.DiagonalSqueeze; set => Data.DiagonalSqueeze = value; }
     public RoomModel Model { get => Data.Model; set => Data.Model = value; }
-    public RoomPromotion Promotion { get => Data.Promotion; set => Data.Promotion = value; }
+    public RoomPromotion? Promotion { get => Data.Promotion; set => Data.Promotion = value; }
     public Plus.HabboHotel.Groups.Group? Group { get => Data.Group; set => Data.Group = value; }
     public bool HasActivePromotion => Data.HasActivePromotion;
     public void EndPromotion() => Data.EndPromotion();
@@ -230,7 +228,7 @@ public partial class Room
     public bool Unloaded { get; set; }
     public int IdleTime { get; set; }
 
-    public List<string> WordFilterList { get; set; }
+    public List<string> WordFilterList { get; set; } = [];
 
     public int UserCount => _roomUserManager.GetRoomUsers().Count;
 
@@ -336,13 +334,13 @@ public partial class Room
         Tags.AddRange(tags);
     }
 
-    public FilterComponent GetFilter() => _filterComponent;
+    public FilterComponent GetFilter() => _filterComponent ?? throw new InvalidOperationException("The room filter component has not been initialized.");
 
     public WiredComponent GetWired() => _wiredComponent;
 
-    public BansComponent GetBans() => _bansComponent;
+    public BansComponent GetBans() => _bansComponent ?? throw new InvalidOperationException("The room bans component has not been initialized.");
 
-    public TradingComponent GetTrading() => _tradingComponent;
+    public TradingComponent GetTrading() => _tradingComponent ?? throw new InvalidOperationException("The room trading component has not been initialized.");
 
     public bool CheckRights(GameClient? session) => CheckRights(session, false);
 
@@ -402,7 +400,11 @@ public partial class Room
     {
         kicker.UnIdle();
         kicker.DanceId = 0;
-        _achievements.ProgressAchievement(kicker.GetClient(), "ACH_FootballGoalScored", 1);
+
+        if (kicker.GetClient() is { } client) {
+            _achievements.ProgressAchievement(client, "ACH_FootballGoalScored", 1);
+        }
+
         SendPacket(new ActionComposer(kicker.VirtualId, 1));
     }
 
@@ -498,8 +500,8 @@ public partial class Room
     private void DisposeCompletedTask()
     {
         try {
-            if (ProcessTask is { IsCompleted: true }) {
-                ProcessTask.Dispose();
+            if (ProcessTask is { IsCompleted: true } completed && !ReferenceEquals(completed, Task.CompletedTask)) {
+                completed.Dispose();
             }
         }
         catch { }
@@ -515,13 +517,8 @@ public partial class Room
             MutedUsers.Clear();
         }
 
-        if (_tents.Count > 0) {
-            _tents.Clear();
-        }
-
-        if (UsersWithRights.Count > 0) {
-            UsersWithRights.Clear();
-        }
+        _tents.Clear();
+        UsersWithRights.Clear();
     }
 
     private void DisposeGames()

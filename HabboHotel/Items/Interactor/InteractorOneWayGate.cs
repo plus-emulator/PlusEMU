@@ -112,7 +112,7 @@ public class InteractorOneWayGate(TimeProvider clock) : IFurniInteractor
                 user.RotBody = user.RotHead = Rotation.Calculate(user.X, user.Y, item.GetX, item.GetY);
                 user.UpdateNeeded = true;
                 SetOpen(item, itemRoom, true, user.VirtualId);
-                user.RequestInteractionStep(itemRoom, item.Coordinate);
+                user.RequestInteractionStep(itemRoom, item.Position);
 
                 item.RequestUpdate(2, true);
             }
@@ -127,7 +127,7 @@ public class InteractorOneWayGate(TimeProvider clock) : IFurniInteractor
         // The items run before the users of the same tick, so a user on the way already counts as arrived.
         var tile = user is { SetStep: true } ? new Point(user.SetX, user.SetY) : user?.Coordinate;
 
-        if (user != null && tile == item.Coordinate) {
+        if (user != null && tile == item.Position) {
             user.RequestInteractionStep(room, item.SquareBehind);
             item.RequestUpdate(1, false);
 

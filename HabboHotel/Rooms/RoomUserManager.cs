@@ -20,13 +20,13 @@ public partial class RoomUserManager
     private long _headTurnTick;
     // The head goes back 5000 ms after the status update that showed the turn.
     private static readonly int HeadTurnTicks = (int)(TimeSpan.FromSeconds(5) / RoomCycle.Interval);
-    private bool _disposed;
+    private volatile bool _disposed;
 
-    private ConcurrentDictionary<int, RoomUser> _bots;
-    private ConcurrentDictionary<int, RoomUser> _pets;
+    private readonly ConcurrentDictionary<int, RoomUser> _bots;
+    private readonly ConcurrentDictionary<int, RoomUser> _pets;
 
     private int _primaryPrivateUserId;
-    private Room _room;
+    private readonly Room _room;
     private readonly IRoomUserStore _store;
     private readonly TimeProvider _clock;
     private readonly IRewardTrackManager _rewards;
@@ -35,7 +35,7 @@ public partial class RoomUserManager
     private readonly IGameClientManager _clients;
     private readonly IItemTravelStore _travelStore;
     private readonly ISettingsManager _settings;
-    private ConcurrentDictionary<int, RoomUser> _users;
+    private readonly ConcurrentDictionary<int, RoomUser> _users;
 
     public int UserCount;
 
@@ -355,11 +355,6 @@ public partial class RoomUserManager
                 user.PetData?.Detach(_room);
                 user.Dispose();
             }
-
-            _users = null;
-            _pets = null;
-            _bots = null;
-            _room = null;
         }
     }
 }

@@ -33,7 +33,7 @@ public partial class RoomItemHandling
         };
         _temporaryItems.Add(id, item);
 
-        if (!SetFloorItem(null!, item, x, y, rotation, true, false, sendMessage, true, height ?? -1, collision)) {
+        if (!SetFloorItem(null, item, x, y, rotation, true, false, sendMessage, true, height ?? -1, collision)) {
             _temporaryItems.Remove(id);
 
             return null;

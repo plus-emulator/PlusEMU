@@ -23,13 +23,13 @@ internal class RoomKickCommand : IChatCommand
         }
 
         foreach (var roomUser in room.GetRoomUserManager().GetUserList().ToList()) {
-            if (roomUser == null || roomUser.IsBot || roomUser.GetClient() == null || roomUser.GetClient().GetHabbo() == null ||
-                !session.GetHabbo().Access.Outranks(roomUser.GetClient().GetHabbo().Access) || roomUser.GetClient().GetHabbo().Id == session.GetHabbo().Id) {
+            if (roomUser == null || roomUser.IsBot || roomUser.GetClient() is not { } client || client.GetHabbo() is not { } target ||
+                !session.GetHabbo().Access.Outranks(target.Access) || target.Id == session.GetHabbo().Id) {
                 continue;
             }
 
-            roomUser.GetClient().SendNotification($"You have been kicked by a moderator: {StringCharFilter.WithoutMarkup(message)}");
-            room.GetRoomUserManager().RemoveUserFromRoom(roomUser.GetClient(), true);
+            client.SendNotification($"You have been kicked by a moderator: {StringCharFilter.WithoutMarkup(message)}");
+            room.GetRoomUserManager().RemoveUserFromRoom(client, true);
         }
 
         session.SendWhisper("Successfully kicked all users from the room.");

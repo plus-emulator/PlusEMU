@@ -194,11 +194,10 @@ public sealed class RoomAvatarActionService(TimeProvider clock, IQuestManager qu
 
     public void SetPosture(GameClient session, int posture)
     {
-        if (!session.GetHabbo().InRoom || posture is not (0 or 1)) {
+        if (!session.GetHabbo().InRoom || posture is not (0 or 1) || session.GetHabbo().CurrentRoom is not { } room) {
             return;
         }
 
-        var room = session.GetHabbo().CurrentRoom;
         var user = room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Id);
 
         if (user == null || user.Statusses.ContainsKey("lie") || user.IsLying || user.RidingHorse || user.IsSwimming) {

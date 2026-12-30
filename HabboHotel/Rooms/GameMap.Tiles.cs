@@ -89,7 +89,7 @@ public partial class Gamemap
         return CanWalk(GameMap[x, y], pOverride);
     }
 
-    public bool GetHighestItemForSquare(Point square, out Item item)
+    public bool GetHighestItemForSquare(Point square, out Item? item)
     {
         var items = GetAllRoomItemForSquare(square.X, square.Y);
         item = null;
@@ -193,7 +193,7 @@ public partial class Gamemap
             return new(iX, iY);
         }
 
-        return item.Coordinate;
+        return item.Position;
     }
 
     public static bool CanWalk(byte state, bool overriding)
@@ -366,7 +366,7 @@ public partial class Gamemap
             var itemsFromSquare = GetItemsFromIds(_coordinatedItems[coord]);
 
             foreach (var item in itemsFromSquare) {
-                if (item.Coordinate.X == coord.X && item.Coordinate.Y == coord.Y) {
+                if (item.Position.X == coord.X && item.Position.Y == coord.Y) {
                     itemsToReturn.Add(item);
                 }
             }

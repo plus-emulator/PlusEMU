@@ -12,7 +12,7 @@ namespace Plus.HabboHotel.Rooms;
 public partial class RoomItemHandling
 {
     // announcing runs once the item is placed, just before the clients hear about it.
-    public bool SetFloorItem(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null, bool tellPlugins = true, Action? create = null)
+    public bool SetFloorItem(GameClient? session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses = false, double height = -1, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision = null, bool deferPositionSave = false, Action? announcing = null, bool tellPlugins = true, Action? create = null)
     {
         var (fromX, fromY, fromRotation) = (item.GetX, item.GetY, item.Rotation);
         var duplicate = newItem && _floorItems.ContainsKey(item.Id);
@@ -114,7 +114,7 @@ public partial class RoomItemHandling
         return false;
     }
 
-    private bool PlaceFloor(GameClient session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false, Action? create = null)
+    private bool PlaceFloor(GameClient? session, Item item, int newX, int newY, int newRot, bool newItem, bool onRoller, bool sendMessage, bool updateRoomUserStatuses, double height, Plus.HabboHotel.Items.Wired.Modern.WiredCollisionPolicy? wiredCollision, (Plus.HabboHotel.Items.DataFormat.IFurniObjectData Data, Action Persist, RoomItemTransfer? Transfer)? commit, bool deferPositionSave = false, Action? announcing = null, bool checkOnly = false, Action? create = null)
     {
         using var admission = BeginPlacement();
 
@@ -139,7 +139,7 @@ public partial class RoomItemHandling
 
         // A user with rights moves and rotates Place Furni copies. The copy is never stored, so the move runs as an anonymous one: no placement hooks or travel registration that write to storage.
         if (item.IsTemporary) {
-            session = null!;
+            session = null;
         }
 
         // The owner places a floor item (walkable or not) on the tile they stand on, and moves one onto it. Avatars only block server-side and Wired moves, never a user's own placement or move.

@@ -39,7 +39,7 @@ public partial class RoomItemHandling
     private int _mRollerSpeed;
     private readonly ConcurrentDictionary<uint, byte> _movedByUser = new();
 
-    private ConcurrentQueue<Item> _roomItemUpdateQueue;
+    private readonly ConcurrentQueue<Item> _roomItemUpdateQueue;
 
     public int HopperCount;
 
@@ -265,9 +265,7 @@ public partial class RoomItemHandling
             var addItems = new List<Item>();
 
             while (_roomItemUpdateQueue.Count > 0) {
-                var item = (Item)null;
-
-                if (_roomItemUpdateQueue.TryDequeue(out item)) {
+                if (_roomItemUpdateQueue.TryDequeue(out var item)) {
                     item.ProcessUpdates();
 
                     if (item.UpdateCounter > 0) {
@@ -318,7 +316,7 @@ public partial class RoomItemHandling
         _wallItems.Clear();
         _floorItems.Clear();
         _temporaryItems.Clear();
-        _roomItemUpdateQueue = null;
+        _roomItemUpdateQueue.Clear();
     }
 }
 

@@ -43,7 +43,8 @@ public partial class Gamemap
     private Room _room;
     private readonly ISettingsManager _settings;
     private byte[,] _structuralMap;
-    private Point[] _roamTargets;
+    private Point[]? _roamTargets;
+    private bool _disposed;
     private ConcurrentDictionary<Point, List<RoomUser>> _userMap;
 
     public Gamemap(Room room, RoomModel model, ILogger<RoomNavigation> navigationLogger,
@@ -79,7 +80,7 @@ public partial class Gamemap
 
     public RoomModel StaticModel { get; private set; }
 
-    public byte[,] EffectMap { get; private set; }
+    public byte[,] EffectMap { get; private set; } = new byte[0, 0];
 
     public byte[,] GameMap { get; private set; }
 
@@ -325,10 +326,11 @@ public partial class Gamemap
     public void Dispose()
     {
         lock (_placementLock) {
-            if (Model == null) {
+            if (_disposed || Model == null) {
                 return;
             }
 
+            _disposed = true;
             ClosePlacementUpdates();
             _userMap.Clear();
             Model.Destroy();
@@ -336,16 +338,9 @@ public partial class Gamemap
             Array.Clear(GameMap, 0, GameMap.Length);
             Array.Clear(EffectMap, 0, EffectMap.Length);
             Array.Clear(_itemHeightMap, 0, _itemHeightMap.Length);
-            _userMap = null;
-            _structuralMap = null;
-            _roamTargets = null;
-            GameMap = null;
-            EffectMap = null;
-            _itemHeightMap = null;
-            _coordinatedItems = null;
-            Model = null;
-            _room = null;
-            StaticModel = null;
+            _roamTargets = [];
+            _structuralMap = GameMap = EffectMap = new byte[0, 0];
+            _itemHeightMap = new double[0, 0];
         }
     }
 }

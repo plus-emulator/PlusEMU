@@ -96,7 +96,7 @@ public sealed class GiftOpeningService(IGiftStore store, IItemDataManager items,
             var fields = gift.LegacyDataString.Split((char)5);
             var purchaserValid = fields.Length > 2 && int.TryParse(fields[2], out var purchaserId) && cache.GenerateUser(purchaserId) != null;
 
-            if (content == null || !purchaserValid || !items.Items.TryGetValue(content?.BaseId ?? 0, out var definition)) {
+            if (content == null || !purchaserValid || !items.Items.TryGetValue(content.BaseId, out var definition)) {
                 store.DeleteInvalid(gift.Id, habbo.Id, room.RoomId);
                 room.GetRoomItemHandler().RemoveFurniture(null, gift.Id);
                 inventory.Furniture.RemoveItem(gift.Id);

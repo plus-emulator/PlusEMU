@@ -1,6 +1,5 @@
 using Plus.HabboHotel.Subscriptions;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
-using Dapper;
 using Plus.Core.FigureData;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
@@ -55,8 +54,7 @@ internal class FacelessCommand : IChatCommand
 
         session.GetHabbo().Look = _figureDataManager.ProcessFigure(session.GetHabbo().Look, session.GetHabbo().Gender, wardrobe.GetClothingParts, ClubAccess.LevelFor(session.GetHabbo().Access));
         using var connection = _database.Connection();
-        connection.Execute("UPDATE users SET look=@look WHERE id=@userId LIMIT 1",
-            new { look = session.GetHabbo().Look, userId = session.GetHabbo().Id });
+        UserCommandStore.SaveLook(connection, session.GetHabbo().Look, session.GetHabbo().Id);
         session.GetHabbo().ProfileChanged();
         session.Send(new UserChangeComposer(AvatarChangeSnapshot.Capture(user, true)));
         session.GetHabbo().CurrentRoom.SendPacket(new UserChangeComposer(AvatarChangeSnapshot.Capture(user, false)));

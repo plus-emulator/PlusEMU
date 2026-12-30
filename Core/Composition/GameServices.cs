@@ -41,12 +41,19 @@ internal static class GameServices
         Assembly[] assemblies = [typeof(Program).Assembly, typeof(IStartable).Assembly];
         var interfaces = assemblies.SelectMany(assembly => assembly.GetTypes()).Where(type => type.IsInterface).ToArray();
 
-        foreach (var type in interfaces.Where(type => type.GetCustomAttributes<SingletonAttribute>().Any())) {
-            services.AddAssignableTo(assemblies, type, ServiceLifetime.Singleton);
-        }
+        AddMarkedServices<SingletonAttribute>(ServiceLifetime.Singleton);
+        AddMarkedServices<ScopedAttribute>(ServiceLifetime.Scoped);
 
-        foreach (var type in interfaces.Where(type => type.GetCustomAttributes<ScopedAttribute>().Any())) {
-            services.AddAssignableTo(assemblies, type, ServiceLifetime.Scoped);
+        void AddMarkedServices<T>(ServiceLifetime lifetime) where T : Attribute
+        {
+            var registered = new HashSet<Type>();
+
+            foreach (var contract in interfaces.Where(type => type.IsDefined(typeof(T), false))) {
+                // A service registered by its first contract already exposes all its interfaces.
+                services.AddServiceClasses(assemblies, type => type.IsAssignableTo(contract)
+                    && !type.GetInterfaces().Any(registered.Contains), lifetime);
+                registered.Add(contract);
+            }
         }
 
         services.Scan(scan => scan.FromAssemblies(assemblies.Append(typeof(IDatabase).Assembly))

@@ -134,8 +134,12 @@ public static class Program
     public static IServiceCollection AddAssignableTo(this IServiceCollection services, Assembly assembly, Type type, ServiceLifetime lifetime = ServiceLifetime.Singleton) => services.AddAssignableTo(new[] { assembly }, type, lifetime);
 
     public static IServiceCollection AddAssignableTo(this IServiceCollection services, IEnumerable<Assembly> assemblies, Type type, ServiceLifetime lifetime = ServiceLifetime.Singleton) =>
+        services.AddServiceClasses(assemblies, type.IsAssignableFrom, lifetime);
+
+    internal static IServiceCollection AddServiceClasses(this IServiceCollection services, IEnumerable<Assembly> assemblies,
+        Func<Type, bool> matches, ServiceLifetime lifetime) =>
         services.Scan(scan => scan.FromAssemblies(assemblies)
-            .AddClasses(classes => classes.Where(t => t.IsAssignableTo(type) && !t.IsAbstract && !t.IsInterface && !t.IsDefined(typeof(NotInjectedAttribute), false)))
+            .AddClasses(classes => classes.Where(t => matches(t) && !t.IsAbstract && !t.IsInterface && !t.IsDefined(typeof(NotInjectedAttribute), false)))
             .UsingRegistrationStrategy(RegistrationStrategy.Append)
             .AsSelfWithInterfaces()
             .WithLifetime(lifetime));

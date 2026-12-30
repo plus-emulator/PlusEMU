@@ -65,9 +65,10 @@ To update by hand:
 
 1. Stop the emulator.
 2. Back up your database and your `Config/` folder.
-3. Replace the executable, `revisions/` and `snowstorm/` with the files from the new release. For a multi-file build, replace the entire publish output together. Keep your `Config/` folder.
+3. Replace the executable and `snowstorm/` with the files from the new release. For a multi-file build, replace the entire publish output together. Keep your `Config/` folder.
 4. Compare your `Config/config.json` with the new one, and add any new settings.
-5. Start the emulator. It updates the database by itself and makes a backup first.
+5. Move any extra revision JSON files out of `revisions/`. The server writes `example.json` there and rejects duplicates and unsupported revisions.
+6. Start the emulator. It updates the database by itself and makes a backup first.
 
 Rebuild extensions that reference server assemblies directly. The plugin SDK remains the supported plugin API.
 

@@ -33,6 +33,6 @@ Inside `Plus.Game`, some services still own both SQL and packet delivery. For ne
 
 Build the solution with the `Any CPU` platform. Run `ServerArchitectureTests` for assembly dependencies and packet handler boundaries. Add tests for the rule, the transaction or service, and the packets seen by the affected players. For timing changes, cover disconnects, re-entry and overlapping actions. See [runtime checks](../Plus.Tests/Performance/RuntimeChecks.md) for profiling and transport comparisons.
 
-Deploy all binaries, `revisions/` and `snowstorm/` from the same release. Preserve the hotel's existing `Config/` values and merge new settings. Start the server from the deployment directory. It reads `Config/` there and needs write access to `revisions/example.json`.
+Deploy all binaries and `snowstorm/` from the same release. Preserve the hotel's existing `Config/` values and merge new settings. Start the server from the deployment directory. It reads `Config/` there and writes `revisions/example.json` on startup. Move other revision JSON files aside to avoid stale or duplicate packet mappings.
 
 Code compiled directly against types moved out of `Plus Emulator.dll` needs a rebuild. The supported plugin entry point remains the plugin SDK.

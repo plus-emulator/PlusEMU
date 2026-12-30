@@ -356,7 +356,7 @@ public static class WiredBotActions
         }
 
         foreach (var pet in pets) {
-            (pet.BotAi as PetBot)?.WalkTo(items[Random.Shared.Next(items.Length)].Coordinate);
+            (pet.BotAi as PetBot)?.WalkTo(items[Random.Shared.Next(items.Length)].Position);
         }
 
         return true;

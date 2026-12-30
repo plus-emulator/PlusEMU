@@ -408,16 +408,20 @@ public partial class Item
     public bool IsRoller { get; }
 
     [Obsolete("Will be removed in near future. @80O")]
-    public Point Coordinate => new(GetX, GetY);
+    public Point Coordinate => Position;
+
+    public Point Position => new(GetX, GetY);
 
     [Obsolete("Will be removed in near future. @80O")]
-    public List<Point> GetCoords
+    public List<Point> GetCoords => OccupiedTiles;
+
+    public List<Point> OccupiedTiles
     {
         get
         {
             var toReturn = new List<Point>
             {
-                Coordinate
+                Position
             };
 
             foreach (var tile in GetAffectedTiles.Values) {
@@ -452,7 +456,7 @@ public partial class Item
 
     /// <summary>A furni whose height depends on its state keeps that state while furni stand on it, on a double-click and on Toggle State.</summary>
     internal bool StateHeldByFurniOnTop => Definition.Modes > 1 && Definition.AdjustableHeights.Count > 1 && GetRoom()?.GetGameMap() is { } map
-        && GetCoords.Any(tile => map.GetCoordinatedItems(tile).Any(other => !ReferenceEquals(other, this) && other.GetZ > GetZ));
+        && OccupiedTiles.Any(tile => map.GetCoordinatedItems(tile).Any(other => !ReferenceEquals(other, this) && other.GetZ > GetZ));
 
     public bool IsWallItem => Definition.Type == ItemType.Wall;
 
@@ -592,7 +596,7 @@ public partial class Item
             SquareInFront,
             SquareLeft,
             SquareRight,
-            Coordinate
+            Position
         };
 
         return sides;

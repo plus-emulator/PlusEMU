@@ -160,11 +160,11 @@ public sealed class WiredGameState
     private static void RemoveFromManagers(Room room, RoomUser user)
     {
         if (Contains(room.Teambanzai, user)) {
-            room.Teambanzai.OnUserLeave(user);
+            room.Teambanzai?.OnUserLeave(user);
         }
 
         if (Contains(room.Teamfreeze, user)) {
-            room.Teamfreeze.OnUserLeave(user);
+            room.Teamfreeze?.OnUserLeave(user);
         }
     }
 }

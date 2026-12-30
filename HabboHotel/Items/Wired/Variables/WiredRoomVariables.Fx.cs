@@ -127,7 +127,11 @@ public sealed partial class WiredRoomVariables
                 var batch = Fx.Update(holder, frame, bindings, viewer.ReadyHolders, Team, reads, _rewritten);
 
                 foreach (var packet in WiredVariableFxComposer.ComposeBatch(batch)) {
-                    send(viewer.User.GetClient(), packet);
+                    if (viewer.User.GetClient() is not { } session) {
+                        throw new InvalidOperationException("The viewer disconnected before the FX batch was queued.");
+                    }
+
+                    send(session, packet);
                 }
 
                 if (!Fx.Acknowledge(holder.StableId, batch)) {

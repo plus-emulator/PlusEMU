@@ -261,7 +261,7 @@ public sealed class RecyclerDatabaseTests
         fixture.Connection.Execute("UPDATE items SET room_id=0 WHERE id=@id; UPDATE items SET extra_data='unused default state' WHERE id=24", new { id = box.Id });
         var definitions = new ItemDataManager(TestLogging.For<ItemDataManager>(), fixture.Source);
         definitions.Init();
-        var inventory = await new Plus.HabboHotel.Users.Inventory.Furniture.FurnitureInventoryLoader(fixture.Source, definitions).Load(7);
+        var inventory = await new Plus.HabboHotel.Users.Inventory.Furniture.FurnitureInventoryLoader(fixture.Source, definitions, TestLogging.For<Plus.HabboHotel.Users.Inventory.Furniture.FurnitureInventoryLoader>()).Load(7);
         var loaded = Assert.Single(inventory, item => item.Id == box.Id);
         Assert.Equal("2040-02-03", loaded.ExtraData.Serialize());
         Assert.Equal(Plus.HabboHotel.Users.Inventory.Furniture.FurniCategory.EcotronBox,

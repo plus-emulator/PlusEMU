@@ -1,4 +1,5 @@
 using Dapper;
+using Microsoft.Extensions.Logging;
 using Plus.Database;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Recycler;
@@ -10,7 +11,7 @@ public interface IFurnitureInventoryLoader
     Task<IReadOnlyList<InventoryItem>> Load(int userId);
 }
 
-public sealed class FurnitureInventoryLoader(IDatabase database, IItemDataManager definitions) : IFurnitureInventoryLoader
+public sealed class FurnitureInventoryLoader(IDatabase database, IItemDataManager definitions, ILogger<FurnitureInventoryLoader> logger) : IFurnitureInventoryLoader
 {
     public async Task<IReadOnlyList<InventoryItem>> Load(int userId)
     {
@@ -22,28 +23,41 @@ public sealed class FurnitureInventoryLoader(IDatabase database, IItemDataManage
             "AND NOT EXISTS (SELECT 1 FROM room_music_playlist link WHERE link.disc_id=items.id) " +
             "AND NOT EXISTS (SELECT 1 FROM items_builders_club builders_club WHERE builders_club.item_id=items.id)",
             new { userId });
-        var items = new List<InventoryItem>();
 
-        foreach (var row in rows) {
-            if (!definitions.Items.TryGetValue(row.BaseItem, out var definition)) {
-                continue;
-            }
+        return rows.Select(row => TryMaterialize(row, userId)).OfType<InventoryItem>().ToArray();
+    }
 
-            items.Add(new()
-            {
-                Id = row.Id,
-                OwnerId = (uint)userId,
-                Definition = definition,
-                ExtraData = FurniExtraData.Load(definition, row.ExtraData, keepLegacy: RecyclerBox.IsDefinition(definition) || Plus.HabboHotel.Rooms.Music.RoomMusicDefinition.IsDisc(definition)
-                    || definition.InteractionType is InteractionType.CameraPicture or InteractionType.Wallpaper or InteractionType.Floor or InteractionType.Landscape
-                        or InteractionType.MysteryBox or InteractionType.Trophy or InteractionType.Mannequin or InteractionType.Lovelock, groupId: row.GroupId),
-                UniqueNumber = row.LimitedNumber,
-                UniqueSeries = row.LimitedStack,
-                GroupId = row.GroupId
-            });
+    // The row stays as it is, so a furni with unreadable data comes back once its data is repaired.
+    private InventoryItem? TryMaterialize(InventoryItemRow row, int userId)
+    {
+        try {
+            return Materialize(row, userId);
+        }
+        catch (Exception exception) {
+            logger.LogError(exception, "Left item {ItemId} out of the inventory of user {UserId}: its data cannot be read", row.Id, userId);
+
+            return null;
+        }
+    }
+
+    private InventoryItem? Materialize(InventoryItemRow row, int userId)
+    {
+        if (!definitions.Items.TryGetValue(row.BaseItem, out var definition)) {
+            return null;
         }
 
-        return items;
+        return new()
+        {
+            Id = row.Id,
+            OwnerId = (uint)userId,
+            Definition = definition,
+            ExtraData = FurniExtraData.Load(definition, row.ExtraData, keepLegacy: RecyclerBox.IsDefinition(definition) || Plus.HabboHotel.Rooms.Music.RoomMusicDefinition.IsDisc(definition)
+                || definition.InteractionType is InteractionType.CameraPicture or InteractionType.Wallpaper or InteractionType.Floor or InteractionType.Landscape
+                    or InteractionType.MysteryBox or InteractionType.Trophy or InteractionType.Mannequin or InteractionType.Lovelock, groupId: row.GroupId),
+            UniqueNumber = row.LimitedNumber,
+            UniqueSeries = row.LimitedStack,
+            GroupId = row.GroupId
+        };
     }
 
     private sealed class InventoryItemRow

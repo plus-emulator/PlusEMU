@@ -31,7 +31,7 @@ namespace Plus.Tests
             var state = store.Add(30, 42, 7, 0, 31, 100, 0, 10, 0, null)!;
             Assert.True(state.Usable);
             Assert.Equal(31u, Assert.Single(state.Tracks).DiscId);
-            Assert.Equal(new uint[] { 32 }, (await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions).Load(7)).Select(item => item.Id));
+            Assert.Equal(new uint[] { 32 }, (await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(7)).Select(item => item.Id));
             Assert.Empty(store.Inventory(7, [31]));
             var second = store.Add(30, 42, 7, state.Version, 32, 100, 0, 10, 0, null)!;
             Assert.Equal(new uint[] { 32, 31 }, second.Tracks.Select(track => track.DiscId));
@@ -42,7 +42,7 @@ namespace Plus.Tests
             Assert.Equal(3u, removed.Disc.UniqueNumber);
             Assert.Equal(30u, removed.Disc.UniqueSeries);
             Assert.Equal("a\nb\nc\nd\ne\nf\n71", removed.Disc.ExtraData.Serialize());
-            var loaded = Assert.Single(await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions).Load(7));
+            var loaded = Assert.Single(await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(7));
             Assert.Equal(31u, loaded.Id);
             Assert.Equal(removed.Disc.ExtraData.Serialize(), loaded.ExtraData.Serialize());
             Assert.Equal(FurniCategory.TraxSong, InventoryItemSnapshot.Capture(loaded).Category);
@@ -123,8 +123,8 @@ namespace Plus.Tests
             Assert.Equal(new uint[] { 7, 8 }, returned.OrderBy(item => item.Id).Select(item => item.OwnerId));
             Assert.Equal(0, await fixture.Connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM room_music_playlist"));
             Assert.Equal(0, await fixture.Connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM items WHERE id=30"));
-            Assert.Equal(new uint[] { 31, 32 }, (await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions).Load(7)).OrderBy(item => item.Id).Select(item => item.Id));
-            Assert.Equal(33u, Assert.Single(await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions).Load(8)).Id);
+            Assert.Equal(new uint[] { 31, 32 }, (await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(7)).OrderBy(item => item.Id).Select(item => item.Id));
+            Assert.Equal(33u, Assert.Single(await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(8)).Id);
         }
 
         [RoomMusicDatabaseFact]

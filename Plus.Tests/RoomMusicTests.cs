@@ -299,7 +299,7 @@ namespace Plus.Tests
             fixture.Store.Add(30, 42, 8, state.Version, 33, 100, 1, 10, 0, null);
             await fixture.Connection.ExecuteAsync("UPDATE items SET user_id=7 WHERE id=30");
             Assert.True(new RoomItemPickupStore(fixture.Database).PickUp(new(30, 42, 7, 7, InteractionType.Jukebox, true)));
-            var loaded = await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions).Load(7);
+            var loaded = await new FurnitureInventoryLoader(fixture.Database, fixture.Definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(7);
             _client.GetHabbo().Inventory = new() { Furniture = new(loaded, []) };
             var foreign = new Plus.HabboHotel.Users.Habbo { Id = 8, Inventory = new Plus.HabboHotel.Users.Inventory.InventoryComponent { Furniture = new([], []) } };
             var (foreignClient, sent) = HabbiconTestSupport.Client(foreign);

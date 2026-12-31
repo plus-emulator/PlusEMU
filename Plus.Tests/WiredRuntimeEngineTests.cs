@@ -1212,7 +1212,7 @@ public partial class WiredRuntimeEngineTests
         public string StringData { get; set; } = "";
         public bool BoolData { get; set; }
         public string ItemsData { get; set; } = "";
-        public WiredBoxDescriptor Descriptor { get; init; } = new("test", category, 0, "test") { Support = WiredBoxSupport.Implemented };
+        public WiredBoxDescriptor Descriptor { get; set; } = new("test", category, 0, "test") { Support = WiredBoxSupport.Implemented };
         public WiredConfiguration Configuration { get; set; } = new();
         public Func<WiredRuntimeContext, bool> Body { get; set; } = _ => true;
         public bool IsNegative { get; set; }

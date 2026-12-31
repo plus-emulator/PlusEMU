@@ -19,7 +19,7 @@ public partial class RoomItemHandling
                 detached.Add(previous);
             }
 
-            _floorItems.Clear();
+            ClearFloorItems();
         }
 
         if (_wallItems.Count > 0) {

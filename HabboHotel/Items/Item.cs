@@ -47,7 +47,15 @@ public partial class Item
     internal long Placement => Volatile.Read(ref _placement);
     internal void AdvancePlacement() => Interlocked.Increment(ref _placement);
 
-    public uint Id { get; set; }
+    public uint Id
+    {
+        get;
+        set
+        {
+            field = value;
+            MarkWiredMovement();
+        }
+    }
     public bool IsTemporary { get; internal init; }
     /// <summary>True while a room move (not a new placement) runs the interactor's placement hook.</summary>
     internal bool Moving { get; set; }
@@ -322,18 +330,20 @@ public partial class Item
 
     private static readonly IReadOnlyDictionary<int, ThreeDCoord> EmptyFootprint = new Dictionary<int, ThreeDCoord>();
 
-    // Shared by the room's registered boxes. Placement writes can hold NavSync, so only set a flag here.
+    // Shared by the room's registered boxes. Placement writes can hold NavSync, so avoid calling the engine here.
     internal sealed class WiredMovement
     {
-        public volatile bool Changed;
+        private long _revision;
+        public long Revision => Volatile.Read(ref _revision);
+        public void Invalidate() => Interlocked.Increment(ref _revision);
     }
 
-    internal WiredMovement? WiredPositions;
+    internal volatile WiredMovement? WiredPositions;
 
     private void MarkWiredMovement()
     {
         if (WiredPositions is { } positions) {
-            positions.Changed = true;
+            positions.Invalidate();
         }
     }
 

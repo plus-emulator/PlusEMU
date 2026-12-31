@@ -19,7 +19,7 @@ public sealed class WiredVariableDefinitionBox : IWiredConfiguredItem, IWiredCon
 
         Instance = room;
         Item = item;
-        Descriptor = descriptor with { Support = WiredBoxSupport.Implemented };
+        Descriptor = descriptor.AsImplemented();
         _persistence = persistence;
         _editor = editor;
         Configuration = WiredNativeEditorProjection.DefaultRuntime(item.Id, descriptor) ?? new();
@@ -27,7 +27,12 @@ public sealed class WiredVariableDefinitionBox : IWiredConfiguredItem, IWiredCon
     public Room Instance { get; set; }
     public Item Item { get; set; }
     public WiredBoxType Type => Item.Definition.WiredType;
-    public ConcurrentDictionary<uint, Item> SetItems { get; set; } = new();
+    private ConcurrentDictionary<uint, Item>? _setItems;
+    public ConcurrentDictionary<uint, Item> SetItems
+    {
+        get => LazyInitializer.EnsureInitialized(ref _setItems);
+        set => Volatile.Write(ref _setItems, value);
+    }
     public string StringData { get; set; } = "";
     public bool BoolData { get; set; }
     public string ItemsData { get; set; } = "";
@@ -41,8 +46,7 @@ public sealed class WiredVariableDefinitionBox : IWiredConfiguredItem, IWiredCon
         validated = proposed;
         error = "Invalid native variable definition.";
 
-        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)
-            || !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out _, out error)) {
+        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
             return false;
         }
 

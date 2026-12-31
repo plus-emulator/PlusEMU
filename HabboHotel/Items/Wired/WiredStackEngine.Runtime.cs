@@ -26,7 +26,7 @@ internal sealed partial class WiredStackEngine
     public Action<IWiredConfiguredItem>? ConfigurationPublished { get; set; }
     /// <summary>Opened when the outermost pass starts and disposed when it ends.</summary>
     public Func<IDisposable?>? PassScope { get; set; }
-    private readonly Dictionary<uint, (int X, int Y, double Z)> _runtimePositions = [];
+    private readonly Dictionary<uint, (Item Item, (int X, int Y, double Z) Position)> _runtimePositions = [];
 
     public void BindRuntime(Room room, WiredTargetResolver targets, IWiredRuntimeOperations operations,
         Func<bool>? needsFast = null, Action<long>? poll = null, Action? flush = null)
@@ -609,7 +609,7 @@ internal sealed partial class WiredStackEngine
 
     private void RefreshMovedItems()
     {
-        if (_movement.Changed) {
+        if (_movement.Revision != _runtimeRevision) {
             UpdateRuntimeItems();
         }
         else {
@@ -619,17 +619,17 @@ internal sealed partial class WiredStackEngine
 
     private void UpdateRuntimeItems()
     {
-        _movement.Changed = false;
+        _runtimeRevision = _movement.Revision;
 
-        foreach (var box in _items.Values) {
-            var position = (box.Item.GetX, box.Item.GetY, box.Item.GetZ);
+        foreach (var (id, tracked) in _runtimePositions) {
+            var item = tracked.Item;
+            var position = (item.GetX, item.GetY, item.GetZ);
 
-            if (_runtimePositions.TryGetValue(box.Item.Id, out var previous) && previous != position) {
-                ResetRuntimeTile(previous.X, previous.Y);
+            if (tracked.Position != position) {
+                ResetRuntimeTile(tracked.Position.X, tracked.Position.Y);
                 ResetRuntimeTile(position.GetX, position.GetY);
+                _runtimePositions[id] = (item, position);
             }
-
-            _runtimePositions[box.Item.Id] = position;
         }
 
         UpdateFastWork();

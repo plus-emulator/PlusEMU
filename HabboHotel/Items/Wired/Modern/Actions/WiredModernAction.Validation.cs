@@ -10,13 +10,6 @@ public sealed partial class WiredModernAction
     {
         // A mapped action has exactly one model: its bound native record. Unmapped names keep their runtime validator.
         if (WiredNativeEditorProjection.Supports(Descriptor.CanonicalName)) {
-            if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
-                validated = proposed;
-                error = "Invalid native editor authority.";
-
-                return false;
-            }
-
             return WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error);
         }
 

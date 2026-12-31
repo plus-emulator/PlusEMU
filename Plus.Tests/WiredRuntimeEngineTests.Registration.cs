@@ -75,11 +75,44 @@ public partial class WiredRuntimeEngineTests
         Assert.Equal(2, timer.Polls);
         Assert.Equal(0, unsupported.Polls);
 
+        unsupported.Descriptor = timer.Descriptor;
+        f.Engine.OnFastCycle();
+        Assert.Equal(1, unsupported.Polls);
+
         f.Engine.Clear();
         Assert.False(f.Engine.NeedsFastCycle);
         Assert.True(f.Engine.Add(timer));
         Assert.True(f.Engine.Remove(timer.Item.Id));
         Assert.False(f.Engine.NeedsFastCycle);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RebindingATimerCannotRemoveAnotherRegistration(bool clear)
+    {
+        var f = new Fixture();
+        var timer = f.Add(new Timer { Idle = true });
+        var original = timer.Item;
+        var other = f.Add(new Timer { Idle = true });
+        timer.Item = other.Item;
+
+        if (clear) {
+            f.Engine.Clear();
+            Assert.False(f.Engine.NeedsFastCycle);
+        }
+        else {
+            f.Engine.OnCycle();
+            Assert.False(f.Engine.TryGet(original.Id, out _));
+            Assert.True(f.Engine.TryGet(other.Item.Id, out _));
+            Assert.Equal(1, other.Polls);
+        }
+
+        Assert.Null(original.WiredPositions);
+        timer.Item = original;
+        Assert.True(f.Engine.Add(timer));
+        f.Engine.OnFastCycle();
+        Assert.Equal(1, timer.Polls);
     }
 
     private sealed class ObservedBox() : Box(WiredBoxCategory.Action), IWiredItem

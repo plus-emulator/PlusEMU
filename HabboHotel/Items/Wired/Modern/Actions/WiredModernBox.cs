@@ -9,17 +9,32 @@ namespace Plus.HabboHotel.Items.Wired.Modern.Actions;
 /// <summary>Configured boxes execute through the contextual engine and retain the editor's wire representation.</summary>
 public abstract class WiredModernBox : IWiredContextualItem
 {
-    private WiredConfiguration _configuration = new();
+    private static readonly WiredConfiguration Unconfigured = new();
+    private WiredConfiguration _configuration = Unconfigured;
     protected WiredModernBox(Room room, Item item, WiredBoxDescriptor descriptor)
     {
         Instance = room;
         Item = item;
-        Descriptor = descriptor with { Support = WiredBoxSupport.Implemented };
+        Descriptor = descriptor.AsImplemented();
     }
     public Room Instance { get; set; }
-    public Item Item { get; set; }
+    public Item Item
+    {
+        get;
+        set
+        {
+            var previous = field;
+            field = value;
+            previous?.WiredPositions?.Invalidate();
+        }
+    }
     public WiredBoxType Type => WiredBoxType.None;
-    public ConcurrentDictionary<uint, Item> SetItems { get; set; } = new();
+    private ConcurrentDictionary<uint, Item>? _setItems;
+    public ConcurrentDictionary<uint, Item> SetItems
+    {
+        get => LazyInitializer.EnsureInitialized(ref _setItems);
+        set => Volatile.Write(ref _setItems, value);
+    }
     public string StringData { get; set; } = "";
     public bool BoolData { get; set; }
     public string ItemsData { get; set; } = "";

@@ -18,7 +18,7 @@ public static class ConfigurationItemStates
     public static bool InvisibleFurni(Room room, Item? except = null) => IsOn(room, InteractionType.InvisibleFurniControl, except);
     public static bool ChooserDisabled(Room room, Item? except = null) => IsOn(room, InteractionType.ChooserDisabler, except);
     public static bool HandItemBlocked(Room room, Item? except = null) => IsOn(room, InteractionType.HandItemBlocker, except);
-    public static bool WiredDisabled(Room room) => IsOn(room, InteractionType.WiredDisabler, null);
+    public static bool WiredDisabled(Room room) => room.GetRoomItemHandler()?.WiredDisabled() == true;
     public static bool PetMovementDisabled(Room room) => IsOn(room, InteractionType.PetMovementDisabler, null);
     public static bool CameraDisabled(Room room, Item? except = null) => IsOn(room, InteractionType.CameraDisabler, except);
     public const int DefaultRollerStepMilliseconds = 2000;

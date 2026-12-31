@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Ui;
@@ -55,12 +56,22 @@ public static partial class WiredNativeEditorProjection
         WiredUiRules.OpenAction, WiredUiRules.CloseAction, "wf_act_pet_move"
     };
 
+    private static readonly ConcurrentDictionary<string, WiredNativeEditorMetadata> BuiltInMetadata = new(StringComparer.Ordinal);
+
     public static WiredNativeEditorMetadata Metadata(string name)
     {
         if (WiredBoxRegistry.TryGetPlugin(name, out var plugin)) {
             return Plugins.WiredPluginEditor.Metadata(plugin.Plugin!);
         }
 
+        // Plugin fields may change on reload. Only the exact names of built-in boxes have fixed editor settings.
+        return WiredBoxRegistry.TryGet(name, out var descriptor) && name == descriptor.CanonicalName
+            ? BuiltInMetadata.GetOrAdd(descriptor.CanonicalName, CreateMetadata)
+            : CreateMetadata(name);
+    }
+
+    private static WiredNativeEditorMetadata CreateMetadata(string name)
+    {
         var metadata = Define(name);
 
         // These four cards refuse every save with picks in the first list (chests, a room linker)

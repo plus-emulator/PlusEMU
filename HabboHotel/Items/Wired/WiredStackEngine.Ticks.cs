@@ -190,7 +190,7 @@ internal sealed partial class WiredStackEngine
 
         _cycle++;
         ReleaseHeldFlashes();
-        RefreshStacks();
+        RefreshCycleStacks();
         DrainDueActions();
 
         foreach (var box in _legacyCycleCount == 0 ? Array.Empty<IWiredItem>() : _items.Values.ToArray()) {
@@ -237,7 +237,7 @@ internal sealed partial class WiredStackEngine
 
         _cycle++;
         ReleaseHeldFlashes();
-        RefreshStacks();
+        RefreshCycleStacks();
         DrainDueActions();
         RunRuntimeTimersAndSignals();
         DrainDueActions();
@@ -272,7 +272,7 @@ internal sealed partial class WiredStackEngine
         }
 
         WiredRuntimeContext? snapshot = null;
-        var timers = _timers.Values
+        var timers = _timers.Values.Where(RuntimeSupported)
             .OrderBy(IsRepeatShort).ThenBy(x => x.Item.GetZ).ThenBy(x => x.Item.Id).ToArray();
         var roomTickTimerFired = false;
 
@@ -349,8 +349,10 @@ internal sealed partial class WiredStackEngine
             return true;
         }
 
-        if (_timers.Count != 0) {
-            return true;
+        foreach (var timer in _timers.Values) {
+            if (RuntimeSupported(timer)) {
+                return true;
+            }
         }
 
         foreach (var chain in _pending) {

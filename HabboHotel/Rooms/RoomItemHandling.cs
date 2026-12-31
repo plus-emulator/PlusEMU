@@ -131,22 +131,11 @@ public partial class RoomItemHandling
     {
         pId = BuildersClubItemIds.FromWire(pId);
 
-        if (_floorItems != null && _floorItems.ContainsKey(pId)) {
-            Item? item = null;
-
-            if (_floorItems.TryGetValue(pId, out item)) {
-                return item;
-            }
-        }
-        else if (_wallItems != null && _wallItems.ContainsKey(pId)) {
-            Item? item = null;
-
-            if (_wallItems.TryGetValue(pId, out item)) {
-                return item;
-            }
+        if (_floorItems != null && _floorItems.TryGetValue(pId, out var item)) {
+            return item;
         }
 
-        return null;
+        return _wallItems != null && _wallItems.TryGetValue(pId, out var wall) ? wall : null;
     }
 
     private void CycleRollers()
@@ -314,7 +303,7 @@ public partial class RoomItemHandling
         _movedItems.Clear();
         _rollers.Clear();
         _wallItems.Clear();
-        _floorItems.Clear();
+        ClearFloorItems();
         _temporaryItems.Clear();
         _roomItemUpdateQueue.Clear();
     }

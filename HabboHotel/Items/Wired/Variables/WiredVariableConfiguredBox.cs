@@ -19,13 +19,18 @@ public sealed class WiredVariableConfiguredBox : IWiredContextualItem
         Instance = room;
         Item = item;
         _executors = executors;
-        Descriptor = descriptor with { Support = WiredBoxSupport.Implemented };
+        Descriptor = descriptor.AsImplemented();
         Configuration = WiredNativeEditorProjection.DefaultRuntime(item.Id, descriptor) ?? new();
     }
     public Room Instance { get; set; }
     public Item Item { get; set; }
     public WiredBoxType Type => Item.Definition.WiredType;
-    public ConcurrentDictionary<uint, Item> SetItems { get; set; } = new();
+    private ConcurrentDictionary<uint, Item>? _setItems;
+    public ConcurrentDictionary<uint, Item> SetItems
+    {
+        get => LazyInitializer.EnsureInitialized(ref _setItems);
+        set => Volatile.Write(ref _setItems, value);
+    }
     public string StringData { get; set; } = "";
     public bool BoolData { get; set; }
     public string ItemsData { get; set; } = "";
@@ -37,8 +42,7 @@ public sealed class WiredVariableConfiguredBox : IWiredContextualItem
         validated = proposed;
 
         if (WiredNativeEditorProjection.Supports(Descriptor.CanonicalName)
-            && (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)
-                || !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error))) {
+            && !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error)) {
             error = "Invalid native variable authority.";
 
             return false;

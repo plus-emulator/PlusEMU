@@ -23,14 +23,13 @@ public class WiredModernTrigger : WiredModernBox, IWiredClickTrigger
     public override bool TryValidateConfiguration(WiredConfiguration proposed, out WiredConfiguration validated, out string error)
     {
         if (WiredNativeEditorProjection.Supports(Descriptor.CanonicalName)) {
-            if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
-                validated = proposed;
+            if (!WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error)) {
                 error = "Invalid native trigger authority.";
 
                 return false;
             }
 
-            return WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error);
+            return true;
         }
 
         if (!WiredTriggerConfiguration.TryValidate(Descriptor.CanonicalName, proposed, out validated, out error)) {

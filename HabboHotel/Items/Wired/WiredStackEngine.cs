@@ -1,7 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Items.Wired.Runtime;
+using Plus.HabboHotel.Rooms;
 
 namespace Plus.HabboHotel.Items.Wired;
 
@@ -16,6 +18,10 @@ internal sealed partial class WiredStackEngine
     private (IWiredItem Box, int X, int Y, double Z)[] _stackSnapshot = [];
     private bool _stacksDirty = true;
     private readonly Item.WiredMovement _movement = new();
+    private long _runtimeRevision;
+    private long _stackRevision;
+    private RoomItemHandling? _indexedFloor;
+    private long _floorRevision;
     private readonly Dictionary<uint, IWiredTimedTrigger> _timers = [];
     private int _legacyCycleCount;
     private readonly PriorityQueue<ScheduledAction, (long Due, double Height, uint Id, long Firing, int Order)> _schedule = new();
@@ -87,25 +93,23 @@ internal sealed partial class WiredStackEngine
     public bool Add(IWiredItem box)
     {
         lock (_sync) {
-            if (!_items.TryAdd(box.Item.Id, box)) {
+            var item = box.Item;
+            var id = item.Id;
+
+            if (!_items.TryAdd(id, box)) {
                 return false;
             }
 
             _stacksDirty = true;
-
-            var item = box.Item;
             item.WiredPositions = _movement;
-            _runtimePositions[item.Id] = (item.GetX, item.GetY, item.GetZ);
+            _runtimePositions[id] = (item, (item.GetX, item.GetY, item.GetZ));
 
             if (box is IWiredCycle) {
                 _legacyCycleCount++;
             }
 
             if (box is IWiredTimedTrigger timer) {
-                if (RuntimeSupported(timer)) {
-                    _timers.Add(item.Id, timer);
-                }
-
+                _timers.Add(id, timer);
                 timer.Reset(_now());
             }
 
@@ -123,7 +127,7 @@ internal sealed partial class WiredStackEngine
             }
 
             _stacksDirty = true;
-            StopTracking(removed);
+            StopTracking(id, removed);
             CancelPending(removed);
             ResetRuntimeTile(removed.Item.GetX, removed.Item.GetY);
             RefreshMovedItems();
@@ -132,16 +136,13 @@ internal sealed partial class WiredStackEngine
         }
     }
 
-    private void StopTracking(IWiredItem box)
+    private void StopTracking(uint id, IWiredItem box)
     {
-        var item = box.Item;
-
-        if (ReferenceEquals(item.WiredPositions, _movement)) {
-            item.WiredPositions = null;
+        if (_runtimePositions.Remove(id, out var tracked) && ReferenceEquals(tracked.Item.WiredPositions, _movement)) {
+            tracked.Item.WiredPositions = null;
         }
 
-        _runtimePositions.Remove(item.Id);
-        _timers.Remove(item.Id);
+        _timers.Remove(id);
 
         if (box is IWiredCycle) {
             _legacyCycleCount--;
@@ -158,8 +159,8 @@ internal sealed partial class WiredStackEngine
     public void Clear()
     {
         lock (_sync) {
-            foreach (var box in _items.Values) {
-                StopTracking(box);
+            foreach (var (id, box) in _items) {
+                StopTracking(id, box);
             }
 
             _items.Clear();
@@ -186,7 +187,8 @@ internal sealed partial class WiredStackEngine
 
             _dispatches.Clear();
             _queuedSlots = 0;
-            _movement.Changed = false;
+            _runtimeRevision = _movement.Revision;
+            _indexedFloor = null;
             UpdateFastWork();
         }
     }
@@ -536,22 +538,44 @@ internal sealed partial class WiredStackEngine
             ? stack : [];
     }
 
+    private void RefreshCycleStacks()
+    {
+        // Only room-owned floor boxes report every placement and removal. Dispatch still validates each box.
+        if (!_stacksDirty && _indexedFloor != null && ReferenceEquals(_indexedFloor, _runtimeRoom?.GetRoomItemHandler())
+            && _floorRevision == _indexedFloor.FloorRevision && _stackRevision == _movement.Revision
+            && _movementPublicationBindingsCurrent?.Invoke() == true) {
+            UpdateFastWork();
+
+            return;
+        }
+
+        RefreshStacks();
+    }
+
     private void RefreshStacks()
     {
-        // Item coordinates can change through rollers and movement without a wired hook.
-        // Check at every seam, but only allocate and sort when the index actually changed.
+        var revision = _movement.Revision;
+        var floor = _runtimeRoom?.GetRoomItemHandler();
+        var floorRevision = floor?.FloorRevision ?? 0;
         _stacksDirty |= _items.Count != _stackSnapshot.Length;
         List<uint>? detached = null;
         var index = 0;
 
-        foreach (var box in _items.Values) {
-            if (!_attached(box)) {
-                (detached ??= []).Add(box.Item.Id);
+        foreach (var (id, box) in _items) {
+            if (box.Item.Id != id || !ReferenceEquals(_runtimePositions[id].Item, box.Item) || !_attached(box)) {
+                (detached ??= []).Add(id);
             }
-            else if (!_stacksDirty) {
-                var previous = _stackSnapshot[index];
-                _stacksDirty = !ReferenceEquals(box, previous.Box)
-                    || (box.Item.GetX, box.Item.GetY, box.Item.GetZ) != (previous.X, previous.Y, previous.Z);
+            else {
+                if (floor != null && (box is not WiredModernBox || box.GetType().Assembly != typeof(WiredModernBox).Assembly
+                    || !ReferenceEquals(box.Item.WiredPositions, _movement) || !box.Item.IsFloorItem)) {
+                    floor = null;
+                }
+
+                if (!_stacksDirty) {
+                    var previous = _stackSnapshot[index];
+                    _stacksDirty = !ReferenceEquals(box, previous.Box)
+                        || (box.Item.GetX, box.Item.GetY, box.Item.GetZ) != (previous.X, previous.Y, previous.Z);
+                }
             }
 
             index++;
@@ -566,17 +590,22 @@ internal sealed partial class WiredStackEngine
         if (_stacksDirty) {
             _stacks.Clear();
 
-            foreach (var group in _items.Values.GroupBy(x => (x.Item.GetX, x.Item.GetY))) {
-                _stacks[group.Key] = group.OrderBy(x => x.Item.GetZ).ThenBy(x => x.Item.Id).ToArray();
+            _stackSnapshot = CaptureStackPositions();
+
+            foreach (var group in _stackSnapshot.GroupBy(x => (x.X, x.Y))) {
+                _stacks[group.Key] = group.OrderBy(x => x.Z).ThenBy(x => x.Box.Item.Id).Select(x => x.Box).ToArray();
             }
 
-            _stackSnapshot = CaptureStackPositions();
-            _stacksDirty = false;
+            _stacksDirty = revision != _movement.Revision;
             UpdateRuntimeItems();
         }
         else {
             UpdateFastWork();
         }
+
+        _stackRevision = revision;
+        _indexedFloor = floor;
+        _floorRevision = floorRevision;
     }
 
     private (IWiredItem Box, int X, int Y, double Z)[] CaptureStackPositions() =>

@@ -117,7 +117,7 @@ public partial class RoomItemHandling
         }
 
         var floorItems = _floorItems.Values.ToList();
-        var roomLoad = _room.GetWired()?.PrepareRoomLoad(floorItems);
+        var roomLoad = _room.GetWired()?.PrepareRoomLoad(floorItems, items as LoadedRoomFurniture);
 
         foreach (var item in floorItems) {
             _room.GetWired()?.AttachRoomItem(item);

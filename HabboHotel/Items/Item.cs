@@ -322,6 +322,21 @@ public partial class Item
 
     private static readonly IReadOnlyDictionary<int, ThreeDCoord> EmptyFootprint = new Dictionary<int, ThreeDCoord>();
 
+    // Shared by the room's registered boxes. Placement writes can hold NavSync, so only set a flag here.
+    internal sealed class WiredMovement
+    {
+        public volatile bool Changed;
+    }
+
+    internal WiredMovement? WiredPositions;
+
+    private void MarkWiredMovement()
+    {
+        if (WiredPositions is { } positions) {
+            positions.Changed = true;
+        }
+    }
+
     private int _getX;
     public int GetX
     {
@@ -330,6 +345,7 @@ public partial class Item
         {
             if (!Volatile.Read(ref _navigationSynchronized)) {
                 _getX = value;
+                MarkWiredMovement();
 
                 return;
             }
@@ -340,6 +356,7 @@ public partial class Item
                 }
 
                 _getX = value;
+                MarkWiredMovement();
                 NavigationInputs?.PublishCurrent(this);
             }
         }
@@ -353,6 +370,7 @@ public partial class Item
         {
             if (!Volatile.Read(ref _navigationSynchronized)) {
                 _getY = value;
+                MarkWiredMovement();
 
                 return;
             }
@@ -363,6 +381,7 @@ public partial class Item
                 }
 
                 _getY = value;
+                MarkWiredMovement();
                 NavigationInputs?.PublishCurrent(this);
             }
         }
@@ -376,6 +395,7 @@ public partial class Item
         {
             if (!Volatile.Read(ref _navigationSynchronized)) {
                 _getZ = value;
+                MarkWiredMovement();
 
                 return;
             }
@@ -386,6 +406,7 @@ public partial class Item
                 }
 
                 _getZ = value;
+                MarkWiredMovement();
                 NavigationInputs?.PublishCurrent(this);
             }
         }
@@ -635,6 +656,8 @@ public partial class Item
         if (!double.IsInfinity(pZ)) {
             _getZ = pZ;
         }
+
+        MarkWiredMovement();
 
         if (rotation is { } direction) {
             _rotation = direction;

@@ -193,7 +193,7 @@ internal sealed partial class WiredStackEngine
         RefreshStacks();
         DrainDueActions();
 
-        foreach (var box in _items.Values.ToArray()) {
+        foreach (var box in _legacyCycleCount == 0 ? Array.Empty<IWiredItem>() : _items.Values.ToArray()) {
             // IWiredCycle remains the saved-delay contract; only periodic triggers tick.
             if (!IsAttached(box) || !IsKind(box, InteractionType.WiredTrigger) || box is not IWiredCycle cycle) {
                 continue;
@@ -267,8 +267,12 @@ internal sealed partial class WiredStackEngine
     private void PollTimers(long now)
     {
         // Every pass polls: the room paces passes, and each timer keeps its own deadlines.
+        if (_timers.Count == 0) {
+            return;
+        }
+
         WiredRuntimeContext? snapshot = null;
-        var timers = _items.Values.OfType<IWiredTimedTrigger>().Where(RuntimeSupported)
+        var timers = _timers.Values
             .OrderBy(IsRepeatShort).ThenBy(x => x.Item.GetZ).ThenBy(x => x.Item.Id).ToArray();
         var roomTickTimerFired = false;
 
@@ -345,10 +349,8 @@ internal sealed partial class WiredStackEngine
             return true;
         }
 
-        foreach (var box in _items.Values) {
-            if (box is IWiredTimedTrigger timer && RuntimeSupported(timer)) {
-                return true;
-            }
+        if (_timers.Count != 0) {
+            return true;
         }
 
         foreach (var chain in _pending) {

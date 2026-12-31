@@ -15,6 +15,9 @@ internal sealed partial class WiredStackEngine
     private readonly Dictionary<(int X, int Y), IWiredItem[]> _stacks = new();
     private (IWiredItem Box, int X, int Y, double Z)[] _stackSnapshot = [];
     private bool _stacksDirty = true;
+    private readonly Item.WiredMovement _movement = new();
+    private readonly Dictionary<uint, IWiredTimedTrigger> _timers = [];
+    private int _legacyCycleCount;
     private readonly PriorityQueue<ScheduledAction, (long Due, double Height, uint Id, long Firing, int Order)> _schedule = new();
     private readonly HashSet<ActionChain> _pending = new();
     private readonly Func<long> _now;
@@ -90,11 +93,23 @@ internal sealed partial class WiredStackEngine
 
             _stacksDirty = true;
 
+            var item = box.Item;
+            item.WiredPositions = _movement;
+            _runtimePositions[item.Id] = (item.GetX, item.GetY, item.GetZ);
+
+            if (box is IWiredCycle) {
+                _legacyCycleCount++;
+            }
+
             if (box is IWiredTimedTrigger timer) {
+                if (RuntimeSupported(timer)) {
+                    _timers.Add(item.Id, timer);
+                }
+
                 timer.Reset(_now());
             }
 
-            UpdateRuntimeItems();
+            RefreshMovedItems();
 
             return true;
         }
@@ -108,11 +123,28 @@ internal sealed partial class WiredStackEngine
             }
 
             _stacksDirty = true;
+            StopTracking(removed);
             CancelPending(removed);
             ResetRuntimeTile(removed.Item.GetX, removed.Item.GetY);
-            UpdateRuntimeItems();
+            RefreshMovedItems();
 
             return true;
+        }
+    }
+
+    private void StopTracking(IWiredItem box)
+    {
+        var item = box.Item;
+
+        if (ReferenceEquals(item.WiredPositions, _movement)) {
+            item.WiredPositions = null;
+        }
+
+        _runtimePositions.Remove(item.Id);
+        _timers.Remove(item.Id);
+
+        if (box is IWiredCycle) {
+            _legacyCycleCount--;
         }
     }
 
@@ -126,6 +158,10 @@ internal sealed partial class WiredStackEngine
     public void Clear()
     {
         lock (_sync) {
+            foreach (var box in _items.Values) {
+                StopTracking(box);
+            }
+
             _items.Clear();
             _stacks.Clear();
             _stackSnapshot = [];
@@ -150,7 +186,7 @@ internal sealed partial class WiredStackEngine
 
             _dispatches.Clear();
             _queuedSlots = 0;
-            _runtimePositions.Clear();
+            _movement.Changed = false;
             UpdateFastWork();
         }
     }

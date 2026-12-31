@@ -314,6 +314,14 @@ public sealed class WiredChestDatabaseTests
             Definitions = new(() => new() { [1] = new() { Id = 1, SpriteId = 44, AllowTrade = true, Type = ItemType.Floor } });
             Store = new(Database, Definitions);
         }
+
+        public void PrepareRoomFurniture() => Connection.Execute("""
+            ALTER TABLE items ADD x INT DEFAULT 1, ADD y INT DEFAULT 1, ADD z DOUBLE DEFAULT 0, ADD rot INT DEFAULT 0, ADD wall_pos TEXT;
+            CREATE TABLE items_groups(id INT UNSIGNED PRIMARY KEY, group_id INT);
+            CREATE TABLE items_builders_club(item_id INT UNSIGNED PRIMARY KEY, user_id INT);
+            ALTER TABLE wired_item_configurations ADD schema_version INT NOT NULL DEFAULT 2;
+            """);
+
         public Item Chest(uint id, uint owner, WiredChestKind kind, bool starter = false)
         {
             Connection.Execute("INSERT INTO items(id,user_id,room_id,base_item,extra_data) VALUES (@id,@owner,42,99,'')", new { id, owner });

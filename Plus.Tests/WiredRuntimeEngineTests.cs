@@ -1255,7 +1255,8 @@ public partial class WiredRuntimeEngineTests
 
             return new(WiredEventKind.Periodic) { EventItem = Item };
         }
-        public void Reset(long nowMilliseconds) { }
+        public int Resets;
+        public void Reset(long nowMilliseconds) => Resets++;
         public void ResetElapsed(long nowMilliseconds) { }
     }
     private sealed class Selector() : Box(WiredBoxCategory.Selector), IWiredContextualSelector

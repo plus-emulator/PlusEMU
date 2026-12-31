@@ -11,8 +11,8 @@ namespace Plus.HabboHotel.Items.Wired;
 // callbacks: context is scoped to a call, including events raised recursively by an action.
 internal sealed partial class WiredStackEngine
 {
-    private readonly object _sync = new();
-    internal bool CurrentThreadOwnsPass => Monitor.IsEntered(_sync);
+    private readonly Lock _sync = new();
+    internal bool CurrentThreadOwnsPass => _sync.IsHeldByCurrentThread;
     private readonly Dictionary<uint, IWiredItem> _items = new();
     private readonly Dictionary<(int X, int Y), IWiredItem[]> _stacks = new();
     private (IWiredItem Box, int X, int Y, double Z)[] _stackSnapshot = [];
@@ -127,19 +127,24 @@ internal sealed partial class WiredStackEngine
             }
 
             _stacksDirty = true;
-            StopTracking(id, removed);
-            CancelPending(removed);
-            ResetRuntimeTile(removed.Item.GetX, removed.Item.GetY);
+            var item = StopTracking(id, removed);
+            CancelPending(removed, item);
+            ResetRuntimeTile(item.GetX, item.GetY);
             RefreshMovedItems();
 
             return true;
         }
     }
 
-    private void StopTracking(uint id, IWiredItem box)
+    private Item StopTracking(uint id, IWiredItem box)
     {
-        if (_runtimePositions.Remove(id, out var tracked) && ReferenceEquals(tracked.Item.WiredPositions, _movement)) {
-            tracked.Item.WiredPositions = null;
+        _runtimePositions.Remove(id, out var tracked);
+        var item = tracked.Item;
+        var registeredAgain = item.Id != id && _runtimePositions.TryGetValue(item.Id, out var current)
+            && ReferenceEquals(current.Item, item);
+
+        if (!registeredAgain && ReferenceEquals(item.WiredPositions, _movement)) {
+            item.WiredPositions = null;
         }
 
         _timers.Remove(id);
@@ -147,6 +152,8 @@ internal sealed partial class WiredStackEngine
         if (box is IWiredCycle) {
             _legacyCycleCount--;
         }
+
+        return item;
     }
 
     public bool TryGet(uint id, [NotNullWhen(true)] out IWiredItem? box)
@@ -194,7 +201,9 @@ internal sealed partial class WiredStackEngine
     }
 
     // A successful publication cancels all firings that captured this stack.
-    public void CancelPending(IWiredItem box)
+    public void CancelPending(IWiredItem box) => CancelPending(box, null);
+
+    private void CancelPending(IWiredItem box, Item? registeredItem)
     {
         lock (_sync) {
             if (_activeFiring?.Stack.Contains(box) == true) {
@@ -219,7 +228,7 @@ internal sealed partial class WiredStackEngine
                     pending.Current.Cancelled = true;
                 }
 
-                return !signal.Receivers.Any(antenna => ReferenceEquals(antenna.Receiver, box.Item));
+                return !signal.Receivers.Any(antenna => ReferenceEquals(antenna.Receiver, registeredItem ?? box.Item));
             }).ToArray();
 
             foreach (var pending in _dispatches.Except(kept)) {

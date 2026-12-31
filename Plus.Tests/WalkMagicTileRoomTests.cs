@@ -761,7 +761,7 @@ public partial class PlacedFurniRoomTests
         var map = _room.GetGameMap();
         var wired = _room.GetWired();
         var engine = typeof(WiredComponent).GetField("_engine", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(wired)!;
-        var wiredSync = engine.GetType().GetField("_sync", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(engine)!;
+        var wiredSync = (Lock)engine.GetType().GetField("_sync", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(engine)!;
         using var wiredHeld = new ManualResetEventSlim();
         using var sending = new ManualResetEventSlim();
         using var moving = new ManualResetEventSlim();
@@ -782,7 +782,7 @@ public partial class PlacedFurniRoomTests
             }
 
             // Bound the failed case, but exercise the real lock and disconnect cleanup path.
-            if (!Monitor.TryEnter(wiredSync, TimeSpan.FromSeconds(5))) {
+            if (!wiredSync.TryEnter(TimeSpan.FromSeconds(5))) {
                 return false;
             }
 
@@ -791,7 +791,7 @@ public partial class PlacedFurniRoomTests
                 cleanupCompleted = true;
             }
             finally {
-                Monitor.Exit(wiredSync);
+                wiredSync.Exit();
             }
 
             return false;

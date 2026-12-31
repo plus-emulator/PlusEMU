@@ -1,6 +1,7 @@
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Items.Wired.Runtime;
 using Xunit;
 
 namespace Plus.Tests;
@@ -52,6 +53,44 @@ public partial class WiredRuntimeEngineTests
     }
 
     [Fact]
+    public void RemovingBeforeMovementRefreshOnlyResetsTheCurrentTile()
+    {
+        var f = new Fixture();
+        var left = f.Add(new Timer { Idle = true }, 1);
+        var right = f.Add(new Timer { Idle = true }, 2);
+        var action = f.Action(x: 1);
+
+        action.Item.SetState(2, 0, 3);
+        Assert.True(f.Engine.Remove(action.Item.Id));
+        f.Engine.OnCycle();
+
+        Assert.Equal(1, left.Resets);
+        Assert.Equal(2, right.Resets);
+        Assert.Null(action.Item.WiredPositions);
+    }
+
+    [Fact]
+    public void RemovingAnOldIdKeepsMovementTrackingUnderTheNewId()
+    {
+        var f = new Fixture();
+        var action = f.Action(x: 1);
+        var originalId = action.Item.Id;
+        action.Item.Id = 100;
+        Assert.True(f.Engine.Add(action));
+        Assert.True(f.Engine.Remove(originalId));
+
+        var left = f.Add(new Timer { Idle = true }, 1);
+        var right = f.Add(new Timer { Idle = true }, 2);
+        action.Item.GetX = 2;
+        f.Action(x: 3);
+
+        Assert.Equal(2, left.Resets);
+        Assert.Equal(2, right.Resets);
+        Assert.True(f.Engine.Remove(action.Item.Id));
+        Assert.Null(action.Item.WiredPositions);
+    }
+
+    [Fact]
     public void TimerIndexTracksDuplicateDetachedUnsupportedAndReusedBoxes()
     {
         var f = new Fixture();
@@ -92,9 +131,10 @@ public partial class WiredRuntimeEngineTests
     public void RebindingATimerCannotRemoveAnotherRegistration(bool clear)
     {
         var f = new Fixture();
-        var timer = f.Add(new Timer { Idle = true });
+        var timer = f.Add(new Timer { Idle = true }, 1);
         var original = timer.Item;
-        var other = f.Add(new Timer { Idle = true });
+        var neighbor = f.Add(new Timer { Idle = true }, 1);
+        var other = f.Add(new Timer { Idle = true }, 2);
         timer.Item = other.Item;
 
         if (clear) {
@@ -106,6 +146,8 @@ public partial class WiredRuntimeEngineTests
             Assert.False(f.Engine.TryGet(original.Id, out _));
             Assert.True(f.Engine.TryGet(other.Item.Id, out _));
             Assert.Equal(1, other.Polls);
+            Assert.Equal(2, neighbor.Resets);
+            Assert.Equal(1, other.Resets);
         }
 
         Assert.Null(original.WiredPositions);
@@ -113,6 +155,30 @@ public partial class WiredRuntimeEngineTests
         Assert.True(f.Engine.Add(timer));
         f.Engine.OnFastCycle();
         Assert.Equal(1, timer.Polls);
+    }
+
+    [Fact]
+    public void RemovingAReboundTimerCancelsOnlyItsOriginalAntenna()
+    {
+        var f = new Fixture();
+        var original = f.Furni("antenna", x: 1);
+        var other = f.Furni("antenna", x: 2);
+        var timer = new Timer { Idle = true, Instance = f.Room, Item = original };
+        Assert.True(f.Engine.Add(timer));
+        f.Trigger(WiredEventKind.Signal, x: 3);
+        var received = new List<int>();
+        f.Action(ctx => { received.Add(ctx.Event.Code); return true; }, x: 3);
+        var sender = f.User(1);
+        Assert.True(f.Engine.SendManualSignal(sender, original));
+        Assert.True(f.Engine.SendManualSignal(sender, other));
+
+        timer.Item = other;
+        Assert.True(f.Engine.Remove(original.Id));
+        f.Advance(50);
+        f.Advance(50);
+
+        Assert.Equal((int)other.Id, Assert.Single(received));
+        Assert.Empty(f.Errors);
     }
 
     private sealed class ObservedBox() : Box(WiredBoxCategory.Action), IWiredItem

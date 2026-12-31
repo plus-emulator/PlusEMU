@@ -205,7 +205,7 @@ namespace Plus.Tests
             var clock = new MusicClock();
             Assert.NotNull(store.Playback(30, 42, 7, state.Version, 0, clock.Utc.AddMilliseconds(-300)));
             var music = new RoomMusicComponent(store, clock, new AccountSessionGate(), TestGameClientManager.Empty, new RoomMusicService(store), TestLogging.For<RoomMusicComponent>());
-            var furniture = new RoomFurnitureLoader(fixture.Database, fixture.Definitions);
+            var furniture = new RoomFurnitureLoader(fixture.Database, fixture.Definitions, TestLogging.For<RoomFurnitureLoader>());
             Set("_components", new IRoomComponent[] { new RoomDataComponent(furniture), music });
             _room.Initiate();
             var first = _room.GetRoomItemHandler().GetItem(30)!;

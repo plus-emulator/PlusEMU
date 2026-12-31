@@ -151,9 +151,9 @@ public sealed class TypedFurnitureStateTests
             id++;
         }
 
-        var loader = new RoomFurnitureLoader(fixture.Database, new TestWiredDefinitions(() => definitions));
+        var loader = new RoomFurnitureLoader(fixture.Database, new TestWiredDefinitions(() => definitions), TestLogging.For<RoomFurnitureLoader>());
         var first = loader.Load(42).Where(item => definitions.ContainsKey(item.Definition.Id)).ToArray();
-        var second = new RoomFurnitureLoader(fixture.Database, new TestWiredDefinitions(() => definitions)).Load(42).Where(item => definitions.ContainsKey(item.Definition.Id)).ToArray();
+        var second = new RoomFurnitureLoader(fixture.Database, new TestWiredDefinitions(() => definitions), TestLogging.For<RoomFurnitureLoader>()).Load(42).Where(item => definitions.ContainsKey(item.Definition.Id)).ToArray();
         Assert.Equal(51, first.Sum(item => Assert.IsType<HighscoreDataFormat>(item.ExtraData).Entries.Length));
         Assert.Equal(first.Select(item => item.ExtraData.Serialize()), second.Select(item => item.ExtraData.Serialize()));
         Assert.All(second, item => Assert.Equal(Payload(new ObjectUpdateComposer(RoomItemSnapshot.Capture(first.Single(original => original.Id == item.Id)))), Payload(new ObjectUpdateComposer(RoomItemSnapshot.Capture(item)))));
@@ -171,7 +171,10 @@ public sealed class TypedFurnitureStateTests
         game.Reset();
         Assert.Equal(saved, second.Select(item => item.ExtraData.Serialize()));
         fixture.Connection.Execute("UPDATE items SET extra_data='malformed history' WHERE id=500");
-        Assert.Throws<ArgumentException>(() => loader.Load(42));
+        var readable = loader.Load(42).Select(item => item.Id).ToArray();
+        Assert.DoesNotContain(500u, readable);
+        Assert.Equal(second.Select(item => item.Id).Where(item => item != 500).Order(), readable.Where(item => item > 500).Order());
+        Assert.Equal("malformed history", fixture.Connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=500"));
     }
 
     [WiredChestDatabaseFact]
@@ -192,7 +195,7 @@ public sealed class TypedFurnitureStateTests
         Set(world.Room, "_roomItemHandling", new RoomItemHandling(world.Room, TestRoomItemStore.Instance, metadata, TestGameClientManager.Empty, TestLanguageManager.RoomItems, TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
         Set(world.Room, "_gamemap", new Gamemap(world.Room, new RoomModel("toner", 0, 0, 0, 0, "0000\r0000\r0000\r0000", 0, 0, false), TestLogging.Navigation, TestRoomSettings.Empty, TestGroupManager.Empty, fixture.Database, TestNavigationRewards.Instance));
         world.Room.GetGameMap().GenerateMaps();
-        var item = new RoomFurnitureLoader(fixture.Database, definitions).Load(42).Single(item => item.Id == 100);
+        var item = new RoomFurnitureLoader(fixture.Database, definitions, TestLogging.For<RoomFurnitureLoader>()).Load(42).Single(item => item.Id == 100);
         world.Room.GetRoomItemHandler().LoadFurniture([item]);
         AssertToner(item, [1, 120, 141, 120]);
         var use = new FurnitureUseService(new FurnitureUseStore(fixture.Database), null!);
@@ -206,7 +209,7 @@ public sealed class TypedFurnitureStateTests
         AssertToner(item, [1, 0, 255, 17]);
         Assert.Equal("1\n0\n255\n17", fixture.Connection.ExecuteScalar<string>("SELECT extra_data FROM items WHERE id=100"));
         world.Room.TonerData = null!;
-        var reloaded = new RoomFurnitureLoader(fixture.Database, definitions).Load(42).Single(item => item.Id == 100);
+        var reloaded = new RoomFurnitureLoader(fixture.Database, definitions, TestLogging.For<RoomFurnitureLoader>()).Load(42).Single(item => item.Id == 100);
         world.Room.GetRoomItemHandler().LoadFurniture([reloaded]);
         AssertToner(reloaded, [1, 0, 255, 17]);
         world.Packets.Clear();

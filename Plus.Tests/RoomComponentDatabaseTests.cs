@@ -347,7 +347,7 @@ public sealed class RoomComponentDatabaseTests
                 Type = Plus.HabboHotel.Users.Inventory.Furniture.ItemType.Floor,
                 InteractionType = Plus.HabboHotel.Items.InteractionType.WalkMagicTile
             };
-            var loadedFurniture = new RoomFurnitureLoader(new ProbeDatabase(databaseConnection), new TestItemDataManager(definition)).Load(42);
+            var loadedFurniture = new RoomFurnitureLoader(new ProbeDatabase(databaseConnection), new TestItemDataManager(definition), TestLogging.For<RoomFurnitureLoader>()).Load(42);
             var loadedItem = Assert.Single(loadedFurniture);
             Assert.Equal((92u, 7u, "owner", 123, 2, 3, 2d, 4, 6u, 7u),
                 (loadedItem.Id, loadedItem.OwnerId, loadedItem.Username, loadedItem.GroupId, loadedItem.GetX, loadedItem.GetY, loadedItem.GetZ,

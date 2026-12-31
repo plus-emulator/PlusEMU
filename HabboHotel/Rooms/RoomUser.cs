@@ -268,7 +268,7 @@ public partial class RoomUser
 
             var room = GetRoom();
 
-            return room != null && !IdleKickExemption.Applies(room, habbo) && room.Behavior.IdleAutokickTicks is { } ticks && IdleTime >= ticks;
+            return room != null && room.Behavior.IdleAutokickTicks is { } ticks && IdleTime >= ticks && !IdleKickExemption.Applies(room, habbo);
         }
     }
 

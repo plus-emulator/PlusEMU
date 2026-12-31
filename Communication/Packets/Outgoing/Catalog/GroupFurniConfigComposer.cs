@@ -21,7 +21,7 @@ public class GroupFurniConfigComposer : IServerPacket
             packet.WriteString(group.Badge);
             packet.WriteString(group.PrimaryColour);
             packet.WriteString(group.SecondaryColour);
-            packet.WriteBoolean(false);
+            packet.WriteBoolean(group.IsFavourite);
             packet.WriteInteger(group.CreatorId);
             packet.WriteBoolean(group.ForumEnabled);
         }
@@ -34,5 +34,6 @@ public sealed record GroupFurniConfig(
     string Badge,
     string PrimaryColour,
     string SecondaryColour,
+    bool IsFavourite,
     int CreatorId,
     bool ForumEnabled);

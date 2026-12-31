@@ -267,6 +267,7 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 memberGroup.Badge,
                 groups.GetColourCode(memberGroup.Colour1, true),
                 groups.GetColourCode(memberGroup.Colour2, false),
+                memberGroup.Id == session.GetHabbo().HabboStats?.FavouriteGroupId,
                 memberGroup.CreatorId,
                 memberGroup.ForumEnabled))
             .ToArray()));

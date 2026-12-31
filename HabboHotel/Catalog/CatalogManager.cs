@@ -132,7 +132,7 @@ public class CatalogManager : ICatalogManager, IStartable
         var offers = new Dictionary<int, CatalogOffer>();
 
         foreach (var row in rows) {
-            var offerProducts = new List<CatalogProduct>();
+            var offerProducts = new List<CatalogProduct>(1);
 
             foreach (var product in products[row.Id]) {
                 if (ToProduct(product) is { } loaded) {

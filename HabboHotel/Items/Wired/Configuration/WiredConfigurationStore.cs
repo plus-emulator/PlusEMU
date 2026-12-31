@@ -27,8 +27,13 @@ public sealed class WiredConfigurationStore(IDatabase database) : IWiredConfigur
             .ToDictionary(row => row.ItemId);
     }
 
+    internal interface IRoomLoad
+    {
+        WiredConfiguration? Load(uint itemId, WiredBoxDescriptor descriptor);
+    }
+
     // One room load owns this reader. Keep only the current batch and decode each row when its box attaches.
-    internal sealed class RoomLoad(WiredConfigurationStore store, uint[] ids, Action<Exception> onFailure)
+    internal sealed class RoomLoad(WiredConfigurationStore store, uint[] ids, Action<Exception> onFailure) : IRoomLoad
     {
         private const int BatchSize = 128;
         private Dictionary<uint, StoredConfiguration>? _rows;
@@ -62,7 +67,7 @@ public sealed class WiredConfigurationStore(IDatabase database) : IWiredConfigur
         }
     }
 
-    private static WiredConfiguration? Decode(uint itemId, WiredBoxDescriptor descriptor, StoredConfiguration? row)
+    internal static WiredConfiguration? Decode(uint itemId, WiredBoxDescriptor descriptor, StoredConfiguration? row)
     {
         if (row == null) {
             return null;
@@ -150,7 +155,7 @@ public sealed class WiredConfigurationStore(IDatabase database) : IWiredConfigur
         transaction.Commit();
     }
 
-    private sealed class StoredConfiguration
+    internal sealed class StoredConfiguration
     {
         public uint ItemId { get; set; }
         public string BoxName { get; set; } = string.Empty;

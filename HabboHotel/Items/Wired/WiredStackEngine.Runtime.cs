@@ -607,8 +607,20 @@ internal sealed partial class WiredStackEngine
         }
     }
 
+    private void RefreshMovedItems()
+    {
+        if (_movement.Changed) {
+            UpdateRuntimeItems();
+        }
+        else {
+            UpdateFastWork();
+        }
+    }
+
     private void UpdateRuntimeItems()
     {
+        _movement.Changed = false;
+
         foreach (var box in _items.Values) {
             var position = (box.Item.GetX, box.Item.GetY, box.Item.GetZ);
 
@@ -618,10 +630,6 @@ internal sealed partial class WiredStackEngine
             }
 
             _runtimePositions[box.Item.Id] = position;
-        }
-
-        foreach (var id in _runtimePositions.Keys.Except(_items.Keys).ToArray()) {
-            _runtimePositions.Remove(id);
         }
 
         UpdateFastWork();

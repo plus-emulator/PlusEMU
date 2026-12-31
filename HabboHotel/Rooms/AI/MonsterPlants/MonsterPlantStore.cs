@@ -12,6 +12,8 @@ namespace Plus.HabboHotel.Rooms.AI.MonsterPlants;
 public sealed record MonsterPlantSeedRequest(uint ItemId, uint BaseItem, int OwnerId, string OwnerName, uint RoomId,
     int X, int Y, double Z, string Name, MonsterPlantLook Look, int Rarity, DateTimeOffset PlantedAt);
 
+public sealed record BredSeed(Habbo Owner, int Rarity);
+
 [Singleton]
 public interface IMonsterPlantStore
 {
@@ -21,10 +23,10 @@ public interface IMonsterPlantStore
     void Save(MonsterPlant plant);
 
     /// <summary>
-    /// Saves two bred plants and gives the owner the seed in one transaction. Returns null and changes nothing when either
+    /// Saves two bred plants and gives each owner a seed in one transaction. Returns null and changes nothing when either
     /// plant has bred already.
     /// </summary>
-    Item? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition seed, Habbo owner, int rarity);
+    IReadOnlyList<Item>? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition definition, IReadOnlyList<BredSeed> seeds);
 
     /// <summary>
     /// Saves a plant and deletes the product the owner used on it in one transaction. Returns false and changes nothing
@@ -81,7 +83,7 @@ public sealed class MonsterPlantStore(IDatabase database, IItemFactory items, IL
         }
     }
 
-    public Item? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition seed, Habbo owner, int rarity)
+    public IReadOnlyList<Item>? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition definition, IReadOnlyList<BredSeed> seeds)
     {
         try {
             using var connection = database.Connection();
@@ -94,13 +96,13 @@ public sealed class MonsterPlantStore(IDatabase database, IItemFactory items, IL
                 return null;
             }
 
-            var item = items.CreateSingleItemNullable(connection, transaction, seed, owner, MonsterPlantSeedRarity.Data(rarity));
+            var created = seeds.Select(seed => items.CreateSingleItemNullable(connection, transaction, definition, seed.Owner, MonsterPlantSeedRarity.Data(seed.Rarity))).ToArray();
             transaction.Commit();
 
-            return item;
+            return created;
         }
         catch (Exception exception) {
-            logger.LogError(exception, "Could not breed plants {First} and {Second} for user {OwnerId}", first.PetId, second.PetId, owner.Id);
+            logger.LogError(exception, "Could not breed plants {First} and {Second}", first.PetId, second.PetId);
 
             return null;
         }

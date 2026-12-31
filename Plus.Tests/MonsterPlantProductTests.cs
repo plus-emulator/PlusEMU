@@ -381,7 +381,7 @@ public sealed class MonsterPlantProductTests
 
         public void Save(MonsterPlant plant) => throw new InvalidOperationException("A product saves with its item.");
 
-        public Item? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition seed, Habbo owner, int rarity) =>
+        public IReadOnlyList<Item>? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition definition, IReadOnlyList<BredSeed> seeds) =>
             throw new InvalidOperationException("A product breeds nothing.");
 
         public bool UseProduct(MonsterPlant plant, uint itemId, uint roomId, int ownerId)

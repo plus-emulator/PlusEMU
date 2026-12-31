@@ -336,6 +336,7 @@ public static class ServerPacketHeader
     public const uint PetStatusUpdateComposer = 2017;
     public const uint PetLevelUpdateComposer = 521;
     public const uint PetBreedingResultComposer = 1127;
+    public const uint PlantBreedingStateComposer = 1690;
     public const uint PetSupplementedNotificationComposer = 490;
     public const uint FlatAccessDeniedComposer = 3357;
     public const uint LatencyPingResponseComposer = 177;

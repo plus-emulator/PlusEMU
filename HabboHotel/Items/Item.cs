@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Drawing;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Interactor;
@@ -309,7 +310,7 @@ public partial class Item
     {
         get
         {
-            if (Definition is not { } definition) {
+            if (Definition is not { } definition || definition.Length == 1 && definition.Width == 1) {
                 return EmptyFootprint;
             }
 
@@ -328,7 +329,7 @@ public partial class Item
         }
     }
 
-    private static readonly IReadOnlyDictionary<int, ThreeDCoord> EmptyFootprint = new Dictionary<int, ThreeDCoord>();
+    private static readonly IReadOnlyDictionary<int, ThreeDCoord> EmptyFootprint = FrozenDictionary<int, ThreeDCoord>.Empty;
 
     // Shared by the room's registered boxes. Placement writes can hold NavSync, so avoid calling the engine here.
     internal sealed class WiredMovement

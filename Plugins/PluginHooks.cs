@@ -38,9 +38,8 @@ internal sealed class HookBudgets
             && (scope.PlayerId == 0 || Of(_players, scope.PlayerId).Allows(now, PlayerWindow, Ticks(options.PlayerHookBudgetMicroseconds)));
     }
 
-    public void Spend(HookScope scope, Window process, long ticks)
+    public void Spend(HookScope scope, Window process, long now, long ticks)
     {
-        var now = Stopwatch.GetTimestamp();
         process.Spend(now, RoomWindow, ticks);
 
         if (scope.RoomId != 0) {
@@ -54,6 +53,10 @@ internal sealed class HookBudgets
 
     private static Window Of(ConcurrentDictionary<int, Window> windows, int id)
     {
+        if (windows.TryGetValue(id, out var current)) {
+            return current;
+        }
+
         // Rooms and players come and go. Forgetting the windows only gives everyone a fresh budget once.
         if (windows.Count > MostTracked) {
             windows.Clear();
@@ -65,28 +68,33 @@ internal sealed class HookBudgets
     /// <summary>The time spent in the current stretch of time. A new stretch starts with nothing spent.</summary>
     internal sealed class Window
     {
+        private readonly Lock _gate = new();
         private long _started;
         private long _spent;
 
         public bool Allows(long now, long length, long budget)
         {
-            Roll(now, length);
-
-            return Volatile.Read(ref _spent) < budget;
+            // A check never starts a new window, so it needs no lock. A stale read lets at most one more question through.
+            return now - Volatile.Read(ref _started) >= length || Volatile.Read(ref _spent) < budget;
         }
 
         public void Spend(long now, long length, long ticks)
         {
-            Roll(now, length);
-            Interlocked.Add(ref _spent, ticks);
+            lock (_gate) {
+                Roll(now, length);
+
+                // A caller can resume after another question has already opened the next window.
+                if (now >= _started) {
+                    _spent += ticks;
+                }
+            }
         }
 
         private void Roll(long now, long length)
         {
-            var started = Volatile.Read(ref _started);
-
-            if (now - started >= length && Interlocked.CompareExchange(ref _started, now, started) == started) {
-                Volatile.Write(ref _spent, 0);
+            if (now - _started >= length) {
+                _started = now;
+                _spent = 0;
             }
         }
     }
@@ -283,14 +291,20 @@ internal sealed class PluginEvents : IPluginEvents
     /// <summary>Asks the plugins before a chat line is shown. Each plugin sees the text as the plugin before it left it.</summary>
     public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind)
     {
+        byte[]? question = null;
+
         foreach (var target in _manager.HookTargets(PluginHookType.PlayerChatting)) {
-            var answer = Ask<ChatAnswer>(target, PluginHookType.PlayerChatting, WireCodec.Encode(new ChatLine(playerId, roomId, text, kind)), new(roomId, playerId), out var stop);
+            question ??= WireCodec.Encode(new ChatLine(playerId, roomId, text, kind));
+            var answer = Ask<ChatAnswer>(target, PluginHookType.PlayerChatting, question, new(roomId, playerId), out var stop);
 
             if (stop || answer is { Cancelled: true }) {
                 return new(true, answer?.Reason ?? "", text);
             }
 
-            text = answer?.Text ?? text;
+            if (answer?.Text is { } changed && changed != text) {
+                text = changed;
+                question = null;
+            }
         }
 
         return new(false, "", text);

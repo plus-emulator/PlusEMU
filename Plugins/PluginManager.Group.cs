@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Plus.Plugin.Protocol;
@@ -20,6 +21,7 @@ internal sealed partial class PluginManager
         private readonly ReplyTable _invokes = new();
         private readonly ReplyTable _hooks = new();
         private readonly HookBudgets.Window _hookWindow = new();
+        private readonly ConcurrentDictionary<(ushort Plugin, ushort Type, ushort Handler), byte> _warmHooks = new();
         private int _lateInARow;
         private int _silent;
         private readonly Lock _lifecycle = new();
@@ -119,7 +121,7 @@ internal sealed partial class PluginManager
         }
 
         /// <summary>Asks a plugin and waits for the answer, but never longer than the limits allow.</summary>
-        public HookOutcome TryHook(Entry member, ushort type, ushort handler, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
+        public HookOutcome TryHook(Entry member, ushort type, ushort handler, byte[] payload, HookScope scope, out byte[] answer)
         {
             answer = [];
             var options = _manager._options;
@@ -131,8 +133,8 @@ internal sealed partial class PluginManager
 
             // The plugin process compiles a hook on first use, so the first answer of each hook after a start is slow.
             // Until that answer has come, every question to the hook gets a longer limit and is not charged to a budget.
-            var hook = ((uint)type << 16) | handler;
-            var warm = member.AskedTypes.GetOrAdd(hook, false);
+            var hook = (member.Index, type, handler);
+            var warm = _warmHooks.ContainsKey(hook);
 
             if (Volatile.Read(ref _silent) != 0 || (!options.Debug && warm && !_manager._budgets.Allows(scope, _hookWindow, options))) {
                 Interlocked.Increment(ref member.HooksSkipped);
@@ -143,7 +145,7 @@ internal sealed partial class PluginManager
             var wait = _hooks.BeginBlocking();
             var started = Stopwatch.GetTimestamp();
 
-            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, handler, payload.ToArray()))) {
+            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, handler, payload))) {
                 wait.Wait(TimeSpan.Zero, out _);
                 Interlocked.Increment(ref member.HooksSkipped);
 
@@ -151,28 +153,31 @@ internal sealed partial class PluginManager
             }
 
             var limitMicroseconds = warm ? options.HookMicroseconds : Math.Max(options.HookMicroseconds, FirstQuestionMicroseconds);
-            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(limitMicroseconds), out var reply);
+            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(limitMicroseconds), started, out var reply, out var elapsed);
+
+            if (outcome == WaitOutcome.TimedOut && HasEnded) {
+                outcome = WaitOutcome.Closed;
+            }
 
             if (warm) {
-                // The game thread may wake up late on a busy machine. That is not the plugin's time, so at most the limit is charged.
-                _manager._budgets.Spend(scope, _hookWindow, Math.Min(Stopwatch.GetTimestamp() - started, HookBudgets.Ticks(limitMicroseconds)));
+                _manager._budgets.Spend(scope, _hookWindow, started + elapsed, Math.Min(elapsed, HookBudgets.Ticks(limitMicroseconds)));
+            }
+            else if (outcome != WaitOutcome.Closed) {
+                _warmHooks.TryAdd(hook, 0);
             }
 
             switch (outcome) {
                 case WaitOutcome.Answered when reply.Status == (byte)HookStatus.Answered:
-                    member.AskedTypes[hook] = true;
                     Volatile.Write(ref _lateInARow, 0);
                     Interlocked.Increment(ref member.HooksAnswered);
                     answer = reply.Body;
 
                     return HookOutcome.Answered;
                 case WaitOutcome.Answered:
-                    member.AskedTypes[hook] = true;
                     Interlocked.Increment(ref member.HooksSkipped);
 
                     return HookOutcome.NoAnswer;
                 case WaitOutcome.TimedOut:
-                    member.AskedTypes[hook] = true;
                     Interlocked.Increment(ref member.HookTimeouts);
 
                     if (Interlocked.Increment(ref _lateInARow) >= options.HookTimeoutsBeforeSkip) {

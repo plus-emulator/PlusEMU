@@ -5,6 +5,34 @@ namespace Plus.Tests.Plugins;
 
 public sealed class WireFormatTests
 {
+    private readonly record struct NestedBody(int Value) : IWireBody<NestedBody>
+    {
+        public void Write(WireWriter writer)
+        {
+            writer.WriteInt32(Value);
+            writer.WriteBytes(WireCodec.Encode(new Ping(17)));
+        }
+
+        public static NestedBody Read(ref WireReader reader)
+        {
+            var value = reader.ReadInt32();
+            Assert.Equal(new Ping(17), WireCodec.Decode<Ping>(reader.ReadBytes()));
+
+            return new(value);
+        }
+    }
+
+    [Fact]
+    public void NestedEncodingKeepsEarlierAndOuterMessagesIntact()
+    {
+        var first = WireCodec.Encode(new Ping(23));
+        var nested = WireCodec.Encode(new NestedBody(42));
+        WireCodec.Encode(new Ping(29));
+
+        Assert.Equal(new Ping(23), WireCodec.Decode<Ping>(first));
+        Assert.Equal(new NestedBody(42), WireCodec.Decode<NestedBody>(nested));
+    }
+
     [Fact]
     public void EveryValueTypeReadsBackWhatWasWritten()
     {

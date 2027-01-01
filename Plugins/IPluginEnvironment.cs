@@ -189,6 +189,9 @@ internal interface IPluginChild : IDisposable
     int ProcessId { get; }
     bool HasExited { get; }
 
+    /// <summary>Completes when the process has ended. Null when the child cannot tell, so the caller looks at <see cref="HasExited"/>.</summary>
+    Task? WhenExited => null;
+
     /// <summary>The memory the process uses right now, in bytes. 0 when it is not known.</summary>
     long MemoryBytes { get; }
 

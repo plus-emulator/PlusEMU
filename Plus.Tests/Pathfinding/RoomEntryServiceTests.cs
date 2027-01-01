@@ -128,6 +128,8 @@ public partial class PlacedFurniRoomTests
             Session = session;
             Calls++;
         }
+
+        public void Watch(GameClient session, Room room) => throw new NotSupportedException();
     }
 
     private sealed class EntryClock : TimeProvider

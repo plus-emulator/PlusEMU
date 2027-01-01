@@ -28,6 +28,9 @@ public class BansComponent
         }
     }
 
+    /// <summary>Bans a player who may be outside the room, and leaves them where they are.</summary>
+    public void Ban(int userId, TimeSpan duration) => throw new NotImplementedException();
+
     public void Ban(RoomUser avatar, TimeSpan duration)
     {
         var room = RequireRoom();

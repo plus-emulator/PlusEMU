@@ -567,4 +567,12 @@ public static class ServerPacketHeader
     public const uint ShowMysteryBoxWaitComposer = 3692;
     public const uint CancelMysteryBoxWaitComposer = 2638;
     public const uint GotMysteryBoxPrizeComposer = 3220;
+
+    // The line of a full room, and the players who only watch it.
+    public const uint RoomQueueStatusComposer = 1828;
+    public const uint YouAreSpectatorComposer = 2987;
+    public const uint YouAreNotSpectatorComposer = 3438;
+
+    public const uint RaidProtectionSettingsComposer = 2828;
+    public const uint RaidProtectionSettingsResultComposer = 1665;
 }

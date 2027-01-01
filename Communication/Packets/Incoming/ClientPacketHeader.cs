@@ -578,4 +578,8 @@ public static class ClientPacketHeader
     public const uint SelectInitialRoomEvent = 3800;
 
     public const uint MysteryBoxWaitingCanceledEvent = 3806;
+
+    public const uint ChangeQueueEvent = 2789;
+    public const uint GetRaidProtectionSettingsEvent = 2491;
+    public const uint SaveRaidProtectionSettingsEvent = 1629;
 }

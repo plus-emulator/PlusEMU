@@ -10,6 +10,8 @@ using Plus.Communication.Packets.Outgoing.Rooms.Session;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.Queue;
+using Plus.HabboHotel.Rooms.Raids;
 using Plus.HabboHotel.Rooms.Chat.Commands;
 using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users.Blocks;
@@ -36,6 +38,7 @@ public class Habbo
     private IBuildersClubService? _buildersClub;
     private IRoomEntryService? _roomEntry;
     private IRoomDataLoader? _roomData;
+    private IRaidProtectionService? _raids;
     internal uint WiredRoomNetworkDestination { get; set; }
     internal uint WiredRoomEntrySourceRoomId { get; set; }
     internal uint WiredRoomEntryDestinationRoomId { get; set; }
@@ -184,6 +187,9 @@ public class Habbo
 
     /// <summary>A doorbell answer or a resumed session opens this room for one entry.</summary>
     public uint AdmittedRoomId { get; set; }
+
+    /// <summary>The place in the line of a full room. Such a player is not in a room, also while they watch it.</summary>
+    public RoomQueuePlace? QueuePlace { get; internal set; }
 
     public int QuestLastCompleted { get; set; }
 
@@ -666,6 +672,11 @@ public class Habbo
 
     private static bool WrongPassword(string given, string password) => given.ToLower() != password.ToLower() || string.IsNullOrWhiteSpace(given);
 
+    /// <summary>Gives up the place in the line of a full room.</summary>
+    public bool LeaveQueue() => throw new NotImplementedException();
+
+    internal RoomDoorAnswer AskAtDoor(Room room, string password, bool isAdmitted) => RoomDoor.Ask(this, room, password, isAdmitted, _buildersClub, _raids);
+
     private void EndTravel()
     {
         IsTeleporting = false;
@@ -733,13 +744,15 @@ public class Habbo
     private IGameClientManager HotelClients => _clients ?? throw new InvalidOperationException("The user is not connected to the hotel services.");
     private IRoomManager HotelRooms => _rooms ?? throw new InvalidOperationException("The user is not connected to the hotel services.");
 
-    internal void SetHotelServices(IGameClientManager clients, IRoomManager rooms, IBuildersClubService? buildersClub = null, IRoomEntryService? roomEntry = null, IRoomDataLoader? roomData = null)
+    internal void SetHotelServices(IGameClientManager clients, IRoomManager rooms, IBuildersClubService? buildersClub = null, IRoomEntryService? roomEntry = null, IRoomDataLoader? roomData = null,
+        IRaidProtectionService? raids = null)
     {
         _clients = clients;
         _rooms = rooms;
         _buildersClub = buildersClub;
         _roomEntry = roomEntry;
         _roomData = roomData;
+        _raids = raids;
     }
 
     internal void SetRoomVisitRecorder(IRoomVisitRecorder roomVisits, IAchievementManager achievements)

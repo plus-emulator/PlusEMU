@@ -10,6 +10,9 @@ namespace Plus.HabboHotel.Rooms;
 public interface IRoomEntryService
 {
     void Enter(GameClient session);
+
+    /// <summary>Shows the room to a player who is not in it and has no avatar there.</summary>
+    void Watch(GameClient session, Room room);
 }
 
 public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, IRoomPollService polls, IRoomWordQuizService quizzes) : IRoomEntryService
@@ -75,6 +78,8 @@ public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, I
         polls.Offer(session);
         quizzes.Show(session);
     }
+
+    public void Watch(GameClient session, Room room) => throw new NotImplementedException();
 
     internal static int RemainingFloodSeconds(DateTimeOffset now, DateTimeOffset floodUntil) =>
         (int)Math.Clamp((long)Math.Ceiling((floodUntil - now).TotalSeconds), 0, int.MaxValue);

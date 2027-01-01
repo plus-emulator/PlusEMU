@@ -65,7 +65,7 @@ INSERT IGNORE INTO `newcomer_guide_lines` (`day`, `step`, `position`, `kind`, `t
   (2, 2, 4, 'say', 'For the next 3 days you will have access to Habbo Club and all it''s awesome features - like exclusive clothes and hairstyles!', 7),
   (2, 2, 5, 'say', 'See you tomorrow, %username%!', 4),
   (3, 1, 1, 'say', 'Welcome back, %username%!', 4),
-  (3, 1, 2, 'say', 'In Habbo we have a second currency that you earn on your every visit: Duckets! You can use it to buy many things from the <a href=''event:catalog/open/ducket_info''>duckets section</a> of our shop!', 9),
+  (3, 1, 2, 'say', 'In Habbo we have a second currency that you earn on your every visit: Duckets! You can use it to buy many things from the <a href=''event:catalog/open/ducket_furni''>duckets section</a> of our shop!', 9),
   (3, 1, 3, 'say', 'Everyone loves receiving presents, right?', 4),
   (3, 1, 4, 'gift', '', 0),
   (3, 1, 5, 'say', 'NEVER. CLICK. SUSPICIOUS. LINKS.', 4),

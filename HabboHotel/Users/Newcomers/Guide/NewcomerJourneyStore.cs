@@ -72,7 +72,13 @@ public sealed class NewcomerJourneyStore(IDatabase database) : INewcomerJourneyS
 
     private static object Parameters(int userId, NewcomerJourney journey) => new
     {
-        userId, journey.Day, journey.Step, journey.Line, OpensOn = journey.OpensOn.ToDateTime(TimeOnly.MinValue), journey.HasGuide, journey.IsFinished,
+        userId,
+        journey.Day,
+        journey.Step,
+        journey.Line,
+        OpensOn = journey.OpensOn.ToDateTime(TimeOnly.MinValue),
+        journey.HasGuide,
+        journey.IsFinished,
     };
 
     private sealed class JourneyRow

@@ -22,6 +22,7 @@ internal sealed partial class PluginStorage : IPluginStorage
     private const string ClaimKey = "claim a once-only key";
 
     private const int OldKeysPerDelete = 5000;
+    private static readonly TimeSpan WarningInterval = TimeSpan.FromSeconds(60);
 
     private readonly string _connectionString;
     private readonly string _ownConnectionString;
@@ -29,6 +30,9 @@ internal sealed partial class PluginStorage : IPluginStorage
     private readonly ILogger<PluginStorage> _logger;
     private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<string, PluginTable[]> _declared = new(StringComparer.Ordinal);
+
+    // The failures of the last 60 seconds that are in the log, with the time of their warning.
+    private readonly Dictionary<(string Plugin, string Action, Type Error, int? Number), long> _warned = [];
 
     public PluginStorage(IOptions<DatabaseConfiguration> database, IOptions<PluginOptions> options, ILogger<PluginStorage> logger, TimeProvider clock)
         : this(new MySqlConnectionStringBuilder
@@ -298,11 +302,28 @@ internal sealed partial class PluginStorage : IPluginStorage
 
     private PluginStorageException StorageError(string pluginId, string action, Exception error)
     {
-        _logger.LogWarning(error, "Plugin {Plugin} storage could not {Action}", pluginId, action);
+        if (IsNewFailure(pluginId, action, error)) {
+            _logger.LogWarning(error, "Plugin {Plugin} storage could not {Action}", pluginId, action);
+        }
 
         return new PluginStorageException(TookTooLong(error)
             ? $"The storage could not {action}. The query took too long and was stopped."
             : $"The storage could not {action}.");
+    }
+
+    private bool IsNewFailure(string pluginId, string action, Exception error)
+    {
+        var number = (error as MySqlException ?? error.InnerException as MySqlException)?.Number;
+
+        lock (_warned) {
+            foreach (var (failure, at) in _warned) {
+                if (_clock.GetElapsedTime(at) >= WarningInterval) {
+                    _warned.Remove(failure);
+                }
+            }
+
+            return _warned.TryAdd((pluginId, action, error.GetType(), number), _clock.GetTimestamp());
+        }
     }
 
     private static bool TookTooLong(Exception e) => e switch

@@ -582,4 +582,12 @@ public static class ServerPacketHeader
     public const uint QuestDailyComposer = 696;
     public const uint SeasonalQuestsComposer = 2519;
     public const uint SeasonalCalendarDailyOfferComposer = 2901;
+
+    // Achievement challenges in furni and treasure hunts.
+    public const uint AchievementResolutionsComposer = 1855;
+    public const uint AchievementResolutionProgressComposer = 2476;
+    public const uint AchievementResolutionCompletedComposer = 872;
+    public const uint TreasureHuntUpdateComposer = 1383;
+    public const uint TreasureHuntFailComposer = 1843;
+    public const uint TreasureHuntFirstWinnerComposer = 3978;
 }

@@ -348,7 +348,7 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
         or InteractionType.Bot or InteractionType.Pet or InteractionType.PetBreedingBox or InteractionType.GnomeBox or InteractionType.MonsterplantSeed
         or InteractionType.PurchasableClothing or InteractionType.HorseHairstyle or InteractionType.HorseBodyDye or InteractionType.HorseHairDye
         or InteractionType.MusicDisc or InteractionType.Jukebox or InteractionType.CameraPicture
-        or InteractionType.WiredChestFurni or InteractionType.WiredChestCoins);
+        or InteractionType.WiredChestFurni or InteractionType.WiredChestCoins or InteractionType.AchievementResolution);
 
     // A recolorable starts in the colour the catalogue's palette chose. A poster takes its number
     // from the offer and ignores the client's. Nothing else takes a parameter.

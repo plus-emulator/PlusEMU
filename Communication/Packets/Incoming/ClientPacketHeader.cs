@@ -600,4 +600,9 @@ public static class ClientPacketHeader
     public const uint StartCampaignEvent = 3413;
     public const uint GetSeasonalQuestsOnlyEvent = 3488;
     public const uint GetSeasonalCalendarDailyOfferEvent = 3581;
+
+    // Achievement challenges in furni and treasure hunts.
+    public const uint GetResolutionAchievementsEvent = 3430;
+    public const uint ResetResolutionAchievementEvent = 1631;
+    public const uint ProgressTreasureHuntEvent = 2886;
 }

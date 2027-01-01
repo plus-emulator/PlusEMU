@@ -16,8 +16,20 @@ public interface IPlayerSanctionRecord
 
 public sealed class PlayerSanctionRecord(IPlayerSanctionStore store, ISettingsManager settings, TimeProvider clock) : IPlayerSanctionRecord
 {
-    public int ProbationDays => throw new NotImplementedException();
-    public void Add(int userId, SanctionStep step, string reason, string addedBy) => throw new NotImplementedException();
-    public IReadOnlyList<PlayerSanction> OnProbation(int userId) => throw new NotImplementedException();
-    public SanctionStep Next(int userId, SanctionStep topic) => throw new NotImplementedException();
+    private const int DefaultProbationDays = 30;
+    private const int ReasonLength = 500;
+
+    public int ProbationDays =>
+        int.TryParse(settings.TryGetValue("moderation.sanction.probation_days"), NumberStyles.None, CultureInfo.InvariantCulture, out var days) ? days : DefaultProbationDays;
+
+    public void Add(int userId, SanctionStep step, string reason, string addedBy)
+    {
+        var now = clock.GetUtcNow();
+        store.Add(userId, new(step, reason.Length > ReasonLength ? reason[..ReasonLength] : reason, addedBy, now, now.AddDays(ProbationDays)));
+    }
+
+    public IReadOnlyList<PlayerSanction> OnProbation(int userId) => store.OnProbation(userId, clock.GetUtcNow());
+
+    public SanctionStep Next(int userId, SanctionStep topic) =>
+        SanctionLadder.Parse(settings.TryGetValue("moderation.sanction.ladder")).Next(OnProbation(userId).Count, topic);
 }

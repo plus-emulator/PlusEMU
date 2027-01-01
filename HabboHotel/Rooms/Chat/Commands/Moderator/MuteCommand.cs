@@ -1,6 +1,7 @@
 using Plus.HabboHotel.Permissions;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Sanctions;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Rooms.Chat.Commands.Moderator;
@@ -8,6 +9,7 @@ namespace Plus.HabboHotel.Rooms.Chat.Commands.Moderator;
 internal class MuteCommand : ITargetChatCommand
 {
     private readonly IDatabase _database;
+    private readonly IPlayerSanctionRecord? _sanctions;
     public string Key => "mute";
 
     public string Parameters => "%username% %time%";
@@ -16,9 +18,10 @@ internal class MuteCommand : ITargetChatCommand
 
     public bool MustBeInSameRoom => false;
 
-    public MuteCommand(IDatabase database)
+    public MuteCommand(IDatabase database, IPlayerSanctionRecord? sanctions = null)
     {
         _database = database;
+        _sanctions = sanctions;
     }
 
     public Task Execute(GameClient session, Room room, Habbo target, string[] parameters)
@@ -36,6 +39,7 @@ internal class MuteCommand : ITargetChatCommand
 
             using var connection = _database.Connection();
             ModerationCommandStore.Mute(connection, target.Id, time);
+            _sanctions?.Add(target.Id, SanctionStep.Mute(TimeSpan.FromSeconds(time)), "", session.GetHabbo().Username);
 
             if (target.Client != null) {
                 target.TimeMuted = time;

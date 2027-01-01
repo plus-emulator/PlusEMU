@@ -129,7 +129,7 @@ public sealed class RoomChatService(
             habbo.BannedPhraseCount++;
 
             if (habbo.BannedPhraseCount >= Convert.ToInt32(settingsManager.TryGetValue("room.chat.filter.banned_phrases.chances"))) {
-                await moderationManager.BanUser("System", ModerationBanType.Username, habbo.Username,
+                await moderationManager.BanAccount("System", habbo.Id, habbo.Username,
                     $"Spamming banned phrases ({message})", now.AddSeconds(78892200));
                 session.Disconnect();
 
@@ -256,7 +256,7 @@ public sealed class RoomChatService(
             habbo.BannedPhraseCount++;
 
             if (habbo.BannedPhraseCount >= Convert.ToInt32(settingsManager.TryGetValue("room.chat.filter.banned_phrases.chances"))) {
-                await moderationManager.BanUser("System", ModerationBanType.Username, habbo.Username,
+                await moderationManager.BanAccount("System", habbo.Id, habbo.Username,
                     $"Spamming banned phrases ({message})", now.AddSeconds(78892200));
                 session.Disconnect();
 

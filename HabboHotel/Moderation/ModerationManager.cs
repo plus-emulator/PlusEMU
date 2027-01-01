@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Sanctions;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.Utilities;
 
@@ -21,6 +22,7 @@ public sealed class ModerationManager : IModerationManager, IStartable
     private readonly IGameClientManager _clients;
     private readonly IAccountSessionGate _sessionGate;
     private readonly TimeProvider _clock;
+    private readonly IPlayerSanctionRecord? _sanctions;
     private readonly ConcurrentDictionary<(ModerationBanType Type, string Key), CachedBan> _bans = new();
     private readonly Dictionary<int, List<ModerationPresetActions>> _moderationCfhTopicActions = new();
 
@@ -41,8 +43,9 @@ public sealed class ModerationManager : IModerationManager, IStartable
     public ICollection<ModerationTicket> GetTickets => _modTickets.Values;
 
     public ModerationManager(IDatabase database, ILogger<ModerationManager> logger, ISsoTicketStore tickets, IGameClientManager clients,
-        IAccountSessionGate sessionGate, TimeProvider clock)
+        IAccountSessionGate sessionGate, TimeProvider clock, IPlayerSanctionRecord? sanctions = null)
     {
+        _sanctions = sanctions;
         _sessionGate = sessionGate;
         _tickets = tickets;
         _clients = clients;
@@ -277,6 +280,7 @@ public sealed class ModerationManager : IModerationManager, IStartable
         {
             await CountBan(userId, token);
             await Ban(new(mod, ModerationBanType.Username, username, reason, expiresAt, username), heldUserId, token);
+            Record(userId, reason, expiresAt, mod);
 
             // The address is resolved inside the ban work, so running out of time defers it instead of dropping it.
             if (includeAddress) {
@@ -293,6 +297,16 @@ public sealed class ModerationManager : IModerationManager, IStartable
     {
         using var budget = deadline.CanBeCanceled ? null : new CancellationTokenSource(BanBudget);
         await action(budget?.Token ?? deadline);
+    }
+
+    private void Record(int userId, string reason, DateTimeOffset? expiresAt, string mod)
+    {
+        try {
+            _sanctions?.Add(userId, expiresAt is { } end ? SanctionStep.Ban(end - _clock.GetUtcNow()) : SanctionStep.BanPermanent, reason, mod);
+        }
+        catch (Exception e) {
+            _logger.LogWarning(e, "The ban of player {UserId} holds, but it is missing in the list of their sanctions", userId);
+        }
     }
 
     private async Task CountBan(int userId, CancellationToken deadline)
@@ -314,7 +328,13 @@ public sealed class ModerationManager : IModerationManager, IStartable
             var userId = client.GetHabbo().Id;
             work.Accounts.Add(userId);
             _sessionGate.Revoke(userId);
-            client.Disconnect();
+
+            if (work.Type == ModerationBanType.Username) {
+                BanNotice.Close(client, work.Reason, work.ExpiresAt, _clock.GetUtcNow());
+            }
+            else {
+                client.Disconnect();
+            }
         }
 
         using var token = CancellationTokenSource.CreateLinkedTokenSource(deadline, work.Cancelled);
@@ -500,9 +520,9 @@ public sealed class ModerationManager : IModerationManager, IStartable
 
     public void RemoveTicket(int ticketId) => _modTickets.TryRemove(ticketId, out _);
 
-    public bool UserHasTickets(int userId) => _modTickets.Any(x => x.Value.Sender.Id == userId && x.Value.Answered == false);
+    public bool UserHasTickets(int userId) => _modTickets.Any(x => x.Value.Sender.Id == userId && x.Value is { Answered: false, IsAppeal: false });
 
-    public ModerationTicket? GetTicketBySenderId(int userId) => _modTickets.Values.FirstOrDefault(ticket => ticket.Sender.Id == userId && !ticket.Answered);
+    public ModerationTicket? GetTicketBySenderId(int userId) => _modTickets.Values.FirstOrDefault(ticket => ticket.Sender.Id == userId && ticket is { Answered: false, IsAppeal: false });
 
     public bool IsBanned(ModerationBanType type, string value, [NotNullWhen(true)] out ModerationBan? ban)
     {

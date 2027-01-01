@@ -17,6 +17,32 @@ public interface IPlayerSanctionStore
 
 public sealed class PlayerSanctionStore(IDatabase database) : IPlayerSanctionStore
 {
-    public void Add(int userId, PlayerSanction sanction) => throw new NotImplementedException();
-    public IReadOnlyList<PlayerSanction> OnProbation(int userId, DateTimeOffset now) => throw new NotImplementedException();
+    public void Add(int userId, PlayerSanction sanction)
+    {
+        using var connection = database.Connection();
+        connection.Execute("""
+            INSERT INTO user_sanctions (user_id, kind, hours, reason, added_by, created_at, probation_ends_at)
+            VALUES (@userId, @kind, @Hours, @Reason, @AddedBy, @createdAt, @probationEndsAt)
+            """, new
+        {
+            userId,
+            kind = sanction.Step.Name,
+            sanction.Step.Hours,
+            sanction.Reason,
+            sanction.AddedBy,
+            createdAt = sanction.CreatedAt.UtcDateTime,
+            probationEndsAt = sanction.ProbationEndsAt.UtcDateTime
+        });
+    }
+
+    public IReadOnlyList<PlayerSanction> OnProbation(int userId, DateTimeOffset now)
+    {
+        using var connection = database.Connection();
+
+        return [.. connection.Query<(string Kind, int Hours, string Reason, string AddedBy, DateTimeOffset CreatedAt, DateTimeOffset ProbationEndsAt)>("""
+            SELECT kind, hours, reason, added_by, created_at, probation_ends_at FROM user_sanctions
+            WHERE user_id = @userId AND probation_ends_at > @now ORDER BY id DESC
+            """, new { userId, now = now.UtcDateTime })
+            .Select(row => new PlayerSanction(SanctionStep.Stored(row.Kind, row.Hours), row.Reason, row.AddedBy, row.CreatedAt, row.ProbationEndsAt))];
+    }
 }

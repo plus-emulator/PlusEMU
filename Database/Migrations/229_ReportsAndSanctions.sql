@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS `user_reports` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(11) NOT NULL,
   `source` int(11) NOT NULL,
+  `topic_id` int(11) NOT NULL DEFAULT 0,
   `reported_id` int(11) NOT NULL DEFAULT 0,
   `reported_name` varchar(125) NOT NULL DEFAULT '',
   `room_id` int(10) unsigned NOT NULL DEFAULT 0,

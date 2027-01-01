@@ -4,6 +4,15 @@ using System.Net.Sockets;
 
 namespace Plus.Plugin.Protocol;
 
+internal enum LineRead
+{
+    Message,
+
+    /// <summary>The deadline passed before the whole message came.</summary>
+    NotYet,
+    Gone,
+}
+
 /// <summary>One socket that carries whole messages. One thread uses it at a time.</summary>
 internal sealed class HookLine : IDisposable
 {
@@ -12,8 +21,11 @@ internal sealed class HookLine : IDisposable
     private readonly Socket _socket;
     private readonly int _largestFrame;
     private readonly WireWriter _writer = new(1024);
-    private readonly byte[] _header = new byte[HeaderSize];
-    private byte[] _body = new byte[4096];
+    private byte[] _frame = new byte[HeaderSize + 4096];
+
+    // How many bytes of the frame are read, and how many of them belong to the message that the last read gave out.
+    private int _have;
+    private int _given;
 
     /// <summary>1 while a thread uses the line.</summary>
     public int Busy;
@@ -63,53 +75,99 @@ internal sealed class HookLine : IDisposable
         }
     }
 
-    /// <summary>Reads one message. Returns false when the other side is gone. The body is valid until the next read.</summary>
-    public bool TryRead(out MessageKind kind, out ReadOnlySpan<byte> body)
+    /// <summary>Reads one message and waits for it without a limit. Returns false when the other side is gone. The body is valid until the next read.</summary>
+    public bool TryRead(out MessageKind kind, out ReadOnlySpan<byte> body) => Read(0, forever: true, out kind, out body) == LineRead.Message;
+
+    /// <summary>
+    /// Reads one message and waits for its bytes until the deadline. A message that is not whole by then stays on the line,
+    /// and the next read goes on with it. The body is valid until the next read.
+    /// </summary>
+    public LineRead Read(long deadline, bool forever, out MessageKind kind, out ReadOnlySpan<byte> body)
     {
         kind = default;
         body = default;
 
-        if (!Fill(_header, HeaderSize)) {
-            return false;
+        if (_given != 0) {
+            _have -= _given;
+            Buffer.BlockCopy(_frame, _given, _frame, 0, _have);
+            _given = 0;
         }
 
-        var length = BinaryPrimitives.ReadInt32LittleEndian(_header);
+        try {
+            while (true) {
+                if (_have >= HeaderSize) {
+                    var length = BinaryPrimitives.ReadInt32LittleEndian(_frame);
+                    MakeRoom(length);
 
+                    if (_have >= HeaderSize + length) {
+                        kind = (MessageKind)_frame[4];
+                        body = _frame.AsSpan(HeaderSize, length);
+                        _given = HeaderSize + length;
+
+                        return LineRead.Message;
+                    }
+                }
+
+                if (!forever && !ReadableBefore(deadline)) {
+                    return LineRead.NotYet;
+                }
+
+                // One read takes the header and the body together when both are there.
+                var read = _socket.Receive(_frame, _have, _frame.Length - _have, SocketFlags.None);
+
+                if (read == 0) {
+                    return LineRead.Gone;
+                }
+
+                _have += read;
+            }
+        }
+        catch (Exception e) when (e is SocketException or ObjectDisposedException) {
+            return LineRead.Gone;
+        }
+    }
+
+    private void MakeRoom(int length)
+    {
         if (length < 0 || length > _largestFrame) {
             throw new WireFormatException($"A message of {length} bytes is above the limit of {_largestFrame} bytes.");
         }
 
-        if (length > _body.Length) {
-            _body = new byte[Math.Min(_largestFrame, Math.Max(length, _body.Length * 2))];
+        if (length > _frame.Length - HeaderSize) {
+            Array.Resize(ref _frame, HeaderSize + Math.Min(_largestFrame, Math.Max(length, _frame.Length * 2)));
         }
-
-        if (!Fill(_body, length)) {
-            return false;
-        }
-
-        kind = (MessageKind)_header[4];
-        body = _body.AsSpan(0, length);
-
-        return true;
     }
 
-    private bool Fill(byte[] buffer, int count)
+    private bool ReadableBefore(long deadline)
     {
-        try {
-            for (var read = 0; read < count;) {
-                var n = _socket.Receive(buffer, read, count - read, SocketFlags.None);
+        while (true) {
+            var remaining = deadline - Stopwatch.GetTimestamp();
 
-                if (n == 0) {
-                    return false;
-                }
-
-                read += n;
+            if (remaining <= 0) {
+                return Readable(0);
             }
 
-            return true;
-        }
-        catch (Exception e) when (e is SocketException or ObjectDisposedException) {
-            return false;
+            // A timed wait counts whole milliseconds, on Windows in steps of about 15 milliseconds. The rest is spent in a loop.
+            // No whole millisecond is held back for the loop, because a thread in the loop takes a core from the plugin process.
+            var blocking = Math.Min(remaining * 1000 / Stopwatch.Frequency, 1_000_000) - (OperatingSystem.IsWindows() ? 15 : 0);
+
+            if (blocking > 0) {
+                if (Readable((int)blocking * 1000)) {
+                    return true;
+                }
+
+                continue;
+            }
+
+            var spin = new SpinWait();
+
+            while (Stopwatch.GetTimestamp() < deadline) {
+                if (Readable(0)) {
+                    return true;
+                }
+
+                spin.SpinOnce(sleep1Threshold: -1);
+            }
         }
     }
 
@@ -122,9 +180,15 @@ internal sealed class HookLine : IDisposable
 /// </summary>
 internal sealed class HookLines : IDisposable
 {
+    /// <summary>How many bytes the plugin process writes first on each line, to show that the line is its own.</summary>
+    public const int TokenBytes = 16;
+
     private const int Most = 4;
 
-    // A process that is gone or hangs must not hold a game thread in a write or in the middle of an answer.
+    // Lines of others may wait next to those of the plugin process. They are closed, and must not keep its lines out.
+    private const int Waiting = 16;
+
+    // A process that hangs must not hold a game thread in a write. A read only starts when bytes wait, so its limit is never reached.
     private const int StallMilliseconds = 1000;
 
     private readonly Lock _lifecycle = new();
@@ -145,29 +209,51 @@ internal sealed class HookLines : IDisposable
     /// <summary>How many lines can carry a question.</summary>
     public int Open => Volatile.Read(ref _lines).Count(line => !line.Broken);
 
-    public static HookLines Listen()
+    /// <summary>Like <see cref="Listen"/>, but returns null when this computer cannot open lines.</summary>
+    public static HookLines? TryListen(string? under = null)
+    {
+        try {
+            return Listen(under);
+        }
+        catch (Exception e) when (e is SocketException or IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException) {
+            return null;
+        }
+    }
+
+    /// <param name="under">The folder for the place where the lines connect. The folder for temporary files when null.</param>
+    public static HookLines Listen(string? under = null)
     {
         // The folder is only open to the user of the emulator, so no other user can connect.
-        var folder = Directory.CreateTempSubdirectory("plus-hooks-").FullName;
+        var folder = under == null ? Directory.CreateTempSubdirectory("plus-hooks-").FullName : OwnFolder(under);
         var path = System.IO.Path.Combine(folder, "s");
-        var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        Socket? listener = null;
 
         try {
+            listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
             listener.Bind(new UnixDomainSocketEndPoint(path));
-            listener.Listen(Most);
+            listener.Listen(Waiting);
 
             return new(listener, path);
         }
         catch {
-            listener.Dispose();
+            listener?.Dispose();
             Remove(path);
 
             throw;
         }
     }
 
+    private static string OwnFolder(string under)
+    {
+        var folder = System.IO.Path.Combine(under, "plus-hooks-" + System.IO.Path.GetRandomFileName());
+
+        return OperatingSystem.IsWindows()
+            ? Directory.CreateDirectory(folder).FullName
+            : Directory.CreateDirectory(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute).FullName;
+    }
+
     /// <summary>Takes the lines that the plugin process has connected so far. After this no more lines are taken.</summary>
-    public void AcceptWaiting(int largestFrame)
+    public void AcceptWaiting(int largestFrame, ReadOnlySpan<byte> token)
     {
         lock (_lifecycle) {
             if (_listener == null || _disposed) {
@@ -178,12 +264,18 @@ internal sealed class HookLines : IDisposable
             _listener.Blocking = false;
 
             try {
-                while (lines.Count < Most) {
+                for (var taken = 0; taken < Waiting; taken++) {
                     var socket = _listener.Accept();
-                    socket.Blocking = true;
-                    socket.SendTimeout = StallMilliseconds;
-                    socket.ReceiveTimeout = StallMilliseconds;
-                    lines.Add(new(socket, largestFrame));
+
+                    if (lines.Count < Most && HasToken(socket, token)) {
+                        socket.Blocking = true;
+                        socket.SendTimeout = StallMilliseconds;
+                        socket.ReceiveTimeout = StallMilliseconds;
+                        lines.Add(new(socket, largestFrame));
+                    }
+                    else {
+                        socket.Dispose();
+                    }
                 }
             }
             catch (SocketException) {
@@ -195,12 +287,36 @@ internal sealed class HookLines : IDisposable
         }
     }
 
+    /// <summary>The plugin process wrote its token before it said that its lines are ready, so a line of its own has the token waiting.</summary>
+    private static bool HasToken(Socket socket, ReadOnlySpan<byte> token)
+    {
+        Span<byte> sent = stackalloc byte[TokenBytes];
+
+        try {
+            if (token.Length != TokenBytes || socket.Available < TokenBytes || socket.Receive(sent) != TokenBytes) {
+                return false;
+            }
+
+            // Every byte is compared, so the time does not tell how many bytes were right.
+            var differing = 0;
+
+            for (var i = 0; i < TokenBytes; i++) {
+                differing |= sent[i] ^ token[i];
+            }
+
+            return differing == 0;
+        }
+        catch (SocketException) {
+            return false;
+        }
+    }
+
     /// <summary>
     /// Asks on a free line and waits for the answer until the limit has passed since <paramref name="started"/>.
     /// Returns false when no line is free. The caller then asks another way.
     /// </summary>
     /// <param name="fault">What the plugin process sent that broke the format, or null.</param>
-    public bool TryAsk(ushort plugin, ushort type, ushort handler, byte[] body, long started, TimeSpan limit, out WaitOutcome outcome, out Reply reply, out long elapsed, out string? fault)
+    public bool TryAsk(ushort plugin, ushort type, ushort handler, byte[] body, ulong after, long started, TimeSpan limit, out WaitOutcome outcome, out Reply reply, out long elapsed, out string? fault)
     {
         outcome = WaitOutcome.Closed;
         reply = default;
@@ -223,7 +339,7 @@ internal sealed class HookLines : IDisposable
                     number = (uint)Interlocked.Increment(ref _lastNumber);
                 }
 
-                if (!line.Send(new Hook(number, plugin, type, handler, body))) {
+                if (!line.Send(new Hook(number, plugin, type, handler, body) { After = after })) {
                     line.Broken = true;
 
                     continue;
@@ -241,20 +357,16 @@ internal sealed class HookLines : IDisposable
         return false;
     }
 
-    /// <summary>Reads the answer that came too late for its question. Returns false when it has not come yet.</summary>
+    /// <summary>Reads the answer that came too late for its question, as far as it is there. Returns false when it has not all come yet.</summary>
     private static bool ReadLate(HookLine line, ref string? fault)
     {
-        while (line.Late != 0 && line.Readable(0)) {
-            if (!Read(line, out var result, ref fault)) {
-                return false;
-            }
-
-            if (result.Correlation == line.Late) {
-                line.Late = 0;
-            }
+        if (Read(line, Stopwatch.GetTimestamp(), false, line.Late, out _, ref fault) != LineRead.Message) {
+            return false;
         }
 
-        return line.Late == 0;
+        line.Late = 0;
+
+        return true;
     }
 
     private static WaitOutcome Wait(HookLine line, uint number, long started, TimeSpan limit, out Reply reply, out long elapsed, ref string? fault)
@@ -263,76 +375,48 @@ internal sealed class HookLines : IDisposable
         var forever = limit == Timeout.InfiniteTimeSpan;
         var duration = forever ? 0 : (long)(limit.TotalSeconds * Stopwatch.Frequency);
 
-        while (true) {
-            if (forever ? !line.Readable(-1) : !ReadableBefore(line, started + duration)) {
+        switch (Read(line, started + duration, forever, number, out var result, ref fault)) {
+            case LineRead.Message:
+                reply = new((byte)result.Status, "", result.Body);
+                elapsed = Math.Max(0, Stopwatch.GetTimestamp() - started);
+
+                return WaitOutcome.Answered;
+            case LineRead.NotYet:
                 line.Late = number;
                 elapsed = duration;
 
                 return WaitOutcome.TimedOut;
-            }
-
-            if (!Read(line, out var result, ref fault)) {
+            default:
                 elapsed = Math.Max(0, Stopwatch.GetTimestamp() - started);
 
                 return WaitOutcome.Closed;
-            }
-
-            if (result.Correlation != number) {
-                continue;
-            }
-
-            reply = new((byte)result.Status, "", result.Body);
-            elapsed = Math.Max(0, Stopwatch.GetTimestamp() - started);
-
-            return WaitOutcome.Answered;
         }
     }
 
-    private static bool ReadableBefore(HookLine line, long deadline)
-    {
-        while (true) {
-            var remaining = deadline - Stopwatch.GetTimestamp();
-
-            if (remaining <= 0) {
-                return line.Readable(0);
-            }
-
-            // A timed wait counts whole milliseconds, and on Windows in steps of about 15 milliseconds. The last part is spent in a loop.
-            var blocking = Math.Min(remaining * 1000 / Stopwatch.Frequency, 1_000_000) - (OperatingSystem.IsWindows() ? 15 : 0);
-
-            if (blocking > 0) {
-                if (line.Readable((int)blocking * 1000)) {
-                    return true;
-                }
-
-                continue;
-            }
-
-            var spin = new SpinWait();
-
-            while (Stopwatch.GetTimestamp() < deadline) {
-                if (line.Readable(0)) {
-                    return true;
-                }
-
-                spin.SpinOnce(sleep1Threshold: -1);
-            }
-        }
-    }
-
-    private static bool Read(HookLine line, out HookResult result, ref string? fault)
+    /// <summary>Reads the answer with this number. Any other message breaks the line, because a line carries one question at a time.</summary>
+    private static LineRead Read(HookLine line, long deadline, bool forever, uint number, out HookResult result, ref string? fault)
     {
         result = default;
 
         try {
-            if (line.TryRead(out var kind, out var body)) {
+            var read = line.Read(deadline, forever, out var kind, out var body);
+
+            if (read == LineRead.NotYet) {
+                return read;
+            }
+
+            if (read == LineRead.Message) {
                 if (kind != MessageKind.HookResult) {
                     throw new WireFormatException($"A message of kind {(byte)kind} is not an answer to a question.");
                 }
 
                 result = WireCodec.Decode<HookResult>(body);
 
-                return true;
+                if (result.Correlation != number) {
+                    throw new WireFormatException($"An answer has the number {result.Correlation}, but the question on its line has the number {number}.");
+                }
+
+                return read;
             }
         }
         catch (WireFormatException e) {
@@ -341,7 +425,7 @@ internal sealed class HookLines : IDisposable
 
         line.Broken = true;
 
-        return false;
+        return LineRead.Gone;
     }
 
     private void StopListening()
@@ -383,15 +467,21 @@ internal sealed class HookLines : IDisposable
 internal static class HookAnswerLines
 {
     /// <param name="run">Runs the work of one question on the thread of a line. The first value is the number of the line.</param>
-    public static IDisposable Connect(string path, int count, int largestFrame, Func<Hook, HookResult> answer, Action<int, Action>? run = null)
+    public static Connected Connect(string path, int count, int largestFrame, Func<Hook, HookResult> answer, Action<int, Action>? run = null)
     {
         var sockets = new List<Socket>();
+        // A new Guid has 122 random bits from the system, and the plugin process needs no cryptography library for it.
+        var token = Guid.NewGuid().ToByteArray();
 
         try {
             for (var i = 0; i < count; i++) {
                 var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                 sockets.Add(socket);
                 socket.Connect(new UnixDomainSocketEndPoint(path));
+
+                for (var sent = 0; sent < token.Length;) {
+                    sent += socket.Send(token.AsSpan(sent));
+                }
             }
         }
         catch {
@@ -406,7 +496,7 @@ internal static class HookAnswerLines
             new Thread(() => Answer(line, number, answer, run)) { IsBackground = true, Name = $"plugin-hook-line-{i}" }.Start();
         }
 
-        return new Closer(sockets);
+        return new Connected(sockets, token);
     }
 
     private static void Answer(HookLine line, int number, Func<Hook, HookResult> answer, Action<int, Action>? run)
@@ -438,8 +528,11 @@ internal static class HookAnswerLines
         line.Dispose();
     }
 
-    private sealed class Closer(List<Socket> sockets) : IDisposable
+    internal sealed class Connected(List<Socket> sockets, byte[] token) : IDisposable
     {
+        /// <summary>The bytes that were written first on each line.</summary>
+        public byte[] Token => token;
+
         public void Dispose() => sockets.ForEach(socket => socket.Dispose());
     }
 }

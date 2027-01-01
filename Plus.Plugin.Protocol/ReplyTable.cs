@@ -188,7 +188,8 @@ internal sealed class BlockingReply(ReplyTable table, uint correlation) : ReplyT
             return;
         }
 
-        // Timed waits count whole milliseconds, and on Windows in steps of about 15 milliseconds.
+        // A timed wait counts whole milliseconds, on Windows in steps of about 15 milliseconds. The rest is spent in a loop.
+        // No whole millisecond is held back for the loop, because a thread in the loop takes a core from the plugin process.
         var blocking = (int)(remaining * 1000 / Stopwatch.Frequency) - (OperatingSystem.IsWindows() ? 15 : 0);
 
         if (blocking > 0 && _signal.Wait(blocking)) {

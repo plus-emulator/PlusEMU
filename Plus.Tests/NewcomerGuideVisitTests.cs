@@ -98,7 +98,7 @@ public sealed class NewcomerGuideVisitTests
         world.OpenGifts.Add(Gift(1, 2, ""));
 
         world.Tick(10);
-        Assert.Equal(["offer:1:2", "menu:8=|12="], world.Events);
+        Assert.Equal(["offer:1:2", "menu:8=${generic.proceed},1|12="], world.Events);
         world.Visit.GiftsTaken();
         world.Tick(1);
         Assert.Equal(2, world.Events.Count);
@@ -106,7 +106,7 @@ public sealed class NewcomerGuideVisitTests
         world.OpenGifts.Clear();
         world.Visit.GiftsTaken();
         world.Tick(1);
-        Assert.Equal(["offer:1:2", "menu:8=|12=", "menu:12=", "say:after"], world.Events);
+        Assert.Equal(["offer:1:2", "menu:8=${generic.proceed},1|12=", "menu:12=", "say:after"], world.Events);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed class NewcomerGuideVisitTests
 
         Assert.Null(world.Visit.Choose(BotSkill.Proceed, ""));
 
-        Assert.Equal(["offer:1:1", "menu:8=|12=", "offer:1:1"], world.Events);
+        Assert.Equal(["offer:1:1", "menu:8=${generic.proceed},1|12=", "offer:1:1"], world.Events);
     }
 
     [Fact]
@@ -149,13 +149,13 @@ public sealed class NewcomerGuideVisitTests
     {
         var world = new World([new(1, [new(NewcomerLineKind.Link, "helpBubble/add/CHAT_INPUT/a", 0), Say("after")], [Proceed])]);
         world.Tick(10);
-        Assert.Equal(["link:helpBubble/add/CHAT_INPUT/a", "menu:8=|12="], world.Events);
+        Assert.Equal(["link:helpBubble/add/CHAT_INPUT/a", "menu:8=${generic.proceed},1|12="], world.Events);
 
         world.Visit.BubblesClosed();
         world.Visit.BubblesClosed();
         world.Tick(1);
 
-        Assert.Equal(["link:helpBubble/add/CHAT_INPUT/a", "menu:8=|12=", "menu:12=", "say:after"], world.Events);
+        Assert.Equal(["link:helpBubble/add/CHAT_INPUT/a", "menu:8=${generic.proceed},1|12=", "menu:12=", "say:after"], world.Events);
     }
 
     [Fact]
@@ -198,7 +198,7 @@ public sealed class NewcomerGuideVisitTests
 
         world.Tick(20);
 
-        Assert.Equal(["say:hello again", "say:five"], world.Events[..2]);
+        Assert.Equal(["say:hello again", "save:1:5:0", "say:five"], world.Events[..3]);
     }
 
     private static NewcomerGiftStep Gift(int day, int step, params string[] menuTexts) =>

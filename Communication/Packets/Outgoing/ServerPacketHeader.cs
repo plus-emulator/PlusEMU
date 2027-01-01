@@ -348,6 +348,8 @@ public static class ServerPacketHeader
     public const uint InstantMessageErrorComposer = 3186;
     public const uint GnomeBoxComposer = 1122;
     public const uint IgnoreStatusComposer = 1026;
+    public const uint CustomFilterResultComposer = 1419;
+    public const uint ModifyCustomFilterResultComposer = 631;
     public const uint BlockListComposer = 3834;
     public const uint BlockUserUpdateComposer = 210;
     public const uint PetInformationComposer = 386;

@@ -15,6 +15,7 @@ using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users.Blocks;
 using Plus.HabboHotel.Users.Clothing;
 using Plus.HabboHotel.Users.Effects;
+using Plus.HabboHotel.Users.Filtering;
 using Plus.HabboHotel.Users.Ignores;
 using Plus.HabboHotel.Users.Inventory;
 using Plus.HabboHotel.Users.Messenger;
@@ -67,6 +68,7 @@ public class Habbo
     private bool _habboSaved;
 
     public IgnoresComponent? IgnoresComponent { get; set; }
+    public PersonalWordFilter WordFilter { get; set; } = new([]);
     public PlayerBlocks Blocks { get; set; } = PlayerBlocks.None;
     public InventoryComponent? Inventory { get; set; }
 

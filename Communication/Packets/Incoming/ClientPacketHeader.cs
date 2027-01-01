@@ -112,6 +112,9 @@ public static class ClientPacketHeader
 
     // Users
     public const uint GetIgnoredUsersEvent = 380;
+    public const uint GetCustomFilterEvent = 1169;
+    public const uint AddCustomFilterWordEvent = 3346;
+    public const uint RemoveCustomFilterWordEvent = 1248;
 
     // Moderation
     public const uint OpenHelpToolEvent = 1196;

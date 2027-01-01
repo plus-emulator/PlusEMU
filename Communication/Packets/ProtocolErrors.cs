@@ -28,6 +28,7 @@ public enum PetNameError
 public enum RoomConnectionError
 {
     Full = 1,
+    Queue = 3,
     Banned = 4,
     BlockedByOwner = 5
 }

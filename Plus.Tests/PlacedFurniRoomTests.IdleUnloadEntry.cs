@@ -101,5 +101,7 @@ public partial class PlacedFurniRoomTests
             room.ProcessRoom();
             entry.Enter(session);
         }
+
+        public void Watch(GameClient session, Room watched) => entry.Watch(session, watched);
     }
 }

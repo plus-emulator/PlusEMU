@@ -108,6 +108,8 @@ public sealed class FloorPlanUpdateService : IFloorPlanUpdateService
             connectedClients.Add(client);
         }
 
+        connectedClients.AddRange(room.Queue?.Disband() ?? []);
+
         var roomId = room.Id;
         ReturnConnectedClients(
             connectedClients,

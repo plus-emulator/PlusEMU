@@ -31,11 +31,11 @@ public sealed class RentalStateStore(IDatabase database, TimeProvider clock) : I
         using var connection = database.Connection();
         var now = clock.GetUtcNow();
         var rentals = Rentals(connection.Query<RentedRow>("""
-            SELECT rented.item_id AS ItemId, rented.period_seconds AS PeriodSeconds, rented.expires_at AS ExpiresAt
+            SELECT rented.item_id AS ItemId, rented.period_seconds AS PeriodSeconds, TIMESTAMPDIFF(SECOND, '1970-01-01', rented.expires_at) AS ExpiresAt
             FROM items JOIN items_rented rented ON rented.item_id = items.id WHERE items.room_id = @roomId
             """, new { roomId }));
-        var rents = connection.Query<(uint SpaceId, int RenterId, string Name, DateTime ExpiresAt)>("""
-            SELECT rent.space_id, rent.renter_id, users.username, rent.expires_at
+        var rents = connection.Query<(uint SpaceId, int RenterId, string Name, long ExpiresAt)>("""
+            SELECT rent.space_id, rent.renter_id, users.username, TIMESTAMPDIFF(SECOND, '1970-01-01', rent.expires_at)
             FROM items JOIN rentable_space_rents rent ON rent.space_id = items.id JOIN users ON users.id = rent.renter_id WHERE items.room_id = @roomId
             """, new { roomId }).ToDictionary(row => row.SpaceId, row => new RentableSpaceRent(row.RenterId, row.Name, Utc(row.ExpiresAt)));
         var spaces = rents.Count == 0 ? [] : connection.Query<(uint ItemId, uint SpaceId)>("""
@@ -51,7 +51,7 @@ public sealed class RentalStateStore(IDatabase database, TimeProvider clock) : I
     {
         using var connection = database.Connection();
         var rentals = Rentals(connection.Query<RentedRow>("""
-            SELECT rented.item_id AS ItemId, rented.period_seconds AS PeriodSeconds, rented.expires_at AS ExpiresAt
+            SELECT rented.item_id AS ItemId, rented.period_seconds AS PeriodSeconds, TIMESTAMPDIFF(SECOND, '1970-01-01', rented.expires_at) AS ExpiresAt
             FROM items JOIN items_rented rented ON rented.item_id = items.id WHERE items.user_id = @userId AND items.room_id = 0
             """, new { userId }));
 
@@ -62,12 +62,12 @@ public sealed class RentalStateStore(IDatabase database, TimeProvider clock) : I
     private Dictionary<uint, FurniRental> Rentals(IEnumerable<RentedRow> rows) =>
         rows.ToDictionary(row => row.ItemId, row => new FurniRental(row.PeriodSeconds, row.ExpiresAt is { } end ? Utc(end) : null, clock));
 
-    private static DateTimeOffset Utc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+    private static DateTimeOffset Utc(long seconds) => DateTimeOffset.FromUnixTimeSeconds(seconds);
 
     private sealed class RentedRow
     {
         public uint ItemId { get; set; }
         public int PeriodSeconds { get; set; }
-        public DateTime? ExpiresAt { get; set; }
+        public long? ExpiresAt { get; set; }
     }
 }

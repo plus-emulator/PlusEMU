@@ -138,7 +138,7 @@ public sealed class RentableSpaceStore(IDatabase database, TimeProvider clock) :
         connection.Execute("DELETE rent FROM rentable_space_rents rent JOIN items ON items.id = rent.space_id WHERE items.room_id = @roomId", new { roomId }, transaction);
 
     private const string RentColumns = """
-        SELECT rent.space_id AS SpaceId, items.room_id AS RoomId, rent.renter_id AS RenterId, rent.expires_at AS ExpiresAt
+        SELECT rent.space_id AS SpaceId, items.room_id AS RoomId, rent.renter_id AS RenterId, TIMESTAMPDIFF(SECOND, '1970-01-01', rent.expires_at) AS ExpiresAt
         FROM rentable_space_rents rent JOIN items ON items.id = rent.space_id
         """;
 
@@ -147,9 +147,9 @@ public sealed class RentableSpaceStore(IDatabase database, TimeProvider clock) :
         public uint SpaceId { get; set; }
         public int RoomId { get; set; }
         public int RenterId { get; set; }
-        public DateTime ExpiresAt { get; set; }
+        public long ExpiresAt { get; set; }
 
-        public RunningRent ToRent() => new(SpaceId, (uint)RoomId, RenterId, new DateTimeOffset(DateTime.SpecifyKind(ExpiresAt, DateTimeKind.Utc)));
+        public RunningRent ToRent() => new(SpaceId, (uint)RoomId, RenterId, DateTimeOffset.FromUnixTimeSeconds(ExpiresAt));
     }
 
     private sealed class TermsRow

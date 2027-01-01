@@ -379,7 +379,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
 
                     foreach (var purchasedItem in generatedGenericItems) {
                         if (inventory.Furniture.AddItem(purchasedItem.ToInventoryItem())) {
-                            session.Send(new FurniListNotificationComposer(purchasedItem.Id, 1));
+                            session.Send(new FurniListNotificationComposer(purchasedItem.Id, offer.IsRental ? 2 : 1));
                         }
                     }
 

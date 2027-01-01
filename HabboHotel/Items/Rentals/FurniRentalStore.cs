@@ -92,7 +92,7 @@ public sealed class FurniRentalStore(IDatabase database, TimeProvider clock) : I
     {
         using var connection = database.Connection();
 
-        return connection.QuerySingleOrDefault<RentalRow>("SELECT period_seconds AS PeriodSeconds, expires_at AS ExpiresAt FROM items_rented WHERE item_id = @itemId",
+        return connection.QuerySingleOrDefault<RentalRow>("SELECT period_seconds AS PeriodSeconds, TIMESTAMPDIFF(SECOND, '1970-01-01', expires_at) AS ExpiresAt FROM items_rented WHERE item_id = @itemId",
             new { itemId }) is { } row ? new(row.PeriodSeconds, row.End, clock) : null;
     }
 
@@ -133,7 +133,7 @@ public sealed class FurniRentalStore(IDatabase database, TimeProvider clock) : I
     private FurniRental? Lock(IDbConnection connection, IDbTransaction transaction, uint itemId, int ownerId)
     {
         var row = connection.QuerySingleOrDefault<RentalRow>("""
-            SELECT rented.period_seconds AS PeriodSeconds, rented.expires_at AS ExpiresAt FROM items JOIN items_rented rented ON rented.item_id = items.id
+            SELECT rented.period_seconds AS PeriodSeconds, TIMESTAMPDIFF(SECOND, '1970-01-01', rented.expires_at) AS ExpiresAt FROM items JOIN items_rented rented ON rented.item_id = items.id
             WHERE items.id = @itemId AND items.user_id = @ownerId FOR UPDATE
             """, new { itemId, ownerId }, transaction);
 
@@ -143,8 +143,8 @@ public sealed class FurniRentalStore(IDatabase database, TimeProvider clock) : I
     private sealed class RentalRow
     {
         public int PeriodSeconds { get; set; }
-        public DateTime? ExpiresAt { get; set; }
+        public long? ExpiresAt { get; set; }
 
-        public DateTimeOffset? End => ExpiresAt is { } end ? new DateTimeOffset(DateTime.SpecifyKind(end, DateTimeKind.Utc)) : null;
+        public DateTimeOffset? End => ExpiresAt is { } end ? DateTimeOffset.FromUnixTimeSeconds(end) : null;
     }
 }

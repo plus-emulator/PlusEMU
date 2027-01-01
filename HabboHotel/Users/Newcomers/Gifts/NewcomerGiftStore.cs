@@ -1,3 +1,5 @@
+using Plus.Database;
+using Plus.HabboHotel.Items;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Users.Newcomers.Gifts;
@@ -12,7 +14,7 @@ public interface INewcomerGiftStore
     NewcomerGrant? Claim(NewcomerGiftOrder order);
 }
 
-public sealed class NewcomerGiftStore : INewcomerGiftStore
+public sealed class NewcomerGiftStore(IDatabase database, IItemFactory items) : INewcomerGiftStore
 {
     public IReadOnlyList<NewcomerGiftStep> Open(int userId, int day) => throw new NotImplementedException();
 

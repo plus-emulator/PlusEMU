@@ -1,3 +1,4 @@
+using Plus.Database;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Users.Newcomers.Guide;
@@ -19,7 +20,7 @@ public interface INewcomerJourneyStore
     int? DayAfter(int day);
 }
 
-public sealed class NewcomerJourneyStore : INewcomerJourneyStore
+public sealed class NewcomerJourneyStore(IDatabase database) : INewcomerJourneyStore
 {
     public NewcomerJourney? Find(int userId) => throw new NotImplementedException();
 

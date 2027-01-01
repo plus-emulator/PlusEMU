@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users.Newcomers.Gifts;
@@ -33,7 +35,8 @@ public interface INewcomerJourneyService
     void CloseBubbles(GameClient session);
 }
 
-public sealed class NewcomerJourneyService : INewcomerJourneyService
+public sealed class NewcomerJourneyService(INewcomerJourneyStore store, INewcomerGiftService gifts, INewcomerService newcomers, ISettingsManager settings,
+    TimeProvider clock, ILogger<NewcomerJourneyService> logger) : INewcomerJourneyService
 {
     public void OfferToOldPlayer(GameClient session) => throw new NotImplementedException();
 

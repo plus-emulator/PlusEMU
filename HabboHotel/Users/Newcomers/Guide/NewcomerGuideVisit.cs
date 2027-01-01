@@ -17,8 +17,8 @@ public interface INewcomerGuideStage
     /// <summary>The open gifts of a step, or null when there is nothing to take.</summary>
     NewcomerGiftStep? FindGifts(int day, int step);
 
-    /// <summary>Opens the gift window for a step.</summary>
-    void OfferGifts(NewcomerGiftStep gifts);
+    /// <summary>Lets the player take a gift of the step, in the gift window or in the menu of the guide.</summary>
+    void OfferGifts(NewcomerGiftStep gifts, bool inWindow);
 
     /// <summary>Stores the day, step and line of the journey.</summary>
     void Save();

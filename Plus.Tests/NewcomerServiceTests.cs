@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging.Abstractions;
+using Plus.Communication.Packets.Incoming.Navigator;
 using Plus.Communication.Packets.Incoming.Newcomers;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Core.Settings;
@@ -142,6 +143,42 @@ public sealed class NewcomerServiceTests
         Assert.Equal(0u, world.Habbo.HomeRoom);
     }
 
+    [Theory]
+    [InlineData("77", 900u, 77u)]
+    [InlineData("0", 900u, 900u)]
+    [InlineData(null, 900u, 900u)]
+    [InlineData("", 0u, null)]
+    public void TheLobbyIsTheRoomOfTheHotelOrElseABusyRoom(string? setting, uint busyRoom, uint? expected)
+    {
+        var world = new World { LobbySetting = setting, BusyRoom = busyRoom };
+
+        Assert.Equal(expected, world.Service.FindLobby());
+    }
+
+    [Theory]
+    [InlineData("predefined_noob_lobby", 77u)]
+    [InlineData("random_friending_room", 900u)]
+    public async Task ASuggestedRoomOpensTheLobbyOrABusyRoom(string suggestion, uint expected)
+    {
+        var world = new World { LobbySetting = "77", BusyRoom = 900 };
+
+        await new FindRandomFriendingRoomEvent(world.Rooms, world.Service).Parse(world.Client, HabbiconTestSupport.Incoming(suggestion));
+
+        var sent = Assert.Single(world.Sent);
+        Assert.Equal(ServerPacketHeader.RoomForwardComposer, sent.Header);
+        Assert.Equal(new byte[] { 0, 0, (byte)(expected >> 8), (byte)expected }, sent.Payload);
+    }
+
+    [Fact]
+    public async Task ASuggestionWithoutATextOpensABusyRoom()
+    {
+        var world = new World { LobbySetting = "77", BusyRoom = 900 };
+
+        await new FindRandomFriendingRoomEvent(world.Rooms, world.Service).Parse(world.Client, HabbiconTestSupport.Incoming());
+
+        Assert.Equal(new byte[] { 0, 0, 3, 132 }, Assert.Single(world.Sent).Payload);
+    }
+
     private sealed class World : INewcomerStore
     {
         private static readonly RoomModel Model = new("model_h", 4, 4, 1, 2, "x", 0, 0, true);
@@ -149,31 +186,38 @@ public sealed class NewcomerServiceTests
         public bool Enabled { get; init; } = true;
         public bool OwnsARoom { get; init; }
         public bool MoveInFails { get; init; }
+        public string? LobbySetting { get; init; }
+        public uint BusyRoom { get; init; }
         public List<string> Calls { get; } = [];
         public Habbo Habbo { get; } = new() { Id = 7, Username = "Newbie", Access = UserAccess.Empty, AccountCreatedAt = Now, NewcomerSteps = NewcomerSteps.Style | NewcomerSteps.Room };
         public GameClient Client { get; }
         public List<(uint Header, byte[] Payload)> Sent { get; }
+        public IRoomManager Rooms { get; }
         public NewcomerService Service { get; }
 
         public World()
         {
             (Client, Sent) = HabbiconTestSupport.Client(Habbo);
-            Service = new(this,
-                CatalogSnapshotTestSupport.Proxy<IRoomManager>((method, arguments) =>
-                {
-                    if (method == nameof(IRoomManager.TryGetModel)) {
-                        arguments[1] = Model;
+            Rooms = CatalogSnapshotTestSupport.Proxy<IRoomManager>((method, arguments) =>
+            {
+                if (method == nameof(IRoomManager.TryGetRandomLoadedRoom)) {
+                    return BusyRoom == 0 ? null : new Room(new() { Id = BusyRoom }, [], TestLogging.Navigation, TestLogging.Logger, TestRoomAchievements.Unused, TestRoomOwners.Unused);
+                }
 
-                        return true;
-                    }
+                if (method == nameof(IRoomManager.TryGetModel)) {
+                    arguments[1] = Model;
 
-                    Calls.Add($"create:{((RoomOwner)arguments[0]!).Id}:{arguments[1]}:{arguments[2]}:{((RoomModel)arguments[6]!).Id}:{arguments[4]}:{arguments[7]}:{arguments[8]}:{arguments[9]}");
+                    return true;
+                }
 
-                    return new RoomData { Id = 501 };
-                }),
+                Calls.Add($"create:{((RoomOwner)arguments[0]!).Id}:{arguments[1]}:{arguments[2]}:{((RoomModel)arguments[6]!).Id}:{arguments[4]}:{arguments[7]}:{arguments[8]}:{arguments[9]}");
+
+                return new RoomData { Id = 501 };
+            });
+            Service = new(this, Rooms,
                 CatalogSnapshotTestSupport.Proxy<IRoomDataLoader>((_, _) => OwnsARoom ? new List<RoomData> { new() { Id = 3 } } : []),
                 CatalogSnapshotTestSupport.Proxy<IItemDataManager>((_, arguments) => (string)arguments[0]! == "chair_nt_polyfon" ? new ItemDefinition { ItemName = "chair_nt_polyfon" } : null),
-                new Settings(key => key == "newcomers.flow_enabled" ? Enabled ? "1" : "0" : null),
+                new Settings(key => key switch { "newcomers.flow_enabled" => Enabled ? "1" : "0", "newcomers.lobby_room" => LobbySetting, _ => null }),
                 new AccountSessionGate(), new FixedTimeProvider(Now), NullLogger<NewcomerService>.Instance);
         }
 

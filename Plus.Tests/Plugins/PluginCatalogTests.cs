@@ -48,6 +48,19 @@ public sealed class PluginCatalogTests
     }
 
     [Fact]
+    public async Task APluginReadsWhetherEachPageIsSwitchedOnAndWhichClubLevelItNeeds()
+    {
+        await using var harness = await Roomer();
+        harness.Hotel.LoadCatalog(
+            new(3, -1, "Furni", []),
+            new(5, -1, "Off", [], "", false),
+            new(7, -1, "Club", [], "", true, 2),
+            new(9, -1, "Both", ["header"], "catalog.staff", false, 1));
+
+        Assert.Equal("3=/True/0;5=/False/0;7=/True/2;9=catalog.staff/False/1", Catalog(harness, "access"));
+    }
+
+    [Fact]
     public async Task AfterTheCatalogueIsLoadedAgainAPluginGetsTheNewRevisionAndPages()
     {
         await using var harness = await Roomer();

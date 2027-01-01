@@ -156,6 +156,7 @@ public sealed class CatalogCommand(ICatalog catalog) : ICommand
                 "revision" => (await catalog.RevisionAsync()).ToString(CultureInfo.InvariantCulture),
                 "pages" => Show(await catalog.PagesAsync()),
                 "permissions" => Permissions(await catalog.PagesAsync()),
+                "access" => Access(await catalog.PagesAsync()),
                 "sum" => Sum(await catalog.PagesAsync()),
                 "loads" => Loads(await catalog.PagesAsync()),
                 _ => "unknown",
@@ -173,6 +174,9 @@ public sealed class CatalogCommand(ICatalog catalog) : ICommand
         $"{catalogue.Revision}:" + string.Join(';', catalogue.Pages.Select(page => $"{page.Id}/{page.ParentId}/{page.Caption}[{string.Join('|', page.Texts)}]"));
 
     private static string Permissions(CatalogPages catalogue) => string.Join(';', catalogue.Pages.Select(page => $"{page.Id}={page.RequiredPermission}"));
+
+    private static string Access(CatalogPages catalogue) =>
+        string.Join(';', catalogue.Pages.Select(page => $"{page.Id}={page.RequiredPermission}/{page.IsSwitchedOn}/{page.RequiredClubLevel}"));
 
     /// <summary>Counts the pages of the large catalogue of the tests, and those that came with their own caption and texts.</summary>
     private static string Sum(CatalogPages catalogue)

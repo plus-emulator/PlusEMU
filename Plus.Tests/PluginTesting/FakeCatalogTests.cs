@@ -85,6 +85,28 @@ public sealed class FakeCatalogTests
     }
 
     [Fact]
+    public async Task APageKeepsTheSwitchAndTheClubLevelThatItWasLoadedWith()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        hotel.LoadCatalog(new(3, -1, "Off", [], "", false), new(4, -1, "Club", [], RequiredClubLevel: 2));
+
+        var pages = (await hotel.Services.GetRequiredService<ICatalog>().PagesAsync()).Pages;
+
+        Assert.Equal([(3, false, 0), (4, true, 2)], pages.Select(page => (page.Id, page.IsSwitchedOn, page.RequiredClubLevel)));
+    }
+
+    [Fact]
+    public async Task APageLoadedWithoutASwitchOrAClubLevelIsOnAndNeedsNoClub()
+    {
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        hotel.LoadCatalog(new CatalogPageInfo(3, -1, "Furni", []));
+
+        var page = Assert.Single((await hotel.Services.GetRequiredService<ICatalog>().PagesAsync()).Pages);
+
+        Assert.Equal((true, 0), (page.IsSwitchedOn, page.RequiredClubLevel));
+    }
+
+    [Fact]
     public async Task APageLoadedWithANullPermissionHasAnEmptyPermission()
     {
         await using var hotel = await Fake.Start<DemoPlugin>();

@@ -107,6 +107,34 @@ public sealed class PluginHotelCatalogTests
     }
 
     [Fact]
+    public void APageSaysWhetherItIsSwitchedOnAndWhichClubLevelItNeeds()
+    {
+        var off = Page(5, -1, "Off", "header");
+        off.Enabled = false;
+        var club = Page(7, -1, "Club");
+        club.RequiredClubLevel = 1;
+        var both = Page(9, 7, "Both");
+        both.Enabled = false;
+        both.RequiredClubLevel = 2;
+        both.RequiredPermission = "catalog.staff";
+        _pages = [Page(3, -1, "Furni"), off, club, both];
+
+        var pages = Hotel().CatalogPages().Pages;
+
+        Assert.Equal(
+            [(3, true, 0, ""), (5, false, 0, ""), (7, true, 1, ""), (9, false, 2, "catalog.staff")],
+            pages.Select(page => (page.Id, page.IsSwitchedOn, page.RequiredClubLevel, page.RequiredPermission)));
+    }
+
+    [Fact]
+    public void APageThatIsGivenWithoutASwitchOrAClubLevelIsOnAndNeedsNoClub()
+    {
+        var page = new CatalogPageData(3, -1, "Furni", []);
+
+        Assert.Equal((true, 0), (page.IsSwitchedOn, page.RequiredClubLevel));
+    }
+
+    [Fact]
     public void ACatalogueThatIsLoadedAgainDuringAReadGivesPagesWithTheirOwnRevision()
     {
         _pages = [Page(1, -1, "first"), Page(2, -1, "first")];

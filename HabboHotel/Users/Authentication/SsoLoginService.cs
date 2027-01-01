@@ -9,6 +9,7 @@ using Plus.Communication.Packets.Outgoing.Inventory.AvatarEffect;
 using Plus.Communication.Packets.Outgoing.Inventory.AvatarEffects;
 using Plus.Communication.Packets.Outgoing.Moderation;
 using Plus.Communication.Packets.Outgoing.Navigator;
+using Plus.Communication.Packets.Outgoing.Newcomers;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Communication.Packets.Outgoing.Rooms.Session;
 using Plus.Communication.Packets.Outgoing.Sound;
@@ -113,7 +114,7 @@ public sealed class SsoLoginService : ISsoLoginService
 
         if (error == null) {
             session.UpdateResumeState();
-            session.Send(new AuthenticationOkComposer(session.GetHabbo().Id));
+            session.Send(new AuthenticationOkComposer(session.GetHabbo().Id, _newcomers?.LoginActions(session.GetHabbo())));
 
             // TODO @80O: Move to individual incoming message handlers.
             session.Send(new AvatarEffectsComposer(_avatarEffects.Capture(session.GetHabbo())));
@@ -121,6 +122,11 @@ public sealed class SsoLoginService : ISsoLoginService
             session.Send(new FavouritesComposer(session.GetHabbo().FavoriteRooms));
             session.Send(new FigureSetIdsComposer(session.GetHabbo().Clothing?.GetClothingParts ?? []));
             _groupInvitations?.SendCount(session);
+
+            if (_newcomers != null) {
+                session.Send(new NoobnessLevelComposer(_newcomers.LevelOf(session.GetHabbo())));
+            }
+
             session.Send(new UserRightsComposer(UserRightsSnapshot.Capture(session.GetHabbo().Access)));
             _clientAccessLists.Send(session.GetHabbo());
             session.Send(new AvailabilityStatusComposer(_plannedShutdown?.IsPending == true));
@@ -130,6 +136,11 @@ public sealed class SsoLoginService : ISsoLoginService
             }
 
             session.Send(new AchievementScoreComposer(session.GetHabbo().HabboStats?.AchievementPoints ?? 0));
+
+            if (_newcomers != null) {
+                session.Send(new IsFirstLoginOfDayComposer(_newcomers.IsFirstLoginOfDay(session.GetHabbo())));
+            }
+
             session.Send(new CfhTopicsInitComposer(CfhTopicCategorySnapshot.Capture(_moderationManager.UserActionPresets)));
             _achievementShowcase.ShowDefinitions(session);
             session.Send(SoundSettingsComposer.For(session.GetHabbo()));

@@ -4,6 +4,7 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.AI;
+using Plus.HabboHotel.Rooms.PathFinding;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Newcomers;
 using Plus.HabboHotel.Users.Newcomers.Gifts;
@@ -29,6 +30,17 @@ public partial class PlacedFurniRoomTests
         Talk(3);
         Assert.Equal(["Hello owner!"], ChatTexts(_client, ServerPacketHeader.ChatComposer));
         Assert.Contains(ServerPacketHeader.BotForceOpenContextMenuComposer, _client.Sent);
+    }
+
+    [Fact]
+    public void TheGuideLooksAtTheDoor()
+    {
+        NewcomerHotel().Service.EnterRoom(_client, _room);
+
+        var guide = Assert.Single(Guides());
+        var door = _room.GetGameMap().Model;
+        Assert.Equal(Rotation.Calculate(guide.X, guide.Y, door.DoorX, door.DoorY), guide.RotBody);
+        Assert.Equal(guide.RotBody, guide.RotHead);
     }
 
     [Fact]

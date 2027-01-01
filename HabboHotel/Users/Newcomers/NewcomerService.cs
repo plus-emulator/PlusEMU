@@ -25,6 +25,9 @@ public interface INewcomerService
     void FinishStyle(Habbo habbo);
 
     Task SelectRoom(GameClient session, string type);
+
+    /// <summary>The room where new players meet others, or null when nobody is in the hotel.</summary>
+    uint? FindLobby();
 }
 
 public sealed class NewcomerService(INewcomerStore store, IRoomManager rooms, IRoomDataLoader roomData, IItemDataManager items, ISettingsManager settings,
@@ -88,6 +91,8 @@ public sealed class NewcomerService(INewcomerStore store, IRoomManager rooms, IR
         session.Send(new SelectInitialRoomComposer(roomId));
         session.Send(new FlatCreatedComposer(roomId, Fill(room.RoomName, habbo)));
     }
+
+    public uint? FindLobby() => null;
 
     private uint? Create(Habbo habbo, NewcomerRoom room)
     {

@@ -226,8 +226,8 @@ internal sealed class Host : IFrameHandler
     private void OpenHookLines()
     {
         try {
-            HookAnswerLines.Connect(_hookLines!, HookThreads, LargestFrame, AnswerOf, _hookWorkers.OnLine);
-            _connection.Send(new HookLinesReady());
+            var lines = HookAnswerLines.Connect(_hookLines!, HookThreads, LargestFrame, AnswerOf, _hookWorkers.OnLine);
+            _connection.Send(new HookLinesReady(lines.Token));
         }
         catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or NotSupportedException) {
             // Without lines the questions come with the other messages.
@@ -245,6 +245,12 @@ internal sealed class Host : IFrameHandler
         }
 
         _hookWorkers.Answers(hook.Plugin);
+
+        // Rights and rows of players that were sent before the question come on the other connection.
+        if (!_connection.WaitForState(hook.After)) {
+            return new(hook.Correlation, HookStatus.Failed, []);
+        }
+
         var (status, body) = plugins[hook.Plugin].Answer((PluginHookType)hook.Type, hook.Handler, hook.Body);
 
         return new(hook.Correlation, status, body);

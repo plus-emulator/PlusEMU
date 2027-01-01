@@ -154,7 +154,7 @@ internal sealed partial class PluginManager
             string? fault = null;
 
             // A line of its own is the short way. When none is free, the question goes with the other messages.
-            if (Volatile.Read(ref _hookLines) is not { } lines || !lines.TryAsk(member.Index, type, handler, payload, started, limit, out var outcome, out var reply, out var elapsed, out fault)) {
+            if (Volatile.Read(ref _hookLines) is not { } lines || !lines.TryAsk(member.Index, type, handler, payload, Connection.StateSent, started, limit, out var outcome, out var reply, out var elapsed, out fault)) {
                 var wait = _hooks.BeginBlocking();
 
                 if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, handler, payload))) {
@@ -330,7 +330,7 @@ internal sealed partial class PluginManager
                     break;
                 case MessageKind.HookLinesReady:
                     var lines = Child?.HookLines;
-                    lines?.AcceptWaiting(_largestFrame);
+                    lines?.AcceptWaiting(_largestFrame, WireCodec.Decode<HookLinesReady>(body).Token);
                     Volatile.Write(ref _hookLines, lines);
                     break;
                 case MessageKind.Pong:

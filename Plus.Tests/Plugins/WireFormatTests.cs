@@ -224,6 +224,13 @@ public sealed class WireFormatTests
         Assert.Throws<WireFormatException>(() => WireCodec.Decode<HookResult>(bytes));
     }
 
+    [Fact]
+    public void AQuestionOnALineAndTheTokenOfTheLinesKeepTheirValues()
+    {
+        AssertRoundTrip(new Hook(12, 1, 2, 3, [4]) { After = 9_000_000_000 }, m => Assert.Equal((9_000_000_000UL, (byte)4), (m.After, m.Body[0])));
+        AssertRoundTrip(new HookLinesReady([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]), m => Assert.Equal(16, m.Token.Length));
+    }
+
     private static void AssertRoundTrip<T>(T message, Action<T> check) where T : IWireBody<T>
     {
         var bytes = WireCodec.Encode(message);

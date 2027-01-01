@@ -567,4 +567,14 @@ public static class ServerPacketHeader
     public const uint ShowMysteryBoxWaitComposer = 3692;
     public const uint CancelMysteryBoxWaitComposer = 2638;
     public const uint GotMysteryBoxPrizeComposer = 3220;
+
+    // Community goals and room competitions.
+    public const uint CommunityGoalProgressComposer = 2079;
+    public const uint CommunityGoalHallOfFameComposer = 1397;
+    public const uint CommunityVoteReceivedComposer = 3096;
+    public const uint CompetitionEntrySubmitResultComposer = 1525;
+    public const uint CompetitionVotingInfoComposer = 2065;
+    public const uint CompetitionRoomsDataComposer = 2264;
+    public const uint IsUserPartOfCompetitionComposer = 2446;
+    public const uint GuestRoomSearchResultComposer = 2884;
 }

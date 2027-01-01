@@ -219,7 +219,7 @@ public static class ClientPacketHeader
     public const uint UseHabboWheelEvent = 919;
     public const uint SaveRoomSettingsEvent = 1647;
     public const uint ToggleMoodlightEvent = 1583;
-    public const uint GetDailyQuestEvent = 2105;
+    public const uint GetConcurrentUsersGoalProgressEvent = 2105;
     public const uint SetMannequinNameEvent = 457;
     public const uint OneWayGateEvent = 1708;
     public const uint EventTrackerEvent = 65429;
@@ -578,4 +578,18 @@ public static class ClientPacketHeader
     public const uint SelectInitialRoomEvent = 3800;
 
     public const uint MysteryBoxWaitingCanceledEvent = 3806;
+
+    // Community goals and room competitions.
+    public const uint GetCommunityGoalProgressEvent = 3355;
+    public const uint GetCommunityGoalHallOfFameEvent = 1749;
+    public const uint CommunityGoalVoteEvent = 377;
+    public const uint GetConcurrentUsersRewardEvent = 178;
+    public const uint RoomCompetitionInitEvent = 3202;
+    public const uint SubmitRoomToCompetitionEvent = 3784;
+    public const uint VoteForRoomEvent = 3701;
+    public const uint CompetitionRoomsSearchEvent = 3731;
+    public const uint ForwardToACompetitionRoomEvent = 1461;
+    public const uint ForwardToASubmittableRoomEvent = 52;
+    public const uint ForwardToRandomCompetitionRoomEvent = 3839;
+    public const uint GetIsUserPartOfCompetitionEvent = 637;
 }

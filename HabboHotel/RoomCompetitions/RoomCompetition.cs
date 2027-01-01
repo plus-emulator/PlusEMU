@@ -7,7 +7,30 @@ public sealed record RoomCompetition(int Id, string Code, CampaignId CampaignId,
     IReadOnlyList<string> RequiredFurniture)
 {
     /// <summary>Every rule is checked again at each step, because the room can change between two steps.</summary>
-    public EntryCheck Check(CompetitionRoom room, bool acceptedRules, EntryStep step) => throw new NotImplementedException();
+    public EntryCheck Check(CompetitionRoom room, bool acceptedRules, EntryStep step)
+    {
+        if (HasRules && !acceptedRules) {
+            return EntryCheck.Of(EntryResult.AcceptRulesFirst);
+        }
+
+        if (room.Access != RoomAccess.Open) {
+            return EntryCheck.Of(EntryResult.DoorNotOpen);
+        }
+
+        if (room.Id < FirstRoomId) {
+            return EntryCheck.Of(EntryResult.RoomTooOld);
+        }
+
+        var missing = RequiredFurniture.Where(name => !room.Furniture.Contains(name)).ToList();
+        var result = missing.Count > 0 ? EntryResult.FurnitureMissing : step switch
+        {
+            EntryStep.Submit => EntryResult.AskToConfirm,
+            EntryStep.Confirm => EntryResult.Submitted,
+            _ => EntryResult.AskToSubmit,
+        };
+
+        return new(result, RequiredFurniture, missing);
+    }
 }
 
 public sealed record CompetitionRoom(uint Id, RoomAccess Access, IReadOnlySet<string> Furniture);

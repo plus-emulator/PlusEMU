@@ -511,6 +511,7 @@ public sealed class QuestCampaignTests
         Plus.Program.AddAssignableTo<ICampaignStore>(services, gameAssembly);
         Plus.Program.AddAssignableTo<ICampaignListener>(services, gameAssembly);
         Plus.Program.AddAssignableTo<IQuestProgressStore>(services, gameAssembly);
+        services.AddSingleton(CatalogSnapshotTestSupport.Proxy<Plus.HabboHotel.CommunityGoals.ICommunityGoals>((_, _) => null));
         using var provider = services.BuildServiceProvider();
 
         var campaigns = provider.GetRequiredService<ICampaigns>();

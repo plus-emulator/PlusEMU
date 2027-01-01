@@ -19,7 +19,23 @@ public sealed record CommunityGoal(int Id, string Code, CampaignId CampaignId, C
     public bool IsValid => Points > 0 && Levels is [> 0, _, _] && Levels[0] < Levels[1] && Levels[1] < Levels[2];
 
     /// <summary>The level is negative while the first side leads, and so is the score to the next level.</summary>
-    public CommunityGoalStanding Measure(long sideOne, long sideTwo) => throw new NotImplementedException();
+    public CommunityGoalStanding Measure(long sideOne, long sideTwo)
+    {
+        var lead = sideTwo - sideOne;
+        var hasSides = Mode != CommunityGoalMode.Points;
+        var direction = hasSides && lead < 0 ? -1 : 1;
+        var amount = hasSides ? Math.Abs(lead) : sideOne + sideTwo;
+        var level = Levels.Count(needed => amount >= needed);
+        var total = (int)Math.Min(sideOne + sideTwo, int.MaxValue);
+
+        if (level == Levels.Count) {
+            return new(total, direction * level, 0, 0);
+        }
+
+        var start = level == 0 ? 0 : Levels[level - 1];
+
+        return new(total, direction * level, direction * (int)(Levels[level] - amount), (int)((amount - start) * 100 / (Levels[level] - start)));
+    }
 }
 
 public sealed record CommunityGoalStanding(int Total, int Level, int ScoreToNextLevel, int PercentToNextLevel);

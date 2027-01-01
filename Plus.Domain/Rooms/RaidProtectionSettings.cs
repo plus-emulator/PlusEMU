@@ -19,5 +19,10 @@ public sealed record RaidProtectionSettings(bool IsEnabled, RaidSensitivity Sens
 {
     public static RaidProtectionSettings Default { get; } = new(false, RaidSensitivity.Medium, RaidAction.TemporaryBan, 900, false, 900, RaidSensitivity.Medium);
 
-    public bool IsValid => throw new NotImplementedException();
+    private static readonly int[] BanChoices = [300, 900, 1800, 3600, 10800, 21600, 43200, 86400, 259200, 604800];
+    private static readonly int[] GuardChoices = [300, 900, 1800, 3600, 10800];
+
+    /// <summary>Whether every value is one the window offers.</summary>
+    public bool IsValid => Enum.IsDefined(Sensitivity) && Enum.IsDefined(Action) && Enum.IsDefined(GuardSensitivity) && BanChoices.Contains(BanSeconds)
+        && GuardChoices.Contains(GuardSeconds);
 }

@@ -480,6 +480,7 @@ public partial class Room
             _gamemap?.Navigation?.Shutdown();
             _gamemap?.ClosePlacementUpdates();
             RemoveRemainingUsers();
+            Queue?.Close();
             DisposeCompletedTask();
             ClearRoomCollections();
             DisposeGames();

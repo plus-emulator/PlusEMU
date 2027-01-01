@@ -30,6 +30,8 @@ public sealed class WiredRoomStateService(IRoomManager roomManager, TimeProvider
         var userManager = room.GetRoomUserManager();
         var clients = userManager.GetRoomUsers().Select(user => user?.GetClient()).OfType<GameClient>().ToList();
 
+        clients.AddRange(room.Queue?.Disband() ?? []);
+
         if (rollback) {
             room.GetRoomItemHandler().RestoreLoadedStateOnDispose();
         }

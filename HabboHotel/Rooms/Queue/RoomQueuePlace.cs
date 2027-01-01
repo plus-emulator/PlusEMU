@@ -19,7 +19,8 @@ public sealed class RoomQueuePlace(RoomQueue queue, GameClient client, string pa
 
     internal RoomQueueTarget Target { get; set; } = RoomQueueTarget.Visitors;
 
-    internal bool IsWatching { get; set; }
+    /// <summary>Held while the player enters or gets the room to watch, so a player who leaves at that moment leaves after it.</summary>
+    internal Lock EntrySync { get; } = new();
 
     internal DateTimeOffset? WatchedAt { get; set; }
 

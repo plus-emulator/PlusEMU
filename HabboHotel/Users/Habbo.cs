@@ -370,6 +370,10 @@ public class Habbo
         _disposed = true;
         Disposed?.Invoke(this, EventArgs.Empty);
 
+        // The session ends while it holds its wallet, so it does not wait for an entry that wants the same wallet.
+        QueuePlace?.Queue.Leave(QueuePlace);
+        QueuePlace = null;
+
         if (InRoom && CurrentRoom != null) {
             CurrentRoom.GetRoomUserManager().RemoveUserFromRoom(Client, false);
         }
@@ -499,6 +503,14 @@ public class Habbo
             return false;
         }
 
+        if (QueuePlace is { } place) {
+            if (place.Queue.RoomId == id && place.Queue.Return(place)) {
+                return false;
+            }
+
+            LeaveQueue();
+        }
+
         if (Client.GetHabbo().InRoom) {
             var oldRoom = Client.GetHabbo().CurrentRoom;
             var users = oldRoom?.GetRoomUserManager();
@@ -535,22 +547,28 @@ public class Habbo
             return false;
         }
 
-        if (room.GetRoomUserManager().UserCount >= room.UsersMax && !Access.Can(PermissionKeys.RoomEnterFull) && Client.GetHabbo().Id != room.OwnerId) {
+        var isAtArrival = arrival == id;
+        var isFull = (room.UserCount >= room.UsersMax || room.Queue?.HasWaiting == true) && !Access.Can(PermissionKeys.RoomEnterFull) && Id != room.OwnerId;
+
+        // Who comes through a teleporter is at the other end at once, so they do not stand in the line.
+        if (isFull && (isAtArrival || room.Queue is not { IsOpen: true })) {
             Client.Send(new CantConnectComposer(RoomConnectionError.Full));
             Client.Send(new CloseConnectionComposer());
 
             return false;
         }
 
-        if (!Access.Can(PermissionKeys.RoomBanOverride) && room.GetBans().IsBanned(Id)) {
-            Client.Send(new CantConnectComposer(RoomConnectionError.Banned));
-            Client.Send(new CloseConnectionComposer());
+        var answer = AskAtDoor(room, password, isAtArrival || admitted);
+
+        if (answer == RoomDoorAnswer.BlockedByOwner) {
+            RefuseBlocked(Client, id, openConnection);
 
             return false;
         }
 
-        if (BlockPolicy.RefusesRoom(this, room.OwnerId)) {
-            RefuseBlocked(Client, id, openConnection);
+        if (answer is RoomDoorAnswer.Banned or RoomDoorAnswer.RaidGuard) {
+            Client.Send(answer == RoomDoorAnswer.Banned ? new CantConnectComposer(RoomConnectionError.Banned) : new CantConnectComposer(RoomQueueError.RoomClosed));
+            Client.Send(new CloseConnectionComposer());
 
             return false;
         }
@@ -560,38 +578,30 @@ public class Habbo
             Client.Send(new OpenConnectionComposer(room.Id));
         }
 
-        if (!room.CheckRights(Client, true) && arrival != id && !admitted) {
-            // A room hidden by Builders Club furni overrides its door mode (notification.builders_club.room_locked); staff still enter.
-            if (!Access.Can(PermissionKeys.RoomEnterLocked) && _buildersClub?.HidesRoom(room) == true) {
-                Client.Send(new FlatAccessDeniedComposer(room.Id, ""));
-                Client.Send(new CloseConnectionComposer());
+        if (answer == RoomDoorAnswer.Doorbell && room.UserCount > 0) {
+            DoorbellRoomId = room.Id;
+            Client.Send(new DoorbellComposer(""));
+            room.SendPacket(new DoorbellComposer(Client.GetHabbo().Username), true);
 
-                return false;
+            return false;
+        }
+
+        if (answer != RoomDoorAnswer.Open) {
+            Client.Send(answer == RoomDoorAnswer.WrongPassword ? new GenericErrorComposer(GenericError.WrongRoomPassword) : new FlatAccessDeniedComposer(room.Id, ""));
+            Client.Send(new CloseConnectionComposer());
+
+            return false;
+        }
+
+        // The owner sent the others through these ways, so they are not newcomers who can be a raid.
+        var isSent = isAtArrival || admitted || networkDestination == id;
+
+        if (isFull && room.Queue is { } queue) {
+            if (queue.Join(Client, password, admitted)) {
+                ReportArrival(Client, room, isSent);
             }
 
-            if (room.Access == RoomAccess.Doorbell && !Access.Can(PermissionKeys.RoomEnterLocked)) {
-                if (room.UserCount > 0) {
-                    DoorbellRoomId = room.Id;
-                    Client.Send(new DoorbellComposer(""));
-                    room.SendPacket(new DoorbellComposer(Client.GetHabbo().Username), true);
-
-                    return false;
-                }
-
-                Client.Send(new FlatAccessDeniedComposer(room.Id, ""));
-                Client.Send(new CloseConnectionComposer());
-
-                return false;
-            }
-
-            if (room.Access == RoomAccess.Password && !Access.Can(PermissionKeys.RoomEnterLocked)) {
-                if (WrongPassword(password, room.Password)) {
-                    Client.Send(new GenericErrorComposer(GenericError.WrongRoomPassword));
-                    Client.Send(new CloseConnectionComposer());
-
-                    return false;
-                }
-            }
+            return false;
         }
 
         // Asked after every check of the room, so a stopped entry ends like an entry that the room refuses.
@@ -601,6 +611,7 @@ public class Habbo
             return false;
         }
 
+        var client = Client;
         WiredRoomNetworkDestination = networkDestination == id ? id : 0;
         WiredRoomEntrySourceRoomId = sourceRoomId;
         WiredRoomEntryDestinationRoomId = id;
@@ -614,7 +625,26 @@ public class Habbo
             return false;
         }
 
+        ReportArrival(client, room, isSent);
+
         return true;
+    }
+
+    private void ReportArrival(GameClient client, Room room, bool isSent)
+    {
+        if (!isSent && _raids is { } raids) {
+            _ = Report();
+        }
+
+        async Task Report()
+        {
+            try {
+                await raids.Arrived(room, client);
+            }
+            catch (Exception error) {
+                Plus.Core.ExceptionLogger.LogException(error);
+            }
+        }
     }
 
     // A room that is not loaded has nobody inside, so its row answers the full, block, doorbell and password checks without loading it.
@@ -645,7 +675,7 @@ public class Habbo
 
         var doorbell = data.Access == RoomAccess.Doorbell;
 
-        if (!doorbell && (data.Access != RoomAccess.Password || !WrongPassword(password, data.Password))) {
+        if (!doorbell && (data.Access != RoomAccess.Password || !RoomDoor.IsWrongPassword(password, data.Password))) {
             return false;
         }
 
@@ -670,10 +700,25 @@ public class Habbo
         client.Send(new CloseConnectionComposer());
     }
 
-    private static bool WrongPassword(string given, string password) => given.ToLower() != password.ToLower() || string.IsNullOrWhiteSpace(given);
-
     /// <summary>Gives up the place in the line of a full room.</summary>
-    public bool LeaveQueue() => throw new NotImplementedException();
+    public bool LeaveQueue()
+    {
+        if (QueuePlace is not { } place) {
+            return false;
+        }
+
+        lock (place.EntrySync) {
+            // The entry that just ended has put the player in the room.
+            if (!ReferenceEquals(QueuePlace, place)) {
+                return false;
+            }
+
+            QueuePlace = null;
+            place.Queue.Leave(place);
+
+            return true;
+        }
+    }
 
     internal RoomDoorAnswer AskAtDoor(Room room, string password, bool isAdmitted) => RoomDoor.Ask(this, room, password, isAdmitted, _buildersClub, _raids);
 
@@ -709,23 +754,7 @@ public class Habbo
         }
 
         client.GetHabbo().CurrentRoom = room;
-        // The NFT chat styles come before RoomReady, the entry tile right after it.
-        client.Send(new Plus.Communication.Packets.Outgoing.Rooms.Session.UserNftChatStylesComposer());
-        client.Send(new RoomReadyComposer(room.RoomId, room.ModelName));
-
-        if (room.GetGameMap()?.Model is { } model) {
-            client.Send(new Plus.Communication.Packets.Outgoing.Rooms.FloorPlan.RoomEntryTileComposer(model.DoorX, model.DoorY, model.DoorOrientation));
-        }
-
-        if (room.Wallpaper != "0.0") {
-            client.Send(new RoomPropertyComposer("wallpaper", room.Wallpaper));
-        }
-
-        if (room.Floor != "0.0") {
-            client.Send(new RoomPropertyComposer("floor", room.Floor));
-        }
-
-        client.Send(new RoomPropertyComposer("landscape", room.Landscape));
+        RoomEntryService.SendRoomReady(client, room);
         _roomVisits.RecordEntry(client.GetHabbo().Id, room.RoomId);
 
         if (room.OwnerId != Id) {

@@ -13,10 +13,11 @@ public sealed class WiredChatRate
     public const long WindowMilliseconds = 5000;
     public const int LongLimit = 40;
     public const long LongWindowMilliseconds = 30000;
-    private static readonly ConditionalWeakTable<RoomUser, WiredChatRate> Users = new();
+    private static readonly ConditionalWeakTable<object, WiredChatRate> Viewers = new();
     private readonly Queue<long> _sent = new();
 
-    public static WiredChatRate For(RoomUser user) => Users.GetValue(user, _ => new());
+    /// <param name="viewer">The user in the room, or the client of a spectator.</param>
+    public static WiredChatRate For(object viewer) => Viewers.GetValue(viewer, _ => new());
 
     public bool TryAdmit(long nowMs)
     {

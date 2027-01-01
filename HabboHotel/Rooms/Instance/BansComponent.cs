@@ -29,7 +29,12 @@ public class BansComponent
     }
 
     /// <summary>Bans a player who may be outside the room, and leaves them where they are.</summary>
-    public void Ban(int userId, TimeSpan duration) => throw new NotImplementedException();
+    public void Ban(int userId, TimeSpan duration)
+    {
+        var expiresAt = _clock.GetUtcNow() + duration;
+        _store.Save(RequireRoom().Id, userId, expiresAt);
+        _bans[userId] = expiresAt;
+    }
 
     public void Ban(RoomUser avatar, TimeSpan duration)
     {
@@ -39,9 +44,7 @@ public class BansComponent
             return;
         }
 
-        var expiresAt = _clock.GetUtcNow() + duration;
-        _store.Save(room.Id, avatar.UserId, expiresAt);
-        _bans[avatar.UserId] = expiresAt;
+        Ban(avatar.UserId, duration);
         room.GetRoomUserManager().RemoveUserFromRoom(avatar.GetClient(), true, true);
     }
 

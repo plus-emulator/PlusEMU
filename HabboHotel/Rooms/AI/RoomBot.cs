@@ -8,6 +8,9 @@ public class RoomBot
 {
     public bool IsTemporary { get; init; }
 
+    /// <summary>The rows in the menu of this bot, or null for the rows of its kind.</summary>
+    public IReadOnlyList<short>? Skills { get; init; }
+
     public BotAiType AiType;
 
     public bool AutomaticChat;

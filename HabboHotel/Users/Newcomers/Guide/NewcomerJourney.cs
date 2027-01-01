@@ -15,9 +15,12 @@ public sealed class NewcomerJourney
 
     public bool IsFinished { get; set; }
 
+    /// <summary>False for a player who had an account before these days and did not accept the gifts.</summary>
+    public bool IsStarted { get; init; } = true;
+
     /// <summary>The gift steps the client was offered and did not take yet.</summary>
     public IReadOnlyList<NewcomerGiftStep> Offered { get; set; } = [];
 
     /// <summary>The guide that is with the player now.</summary>
-    public NewcomerGuideVisit? Visit { get; set; }
+    public NewcomerGuideBot? Guide { get; set; }
 }

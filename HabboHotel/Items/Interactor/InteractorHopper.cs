@@ -95,6 +95,10 @@ public class InteractorHopper(IItemTravelStore travelStore) : IFurniInteractor, 
             return false;
         }
 
+        if (TravelFurniRules.Refuses(item, user, habbo)) {
+            return false;
+        }
+
         user.TeleDelay = 2;
         item.InteractingUser = habbo.Id;
 

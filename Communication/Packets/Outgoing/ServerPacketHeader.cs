@@ -562,6 +562,13 @@ public static class ServerPacketHeader
     public const uint NoobnessLevelComposer = 2039;
     public const uint IsFirstLoginOfDayComposer = 613;
     public const uint SelectInitialRoomComposer = 240;
+    public const uint NewUserExperienceGiftOfferComposer = 632;
+    public const uint NewUserExperienceNotCompleteComposer = 1254;
+    public const uint BotSkillListUpdateComposer = 2700;
+    public const uint BotForceOpenContextMenuComposer = 1536;
+    public const uint ElementPointerComposer = 99;
+
+    public const uint CustomUserNotificationComposer = 1744;
 
     public const uint MysteryBoxKeysComposer = 653;
     public const uint ShowMysteryBoxWaitComposer = 3692;

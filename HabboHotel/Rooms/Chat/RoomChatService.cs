@@ -329,7 +329,7 @@ public sealed class RoomChatService(
 
         if (recipient.UserId != user.UserId
             && recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) != true) {
-            recipientClient.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
+            recipientClient.Send(new WhisperComposer(user.VirtualId, user.ReadBy(recipient, message), 0, user.LastBubble, recipient.VirtualId));
             room.GetRoomUserManager().TurnHeadsToward(user, listener => ReferenceEquals(listener, recipient));
         }
 

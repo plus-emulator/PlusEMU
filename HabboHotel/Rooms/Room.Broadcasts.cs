@@ -148,7 +148,7 @@ public partial class Room
         }
     }
 
-    public void SendToTent(int id, uint tentId, Func<int, IServerPacket> chat, Items.Wired.Speech.WiredSpeechAudience? audience = null)
+    public void SendToTent(int id, uint tentId, Func<RoomUser, IServerPacket> chat, Items.Wired.Speech.WiredSpeechAudience? audience = null)
     {
         if (!_tents.ContainsKey(tentId)) {
             return;
@@ -160,7 +160,7 @@ public partial class Room
                 continue;
             }
 
-            client.Send(chat(user.VirtualId));
+            client.Send(chat(user));
         }
     }
 

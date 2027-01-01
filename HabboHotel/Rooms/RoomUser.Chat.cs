@@ -124,6 +124,10 @@ public partial class RoomUser
     internal static string RoomFiltered(Room room, Habbo speaker, string message) =>
         room.WordFilterList.Count > 0 && !speaker.Access.Can(PermissionKeys.ChatFilterBypass) ? room.GetFilter().CheckMessage(message) : message;
 
+    /// <summary>A line of this user as the listener reads it. The listener's own word filter leaves their own lines alone.</summary>
+    internal string ReadBy(RoomUser listener, string message) =>
+        listener == this || listener.GetClient()?.GetHabbo() is not { } reader ? message : reader.WordFilter.Hide(message);
+
     /// <summary>Whether a line of this user carries to the listener: a tent keeps it inside, and the room limits the distance outside one.</summary>
     internal bool IsInEarshotOf(Room room, RoomUser listener)
     {
@@ -141,9 +145,9 @@ public partial class RoomUser
         habbo.HasSpoken = true;
         message = RoomFiltered(room, habbo, message);
         var gesture = _chatEmotions.GetEmotionsForText(message);
-        IServerPacket Packet(int receiver) => shout
-            ? new ShoutComposer(VirtualId, message, gesture, colour, receiver, audience?.IndicatorColour)
-            : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId,
+        IServerPacket Packet(RoomUser receiver) => shout
+            ? new ShoutComposer(VirtualId, ReadBy(receiver, message), gesture, colour, receiver.VirtualId, audience?.IndicatorColour)
+            : new ChatComposer(VirtualId, ReadBy(receiver, message), gesture, colour, receiver.VirtualId, receiver == this ? trackingId : RoomChatPacket.NoTrackingId,
                 audience?.IndicatorColour);
 
         if (habbo.TentId > 0) {
@@ -175,7 +179,7 @@ public partial class RoomUser
                     continue;
                 }
 
-                client.Send(Packet(user.VirtualId));
+                client.Send(Packet(user));
             }
 
             room.GetRoomUserManager().TurnHeadsToward(this, audience == null ? null : audience.Hears);

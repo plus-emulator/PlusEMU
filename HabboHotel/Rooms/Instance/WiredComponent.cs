@@ -142,7 +142,7 @@ public partial class WiredComponent : IWiredRuntimeOperations
                     continue;
                 }
 
-                var echo = new Plus.HabboHotel.Items.Wired.Modern.Actions.WiredChatComposer(speaker.VirtualId, speaker.VirtualId, message, evt.ChatStyle, -1,
+                var echo = new Plus.HabboHotel.Items.Wired.Modern.Actions.WiredChatComposer(speaker.VirtualId, speaker.VirtualId, speaker.ReadBy(listener, message), evt.ChatStyle, -1,
                     true, SpeechIndicator: _speechAudience?.IndicatorColour);
                 AfterFlash(() => client.Send(echo));
             }

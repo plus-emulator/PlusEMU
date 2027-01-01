@@ -558,6 +558,11 @@ public static class ServerPacketHeader
     public const uint ClaimProductResultComposer = 3458;
     public const uint SecondsUntilComposer = 217;
 
+    // The first visits of a new player.
+    public const uint NoobnessLevelComposer = 2039;
+    public const uint IsFirstLoginOfDayComposer = 613;
+    public const uint SelectInitialRoomComposer = 240;
+
     public const uint MysteryBoxKeysComposer = 653;
     public const uint ShowMysteryBoxWaitComposer = 3692;
     public const uint CancelMysteryBoxWaitComposer = 2638;

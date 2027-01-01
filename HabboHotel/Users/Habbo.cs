@@ -123,6 +123,9 @@ public class Habbo
 
     public uint HomeRoom { get; set; }
 
+    /// <summary>The screens this player still has to finish.</summary>
+    public Newcomers.NewcomerSteps NewcomerSteps { get; set; }
+
     public DateTimeOffset? LastOnlineAt { get; set; }
     public DateTimeOffset? AccountCreatedAt { get; set; }
 

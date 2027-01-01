@@ -9,6 +9,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Filter;
+using Plus.HabboHotel.Users.Newcomers;
 using Plus.HabboHotel.Users.UserData;
 using Plus.Utilities.DependencyInjection;
 
@@ -29,8 +30,10 @@ public sealed class UserNameService(
     IAchievementManager achievements,
     INameChangeStore store,
     TimeProvider clock,
-    ILogger<UserNameService> logger) : IUserNameService
+    ILogger<UserNameService> logger,
+    INewcomerService? newcomers = null) : IUserNameService
 {
+    private readonly INewcomerService? _newcomers = newcomers;
     private const string AllowedCharacters = "abcdefghijklmnopqrstuvwxyz.,_-;:?!1234567890";
 
     public async Task Check(GameClient session, string name)

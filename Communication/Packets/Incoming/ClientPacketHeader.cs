@@ -575,5 +575,7 @@ public static class ClientPacketHeader
     public const uint ClaimProductEvent = 211;
     public const uint GetSecondsUntilEvent = 2186;
 
+    public const uint SelectInitialRoomEvent = 3800;
+
     public const uint MysteryBoxWaitingCanceledEvent = 3806;
 }

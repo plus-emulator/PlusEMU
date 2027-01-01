@@ -38,6 +38,20 @@ public sealed class PluginHookTests
     }
 
     [Fact]
+    public void ANewBudgetWindowCountsAllConcurrentChargesAndIgnoresOlderReplies()
+    {
+        var window = new HookBudgets.Window();
+        Parallel.For(0, 2000, _ => window.Spend(100, 50, 1));
+        Assert.False(window.Allows(149, 50, 2000));
+        Assert.True(window.Allows(149, 50, 2001));
+        Assert.True(window.Allows(150, 50, 1));
+        window.Spend(149, 50, 1);
+        Assert.True(window.Allows(151, 50, 1));
+        window.Spend(150, 50, 1);
+        Assert.False(window.Allows(151, 50, 1));
+    }
+
+    [Fact]
     public async Task AQuestionGetsTheAnswerOfThePlugin()
     {
         var (harness, _) = await Started();

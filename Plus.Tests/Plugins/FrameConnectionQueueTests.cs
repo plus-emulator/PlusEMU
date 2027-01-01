@@ -9,6 +9,36 @@ namespace Plus.Tests.Plugins;
 public sealed class FrameConnectionQueueTests
 {
     [Fact]
+    public void ConcurrentSendersKeepTheirOwnOrderAcrossBatchesAndIdlePeriods()
+    {
+        using var pipes = new Pipes();
+        using var sender = pipes.Sender(sendQueueBytes: 1024 * 1024);
+        using var received = new BlockingCollection<int>();
+        using var receiver = pipes.Receiver(received);
+        const int producers = 4;
+        const int messages = 1000;
+
+        for (var round = 0; round < 3; round++) {
+            Parallel.For(0, producers, producer =>
+            {
+                for (var i = 0; i < messages; i++) {
+                    Assert.True(sender.Send(new Ping((uint)(producer * messages + i))));
+                }
+            });
+
+            var next = new int[producers];
+            var timeout = TestTimeouts.Token();
+
+            for (var i = 0; i < producers * messages; i++) {
+                var value = received.Take(timeout);
+                Assert.Equal(next[value / messages]++, value % messages);
+            }
+
+            Assert.True(SpinWait.SpinUntil(() => sender.WaitingBytes == 0, TimeSpan.FromSeconds(5)));
+        }
+    }
+
+    [Fact]
     public void ASendDoesNotWaitForAReaderThatIsNotReading()
     {
         using var pipes = new Pipes();

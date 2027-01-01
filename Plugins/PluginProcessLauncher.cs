@@ -42,6 +42,8 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
         private const int LongestOutputLine = 4096;
 
         private readonly Process _process;
+        private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _disposeRequested;
         private int _disposed;
 
         public Child(Process process, Stream toChild, Stream fromChild)
@@ -54,7 +56,19 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
             // A process that the plugin started can keep the pipes open after the plugin process is gone.
             // So the end of the process is watched too, not only the end of the pipes.
             process.EnableRaisingEvents = true;
-            process.Exited += (_, _) => Exited?.Invoke();
+            process.Exited += (_, _) =>
+            {
+                _exited.TrySetResult();
+
+                try {
+                    Exited?.Invoke();
+                }
+                finally {
+                    if (Volatile.Read(ref _disposeRequested) != 0) {
+                        Release();
+                    }
+                }
+            };
             _ = Forward(process.StandardOutput);
             _ = Forward(process.StandardError);
         }
@@ -62,6 +76,8 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
         public event Action<string>? Output;
 
         public event Action? Exited;
+
+        public Task WhenExited => _exited.Task;
 
         public Stream FromChild { get; }
         public Stream ToChild { get; }
@@ -114,8 +130,21 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposeRequested, 1) != 0) {
+                return;
+            }
+
+            // Kill only requests termination. Keep the handle until the OS confirms the exit.
             Kill();
 
+            if (HasExited) {
+                _exited.TrySetResult();
+                Release();
+            }
+        }
+
+        private void Release()
+        {
             if (Interlocked.Exchange(ref _disposed, 1) == 0) {
                 _process.Dispose();
             }

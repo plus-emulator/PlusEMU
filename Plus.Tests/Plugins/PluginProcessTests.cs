@@ -9,6 +9,24 @@ namespace Plus.Tests.Plugins;
 [Collection(nameof(PluginProcessTests))]
 public sealed class PluginProcessTests
 {
+    [Theory]
+    [InlineData(5)]
+    [InlineData(0)]
+    public async Task StoppingWaitsForTheOperatingSystemToReportTheChildExit(int graceSeconds)
+    {
+        await using var harness = await new PluginHarness(options => options.StopSeconds = graceSeconds).Add("echo").Started();
+
+        for (var i = 0; i < 3; i++) {
+            using var child = Process.GetProcessById(harness.Status("echo").ProcessId);
+            await harness.Manager.RestartAsync();
+            Assert.True(child.HasExited);
+        }
+
+        using var last = Process.GetProcessById(harness.Status("echo").ProcessId);
+        await harness.Manager.StopAsync();
+        Assert.True(last.HasExited);
+    }
+
     [Fact]
     public async Task APluginInTheFolderStartsAndAnswersItsCommand()
     {

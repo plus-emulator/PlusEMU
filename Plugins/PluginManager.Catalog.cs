@@ -16,7 +16,7 @@ internal sealed partial class PluginManager
         }
 
         var (revision, pages) = _environment.CatalogPages();
-        var left = pages.Where(page => page.Id > query.AfterId).Select(page => new CatalogPageRow(page.Id, page.ParentId, page.Caption, page.Texts, page.RequiredPermission)).ToArray();
+        var left = pages.Where(page => page.Id > query.AfterId).Select(page => new CatalogPageRow(page.Id, page.ParentId, page.Caption, page.Texts, page.RequiredPermission, page.IsSwitchedOn, page.RequiredClubLevel)).ToArray();
         var part = RowParts.Split(left, CatalogPartBytes, page => RowParts.SizeOf(page)).FirstOrDefault() ?? [];
         var answer = WireCodec.Encode(new CatalogPart(revision, part.Length < left.Length, part));
 

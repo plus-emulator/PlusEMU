@@ -191,7 +191,7 @@ internal interface IPluginEnvironment
 internal sealed class HotelPartMissingException(string part) : Exception($"This hotel has no {part}.");
 
 /// <summary>A catalogue page as plugins read it. The texts are in the order of their slots.</summary>
-internal readonly record struct CatalogPageData(int Id, int ParentId, string Caption, string[] Texts, string RequiredPermission = "");
+internal readonly record struct CatalogPageData(int Id, int ParentId, string Caption, string[] Texts, string RequiredPermission = "", bool IsSwitchedOn = true, int RequiredClubLevel = 0);
 
 internal interface IPluginChild : IDisposable
 {

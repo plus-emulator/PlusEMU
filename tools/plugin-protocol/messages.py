@@ -144,7 +144,7 @@ SHAPES = [
     ("PlayerSend", None, "int PlayerId, int RoomId"),
     ("FurniDefinitionQuery", None, "int Id, string ItemName"),
     ("CatalogQuery", None, "int AfterId"),
-    ("CatalogPageRow", None, "int Id, int ParentId, string Caption, string[] Texts"),
+    ("CatalogPageRow", None, "int Id, int ParentId, string Caption, string[] Texts, string RequiredPermission = \"\", bool IsSwitchedOn = true, int RequiredClubLevel = 0"),
     ("CatalogPart", None, "int Revision, bool More, CatalogPageRow[] Pages"),
     ("WordFilterQuery", None, "int RoomId, string Text"),
     ("WordFilterAnswer", None, "string Text, bool HasBannedWord"),

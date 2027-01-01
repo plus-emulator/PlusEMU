@@ -33,7 +33,8 @@ internal sealed class HostCatalog(PluginInstance plugin) : ICatalog
     private async ValueTask<CatalogPart> ReadAsync(int afterId) =>
         WireCodec.Decode<CatalogPart>(await plugin.CallAsync(CallKind.CatalogRead, WireCodec.Encode(new CatalogQuery(afterId))));
 
-    private static IEnumerable<CatalogPageInfo> Pages(CatalogPart part) => part.Pages.Select(page => new CatalogPageInfo(page.Id, page.ParentId, page.Caption, page.Texts, page.RequiredPermission));
+    private static IEnumerable<CatalogPageInfo> Pages(CatalogPart part) => part.Pages.Select(page =>
+        new CatalogPageInfo(page.Id, page.ParentId, page.Caption, page.Texts, page.RequiredPermission, page.IsSwitchedOn, page.RequiredClubLevel));
 }
 
 /// <summary>The word filter of the hotel, as one plugin uses it.</summary>

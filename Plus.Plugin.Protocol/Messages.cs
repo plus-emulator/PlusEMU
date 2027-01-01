@@ -2218,7 +2218,7 @@ internal readonly record struct CatalogQuery(int AfterId) : IWireBody<CatalogQue
     public static CatalogQuery Read(ref WireReader reader) => new(reader.ReadInt32());
 }
 
-internal readonly record struct CatalogPageRow(int Id, int ParentId, string Caption, string[] Texts, string RequiredPermission = "") : IWireBody<CatalogPageRow>
+internal readonly record struct CatalogPageRow(int Id, int ParentId, string Caption, string[] Texts, string RequiredPermission = "", bool IsSwitchedOn = true, int RequiredClubLevel = 0) : IWireBody<CatalogPageRow>
 {
     public void Write(WireWriter writer)
     {
@@ -2227,6 +2227,8 @@ internal readonly record struct CatalogPageRow(int Id, int ParentId, string Capt
         writer.WriteString(Caption);
         writer.WriteStrings(Texts);
         writer.WriteString(RequiredPermission);
+        writer.WriteBool(IsSwitchedOn);
+        writer.WriteInt32(RequiredClubLevel);
     }
 
     public static CatalogPageRow Read(ref WireReader reader) =>
@@ -2234,7 +2236,9 @@ internal readonly record struct CatalogPageRow(int Id, int ParentId, string Capt
             reader.ReadInt32(),
             reader.ReadString(),
             reader.ReadStrings(),
-            reader.ReadString());
+            reader.ReadString(),
+            reader.ReadBool(),
+            reader.ReadInt32());
 }
 
 internal readonly record struct CatalogPart(int Revision, bool More, CatalogPageRow[] Pages) : IWireBody<CatalogPart>
@@ -2249,7 +2253,7 @@ internal readonly record struct CatalogPart(int Revision, bool More, CatalogPage
     public static CatalogPart Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadBool(),
-            WireCodec.ReadList<CatalogPageRow>(ref reader, 20));
+            WireCodec.ReadList<CatalogPageRow>(ref reader, 25));
 }
 
 internal readonly record struct WordFilterQuery(int RoomId, string Text) : IWireBody<WordFilterQuery>

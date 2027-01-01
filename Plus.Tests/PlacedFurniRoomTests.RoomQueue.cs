@@ -407,7 +407,7 @@ public partial class PlacedFurniRoomTests
     private TestClient Knock(int id, IRaidProtectionService? raids, string[] rights, DateTimeOffset? createdAt = null)
     {
         var client = new TestClient();
-        var habbo = new Habbo { Id = id, Username = $"player{id}", Client = client, Access = EditorTestSupport.Access(rights), AccountCreatedAt = createdAt };
+        var habbo = new Habbo { Id = id, Username = $"player{id}", Client = client, Access = rights.Length == 0 ? UserAccess.Empty : EditorTestSupport.Access(rights), AccountCreatedAt = createdAt };
         client.SetHabbo(habbo);
         habbo.SetHotelServices(TestGameClientManager.Empty, Proxy<IRoomManager>((_, args) =>
         {

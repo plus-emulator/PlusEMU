@@ -1,0 +1,125 @@
+-- The screens of a new player, the rooms they choose from and the gifts of their first days. Idempotent.
+-- newcomer_steps holds the open screens: 1 name and looks, 2 first room. Players who exist already have none.
+ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `newcomer_steps` tinyint(3) unsigned NOT NULL DEFAULT 0;
+ALTER TABLE `users` ALTER COLUMN `newcomer_steps` SET DEFAULT 3;
+
+CREATE TABLE IF NOT EXISTS `newcomer_rooms` (
+  `type` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `room_name` varchar(100) NOT NULL DEFAULT '%username%''s  room',
+  `description` varchar(255) NOT NULL DEFAULT '%username% has entered the building',
+  `model_name` varchar(100) NOT NULL,
+  `wallpaper` varchar(10) NOT NULL DEFAULT '0.0',
+  `floor` varchar(10) NOT NULL DEFAULT '0.0',
+  `landscape` varchar(10) NOT NULL DEFAULT '0.0',
+  `users_max` int(11) NOT NULL DEFAULT 75,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `newcomer_room_items` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `type` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `item_name` varchar(100) NOT NULL,
+  `x` int(11) NOT NULL DEFAULT 0,
+  `y` int(11) NOT NULL DEFAULT 0,
+  `z` double NOT NULL DEFAULT 0,
+  `rot` int(11) NOT NULL DEFAULT 0,
+  `wall_pos` varchar(100) NOT NULL DEFAULT '',
+  `extra_data` varchar(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`),
+  KEY `type` (`type`),
+  CONSTRAINT `fk_newcomer_room_items_type` FOREIGN KEY (`type`) REFERENCES `newcomer_rooms` (`type`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT IGNORE INTO `server_settings` (`key`, `value`) VALUES
+  ('newcomers.flow_enabled', '1'), ('newcomers.beginner_hours', '24'), ('newcomers.new_hours', '168');
+
+INSERT IGNORE INTO `room_models` (`id`, `door_x`, `door_y`, `door_z`, `door_dir`, `heightmap`, `custom`, `wall_height`) VALUES
+  ('newcomer_11', 4, 4, 1, 2, 'xxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxx1111111\r\nxxxxx111111\r\nxxxxx111111\r\nxxxxx000000\r\nxxxxx000000\r\nxxx00000000\r\nxxx00000000\r\nxxx00000000\r\nxxx00000000', 1, -1);
+
+INSERT IGNORE INTO `newcomer_rooms` (`type`, `model_name`, `wallpaper`, `floor`, `landscape`) VALUES
+  ('10', 'model_h', '2403', '610', '0.0'),
+  ('11', 'newcomer_11', '3104', '307', '1.10'),
+  ('12', 'model_h', '1902', '409', '0.0');
+
+INSERT IGNORE INTO `newcomer_room_items` (`id`, `type`, `item_name`, `x`, `y`, `z`, `rot`, `wall_pos`, `extra_data`) VALUES
+  (1, '10', 'pixel_floor_silver', 3, 9, 0.0, 0, '', ''),
+  (2, '10', 'cubie_nt_shelf_2_b', 7, 2, 1.0, 0, '', '1'),
+  (3, '10', 'chair_nt_polyfon', 9, 9, 0.0, 4, '', ''),
+  (4, '10', 'pixel_floor_silver', 3, 11, 0.0, 0, '', ''),
+  (5, '10', 'pixel_floor_silver', 5, 9, 0.0, 0, '', ''),
+  (6, '10', 'pixel_bed_blue', 3, 10, 0.01, 2, '', ''),
+  (7, '10', 'pixel_floor_silver', 5, 11, 0.0, 0, '', ''),
+  (8, '10', 'cubie_nt_shelf_1_b', 9, 2, 1.0, 0, '', '4'),
+  (9, '10', 'pura_nt_mdl26', 7, 5, 1.0, 0, '', ''),
+  (10, '10', 'anna_nt_table_blue', 9, 10, 0.0, 0, '', ''),
+  (11, '10', 'pura_nt_mdl16', 9, 5, 1.0, 0, '', ''),
+  (12, '10', 'pura_nt_mdl36', 8, 5, 1.0, 0, '', ''),
+  (13, '10', 'chair_nt_polyfon', 10, 9, 0.0, 4, '', ''),
+  (14, '10', 'cubie_nt_shelf_1_b', 6, 2, 1.0, 0, '', '4'),
+  (15, '10', 'chair_nt_polyfon', 10, 12, 0.0, 0, '', ''),
+  (16, '10', 'chair_nt_polyfon', 9, 12, 0.0, 0, '', ''),
+  (17, '10', 'usva_nt_shelf', 8, 4, 1.0, 0, '', '1'),
+  (18, '10', 'usva_nt_wallrug', 0, 0, 0, 0, ':w=2,10 l=4,68 l', '0'),
+  (19, '10', 'val09_nt_wdrobe_g', 0, 0, 0, 0, ':w=4,8 l=0,89 r', '1'),
+  (20, '10', 'window_nt_diner2', 0, 0, 0, 0, ':w=4,2 l=4,67 l', '0'),
+  (21, '10', 'pixel_clock_blue', 0, 0, 0, 0, ':w=2,10 l=4,55 l', ''),
+  (22, '11', 'bw_nt_pool_a1', 7, 9, 0.0, 0, '', '0'),
+  (23, '11', 'bw_nt_pool_a1', 10, 9, 0.0, 0, '', '0'),
+  (24, '11', 'rela_nt_hchair', 4, 9, 0.0, 4, '', ''),
+  (25, '11', 'rela_nt_stone', 3, 9, 0.0, 0, '', '0'),
+  (26, '11', 'bw_nt_pool_a1', 8, 12, 0.0, 0, '', '0'),
+  (27, '11', 'lc_nt_tile2', 3, 11, 0.0, 0, '', ''),
+  (28, '11', 'bw_nt_pool_a1', 10, 12, 0.0, 0, '', '0'),
+  (29, '11', 'bw_nt_pool_a1', 7, 12, 0.0, 0, '', '0'),
+  (30, '11', 'rela_nt_stone', 3, 10, 0.0, 0, '', '0'),
+  (31, '11', 'val12_nt_pillar1', 3, 9, 0.8, 0, '', '2'),
+  (32, '11', 'bw_nt_pool_a1', 9, 12, 0.0, 0, '', '0'),
+  (33, '11', 'rela_nt_rock', 3, 12, 0.0, 0, '', '0'),
+  (34, '11', 'tiki_nt_bflies', 4, 11, 0.0, 0, '', '0'),
+  (35, '11', 'bw_nt_pool_a1', 9, 9, 0.0, 0, '', '0'),
+  (36, '11', 'country_nt_rbw', 3, 9, 0.0, 2, '', ''),
+  (37, '11', 'bw_nt_pool_a1', 10, 11, 0.0, 0, '', '0'),
+  (38, '11', 'bw_nt_pool_a1', 7, 11, 0.0, 0, '', '0'),
+  (39, '11', 'coco_nt_sofatable_c3', 5, 11, 0.0, 0, '', ''),
+  (40, '11', 'lc_nt_tile2', 3, 9, 0.0, 0, '', ''),
+  (41, '11', 'usva5_nt_rug', 9, 4, 1.0, 0, '', '0'),
+  (42, '11', 'rela_nt_rock', 3, 10, 0.4, 0, '', '0'),
+  (43, '11', 'bw_nt_water_2', 8, 10, 0.0, 0, '', '0'),
+  (44, '11', 'tiki_nt_tray2', 5, 11, 1.3, 0, '', ''),
+  (45, '11', 'rela_nt_hchair', 3, 11, 0.0, 2, '', ''),
+  (46, '11', 'lc_nt_tile2', 4, 9, 0.0, 4, '', ''),
+  (47, '11', 'usva5_nt_rug', 7, 4, 1.0, 0, '', '0'),
+  (48, '11', 'rela_nt_stone', 3, 9, 0.4, 0, '', '0'),
+  (49, '11', 'bw_nt_pool_a1', 8, 9, 0.0, 0, '', '0'),
+  (50, '11', 'usva5_nt_rug', 5, 4, 1.0, 0, '', '0'),
+  (51, '11', 'bw_nt_pool_a3', 7, 10, 0.0, 2, '', ''),
+  (52, '11', 'bw_nt_pool_a1', 10, 10, 0.0, 0, '', '0'),
+  (53, '11', 'window_nt_skyscraper', 0, 0, 0, 0, ':w=4,8 l=20,87 l', ''),
+  (54, '11', 'lt_nt_jngl_wall', 0, 0, 0, 0, ':w=2,11 l=11,117 l', ''),
+  (55, '11', 'lt_nt_jngl_wall', 0, 0, 0, 0, ':w=2,10 l=21,112 l', ''),
+  (56, '11', 'window_nt_skyscraper', 0, 0, 0, 0, ':w=4,8 l=15,86 r', ''),
+  (57, '12', 'party_nt_chair', 5, 12, 0.0, 6, '', '0'),
+  (58, '12', 'usva5_nt_sofa', 7, 4, 1.0, 2, '', ''),
+  (59, '12', 'bb_nt_lightdiv', 6, 5, 1.0, 0, '', '3'),
+  (60, '12', 'party_nt_tube_bubble', 5, 7, 0.0, 2, '', '2'),
+  (61, '12', 'party_nt_bardesk', 4, 12, 0.0, 2, '', '1'),
+  (62, '12', 'usva5_nt_chair', 10, 3, 1.0, 4, '', ''),
+  (63, '12', 'party_nt_barcorn', 4, 10, 0.0, 4, '', '1'),
+  (64, '12', 'party_nt_bardesk', 4, 11, 0.0, 2, '', '1'),
+  (65, '12', 'party_nt_tube_lava', 10, 7, 0.0, 0, '', '2'),
+  (66, '12', 'party_nt_floor', 8, 9, 0.0, 0, '', '1'),
+  (67, '12', 'party_nt_chair', 5, 11, 0.0, 6, '', '0'),
+  (68, '12', 'rela_nt_plant', 10, 2, 1.0, 0, '', ''),
+  (69, '12', 'bb_nt_lightdiv', 5, 5, 1.0, 0, '', '3'),
+  (70, '12', 'party_nt_floor', 6, 10, 0.0, 0, '', '1'),
+  (71, '12', 'bb_nt_lightdiv', 6, 4, 1.0, 0, '', '3'),
+  (72, '12', 'party_nt_floor', 6, 9, 0.0, 0, '', '1'),
+  (73, '12', 'bb_nt_lightdiv', 6, 3, 1.0, 0, '', '3'),
+  (74, '12', 'party_nt_floor', 8, 10, 0.0, 0, '', '1'),
+  (75, '12', 'usva5_nt_chair', 10, 5, 1.0, 0, '', ''),
+  (76, '12', 'party_nt_shelf', 0, 0, 0, 0, ':w=2,11 l=30,62 l', '0'),
+  (77, '12', 'cubie_nt_decal_2_p', 0, 0, 0, 0, ':w=4,7 l=12,59 l', '0'),
+  (78, '12', 'party_nt_neon4', 0, 0, 0, 0, ':w=4,2 l=9,58 l', '1'),
+  (79, '12', 'party_nt_led', 0, 0, 0, 0, ':w=3,8 l=31,83 r', '2'),
+  (80, '12', 'cubie_nt_decal_1_p', 0, 0, 0, 0, ':w=6,1 l=3,56 r', '1');

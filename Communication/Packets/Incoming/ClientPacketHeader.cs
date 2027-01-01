@@ -84,7 +84,7 @@ public static class ClientPacketHeader
     public const uint GetQuestListEvent = 625;
     public const uint StartQuestEvent = 314;
     public const uint GetCurrentQuestEvent = 2684;
-    public const uint CancelQuestEvent = 454;
+    public const uint RejectQuestEvent = 454;
 
     // Room Avatar
     public const uint ActionEvent = 2475;
@@ -592,4 +592,12 @@ public static class ClientPacketHeader
     public const uint ForwardToASubmittableRoomEvent = 52;
     public const uint ForwardToRandomCompetitionRoomEvent = 3839;
     public const uint GetIsUserPartOfCompetitionEvent = 637;
+
+    // Daily and seasonal quests.
+    public const uint GetDailyQuestEvent = 1141;
+    public const uint ActivateQuestEvent = 1182;
+    public const uint CancelQuestEvent = 811;
+    public const uint StartCampaignEvent = 3413;
+    public const uint GetSeasonalQuestsOnlyEvent = 3488;
+    public const uint GetSeasonalCalendarDailyOfferEvent = 3581;
 }

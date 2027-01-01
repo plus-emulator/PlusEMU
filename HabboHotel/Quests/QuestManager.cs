@@ -361,7 +361,7 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
         var userQuests = new Dictionary<string, Quest?>();
 
         foreach (var quest in catalog.All) {
-            if (userQuests.ContainsKey(quest.Category) || !quest.IsOpen(book, now)) {
+            if (quest.IsDaily || userQuests.ContainsKey(quest.Category) || !quest.IsOpen(book, now)) {
                 continue;
             }
 

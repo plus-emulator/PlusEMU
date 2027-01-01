@@ -16,7 +16,7 @@ public sealed class CampaignFeatureTables : IAsyncLifetime
 {
     internal const int LiveCampaign = 9001;
 
-    private static readonly string[] Migrations = ["226_CommunityGoals.sql"];
+    private static readonly string[] Migrations = ["226_CommunityGoals.sql", "227_DailyQuests.sql"];
 
     private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource _done = new(TaskCreationOptions.RunContinuationsAsynchronously);

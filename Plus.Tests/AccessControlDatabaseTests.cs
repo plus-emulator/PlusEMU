@@ -503,7 +503,8 @@ public sealed partial class AccessControlDatabaseTests : IDisposable
             await new CallForHelpPendingCallsDeletedEvent(ticketService).Parse(reporter, HabbiconTestSupport.Incoming());
             Assert.Equal(6, updates.Count);
             Assert.All(updates, update => Assert.Equal(ServerPacketHeader.ModeratorSupportTicketComposer, update.Header));
-            Assert.Equal(ServerPacketHeader.ModeratorSupportTicketResponseComposer, Assert.Single(_sent).Header);
+            Assert.Equal([ServerPacketHeader.CallForHelpResultComposer, ServerPacketHeader.ModeratorSupportTicketResponseComposer, ServerPacketHeader.CallForHelpPendingCallsDeletedComposer],
+                _sent.Select(packet => packet.Header));
             Assert.Empty(ordinaryMessages);
             Assert.True(tickets.Ticket!.Answered);
         }

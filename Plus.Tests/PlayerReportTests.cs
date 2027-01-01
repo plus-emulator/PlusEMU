@@ -35,7 +35,7 @@ public sealed class PlayerReportTests
         Assert.Equal([ServerPacketHeader.CallForHelpResultComposer], world.Heard());
         var report = Assert.Single(world.Store.Added);
         Assert.Equal((3, 1, 9, 2, "Player2", "He scams"), (report.UserId, report.Source, report.TopicId, report.ReportedId, report.ReportedName, report.Message));
-        Assert.Equal(["line"], report.Evidence);
+        Assert.Equal(["line"], report.Evidence.AsEnumerable());
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public sealed class PlayerReportTests
         Assert.Null(store.Appeal(8, id, Now.AddDays(-1), Now));
         Assert.Null(store.Appeal(7, id, Now.AddHours(2), Now));
         var appeal = store.Appeal(7, id, Now.AddDays(-1), Now.AddHours(2))!;
-        Assert.Equal(report.Evidence, appeal.Evidence);
+        Assert.Equal(report.Evidence.AsEnumerable(), appeal.Evidence.AsEnumerable());
         Assert.Equal(report with { Evidence = appeal.Evidence }, appeal);
         Assert.Null(store.Appeal(7, id, Now.AddDays(-1), Now.AddHours(2)));
         Assert.Equal(AppealState.Waiting, Assert.Single(store.Of(7, 10)).Appeal);
@@ -233,7 +233,9 @@ public sealed class PlayerReportTests
         store.Decide(sanctioned, true, Now);
         Assert.Null(store.Appeal(7, sanctioned, Now.AddDays(-1), Now));
         store.Remove(sanctioned);
-        Assert.Single(store.Of(7, 10));
+        Assert.Equal(2, store.Of(7, 10).Count);
+        store.Remove(store.Add(report));
+        Assert.Equal(2, store.Of(7, 10).Count);
 
         return Task.CompletedTask;
     });

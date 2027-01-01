@@ -64,7 +64,9 @@ public sealed class PlayerSanctionTests
     {
         var world = new World();
         world.Service.ShowOwn(world.Target);
-        Assert.Equal((ServerPacketHeader.SanctionStatusComposer, new byte[4]), (world.TargetSent[0].Header, world.TargetSent[0].Payload));
+        var (header, payload) = Assert.Single(world.TargetSent);
+        Assert.Equal(ServerPacketHeader.SanctionStatusComposer, header);
+        Assert.Equal(new byte[4], payload);
     }
 
     [Fact]

@@ -1350,7 +1350,7 @@ public sealed class RoomChatServiceTests
         }
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            if (targetMethod?.Name == nameof(IModerationManager.BanUser)) {
+            if (targetMethod?.Name == nameof(IModerationManager.BanAccount)) {
                 Expiry = (DateTimeOffset?)args![4];
 
                 return Task.CompletedTask;

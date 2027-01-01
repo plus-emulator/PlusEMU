@@ -1,6 +1,7 @@
 using System.Drawing;
 using Plus.HabboHotel.Rooms.AI;
 using Plus.HabboHotel.Rooms.AI.Speech;
+using Plus.HabboHotel.Rooms.PathFinding;
 using Plus.HabboHotel.Users.Newcomers.Guide;
 
 namespace Plus.HabboHotel.Rooms;
@@ -27,7 +28,7 @@ public partial class RoomUserManager
             var spot = SpotNearTheDoor();
             var speeches = new List<RandomSpeech>();
             var bot = new RoomBot(--_nextTemporaryId, _room.RoomId, "generic", "stand", name, motto, look, spot.X, spot.Y, map.SqAbsoluteHeight(spot.X, spot.Y),
-                (map.Model.DoorOrientation + 4) % 8, 0, 0, 0, 0, ref speeches, gender, 0, 0, false, 60, false, 0)
+                Rotation.Calculate(spot.X, spot.Y, map.Model.DoorX, map.Model.DoorY), 0, 0, 0, 0, ref speeches, gender, 0, 0, false, 60, false, 0)
             { IsTemporary = true, Skills = [BotSkill.NoPickUp] };
             var user = DeployBot(bot, null, guide);
             map.UpdateUserMovement(spot, spot, user);

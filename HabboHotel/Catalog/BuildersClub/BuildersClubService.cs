@@ -210,7 +210,7 @@ public sealed class BuildersClubService(ICatalogManager catalog, IBuildersClubSt
             return null;
         }
 
-        if (offer.IsBundle || offer.IsLimited || offer.Products.Count != 1 || offer.Product.Type != CatalogProductType.Furni || offer.Product.Amount > 1 ||
+        if (offer.IsBundle || offer.IsLimited || offer.IsRental || offer.Products.Count != 1 || offer.Product.Type != CatalogProductType.Furni || offer.Product.Amount > 1 ||
             offer.Product.Definition is not { } definition || definition.Type != type || !CanPlace(definition)) {
             return null;
         }

@@ -94,7 +94,7 @@ public sealed class CollectiblesHubService(IDatabase database, ISettingsManager 
     {
         lock (habbo.WalletSync) {
             if (habbo.WalletClosed || !MintingEnabled || habbo.Inventory is not { } inventory
-                || inventory.Furniture.GetItem((uint)itemId) is not { } item || item.OwnerId != (uint)habbo.Id || !item.TryReserve()) {
+                || inventory.Furniture.GetItem((uint)itemId) is not { } item || item.OwnerId != (uint)habbo.Id || item.Rental != null || !item.TryReserve()) {
                 session.Send(new MintCollectibleResultComposer(0));
 
                 return;

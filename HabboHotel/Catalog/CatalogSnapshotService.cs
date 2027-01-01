@@ -83,7 +83,8 @@ public sealed class CatalogSnapshotService(ICatalogManager catalog, TimeProvider
             offer.ClubLevel,
             ItemUtility.CanSelectAmount(offer),
             offer.PreviewImage,
-            offer.Enabled);
+            offer.Enabled,
+            offer.IsRental);
     }
 
     private CatalogProductSnapshot CaptureProduct(CatalogOffer offer, CatalogProduct product)

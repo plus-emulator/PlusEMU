@@ -28,6 +28,8 @@ public static class InteractionTypes
         }
 
         switch (type.ToLower()) {
+            case "rentable_space":
+                return InteractionType.RentableSpace;
             case "area_hide":
                 return InteractionType.AreaHide;
             case "invis_control":

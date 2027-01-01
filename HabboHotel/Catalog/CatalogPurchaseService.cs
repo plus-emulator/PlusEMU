@@ -22,6 +22,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Groups.Forums;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Rentals;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Users;
@@ -87,6 +88,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
     private readonly ILogger<CatalogPurchaseService> _logger;
     private readonly IBuildersClubService? _buildersClub;
     private readonly IGamePlugins? _plugins;
+    private readonly IFurniRentalStore? _rentals;
     // Window id the client's club purchase page requests offers for.
     private const int ClubWindow = 1;
     public const int MostPerPurchase = 100;
@@ -102,8 +104,10 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         IClubMembershipService clubMemberships, IClubRewards clubRewards, IRewardTrackManager rewardTracks, IAvatarEffectStore avatarEffects,
         IGroupManager groups, IGroupForumStore forums, ICatalogFurniExtraData furniExtraData, IWordFilterManager wordFilter,
         TimeProvider clock, ILogger<CatalogPurchaseService> logger, IBuildersClubService? buildersClub = null,
-        IPlannedShutdown? plannedShutdown = null, IHabbiconAchievementService? habbiconAchievements = null, IGamePlugins? plugins = null)
+        IPlannedShutdown? plannedShutdown = null, IHabbiconAchievementService? habbiconAchievements = null, IGamePlugins? plugins = null,
+        IFurniRentalStore? rentals = null)
     {
+        _rentals = rentals;
         _plugins = plugins;
         _plannedShutdown = plannedShutdown;
         _buildersClub = buildersClub;
@@ -219,6 +223,10 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
     private bool Deliver(GameClient session, int pageId, CatalogOffer offer, int amount, string extraData, CatalogPrice total,
         Func<IDbConnection, IDbTransaction, bool>? claim, DateTimeOffset utcNow)
     {
+        if (offer.IsRental && _rentals == null) {
+            return false;
+        }
+
         // Bought products are delivered into the loaded inventory; without it nothing is charged.
         if (session.GetHabbo().Inventory is not { } inventory) {
             return false;
@@ -350,6 +358,12 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                                     .SelectMany(bundled => FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), bundled.Definition!, "", bundled.Amount * amount, 0, 0)).ToList()
                                 : FurniDelivery.Create(_itemFactory, connection, transaction, session.GetHabbo(), product.Definition!, extraData,
                                     Math.Max(product.Amount, 1) * amount, limitedEditionSells, limitedEditionStack);
+
+                            if (offer.IsRental) {
+                                foreach (var rented in generatedGenericItems) {
+                                    rented.Rental = _rentals!.Add(connection, transaction, rented.Id, offer.RentalSeconds);
+                                }
+                            }
 
                             if (forum is { ForumEnabled: false }) {
                                 _forums.Enable(forum.Id, connection, transaction);

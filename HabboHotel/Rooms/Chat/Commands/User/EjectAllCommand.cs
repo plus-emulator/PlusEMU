@@ -32,7 +32,7 @@ internal class EjectAllCommand : IChatCommand
             return;
         }
 
-        var items = room.GetRoomItemHandler().GetWallAndFloor.Where(item => !item.IsTemporary
+        var items = room.GetRoomItemHandler().GetWallAndFloor.Where(item => !item.IsTemporary && item.SpaceRent == null
             && (owner ? item.UserId != habbo.Id : item.UserId == habbo.Id)).ToArray();
         var handler = room.GetRoomItemHandler();
 

@@ -77,6 +77,11 @@ public sealed class CatalogOffer
 
     public bool IsLimited => LimitedStack > 0;
 
+    // How long one payment rents the furni; 0 when the offer sells it.
+    public int RentalSeconds { get; set; }
+
+    public bool IsRental => RentalSeconds > 0;
+
     // What the offer sells besides badges given with it; a badge-only offer sells its badge.
     public CatalogProduct Product => Products.FirstOrDefault(product => product.Type != CatalogProductType.Badge) ?? Products[0];
 

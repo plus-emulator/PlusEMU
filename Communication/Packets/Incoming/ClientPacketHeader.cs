@@ -578,4 +578,10 @@ public static class ClientPacketHeader
     public const uint SelectInitialRoomEvent = 3800;
 
     public const uint MysteryBoxWaitingCanceledEvent = 3806;
+
+    public const uint RentableSpaceRentEvent = 1701;
+    public const uint RentableSpaceCancelRentEvent = 783;
+    public const uint GetRentOrBuyoutOfferEvent = 1807;
+    public const uint ExtendRentOrBuyoutFurniEvent = 1636;
+    public const uint ExtendRentOrBuyoutStripItemEvent = 2444;
 }

@@ -567,4 +567,9 @@ public static class ServerPacketHeader
     public const uint ShowMysteryBoxWaitComposer = 3692;
     public const uint CancelMysteryBoxWaitComposer = 2638;
     public const uint GotMysteryBoxPrizeComposer = 3220;
+
+    public const uint RentableSpaceRentOkComposer = 3937;
+    public const uint RentableSpaceRentFailedComposer = 359;
+    public const uint FurniRentOrBuyoutOfferComposer = 3528;
+    public const uint PurchaseNotAllowedComposer = 1284;
 }

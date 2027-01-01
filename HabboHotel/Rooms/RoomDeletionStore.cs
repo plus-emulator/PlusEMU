@@ -1,5 +1,6 @@
 using Dapper;
 using Plus.Database;
+using Plus.HabboHotel.Rooms.RentableSpaces;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Rooms;
@@ -11,7 +12,7 @@ public interface IRoomDeletionStore
     IReadOnlySet<uint> AvailableReturnedIds(int ownerId, uint[] itemIds);
 }
 
-public sealed class RoomDeletionStore(IDatabase database) : IRoomDeletionStore
+public sealed class RoomDeletionStore(IDatabase database, IRentableSpaceStore? rents = null) : IRoomDeletionStore
 {
     public IReadOnlyDictionary<uint, int> Delete(uint roomId)
     {
@@ -23,6 +24,7 @@ public sealed class RoomDeletionStore(IDatabase database) : IRoomDeletionStore
         var owners = connection.Query<(uint ItemId, int OwnerId)>(
             "SELECT id, user_id FROM items WHERE room_id=@roomId ORDER BY id FOR UPDATE", new { roomId }, transaction)
             .ToDictionary(item => item.ItemId, item => item.OwnerId);
+        rents?.EndInRoom(connection, transaction, roomId);
         connection.Execute("UPDATE items SET room_id=0 WHERE room_id=@roomId", new { roomId }, transaction);
         // Bots and pets go back to their owners' inventories too.
         connection.Execute("UPDATE bots SET room_id=0 WHERE room_id=@roomId", new { roomId }, transaction);

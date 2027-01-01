@@ -11,6 +11,12 @@ public enum PurchaseError
     BlockedByReceiver = 13
 }
 
+public enum PurchaseNotAllowedReason
+{
+    Unknown = 0,
+    HabboClubRequired = 1
+}
+
 public enum VoucherRedeemError
 {
     InvalidCode = 0

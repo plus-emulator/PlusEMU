@@ -357,6 +357,15 @@ public static class ServerPacketHeader
     public const uint ConcurrentUsersGoalProgressComposer = 1804;
     public const uint VideoOffersRewardsComposer = 3339;
     public const uint SanctionStatusComposer = 2688;
+    public const uint MyReportStatusComposer = 701;
+    public const uint CallForHelpResultComposer = 3695;
+    public const uint CallForHelpReplyComposer = 1813;
+    public const uint CallForHelpDisabledNotifyComposer = 1088;
+    public const uint CallForHelpPendingCallsDeletedComposer = 3476;
+    public const uint CfhSanctionComposer = 1401;
+    public const uint ModeratorCautionComposer = 1802;
+    public const uint UserBannedComposer = 3561;
+    public const uint BanInfoComposer = 2076;
     public const uint GetYouTubeVideoComposer = 1350;
     public const uint CheckPetNameComposer = 1133;
     public const uint RespectPetNotificationComposer = 497;

@@ -34,6 +34,10 @@ public class ModerationTicket
     public DateTimeOffset CreatedAt { get; set; }
     public int Priority { get; set; }
     public bool Answered { get; set; }
+
+    /// <summary>The row in the list of reports of the sender, 0 for none.</summary>
+    public int ReportId { get; init; }
+    public bool IsAppeal { get; init; }
     public Habbo Sender { get; set; }
     public Habbo? Reported { get; set; }
     public Habbo? Moderator { get; set; }

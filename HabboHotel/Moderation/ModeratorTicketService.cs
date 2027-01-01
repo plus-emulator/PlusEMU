@@ -1,9 +1,14 @@
+using Plus.Core;
 using System.Collections.Immutable;
 using Dapper;
 using Plus.Communication.Packets;
+using Plus.Communication.Packets.Outgoing.Help;
 using Plus.Communication.Packets.Outgoing.Moderation;
+using Plus.Core.Settings;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Reports;
+using Plus.HabboHotel.Moderation.Sanctions;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
@@ -12,7 +17,7 @@ using Plus.Utilities;
 namespace Plus.HabboHotel.Moderation;
 
 public sealed record SubmitTicketRequest(string Message, int Category, int ReportedUserId, int ReportedRoomId, ImmutableArray<string> Chats,
-    string? ReportedName = null);
+    string? ReportedName = null, ReportSource Source = ReportSource.Player);
 public sealed record ModeratorTicketSnapshot(int Id, ModerationTicketStatus Status, int Type, int Category, int AgeMilliseconds,
     int Priority, int SenderId, string SenderName, int ReportedId, string ReportedName, int ModeratorId, string ModeratorName,
     string Issue, uint RoomId, DateTimeOffset CreatedAt);
@@ -50,11 +55,26 @@ public interface IModeratorTicketService
     void Close(GameClient client, int ticketId, SupportTicketResult result);
     void DeletePending(GameClient client);
     void SendChatlogs(GameClient client, int ticketId);
+
+    /// <summary>Reports a photo or selfie that hangs in the room of the player.</summary>
+    void SubmitPicture(GameClient client, int roomId, int itemId, int topicId, string message, ReportSource source);
+
+    /// <summary>Answers the sender of a report that this staff member handles. False when the message is for somebody else.</summary>
+    bool Reply(GameClient staff, int ticketId, int userId, string message);
+
+    /// <summary>Gives the reported player the next measure and closes the reports about them.</summary>
+    Task CloseWithNextSanction(GameClient staff, int ticketId, IReadOnlyList<int> otherIds, int topicId);
+    void ShowOwn(GameClient client);
+    void Appeal(GameClient client, int reportId);
 }
 
 public sealed class ModeratorTicketService(IModerationManager moderation, IGameClientManager clients,
-    IModeratorUserLookup users, IModeratorTicketStore store, TimeProvider clock, IRoomDataLoader rooms) : IModeratorTicketService
+    IModeratorUserLookup users, IModeratorTicketStore store, TimeProvider clock, IRoomDataLoader rooms,
+    IPlayerReportStore? reports = null, IPlayerSanctionService? sanctions = null, ISettingsManager? settings = null) : IModeratorTicketService, IStartable
 {
+    public int StartOrder => 40;
+    public Task Start() => throw new NotImplementedException();
+
     private static readonly TimeSpan SubmitCooldown = TimeSpan.FromSeconds(60);
     private readonly object _submissionLock = new();
     private readonly Dictionary<int, DateTimeOffset> _lastSubmissions = [];
@@ -211,6 +231,12 @@ public sealed class ModeratorTicketService(IModerationManager moderation, IGameC
         client.Send(new ModeratorTicketChatlogComposer(new(ticket.Id, ticket.Sender.Id, ticket.Reported?.Id ?? 0,
             room.Id, room.Name, ticket.CreatedAt, ticket.Reported?.Username ?? "No username", ticket.ReportedChats.ToImmutableArray())));
     }
+
+    public void SubmitPicture(GameClient client, int roomId, int itemId, int topicId, string message, ReportSource source) => throw new NotImplementedException();
+    public bool Reply(GameClient staff, int ticketId, int userId, string message) => throw new NotImplementedException();
+    public Task CloseWithNextSanction(GameClient staff, int ticketId, IReadOnlyList<int> otherIds, int topicId) => throw new NotImplementedException();
+    public void ShowOwn(GameClient client) => throw new NotImplementedException();
+    public void Appeal(GameClient client, int reportId) => throw new NotImplementedException();
 
     private void Broadcast(ModerationTicket ticket, int viewerId) => clients.SendPacket(
         new ModeratorSupportTicketComposer(Capture(ticket, viewerId, clock.GetUtcNow())), PermissionKeys.Definition(PermissionKeys.ModerationTool));

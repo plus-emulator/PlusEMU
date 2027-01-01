@@ -5,6 +5,7 @@ using Plus.Communication.Packets.Outgoing.Rooms.Settings;
 using Plus.Core.Language;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Sanctions;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
@@ -58,7 +59,8 @@ public sealed class ModeratorActionStore(IDatabase database) : IModeratorActionS
 public interface IModeratorActionService
 {
     void Caution(GameClient actor, int targetId, string message);
-    void Mute(GameClient actor, int targetId, int minutes);
+    void Message(GameClient actor, int targetId, string message);
+    void Mute(GameClient actor, int targetId, int minutes, string reason = "");
     void Kick(GameClient actor, int targetId);
 
     /// <summary>Takes a player out of the room without a moderator, with the reason as an alert when there is one. False when the player is not in a room.</summary>
@@ -70,7 +72,7 @@ public interface IModeratorActionService
 }
 
 public sealed class ModeratorActionService(IGameClientManager clients, IModeratorUserLookup users, IRoomManager rooms,
-    IAccessControl access, ILanguageManager language, IModeratorActionStore store) : IModeratorActionService
+    IAccessControl access, ILanguageManager language, IModeratorActionStore store, IPlayerSanctionRecord? sanctions = null) : IModeratorActionService
 {
     internal const string InappropriateRoomText = "Inappropriate to Hotel Management";
 
@@ -87,7 +89,9 @@ public sealed class ModeratorActionService(IGameClientManager clients, IModerato
         target!.SendNotification(StringCharFilter.WithoutMarkup(message));
     }
 
-    public void Mute(GameClient actor, int targetId, int minutes)
+    public void Message(GameClient actor, int targetId, string message) => throw new NotImplementedException();
+
+    public void Mute(GameClient actor, int targetId, int minutes, string reason = "")
     {
         if (minutes < 0) {
             return;

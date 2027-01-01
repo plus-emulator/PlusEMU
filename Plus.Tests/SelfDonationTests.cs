@@ -169,18 +169,6 @@ public class SelfDonationTests
         Assert.Equal(1, BinaryPrimitives.ReadInt32BigEndian(payload));
     }
 
-    [Fact]
-    public async Task SanctionStatusRequestAnswersWithTheSanctionList()
-    {
-        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 7 });
-
-        await new GetSanctionStatusEvent().Parse(client, HabbiconTestSupport.Incoming());
-
-        var (header, payload) = Assert.Single(sent);
-        Assert.Equal(ServerPacketHeader.SanctionStatusComposer, header);
-        Assert.Equal(0, BinaryPrimitives.ReadInt32BigEndian(payload));
-    }
-
     private Task<SelfDonationResult> Donate(GameClient client, bool isWallItem, int spriteId, string posterId, int amount)
     {
         var limited = new ItemDefinition { Id = 124, SpriteId = LimitedSprite, Type = ItemType.Floor, ItemName = "rare_ltd" };

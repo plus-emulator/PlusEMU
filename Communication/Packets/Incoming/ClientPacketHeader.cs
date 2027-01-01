@@ -120,7 +120,7 @@ public static class ClientPacketHeader
     public const uint OpenHelpToolEvent = 1196;
     public const uint CallForHelpPendingCallsDeletedEvent = 981;
     public const uint ModeratorActionEvent = 1828;
-    public const uint ModerationMsgEvent = 3198;
+    public const uint ModerationCautionEvent = 3198;
     public const uint ModerationMuteEvent = 2689;
     public const uint ModerationTradeLockEvent = 2554;
     public const uint GetModeratorUserRoomVisitsEvent = 1276;
@@ -131,10 +131,17 @@ public static class ClientPacketHeader
     public const uint ModerateRoomEvent = 3438;
     public const uint GetModeratorUserChatlogEvent = 792;
     public const uint GetModeratorTicketChatlogsEvent = 191;
-    public const uint ModerationCautionEvent = 1862;
+    public const uint ModerationMsgEvent = 1862;
     public const uint ModerationBanEvent = 1329;
     public const uint SubmitNewTicketEvent = 3523;
     public const uint CloseIssueDefaultActionEvent = 709;
+    public const uint CallForHelpFromPhotoEvent = 868;
+    public const uint CallForHelpFromSelfieEvent = 3500;
+    public const uint CallForHelpFromIMEvent = 2722;
+    public const uint GetDefaultSanctionEvent = 2500;
+    public const uint DefaultSanctionEvent = 1646;
+    public const uint GetMyReportStatusEvent = 2927;
+    public const uint AppealReportEvent = 2251;
 
     // Inventory
     public const uint GetCreditsInfoEvent = 1474;

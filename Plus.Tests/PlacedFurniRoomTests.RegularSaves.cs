@@ -87,6 +87,25 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void ReservedFurnitureWaitsForReleaseWithoutSchedulingAnEmptySave()
+    {
+        var store = new RecordingRoomItemStore();
+        InstallRoomItemStore(store);
+        var handler = _room.GetRoomItemHandler();
+        var item = SaveItem();
+        handler.LoadFurniture([item]);
+        handler.UpdateItem(item);
+
+        Assert.True(handler.TryReserveTransfers([item], out var transfer));
+        Assert.Null(handler.CaptureSave());
+        handler.CancelUnstartedTransfer(transfer!);
+        handler.CaptureSave()!();
+
+        Assert.Equal(item.Id, Assert.Single(store.Saved).Id);
+        Assert.Null(handler.CaptureSave());
+    }
+
+    [Fact]
     public void RegularSaveWritesAtMostOneHundredItemsAtATime()
     {
         var batches = new List<IReadOnlyList<RoomItemSave>>();

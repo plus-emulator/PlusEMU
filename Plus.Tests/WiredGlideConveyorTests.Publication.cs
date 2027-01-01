@@ -54,7 +54,7 @@ public sealed partial class WiredGlideConveyorTests
             Assert.Equal(move.FromX, move.ToX);
             Assert.Equal(500, move.Duration);
         });
-        var carried = Assert.Single(moves.Where(move => move.Type == 0));
+        var carried = Assert.Single(moves, move => move.Type == 0);
         Assert.Equal(strength, carried.Strength);
         Assert.Equal((4, 5, "1.0", "1.0", 200), (carried.FromX, carried.ToX, carried.FromZ, carried.ToZ, carried.Duration));
         Assert.Equal((5, 11, 1.0), (rider.X, rider.Y, rider.Z));
@@ -132,8 +132,8 @@ public sealed partial class WiredGlideConveyorTests
         });
 
         var moves = ReadTrajectoryPublication(packets);
-        Assert.Equal(floorExpected, Assert.Single(moves.Where(move => move.Type == 1)).Strength);
-        Assert.Equal(avatarExpected, Assert.Single(moves.Where(move => move.Type == 0)).Strength);
+        Assert.Equal(floorExpected, Assert.Single(moves, move => move.Type == 1).Strength);
+        Assert.Equal(avatarExpected, Assert.Single(moves, move => move.Type == 0).Strength);
         Assert.All(moves, move => Assert.Null(move.Overshoot));
         Assert.Equal(useVariable ? 1 : 0, reads);
     }
@@ -200,7 +200,7 @@ public sealed partial class WiredGlideConveyorTests
             packets.Clear();
             f.Advance(pulse == 1 ? 250 : 200);
 
-            var carried = Assert.Single(ReadPublication(packets).Where(move => move.Type == 0));
+            var carried = Assert.Single(ReadPublication(packets), move => move.Type == 0);
             Assert.Equal(startX + (pulse - 1) * step, carried.FromX);
             Assert.Equal(startX + pulse * step, carried.ToX);
             Assert.Equal("1.0", carried.FromZ);
@@ -337,7 +337,7 @@ public sealed partial class WiredGlideConveyorTests
             }
 
             injected = true;
-            Assert.Empty(ReadPublication(packets).Where(move => move.Type == 1));
+            Assert.DoesNotContain(ReadPublication(packets), move => move.Type == 1);
             Assert.True(counters.Adjust(f.Items[20], 2, 0, 2));
         });
 
@@ -479,7 +479,7 @@ public sealed partial class WiredGlideConveyorTests
         void Output() => rider.GetClient()!.Send(new WiredChatComposer(rider.VirtualId, rider.VirtualId, "barrier", 0, -1, true));
 
         f.Advance(650);
-        Assert.Empty(ReadPublication(packets).Where(move => move.Type == 1));
+        Assert.DoesNotContain(ReadPublication(packets), move => move.Type == 1);
         packets.Clear();
         Assert.True(f.Engine.Enqueue(new(WiredEventKind.WalkOn) { Actor = rider, EventItem = f.Items[1] }));
 
@@ -498,7 +498,7 @@ public sealed partial class WiredGlideConveyorTests
         Assert.Equal(14, moves.Length);
         Assert.Equal(5, rider.X);
         var firstMove = packets.FindIndex(IsFurnitureMovement);
-        Assert.True(packets.Skip(firstMove + 1).Any(IsChat));
+        Assert.Contains(packets.Skip(firstMove + 1), IsChat);
     }
 
     [Fact]
@@ -666,7 +666,7 @@ public sealed partial class WiredGlideConveyorTests
         var callbacks = 0;
         f.SetBoxField(12, "_movement", new WiredRoomMovement((actor, _, _) =>
         {
-            Assert.Single(ReadPublication(packets).Where(move => move.Type == 1));
+            Assert.Single(ReadPublication(packets), move => move.Type == 1);
             actor.GetClient()!.Send(new WiredChatComposer(actor.VirtualId, actor.VirtualId, "nested", 0, -1, true));
             var context = Assert.IsType<WiredRuntimeContext>(f.EngineField("_runtimeContext"));
             Assert.True(f.Engine.CallStacks(context, [f.Items[14]]));

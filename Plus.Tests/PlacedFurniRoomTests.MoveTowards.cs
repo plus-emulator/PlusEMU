@@ -99,7 +99,7 @@ public partial class PlacedFurniRoomTests
     {
         var (visitor, walker) = await TowardsRoom([1, 2], [Walker]);
         AddFollowBox(CineBox + 40, "wf_xtra_mov_no_animation", new());
-        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, _room.GetRoomItemHandler().GetItem(CineBox + 40), 0, 0, 0, false, false, false));
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(null!, PlacedItem(CineBox + 40), 0, 0, 0, false, false, false));
         _client.Packets.Clear();
 
         Say(visitor, "go");

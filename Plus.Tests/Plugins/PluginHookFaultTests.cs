@@ -41,6 +41,54 @@ public sealed class PluginHookFaultTests
     }
 
     [Fact]
+    public async Task QuestionsToAPluginProcessHaveLinesOfTheirOwn()
+    {
+        await using var harness = await new PluginHarness(WideBudgets).Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+
+        await PluginHarness.Until(() => harness.Manager.HookLinesOf("watcher") is >= 2 and <= 4, "the plugin process has its lines");
+
+        for (var i = 0; i < 200; i++) {
+            Assert.Equal(new ChatDecision(false, "", $"!HELLO {i}"), events.PlayerChatting(42, 15, $"!hello {i}", Talk));
+        }
+
+        Assert.True(harness.Status("watcher").HooksAnswered >= 200);
+
+        await harness.Manager.RestartAsync();
+        await harness.WaitFor("watcher", PluginState.Active);
+
+        await PluginHarness.Until(() => harness.Manager.HookLinesOf("watcher") is >= 2 and <= 4, "the plugin process has its lines");
+        Assert.Equal(new ChatDecision(false, "", "!AGAIN"), events.PlayerChatting(42, 15, "!again", Talk));
+    }
+
+    [Fact]
+    public async Task MoreQuestionsAtTheSameTimeThanLinesAreAllAnswered()
+    {
+        await using var harness = await new PluginHarness(WideBudgets).Add("watcher").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerChatting(42, 15, "warm up", Talk);
+        const int Players = 12;
+        using var together = new Barrier(Players);
+        var wrong = 0;
+        var threads = Enumerable.Range(0, Players).Select(i => new Thread(() =>
+        {
+            together.SignalAndWait();
+
+            for (var n = 0; n < 50; n++) {
+                if (events.PlayerChatting(100 + i, 15 + i, $"!p{i} {n}", Talk) != new ChatDecision(false, "", $"!P{i} {n}")) {
+                    Interlocked.Increment(ref wrong);
+                }
+            }
+        })).ToList();
+
+        threads.ForEach(thread => thread.Start());
+        threads.ForEach(thread => thread.Join());
+
+        Assert.Equal(0, wrong);
+        Assert.Equal(0, harness.Status("watcher").HookTimeouts);
+    }
+
+    [Fact]
     public async Task HookClassesOfOnePluginKeepTheirOwnPlaceInTheOrder()
     {
         await using var harness = await new PluginHarness(WideBudgets).Add("keeper").Add("echo").Started();

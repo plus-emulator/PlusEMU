@@ -53,7 +53,7 @@ public sealed partial class WiredGlideConveyorTests
                 Assert.Equal(11, move.ToY);
                 Assert.Equal(500, move.Duration);
             });
-            var carry = Assert.Single(ReadPublication(packets).Where(move => move.Type == 0));
+            var carry = Assert.Single(ReadPublication(packets), move => move.Type == 0);
             Assert.Equal(startX + (pulse - 1) * step, carry.FromX);
             Assert.Equal(startX + pulse * step, carry.ToX);
             Assert.Equal("1.0", carry.FromZ);
@@ -201,7 +201,7 @@ public sealed partial class WiredGlideConveyorTests
                     order.Add(evt.Kind);
 
                     if (evt.Kind == WiredEventKind.Collision) {
-                        Assert.NotEmpty(ReadPublication(packets).Where(move => move.Type == 1));
+                        Assert.Contains(ReadPublication(packets), move => move.Type == 1);
                     }
                 };
             }

@@ -213,7 +213,7 @@ public sealed class DatabaseCollationTests
 
     private static async Task InDatabase(string options, Func<MySqlConnectionStringBuilder, string, MySqlConnection, Task> body)
     {
-        var server = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(SchemaMigrationDatabaseFactAttribute.Variable)) { Database = string.Empty };
+        var server = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require(SchemaMigrationDatabaseFactAttribute.Variable)) { Database = string.Empty };
         var schema = "collation_tests_" + Guid.NewGuid().ToString("N")[..12];
         using var root = new MySqlConnection(server.ConnectionString);
         root.Execute($"CREATE DATABASE `{schema}` {options}");

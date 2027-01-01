@@ -341,7 +341,7 @@ public sealed class MarketplaceCancellationDatabaseTests
         Assert.Equal(5, owner.Inventory.Furniture.GetItem(77)!.GroupId);
         var added = new Plus.Communication.Flash.FlashIncomingPacket { Buffer = Assert.Single(sent, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.FurniListAddComposer).Payload };
         Assert.Equal(1, added.ReadInt());
-        Assert.Equal(["0", "5", "b01010s21084", "84de00", "9844e7"], GroupFurniInventoryTests.Entry.Read(added).Strings);
+        Assert.Equal(["0", "5", "b01010s21084", "84de00", "9844e7"], Assert.IsType<string[]>(GroupFurniInventoryTests.Entry.Read(added).Strings));
     }
 
     internal static Plus.HabboHotel.Groups.IGroupManager GroupLook(int groupId)

@@ -119,6 +119,7 @@ public sealed class MonsterPlantProductTests
         Assert.Same(used.Plant, plant);
         Assert.False(plant.IsDead(Now));
         Assert.Equal(Now + MonsterPlant.GrownMaxWellbeing, plant.WellbeingUntil);
+        Assert.NotNull(world.Client.GetHabbo().Inventory);
         Assert.Null(world.Client.GetHabbo().Inventory.Furniture.GetItem(40));
         Assert.Equal(40, Int(world.Sent.Single(p => p.Header == ServerPacketHeader.FurniListRemoveComposer).Payload, 0));
         var status = world.Sent.Single(p => p.Header == ServerPacketHeader.PetStatusUpdateComposer).Payload;
@@ -323,6 +324,7 @@ public sealed class MonsterPlantProductTests
         var speeches = new List<RandomSpeech>();
         var user = room.GetRoomUserManager().DeployBot(new(21, room.RoomId, "pet", "stand", pet.Name, "", pet.Look, 1, 1, 0, 0, 0, 0, 0, 0,
             ref speeches, "", 0, 1, false, 0, false, 0), pet);
+        Assert.NotNull(user.BotAi);
         user.BotAi.OnSelfEnterRoom();
         user.UpdateNeeded = false;
 
@@ -340,8 +342,12 @@ public sealed class MonsterPlantProductTests
         public Task Use(int itemId, int petId) =>
             new ApplyHorseEffectEvent(Horses, Service).Parse(Room, Client, HabbiconTestSupport.Incoming(itemId, petId));
 
-        public void Stock(ItemDefinition definition) =>
+        public void Stock(ItemDefinition definition)
+        {
+            Assert.NotNull(Client.GetHabbo().Inventory);
             Assert.True(Client.GetHabbo().Inventory.Furniture.AddItem(new InventoryItem { Id = 40, OwnerId = 1, Definition = definition }));
+
+        }
 
         public Item Place(ItemDefinition definition)
         {

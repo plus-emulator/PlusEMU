@@ -21,7 +21,7 @@ public partial class PlacedFurniRoomTests
         Inventory(new InventoryItem { Id = 30, Definition = definition, ExtraData = new LegacyDataFormat { Data = "0" } });
         await PlaceObject().Parse(_room, _client, ClientPacket("30 1 1 0"));
 
-        var gate = _room.GetRoomItemHandler().GetItem(30);
+        var gate = PlacedItem(30);
         var added = Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectAddComposer);
         var body = new FlashIncomingPacket { Buffer = added.Body };
         Assert.Equal(gate.Id, body.ReadUInt());

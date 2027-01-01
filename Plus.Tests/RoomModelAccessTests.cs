@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MySqlConnector;
@@ -240,7 +241,7 @@ public sealed class RoomModelAccessTests
     internal sealed class ReaderConnection(DataTable data, Action? read) : DbConnection
     {
         private ConnectionState _state;
-        public override string ConnectionString { get; set; } = "room-model-memory";
+        [AllowNull] public override string ConnectionString { get; set => field = value ?? ""; } = "room-model-memory";
         public override string Database => "room-model-memory";
         public override string DataSource => "room-model-memory";
         public override string ServerVersion => "1";
@@ -255,7 +256,7 @@ public sealed class RoomModelAccessTests
     private sealed class ReaderCommand(DbConnection connection, DataTable data, Action? read) : DbCommand
     {
         private readonly MySqlParameterCollection _parameters = new MySqlCommand().Parameters;
-        public override string CommandText { get; set; } = "";
+        [AllowNull] public override string CommandText { get; set => field = value ?? ""; } = "";
         public override int CommandTimeout { get; set; }
         public override CommandType CommandType { get; set; }
         public override bool DesignTimeVisible { get; set; }

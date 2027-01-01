@@ -25,10 +25,10 @@ internal class MakeSayCommand : ITargetChatCommand
         }
         else {
             var message = CommandManager.MergeParams(parameters);
-            var targetUser = session.GetHabbo().CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(target.Id);
+            var targetUser = room.GetRoomUserManager().GetRoomUserByHabbo(target.Id);
 
             if (targetUser != null) {
-                if (targetUser.GetClient() != null && targetUser.GetClient().GetHabbo() != null) {
+                if (targetUser.GetClient()?.GetHabbo() != null) {
                     room.SendChat(receiver => new ChatComposer(targetUser.VirtualId, message, 0, targetUser.LastBubble, receiver));
                 }
             }

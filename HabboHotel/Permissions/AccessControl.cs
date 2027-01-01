@@ -2,13 +2,11 @@ using Plus.Core;
 using System.Collections.Frozen;
 using System.Data;
 using System.Text.Json;
-using Dapper;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Handshake;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
-using Plus.HabboHotel.Subscriptions;
 
 namespace Plus.HabboHotel.Permissions;
 
@@ -36,18 +34,13 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
     }
 
     public int StartOrder => 20;
-    private const string RolesSql = "SELECT id, slug, name, weight, security_level AS SecurityLevel, badge_code AS BadgeCode, is_staff AS IsStaff FROM roles";
-    private const string RolePermissionsSql = "SELECT role_id AS RoleId, permission_key AS PermissionKey FROM role_permissions";
-    private const string RoleLimitsSql = "SELECT role_id AS RoleId, limit_key AS LimitKey, value FROM role_limits";
-    private const string RegisterPermissionSql = "INSERT INTO acl_permissions (`key`, category, description, is_orphan) VALUES (@Key, @Category, @Description, 0) " +
-        "ON DUPLICATE KEY UPDATE category = @Category, description = @Description, is_orphan = 0";
 
     public async Task Start()
     {
         using var connection = _database.Connection();
-        var rows = (await connection.QueryAsync<RoleRow>(RolesSql).ConfigureAwait(false)).ToArray();
-        var permissions = (await connection.QueryAsync<RolePermissionRow>(RolePermissionsSql).ConfigureAwait(false)).ToArray();
-        var limits = (await connection.QueryAsync<RoleLimitRow>(RoleLimitsSql).ConfigureAwait(false)).ToArray();
+        var rows = (await AccessStore.RolesAsync(connection).ConfigureAwait(false)).ToArray();
+        var permissions = (await AccessStore.RolePermissionsAsync(connection).ConfigureAwait(false)).ToArray();
+        var limits = (await AccessStore.RoleLimitsAsync(connection).ConfigureAwait(false)).ToArray();
         var definitions = Definitions(rows);
 
         if (connection is System.Data.Common.DbConnection asyncConnection) {
@@ -58,10 +51,10 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         }
 
         using var transaction = connection.BeginTransaction();
-        await connection.ExecuteAsync("UPDATE acl_permissions SET is_orphan = 1", transaction: transaction).ConfigureAwait(false);
+        await AccessStore.MarkPermissionsOrphanedAsync(connection, transaction).ConfigureAwait(false);
 
         foreach (var permission in definitions) {
-            await connection.ExecuteAsync(RegisterPermissionSql, permission, transaction).ConfigureAwait(false);
+            await AccessStore.RegisterPermissionAsync(connection, transaction, permission).ConfigureAwait(false);
         }
 
         transaction.Commit();
@@ -73,16 +66,16 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         // Runtime mutations already hold this lock. Reload synchronously so publication stays on that thread.
         lock (_sync) {
             using var connection = _database.Connection();
-            var rows = connection.Query<RoleRow>(RolesSql).ToArray();
-            var permissions = connection.Query<RolePermissionRow>(RolePermissionsSql).ToArray();
-            var limits = connection.Query<RoleLimitRow>(RoleLimitsSql).ToArray();
+            var rows = AccessStore.Roles(connection).ToArray();
+            var permissions = AccessStore.RolePermissions(connection).ToArray();
+            var limits = AccessStore.RoleLimits(connection).ToArray();
             var definitions = Definitions(rows);
             connection.Open();
             using var transaction = connection.BeginTransaction();
-            connection.Execute("UPDATE acl_permissions SET is_orphan = 1", transaction: transaction);
+            AccessStore.MarkPermissionsOrphaned(connection, transaction);
 
             foreach (var permission in definitions) {
-                connection.Execute(RegisterPermissionSql, permission, transaction);
+                AccessStore.RegisterPermission(connection, transaction, permission);
             }
 
             transaction.Commit();
@@ -90,7 +83,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         }
     }
 
-    private PermissionDefinition[] Definitions(IEnumerable<RoleRow> rows) =>
+    private PermissionDefinition[] Definitions(IEnumerable<AccessStore.RoleRow> rows) =>
         PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).Concat(_extraKeys.Values.SelectMany(keys => keys))
             .DistinctBy(permission => permission.Key).ToArray();
 
@@ -129,8 +122,8 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         }
     }
 
-    private void Publish(IDbConnection connection, RoleRow[] rows, RolePermissionRow[] permissions,
-        RoleLimitRow[] limits, PermissionDefinition[] definitions)
+    private void Publish(IDbConnection connection, AccessStore.RoleRow[] rows, AccessStore.RolePermissionRow[] permissions,
+        AccessStore.RoleLimitRow[] limits, PermissionDefinition[] definitions)
     {
         var registry = definitions.Select(permission => permission.Key).ToArray();
         var roles = rows.ToFrozenDictionary(role => role.Id, role => new AccessRole(role.Id, role.Slug, role.Name, role.Weight,
@@ -226,7 +219,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
             var access = Resolve(userId);
 
             using (var connection = _database.Connection()) {
-                connection.Execute("UPDATE users FORCE INDEX(PRIMARY) SET `rank` = @securityLevel WHERE id = @userId", new { userId, securityLevel = access.SecurityLevel });
+                AccessStore.RefreshRank(connection, userId, access.SecurityLevel);
                 Prune(connection, userId);
             }
 
@@ -291,8 +284,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
                 return false;
             }
 
-            connection.Execute("INSERT INTO user_roles (user_id, role_id, granted_by, expires_at) VALUES (@targetId, @roleId, @actorId, @expiresAt) " +
-                "ON DUPLICATE KEY UPDATE granted_by = @actorId, expires_at = @expiresAt", new { targetId, roleId, actorId = actor.Id, expiresAt = expiresAt?.UtcDateTime }, transaction);
+            AccessStore.AssignRole(connection, transaction, targetId, roleId, actor.Id, expiresAt?.UtcDateTime);
 
             return true;
         });
@@ -304,14 +296,13 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
                 return false;
             }
 
-            var grantedBy = connection.QuerySingleOrDefault<int?>("SELECT granted_by FROM user_roles WHERE user_id = @targetId AND role_id = @roleId",
-                new { targetId, roleId }, transaction);
+            var grantedBy = AccessStore.RoleGrantor(connection, transaction, targetId, roleId);
 
             if (!AccessMutationPolicy.CanRevoke(actor.Id, targetId, actorAccess, targetAccess, Read(connection, targetId, transaction, roleId), role, grantedBy == actor.Id)) {
                 return false;
             }
 
-            return connection.Execute("DELETE FROM user_roles WHERE user_id = @targetId AND role_id = @roleId", new { targetId, roleId }, transaction) > 0;
+            return AccessStore.RevokeRole(connection, transaction, targetId, roleId);
         }, checkEdit: false);
 
     public bool SetOverride(Habbo actor, int targetId, string key, bool deny, string reason, DateTimeOffset? expiresAt = null) =>
@@ -322,9 +313,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
                 return false;
             }
 
-            connection.Execute("INSERT INTO user_permissions (user_id, permission_key, effect, granted_by, reason, expires_at) " +
-                "VALUES (@targetId, @key, @effect, @actorId, @reason, @expiresAt) ON DUPLICATE KEY UPDATE effect = @effect, granted_by = @actorId, reason = @reason, expires_at = @expiresAt",
-                new { targetId, key, effect = deny ? "deny" : "grant", actorId = actor.Id, reason, expiresAt = expiresAt?.UtcDateTime }, transaction);
+            AccessStore.SetOverride(connection, transaction, targetId, key, deny ? "deny" : "grant", actor.Id, reason, expiresAt?.UtcDateTime);
 
             return true;
         });
@@ -332,13 +321,13 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
     public bool RemoveOverride(Habbo actor, int targetId, string key) =>
         Mutate(actor, targetId, "permission.remove", new { key }, (connection, transaction, actorAccess, _) =>
         {
-            var effect = connection.QuerySingleOrDefault<string>("SELECT effect FROM user_permissions WHERE user_id = @targetId AND permission_key = @key", new { targetId, key }, transaction);
+            var effect = AccessStore.OverrideEffect(connection, transaction, targetId, key);
 
             if (effect == null || effect == "deny" && !AccessMutationPolicy.CanGrant(actorAccess, key, _registry)) {
                 return false;
             }
 
-            return connection.Execute("DELETE FROM user_permissions WHERE user_id = @targetId AND permission_key = @key", new { targetId, key }, transaction) > 0;
+            return AccessStore.RemoveOverride(connection, transaction, targetId, key);
         });
 
     private bool Mutate(Habbo actor, int targetId, string action, object payload, Func<IDbConnection, IDbTransaction, UserAccess, UserAccess, bool> mutation,
@@ -353,7 +342,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
             connection.Open();
             using var transaction = connection.BeginTransaction();
             // Serialize authorization with writes to either account, including concurrent administrative mutations.
-            var users = connection.Query<int>("SELECT id FROM users WHERE id IN @ids ORDER BY id FOR UPDATE", new { ids = new[] { actor.Id, targetId } }, transaction).ToArray();
+            var users = AccessStore.LockUsers(connection, transaction, actor.Id, targetId);
 
             if (users.Length != 2) {
                 return false;
@@ -367,9 +356,8 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
             }
 
             var resolved = Read(connection, targetId, transaction);
-            connection.Execute("UPDATE users SET `rank` = @securityLevel WHERE id = @targetId", new { targetId, securityLevel = resolved.SecurityLevel }, transaction);
-            connection.Execute("INSERT INTO acl_audit_log (actor_id, action, target_type, target_id, payload) VALUES (@actorId, @action, 'user', @targetId, @payload)",
-                new { actorId = actor.Id, action, targetId, payload = JsonSerializer.Serialize(payload) }, transaction);
+            AccessStore.UpdateRank(connection, transaction, targetId, resolved.SecurityLevel);
+            AccessStore.Audit(connection, transaction, actor.Id, action, targetId, JsonSerializer.Serialize(payload));
             transaction.Commit();
             Refresh(targetId);
 
@@ -384,42 +372,32 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
     {
         var assignments = new List<RoleAssignment> { new(_roles.Values.Single(role => role.Slug == "default")) };
 
-        foreach (var row in connection.Query<AssignmentRow>("SELECT role_id AS RoleId, expires_at AS ExpiresAt FROM user_roles WHERE user_id = @userId", new { userId }, transaction)) {
+        foreach (var row in AccessStore.Assignments(connection, userId, transaction)) {
             if (row.RoleId != withoutRole && _roles.TryGetValue(row.RoleId, out var role) && role.Slug != "default") {
                 assignments.Add(new(role, row.ExpiresAt));
             }
         }
 
-        var overrides = connection.Query<OverrideRow>("SELECT permission_key AS PermissionKey, effect, expires_at AS ExpiresAt FROM user_permissions WHERE user_id = @userId", new { userId }, transaction)
+        var overrides = AccessStore.Overrides(connection, userId, transaction)
             .Select(row => new UserPermissionOverride(row.PermissionKey, row.Effect == "deny", row.ExpiresAt));
-        var membership = connection.QuerySingleOrDefault<ClubMembershipRow>("SELECT " + ClubMembership.Columns + " FROM user_club_memberships WHERE user_id = @userId", new { userId }, transaction)?.ToMembership();
+        var membership = AccessStore.Membership(connection, userId, transaction)?.ToMembership();
 
         return UserAccess.Create(assignments, overrides, _registry, _clock, membership);
     }
 
     private void Prune(IDbConnection connection, int? userId = null)
     {
-        var filter = userId.HasValue ? " AND user_id = @userId" : string.Empty;
-        var parameters = new { now = _clock.GetUtcNow().UtcDateTime, userId };
+        var now = _clock.GetUtcNow().UtcDateTime;
 
         if (connection.State != ConnectionState.Open) {
             connection.Open();
         }
 
         using var transaction = connection.BeginTransaction();
-        connection.Execute("INSERT INTO acl_audit_log (actor_id, action, target_type, target_id, payload) " +
-            "SELECT NULL, 'role.expire', 'user', user_id, JSON_OBJECT('roleId', role_id) FROM user_roles WHERE expires_at <= @now" + filter,
-            parameters, transaction);
-        connection.Execute("INSERT INTO acl_audit_log (actor_id, action, target_type, target_id, payload) " +
-            "SELECT NULL, 'permission.expire', 'user', user_id, JSON_OBJECT('key', permission_key, 'effect', effect) FROM user_permissions WHERE expires_at <= @now" + filter,
-            parameters, transaction);
-        connection.Execute("DELETE FROM user_roles WHERE expires_at <= @now" + filter, parameters, transaction);
-        connection.Execute("DELETE FROM user_permissions WHERE expires_at <= @now" + filter, parameters, transaction);
+        AccessStore.Expire(connection, transaction, now, userId);
 
         if (!userId.HasValue) {
-            connection.Execute("UPDATE users u SET u.`rank` = GREATEST(@defaultSecurity, COALESCE((SELECT MAX(r.security_level) FROM user_roles ur JOIN roles r ON r.id = ur.role_id " +
-                "WHERE ur.user_id = u.id AND (ur.expires_at IS NULL OR ur.expires_at > @now)), @defaultSecurity))",
-                new { parameters.now, defaultSecurity = _roles.Values.Single(role => role.Slug == "default").SecurityLevel }, transaction);
+            AccessStore.RebuildRanks(connection, transaction, now, _roles.Values.Single(role => role.Slug == "default").SecurityLevel);
         }
 
         transaction.Commit();
@@ -452,30 +430,4 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         }
     }
     private sealed record CachedAccess(Habbo Habbo, UserAccess Access);
-    private sealed class RoleRow
-    {
-        public int Id { get; set; }
-        public string Slug { get; set; } = ""; public string Name { get; set; } = ""; public int Weight { get; set; }
-        public int SecurityLevel { get; set; }
-        public string BadgeCode { get; set; } = ""; public bool IsStaff { get; set; }
-    }
-    private sealed class RolePermissionRow
-    {
-        public int RoleId { get; set; }
-        public string PermissionKey { get; set; } = "";
-    }
-    private sealed class RoleLimitRow
-    {
-        public int RoleId { get; set; }
-        public string LimitKey { get; set; } = ""; public int Value { get; set; }
-    }
-    private sealed class AssignmentRow
-    {
-        public int RoleId { get; set; }
-        public DateTimeOffset? ExpiresAt { get; set; }
-    }
-    private sealed class OverrideRow
-    {
-        public string PermissionKey { get; set; } = ""; public string Effect { get; set; } = ""; public DateTimeOffset? ExpiresAt { get; set; }
-    }
 }

@@ -5,6 +5,34 @@ namespace Plus.Tests.Plugins;
 
 public sealed class WireFormatTests
 {
+    private readonly record struct NestedBody(int Value) : IWireBody<NestedBody>
+    {
+        public void Write(WireWriter writer)
+        {
+            writer.WriteInt32(Value);
+            writer.WriteBytes(WireCodec.Encode(new Ping(17)));
+        }
+
+        public static NestedBody Read(ref WireReader reader)
+        {
+            var value = reader.ReadInt32();
+            Assert.Equal(new Ping(17), WireCodec.Decode<Ping>(reader.ReadBytes()));
+
+            return new(value);
+        }
+    }
+
+    [Fact]
+    public void NestedEncodingKeepsEarlierAndOuterMessagesIntact()
+    {
+        var first = WireCodec.Encode(new Ping(23));
+        var nested = WireCodec.Encode(new NestedBody(42));
+        WireCodec.Encode(new Ping(29));
+
+        Assert.Equal(new Ping(23), WireCodec.Decode<Ping>(first));
+        Assert.Equal(new NestedBody(42), WireCodec.Decode<NestedBody>(nested));
+    }
+
     [Fact]
     public void EveryValueTypeReadsBackWhatWasWritten()
     {
@@ -220,6 +248,13 @@ public sealed class WireFormatTests
         bytes[4] = 99;
 
         Assert.Throws<WireFormatException>(() => WireCodec.Decode<HookResult>(bytes));
+    }
+
+    [Fact]
+    public void AQuestionOnALineAndTheTokenOfTheLinesKeepTheirValues()
+    {
+        AssertRoundTrip(new Hook(12, 1, 2, 3, [4]) { After = 9_000_000_000 }, m => Assert.Equal((9_000_000_000UL, (byte)4), (m.After, m.Body[0])));
+        AssertRoundTrip(new HookLinesReady([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]), m => Assert.Equal(16, m.Token.Length));
     }
 
     private static void AssertRoundTrip<T>(T message, Action<T> check) where T : IWireBody<T>

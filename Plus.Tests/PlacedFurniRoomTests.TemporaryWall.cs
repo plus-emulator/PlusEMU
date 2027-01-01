@@ -27,7 +27,7 @@ public partial class PlacedFurniRoomTests
         Viewer();
         _client.Packets.Clear();
         Assert.True(SpawnTemporaryWall(template, new(Altitude: altitude, OffsetX: x, OffsetY: y, OffsetAltitudeHundredths: z)));
-        var copy = Assert.Single(_room.GetRoomItemHandler().GetWall.Where(item => item.IsTemporary));
+        var copy = Assert.Single(_room.GetRoomItemHandler().GetWall, item => item.IsTemporary);
         Assert.Equal(expected, copy.WallCoordinates);
         Assert.Equal("1", copy.LegacyDataString);
         Assert.Equal(TemporaryItemIds.First, BuildersClubItemIds.ToWire(copy.Id));
@@ -65,7 +65,7 @@ public partial class PlacedFurniRoomTests
         Assert.Null(_room.GetRoomItemHandler().GetItem(wall.Id));
         Assert.Same(floor, _room.GetRoomItemHandler().GetItem(floor.Id));
         Assert.True(SpawnTemporaryWall(template, new()));
-        Assert.Equal(TemporaryItemIds.First + 1, BuildersClubItemIds.ToWire(Assert.Single(_room.GetRoomItemHandler().GetWall.Where(item => item.IsTemporary)).Id));
+        Assert.Equal(TemporaryItemIds.First + 1, BuildersClubItemIds.ToWire(Assert.Single(_room.GetRoomItemHandler().GetWall, item => item.IsTemporary).Id));
     }
 
     [Fact]
@@ -73,12 +73,12 @@ public partial class PlacedFurniRoomTests
     {
         var template = TemporaryWallTemplate();
         Assert.True(SpawnTemporaryWall(template, new()));
-        var old = Assert.Single(_room.GetRoomItemHandler().GetWall.Where(item => item.IsTemporary));
+        var old = Assert.Single(_room.GetRoomItemHandler().GetWall, item => item.IsTemporary);
         _room.GetRoomItemHandler().LoadFurniture([template]);
         Assert.False(_room.GetRoomItemHandler().OwnsTemporary(old));
         Assert.Null(old.GetRoom());
         Assert.True(SpawnTemporaryWall(template, new()));
-        var fresh = Assert.Single(_room.GetRoomItemHandler().GetWall.Where(item => item.IsTemporary));
+        var fresh = Assert.Single(_room.GetRoomItemHandler().GetWall, item => item.IsTemporary);
         Assert.Equal(TemporaryItemIds.First, BuildersClubItemIds.ToWire(fresh.Id));
         Assert.NotSame(old, fresh);
     }
@@ -145,7 +145,7 @@ public partial class PlacedFurniRoomTests
     {
         var template = TemporaryWallTemplate();
         Assert.True(SpawnTemporaryWall(template, new()));
-        var id = Assert.Single(_room.GetRoomItemHandler().GetWall.Where(item => item.IsTemporary)).Id;
+        var id = Assert.Single(_room.GetRoomItemHandler().GetWall, item => item.IsTemporary).Id;
         var holder = new WiredVariableStoredHolder(new(900, WiredVariableTarget.Furni, unchecked((int)id)), "wall", new(42, null, null));
         var page = new WiredVariableHolderPage(1, 0, 10, [holder]);
         var packet = new Plus.Communication.Packets.Outgoing.WiredVariables.WiredVariableHoldersPageComposer("custom:900", page, 0, 0, false);

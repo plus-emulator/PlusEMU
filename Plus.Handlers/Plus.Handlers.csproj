@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Plus.Communication</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <HandlerRoot>..\</HandlerRoot>
+  </PropertyGroup>
+
+  <Import Project="HandlerSources.props" />
+  <Import Project="..\Plus.Protocol\ProtocolSources.props" />
+
+  <ItemGroup>
+    <Compile Include="@(HandlerSource)" />
+    <Compile Remove="@(ProtocolSource->'..\%(Identity)')" />
+    <InternalsVisibleTo Include="Plus Emulator" />
+    <InternalsVisibleTo Include="Plus.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="HabboEncryption">
+      <HintPath>..\Resources\libs\HabboEncryption.dll</HintPath>
+    </Reference>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Plus.Game\Plus.Game.csproj" />
+    <ProjectReference Include="..\Plus.Domain\Plus.Domain.csproj" />
+    <ProjectReference Include="..\Plus.Protocol\Plus.Protocol.csproj" />
+    <ProjectReference Include="..\Plus.Transport\Plus.Transport.csproj" />
+  </ItemGroup>
+
+</Project>

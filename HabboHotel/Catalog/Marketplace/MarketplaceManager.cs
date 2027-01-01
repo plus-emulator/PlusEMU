@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Database;
 using Plus.HabboHotel.Groups;
@@ -46,8 +45,7 @@ public class MarketplaceManager : IMarketplaceManager
         }
 
         using var connection = _database.Connection();
-        var totals = connection.QuerySingleOrDefault<MarketTotals>(
-            "SELECT avgprice AS AveragePrice,sold AS Sold FROM catalog_marketplace_data WHERE sprite=@spriteId LIMIT 1", new { spriteId });
+        var totals = MarketplaceReadStore.Totals(connection, spriteId);
         num = totals?.AveragePrice ?? 0;
         num2 = totals?.Sold ?? 0;
         MarketAverages.Add(spriteId, num);
@@ -97,21 +95,8 @@ public class MarketplaceManager : IMarketplaceManager
     public MarketplaceOwnOffers OwnOffers(int userId)
     {
         using var connection = _database.Connection();
-        var rows = connection.Query<OwnOfferRow>(
-            """
-            SELECT o.listed_at AS ListedAt,o.state AS State,o.offer_id AS OfferId,o.sprite_id AS SpriteId,o.total_price AS TotalPrice,
-                o.limited_number AS LimitedNumber,o.limited_stack AS LimitedStack,o.item_type AS ItemType,o.extra_data AS ExtraData,
-                COALESCE(a.average_price,0) AS AveragePrice,s.sold_at AS SoldAt
-            FROM catalog_marketplace_offers o LEFT JOIN (
-                SELECT sprite_id,item_type,LEAST(2147483647,CEILING(SUM(total_price)/NULLIF(SUM(sold),0))) AS average_price
-                FROM marketplace_daily_sales WHERE sale_date>=@averageStart AND sale_date<=@today GROUP BY item_type,sprite_id
-            ) a ON a.sprite_id=o.sprite_id AND a.item_type=CASE WHEN o.limited_number>0 THEN 3 ELSE o.item_type END
-            LEFT JOIN marketplace_sales s ON s.offer_id=o.offer_id WHERE o.user_id=@userId ORDER BY o.offer_id
-            """,
-            new { userId, averageStart = _time.GetUtcNow().UtcDateTime.Date.AddDays(-6), today = _time.GetUtcNow().UtcDateTime.Date }).ToArray();
-        var accumulated = connection.ExecuteScalar<int?>(
-            "SELECT SUM(`asking_price`) FROM `catalog_marketplace_offers` WHERE `state` = 2 AND `user_id` = @userId",
-            new { userId }) ?? 0;
+        var (rows, accumulated) = MarketplaceReadStore.OwnOffers(connection, userId,
+            _time.GetUtcNow().UtcDateTime.Date.AddDays(-6), _time.GetUtcNow().UtcDateTime.Date);
         var now = _time.GetUtcNow();
         var offers = rows.Select(row =>
         {
@@ -138,22 +123,6 @@ public class MarketplaceManager : IMarketplaceManager
         }).ToArray();
 
         return new(accumulated, offers);
-    }
-
-    // Column types as MariaDB stores them; the state enum arrives as text.
-    private sealed class OwnOfferRow
-    {
-        public DateTimeOffset? ListedAt { get; set; }
-        public string State { get; set; } = "";
-        public uint OfferId { get; set; }
-        public int SpriteId { get; set; }
-        public int TotalPrice { get; set; }
-        public int LimitedNumber { get; set; }
-        public int LimitedStack { get; set; }
-        public int ItemType { get; set; }
-        public string ExtraData { get; set; } = "";
-        public int AveragePrice { get; set; }
-        public DateTimeOffset? SoldAt { get; set; }
     }
 
     // A NULL listing time is unknown and counts as expired; far-future listings clamp to the int wire range instead of overflowing.
@@ -207,6 +176,4 @@ public class MarketplaceManager : IMarketplaceManager
                 return Task.FromResult(true);
             }
     }
-
-    private sealed record MarketTotals(int AveragePrice, int Sold);
 }

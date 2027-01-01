@@ -2,11 +2,13 @@
 
 This is an in-memory microbenchmark of the real RoomUserManager, Room.SendPacket,
 RoomUser.Chat, UserUpdateComposer, Flash packet factory and GameClient.Send paths.
-It does not start a hotel, use a database or open sockets. The callback accepts
-encoded bytes in memory. All workloads retain 500 entities; bot cases add one
-observer where indicated. The bot movement fixture has no AI timer and uses
-precomputed paths, so it measures manager movement rather than pathfinding or
-GenericBot target selection.
+It does not start a hotel, use a database or open sockets. The harness selects
+`SendOwned` during setup when available. Older builds use `SendCallback`.
+Both accept encoded bytes in memory. All workloads retain 500 entities. Bot cases add one
+observer where indicated. The movement fixture has no AI timer. Both walking cases call
+`MoveTo` inside the timed work. The single cycle includes setup and navigation.
+Only the two-cycle case checks that each bot reaches the next tile.
+The chat case includes queuing head turns. It does not process them.
 
 ## Run
 
@@ -27,10 +29,11 @@ preserves their real indexed occupancy and verifies every bot moved each time.
 It includes fixture path setup and a movement check. Timing on this shared VPS
 varies; allocation totals are the more stable result.
 
-The baseline is commit 220e5ec0. To reproduce it with exactly the same harness:
+Use commit `92f467baf` to compare the current send paths with the same fixture.
+The small chat case checks the encoded header, message, sender order and total deliveries.
 
 ```bash
-git worktree add --detach /tmp/plusemu-room-performance-baseline 220e5ec0
+git worktree add --detach /tmp/plusemu-room-performance-baseline 92f467baf
 mkdir -p /tmp/plusemu-room-performance-baseline/Plus.Tests/Performance
 cp Plus.Tests/Performance/RoomPerformanceBenchmarks.cs \
   /tmp/plusemu-room-performance-baseline/Plus.Tests/Performance/
@@ -42,20 +45,18 @@ DOTNET_TieredCompilation=0 PLUSEMU_ROOM_BENCHMARK=/tmp/room-performance-baseline
   --filter FullyQualifiedName~RoomPerformanceBenchmarks
 ```
 
-Run the two benchmarks sequentially without concurrent builds. The solution maps
-the emulator to x86, which can overwrite test dependencies with an assembly the
-Linux test host cannot load. Rebuild the test project with Platform=AnyCPU after
-building the solution. The solution's example plugin also needs the existing
-PLUS_EMULATOR_HOME setting to find the emulator assembly:
+Run benchmarks sequentially without concurrent builds. Use the same platform
+for the solution and the test host. The server build leaves the machine's
+environment variables unchanged.
 
 ```bash
-PLUS_EMULATOR_HOME="$PWD/bin/Release/net11.0" \
-  dotnet build 'Plus Emulator.sln' -c Release
+dotnet build 'Plus Emulator.sln' -c Release -p:Platform="Any CPU"
 ```
 
-## Recorded comparison
+## Historical comparison
 
-.NET 10.0.12, Release, AnyCPU, tiered compilation disabled, 20 warmups per workload.
+The original comparison used baseline `220e5ec0` and an older fixture.
+Its results belong to .NET 10.0.12, Release, AnyCPU, tiered compilation disabled, 20 warmups per workload.
 Times are milliseconds per operation; allocations are bytes per operation.
 
 | Workload | Baseline ms | Fixed ms | Baseline bytes | Fixed bytes |
@@ -96,19 +97,19 @@ microbenchmark observations, not a guarantee of live room tick duration.
 - Direct and broadcast sends use owned byte arrays. The old direct send returned
   its recyclable stream to the pool before TCP completion, and a regression test
   proves the pending bytes were overwritten on the baseline. The owned copy adds
-  roughly 18 KB to a standalone 500-avatar send. SocketAsyncEventArgs is disposed
-  on synchronous completion or its async Completed event. The WebSocket adapter
-  reports no pending event-args operation after copying into its queue.
+  roughly 18 KB to a standalone 500-avatar send. The TCP and WebSocket adapters
+  accept the owned memory directly. Callers that use `SocketAsyncEventArgs`
+  release it on synchronous completion or its async `Completed` event.
 - RoomUser.GetClient already caches the real client and returns immediately for
   bots; no registry/cache redesign was needed. Square lookup already uses the
   occupancy index; the empty-square list allocation is unchanged and owned by
   the separate map worker.
 - Disabled Debug logging no longer formats a string per recipient. The benchmark
   has no configured logging targets. Enabled Debug/Trace console/file I/O is not
-  measured; the checked-in config enables Trace, so that can still add cost. One
-  event-args object and one transport send per recipient remain necessary here.
-  WsSessionProxy still copies the encoded bytes for each recipient; that copy
-  and the WebSocket library queue/framing cost are outside these timings.
+  measured. The checked-in config enables Trace, so that can still add cost.
+  The recorded comparison used one event-args object per recipient.
+  The current harness passes shared encoded bytes to each recipient.
+  The WebSocket framing and queue costs remain outside these timings.
 - Temporary bots no longer restore/capture/zero walkability bytes while
   walking or in fallback removal. UpdateUserMovement still maintains occupancy.
   Ordinary bots/users keep their existing reservations. The roaming worker owns
@@ -118,7 +119,7 @@ microbenchmark observations, not a guarantee of live room tick duration.
 
 RoomBroadcastTests checks 500-recipient wire bytes, revision headers, factory and
 client-header isolation, changed-state rebroadcasts, buffer stability after pool
-reuse, synchronous/WebSocket/TCP completion behavior, bot/pet preferences and
+reuse, owned sends, callback completion behavior, bot/pet preferences and
 bubbles, rights-only filtering, status flags, 500 overlapping committed steps,
 and ordinary-bot/fallback-removal reservation controls. Three tests fail through
 the original baseline call paths: 500 compositions instead of two revision
@@ -183,3 +184,13 @@ identical records; all room callbacks execute outside the item navigation lock.
 Search and furniture reports include process CPU mean as well as wall-time
 percentiles so scheduling delays on a busy shared host remain visible. CPU mean
 includes runtime/GC work and is not a replacement for the wall-time targets.
+
+## Concurrent Wired rooms
+
+Set `PLUSEMU_WIRED_ROOM_BENCHMARK` to a writable CSV path. Run
+`dotnet test Plus.Tests -c Release --no-build --filter FullyQualifiedName~MeasureConcurrentConveyorRooms`.
+Each column after `slowest_ms` records the work time for one room.
+`all_rooms_ms` includes scheduling and waiting for every room to finish.
+Each room advances a conveyor and checks its rider, tiles and pending work.
+The clock is simulated. The fixture captures packets in memory and excludes
+sockets, database calls and the live room scheduler.

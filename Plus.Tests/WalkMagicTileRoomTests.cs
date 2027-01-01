@@ -69,6 +69,28 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void SeatStatusUsesTheCurrentItemsOnTheTile()
+    {
+        var map = _room.GetGameMap();
+        var user = Viewer(1, 1);
+        var seat = Add(10, 1, 1, z: .25, height: .5, seat: true);
+        var snapshot = map.GetAllRoomItemForSquare(1, 1);
+        Assert.Same(seat, Assert.Single(snapshot));
+        snapshot.Clear();
+
+        _room.GetRoomUserManager().UpdateUserStatus(user, false);
+
+        Assert.True(user.HasStatus("sit"));
+        Assert.Equal(.25, user.Z);
+        Assert.True(_room.GetRoomItemHandler().SetFloorItem(seat, 2, 1, 0));
+        _room.GetRoomUserManager().UpdateUserStatus(user, false);
+
+        Assert.False(user.HasStatus("sit"));
+        Assert.Equal(0, user.Z);
+        Assert.Empty(map.GetAllRoomItemForSquare(1, 1));
+    }
+
+    [Fact]
     public void WalkTileOverridesRaisedFurnitureBlockedBridgeAndSeatPosture()
     {
         Add(10, 1, 1, z: 5, height: 1, stackable: false);
@@ -426,6 +448,7 @@ public partial class PlacedFurniRoomTests
         Set("_roomItemHandling", new RoomItemHandling(_room, store, TestRoomItemMetadataStore.Instance, TestGameClientManager.Empty, TestLanguageManager.RoomItems, TestItemRuntime.Interactors, TestItemRuntime.Travel, TestItemRuntime.Rewards));
         _room.GetRoomItemHandler().LoadFurniture([ItemLoader.ReadRoomItem(row, RoomId, definition)]);
         var tile = _room.GetRoomItemHandler().GetItem(10);
+        Assert.NotNull(tile);
         Assert.Equal("200;1", tile.LegacyDataString);
         typeof(RoomItemHandling).GetMethod("SaveFurniture", BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(_room.GetRoomItemHandler(), null);
@@ -435,7 +458,7 @@ public partial class PlacedFurniRoomTests
         // The persistent prefix and physical altitude survive another real room load.
         row["extra_data"] = saved.ExtraData!;
         _room.GetRoomItemHandler().LoadFurniture([ItemLoader.ReadRoomItem(row, RoomId, definition)]);
-        Assert.Equal("200;1", _room.GetRoomItemHandler().GetItem(10).LegacyDataString);
+        Assert.Equal("200;1", Assert.IsType<Item>(_room.GetRoomItemHandler().GetItem(10)).LegacyDataString);
     }
 
 
@@ -738,7 +761,7 @@ public partial class PlacedFurniRoomTests
         var map = _room.GetGameMap();
         var wired = _room.GetWired();
         var engine = typeof(WiredComponent).GetField("_engine", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(wired)!;
-        var wiredSync = engine.GetType().GetField("_sync", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(engine)!;
+        var wiredSync = (Lock)engine.GetType().GetField("_sync", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(engine)!;
         using var wiredHeld = new ManualResetEventSlim();
         using var sending = new ManualResetEventSlim();
         using var moving = new ManualResetEventSlim();
@@ -759,7 +782,7 @@ public partial class PlacedFurniRoomTests
             }
 
             // Bound the failed case, but exercise the real lock and disconnect cleanup path.
-            if (!Monitor.TryEnter(wiredSync, TimeSpan.FromSeconds(5))) {
+            if (!wiredSync.TryEnter(TimeSpan.FromSeconds(5))) {
                 return false;
             }
 
@@ -768,7 +791,7 @@ public partial class PlacedFurniRoomTests
                 cleanupCompleted = true;
             }
             finally {
-                Monitor.Exit(wiredSync);
+                wiredSync.Exit();
             }
 
             return false;
@@ -1007,7 +1030,7 @@ public partial class PlacedFurniRoomTests
         await flush.WaitAsync(TimeSpan.FromSeconds(15));
         map.FlushPlacementUpdates();
         Assert.False(sendUnderLock);
-        var entry = Assert.Single(_client.Packets.Where(packet => packet.Header == ServerPacketHeader.HeightMapComposer));
+        var entry = Assert.Single(_client.Packets, packet => packet.Header == ServerPacketHeader.HeightMapComposer);
         var full = new FlashIncomingPacket { Buffer = entry.Body.ToArray() };
         Assert.Equal(4, full.ReadInt());
         Assert.Equal(16, full.ReadInt());

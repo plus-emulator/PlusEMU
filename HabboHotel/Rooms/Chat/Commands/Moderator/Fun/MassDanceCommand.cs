@@ -38,9 +38,7 @@ internal class MassDanceCommand : IChatCommand
                     continue;
                 }
 
-                if (u.CarryItemId > 0) {
-                    u.CarryItemId = 0;
-                }
+                u.Hand.HideForDance();
 
                 u.DanceId = danceId;
                 room.SendPacket(new DanceComposer(u.VirtualId, danceId));

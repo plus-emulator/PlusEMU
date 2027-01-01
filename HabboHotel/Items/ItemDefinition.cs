@@ -70,8 +70,18 @@ public class ItemDefinition
     public string CustomParams { get; set; } = string.Empty;
 
     public int Modes { get; set; }
-    public List<int> VendingIds { get; set; } = new();
-    public List<double> AdjustableHeights { get; set; } = new();
+    private List<int>? _vendingIds;
+    public List<int> VendingIds
+    {
+        get => LazyInitializer.EnsureInitialized(ref _vendingIds);
+        set => Volatile.Write(ref _vendingIds, value);
+    }
+    private List<double>? _adjustableHeights;
+    public List<double> AdjustableHeights
+    {
+        get => LazyInitializer.EnsureInitialized(ref _adjustableHeights);
+        set => Volatile.Write(ref _adjustableHeights, value);
+    }
     public int EffectId { get; set; }
 
     /// TODO @80O: Should be removed, use unique interaction name instead.

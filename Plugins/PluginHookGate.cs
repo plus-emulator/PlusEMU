@@ -23,7 +23,7 @@ internal interface IWiredPluginLayer
         return false;
     }
 
-    HookOutcome Ask(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer, ushort handler = 0);
+    HookOutcome Ask(string pluginId, ushort type, byte[] payload, HookScope scope, out byte[] answer, ushort handler = 0);
 
     void EndProcessOf(string pluginId, string reason);
 }

@@ -265,6 +265,12 @@ public sealed class ClaimLedger
         for (var member = Head[slot]; member != null; member = member.Next) {
             if (Counts(member, excludingGroup, departing)) {
                 result |= member.Walking ? TargetOccupancy.Walking : TargetOccupancy.Stationary;
+
+                // Once every kind present on the slot is accounted for, more members cannot add a flag.
+                if (result == (TargetOccupancy.Walking | TargetOccupancy.Stationary)
+                    || StationaryCount[slot] == 0 || StationaryCount[slot] == Count[slot]) {
+                    break;
+                }
             }
         }
 
@@ -274,6 +280,7 @@ public sealed class ClaimLedger
             for (var member = OffGraphHead[tile]; member != null; member = member.Next) {
                 if (Counts(member, excludingGroup, departing)) {
                     result |= TargetOccupancy.OffGraph;
+                    break;
                 }
             }
         }

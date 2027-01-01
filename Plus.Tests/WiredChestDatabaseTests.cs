@@ -144,8 +144,8 @@ public sealed class WiredChestDatabaseTests
         var requests = new[] { 1, 2 }.Select(user => fixture.Request(user, 100, 101) with
         { Wired = true, Reward = [new(10), new(1, new(false, 44))] }).ToArray();
         var results = await Task.WhenAll(requests.Select(request => Task.Run(() => fixture.Store.Transfer(request))));
-        Assert.Single(results.Where(result => result.Succeeded));
-        Assert.Single(results.Where(result => result.Failure == WiredChestFailure.FundsGone));
+        Assert.Single(results, result => result.Succeeded);
+        Assert.Single(results, result => result.Failure == WiredChestFailure.FundsGone);
         Assert.Equal(0, fixture.Connection.QuerySingle<int>("SELECT coins FROM wired_chests WHERE item_id=101"));
         Assert.Equal(210, fixture.Connection.QuerySingle<int>("SELECT SUM(credits) FROM users"));
         Assert.Equal(0, fixture.Connection.QuerySingle<int>("SELECT COUNT(*) FROM items WHERE chest_item_id=100"));
@@ -314,6 +314,14 @@ public sealed class WiredChestDatabaseTests
             Definitions = new(() => new() { [1] = new() { Id = 1, SpriteId = 44, AllowTrade = true, Type = ItemType.Floor } });
             Store = new(Database, Definitions);
         }
+
+        public void PrepareRoomFurniture() => Connection.Execute("""
+            ALTER TABLE items ADD x INT DEFAULT 1, ADD y INT DEFAULT 1, ADD z DOUBLE DEFAULT 0, ADD rot INT DEFAULT 0, ADD wall_pos TEXT;
+            CREATE TABLE items_groups(id INT UNSIGNED PRIMARY KEY, group_id INT);
+            CREATE TABLE items_builders_club(item_id INT UNSIGNED PRIMARY KEY, user_id INT);
+            ALTER TABLE wired_item_configurations ADD schema_version INT NOT NULL DEFAULT 2;
+            """);
+
         public Item Chest(uint id, uint owner, WiredChestKind kind, bool starter = false)
         {
             Connection.Execute("INSERT INTO items(id,user_id,room_id,base_item,extra_data) VALUES (@id,@owner,42,99,'')", new { id, owner });

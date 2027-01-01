@@ -7,7 +7,6 @@ using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.Instance;
 using Plus.HabboHotel.Rooms.PathFinding;
-using Plus.HabboHotel.Users.Effects;
 using Xunit;
 
 namespace Plus.Tests;
@@ -18,7 +17,7 @@ public partial class PlacedFurniRoomTests
     private RoomUser JoinableActor(int x = 0)
     {
         var actor = ExecutorActor(x, 1);
-        Assert.IsType<EffectsComponent>(_client.GetHabbo().Effects).Init(_client.GetHabbo());
+        OwnerEffects.Init(_client.GetHabbo());
 
         return actor;
     }
@@ -106,7 +105,7 @@ public partial class PlacedFurniRoomTests
             TeamHeaders());
         Assert.Equal(1, PacketBody(ServerPacketHeader.YouArePlayingGameComposer).Single());
         Assert.Equal([(10, "1")], DataItems(PacketBody(ServerPacketHeader.ObjectsDataUpdateComposer)));
-        Assert.Equal(effect, _client.GetHabbo().Effects.CurrentEffect);
+        Assert.Equal(effect, OwnerEffects.CurrentEffect);
         Assert.Equal("1", gate.LegacyDataString);
     }
 
@@ -124,7 +123,7 @@ public partial class PlacedFurniRoomTests
         StepTo(actor, 2);
 
         Assert.Equal(Team.None, actor.Team);
-        Assert.Equal(0, _client.GetHabbo().Effects.CurrentEffect);
+        Assert.Equal(0, OwnerEffects.CurrentEffect);
         Assert.Equal("0", blue.LegacyDataString);
         Assert.Equal("0", red.LegacyDataString);
         Assert.Equal([ServerPacketHeader.YouArePlayingGameComposer, ServerPacketHeader.ObjectsDataUpdateComposer, ServerPacketHeader.AvatarEffectComposer],
@@ -145,7 +144,7 @@ public partial class PlacedFurniRoomTests
         StepTo(actor, 2);
 
         Assert.Equal(Team.None, actor.Team);
-        Assert.Equal(0, _client.GetHabbo().Effects.CurrentEffect);
+        Assert.Equal(0, OwnerEffects.CurrentEffect);
     }
 
     [Fact]
@@ -256,13 +255,13 @@ public partial class PlacedFurniRoomTests
         var actor = JoinableActor();
         StepTo(actor, 2);
         Assert.Equal(Team.Blue, actor.Team);
-        Assert.Equal(42, _client.GetHabbo().Effects.CurrentEffect);
+        Assert.Equal(42, OwnerEffects.CurrentEffect);
         _client.Packets.Clear();
 
         _room.GetFreeze().StartGame();
 
         Assert.Equal(Team.None, actor.Team);
-        Assert.Equal(0, _client.GetHabbo().Effects.CurrentEffect);
+        Assert.Equal(0, OwnerEffects.CurrentEffect);
         Assert.Equal("0", freezeGate.LegacyDataString);
         Assert.Equal("0", banzaiGate.LegacyDataString);
         Assert.Equal(0, PacketBody(ServerPacketHeader.YouArePlayingGameComposer).Single());
@@ -279,7 +278,7 @@ public partial class PlacedFurniRoomTests
         _room.GetBanzai().BanzaiStart();
 
         Assert.Equal(Team.Blue, actor.Team);
-        Assert.Equal(35, _client.GetHabbo().Effects.CurrentEffect);
+        Assert.Equal(35, OwnerEffects.CurrentEffect);
         Assert.Equal("1", gate.LegacyDataString);
     }
 }

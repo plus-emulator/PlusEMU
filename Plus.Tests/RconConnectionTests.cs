@@ -9,6 +9,7 @@ using Microsoft.Extensions.Time.Testing;
 using Plus.Communication.RCON;
 using Plus.Communication.RCON.Commands;
 using Plus.Communication.RCON.Commands.User;
+using Plus.Core.Composition;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Grants;
 using Xunit;
@@ -650,7 +651,7 @@ public sealed class RconConnectionTests
     public void TheServiceScanRegistersOnlyRconCommandsThatTheContainerCanMake()
     {
         var collection = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
-        typeof(Program).GetMethod("AddDefaultRules", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null, [collection, typeof(Program).Assembly]);
+        collection.AddGameServiceTypes();
 
         var commands = collection.Select(service => service.ServiceType).Where(type => type.IsClass && typeof(IRconCommand).IsAssignableFrom(type)).Distinct().ToList();
 

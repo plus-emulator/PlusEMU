@@ -17,7 +17,7 @@ public class ItemDataManagerLoadTests
     [InlineData(1, true)]
     [InlineData(0, false)]
     [InlineData(null, false)]
-    public void FurnitureBooleanCellsSupportNativeAndLegacyValues(object value, bool expected) =>
+    public void FurnitureBooleanCellsSupportNativeAndLegacyValues(object? value, bool expected) =>
         Assert.Equal(expected, FurnitureNumbers.BooleanFromCell(value));
 
     [Fact]
@@ -208,6 +208,33 @@ public class ItemDataManagerLoadTests
         Assert.Same(loaded[3], manager.Items[3]);
         Assert.Equal((InteractionType.Football, "tfadd_ball", true), (manager.Items[4].InteractionType, manager.Items[4].InteractionName, manager.Items[4].Walkable));
         Assert.Equal(4u, manager.Gifts[16]);
+    }
+
+    [Fact]
+    public void StreamedDefinitionsKeepIndependentListsAndOptionalFields()
+    {
+        var manager = new ItemDataManager(new RecordingLogger(), null!);
+        var table = CreateFurnitureTable(typeof(object));
+        table.Columns.Add("custom_params", typeof(string));
+        table.Columns.Add("name", typeof(string));
+        table.Columns.Add("furni_line", typeof(string));
+
+        foreach (var id in new[] { "1", "2", "3" }) {
+            table.Rows.Add(id, id, "chair" + id, "Chair", "s", "1", "1", "1", true, false, false, true, true, true, true, true,
+                "default", "0", "0", "1", id == "3" ? "2,3" : "", id == "3" ? "1.5,2" : "0", "0", false, false,
+                id == "3" ? "4,5" : "", "Name" + id, "chairs");
+        }
+
+        manager.Load(table);
+        manager.Items[1].VendingIds.Add(17);
+        manager.Items[1].AdjustableHeights.Add(2);
+        Assert.Empty(manager.Items[2].VendingIds);
+        Assert.Empty(manager.Items[2].AdjustableHeights);
+        Assert.Equal([2, 3], manager.Items[3].VendingIds);
+        Assert.Equal([1.5, 2], manager.Items[3].AdjustableHeights);
+        Assert.Equal([4, 5], manager.Items[3].FigureSetIds);
+        Assert.Equal("Name3", manager.Items[3].FurniName);
+        Assert.Equal("chairs", manager.Items[3].FurniLine);
     }
 
     private static DataTable CreateFurnitureTable(Type booleanColumnType)

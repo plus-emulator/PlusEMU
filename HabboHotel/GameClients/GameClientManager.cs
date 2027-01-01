@@ -2,7 +2,6 @@ using System.Diagnostics.CodeAnalysis;
 using Plus.HabboHotel.Permissions;
 using System.Collections.Concurrent;
 using System.Text;
-using Dapper;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Plus.Communication.Packets;
@@ -110,7 +109,7 @@ public class GameClientManager : IGameClientManager
 
         using var connection = _database.Connection();
 
-        return await connection.QuerySingleOrDefaultAsync<string>("SELECT username FROM users WHERE id = @id LIMIT 1", new { id });
+        return await GameClientStore.GetNameById(connection, id);
     }
 
     public IEnumerable<GameClient> GetClientsById(Dictionary<int, MessengerBuddy>.KeyCollection users)
@@ -168,9 +167,7 @@ public class GameClientManager : IGameClientManager
         builder.Append($"{target.GetHabbo().Username}s last 10 messages:\r\r");
 
         using (var connection = _database.Connection()) {
-            var logs = connection.Query<string>(
-                "SELECT message FROM chatlogs WHERE user_id=@userId ORDER BY id DESC LIMIT 10",
-                new { userId = target.GetHabbo().Id });
+            var logs = GameClientStore.RecentMessages(connection, target.GetHabbo().Id);
             var number = 11;
 
             foreach (var message in logs) {

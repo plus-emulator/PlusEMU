@@ -64,7 +64,7 @@ public sealed partial class WiredGlideConveyorTests
         var data = frames.Where(frame => frame.Header == ServerPacketHeader.ObjectDataUpdateComposer).Select(ReadSingle).ToArray();
         Assert.Equal(["0", "1", "2"], data.Select(entry => entry.Text).Take(3));
         Assert.All(data, entry => Assert.Equal((uint)CounterId, entry.Id));
-        Assert.Empty(frames.Where(frame => frame.Header == ServerPacketHeader.ObjectsDataUpdateComposer));
+        Assert.DoesNotContain(frames, frame => frame.Header == ServerPacketHeader.ObjectsDataUpdateComposer);
         Assert.Empty(ObjectUpdates(frames));
     }
 
@@ -301,7 +301,7 @@ public sealed partial class WiredGlideConveyorTests
 
         f.Advance(2600);
 
-        Assert.NotEmpty(mappedFrames.Where(frame => frame.Header == ServerPacketHeader.ObjectDataUpdateComposer));
+        Assert.Contains(mappedFrames, frame => frame.Header == ServerPacketHeader.ObjectDataUpdateComposer);
         Assert.Empty(ObjectUpdates(mappedFrames));
         Assert.NotEmpty(ObjectUpdates(legacyFrames));
         Assert.Empty(legacyFrames.Where(frame => frame.Header is ServerPacketHeader.ObjectDataUpdateComposer or ServerPacketHeader.ObjectsDataUpdateComposer));

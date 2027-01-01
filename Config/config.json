@@ -26,6 +26,8 @@
         "MaxConnectionsPerIp": 20
     },
     "Nitro": {
+        "AllowedOrigins": [],
+        "MaxConnections": 10000,
         "Hostname": "127.0.0.1",
         "Port": 2096,
         "Name": "Nitro Server",

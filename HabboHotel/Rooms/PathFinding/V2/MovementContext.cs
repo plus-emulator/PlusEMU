@@ -20,6 +20,8 @@ internal sealed class MovementContext(Room room, RoomNavigation navigation, Land
     private ApproachGoalResolver? _approachGoals;
     private PlanningOccupancy _executionOccupancy = new(navigation.Grid.SlotCapacity);
     private readonly Route _probe = new();
+    private readonly PathSearch _probeSearch = new(navigation.Grid, navigation.Settings);
+
     internal void RefreshMembership(RoomUser actor)
     {
         var grid = Navigation.Grid;
@@ -65,10 +67,10 @@ internal sealed class MovementContext(Room room, RoomNavigation navigation, Land
     internal long Group(RoomUser actor)
     {
         if (actor.RidingHorse && actor.IsBot) {
-            var rider = Room.GetRoomUserManager().GetUserList().FirstOrDefault(a => !a.IsBot && a.RidingHorse && a.HorseId == actor.VirtualId);
-
-            if (rider != null) {
-                return rider.Movement.LifetimeId;
+            foreach (var rider in Room.GetRoomUserManager().GetUserList()) {
+                if (!rider.IsBot && rider.RidingHorse && rider.HorseId == actor.VirtualId) {
+                    return rider.Movement.LifetimeId;
+                }
             }
         }
 
@@ -88,14 +90,22 @@ internal sealed class MovementContext(Room room, RoomNavigation navigation, Land
         var grid = Grid;
         var profile = Profiles.Refresh(actor);
         var start = new NavPosition(actor.X, actor.Y, actor.Movement.SupportZ);
-        var goal = GoalResolver.ResolveClick(grid, profile, start, x, y, Occupancy(actor));
+        var goal = ResolveClick(actor, profile, start, x, y);
         using var lease = PathWorkspacePool.Rent(grid.SlotCapacity,
             profile.LegacyOverride ? grid.SlotCapacity : grid.ActiveNodeCount);
 
-        return new PathSearch(grid, Navigation.Settings).Find(new(profile, start, x, y, Goals: goal,
+        return _probeSearch.Find(new(profile, start, x, y, Goals: goal,
                 View: OccupancyView.InitialPlanning), lease.Workspace, _probe)
             is not (PathOutcome.InvalidGoal or PathOutcome.Unreachable);
     }
+
+    internal AcceptedGoal ResolveClick(RoomUser actor, ActorProfile profile, in NavPosition start, int x, int y)
+    {
+        Claims.EnsureCapacity(Grid.SlotCapacity);
+
+        return GoalResolver.ResolveLiveClick(Grid, profile, start, x, y, Claims, Group(actor));
+    }
+
     internal PlanningOccupancy Occupancy(RoomUser actor)
     {
         Claims.EnsureCapacity(Grid.SlotCapacity);

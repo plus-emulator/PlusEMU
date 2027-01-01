@@ -95,7 +95,7 @@ public partial class PlacedFurniRoomTests
         new PickAllCommand(db.Database, Proxy<IRoomItemPickupService>((_, _) => throw new InvalidOperationException("no music")))
             .Execute(_client, _room, []);
         Assert.Null(handler.GetItem(board.Id));
-        Assert.NotNull(_client.GetHabbo().Inventory.Furniture.GetItem(board.Id));
+        Assert.NotNull(FurnitureOf(_client).GetItem(board.Id));
         var candidate = new HighscoreDataFormat { State = "0", ScoreType = 1, Entries = [new(2, ["owner"])] }.Serialize();
         db.Connection.Execute("UPDATE items SET room_id=43,extra_data=@candidate WHERE id=501", new { candidate });
         _room.GetGameManager().Dispose();
@@ -355,7 +355,7 @@ public partial class PlacedFurniRoomTests
         closed.SetValue(_client.GetHabbo(), false);
         Assert.True(service.TryPickUp(_client, board.Id));
         Assert.Null(handler.GetItem(board.Id));
-        Assert.NotNull(_client.GetHabbo().Inventory.Furniture.GetItem(board.Id));
+        Assert.NotNull(FurnitureOf(_client).GetItem(board.Id));
     }
 
     [WiredChestDatabaseFact]
@@ -377,7 +377,7 @@ public partial class PlacedFurniRoomTests
         handler.Dispose();
         Assert.Equal(0u, db.Connection.QuerySingle<uint>("SELECT room_id FROM items WHERE id=501"));
         Assert.Equal(board.ExtraData.Serialize(), db.Connection.QuerySingle<string>("SELECT extra_data FROM items WHERE id=501"));
-        Assert.Null(_client.GetHabbo().Inventory.Furniture.GetItem(board.Id));
+        Assert.Null(FurnitureOf(_client).GetItem(board.Id));
     }
 
     private (HighscoreClock Clock, RoomUser Actor, Plus.HabboHotel.Rooms.Instance.WiredComponent Wired, Item Fastest, Item Wins, Item Timer)
@@ -732,7 +732,7 @@ public partial class PlacedFurniRoomTests
         game.Actor.Z = gate.GetZ;
         _client.GetHabbo().Client = _client;
         _client.GetHabbo().Gender = "M";
-        _client.GetHabbo().Effects.Init(_client.GetHabbo());
+        OwnerEffects.Init(_client.GetHabbo());
         _room.RunFastPass(() => new LandingEffects(_room, db.Database).Apply(game.Actor, false));
         Assert.Equal(Team.None, game.Actor.Team);
         Assert.True(WiredGameState.For(_room).Join(_room, game.Actor, 0, Team.Red, 0, [game.Actor]));
@@ -814,7 +814,7 @@ public partial class PlacedFurniRoomTests
         new EjectAllCommand(clients, db.Database, pickup).Execute(_client, _room, []);
         Assert.Same(board, handler.GetItem(501));
         Assert.Equal(42u, db.Connection.QuerySingle<uint>("SELECT room_id FROM items WHERE id=501"));
-        Assert.Null(receiver.GetHabbo().Inventory.Furniture.GetItem(501));
+        Assert.Null(FurnitureOf(receiver).GetItem(501));
         Assert.Empty(receiver.Sent);
     }
 

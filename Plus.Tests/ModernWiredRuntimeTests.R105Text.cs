@@ -99,6 +99,7 @@ public partial class ModernWiredRuntimeTests
     private static RoomUser SelectedBot(SelectorStack s)
     {
         var bot = Bot(s.F.Room, 20);
+        Assert.NotNull(bot.BotData);
         bot.BotData.Name = "Robbie";
         s.Selector("wf_slc_users_byname", UsersByName("Robbie"));
 

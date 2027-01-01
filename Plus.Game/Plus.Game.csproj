@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Plus</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <GameRoot>..\</GameRoot>
+  </PropertyGroup>
+
+  <Import Project="GameSources.props" />
+  <Import Project="..\Plus.Domain\DomainSources.props" />
+  <Import Project="..\Plus.Protocol\ProtocolSources.props" />
+
+  <ItemGroup>
+    <Compile Include="@(GameSource)" />
+    <Compile Remove="@(DomainSource->'..\%(Identity)');@(ProtocolSource->'..\%(Identity)')" />
+    <InternalsVisibleTo Include="Plus.Handlers" />
+    <InternalsVisibleTo Include="Plus Emulator" />
+    <InternalsVisibleTo Include="Plus.Tests" />
+    <EmbeddedResource Include="..\HabboHotel\Items\Wired\Variables\WiredBuiltinCatalogue.json" LogicalName="Plus.Wired.BuiltinCatalogue.json" />
+    <EmbeddedResource Include="..\HabboHotel\Items\FurnitureDirections.tsv" LogicalName="Plus.Items.FurnitureDirections.tsv" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Dapper" Version="2.0.123" />
+    <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="2.2.1" />
+    <PackageReference Include="MySqlConnector" Version="3.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Plus.Domain\Plus.Domain.csproj" />
+    <ProjectReference Include="..\Plus.Protocol\Plus.Protocol.csproj" />
+    <ProjectReference Include="..\Plus.Transport\Plus.Transport.csproj" />
+    <ProjectReference Include="..\Database\Plus.Database.csproj" />
+    <ProjectReference Include="..\Plus.Plugin.Protocol\Plus.Plugin.Protocol.csproj" />
+    <ProjectReference Include="..\Plus.Plugin.Sdk\Plus.Plugin.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

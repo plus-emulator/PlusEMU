@@ -97,7 +97,7 @@ public partial class PlacedFurniRoomTests
         Assert.False(builtins.Write(rgb, holder, 0x1000000, frame));
         Assert.False(builtins.Write(rgb, holder, 0xFFFFFF, frame));
         Assert.False(builtins.Write(new(holder.Target, "internal:~recolorable_furni.color.rgb.red"), holder, 1, frame));
-        Assert.Empty(_client.Packets.Where(packet => packet.Header == ServerPacketHeader.ObjectDataUpdateComposer));
+        Assert.DoesNotContain(_client.Packets, packet => packet.Header == ServerPacketHeader.ObjectDataUpdateComposer);
 
         Assert.True(builtins.Write(rgb, holder, 0x3366CC, frame));
 

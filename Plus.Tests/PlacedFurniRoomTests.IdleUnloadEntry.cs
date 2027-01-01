@@ -10,6 +10,19 @@ namespace Plus.Tests;
 public partial class PlacedFurniRoomTests
 {
     [Fact]
+    public void APlayerResetsRoomIdleTimeEvenWhenTheUserCountIsStale()
+    {
+        var manager = _room.GetRoomUserManager();
+        Viewer();
+        Assert.Equal(0, manager.UserCount);
+        _room.IdleTime = 3;
+
+        _room.ProcessRoom();
+
+        Assert.Equal(0, _room.IdleTime);
+    }
+
+    [Fact]
     public void AnEmptyRoomAtItsIdleLimitStaysOpenForAUserWhoIsEnteringIt()
     {
         var unloads = 0;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Plus.Plugin.Protocol;
@@ -20,8 +21,12 @@ internal sealed partial class PluginManager
         private readonly ReplyTable _invokes = new();
         private readonly ReplyTable _hooks = new();
         private readonly HookBudgets.Window _hookWindow = new();
+        private readonly ConcurrentDictionary<(ushort Plugin, ushort Type, ushort Handler), byte> _warmHooks = new();
+        private HookLines? _hookLines;
+        private int _largestFrame;
         private int _lateInARow;
         private int _silent;
+        private readonly Lock _lifecycle = new();
         private string? _endReason;
         private int _ended;
         private int _inFlight;
@@ -50,21 +55,52 @@ internal sealed partial class PluginManager
         public bool OverMemoryLimit;
 
         public bool HasEnded => Volatile.Read(ref _ended) != 0;
+
+        /// <summary>How many lines of their own the questions to this process have.</summary>
+        public int HookLinesOpen => Volatile.Read(ref _hookLines)?.Open ?? 0;
         public DateTimeOffset? AllActiveSince;
 
         public void Attach(IPluginChild child, int largestFrame)
         {
-            Child = child;
-            child.Output += OnOutput;
-            child.Exited += () => End("The plugin process ended.");
-            Connection = new(child.FromChild, child.ToChild, largestFrame, Name, SendQueueBytes);
-            Connection.Start(this);
+            // The process may exit as soon as we subscribe, or before we even get its pipes.
+            var connection = new FrameConnection(child.FromChild, child.ToChild, largestFrame, Name, SendQueueBytes);
+
+            lock (_lifecycle) {
+                if (_endReason == null) {
+                    _largestFrame = largestFrame;
+                    Connection = connection;
+                    Child = child;
+                    child.Output += OnOutput;
+                    connection.Start(this);
+                }
+            }
+
+            if (Child == null) {
+                connection.Dispose();
+                child.Dispose();
+
+                return;
+            }
+
+            child.Exited += OnExited;
+
+            if (child.HasExited) {
+                OnExited();
+            }
         }
+
+        private void OnExited() => End("The plugin process ended.");
 
         /// <summary>Ends the process. The manager then handles the end like any other.</summary>
         public void End(string reason)
         {
-            Interlocked.CompareExchange(ref _endReason, reason, null);
+            lock (_lifecycle) {
+                if (_endReason != null || HasEnded) {
+                    return;
+                }
+
+                _endReason = reason;
+            }
 
             if (Child == null) {
                 Ended(null);
@@ -91,7 +127,7 @@ internal sealed partial class PluginManager
         }
 
         /// <summary>Asks a plugin and waits for the answer, but never longer than the limits allow.</summary>
-        public HookOutcome TryHook(Entry member, ushort type, ushort handler, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer)
+        public HookOutcome TryHook(Entry member, ushort type, ushort handler, byte[] payload, HookScope scope, out byte[] answer)
         {
             answer = [];
             var options = _manager._options;
@@ -103,8 +139,8 @@ internal sealed partial class PluginManager
 
             // The plugin process compiles a hook on first use, so the first answer of each hook after a start is slow.
             // Until that answer has come, every question to the hook gets a longer limit and is not charged to a budget.
-            var hook = ((uint)type << 16) | handler;
-            var warm = member.AskedTypes.GetOrAdd(hook, false);
+            var hook = (member.Index, type, handler);
+            var warm = _warmHooks.ContainsKey(hook);
 
             if (Volatile.Read(ref _silent) != 0 || (!options.Debug && warm && !_manager._budgets.Allows(scope, _hookWindow, options))) {
                 Interlocked.Increment(ref member.HooksSkipped);
@@ -112,39 +148,52 @@ internal sealed partial class PluginManager
                 return HookOutcome.NoAnswer;
             }
 
-            var wait = _hooks.BeginBlocking();
             var started = Stopwatch.GetTimestamp();
+            var limitMicroseconds = warm ? options.HookMicroseconds : Math.Max(options.HookMicroseconds, FirstQuestionMicroseconds);
+            var limit = options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(limitMicroseconds);
+            string? fault = null;
 
-            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, handler, payload.ToArray()))) {
-                wait.Wait(TimeSpan.Zero, out _);
-                Interlocked.Increment(ref member.HooksSkipped);
+            // A line of its own is the short way. When none is free, the question goes with the other messages.
+            if (Volatile.Read(ref _hookLines) is not { } lines || !lines.TryAsk(member.Index, type, handler, payload, Connection.StateSent, started, limit, out var outcome, out var reply, out var elapsed, out fault)) {
+                var wait = _hooks.BeginBlocking();
 
-                return HookOutcome.NotRunning;
+                if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, handler, payload))) {
+                    wait.Wait(TimeSpan.Zero, out _);
+                    Interlocked.Increment(ref member.HooksSkipped);
+
+                    return HookOutcome.NotRunning;
+                }
+
+                outcome = wait.Wait(limit, started, out reply, out elapsed);
             }
 
-            var limitMicroseconds = warm ? options.HookMicroseconds : Math.Max(options.HookMicroseconds, FirstQuestionMicroseconds);
-            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(limitMicroseconds), out var reply);
+            if (fault != null) {
+                End($"The plugin process broke the protocol: {fault}");
+            }
+
+            if (outcome == WaitOutcome.TimedOut && HasEnded) {
+                outcome = WaitOutcome.Closed;
+            }
 
             if (warm) {
-                // The game thread may wake up late on a busy machine. That is not the plugin's time, so at most the limit is charged.
-                _manager._budgets.Spend(scope, _hookWindow, Math.Min(Stopwatch.GetTimestamp() - started, HookBudgets.Ticks(limitMicroseconds)));
+                _manager._budgets.Spend(scope, _hookWindow, started + elapsed, Math.Min(elapsed, HookBudgets.Ticks(limitMicroseconds)));
+            }
+            else if (outcome != WaitOutcome.Closed) {
+                _warmHooks.TryAdd(hook, 0);
             }
 
             switch (outcome) {
                 case WaitOutcome.Answered when reply.Status == (byte)HookStatus.Answered:
-                    member.AskedTypes[hook] = true;
                     Volatile.Write(ref _lateInARow, 0);
                     Interlocked.Increment(ref member.HooksAnswered);
                     answer = reply.Body;
 
                     return HookOutcome.Answered;
                 case WaitOutcome.Answered:
-                    member.AskedTypes[hook] = true;
                     Interlocked.Increment(ref member.HooksSkipped);
 
                     return HookOutcome.NoAnswer;
                 case WaitOutcome.TimedOut:
-                    member.AskedTypes[hook] = true;
                     Interlocked.Increment(ref member.HookTimeouts);
 
                     if (Interlocked.Increment(ref _lateInARow) >= options.HookTimeoutsBeforeSkip) {
@@ -278,6 +327,11 @@ internal sealed partial class PluginManager
                 case MessageKind.HookResult:
                     var hook = WireCodec.Decode<HookResult>(body);
                     _hooks.Complete(hook.Correlation, new((byte)hook.Status, "", hook.Body));
+                    break;
+                case MessageKind.HookLinesReady:
+                    var lines = Child?.HookLines;
+                    lines?.AcceptWaiting(_largestFrame, WireCodec.Decode<HookLinesReady>(body).Token);
+                    Volatile.Write(ref _hookLines, lines);
                     break;
                 case MessageKind.Pong:
                     _invokes.Complete(WireCodec.Decode<Pong>(body).Correlation, new(1, "", []));

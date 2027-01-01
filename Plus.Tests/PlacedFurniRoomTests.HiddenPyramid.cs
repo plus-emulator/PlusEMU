@@ -208,7 +208,7 @@ public partial class PlacedFurniRoomTests
         definition.Width = definition.Length = 1;
         _room.GetRoomItemHandler().LoadFurniture([ItemLoader.ReadRoomItem(row, RoomId, definition)]);
 
-        Assert.Equal("1", _room.GetRoomItemHandler().GetItem(31).LegacyDataString);
+        Assert.Equal("1", PlacedItem(31).LegacyDataString);
         Assert.True(_room.GetGameMap().CanWalk(1, 1, false));
     }
 

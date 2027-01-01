@@ -1020,7 +1020,7 @@ public partial class WiredRuntimeEngineTests
     }
 
     [Fact]
-    public void PreLeaveCancelsAuxiliaryAndRestoresTransientEffectBeforeDetach()
+    public void LeavingRestoresTheEffectBeforeTheTimedCallbackRuns()
     {
         var f = new Fixture();
         var actor = f.User(1);
@@ -1031,7 +1031,7 @@ public partial class WiredRuntimeEngineTests
         {
             var restore = Plus.HabboHotel.Items.Wired.Modern.Actions.WiredTemporaryEffects.For(f.Room)
                 .Acquire(actor, () => effect, value => effect = value, () => f.Users.Contains(actor));
-            Assert.True(f.Engine.ScheduleAux(ctx, 500, () => called = true, restore));
+            Assert.True(f.Engine.ScheduleAux(ctx, 500, () => { called = true; restore(); }, restore));
 
             return true;
         });
@@ -1040,10 +1040,12 @@ public partial class WiredRuntimeEngineTests
         Assert.Equal(4, effect);
         Plus.HabboHotel.Items.Wired.Modern.Actions.WiredTemporaryEffects.For(f.Room).Forget(actor);
         f.Engine.ActorLeaving(actor);
+        Assert.False(called);
         Assert.Equal(12, effect);
         f.Users.Remove(actor);
         f.User(1);
         f.Advance(500);
+        Assert.True(called);
         Assert.Equal(12, effect);
         Assert.False(f.Engine.NeedsFastCycle);
         Assert.Empty(f.Errors);
@@ -1210,7 +1212,7 @@ public partial class WiredRuntimeEngineTests
         public string StringData { get; set; } = "";
         public bool BoolData { get; set; }
         public string ItemsData { get; set; } = "";
-        public WiredBoxDescriptor Descriptor { get; init; } = new("test", category, 0, "test") { Support = WiredBoxSupport.Implemented };
+        public WiredBoxDescriptor Descriptor { get; set; } = new("test", category, 0, "test") { Support = WiredBoxSupport.Implemented };
         public WiredConfiguration Configuration { get; set; } = new();
         public Func<WiredRuntimeContext, bool> Body { get; set; } = _ => true;
         public bool IsNegative { get; set; }
@@ -1253,7 +1255,8 @@ public partial class WiredRuntimeEngineTests
 
             return new(WiredEventKind.Periodic) { EventItem = Item };
         }
-        public void Reset(long nowMilliseconds) { }
+        public int Resets;
+        public void Reset(long nowMilliseconds) => Resets++;
         public void ResetElapsed(long nowMilliseconds) { }
     }
     private sealed class Selector() : Box(WiredBoxCategory.Selector), IWiredContextualSelector

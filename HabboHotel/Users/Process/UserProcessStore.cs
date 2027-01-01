@@ -26,8 +26,8 @@ public sealed class UserProcessStore(IDatabase database) : IUserProcessStore
             return false;
         }
 
-        connection.Execute("UPDATE users SET credits=@credits WHERE id=@userId", new { userId, credits }, transaction);
-        UserCurrencyStore.Set(connection, userId, ActivityPointType.Duckets, duckets, transaction);
+        connection.Execute("UPDATE users SET credits=@credits WHERE id=@userId;" + UserCurrencyStore.SetSql,
+            new { userId, credits, type = ActivityPointType.Duckets, amount = duckets }, transaction);
         transaction.Commit();
 
         return true;

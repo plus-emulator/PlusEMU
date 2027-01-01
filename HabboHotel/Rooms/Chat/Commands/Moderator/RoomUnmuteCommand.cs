@@ -35,11 +35,11 @@ internal class RoomUnmuteCommand : IChatCommand
 
         if (roomUsers.Count > 0) {
             foreach (var user in roomUsers) {
-                if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null || user.GetClient().GetHabbo().Username == session.GetHabbo().Username) {
+                if (user == null || user.GetClient() is not { } client || client.GetHabbo() is not { } target || target.Username == session.GetHabbo().Username) {
                     continue;
                 }
 
-                user.GetClient().SendWhisper("This room has been un-muted .");
+                client.SendWhisper("This room has been un-muted .");
             }
         }
     }

@@ -292,7 +292,7 @@ public partial class PlacedFurniRoomTests
         public bool Execute(params object[] arguments)
         {
             var actor = Instance.GetRoomUserManager().GetRoomUserByHabbo(((Plus.HabboHotel.Users.Habbo)arguments[0]).Id);
-            action(actor, (Item)arguments[1]);
+            action(actor, Assert.IsType<Item>(arguments[1]));
 
             return false;
         }

@@ -26,7 +26,7 @@ internal class EnableCommand : IChatCommand
             return;
         }
 
-        var thisUser = session.GetHabbo().CurrentRoom.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Username);
+        var thisUser = room.GetRoomUserManager().GetRoomUserByHabbo(session.GetHabbo().Username);
 
         if (thisUser == null) {
             return;

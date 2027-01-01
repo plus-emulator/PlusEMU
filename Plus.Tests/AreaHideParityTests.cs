@@ -142,7 +142,7 @@ public sealed class AreaHideParityTests
         users.TryAdd(world.Actor.VirtualId, world.Actor);
         world.Packets.Clear();
         Assert.True(world.Room.GetRoomItemHandler().RemoveFurniture(world.Client, item));
-        Assert.Equal(0, Assert.Single(world.Packets.Where(packet => packet.Header == ServerPacketHeader.AreaHideComposer)).Payload[4]);
+        Assert.Equal(0, Assert.Single(world.Packets, packet => packet.Header == ServerPacketHeader.AreaHideComposer).Payload[4]);
         Assert.False(AreaHideState.Set(world.Room, item, 1, 3));
         Assert.True(AreaHideState.TryRead(item, out state));
         Assert.True(state.On); // Pickup resets the client's area; the saved controller settings survive reentry.

@@ -43,13 +43,12 @@ public sealed class LoadUserMessengerTaskTests
         {
             Assert.Equal(1, Assert.Single(args!));
 
-            return targetMethod!.Name switch
-            {
-                nameof(IMessengerDataLoader.GetBuddiesForUser) => Task.FromResult(new List<MessengerBuddy> { new() { Id = 2 } }),
-                nameof(IMessengerDataLoader.GetRequestsForUser) => Task.FromResult(new List<MessengerRequest> { new() { FromId = 3, ToId = 1 } }),
-                nameof(IMessengerDataLoader.GetOutstandingRequestsForUser) => Task.FromResult(new List<int> { 4 }),
-                _ => throw new InvalidOperationException(targetMethod.Name),
-            };
+            Assert.Equal(nameof(IMessengerDataLoader.LoadMessenger), targetMethod!.Name);
+
+            return Task.FromResult((
+                new List<MessengerBuddy> { new() { Id = 2 } },
+                new List<MessengerRequest> { new() { FromId = 3, ToId = 1 } },
+                new List<int> { 4 }));
         }
     }
 

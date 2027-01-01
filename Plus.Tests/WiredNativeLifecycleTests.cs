@@ -243,7 +243,9 @@ public sealed partial class WiredNativeLifecycleTests
         // Incremental objects never ready a viewer who has no full snapshot.
         f.Room.SendObject(item);
         Assert.Empty(f.Wired.CaptureFxViewers());
-        f.Room.SendObjects(viewer.GetClient());
+        var client = viewer.GetClient();
+        Assert.NotNull(client);
+        f.Room.SendObjects(client);
         var fxContext = f.Context();
         var ready = Assert.Single(f.Wired.CaptureFxViewers(fxContext));
         var fxFrame = new WiredVariableFrame(f.Room.Id, ready.ReadyHolders) { RuntimeContext = fxContext };
@@ -280,8 +282,10 @@ public sealed partial class WiredNativeLifecycleTests
     {
         var f = new World();
         var viewer = f.Human();
-        viewer.GetClient().SendCallback = _ => throw new IOException("snapshot enqueue failed");
-        Assert.Throws<IOException>(() => f.Room.SendObjects(viewer.GetClient()));
+        var client = viewer.GetClient();
+        Assert.NotNull(client);
+        client.SendCallback = _ => throw new IOException("snapshot enqueue failed");
+        Assert.Throws<IOException>(() => f.Room.SendObjects(client));
         Assert.Empty(f.Wired.CaptureFxViewers());
     }
 
@@ -290,9 +294,11 @@ public sealed partial class WiredNativeLifecycleTests
     {
         var f = new World();
         var viewer = f.Human();
-        f.Room.SendObjects(viewer.GetClient());
+        var client = viewer.GetClient();
+        Assert.NotNull(client);
+        f.Room.SendObjects(client);
         var item = f.Item(3);
-        viewer.GetClient().SendCallback = _ => throw new IOException("enqueue failed");
+        client.SendCallback = _ => throw new IOException("enqueue failed");
         f.Room.SendObject(item);
         Assert.DoesNotContain(WiredVariableRuntimeFrames.FurniHolder(item), Assert.Single(f.Wired.CaptureFxViewers()).ReadyHolders);
     }
@@ -388,6 +394,7 @@ public sealed partial class WiredNativeLifecycleTests
         var f = new World();
         var prior = f.Human();
         var client = prior.GetClient();
+        Assert.NotNull(client);
         var player = client.GetHabbo();
         var destination = f.Item(7);
 
@@ -433,7 +440,9 @@ public sealed partial class WiredNativeLifecycleTests
     {
         var f = new World();
         var actor = f.Human();
-        var player = actor.GetClient().GetHabbo();
+        var client = actor.GetClient();
+        Assert.NotNull(client);
+        var player = client.GetHabbo();
         f.Wired.RecordRoomNetworkForward(actor, f.Room.Id + 1);
         Assert.Equal(default, WiredRoomEntrySnapshot.Capture(f.Room, player));
         Assert.Equal(0u, player.WiredRoomNetworkDestination);
@@ -467,7 +476,8 @@ public sealed partial class WiredNativeLifecycleTests
         Assert.Equal(201, Read("@altitude"));
         Assert.Equal(0, Read("@rotation"));
         var packets = 0;
-        ((FlashGameClient)viewer.GetClient()).SendCallback = _ => { packets++; return true; };
+        var client = Assert.IsType<FlashGameClient>(viewer.GetClient());
+        client.SendCallback = _ => { packets++; return true; };
         Assert.True(Write("@wallitem_offset", 12));
         Assert.True(Write("@altitude", 210));
         Assert.True(Write("@rotation", 1));
@@ -503,7 +513,10 @@ public sealed partial class WiredNativeLifecycleTests
         f.Room.Type = "private";
         f.Room.OwnerId = 42;
         f.Room.OwnerName = "viewer";
-        var owner = f.Room.GetRoomUserManager().GetRoomUserByHabbo(42).GetClient();
+        var ownerUser = f.Room.GetRoomUserManager().GetRoomUserByHabbo(42);
+        Assert.NotNull(ownerUser);
+        var owner = ownerUser.GetClient();
+        Assert.NotNull(owner);
         Assert.True(f.Wired.Settings.TrySave(owner, 0, 0, "Pacific/Honolulu", out var error), error);
         Assert.Equal(TimeSpan.FromHours(-10), f.Wired.CalendarTime.Offset);
         Assert.Equal("Pacific/Honolulu", f.Wired.Variables.TimeZone().Id);

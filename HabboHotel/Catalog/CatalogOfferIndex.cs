@@ -33,7 +33,7 @@ public class CatalogOfferIndex
                 }
 
                 if (!index.TryGetValue(offerId, out var offerPages)) {
-                    index[offerId] = offerPages = new();
+                    index[offerId] = offerPages = new(1);
                 }
 
                 offerPages.Add(page);

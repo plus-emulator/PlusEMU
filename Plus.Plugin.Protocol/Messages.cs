@@ -260,6 +260,9 @@ internal readonly record struct Hook(uint Correlation, ushort Plugin, ushort Typ
 {
     public static MessageKind Wire => MessageKind.Hook;
 
+    /// <summary>How many messages with rights or rows of players the plugin process must have taken in before it answers.</summary>
+    public ulong After { get; init; }
+
     public void Write(WireWriter writer)
     {
         writer.WriteUInt32(Correlation);
@@ -267,6 +270,7 @@ internal readonly record struct Hook(uint Correlation, ushort Plugin, ushort Typ
         writer.WriteUInt16(Type);
         writer.WriteUInt16(Handler);
         writer.WriteBytes(Body);
+        writer.WriteUInt64(After);
     }
 
     public static Hook Read(ref WireReader reader) =>
@@ -274,7 +278,10 @@ internal readonly record struct Hook(uint Correlation, ushort Plugin, ushort Typ
             reader.ReadUInt16(),
             reader.ReadUInt16(),
             reader.ReadUInt16(),
-            reader.ReadBytes().ToArray());
+            reader.ReadBytes().ToArray())
+        {
+            After = reader.ReadUInt64(),
+        };
 }
 
 internal readonly record struct HookResult(uint Correlation, HookStatus Status, byte[] Body) : IWireMessage<HookResult>
@@ -344,6 +351,19 @@ internal readonly record struct Ping(uint Correlation) : IWireMessage<Ping>
     }
 
     public static Ping Read(ref WireReader reader) => new(reader.ReadUInt32());
+}
+
+/// <param name="Token">The bytes that the plugin process wrote first on each of its lines.</param>
+internal readonly record struct HookLinesReady(byte[] Token) : IWireMessage<HookLinesReady>
+{
+    public static MessageKind Wire => MessageKind.HookLinesReady;
+
+    public void Write(WireWriter writer)
+    {
+        writer.WriteBytes(Token);
+    }
+
+    public static HookLinesReady Read(ref WireReader reader) => new(reader.ReadBytes().ToArray());
 }
 
 internal readonly record struct Pong(uint Correlation) : IWireMessage<Pong>

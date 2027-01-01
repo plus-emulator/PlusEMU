@@ -150,7 +150,7 @@ public class UpstreamPortTests
 
     private static List<uint> HeaderValues(Type type) => type
         .GetFields(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
-        .Select(field => (uint)field.GetRawConstantValue())
+        .Select(field => Assert.IsType<uint>(field.GetRawConstantValue()))
         .Where(value => value > 0)
         .ToList();
 

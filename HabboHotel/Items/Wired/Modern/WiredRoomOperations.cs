@@ -34,8 +34,8 @@ public static class WiredRoomOperations
         }
 
         var handler = box.Instance.GetRoomItemHandler();
-        var picked = proposed.SelectedItems.Distinct().Select(handler.GetItem)
-            .Where(item => item is { IsFloorItem: true }
+        var picked = proposed.SelectedItems.Distinct().Select(handler.GetItem).OfType<Item>()
+            .Where(item => item.IsFloorItem
                 || box.Descriptor.CanonicalName is "wf_act_match_to_sshot" or "wf_cnd_match_snapshot" or "wf_cnd_not_match_snap"
                 && item is { IsWallItem: true }
                 && WiredWallSnapshot.TryParse(item.WallCoordinates, out _)).ToArray();

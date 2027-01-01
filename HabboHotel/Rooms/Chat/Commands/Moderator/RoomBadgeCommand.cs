@@ -28,21 +28,17 @@ internal class RoomBadgeCommand : IChatCommand
         }
 
         foreach (var user in room.GetRoomUserManager().GetUserList().ToList()) {
-            if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null) {
-                continue;
-            }
-
-            if (user.GetClient()?.GetHabbo() is not { } target ||
+            if (user?.GetClient() is not { } client || client.GetHabbo() is not { Inventory: { } inventory } target ||
                 target.Id != session.GetHabbo().Id && !session.GetHabbo().Access.Outranks(target.Access)) {
                 continue;
             }
 
-            if (!user.GetClient().GetHabbo().Inventory.Badges.HasBadge(badgeCode)) {
-                _badgeManager.GiveBadge(user.GetClient().GetHabbo(), badgeCode).Wait();
-                user.GetClient().SendNotification("You have just been given a badge!");
+            if (!inventory.Badges.HasBadge(badgeCode)) {
+                _badgeManager.GiveBadge(target, badgeCode).Wait();
+                client.SendNotification("You have just been given a badge!");
             }
             else {
-                user.GetClient().SendWhisper($"{session.GetHabbo().Username} tried to give you a badge, but you already have it!");
+                client.SendWhisper($"{session.GetHabbo().Username} tried to give you a badge, but you already have it!");
             }
         }
 

@@ -46,7 +46,7 @@ public partial class PlacedFurniRoomTests
 
         new MassEnableCommand().Execute(_client, _room, [effectId]);
 
-        Assert.Equal(0, _client.GetHabbo().Effects.CurrentEffect);
+        Assert.Equal(0, OwnerEffects.CurrentEffect);
         Assert.Equal([ServerPacketHeader.WhisperComposer], _client.Sent);
     }
 
@@ -57,7 +57,7 @@ public partial class PlacedFurniRoomTests
 
         new MassEnableCommand().Execute(_client, _room, ["4"]);
 
-        Assert.Equal(4, _client.GetHabbo().Effects.CurrentEffect);
+        Assert.Equal(4, OwnerEffects.CurrentEffect);
         Assert.Contains(ServerPacketHeader.AvatarEffectComposer, _client.Sent);
     }
 

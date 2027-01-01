@@ -96,6 +96,30 @@ public sealed class CacheLifetimeTests
     }
 
     [Fact]
+    public void OwnerSweepRemovesAndDisposesExpiredUsersFromTheLegacyLookup()
+    {
+        const int id = 937002;
+        var snapshot = new Habbo { Id = id };
+        var disposals = 0;
+        snapshot.Disposed += (_, _) => disposals++;
+        var clock = new CountingClock(Now);
+        var manager = Manager(clock, Clients());
+        Assert.True(CacheManager.LegacyUsers.TryAdd(id, snapshot));
+
+        try {
+            Assert.Contains(snapshot, PlusEnvironment.CachedUsers);
+            manager.Sweep();
+            Assert.Equal(1, clock.Reads);
+            Assert.DoesNotContain(snapshot, PlusEnvironment.CachedUsers);
+            manager.Sweep();
+            Assert.Equal(1, disposals);
+        }
+        finally {
+            PlusEnvironment.RemoveFromCache(id, out _);
+        }
+    }
+
+    [Fact]
     public void LegacyCacheUsesExplicitUtcInstantAndUnknownRemainsExpired()
     {
         var unknown = new Habbo();

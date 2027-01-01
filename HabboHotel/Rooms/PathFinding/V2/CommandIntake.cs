@@ -64,8 +64,7 @@ internal sealed class CommandIntake(MovementContext context, ForcePlacementServi
         var profile = context.Profiles.Refresh(actor);
         var goal = state.Origin == MoveOrigin.Interaction && grid.InBounds(actor.GoalX, actor.GoalY)
             ? new AcceptedGoal(actor.GoalX, actor.GoalY, grid.TopSlot(grid.Tile(actor.GoalX, actor.GoalY)))
-            : GoalResolver.ResolveClick(grid, profile, new(actor.X, actor.Y, state.SupportZ),
-                actor.GoalX, actor.GoalY, context.Occupancy(actor));
+            : context.ResolveClick(actor, profile, new(actor.X, actor.Y, state.SupportZ), actor.GoalX, actor.GoalY);
         goal = context.ApproachGoals.Narrow(actor, goal);
         state.AcceptedGoal = GoalIdentity.Capture(grid, goal);
         actor.GoalX = goal.X;

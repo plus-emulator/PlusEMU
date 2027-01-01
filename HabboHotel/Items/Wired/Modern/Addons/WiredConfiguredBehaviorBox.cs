@@ -13,7 +13,7 @@ public abstract class WiredConfiguredBehaviorBox : IWiredConfiguredItem
     {
         Instance = room;
         Item = item;
-        Descriptor = descriptor with { Support = WiredBoxSupport.Implemented };
+        Descriptor = descriptor.AsImplemented();
         _normalize = normalize;
         // A mapped box starts on its compiled native defaults, whoever constructs it.
         Configuration = WiredNativeEditorProjection.DefaultRuntime(item.Id, Descriptor) ?? normalize(new());
@@ -25,7 +25,12 @@ public abstract class WiredConfiguredBehaviorBox : IWiredConfiguredItem
     public WiredBoxDescriptor Descriptor { get; }
     public WiredBoxType Type => WiredBoxType.None;
     public WiredConfiguration Configuration { get; private set; }
-    public ConcurrentDictionary<uint, Item> SetItems { get; set; } = new();
+    private ConcurrentDictionary<uint, Item>? _setItems;
+    public ConcurrentDictionary<uint, Item> SetItems
+    {
+        get => LazyInitializer.EnsureInitialized(ref _setItems);
+        set => Volatile.Write(ref _setItems, value);
+    }
     public string StringData { get; set; } = "";
     public string ItemsData { get; set; } = "";
     public bool BoolData { get; set; }
@@ -36,11 +41,7 @@ public abstract class WiredConfiguredBehaviorBox : IWiredConfiguredItem
             // A mapped box has one model: its bound native record. The compiled runtime is already normalized, so the
             // normalizer here only validates it and the bound record itself stays the published configuration.
             if (WiredNativeEditorProjection.Supports(Descriptor.CanonicalName)) {
-                validated = proposed;
-                error = "Invalid native editor authority.";
-
-                if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)
-                    || !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out _, out error)) {
+                if (!WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error)) {
                     return false;
                 }
 

@@ -1,28 +1,22 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text;
+using System.Net.WebSockets;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
-using NetCoreServer;
 using Plus.Communication.Abstractions;
-using Plus.Communication.Flash;
 using Plus.Communication.Nitro;
-using Plus.Communication.Packets;
-using Plus.Communication.Revisions;
-using Plus.HabboHotel.GameClients;
 using Xunit;
-using TcpClient = System.Net.Sockets.TcpClient;
+using static Plus.Tests.NitroTestSupport;
 
 namespace Plus.Tests;
 
 public sealed class ConnectionAdmissionTests
 {
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
     private static readonly IPAddress Visitor = IPAddress.Parse("203.0.113.7");
 
     [Fact]
@@ -279,97 +273,65 @@ public sealed class ConnectionAdmissionTests
     }
 
     [Fact]
-    public async Task TheGameServerClosesConnectionsOverTheLimitBeforeTheUpgradeAndFreesSlotsOnClose()
+    public async Task TheGameServerRejectsConnectionsOverTheLimitBeforeTheUpgradeAndFreesSlotsOnClose()
     {
-        using var server = new NitroServer(Options.Create(new NitroServerConfiguration { Hostname = "127.0.0.1", Port = 0, MaxConnectionsPerIp = 2 }),
-            new NitroClientFactory(new FlashPacketFactory(), CatalogSnapshotTestSupport.Proxy<IRevisionsCache>((_, _) => null), TestLogging.GameClient, TimeProvider.System),
-            CatalogSnapshotTestSupport.Proxy<IPacketManager>((name, _) => throw new NotSupportedException(name)), NullLogger<NitroServer>.Instance);
-        Assert.True(server.Start());
+        using var provider = Services(Limit(2));
+        var port = Start(provider).Port;
+        var visitor = Visitor.ToString();
+        using var first = await Connect(port, visitor: visitor);
+        using var second = await Connect(port, visitor: visitor);
 
-        try {
-            using var first = await Connect(server, "203.0.113.7");
-            using var second = await Connect(server, "203.0.113.7");
-            Assert.True(first.Upgraded);
-            Assert.True(second.Upgraded);
+        using var third = new ClientWebSocket();
+        third.Options.CollectHttpResponseDetails = true;
+        third.Options.SetRequestHeader("X-Real-IP", visitor);
+        using var timeout = new CancellationTokenSource(Timeout);
+        await Assert.ThrowsAsync<WebSocketException>(() => third.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"), timeout.Token));
+        Assert.Equal(HttpStatusCode.TooManyRequests, third.HttpStatusCode);
+        using var otherVisitor = await Connect(port, visitor: "203.0.113.8");
 
-            using var third = await Connect(server, "203.0.113.7");
-            Assert.False(third.Upgraded);
-
-            using var otherVisitor = await Connect(server, "203.0.113.8");
-            Assert.True(otherVisitor.Upgraded);
-
-            first.Dispose();
-            Assert.True(await Eventually(async () =>
-            {
-                using var retry = await Connect(server, "203.0.113.7");
-
-                return retry.Upgraded;
-            }));
-        }
-        finally {
-            server.Stop();
-        }
+        first.Abort();
+        await AssertSlotReleased(port, visitor);
     }
 
     [Fact]
     public async Task LocalConnectionsWithoutForwardedHeadersAreNotLimited()
     {
-        using var server = new RecordingServer(Admission(Limit(1)));
-        Assert.True(server.Start());
+        using var provider = Services(Limit(1));
+        var port = Start(provider).Port;
+        using var first = await Connect(port);
+        using var second = await Connect(port);
 
-        try {
-            using var first = await Connect(server, null);
-            using var second = await Connect(server, null);
-
-            Assert.True(first.Upgraded);
-            Assert.True(second.Upgraded);
-        }
-        finally {
-            server.Stop();
-        }
+        Assert.Equal(WebSocketState.Open, first.State);
+        Assert.Equal(WebSocketState.Open, second.State);
     }
 
     [Fact]
     public async Task ADirectWebSocketConnectionCountsBeforeItUpgrades()
     {
-        using var server = new RecordingServer(Admission(new() { TrustedProxies = [], MaxConnectionsPerIp = 1 }));
-        Assert.True(server.Start());
+        var clock = new ConnectionClock();
+        using var provider = Services(new() { TrustedProxies = [], MaxConnectionsPerIp = 1 }, clock);
+        var port = Start(provider).Port;
+        using var timeout = new CancellationTokenSource(Timeout);
+        using var idle = new TcpClient();
+        await idle.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+        await clock.Started.Task.WaitAsync(timeout.Token);
 
-        try {
-            using var idle = new TcpClient();
-            await idle.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)server.Endpoint).Port);
+        await Assert.ThrowsAsync<WebSocketException>(() => Connect(port));
 
-            using var refused = await Connect(server, null);
-            Assert.False(refused.Upgraded);
-
-            idle.Dispose();
-            Assert.True(await Eventually(async () =>
-            {
-                using var retry = await Connect(server, null);
-
-                return retry.Upgraded;
-            }));
-        }
-        finally {
-            server.Stop();
-        }
+        idle.Dispose();
+        await AssertSlotReleased(port);
     }
 
     [Fact]
     public async Task TheSessionKnowsTheForwardedVisitorAddress()
     {
-        using var server = new RecordingServer(Admission());
-        Assert.True(server.Start());
+        var capture = new SessionCapture();
+        using var provider = Services(new(), packets: capture);
+        using var connection = await Connect(Start(provider).Port, visitor: Visitor.ToString());
+        using var timeout = new CancellationTokenSource(Timeout);
+        await connection.SendAsync(Frame(7).AsMemory(), WebSocketMessageType.Binary, true, timeout.Token);
 
-        try {
-            using var connection = await Connect(server, "203.0.113.7");
-
-            Assert.True(connection.Upgraded);
-            Assert.Equal(new ClientAddress(Visitor, true), Assert.Single(server.Clients).RemoteAddress);
-        }
-        finally {
-            server.Stop();
-        }
+        Assert.Equal(new ClientAddress(Visitor, true), (await capture.Received.Task.WaitAsync(timeout.Token)).RemoteAddress);
     }
 
     private static NitroServerConfiguration Limit(int limit) => new() { MaxConnectionsPerIp = limit };
@@ -386,63 +348,20 @@ public sealed class ConnectionAdmissionTests
         return provider.GetRequiredService<IOptions<NitroServerConfiguration>>().Value;
     }
 
-    private static async Task<bool> Eventually(Func<Task<bool>> attempt)
+    private static async Task AssertSlotReleased(int port, string? visitor = null)
     {
-        for (var i = 0; i < 50; i++) {
-            if (await attempt()) {
-                return true;
+        using var timeout = new CancellationTokenSource(Timeout);
+
+        while (true) {
+            try {
+                using var replacement = await Connect(port, visitor: visitor);
+                Assert.Equal(WebSocketState.Open, replacement.State);
+
+                return;
             }
-
-            await Task.Delay(100);
-        }
-
-        return false;
-    }
-
-    private static async Task<Connection> Connect(WsServer server, string? realIp)
-    {
-        var tcp = new TcpClient { NoDelay = true };
-        await tcp.ConnectAsync(IPAddress.Loopback, ((IPEndPoint)server.Endpoint).Port);
-        var stream = tcp.GetStream();
-        var key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
-        var forwarded = realIp == null ? "" : $"X-Real-IP: {realIp}\r\n";
-        var request = "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-                      $"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{forwarded}\r\n";
-        await stream.WriteAsync(Encoding.ASCII.GetBytes(request));
-
-        var response = new StringBuilder();
-        var one = new byte[1];
-
-        try {
-            while (!response.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal)) {
-                if (await stream.ReadAsync(one).AsTask().WaitAsync(TimeSpan.FromSeconds(5)) == 0) {
-                    break;
-                }
-
-                response.Append((char)one[0]);
+            catch (WebSocketException) {
+                await Task.Delay(20, timeout.Token);
             }
-        }
-        catch (IOException) {
-        }
-
-        return new(tcp, response.ToString().StartsWith("HTTP/1.1 101", StringComparison.Ordinal));
-    }
-
-    private sealed record Connection(TcpClient Tcp, bool Upgraded) : IDisposable
-    {
-        public void Dispose() => Tcp.Dispose();
-    }
-
-    private sealed class RecordingServer(ConnectionAdmission admission) : WsServer(IPAddress.Loopback, 0)
-    {
-        public ConcurrentQueue<GameClient> Clients { get; } = new();
-
-        protected override WsSession CreateSession()
-        {
-            var client = new FlashGameClient(TestGameServer.Instance, new FlashPacketFactory(), TestLogging.GameClient) { Revision = new Revision() };
-            Clients.Enqueue(client);
-
-            return new WsSessionProxy(this, client, null, admission);
         }
     }
 

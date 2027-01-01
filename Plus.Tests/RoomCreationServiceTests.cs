@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Plus.Communication.Packets;
 using Plus.Communication.Packets.Incoming.Navigator;
@@ -117,7 +118,8 @@ public sealed class RoomCreationServiceTests
             }
 
             if (method == nameof(IRoomManager.CreateRoom)) {
-                var request = ((string)args[1], (string)args[2], (int)args[3], (int)args[4], (int)args[5], ((RoomModel)args[6]).Id);
+                var request = (Assert.IsType<string>(args[1]), Assert.IsType<string>(args[2]), Assert.IsType<int>(args[3]),
+                    Assert.IsType<int>(args[4]), Assert.IsType<int>(args[5]), Assert.IsType<RoomModel>(args[6]).Id);
                 roomManagerState.Created.Add(request);
 
                 return createSucceeds ? Room(81, model) : null;
@@ -138,7 +140,7 @@ public sealed class RoomCreationServiceTests
             return categoryExists;
         });
         var filter = Proxy<IWordFilterManager>((method, args) => method == nameof(IWordFilterManager.CheckMessage)
-            ? (string)args[0] == "valid" ? filteredName : args[0]
+            ? args[0] is "valid" ? filteredName : args[0]
             : throw new NotSupportedException(method));
         var rewards = Proxy<IRewardTrackManager>((method, _) =>
         {
@@ -195,7 +197,7 @@ public sealed class RoomCreationServiceTests
     private sealed class RecordingLoader(int count, RoomModel model) : IRoomDataLoader
     {
         public int LastOwnerId { get; private set; }
-        public bool TryGetData(uint roomId, out RoomData? data)
+        public bool TryGetData(uint roomId, [NotNullWhen(true)] out RoomData? data)
         {
             data = null;
 

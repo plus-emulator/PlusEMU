@@ -1,5 +1,4 @@
 using System.Text;
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
@@ -36,10 +35,10 @@ internal class RoomCommand : IChatCommand
         }
 
         var option = parameters[0];
-        void Persist(string column, bool value)
+        void Persist(RoomCommandSetting setting, bool value)
         {
             using var connection = _database.Connection();
-            connection.Execute($"UPDATE rooms SET `{column}`=@value WHERE id=@roomId LIMIT 1", new { value, roomId = room.Id });
+            RoomCommandStore.SetOption(connection, room.Id, setting, value);
         }
 
         switch (option) {
@@ -59,61 +58,61 @@ internal class RoomCommand : IChatCommand
                 }
             case "push": {
                     room.PushEnabled = !room.PushEnabled;
-                    Persist("push_enabled", room.PushEnabled);
+                    Persist(RoomCommandSetting.Push, room.PushEnabled);
                     session.SendWhisper($"Push mode is now {(room.PushEnabled ? "enabled!" : "disabled!")}");
                     break;
                 }
             case "spush": {
                     room.SuperPushEnabled = !room.SuperPushEnabled;
-                    Persist("spush_enabled", room.SuperPushEnabled);
+                    Persist(RoomCommandSetting.SuperPush, room.SuperPushEnabled);
                     session.SendWhisper($"Super Push mode is now {(room.SuperPushEnabled ? "enabled!" : "disabled!")}");
                     break;
                 }
             case "spull": {
                     room.SuperPullEnabled = !room.SuperPullEnabled;
-                    Persist("spull_enabled", room.SuperPullEnabled);
+                    Persist(RoomCommandSetting.SuperPull, room.SuperPullEnabled);
                     session.SendWhisper($"Super Pull mode is now {(room.SuperPullEnabled ? "enabled!" : "disabled!")}");
                     break;
                 }
             case "pull": {
                     room.PullEnabled = !room.PullEnabled;
-                    Persist("pull_enabled", room.PullEnabled);
+                    Persist(RoomCommandSetting.Pull, room.PullEnabled);
                     session.SendWhisper($"Pull mode is now {(room.PullEnabled ? "enabled!" : "disabled!")}");
                     break;
                 }
             case "enable":
             case "enables": {
                     room.EnablesEnabled = !room.EnablesEnabled;
-                    Persist("enables_enabled", room.EnablesEnabled);
+                    Persist(RoomCommandSetting.Enables, room.EnablesEnabled);
                     session.SendWhisper($"Enables mode set to {(room.EnablesEnabled ? "enabled!" : "disabled!")}");
                     break;
                 }
             case "respect": {
                     room.RespectNotificationsEnabled = !room.RespectNotificationsEnabled;
-                    Persist("respect_notifications_enabled", room.RespectNotificationsEnabled);
+                    Persist(RoomCommandSetting.RespectNotifications, room.RespectNotificationsEnabled);
                     session.SendWhisper($"Respect notifications mode set to {(room.RespectNotificationsEnabled ? "enabled!" : "disabled!")}");
                     break;
                 }
             case "pets":
             case "morphs": {
                     room.PetMorphsAllowed = !room.PetMorphsAllowed;
-                    Persist("pet_morphs_allowed", room.PetMorphsAllowed);
+                    Persist(RoomCommandSetting.PetMorphs, room.PetMorphsAllowed);
                     session.SendWhisper($"Human pet morphs notifications mode set to {(room.PetMorphsAllowed ? "enabled!" : "disabled!")}");
 
                     if (!room.PetMorphsAllowed) {
                         foreach (var user in room.GetRoomUserManager().GetRoomUsers()) {
-                            if (user == null || user.GetClient() == null || user.GetClient().GetHabbo() == null) {
+                            if (user == null || user.GetClient() is not { } client || client.GetHabbo() is not { } target) {
                                 continue;
                             }
 
-                            user.GetClient().SendWhisper("The room owner has disabled the ability to use a pet morph in this room.");
+                            client.SendWhisper("The room owner has disabled the ability to use a pet morph in this room.");
 
-                            if (user.GetClient().GetHabbo().PetId > 0) {
+                            if (target.PetId > 0) {
                                 //Tell the user what is going on.
-                                user.GetClient().SendWhisper("Oops, the room owner has just disabled pet-morphs, un-morphing you.");
+                                client.SendWhisper("Oops, the room owner has just disabled pet-morphs, un-morphing you.");
 
                                 //Change the users Pet Id.
-                                user.GetClient().GetHabbo().PetId = 0;
+                                target.PetId = 0;
 
                                 //Quickly remove the old user instance.
                                 room.SendPacket(new UserRemoveComposer(user.VirtualId));

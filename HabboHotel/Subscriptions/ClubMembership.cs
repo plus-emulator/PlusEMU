@@ -3,7 +3,6 @@ namespace Plus.HabboHotel.Subscriptions;
 /// <summary>Immutable Habbo Club state. Instants are UTC; durations and counts stay numeric.</summary>
 public sealed record ClubMembership
 {
-    internal const string Columns = "expires_at AS ExpiresAt, started_at AS StartedAt, first_started_at AS FirstStartedAt, past_seconds AS PastSeconds, modified_at AS ModifiedAt, gifts_claimed AS GiftsClaimed";
     public const long Day = 86400;
     public const long Period = 31 * Day;
 
@@ -67,17 +66,4 @@ public sealed record ClubMembership
     }
 
     private static DateTimeOffset? ToUtc(DateTimeOffset? instant) => instant?.ToUniversalTime();
-}
-
-/// <summary>Database projection with property setters; the registered UTC handler materializes each instant.</summary>
-internal sealed class ClubMembershipRow
-{
-    public DateTimeOffset? ExpiresAt { get; set; }
-    public DateTimeOffset? StartedAt { get; set; }
-    public DateTimeOffset? FirstStartedAt { get; set; }
-    public long PastSeconds { get; set; }
-    public DateTimeOffset? ModifiedAt { get; set; }
-    public int GiftsClaimed { get; set; }
-
-    public ClubMembership ToMembership() => new(ExpiresAt, StartedAt, FirstStartedAt, PastSeconds, ModifiedAt, GiftsClaimed);
 }

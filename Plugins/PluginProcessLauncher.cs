@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using Plus.Core.Processes;
-using Plus.PluginHost;
+using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
 
@@ -20,7 +20,7 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
     }
 
     /// <summary>The launcher for a running emulator: it starts its own executable again.</summary>
-    public static PluginProcessLauncher ForThisProcess() => new(ChildProcess.Executable, ChildProcess.Arguments(PluginHostProgram.Switch));
+    public static PluginProcessLauncher ForThisProcess() => new(ChildProcess.Executable, ChildProcess.Arguments(PluginProcess.Switch));
 
     public IPluginChild Start(string group, int memoryLimitMb, PluginOptions options)
     {
@@ -32,9 +32,18 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
         };
         start.Environment["DOTNET_GCHeapHardLimit"] = ((long)(memoryLimitMb * HeapShareOfMemoryLimit) * 1024 * 1024).ToString("X");
         start.Environment["DOTNET_gcServer"] = "0";
-        var (process, toChild, fromChild) = ChildProcess.Start(start, _leadingArguments);
+        var lines = HookLines.TryListen();
 
-        return new Child(process, toChild, fromChild);
+        try {
+            var (process, toChild, fromChild) = ChildProcess.Start(start, _leadingArguments, lines == null ? null : [lines.Path]);
+
+            return new Child(process, toChild, fromChild, lines);
+        }
+        catch {
+            lines?.Dispose();
+
+            throw;
+        }
     }
 
     private sealed class Child : IPluginChild
@@ -42,11 +51,14 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
         private const int LongestOutputLine = 4096;
 
         private readonly Process _process;
+        private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _disposeRequested;
         private int _disposed;
 
-        public Child(Process process, Stream toChild, Stream fromChild)
+        public Child(Process process, Stream toChild, Stream fromChild, HookLines? hookLines)
         {
             _process = process;
+            HookLines = hookLines;
             ToChild = toChild;
             FromChild = fromChild;
             ProcessId = process.Id;
@@ -54,7 +66,19 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
             // A process that the plugin started can keep the pipes open after the plugin process is gone.
             // So the end of the process is watched too, not only the end of the pipes.
             process.EnableRaisingEvents = true;
-            process.Exited += (_, _) => Exited?.Invoke();
+            process.Exited += (_, _) =>
+            {
+                _exited.TrySetResult();
+
+                try {
+                    Exited?.Invoke();
+                }
+                finally {
+                    if (Volatile.Read(ref _disposeRequested) != 0) {
+                        Release();
+                    }
+                }
+            };
             _ = Forward(process.StandardOutput);
             _ = Forward(process.StandardError);
         }
@@ -62,6 +86,10 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
         public event Action<string>? Output;
 
         public event Action? Exited;
+
+        public Task WhenExited => _exited.Task;
+
+        public HookLines? HookLines { get; }
 
         public Stream FromChild { get; }
         public Stream ToChild { get; }
@@ -114,8 +142,22 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
 
         public void Dispose()
         {
-            Kill();
+            if (Interlocked.Exchange(ref _disposeRequested, 1) != 0) {
+                return;
+            }
 
+            // Kill only requests termination. Keep the handle until the OS confirms the exit.
+            Kill();
+            HookLines?.Dispose();
+
+            if (HasExited) {
+                _exited.TrySetResult();
+                Release();
+            }
+        }
+
+        private void Release()
+        {
             if (Interlocked.Exchange(ref _disposed, 1) == 0) {
                 _process.Dispose();
             }

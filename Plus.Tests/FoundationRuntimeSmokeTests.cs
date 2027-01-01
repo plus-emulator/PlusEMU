@@ -14,6 +14,7 @@ using Plus.Communication.Packets.Incoming.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing;
 using Plus.Communication.Revisions;
 using Plus.Core;
+using Plus.Core.Composition;
 using Plus.Core.FigureData;
 using Plus.Core.Language;
 using Plus.Core.Settings;
@@ -247,19 +248,7 @@ public sealed class FoundationRuntimeSmokeTests(ITestOutputHelper output)
             }
 
             var serviceCollection = new ServiceCollection();
-            var defaults = typeof(Program).GetField("_defaultTypes", BindingFlags.Static | BindingFlags.NonPublic)!;
-            var previous = defaults.GetValue(null);
-
-            try {
-                defaults.SetValue(null, new Dictionary<ServiceLifetime, IEnumerable<Type>>
-                { [ServiceLifetime.Singleton] = [], [ServiceLifetime.Scoped] = [] });
-                typeof(Program).GetMethod("AddDefaultRules", BindingFlags.Static | BindingFlags.NonPublic)!
-                    .Invoke(null, [serviceCollection, typeof(Program).Assembly]);
-            }
-            finally {
-                defaults.SetValue(null, previous);
-            }
-
+            serviceCollection.AddGameServiceTypes();
             serviceCollection.RemoveAll<IDatabase>();
             serviceCollection.AddSingleton(database);
             serviceCollection.AddSingleton(TimeProvider.System);

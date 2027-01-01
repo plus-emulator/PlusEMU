@@ -38,12 +38,10 @@ public class WiredChestBox : WiredModernBox
         validated = proposed;
         error = "Invalid chest Wired configuration.";
 
-        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)
-            || !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out _, out error)) {
+        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
             return false;
         }
 
-        error = "Invalid chest Wired configuration.";
         var p = proposed.IntParams;
         bool B(int i) => p[i] is 0 or 1;
         bool T(int i) => p[i] is >= 0 and <= 3;
@@ -372,7 +370,7 @@ public sealed class WiredChestAction(Room room, Item item, WiredBoxDescriptor de
                 : items.Take(take).GroupBy(WiredChestItemType.Of).Select(group => new WiredChestNode(group.Count(), group.Key)).ToArray();
             var result = Chests.Move(actor.GetClient()!, new()
             {
-                RoomId = room.Id,
+                RoomId = Instance.Id,
                 UserId = actor.HabboId,
                 SourceId = Item.Id,
                 ChestIds = current.Select(chest => chest.Id).ToArray(),

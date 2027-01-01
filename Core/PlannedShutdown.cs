@@ -1,19 +1,10 @@
 using Plus.Communication.Packets.Outgoing.Handshake;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.HabboHotel.GameClients;
-using Plus.Utilities.DependencyInjection;
 
 namespace Plus.Core;
 
 internal sealed record ShutdownPlan(DateTimeOffset Deadline, int DurationMinutes);
-
-[Singleton]
-public interface IPlannedShutdown
-{
-    bool IsPending { get; }
-
-    bool TrySchedule(int minutes, int durationMinutes);
-}
 
 /// <summary>
 /// Warns every user with Habbo's maintenance alert (text maintenance.shutdown), again when one minute is left, and then shuts the server down.

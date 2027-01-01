@@ -64,13 +64,13 @@ public sealed class BattlePassExampleTests
 
     private static StateMessage LastState(FakePlayer player) => player.Messages.OfType<StateMessage>().Last();
 
-    private static Task<ClaimResult?> ClaimAsync(FakeHotel hotel, FakePlayer player, int level, PassTrack track) =>
+    private static Task<ClaimResult> ClaimAsync(FakeHotel hotel, FakePlayer player, int level, PassTrack track) =>
         hotel.RequestFromClientAsync<ClaimResult>(player, new ClaimRequest(level, track));
 
-    private static Task<PurchaseResult?> BuyGoldPassAsync(FakeHotel hotel, FakePlayer player, Price? price = null) =>
+    private static Task<PurchaseResult> BuyGoldPassAsync(FakeHotel hotel, FakePlayer player, Price? price = null) =>
         hotel.RequestFromClientAsync<PurchaseResult>(player, new BuyGoldPassRequest(price ?? GoldPassPrice));
 
-    private static Task<PurchaseResult?> BuyLevelAsync(FakeHotel hotel, FakePlayer player, int level) =>
+    private static Task<PurchaseResult> BuyLevelAsync(FakeHotel hotel, FakePlayer player, int level) =>
         hotel.RequestFromClientAsync<PurchaseResult>(player, new BuyLevelRequest(level, LevelPrice));
 
     private static async Task EndSeasonAsync(FakeHotel hotel)

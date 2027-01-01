@@ -225,10 +225,14 @@ internal sealed class HookWorkers
     [ThreadStatic]
     private static Exception? _callInHook;
 
-    public HookWorkers(int threads)
+    private readonly int _threads;
+
+    /// <param name="lines">How many threads of lines also answer questions. Each has a place of its own after the worker threads.</param>
+    public HookWorkers(int threads, int lines = 0)
     {
-        _since = new long[threads];
-        _plugin = new int[threads];
+        _threads = threads;
+        _since = new long[threads + lines];
+        _plugin = new int[threads + lines];
 
         for (var i = 0; i < threads; i++) {
             var thread = i;
@@ -292,20 +296,27 @@ internal sealed class HookWorkers
 
     private void Run(int thread)
     {
-        _thread = thread;
-
         foreach (var work in _work.GetConsumingEnumerable()) {
-            _answering = true;
-            Volatile.Write(ref _plugin[thread], -1);
-            Volatile.Write(ref _since[thread], Stopwatch.GetTimestamp());
+            Answer(thread, work);
+        }
+    }
 
-            try {
-                work();
-            }
-            finally {
-                Volatile.Write(ref _since[thread], 0);
-                _answering = false;
-            }
+    /// <summary>Answers one question on the calling thread, which belongs to a line.</summary>
+    public void OnLine(int line, Action work) => Answer(_threads + line, work);
+
+    private void Answer(int thread, Action work)
+    {
+        _thread = thread;
+        _answering = true;
+        Volatile.Write(ref _plugin[thread], -1);
+        Volatile.Write(ref _since[thread], Stopwatch.GetTimestamp());
+
+        try {
+            work();
+        }
+        finally {
+            Volatile.Write(ref _since[thread], 0);
+            _answering = false;
         }
     }
 }

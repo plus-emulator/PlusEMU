@@ -33,7 +33,7 @@ public sealed class AccessControlLoginRegistrationTests
         services.AddSingleton(DispatchProxy.Create<IMessengerDataLoader, Untouchable>());
         services.AddSingleton(DispatchProxy.Create<Plus.HabboHotel.Recycler.IRecyclerAchievementService, Untouchable>());
         // Use the production scanner, including its interface-to-self factories and internal class discovery.
-        Plus.Program.AddAssignableTo<IAuthenticationTask>(services, typeof(Plus.Program).Assembly);
+        Plus.Program.AddAssignableTo<IAuthenticationTask>(services, typeof(LoadUserPermissionsTask).Assembly);
         using var provider = services.BuildServiceProvider();
         var loader = Assert.Single(provider.GetServices<IUserDataLoadingTask>());
         var hook = Assert.Single(provider.GetServices<IAuthenticationTask>().OfType<LoadUserPermissionsTask>());

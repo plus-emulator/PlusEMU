@@ -72,10 +72,10 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
         ShowHolderPage(room, session, id, page, size, sort, userType, false);
     public void ShowExactHolderPage(Room room, GameClient session, string id, int page, int size, int sort, int userType) =>
         ShowHolderPage(room, session, id, page, size, sort, userType, true);
-    public void Write(Room room, GameClient session, WiredVariableMenuWrite request) => Write(room, session, request, false);
-    public void WriteExact(Room room, GameClient session, WiredVariableMenuWrite request) => Write(room, session, request, true);
-    public void Manage(Room room, GameClient session, WiredVariableMenuWrite request) => Manage(room, session, request, false);
-    public void ManageExact(Room room, GameClient session, WiredVariableMenuWrite request) => Manage(room, session, request, true);
+    public void Write(Room room, GameClient session, WiredVariableMenuWrite request) => Edit(room, session, request, exact: false, manage: false);
+    public void WriteExact(Room room, GameClient session, WiredVariableMenuWrite request) => Edit(room, session, request, exact: true, manage: false);
+    public void Manage(Room room, GameClient session, WiredVariableMenuWrite request) => Edit(room, session, request, exact: false, manage: true);
+    public void ManageExact(Room room, GameClient session, WiredVariableMenuWrite request) => Edit(room, session, request, exact: true, manage: true);
 
     private static void ShowSnapshot(Room room, GameClient session, bool exact)
     {
@@ -116,22 +116,48 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
         }
     }
 
-    private static void Write(Room room, GameClient session, WiredVariableMenuWrite request, bool exact)
+    private static bool CanModify(Room room, GameClient session) =>
+        !room.MDisposed && !room.IsCrashed && room.GetWired()?.Settings.CanModify(session) == true
+        && ReferenceEquals(session.GetHabbo()?.CurrentRoom, room);
+
+    private static void Edit(Room room, GameClient session, WiredVariableMenuWrite request, bool exact, bool manage)
     {
-        if (!ReferenceEquals(session.GetHabbo().CurrentRoom, room) || !room.GetWired().Settings.CanModify(session)) {
+        if (!CanModify(room, session)) {
             session.SendNotification("You do not have permission to change variables.");
             ShowSnapshot(room, session, exact);
 
             return;
         }
 
-        var menu = Menu(room);
+        // Clearing can reach offline holders and needs manage rights as well as modify rights.
+        if (manage && request.Action == 2) {
+            if (room.GetWired().Settings.CanManage(session)) {
+                Menu(room).Clear(request.Target, request.DefinitionId);
+            }
+            else {
+                session.SendNotification("You do not have permission to clear variable holders.");
+            }
+        }
+        else {
+            var mutation = !manage ? WiredVariableMutation.Set
+                : request.Action == 1 ? WiredVariableMutation.Remove : WiredVariableMutation.Replace;
+            bool changed;
 
-        if (!AsRoomTick(room, () => menu.Write(request.Target, request.TargetId, request.DefinitionId, request.Value, WiredVariableMutation.Set, request.Token))) {
-            session.SendNotification("The variable value could not be changed.");
+            // Recheck after waiting for the room. A write that moves furniture carries its riders in the same pass.
+            using (RoomOwnerScope.Enter(room)) {
+                if (!CanModify(room, session)) {
+                    return;
+                }
+
+                changed = Menu(room).Write(request.Target, request.TargetId, request.DefinitionId, request.Value, mutation, manage ? "" : request.Token);
+            }
+
+            if (!changed) {
+                session.SendNotification("The variable value could not be changed.");
+            }
         }
 
-        SendSnapshot(room, session, menu.Snapshot(), exact);
+        ShowSnapshot(room, session, exact);
     }
 
     /// <summary>
@@ -140,21 +166,17 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
     /// </summary>
     public void WriteObject(Room room, GameClient session, WiredObjectVariableWrite request)
     {
-        if (!ReferenceEquals(session.GetHabbo().CurrentRoom, room) || !room.GetWired().Settings.CanModify(session)
+        if (!CanModify(room, session)
             || !Configuration.WiredNativeAuxiliaryEditor.TryTarget(request.Target, out var scalar)
             || !WiredVariableDescription.TryParseCatalogId(request.VariableId, out var target, out var token) || (int)target != scalar
             || target is not (WiredVariableTarget.User or WiredVariableTarget.Furni or WiredVariableTarget.Global)) {
             return;
         }
 
-        var targetId = request.ObjectId;
+        var user = target == WiredVariableTarget.User ? room.GetRoomUserManager()?.GetRoomUserByVirtualId(request.ObjectId) : null;
 
-        if (target == WiredVariableTarget.User) {
-            if (room.GetRoomUserManager().GetRoomUserByVirtualId(request.ObjectId) is not { } user) {
-                return;
-            }
-
-            targetId = WiredVariableMenu.MenuEntityId(user);
+        if (target == WiredVariableTarget.User && user == null) {
+            return;
         }
 
         var mutation = request.Operation switch
@@ -166,7 +188,14 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
         uint definitionId = 0;
         var custom = token.StartsWith("custom:", StringComparison.Ordinal) && WiredVariableModule.TryDefinitionId(token, out definitionId);
 
-        AsRoomTick(room, () => Menu(room).Write(target, targetId, custom ? definitionId : 0, request.Value, mutation, custom ? "" : token));
+        using var owner = RoomOwnerScope.Enter(room);
+
+        if (!CanModify(room, session) || user != null && !ReferenceEquals(user, room.GetRoomUserManager().GetRoomUserByVirtualId(request.ObjectId))) {
+            return;
+        }
+
+        var targetId = user == null ? request.ObjectId : WiredVariableMenu.MenuEntityId(user);
+        Menu(room).Write(target, targetId, custom ? definitionId : 0, request.Value, mutation, custom ? "" : token);
     }
 
     /// <summary>
@@ -183,46 +212,6 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
 
         session.Send(new Plus.Communication.Packets.Outgoing.WiredVariables.WiredVariablesForObjectComposer(type, objectId, result.Values,
             result.ConfiguredIn));
-    }
-
-    // Clearing can reach offline holders and needs manage rights as well as modify rights.
-    private static void Manage(Room room, GameClient session, WiredVariableMenuWrite request, bool exact)
-    {
-        var settings = room.GetWired().Settings;
-
-        if (!ReferenceEquals(session.GetHabbo().CurrentRoom, room) || !settings.CanModify(session)) {
-            session.SendNotification("You do not have permission to change variables.");
-            ShowSnapshot(room, session, exact);
-
-            return;
-        }
-
-        var menu = Menu(room);
-
-        if (request.Action == 2) {
-            if (settings.CanManage(session)) {
-                menu.Clear(request.Target, request.DefinitionId);
-            }
-            else {
-                session.SendNotification("You do not have permission to clear variable holders.");
-            }
-        }
-        else if (!AsRoomTick(room, () => menu.Write(request.Target, request.TargetId, request.DefinitionId, request.Value,
-            request.Action == 1 ? WiredVariableMutation.Remove : WiredVariableMutation.Replace))) {
-            session.SendNotification("The variable value could not be changed.");
-        }
-
-        SendSnapshot(room, session, menu.Snapshot(), exact);
-    }
-
-    // A write that moves a furni carries the users on it at once, as in a room tick, instead of on the next tick.
-    private static bool AsRoomTick(Room room, Func<bool> write)
-    {
-        lock (room.NavigationSync) {
-            using var owner = RoomOwnerScope.Enter(room);
-
-            return write();
-        }
     }
 
     private static void SendSnapshot(Room room, GameClient session, WiredVariableMenuSnapshot snapshot, bool exact)
@@ -259,6 +248,7 @@ public sealed class WiredVariableMenuService : IWiredVariableMenuService
     }
 
     private static bool CanInspect(Room room, GameClient session) =>
-        ReferenceEquals(session.GetHabbo().CurrentRoom, room) && room.GetWired().Settings.CanInspect(session);
+        !room.MDisposed && !room.IsCrashed && room.GetWired()?.Settings.CanInspect(session) == true
+        && ReferenceEquals(session.GetHabbo()?.CurrentRoom, room);
     private static WiredVariableMenu Menu(Room room) => new(room, room.GetWired().Variables);
 }

@@ -1,9 +1,8 @@
-using Microsoft.Extensions.Logging.Abstractions;
+using System.Net.WebSockets;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NetCoreServer;
 using Plus.Communication.Flash;
-using Plus.Communication.Nitro;
 using Plus.Communication.Packets;
 using Plus.Communication.Revisions;
 using Plus.HabboHotel.GameClients;
@@ -12,6 +11,7 @@ using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.UserData;
 using Xunit;
+using static Plus.Tests.NitroTestSupport;
 
 namespace Plus.Tests;
 
@@ -45,26 +45,21 @@ public sealed class LoginDeadlineTests
     [InlineData(true)]
     public async Task AWebSocketConnectionThatDoesNotLogInClosesAtTheDeadline(bool upgraded)
     {
-        using var server = new ObservedNitroServer(_clock);
-        Assert.True(server.Start());
+        var clock = new ConnectionClock();
+        using var provider = Services(new(), clock);
+        using var socket = await GameSocket.Connect(Start(provider).Port);
+        await clock.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        try {
-            using var socket = await GameSocket.Connect(server);
-            await server.Connected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        clock.Time.Advance(GameClient.LoginDeadline - TimeSpan.FromSeconds(1));
 
-            if (upgraded) {
-                await socket.Upgrade();
-            }
-
-            _clock.Advance(GameClient.LoginDeadline - TimeSpan.FromSeconds(1));
-            Assert.True(await socket.StaysOpen());
-
-            _clock.Advance(TimeSpan.FromSeconds(1));
-            Assert.True(await socket.IsClosed());
+        if (upgraded) {
+            await socket.Upgrade();
         }
-        finally {
-            server.Stop();
-        }
+
+        Assert.True(await socket.StaysOpen());
+
+        clock.Time.Advance(TimeSpan.FromSeconds(1));
+        Assert.True(await socket.IsClosed());
     }
 
     [Fact]
@@ -91,23 +86,20 @@ public sealed class LoginDeadlineTests
     [Fact]
     public async Task ALoggedInWebSocketConnectionStaysOpenPastTheDeadline()
     {
-        using var server = new RecordingWsServer(_clock);
-        Assert.True(server.Start());
+        var capture = new SessionCapture();
+        using var provider = Services(new(), _clock, capture);
+        using var socket = await Connect(Start(provider).Port);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await socket.SendAsync(Frame(7).AsMemory(), WebSocketMessageType.Binary, true, timeout.Token);
+        var client = await capture.Received.Task.WaitAsync(timeout.Token);
+        Assert.True(client.TryAttach(new Habbo { Id = 1, Username = "loaded" }, () => { }));
 
-        try {
-            using var socket = await GameSocket.Connect(server);
-            await socket.Upgrade();
-            var client = await server.Connected.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.True(client.TryAttach(new Habbo { Id = 1, Username = "loaded" }, () => { }));
+        _clock.Advance(GameClient.LoginDeadline + TimeSpan.FromMinutes(5));
 
-            _clock.Advance(GameClient.LoginDeadline + TimeSpan.FromMinutes(5));
-
-            Assert.True(await socket.StaysOpen());
-            Assert.False(client.Closed.IsCancellationRequested);
-        }
-        finally {
-            server.Stop();
-        }
+        Assert.False(client.Closed.IsCancellationRequested);
+        var frame = Frame(8);
+        client.SendEncoded(frame);
+        Assert.Equal(frame, await ReceiveBinary(socket, timeout.Token));
     }
 
     [Fact]
@@ -204,19 +196,7 @@ public sealed class LoginDeadlineTests
     private static FlashGameClient NewClient() => new(TestGameServer.Instance, new FlashPacketFactory(), TestLogging.GameClient) { Revision = new Revision() };
 
     private sealed class ObservedFlashServer(TimeProvider clock) : FlashServer(Options.Create(new FlashServerConfiguration { Hostname = "127.0.0.1", Port = 0 }),
-        new FlashClientFactory(new FlashPacketFactory(), NoRevisions, TestLogging.GameClient, clock), NoPackets, NullLogger<FlashServer>.Instance)
-    {
-        public TaskCompletionSource Connected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        protected override void OnConnected(TcpSession session)
-        {
-            base.OnConnected(session);
-            Connected.TrySetResult();
-        }
-    }
-
-    private sealed class ObservedNitroServer(TimeProvider clock) : NitroServer(Options.Create(new NitroServerConfiguration { Hostname = "127.0.0.1", Port = 0 }),
-        new NitroClientFactory(new FlashPacketFactory(), NoRevisions, TestLogging.GameClient, clock), NoPackets, NullLogger<NitroServer>.Instance)
+        new FlashPacketFactory(), NoRevisions, NoPackets, TestLogging.Factory, clock)
     {
         public TaskCompletionSource Connected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -238,22 +218,6 @@ public sealed class LoginDeadlineTests
             _client = NewClient();
 
             return new TcpSessionProxy(this, _client, clock);
-        }
-
-        protected override void OnConnected(TcpSession session) => Connected.TrySetResult(_client!);
-    }
-
-    private sealed class RecordingWsServer(TimeProvider clock) : WsServer(System.Net.IPAddress.Loopback, 0)
-    {
-        private GameClient? _client;
-
-        public TaskCompletionSource<GameClient> Connected { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        protected override WsSession CreateSession()
-        {
-            _client = NewClient();
-
-            return new WsSessionProxy(this, _client, clock: clock);
         }
 
         protected override void OnConnected(TcpSession session) => Connected.TrySetResult(_client!);

@@ -90,7 +90,7 @@ public partial class PlacedFurniRoomTests
         Assert.True(_vbWired.Variables.Module.Mutate(new(holder.Target, $"custom:{definition}"), holder, WiredVariableMutation.Replace, value,
             _vbWired.CaptureVariableInspectionFrame()));
 
-    private WiredVariableHolder VbFurni(uint id) => WiredVariableRuntimeFrames.FurniHolder(_room.GetRoomItemHandler().GetItem(id));
+    private WiredVariableHolder VbFurni(uint id) => WiredVariableRuntimeFrames.FurniHolder(PlacedItem(id));
 
     private WiredVariableValue? VbStored(uint definition, WiredVariableTarget target, long holder) => _vbStore.Read(new(definition, target, holder));
 

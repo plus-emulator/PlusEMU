@@ -19,7 +19,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
     public const string Migration = "Database/Migrations/215_QuestsOnCampaigns.sql";
 
     /// <summary>Runs migration 215 statement by statement, the way the migrator does.</summary>
-    public static void RunMigration(MySqlConnection connection)
+    internal static void RunMigration(MySqlConnection connection)
     {
         if (connection.State != System.Data.ConnectionState.Open) {
             connection.Open();
@@ -237,7 +237,7 @@ public sealed class QuestCampaignMigrationDatabaseTests(CampaignSchema fresh) : 
     [SchemaMigrationDatabaseFact]
     public async Task ANewHotelStartsWithTheQuestsOnCampaigns()
     {
-        var server = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(SchemaMigrationDatabaseFactAttribute.Variable));
+        var server = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require(SchemaMigrationDatabaseFactAttribute.Variable));
         var schema = "quests_new_hotel_" + Guid.NewGuid().ToString("N");
         using var root = new MySqlConnection(server.ConnectionString);
         root.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");

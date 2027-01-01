@@ -12,7 +12,7 @@ using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.GameClients;
 
-public abstract class GameClient
+public abstract partial class GameClient
 {
     private static readonly AddressLogThrottle LimitWarnings = new(TimeProvider.System);
 
@@ -24,16 +24,12 @@ public abstract class GameClient
     private Habbo? _habbo;
     private readonly object _lifecycle = new();
     private readonly CancellationTokenSource _closed = new();
-    private ITimer? _loginDeadline;
-    private bool _loggingIn;
-    private bool _loginDeadlinePassed;
-    private long _receivedUnhandled;
-    private double _packetAllowance = PacketBurstLimit;
-    private long _packetAllowanceAt;
+    private ClientLoginDeadline? _loginDeadline;
+    private readonly GameReceiveBudget _receiveBudget = new();
 
     public RecyclableMemoryStream? _incompleteStream;
     public Arc4? Rc4Client { get; set; }
-    private Arc4? _outgoingRc4;
+    private volatile Arc4? _outgoingRc4;
     protected virtual bool SupportsLegacyCrypto => false;
 
     /// <summary>Whether this connection RC4-encrypts what it sends once the Diffie-Hellman handshake completes.</summary>
@@ -103,6 +99,9 @@ public abstract class GameClient
 
     // True only when the supplied args have a pending operation that will raise Completed; unset until a transport attaches.
     internal Func<SocketAsyncEventArgs, bool>? SendCallback { get; set; }
+    // The transport can keep the encoded bytes until its write completes.
+    internal Action<ReadOnlyMemory<byte>>? SendOwned { get; set; }
+    internal Action? DrainRequested { get; set; }
     internal Action? DisconnectRequested { get; set; }
 
     public Guid Id { get; set; }
@@ -113,30 +112,23 @@ public abstract class GameClient
     public ClientAddress? RemoteAddress { get; internal set; }
 
     /// <summary>A connection that has not logged in this long after it opened is closed.</summary>
-    internal static readonly TimeSpan LoginDeadline = TimeSpan.FromSeconds(30);
+    internal static readonly TimeSpan LoginDeadline = ClientLoginDeadline.Interval;
+    internal static readonly TimeSpan DrainTimeout = TransportLimits.DrainTimeout;
 
-    /// <summary>
-    /// The most received data a connection may have waiting for the packet handler, and the most its transport may
-    /// buffer: room for four of the largest game packets.
-    /// </summary>
-    internal const int ReceiveBufferLimit = 2 * 1024 * 1024;
-
-    /// <summary>
-    /// A received chunk that waits for the handler also holds its copy and async state, just under 512 bytes, so it
-    /// counts this much against <see cref="ReceiveBufferLimit"/> on top of its data.
-    /// </summary>
-    private const int WaitingChunkOverhead = 512;
-
-    /// <summary>The most a connection may have waiting to be sent. A client that leaves more unread is not reading.</summary>
-    internal const int SendBufferLimit = 8 * 1024 * 1024;
-
-    /// <summary>The most packets a connection may send in one burst. It earns back <see cref="PacketsPerSecond"/> each second.</summary>
-    internal const int PacketBurstLimit = 500;
-
-    internal const int PacketsPerSecond = 50;
-
+    internal const int ReceiveBufferLimit = TransportLimits.ReceiveBufferLimit;
+    internal const int MaxReceiveChunk = TransportLimits.MaxReceiveChunk;
+    internal const int SendBufferLimit = TransportLimits.SendBufferLimit;
+    internal const int PacketBurstLimit = TransportLimits.PacketBurstLimit;
+    internal const int PacketsPerSecond = TransportLimits.PacketsPerSecond;
 
     private Revision RequiredRevision => Revision ?? throw new InvalidOperationException("The client has no packet revision.");
+
+    // A worker can send a refusal just before it closes the session.
+    internal void DisconnectAfterSends()
+    {
+        Close();
+        (DrainRequested ?? DisconnectRequested)?.Invoke();
+    }
 
     public void Disconnect()
     {
@@ -158,6 +150,23 @@ public abstract class GameClient
 
     /// <summary>Cancelled once the connection is closing, including after a packet timeout; session work should stop.</summary>
     internal CancellationToken Closed => _closed.Token;
+
+    internal void CloseAfterSendFailure(Exception error)
+    {
+        try {
+            try {
+                Disconnect();
+            }
+            catch (Exception closeError) {
+                _logger.LogError(closeError, "Failed to close connection {ConnectionId}", Id);
+            }
+
+            _logger.LogDebug(error, "Send failed for connection {ConnectionId}", Id);
+        }
+        catch (Exception) {
+            // A logging provider must not throw from a socket completion thread.
+        }
+    }
 
     protected GameClient(IGameServer server, IPacketFactory packetFactory, ILogger<GameClient> logger)
     {
@@ -219,11 +228,15 @@ public abstract class GameClient
         }
     }
 
-    internal void StartLoginDeadline(TimeProvider clock) =>
-        _loginDeadline = clock.CreateTimer(static client => ((GameClient)client!).CloseUnlessLoggedIn(), this, LoginDeadline, Timeout.InfiniteTimeSpan);
+    internal void StartLoginDeadline(TimeProvider clock)
+    {
+        lock (_lifecycle) {
+            _loginDeadline = new ClientLoginDeadline(clock, static client => ((GameClient)client!).CloseUnlessLoggedIn(), this);
+        }
+    }
 
     /// <summary>
-    /// Holds the login deadline off until <see cref="EndLogin"/>, because a login uses up its ticket before it ends.
+    /// Allows a login one extra deadline interval because it uses up its ticket before it ends.
     /// False when the connection already closed.
     /// </summary>
     internal bool TryBeginLogin()
@@ -233,7 +246,7 @@ public abstract class GameClient
                 return false;
             }
 
-            _loggingIn = true;
+            _loginDeadline?.BeginLogin();
 
             return true;
         }
@@ -243,9 +256,7 @@ public abstract class GameClient
     internal void EndLogin()
     {
         lock (_lifecycle) {
-            _loggingIn = false;
-
-            if (!_loginDeadlinePassed || IsAuthenticated) {
+            if (_closed.IsCancellationRequested || _loginDeadline?.EndLogin() != true || IsAuthenticated) {
                 return;
             }
 
@@ -260,13 +271,7 @@ public abstract class GameClient
     {
         try {
             lock (_lifecycle) {
-                if (IsAuthenticated) {
-                    return;
-                }
-
-                if (_loggingIn) {
-                    _loginDeadlinePassed = true;
-
+                if (_closed.IsCancellationRequested || IsAuthenticated || _loginDeadline?.TryExtend() == true) {
                     return;
                 }
 
@@ -288,6 +293,24 @@ public abstract class GameClient
             }
 
             _loginDeadline?.Dispose();
+        }
+
+        ReleaseClosedInput();
+    }
+
+    private void ReleaseClosedInput()
+    {
+        // A handler may close its own connection. The active reader returns the buffer when it leaves.
+        if (_incompleteStream == null || !_receiveLock.Wait(0)) {
+            return;
+        }
+
+        try {
+            _incompleteStream?.Dispose();
+            _incompleteStream = null;
+        }
+        finally {
+            _receiveLock.Release();
         }
     }
 
@@ -315,11 +338,8 @@ public abstract class GameClient
 
     private async void Receive(long size, Func<Task> receive)
     {
-        // Each chunk waits until the one before it is handled, so a slow handler must not let the queue grow without end.
-        var cost = size + WaitingChunkOverhead;
-
         try {
-            if (Interlocked.Add(ref _receivedUnhandled, cost) > ReceiveBufferLimit) {
+            if (!_receiveBudget.AddChunk(size)) {
                 CloseOverLimit("receive queue");
 
                 return;
@@ -338,7 +358,7 @@ public abstract class GameClient
             }
         }
         finally {
-            Interlocked.Add(ref _receivedUnhandled, -cost);
+            _receiveBudget.RemoveChunk(size);
         }
     }
 
@@ -366,8 +386,7 @@ public abstract class GameClient
                 Rc4Client!.Transform(received);
             }
 
-            await using var stream = PlusMemoryStream.GetStream(received);
-            var memory = stream.GetBuffer().AsMemory().Slice(0, (int)stream.Length);
+            var memory = received.AsMemory();
 
             if (_incompleteStream != null) {
                 _incompleteStream.Position = _incompleteStream.Length;
@@ -390,7 +409,7 @@ public abstract class GameClient
                     break;
                 }
 
-                if (!TryTakePacket()) {
+                if (!_receiveBudget.TryTakePacket(Clock)) {
                     CloseOverLimit("packet rate");
 
                     break;
@@ -421,6 +440,10 @@ public abstract class GameClient
         }
         finally {
             _receiveLock.Release();
+
+            if (Closed.IsCancellationRequested) {
+                ReleaseClosedInput();
+            }
         }
     }
 
@@ -433,22 +456,6 @@ public abstract class GameClient
         catch (Exception e) {
             _logger.LogError(e, "Error handling packet {MessageId}", messageId);
         }
-    }
-
-    // Runs under the receive lock, so it needs no lock of its own.
-    private bool TryTakePacket()
-    {
-        var now = Clock.GetTimestamp();
-        _packetAllowance = Math.Min(PacketBurstLimit, _packetAllowance + Clock.GetElapsedTime(_packetAllowanceAt, now).TotalSeconds * PacketsPerSecond);
-        _packetAllowanceAt = now;
-
-        if (_packetAllowance < 1) {
-            return false;
-        }
-
-        _packetAllowance--;
-
-        return true;
     }
 
     public Habbo GetHabbo() => _habbo!;
@@ -464,7 +471,7 @@ public abstract class GameClient
     }
 
     // The official hotel sends no such message, so a Flash socket session gets none.
-    internal virtual bool SkipsClientExtensions => _server is Plus.Communication.Flash.FlashServer;
+    internal virtual bool SkipsClientExtensions => _server is { SkipsClientExtensions: true };
 
     public void Send(IServerPacket composer) => Send(composer, countPing: false);
 
@@ -486,73 +493,19 @@ public abstract class GameClient
         LogPacket(composer, outgoingMessageId);
     }
 
-    // Encoding belongs to this broadcast only: composers can reference mutable room state.
-    internal static void SendBroadcast(IServerPacket composer, IEnumerable<GameClient> clients, Func<GameClient, bool>? canSend = null)
-    {
-        var encodedPackets = new Dictionary<(Revision, IPacketFactory, Type, uint), byte[]>();
-
-        foreach (var client in clients) {
-            // A client without a revision cannot receive packets; it is skipped rather than aborting everyone else's copy.
-            if (client.Revision is not { } revision || composer is Plus.Communication.Packets.Outgoing.IClientExtensionPacket && client.SkipsClientExtensions) {
-                continue;
-            }
-
-            var outgoingMessageId = revision.InternalIdToOutgoingIdMapping[composer.MessageId];
-            var key = (revision, client._packetFactory, client.GetType(), outgoingMessageId);
-
-            if (!encodedPackets.TryGetValue(key, out var buffer)) {
-                buffer = client.EncodePacket(composer, outgoingMessageId);
-                encodedPackets.Add(key, buffer);
-            }
-
-            client.SendEncoded(buffer, canSend == null ? null : () => canSend(client));
-            client.LogPacket(composer, outgoingMessageId);
-        }
-    }
-
-    // One socket write per client: packets that belong together (a rider's and its horse's slides) cannot be
-    // split across sends when the transport is slow to complete the first write.
-    internal static void SendBroadcast(IReadOnlyList<IServerPacket> composers, IEnumerable<GameClient> clients)
-    {
-        foreach (var client in clients) {
-            if (client.Revision is not { } revision) {
-                continue;
-            }
-
-            var buffers = new List<(IServerPacket Composer, uint MessageId, byte[] Buffer)>(composers.Count);
-
-            foreach (var composer in composers) {
-                if (composer is Plus.Communication.Packets.Outgoing.IClientExtensionPacket && client.SkipsClientExtensions) {
-                    continue;
-                }
-
-                var outgoingMessageId = revision.InternalIdToOutgoingIdMapping[composer.MessageId];
-                buffers.Add((composer, outgoingMessageId, client.EncodePacket(composer, outgoingMessageId)));
-            }
-
-            if (buffers.Count == 0) {
-                continue;
-            }
-
-            client.SendEncoded(buffers.Count == 1 ? buffers[0].Buffer : buffers.SelectMany(entry => entry.Buffer).ToArray());
-
-            foreach (var entry in buffers) {
-                client.LogPacket(entry.Composer, entry.MessageId);
-            }
-        }
-    }
-
     private byte[] EncodePacket(IServerPacket composer, uint outgoingMessageId)
     {
         using var stream = PlusMemoryStream.GetStream();
         var packet = _packetFactory.CreateOutgoingPacket(stream);
         composer.Compose(packet);
 
-        var memory = stream.GetBuffer().AsMemory(0, (int)stream.Length);
-        CreateHeader(memory, outgoingMessageId);
+        // A send may outlive this stream. Copy its blocks into the final owned frame.
+        var frame = GC.AllocateUninitializedArray<byte>(checked((int)stream.Length));
+        stream.Position = 0;
+        stream.ReadExactly(frame);
+        CreateHeader(frame, outgoingMessageId);
 
-        // Socket.SendAsync can outlive this stream; never hand its pooled buffer to a send.
-        return memory.ToArray();
+        return frame;
     }
 
     public void ActivateLegacyCrypto(byte[] key)
@@ -567,42 +520,54 @@ public abstract class GameClient
         }
     }
 
-    internal void SendEncoded(Memory<byte> buffer, Func<bool>? canSend = null)
+    internal virtual bool TrySendShared(ReadOnlyMemory<byte> packet) => false;
+
+    internal void SendEncoded(Memory<byte> buffer, Func<GameClient, bool>? canSend = null, bool broadcast = false)
     {
         if (!SupportsLegacyCrypto || _outgoingRc4 == null) {
-            SendEncodedCore(buffer, canSend);
+            SendEncodedCore(buffer, canSend, null, broadcast);
 
             return;
         }
 
         lock (_sendLock) {
-            SendEncodedCore(buffer, canSend);
+            SendEncodedCore(buffer, canSend, _outgoingRc4, false);
         }
     }
 
-    private void SendEncodedCore(Memory<byte> buffer, Func<bool>? canSend)
+    private void SendEncodedCore(Memory<byte> buffer, Func<GameClient, bool>? canSend, Arc4? outgoing, bool broadcast)
     {
+        // A visit may have ended while a previous recipient was receiving the same packet.
+        if (canSend != null && !canSend(this)) {
+            return;
+        }
+
+        if (outgoing != null) {
+            buffer = buffer.ToArray();
+            outgoing.Transform(buffer.Span);
+        }
+
+        if (broadcast && TrySendShared(buffer)) {
+            return;
+        }
+
+        if (SendOwned is { } sendOwned) {
+            sendOwned(buffer);
+
+            return;
+        }
+
+        if (SendCallback is not { } send) {
+            return;
+        }
+
         var args = new SocketAsyncEventArgs();
-        args.SetBuffer(buffer);
-        args.Completed += static (_, completed) => completed.Dispose();
 
         try {
-            // Visit-scoped packets can expire during encoding or a prior recipient's synchronous send.
-            // Recheck at the transport boundary, without holding a room/network lock across the callback.
-            if (canSend != null && !canSend()) {
-                args.Dispose();
+            args.SetBuffer(buffer);
+            args.Completed += static (_, completed) => completed.Dispose();
 
-                return;
-            }
-
-            if (SupportsLegacyCrypto && _outgoingRc4 != null) {
-                buffer = buffer.ToArray();
-                _outgoingRc4.Transform(buffer.Span);
-                args.SetBuffer(buffer);
-            }
-
-            // Without an attached transport nothing is pending, so the args are released like a completed send.
-            if (SendCallback is not { } send || !send(args)) {
+            if (!send(args)) {
                 args.Dispose();
             }
         }

@@ -122,7 +122,7 @@ public class InteractorGate : IFurniInteractor
 
         GateTransitionService.ToggleState(item, current => NextState(item, current, modes), reason, afterWrite: changed =>
         {
-            changed.GetRoom().GetGameMap().UpdateMapForItem(changed);
+            changed.GetRoom()?.GetGameMap().UpdateMapForItem(changed);
             afterChange?.Invoke(changed);
         });
     }
@@ -132,7 +132,7 @@ public class InteractorGate : IFurniInteractor
     {
         var newMode = NextMode(current, modes);
 
-        if (newMode == 0 && !item.GetRoom().GetGameMap().ItemCanBePlaced(item.GetX, item.GetY)) {
+        if (newMode == 0 && item.GetRoom()?.GetGameMap().ItemCanBePlaced(item.GetX, item.GetY) != true) {
             return null;
         }
 

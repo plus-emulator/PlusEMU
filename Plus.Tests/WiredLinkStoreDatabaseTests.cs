@@ -20,7 +20,7 @@ public sealed class WiredLinkStoreDatabaseTests
     [RoomComponentDatabaseFact]
     public void SelfReceivingStaysWhenTheLinkLeavesItsNetworkOrTheNetworkIsDeleted()
     {
-        var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")) { Database = "information_schema", Pooling = false };
+        var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE")) { Database = "information_schema", Pooling = false };
         var schema = "wired_link_store_" + Guid.NewGuid().ToString("N")[..12];
         using var admin = new MySqlConnection(options.ConnectionString);
         admin.Open();

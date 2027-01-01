@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using Dapper;
 using MySqlConnector;
 using Plus.Communication.Flash;
@@ -411,7 +412,7 @@ public class AvatarWardrobeTests
             return Echo ? figure : "processed";
         }
         public Plus.Core.FigureData.Types.Palette? GetPalette(int colorId) => null;
-        public bool TryGetPalette(int palletId, out Plus.Core.FigureData.Types.Palette? palette)
+        public bool TryGetPalette(int palletId, [NotNullWhen(true)] out Plus.Core.FigureData.Types.Palette? palette)
         {
             palette = null;
 

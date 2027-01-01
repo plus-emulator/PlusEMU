@@ -58,7 +58,7 @@ public partial class PlacedFurniRoomTests
         DataTile(11, 2, 1);
         DataTile(12, 3, 1);
         var red = FreezePlayer(Viewer(3, 1), Team.Red);
-        _client.GetHabbo().Effects.Init(_client.GetHabbo());
+        OwnerEffects.Init(_client.GetHabbo());
         FreezePlayer(SecondFreezeUser(0, 3), Team.Blue);
         var freeze = _room.GetFreeze();
         freeze.StartGame();

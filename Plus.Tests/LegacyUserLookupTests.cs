@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Reflection;
+using Plus.HabboHotel.Cache;
 using Plus.HabboHotel.Users;
 using Xunit;
 
@@ -13,7 +13,7 @@ public sealed class LegacyUserLookupTests
     {
         const int userId = 937001;
         var clientsField = typeof(PlusEnvironment).GetField("_clientManager", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var cache = (ConcurrentDictionary<int, Habbo>)typeof(PlusEnvironment).GetField("_usersCached", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var cache = CacheManager.LegacyUsers;
         var oldClients = clientsField.GetValue(null);
         var hadCache = cache.TryGetValue(userId, out var oldCached);
         var snapshot = new Habbo { Id = userId, Username = "old" };

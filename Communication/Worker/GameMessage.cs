@@ -16,7 +16,9 @@ internal enum Operation : byte
     Ready, // Ready, CheckHealth and Healthy set Number to 1 when the sender is debugging.
     CheckHealth,
     Healthy,
-    StuckRoom // Number is the room ID.
+    StuckRoom, // Number is the room ID.
+    SharedPacket,
+    RepeatPacket
 }
 
 internal readonly record struct GameMessage(Operation Kind, Guid Client = default, uint Number = 0, Memory<byte> Data = default) : IWireMessage<GameMessage>
@@ -37,7 +39,7 @@ internal readonly record struct GameMessage(Operation Kind, Guid Client = defaul
         new((Operation)reader.ReadByte(), new Guid(reader.ReadBytes()), reader.ReadUInt32(), reader.ReadBytes().ToArray());
 
     internal static FrameConnection Connect(Stream input, Stream output) =>
-        new(input, output, HabboHotel.GameClients.GameClient.SendBufferLimit + 64, "game", sendQueueBytes: 256 * 1024 * 1024);
+        new(new BufferedStream(input, 16 * 1024), output, HabboHotel.GameClients.GameClient.SendBufferLimit + 64, "game", sendQueueBytes: 256 * 1024 * 1024);
 }
 
 internal sealed record OpenClient(string Address, bool Visitor, bool Flash, bool HotelView, ReadOnlyMemory<byte>? State);

@@ -30,7 +30,6 @@ public partial class PlacedFurniRoomTests
 
         var admitted = _room.GetRoomUserManager().GetRoomUserByHabbo(7);
         Assert.NotNull(admitted);
-        admitted = admitted!;
         Assert.Same(_client, admitted.GetClient());
         Assert.NotSame(globalReplacement, admitted.GetClient());
     }

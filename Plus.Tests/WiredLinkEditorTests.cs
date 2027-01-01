@@ -37,23 +37,23 @@ public sealed class WiredLinkEditorTests
     public void LinkSpeakerHasNoFurniSource() => Assert.Empty(Meta("wf_xtra_link_speaker").FurniAllowed);
 
     [Theory]
-    [InlineData("wf_trg_receive_message", "", "", 0, false, "ok")]
-    [InlineData("wf_trg_receive_message", "", "", 1, true, "wiredfurni.error.require_link_furni")]
-    [InlineData("wf_trg_receive_message", "", "", 0, false, "wiredfurni.error.invalid_furni_source", 201)]
-    [InlineData("wf_act_send_message", "2", "hello", 0, false, "wiredfurni.error.link.invalid_dataframe")]
-    [InlineData("wf_act_send_message", "1", "hello", 1, true, "wiredfurni.error.require_link_furni")]
-    [InlineData("wf_act_send_message", "1", "", 0, false, "ok")]
-    [InlineData("wf_trg_receive_dataframe", "2", "[[\"a\",\"pa\"],[\"a\",\"pb\"]]", 0, false, "wiredfurni.error.variables.name_uniq")]
-    [InlineData("wf_trg_receive_dataframe", "2", "[[\"a\",\"pa\"],[\"b\",\"pa\"]]", 0, false, "wiredfurni.error.link.destination_conflict")]
-    [InlineData("wf_trg_receive_dataframe", "1", "[[\"a-b\",\"pa\"]]", 0, false, "wiredfurni.error.variables.name_syntax")]
-    [InlineData("wf_trg_receive_dataframe", "1", "[[\"\",\"pa\"]]", 0, false, "wiredfurni.error.link.key_length")]
-    [InlineData("wf_trg_receive_dataframe", "1", "[[\"k\",\"trigger_text\"]]", 0, false, "wiredfurni.error.placeholder.reserved")]
-    [InlineData("wf_trg_receive_dataframe", "1", "[[\"k\",\"\"]]", 0, false, "wiredfurni.error.placeholder.name_length")]
-    [InlineData("wf_trg_receive_dataframe", "1,1", "[[\"k\",\"\"]]", 0, false, "wiredfurni.error.link.invalid_capture_variable")]
-    [InlineData("wf_trg_receive_dataframe", "2", "[[\"a\",\"pa\"]]", 0, false, "wiredfurni.error.link.invalid_dataframe")]
-    [InlineData("wf_xtra_link_speaker", "1,1", "", 1, true, "wiredfurni.error.require_link_furni")]
-    [InlineData("wf_xtra_link_speaker", "1,1", "", 0, false, "wiredfurni.error.invalid_furni_source_count", 100)]
-    public void SaveAnswers(string name, string ints, string text, int extraPicks, bool nonLink, string expected, int source = -1)
+    [InlineData("wf_trg_receive_message", "", "", false, "ok")]
+    [InlineData("wf_trg_receive_message", "", "", true, "wiredfurni.error.require_link_furni")]
+    [InlineData("wf_trg_receive_message", "", "", false, "wiredfurni.error.invalid_furni_source", 201)]
+    [InlineData("wf_act_send_message", "2", "hello", false, "wiredfurni.error.link.invalid_dataframe")]
+    [InlineData("wf_act_send_message", "1", "hello", true, "wiredfurni.error.require_link_furni")]
+    [InlineData("wf_act_send_message", "1", "", false, "ok")]
+    [InlineData("wf_trg_receive_dataframe", "2", "[[\"a\",\"pa\"],[\"a\",\"pb\"]]", false, "wiredfurni.error.variables.name_uniq")]
+    [InlineData("wf_trg_receive_dataframe", "2", "[[\"a\",\"pa\"],[\"b\",\"pa\"]]", false, "wiredfurni.error.link.destination_conflict")]
+    [InlineData("wf_trg_receive_dataframe", "1", "[[\"a-b\",\"pa\"]]", false, "wiredfurni.error.variables.name_syntax")]
+    [InlineData("wf_trg_receive_dataframe", "1", "[[\"\",\"pa\"]]", false, "wiredfurni.error.link.key_length")]
+    [InlineData("wf_trg_receive_dataframe", "1", "[[\"k\",\"trigger_text\"]]", false, "wiredfurni.error.placeholder.reserved")]
+    [InlineData("wf_trg_receive_dataframe", "1", "[[\"k\",\"\"]]", false, "wiredfurni.error.placeholder.name_length")]
+    [InlineData("wf_trg_receive_dataframe", "1,1", "[[\"k\",\"\"]]", false, "wiredfurni.error.link.invalid_capture_variable")]
+    [InlineData("wf_trg_receive_dataframe", "2", "[[\"a\",\"pa\"]]", false, "wiredfurni.error.link.invalid_dataframe")]
+    [InlineData("wf_xtra_link_speaker", "1,1", "", true, "wiredfurni.error.require_link_furni")]
+    [InlineData("wf_xtra_link_speaker", "1,1", "", false, "wiredfurni.error.invalid_furni_source_count", 100)]
+    public void SaveAnswers(string name, string ints, string text, bool nonLink, string expected, int source = -1)
     {
         using var save = new WiredRawSave(name);
         var link = save.Furni("wired_link", Plus.HabboHotel.Items.InteractionType.None);

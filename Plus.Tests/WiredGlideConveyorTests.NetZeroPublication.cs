@@ -15,7 +15,7 @@ public sealed partial class WiredGlideConveyorTests
     {
         var moves = RunReturnPair(moveFirst, inOrder: false, out var x);
 
-        Assert.Empty(moves.Where(move => move.Type == 1));
+        Assert.DoesNotContain(moves, move => move.Type == 1);
         Assert.Equal(9, x);
     }
 

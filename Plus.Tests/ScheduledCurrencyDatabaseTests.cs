@@ -73,6 +73,17 @@ public sealed class ScheduledCurrencyDatabaseTests
         Assert.Equal((105, 30), fixture.Balances());
     }
 
+    [RoomComponentDatabaseFact]
+    public void ScheduledBalancesShareOneWriteAfterLockingTheUser()
+    {
+        using var fixture = new Fixture();
+        var probe = new ModernWiredDatabaseProbe.ProbeDatabase(fixture.ConnectionString);
+        var store = new UserProcessStore(probe);
+        Assert.True(store.SaveCurrency(7, 101, 21));
+        Assert.Equal(2, probe.Commands);
+        Assert.Equal((101, 21), fixture.Balances());
+    }
+
     private static TestRoomSettings Settings() => new(new()
     {
         ["user.currency_scheduler.credit_reward"] = "5",
@@ -90,7 +101,7 @@ public sealed class ScheduledCurrencyDatabaseTests
 
         public Fixture()
         {
-            var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"))
+            var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE"))
             {
                 Database = "information_schema"
             };

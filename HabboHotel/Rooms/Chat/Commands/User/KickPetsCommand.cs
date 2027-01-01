@@ -1,6 +1,5 @@
 using Plus.HabboHotel.Rooms.AI;
 using Plus.Communication.Packets.Outgoing.Inventory.Pets;
-using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 
@@ -43,9 +42,7 @@ internal class KickPetsCommand : IChatCommand
             using var connection = _database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction();
-            connection.Execute("UPDATE bots SET room_id=0,x=0,y=0,z=0 WHERE id=@petId LIMIT 1", new { petId = pet.PetId }, transaction);
-            connection.Execute("UPDATE bots_petdata SET experience=@experience,energy=@energy,nutrition=@nutrition,respect=@respect WHERE id=@petId LIMIT 1",
-                new { pet.Experience, pet.Energy, pet.Nutrition, pet.Respect, petId = pet.PetId }, transaction);
+            BotCommandStore.RemovePet(connection, transaction, pet);
             transaction.Commit();
 
             room.GetGameMap().Navigation!.Mounts.DetachPickedUpHorse(bot);

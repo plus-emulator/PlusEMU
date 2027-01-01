@@ -21,7 +21,7 @@ public sealed class WiredRoomSettingsFactoryDatabaseTests
     {
         var connectionString = Environment.GetEnvironmentVariable("PLUS_HOUSEKEEPING_TEST_CONNECTION_STRING")!;
         var options = new MySqlConnectionStringBuilder(connectionString);
-        Assert.True(options.Database.StartsWith("task_housekeeping_tests_", StringComparison.Ordinal));
+        Assert.StartsWith("task_housekeeping_tests_", options.Database, StringComparison.Ordinal);
         Assert.True(options.AllowZeroDateTime);
         Assert.True(options.ConvertZeroDateTime);
         var database = new HabbiconDatabaseTests.TestDatabase(connectionString);

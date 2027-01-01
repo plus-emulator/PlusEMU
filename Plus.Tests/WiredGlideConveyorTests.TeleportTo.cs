@@ -80,7 +80,7 @@ public sealed partial class WiredGlideConveyorTests
         Assert.Equal(235, rider.CurrentEffect);
         f.Advance(50);
         Assert.Equal(0, rider.CurrentEffect);
-        Assert.Empty(ReadMovementEntries(packets).Where(entry => entry.Type is 0 or 3 && entry.Id == rider.VirtualId));
+        Assert.DoesNotContain(ReadMovementEntries(packets), entry => entry.Type is 0 or 3 && entry.Id == rider.VirtualId);
     }
 
     // A fast teleport ends the walk on the tile being stepped onto; a normal one lets the user walk on and relocates it

@@ -16,7 +16,7 @@ public sealed class HabbiconPresentationServiceTests
     [RoomComponentDatabaseFact]
     public void DatabaseFailureLogsAndOnlyPurchaseRequestsReceiveDeliveryFailure()
     {
-        var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE"))
+        var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE"))
         {
             Database = "information_schema",
             AllowZeroDateTime = true,

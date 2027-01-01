@@ -9,7 +9,7 @@ public sealed class HabbiconCollectionIdMigrationTests
     [RoomComponentDatabaseFact]
     public void RenumberingKeepsHotelCollectionsPricesAndOwnedIcons()
     {
-        var options = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_COMPONENT_DATABASE")) { AllowUserVariables = true };
+        var options = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_COMPONENT_DATABASE")) { AllowUserVariables = true };
         var schema = "habbicon_ids_" + Guid.NewGuid().ToString("N");
         using var admin = new MySqlConnection(options.ConnectionString);
         admin.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");

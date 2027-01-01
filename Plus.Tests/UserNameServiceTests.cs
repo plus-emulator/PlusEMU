@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Dapper;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -220,7 +221,7 @@ public sealed class UserNameServiceTests
             Task.Run(() => manager.TryChangeClientUsername(first, "Alpha", "Target", () => true)),
             Task.Run(() => manager.TryChangeClientUsername(second, "Beta", "Target", () => true)));
 
-        Assert.Single(results.Where(result => result));
+        Assert.Single(results, result => result);
         var winner = manager.GetClientByUsername("target");
         Assert.True(ReferenceEquals(winner, first) || ReferenceEquals(winner, second));
         Assert.Equal(ReferenceEquals(winner, second), ReferenceEquals(manager.GetClientByUsername("alpha"), first));
@@ -422,7 +423,7 @@ public sealed class UserNameServiceTests
         public void OnCycle() => throw new NotSupportedException();
         public GameClient? GetClientByUserId(int userId) => null;
         public GameClient? GetClientByUsername(string username) => null;
-        public bool TryGetClient(Guid clientId, out GameClient? client)
+        public bool TryGetClient(Guid clientId, [NotNullWhen(true)] out GameClient? client)
         {
             client = null;
 

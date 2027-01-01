@@ -4,23 +4,13 @@ namespace Plus.HabboHotel.Rooms.Games.Teams;
 
 public class TeamManager
 {
-    public List<RoomUser> BlueTeam;
-    public string Game;
-    public List<RoomUser> GreenTeam;
-    public List<RoomUser> RedTeam;
-    public List<RoomUser> YellowTeam;
+    public List<RoomUser> BlueTeam = [];
+    public string Game = string.Empty;
+    public List<RoomUser> GreenTeam = [];
+    public List<RoomUser> RedTeam = [];
+    public List<RoomUser> YellowTeam = [];
 
-    public static TeamManager CreateTeam(string game)
-    {
-        var t = new TeamManager();
-        t.Game = game;
-        t.BlueTeam = new();
-        t.RedTeam = new();
-        t.GreenTeam = new();
-        t.YellowTeam = new();
-
-        return t;
-    }
+    public static TeamManager CreateTeam(string game) => new() { Game = game };
 
     public bool CanEnterOnTeam(Team t)
     {

@@ -169,9 +169,9 @@ internal sealed class AnnounceService(Room room, RoomNavigation navigation, Move
     private static bool Remember(WalkPlan plan, RejectedStep failure) => failure.Reason switch
     {
         StepReason.TooHigh or StepReason.TooLow or StepReason.CornerBlocked or StepReason.CornerVoid
-            => plan.Exclusions.Block(failure.From, failure.Target),
-        StepReason.Occupied => plan.Exclusions.BlockUntilNextStep(failure.Target),
-        _ => plan.Exclusions.Block(failure.Target)
+            => plan.GetOrCreateExclusions().Block(failure.From, failure.Target),
+        StepReason.Occupied => plan.GetOrCreateExclusions().BlockUntilNextStep(failure.Target),
+        _ => plan.GetOrCreateExclusions().Block(failure.Target)
     };
 
     private bool TryRecoveryStep(RoomUser actor, RejectedStep failure, out NavPosition target)
@@ -218,7 +218,7 @@ internal sealed class AnnounceService(Room room, RoomNavigation navigation, Move
 
             // Preserve the original tile's eligibility. Height comes from the live step below,
             // so lowering two supports together cannot create a height mismatch across versions.
-            if (!plan.Exclusions.Allows(from, plan.Grid.Reference(originalSlot))
+            if (plan.Exclusions?.Allows(from, plan.Grid.Reference(originalSlot)) == false
                 || !originalRules.CanStep(profile, originalFrom, original,
                     StepPurpose.Transit, OccupancyView.Planning).Ok) {
                 return false;
@@ -258,7 +258,7 @@ internal sealed class AnnounceService(Room room, RoomNavigation navigation, Move
     private void Publish(RoomUser actor, NavPosition target)
     {
         var state = actor.Movement;
-        state.Plan?.Exclusions.NextStep();
+        state.Plan?.Exclusions?.NextStep();
         var keepsSit = actor.KeepsSitWhileWalking;
         var wasPosed = !keepsSit && (actor.Statusses.ContainsKey("sit") || actor.Statusses.ContainsKey("lay"));
 

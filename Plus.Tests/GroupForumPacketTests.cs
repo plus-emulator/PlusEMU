@@ -202,7 +202,7 @@ namespace Plus.Tests
 
             Assert.Equal(new[] { (10, 20, 0), (10, 20, 3) }, targets.Select(args => ((int)args[1]!, (int)args[2]!, (int)args[3]!)));
             Assert.Equal(new[] { ("rude thread", 5, 8, "Bob", 42, "Thread title"), ("rude message", 6, 9, "Eve", 42, "Message body") },
-                tickets.Select(ticket => (ticket.Message, ticket.Category, ticket.ReportedUserId, ticket.ReportedName, ticket.ReportedRoomId, Assert.Single(ticket.Chats))));
+                tickets.Select(ticket => (ticket.Message, ticket.Category, ticket.ReportedUserId, Assert.IsType<string>(ticket.ReportedName), ticket.ReportedRoomId, Assert.Single(ticket.Chats))));
         }
 
         [Fact]

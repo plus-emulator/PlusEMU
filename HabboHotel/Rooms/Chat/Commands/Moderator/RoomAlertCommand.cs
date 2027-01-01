@@ -29,11 +29,11 @@ internal class RoomAlertCommand : IChatCommand
         var message = $"{session.GetHabbo().Username} alerted the room with the following message:\n\n{StringCharFilter.WithoutMarkup(CommandManager.MergeParams(parameters))}";
 
         foreach (var roomUser in room.GetRoomUserManager().GetRoomUsers()) {
-            if (roomUser == null || roomUser.GetClient() == null || session.GetHabbo().Id == roomUser.UserId) {
+            if (roomUser == null || roomUser.GetClient() is not { } client || session.GetHabbo().Id == roomUser.UserId) {
                 continue;
             }
 
-            roomUser.GetClient().SendNotification(message);
+            client.SendNotification(message);
         }
 
         session.SendWhisper("Message successfully sent to the room.");

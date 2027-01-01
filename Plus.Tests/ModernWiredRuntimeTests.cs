@@ -576,8 +576,9 @@ public partial class ModernWiredRuntimeTests
     private static WiredRoomLogsPageEvent RoomLogsPage() => new(new WiredMonitorService(new WiredRequestGateService(TimeProvider.System)));
     private static WiredMonitorRequestEvent MonitorRequest() => new(new WiredMonitorService(new WiredRequestGateService(TimeProvider.System)));
 
-    private static List<(uint Header, byte[] Body)> Capture(GameClient client)
+    private static List<(uint Header, byte[] Body)> Capture(GameClient? client)
     {
+        Assert.NotNull(client);
         var replies = new List<(uint, byte[])>();
         client.SendCallback = args => { replies.Add(((uint)FlashGameClient.DecodeInt16(args.MemoryBuffer.Slice(4, 2)), args.MemoryBuffer[6..].ToArray())); return true; };
 
@@ -1824,13 +1825,11 @@ public partial class ModernWiredRuntimeTests
     {
         public readonly Dictionary<uint, StoredRuntimeRow> Rows = [];
         public readonly List<WiredConfiguration> Saves = [];
-        public Action? AfterDurableSave;
         public WiredConfiguration? Load(uint id, WiredBoxDescriptor descriptor) => durable != null
             ? durable.Load(id, descriptor) : new WiredConfigurationStore(new StoredRuntimeRowsDatabase(Rows.Values)).Load(id, descriptor);
         public void Save(uint id, WiredBoxDescriptor descriptor, WiredConfiguration configuration)
         {
             durable?.Save(id, descriptor, configuration);
-            AfterDurableSave?.Invoke();
             Saves.Add(configuration);
             var native = configuration.Origin!.Native!;
             Rows[id] = new(id, descriptor.CanonicalName, 2, System.Text.Json.JsonSerializer.Serialize(native));
@@ -1959,7 +1958,7 @@ public partial class ModernWiredRuntimeTests
         {
             Client.Packets.Clear();
             Box.Item.Interactor.OnTrigger(Client, Box.Item, 0, true);
-            var packet = Assert.Single(Client.Packets.Where(packet => packet.Header == ServerPacketHeader.WiredEffectConfigComposer));
+            var packet = Assert.Single(Client.Packets, packet => packet.Header == ServerPacketHeader.WiredEffectConfigComposer);
 
             return DecodeMovementOracleReply(packet.Body);
         }
@@ -3926,7 +3925,7 @@ public partial class ModernWiredRuntimeTests
         var trigger = Context(room, new(WiredEventKind.Use), present, []);
         trigger.Triggering.FurniIds.UnionWith([source.Id, transient.Id]);
         Assert.True(WiredTemporaryFurnitureActions.Execute("wf_act_place_furni", box, trigger, config, manager));
-        var copy = Assert.Single(room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary && item.Id != transient.Id));
+        var copy = Assert.Single(room.GetRoomItemHandler().GetFloor, item => item.IsTemporary && item.Id != transient.Id);
         Assert.Equal((2, 1, 0, "3"), (copy.GetX, copy.GetY, copy.Rotation, copy.LegacyDataString));
         Assert.Same(definition, copy.Definition);
         Assert.True(room.GetRoomItemHandler().RemoveTemporaryFloorItem(copy));
@@ -3961,7 +3960,7 @@ public partial class ModernWiredRuntimeTests
             FurniSources = ImmutableDictionary<string, int>.Empty.Add("templates", WiredSources.Selected),
             Snapshots = [new(900, 5, 0, 0, 0, 0, "1")]
         }, manager));
-        var saved = Assert.Single(room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary && item.Id != transient.Id));
+        var saved = Assert.Single(room.GetRoomItemHandler().GetFloor, item => item.IsTemporary && item.Id != transient.Id);
         Assert.Equal((0, 0, "1"), (saved.GetX, saved.GetY, saved.LegacyDataString));
         Assert.True(room.GetRoomItemHandler().RemoveTemporaryFloorItem(saved));
 
@@ -3989,14 +3988,14 @@ public partial class ModernWiredRuntimeTests
             return compiled;
         }
         Assert.True(WiredTemporaryFurnitureActions.Execute("wf_act_place_furni", box, aimed, Bind(aimedConfig), manager));
-        var onPrimary = Assert.Single(room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary && item.Id != transient.Id));
+        var onPrimary = Assert.Single(room.GetRoomItemHandler().GetFloor, item => item.IsTemporary && item.Id != transient.Id);
         Assert.Equal((1, 0), (onPrimary.GetX, onPrimary.GetY));
         Assert.True(room.GetRoomItemHandler().RemoveTemporaryFloorItem(onPrimary));
         Assert.True(WiredTemporaryFurnitureActions.Execute("wf_act_place_furni", box, aimed, Bind(aimedConfig with
         {
             FurniSources = aimedConfig.FurniSources.SetItem("target", WiredSources.Snapshot)
         }), manager));
-        var onSecondary = Assert.Single(room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary && item.Id != transient.Id));
+        var onSecondary = Assert.Single(room.GetRoomItemHandler().GetFloor, item => item.IsTemporary && item.Id != transient.Id);
         Assert.Equal((0, 2), (onSecondary.GetX, onSecondary.GetY));
     }
 
@@ -4035,7 +4034,7 @@ public partial class ModernWiredRuntimeTests
         context.VariableFrame = frame;
 
         Assert.True(WiredTemporaryFurnitureActions.Execute("wf_act_place_furni", box, context, config, manager));
-        var copy = Assert.Single(room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary));
+        var copy = Assert.Single(room.GetRoomItemHandler().GetFloor, item => item.IsTemporary);
         Assert.Equal((2, 1, "3"), (copy.GetX, copy.GetY, copy.LegacyDataString));
         var holder = WiredVariableRuntimeFrames.FurniHolder(copy);
         var read = new WiredVariableFrame(1, [holder]);
@@ -4129,7 +4128,7 @@ public partial class ModernWiredRuntimeTests
         Assert.True(WiredNativeEditorProjection.TryCompile(action.Item.Id, action.Descriptor, native, out var compiled));
         Assert.True(WiredConfigurationSave.TrySave(action, compiled, TestWiredConfigurationStore.Instance, out var error), error);
         Assert.True(action.Execute(Context(f.Room, new(WiredEventKind.Use), f.Items.Values.ToArray(), [f.User])));
-        var copy = Assert.Single(f.Room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary));
+        var copy = Assert.Single(f.Room.GetRoomItemHandler().GetFloor, item => item.IsTemporary);
         Assert.Equal((f.Target.GetX, f.Target.GetY), (copy.GetX, copy.GetY));
         Assert.DoesNotContain(f.Room.GetRoomItemHandler().GetWall, item => item.IsTemporary);
         Assert.Same(wall, f.Room.GetRoomItemHandler().GetItem(wall.Id));
@@ -4406,11 +4405,11 @@ public partial class ModernWiredRuntimeTests
             Assert.True(WiredNativeTestSupport.TryValidateRuntime(action, new()
             {
                 TemporaryPlacement = new(Altitude: WiredPlaceAltitudeType.SourceAltitude),
-                Snapshots = [new(900, baseId, 1, 1, 0, 2, "0")]
+                Snapshots = [new(template.Id, baseId, 1, 1, 0, 2, "0")]
             }, out var raw, out _));
             action.ApplyConfiguration(raw);
             Assert.True(action.Execute(Context(f.Room, new(WiredEventKind.Use), f.Items.Values.ToArray(), [f.User])));
-            var literal = Assert.Single(f.Room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary));
+            var literal = Assert.Single(f.Room.GetRoomItemHandler().GetFloor, item => item.IsTemporary);
             Assert.Equal(userId, literal.OwnerId);
             Assert.Equal((int)userId, literal.UserId);
             Assert.True(f.Room.GetRoomItemHandler().RemoveTemporaryFloorItem(literal));
@@ -4419,12 +4418,16 @@ public partial class ModernWiredRuntimeTests
             Assert.False(removal.ReadBool());
             Assert.Equal((int)userId, removal.ReadInt());
             Assert.Equal(0, removal.ReadInt());
+            Assert.False(removal.ReadBool());
             Assert.False(removal.HasDataRemaining());
+            var secondTemplate = MakeItem(901, "template", buildersClub: true);
+            secondTemplate.Definition = definition;
+            f.Items[secondTemplate.Id] = secondTemplate;
             var config = WiredTemporaryFurnitureActions.Defaults("wf_act_place_furni") with
             {
                 TemporaryPlacement = new(Altitude: WiredPlaceAltitudeType.SourceAltitude, SpawnWithVariable: true, Value: 37),
                 VariableIds = [$"furni:{variableId}", "n"],
-                Snapshots = [new(0, baseId, 1, 1, 0, 0, "1"), new(0, baseId, 2, 1, 0, 0, "0")]
+                Snapshots = [new(template.Id, baseId, 1, 1, 0, 0, "1"), new(secondTemplate.Id, baseId, 2, 1, 0, 0, "0")]
             };
             Assert.True(WiredNativeTestSupport.TryValidateRuntime(action, config, out config, out _));
             action.ApplyConfiguration(config);
@@ -4458,6 +4461,7 @@ public partial class ModernWiredRuntimeTests
             context.VariableFrame = operandFrame;
             Assert.True(action.Execute(context));
             copies = f.Room.GetRoomItemHandler().GetFloor.Where(item => item.IsTemporary).ToArray();
+            Assert.Equal(2, copies.Length);
             holders = copies.Select(WiredVariableRuntimeFrames.FurniHolder).ToArray();
             frame = new(roomId, holders);
             Assert.All(holders, holder => Assert.Equal(42, module.Read(reference, holder, frame)!.Value));

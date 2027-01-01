@@ -88,14 +88,12 @@ public sealed partial class RoomNavigation
     public void Shutdown()
     {
 
-        lock (_room.NavigationSync) {
+        using (RoomOwnerScope.Enter(_room)) {
             var manager = _room.GetRoomUserManager();
 
             if (manager == null) {
                 return;
             }
-
-            using var owner = RoomOwnerScope.Enter(_room);
 
             foreach (var actor in manager.GetUserList()) {
                 Remove(actor);

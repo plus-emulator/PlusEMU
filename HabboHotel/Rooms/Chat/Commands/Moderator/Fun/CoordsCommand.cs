@@ -19,6 +19,6 @@ internal class CoordsCommand : IChatCommand
         }
 
         session.SendNotification(
-            $"X: {thisUser.X}\n - Y: {thisUser.Y}\n - Z: {thisUser.Z}\n - Rot: {thisUser.RotBody}, sqState: {room.GetGameMap().GameMap[thisUser.X, thisUser.Y]}\n\n - RoomID: {session.GetHabbo().CurrentRoom.RoomId}");
+            $"X: {thisUser.X}\n - Y: {thisUser.Y}\n - Z: {thisUser.Z}\n - Rot: {thisUser.RotBody}, sqState: {room.GetGameMap().GameMap[thisUser.X, thisUser.Y]}\n\n - RoomID: {room.RoomId}");
     }
 }

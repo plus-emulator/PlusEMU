@@ -259,6 +259,8 @@ public sealed class InventoryClearService(IInventoryClearStore store, IAccountSe
                     return false;
                 }
 
+                // The database can commit a clear even if the reply never arrives.
+                inventory.Furniture.InvalidatePendingReturns();
                 cleared = store.DeleteAll(habbo);
                 habbo.Credits = cleared.Credits;
 

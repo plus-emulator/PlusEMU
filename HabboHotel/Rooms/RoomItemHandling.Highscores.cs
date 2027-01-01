@@ -41,7 +41,7 @@ public partial class RoomItemHandling
         lock (_payloadGate) {
             batch = null;
 
-            if (writes.Count == 0 || writes.Select(write => write.ItemId).Distinct().Count() != writes.Count
+            if (IsDeleting || writes.Count == 0 || writes.Select(write => write.ItemId).Distinct().Count() != writes.Count
                 || writes.Any(write => _pendingHighscores.ContainsKey(write.ItemId) || _payloadTransfers.ContainsKey(write.ItemId))) {
                 return false;
             }
@@ -69,7 +69,7 @@ public partial class RoomItemHandling
         lock (_payloadGate) {
             batch = null;
 
-            if (writes.Count == 0 || writes.Select(write => write.ItemId).Distinct().Count() != writes.Count
+            if (IsDeleting || writes.Count == 0 || writes.Select(write => write.ItemId).Distinct().Count() != writes.Count
                 || writes.Any(write => PayloadBlocked(write.ItemId))) {
                 return false;
             }
@@ -277,7 +277,7 @@ public partial class RoomItemHandling
         lock (_payloadGate) {
             transfer = null;
 
-            if (items.Select(item => item.Id).Distinct().Count() != items.Count
+            if (IsDeleting || items.Select(item => item.Id).Distinct().Count() != items.Count
                 || items.Any(item => item.IsTemporary || !ReferenceEquals(GetItem(item.Id), item)
                     || !ReferenceEquals(item.GetRoom(), _room) || item.RoomId != _room.Id || PayloadBlocked(item.Id))) {
                 return false;

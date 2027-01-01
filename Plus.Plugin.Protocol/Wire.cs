@@ -214,12 +214,23 @@ internal static class WireCodec
     public static T Known<T>(T value) where T : struct, Enum =>
         Enum.IsDefined(value) ? value : throw new WireFormatException($"{value} is not a known {typeof(T).Name}.");
 
+    [ThreadStatic]
+    private static WireWriter? _spare;
+
     public static byte[] Encode<T>(in T message) where T : IWireBody<T>
     {
-        var writer = new WireWriter();
+        // A body can encode another body, so only return the writer after copying the result.
+        var writer = _spare ?? new WireWriter();
+        _spare = null;
+        writer.Reset();
         message.Write(writer);
+        var bytes = writer.Written.ToArray();
 
-        return writer.Written.ToArray();
+        if (writer.Length <= 4096) {
+            _spare = writer;
+        }
+
+        return bytes;
     }
 
     public static T Decode<T>(ReadOnlySpan<byte> body) where T : IWireBody<T>

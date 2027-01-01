@@ -60,7 +60,7 @@ public sealed class MagicTileService : IMagicTileService
 
     private static void Apply(Room room, Item item, int requestedHeight, bool? multiWalk = null)
     {
-        var footprint = item.GetCoords.Distinct().ToArray();
+        var footprint = item.OccupiedTiles.Distinct().ToArray();
         var floorZ = footprint.Max(tile => (double)room.GetGameMap().Model.SqFloorHeight[tile.X, tile.Y]);
         var stackBelowZ = footprint.Max(tile => room.GetGameMap().ResolvePlacement(tile.X, tile.Y, item.Id).PlacementZ);
         var height = MagicTileHeight.Resolve(requestedHeight, floorZ, stackBelowZ);

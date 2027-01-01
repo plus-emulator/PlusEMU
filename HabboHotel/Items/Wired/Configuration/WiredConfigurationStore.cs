@@ -8,13 +8,67 @@ namespace Plus.HabboHotel.Items.Wired.Configuration;
 /// <summary>One atomic native-record row per configured box.</summary>
 public sealed class WiredConfigurationStore(IDatabase database) : IWiredConfigurationStore
 {
+    private const string Fields = "box_name AS BoxName, schema_version AS Version, configuration AS Json FROM wired_item_configurations";
+
     public WiredConfiguration? Load(uint itemId, WiredBoxDescriptor descriptor)
     {
         using var connection = database.Connection();
         var row = connection.QuerySingleOrDefault<StoredConfiguration>(
-            "SELECT box_name AS BoxName, schema_version AS Version, configuration AS Json "
-            + "FROM wired_item_configurations WHERE item_id=@Id", new { Id = itemId });
+            "SELECT " + Fields + " WHERE item_id=@Id", new { Id = itemId });
 
+        return Decode(itemId, descriptor, row);
+    }
+
+    private Dictionary<uint, StoredConfiguration> ReadBatch(uint[] ids)
+    {
+        using var connection = database.Connection();
+
+        return connection.Query<StoredConfiguration>("SELECT item_id AS ItemId, " + Fields + " WHERE item_id IN @Ids", new { Ids = ids })
+            .ToDictionary(row => row.ItemId);
+    }
+
+    internal interface IRoomLoad
+    {
+        WiredConfiguration? Load(uint itemId, WiredBoxDescriptor descriptor);
+    }
+
+    // One room load owns this reader. Keep only the current batch and decode each row when its box attaches.
+    internal sealed class RoomLoad(WiredConfigurationStore store, uint[] ids, Action<Exception> onFailure) : IRoomLoad
+    {
+        private const int BatchSize = 128;
+        private Dictionary<uint, StoredConfiguration>? _rows;
+        private int _next;
+        private int _end;
+
+        public WiredConfiguration? Load(uint itemId, WiredBoxDescriptor descriptor)
+        {
+            // Unsupported boxes can be skipped before their configuration is requested.
+            var index = Array.IndexOf(ids, itemId, _next);
+
+            if (index < 0) {
+                return store.Load(itemId, descriptor);
+            }
+
+            _next = index + 1;
+
+            if (index >= _end) {
+                _end = Math.Min(index + BatchSize, ids.Length);
+                _rows = null;
+
+                try {
+                    _rows = store.ReadBatch(ids[index.._end]);
+                }
+                catch (Exception error) {
+                    onFailure(error);
+                }
+            }
+
+            return _rows == null ? store.Load(itemId, descriptor) : Decode(itemId, descriptor, _rows.GetValueOrDefault(itemId));
+        }
+    }
+
+    internal static WiredConfiguration? Decode(uint itemId, WiredBoxDescriptor descriptor, StoredConfiguration? row)
+    {
         if (row == null) {
             return null;
         }
@@ -101,8 +155,9 @@ public sealed class WiredConfigurationStore(IDatabase database) : IWiredConfigur
         transaction.Commit();
     }
 
-    private sealed class StoredConfiguration
+    internal sealed class StoredConfiguration
     {
+        public uint ItemId { get; set; }
         public string BoxName { get; set; } = string.Empty;
         public int Version { get; set; }
         public string Json { get; set; } = string.Empty;

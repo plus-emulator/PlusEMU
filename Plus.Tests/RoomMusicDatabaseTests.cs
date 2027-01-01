@@ -63,7 +63,7 @@ namespace Plus.Tests
             var requests = new[] { Task.Run(() => store.Add(30, 42, 7, 0, 31, 100, 0, 10, 0, null)),
                 Task.Run(() => store.Add(30, 42, 7, 0, 31, 100, 0, 10, 0, null)) };
             var results = await Task.WhenAll(requests).WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Single(results.Where(state => state != null));
+            Assert.Single(results, state => state != null);
             Assert.Equal(1, await fixture.Connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM room_music_playlist"));
             Assert.Equal(3, await fixture.Connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM items WHERE id IN(31,32,33)"));
         }
@@ -167,7 +167,7 @@ namespace Plus.Tests
             {
                 SqlMapper.AddTypeHandler(new UtcDateTimeOffsetHandler());
                 var schema = "room_music_" + Guid.NewGuid().ToString("N");
-                var builder = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable("ROOM_MUSIC_DATABASE"))
+                var builder = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require("ROOM_MUSIC_DATABASE"))
                 { Database = "", Pooling = false, AllowZeroDateTime = true, ConvertZeroDateTime = true };
                 var server = new MySqlConnection(builder.ConnectionString);
                 await server.OpenAsync();
@@ -179,6 +179,7 @@ namespace Plus.Tests
                 try {
                     await connection.OpenAsync();
                     await connection.ExecuteAsync("CREATE TABLE users(id INT PRIMARY KEY,username VARCHAR(25)); INSERT INTO users VALUES(7,'owner'),(8,'other'); CREATE TABLE items_groups(id INT UNSIGNED PRIMARY KEY,group_id INT); CREATE TABLE items_builders_club(item_id INT UNSIGNED PRIMARY KEY,user_id INT NOT NULL); CREATE TABLE wired_chests(item_id INT UNSIGNED PRIMARY KEY,coins INT UNSIGNED NOT NULL DEFAULT 0)");
+                    await connection.ExecuteAsync("CREATE TABLE wired_item_configurations(item_id INT UNSIGNED PRIMARY KEY, box_name VARCHAR(100), schema_version INT, configuration LONGTEXT)");
                     var dump = File.ReadAllText(Path.Combine(Root(), "Resources", "SQLs", "Original Database.sql"));
                     var start = dump.IndexOf("CREATE TABLE `items`", StringComparison.Ordinal);
                     await connection.ExecuteAsync(dump[start..(dump.IndexOf(';', start) + 1)]);

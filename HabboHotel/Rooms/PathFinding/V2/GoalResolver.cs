@@ -18,9 +18,24 @@ public readonly record struct AcceptedGoal(int X, int Y, int Slot, int Slot1 = -
 
 public static class GoalResolver
 {
-    // P2 calls this at command consumption, then passes the resolved accepted identity.
+    // A click checks only the target surfaces. A queued search keeps its own frozen occupancy.
+    private readonly struct GoalOccupancy(PlanningOccupancy? snapshot, ClaimLedger? claims = null, long group = 0)
+    {
+        public TargetOccupancy At(int slot) => claims != null
+            ? claims.OccupancyAt(slot, group)
+            : snapshot?.Targets[slot] ?? TargetOccupancy.None;
+    }
+
+    internal static AcceptedGoal ResolveLiveClick(NavGrid grid, ActorProfile actor, in NavPosition start,
+        int x, int y, ClaimLedger claims, long group)
+        => ResolveClickCore(grid, actor, start, x, y, new(null, claims, group), null);
+
     public static AcceptedGoal ResolveClick(NavGrid grid, ActorProfile actor, in NavPosition start,
         int x, int y, PlanningOccupancy? occupancy, ActorAccessResolver? access = null)
+        => ResolveClickCore(grid, actor, start, x, y, new(occupancy), access);
+
+    private static AcceptedGoal ResolveClickCore(NavGrid grid, ActorProfile actor, in NavPosition start,
+        int x, int y, GoalOccupancy occupancy, ActorAccessResolver? access)
     {
         if (!grid.InBounds(x, y)) {
             return new(x, y, -1);
@@ -29,7 +44,7 @@ public static class GoalResolver
         var bed = BedSlot(grid, grid.Tile(x, y));
 
         if (bed < 0 || actor.LegacyOverride) {
-            return Resolve(grid, actor, x, y, occupancy, access);
+            return ResolveCore(grid, actor, x, y, occupancy, access);
         }
 
         var best = new AcceptedGoal(x, y, -1);
@@ -59,6 +74,10 @@ public static class GoalResolver
 
     public static AcceptedGoal Resolve(NavGrid grid, ActorProfile actor, int x, int y, PlanningOccupancy? occupancy,
         ActorAccessResolver? access = null)
+        => ResolveCore(grid, actor, x, y, new(occupancy), access);
+
+    private static AcceptedGoal ResolveCore(NavGrid grid, ActorProfile actor, int x, int y,
+        GoalOccupancy occupancy, ActorAccessResolver? access)
     {
         if (!grid.InBounds(x, y)) {
             return new(x, y, -1);
@@ -83,7 +102,7 @@ public static class GoalResolver
         return goal;
     }
 
-    private static bool Accepts(NavGrid grid, ActorProfile actor, int slot, PlanningOccupancy? occupancy, ActorAccessResolver? access)
+    private static bool Accepts(NavGrid grid, ActorProfile actor, int slot, GoalOccupancy occupancy, ActorAccessResolver? access)
     {
         var flags = grid.Flags[slot];
 
@@ -91,7 +110,7 @@ public static class GoalResolver
             && (!actor.Rider || (flags & (NavFlags.GoalOnlySeat | NavFlags.GoalOnlyBed)) == 0)
             && (flags & NavFlags.FloorLocked) == 0
             && ((flags & NavFlags.GuildGate) == 0 || (access ?? ActorAccessResolver.Cached).CanEnterGuildGate(actor, grid.GroupId[slot]))
-            && (occupancy == null || (occupancy.Targets[slot] & ClaimMatrix.BlockingMask(actor, flags, StepPurpose.Goal, OccupancyView.Execution)) == 0);
+            && (occupancy.At(slot) & ClaimMatrix.BlockingMask(actor, flags, StepPurpose.Goal, OccupancyView.Execution)) == 0;
     }
 
     private static int BedSlot(NavGrid grid, int tile)

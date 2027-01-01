@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <HandlerSource Include="$(HandlerRoot)Communication\Packets\Incoming\**\*.cs" />
+    <HandlerSource Include="$(HandlerRoot)Communication\Packets\IPacketEvent.cs;$(HandlerRoot)Communication\Packets\PacketManager.cs" />
+    <HandlerSource Include="$(HandlerRoot)Communication\Attributes\**\*.cs;$(HandlerRoot)Communication\Encryption\**\*.cs" />
+  </ItemGroup>
+</Project>

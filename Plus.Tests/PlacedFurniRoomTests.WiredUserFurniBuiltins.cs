@@ -123,6 +123,7 @@ public partial class PlacedFurniRoomTests
         var reference = new WiredVariableReference(holder.Target, "internal:" + key);
         Assert.Equal(expected, builtins.Read(reference, holder, frame)?.Value);
         Assert.True(RoomWiredBuiltinVariables.HasNumericValue(reference));
+        Assert.NotNull(pet.PetData);
         pet.PetData.Type = 16;
 
         if (key.StartsWith("~pet.")) {
@@ -145,6 +146,7 @@ public partial class PlacedFurniRoomTests
         Assert.Null(Read("~horse.has_saddle"));
         Assert.Null(Read("~horse.is_riding"));
         Assert.Equal(0, Read("~horse.controller_user_id")?.Value);
+        Assert.NotNull(horse.PetData);
         horse.PetData.Saddle = 1;
         horse.RidingHorse = true;
         horse.HorseId = rider.VirtualId;
@@ -251,7 +253,9 @@ public partial class PlacedFurniRoomTests
         WiredVariableValue? Read(string key) => builtins.Read(new(holder.Target, "internal:" + key), holder, frame);
         Assert.Equal(258, Read("@position")?.Value);
         Assert.Null(Read("@favourite_group_id"));
-        _client.GetHabbo().HabboStats.FavouriteGroupId = 20;
+        var stats = _client.GetHabbo().HabboStats;
+        Assert.NotNull(stats);
+        stats.FavouriteGroupId = 20;
         Assert.Equal(20, Read("@favourite_group_id")?.Value);
         Assert.Null(Read("@is_group_admin"));
         _room.Group = new(20, "group", "", "", RoomId, 9, null, 0, 1, 1, 0, false,

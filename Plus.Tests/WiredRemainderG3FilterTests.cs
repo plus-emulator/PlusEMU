@@ -120,7 +120,7 @@ public sealed class WiredRemainderG3FilterTests
         Assert.Equal(expected, rig.Kept);
         Assert.Equal(expected.Order(), rig.Context.Selected.UserIds.Order());
         Assert.Equal(expected.Order(), rig.Context.SelectorPool.UserIds.Order());
-        Assert.Empty(rig.Module.DrainChanges().Where(change => change.Kind != WiredVariableChangeKind.Created));
+        Assert.DoesNotContain(rig.Module.DrainChanges(), change => change.Kind != WiredVariableChangeKind.Created);
     }
 
     [Theory]
@@ -259,7 +259,7 @@ public sealed class WiredRemainderG3FilterTests
     [InlineData(0, 11, false)]
     [InlineData(100, 0, true)]
     [InlineData(201, 0, true)]
-    [InlineData(0, 0, true)]
+    [InlineData(100, 201, true)]
     [InlineData(200, 0, false)]
     [InlineData(101, 0, false)]
     public void TheAmountReferenceOffersTheSourcesTheOfficialFrameOffered(int furniSource, int userSource, bool accepted)

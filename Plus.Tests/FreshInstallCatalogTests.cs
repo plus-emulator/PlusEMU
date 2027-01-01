@@ -265,7 +265,7 @@ public sealed class FreshInstallCatalogTests
 
     private static async Task WithNewHotel(Func<Hotel, Task> body)
     {
-        var server = new MySqlConnectionStringBuilder(Environment.GetEnvironmentVariable(SchemaMigrationDatabaseFactAttribute.Variable)) { AllowUserVariables = true };
+        var server = new MySqlConnectionStringBuilder(TestDatabaseSettings.Require(SchemaMigrationDatabaseFactAttribute.Variable)) { AllowUserVariables = true };
         var schema = "fresh_catalog_" + Guid.NewGuid().ToString("N");
         using var root = new MySqlConnection(server.ConnectionString);
         root.Execute($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");

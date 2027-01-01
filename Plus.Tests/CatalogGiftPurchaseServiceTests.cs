@@ -1,4 +1,5 @@
 using System.Data;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Plus.Communication.Packets.Incoming.Catalog;
 using Plus.Communication.Packets.Outgoing;
@@ -848,7 +849,7 @@ public sealed class CatalogGiftPurchaseServiceTests
         public int Count => 2;
         public ICollection<GameClient> GetClients => new[] { sender, recipient };
         public void OnCycle() { }
-        public bool TryGetClient(Guid clientId, out GameClient? client)
+        public bool TryGetClient(Guid clientId, [NotNullWhen(true)] out GameClient? client)
         {
             client = null;
 

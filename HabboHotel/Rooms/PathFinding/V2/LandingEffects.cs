@@ -1,4 +1,3 @@
-using Dapper;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
 using Plus.Core;
@@ -96,7 +95,7 @@ public sealed class LandingEffects
     private static void ToggleTeam(RoomUser actor, Item item, TeamManager teams, int offset)
     {
         // Team membership is shown through the effect, so a user without loaded effects does not change team.
-        if (actor.GetClient().GetHabbo().Effects is not { } effects) {
+        if (actor.GetClient() is not { } client || client.GetHabbo()?.Effects is not { } effects) {
             return;
         }
 
@@ -108,7 +107,7 @@ public sealed class LandingEffects
             }
 
             actor.Team = item.Team;
-            actor.GetClient().Send(new YouArePlayingGameComposer(true));
+            client.Send(new YouArePlayingGameComposer(true));
             teams.AddUser(actor);
 
             if (effects.CurrentEffect != effect) {
@@ -118,8 +117,8 @@ public sealed class LandingEffects
             return;
         }
 
-        actor.GetClient().Send(new YouArePlayingGameComposer(false));
-        var room = actor.GetClient().GetHabbo().CurrentRoom;
+        client.Send(new YouArePlayingGameComposer(false));
+        var room = client.GetHabbo()?.CurrentRoom;
         var joined = room?.GetTeamManagerForBanzai() is { } banzai && banzai.Has(actor) ? banzai
             : room?.GetTeamManagerForFreeze() is { } freeze && freeze.Has(actor) ? freeze : teams;
         joined.OnUserLeave(actor);
@@ -163,10 +162,10 @@ public sealed class LandingEffects
             return false;
         }
 
-        var linked = ReadId("SELECT `tele_two_id` FROM `room_items_tele_links` WHERE `tele_one_id` = @id LIMIT 1", item.Id);
+        var linked = LandingArrowStore.LinkedItem(_database, item.Id);
         var target = _room.GetRoomItemHandler().GetItem(linked);
         var roomId = linked == 0 ? 0 : target != null ? _room.RoomId
-            : ReadId("SELECT `room_id` FROM `items` WHERE `id` = @id LIMIT 1", linked);
+            : LandingArrowStore.ItemRoom(_database, linked);
 
         if (roomId == 0) {
             actor.UnlockWalking();
@@ -176,7 +175,7 @@ public sealed class LandingEffects
 
         if (roomId == _room.RoomId) {
             if (target == null) {
-                actor.GetClient().SendWhisper("Hey, that arrow is poorly!");
+                actor.GetClient()?.SendWhisper("Hey, that arrow is poorly!");
             }
             else {
                 _room.GetGameMap().TeleportToItem(actor, target);
@@ -199,13 +198,6 @@ public sealed class LandingEffects
         habbo.TeleporterId = linked;
         _room.GetGameMap().Navigation?.Remove(actor);
         _prepareRoom(habbo, roomId);
-    }
-
-    private uint ReadId(string sql, uint id)
-    {
-        using var connection = _database.Connection();
-
-        return connection.QuerySingleOrDefault<uint?>(sql, new { id }) ?? 0;
     }
 
     private void ApplyGames(RoomUser actor, Location location)

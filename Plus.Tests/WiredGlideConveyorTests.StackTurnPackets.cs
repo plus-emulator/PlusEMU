@@ -36,7 +36,7 @@ public sealed partial class WiredGlideConveyorTests
         f.Owned(() => rider.OnChat(0, "rot", false));
         f.Advance(300);
 
-        Assert.Empty(packets.Where(bytes => BinaryPrimitives.ReadUInt32BigEndian(bytes) == ServerPacketHeader.WiredMovementsComposer));
+        Assert.DoesNotContain(packets, bytes => BinaryPrimitives.ReadUInt32BigEndian(bytes) == ServerPacketHeader.WiredMovementsComposer);
         Assert.Equal(2, packets.Count(bytes => BinaryPrimitives.ReadUInt32BigEndian(bytes) == ServerPacketHeader.ObjectUpdateComposer));
         Assert.NotEqual(0, f.Items[21].Rotation);
         Assert.NotEqual(0, f.Items[23].Rotation);

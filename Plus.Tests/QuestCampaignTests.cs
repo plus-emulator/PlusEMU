@@ -505,11 +505,12 @@ public sealed class QuestCampaignTests
         services.AddSingleton<IGameClientManager>(DailyTaskTests.ClientList.Create([]));
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(NullLogger<>));
-        Plus.Program.AddAssignableTo<Plus.Core.IStartable>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<Plus.HabboHotel.Quests.DailyTasks.IDailyTaskStore>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<ICampaignStore>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<ICampaignListener>(services, typeof(Plus.Program).Assembly);
-        Plus.Program.AddAssignableTo<IQuestProgressStore>(services, typeof(Plus.Program).Assembly);
+        var gameAssembly = typeof(QuestManager).Assembly;
+        Plus.Program.AddAssignableTo<Plus.Core.IStartable>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<Plus.HabboHotel.Quests.DailyTasks.IDailyTaskStore>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<ICampaignStore>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<ICampaignListener>(services, gameAssembly);
+        Plus.Program.AddAssignableTo<IQuestProgressStore>(services, gameAssembly);
         using var provider = services.BuildServiceProvider();
 
         var campaigns = provider.GetRequiredService<ICampaigns>();

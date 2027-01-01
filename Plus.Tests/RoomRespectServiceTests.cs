@@ -47,7 +47,7 @@ public partial class PlacedFurniRoomTests
             {
                 Assert.Equal(2, stats.DailyRespectPoints);
                 Assert.Equal(0, Assert.IsType<HabboStats>(target.HabboStats).Respect);
-                order.Add((string)args[1]);
+                order.Add(Assert.IsType<string>(args[1]));
 
                 return null;
             }),
@@ -132,7 +132,7 @@ public partial class PlacedFurniRoomTests
         targetClient.SetHabbo(target);
         Assert.True(LegacyUsers().TryAdd(9, new RoomUser(9, RoomId, 9, _room, targetClient, TestChatEmotions.Unused, TestRewardProgress.Unused)));
         _gameField.SetValue(null, Proxy<IGame>((method, _) => method == "get_ClientManager"
-            ? Proxy<IGameClientManager>((_, args) => (int)args[0] == 9 ? targetClient : _client) : null));
+            ? Proxy<IGameClientManager>((_, args) => Assert.IsType<int>(args[0]) == 9 ? targetClient : _client) : null));
 
         return target;
     }

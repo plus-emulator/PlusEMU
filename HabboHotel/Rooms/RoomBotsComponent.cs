@@ -13,8 +13,11 @@ public sealed class RoomBotsComponent(IDatabase database) : IRoomComponent
     {
         using var connection = database.Connection();
 
-        foreach (var bot in Load(connection, _room.Id)) {
-            var speeches = LoadSpeech(connection, bot.Id).Select(text => new RandomSpeech(text, bot.Id)).ToList();
+        var bots = Load(connection, _room.Id);
+        var lines = LoadSpeech(connection, bots.Select(bot => bot.Id));
+
+        foreach (var bot in bots) {
+            var speeches = lines.GetValueOrDefault(bot.Id) ?? [];
             _room.GetRoomUserManager().DeployBot(new(bot.Id, bot.RoomId, bot.AiType, bot.WalkMode, bot.Name,
                 bot.Motto, bot.Look, bot.X, bot.Y, bot.Z, bot.Rotation, 0, 0, 0, 0, ref speeches, "M", 0,
                 bot.UserId, bot.AutomaticChat, bot.SpeakingInterval, bot.MixSentences, bot.ChatBubble), null);
@@ -32,8 +35,27 @@ public sealed class RoomBotsComponent(IDatabase database) : IRoomComponent
                 row.Z, row.Rotation, checked((int)row.UserId), row.AiType, row.WalkMode, row.AutomaticChat,
                 row.SpeakingInterval, row.MixSentences, row.ChatBubble)).ToArray();
 
-    internal static IEnumerable<string> LoadSpeech(System.Data.IDbConnection connection, int botId) =>
-        connection.Query<string>("SELECT text FROM bots_speech WHERE bot_id = @botId", new { botId });
+    internal static Dictionary<int, List<RandomSpeech>> LoadSpeech(System.Data.IDbConnection connection, IEnumerable<int> botIds)
+    {
+        var lines = new Dictionary<int, List<RandomSpeech>>();
+
+        foreach (var ids in botIds.Chunk(500)) {
+            var rows = connection.Query<(uint BotId, string Text)>(
+                "SELECT bot_id, text FROM bots_speech WHERE bot_id IN @ids ORDER BY bot_id, id", new { ids });
+
+            foreach (var row in rows) {
+                var botId = checked((int)row.BotId);
+
+                if (!lines.TryGetValue(botId, out var speeches)) {
+                    lines.Add(botId, speeches = []);
+                }
+
+                speeches.Add(new RandomSpeech(row.Text, botId));
+            }
+        }
+
+        return lines;
+    }
 
     internal sealed record BotRow(int Id, uint RoomId, string Name, string Motto, string Look, int X, int Y, double Z,
         int Rotation, int UserId, string AiType, string WalkMode, bool AutomaticChat, int SpeakingInterval,

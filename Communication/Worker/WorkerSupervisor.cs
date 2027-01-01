@@ -176,6 +176,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
     private sealed class Worker(FrameConnection pipe, GameGateway gateway, bool hotelView, ILogger logger, TaskCompletionSource stop,
         WorkerStart start, Thread console) : IFrameHandler
     {
+        private readonly WorkerPacketReader _packets = new();
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal volatile bool Debugging;
         internal long ReadyAt;
@@ -194,7 +195,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
 
         public void OnFrame(MessageKind kind, ReadOnlySpan<byte> body)
         {
-            var message = WireCodec.Decode<GameMessage>(body);
+            var message = _packets.Expand(WireCodec.Decode<GameMessage>(body));
 
             switch (message.Kind) {
                 case Operation.Ready:
@@ -223,7 +224,7 @@ internal sealed class WorkerSupervisor(GameGateway gateway, IFlashServer flash, 
                     stop.TrySetResult();
                     break;
                 default:
-                    gateway.Deliver(message);
+                    gateway.Deliver(pipe, message);
                     break;
             }
         }

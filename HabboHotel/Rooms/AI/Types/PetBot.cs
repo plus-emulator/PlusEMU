@@ -149,14 +149,12 @@ public class PetBot : BotAi
         if (_speechTimer <= 0) {
             petData.DbState = PetDatabaseUpdateState.NeedsUpdate;
 
-            if (pet != null) {
-                RemovePetStatus();
-                // The three letter entries of the speech list are gestures.
-                var gestures = _locale.GetValue($"speech.pet{petData.Type}").Where(entry => entry.Length == 3).ToArray();
+            RemovePetStatus();
+            // The three letter entries of the speech list are gestures.
+            var gestures = _locale.GetValue($"speech.pet{petData.Type}").Where(entry => entry.Length == 3).ToArray();
 
-                if (gestures.Length > 0) {
-                    pet.Statusses.Add(gestures[Random.Shared.Next(0, gestures.Length)], TextHandling.GetString(pet.Z));
-                }
+            if (gestures.Length > 0) {
+                pet.Statusses.Add(gestures[Random.Shared.Next(0, gestures.Length)], TextHandling.GetString(pet.Z));
             }
 
             _speechTimer = Random.Shared.Next(20, 120 + 1);
@@ -388,10 +386,10 @@ public class PetBot : BotAi
     {
         var map = room.GetGameMap();
         var spot = item.Definition.Walkable
-            ? item.Coordinate
-            : Around(item.Coordinate).Where(tile => map.CanWalk(tile.X, tile.Y, false))
+            ? item.Position
+            : Around(item.Position).Where(tile => map.CanWalk(tile.X, tile.Y, false))
                 .OrderBy(tile => Math.Abs(tile.X - pet.X) + Math.Abs(tile.Y - pet.Y)).FirstOrDefault(item.SquareInFront);
-        _targetPosition = item.Coordinate;
+        _targetPosition = item.Position;
         _visitId = item.Id;
         _visitSpot = spot;
         pet.MoveTo(spot);
@@ -425,7 +423,7 @@ public class PetBot : BotAi
 
         _visitId = 0;
 
-        if (pet.Coordinate != _visitSpot || item.Coordinate != _targetPosition) {
+        if (pet.Coordinate != _visitSpot || item.Position != _targetPosition) {
             return false;
         }
 

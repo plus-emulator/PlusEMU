@@ -31,7 +31,6 @@ internal sealed class G1ChestStore : IWiredChestStore
         public uint Id;
         public WiredChestKind Kind;
         public int Coins;
-        public int Level;
         public uint OwnerId = 1;
         public WiredChestSettings Settings = new() { Capacity = 1000, Locked = false, WiredEnabled = true, PreviewMode = 5, PreviewAmount = 1 };
         public List<InventoryItem> Items = [];
@@ -70,7 +69,7 @@ internal sealed class G1ChestStore : IWiredChestStore
     }
 
     private static WiredChestSnapshot Snapshot(ChestState state, uint roomId) =>
-        new(state.Id, state.OwnerId, roomId, state.Kind, state.Coins, state.Level, state.Settings, [.. state.Items])
+        new(state.Id, state.OwnerId, roomId, state.Kind, state.Coins, Level: 0, state.Settings, [.. state.Items])
         {
             RandomKeys = state.Items.ToDictionary(item => item.Id, item => (long)item.Id)
         };

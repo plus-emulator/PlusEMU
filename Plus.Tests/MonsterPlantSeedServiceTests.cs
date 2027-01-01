@@ -138,6 +138,8 @@ public sealed class MonsterPlantSeedServiceTests
         Assert.True(world.Room.GetRoomUserManager().TryGetPet(12, out var plant));
         var sent = world.Sent.Count;
 
+        Assert.NotNull(plant.BotAi);
+        Assert.NotNull(plant.BotAi);
         plant.BotAi.OnSelfEnterRoom();
 
         for (var tick = 0; tick < 500; tick++) {
@@ -159,6 +161,8 @@ public sealed class MonsterPlantSeedServiceTests
         Assert.True(world.Room.GetRoomUserManager().TryGetPet(12, out var plant));
         plant.PetData!.Plant = MonsterPlant.Seeded(12, 0, clock.Now);
         Assert.True(world.Room.GetRoomUserManager().AddAvatarToRoom(world.Client));
+        Assert.NotNull(plant.BotAi);
+        Assert.NotNull(plant.BotAi);
         plant.BotAi.OnSelfEnterRoom();
         Assert.Equal(["grw1"], plant.Statusses.Keys);
         world.Sent.Clear();

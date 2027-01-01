@@ -167,7 +167,13 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
             return;
         }
 
-        if (!page.Offers.TryGetValue(offerId, out var offer) || !offer.Enabled || !offer.CanPurchase(session.GetHabbo())) {
+        if (!page.Offers.TryGetValue(offerId, out var offer) || !offer.Enabled) {
+            return;
+        }
+
+        if (!offer.CanPurchase(session.GetHabbo())) {
+            session.Send(new PurchaseNotAllowedComposer(PurchaseNotAllowedReason.HabboClubRequired));
+
             return;
         }
 
@@ -202,6 +208,23 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
             }
 
             return;
+        }
+
+        if (offer.Release != null) {
+            switch (_limitedSales?.PhaseOf(offer) ?? LimitedPhase.Waiting) {
+                case LimitedPhase.Waiting:
+                    session.Send(new PurchaseNotAllowedComposer(PurchaseNotAllowedReason.Unknown));
+
+                    return;
+                case LimitedPhase.Raffle:
+                    EnterRaffle(session, _limitedSales!, pageId, offer, extraData, utcNow);
+
+                    return;
+                case LimitedPhase.Drawing:
+                    session.Send(new PurchaseErrorComposer(PurchaseError.LimitedQueueIsBusy));
+
+                    return;
+            }
         }
 
         if (amount is < 1 or > MostPerPurchase || !ItemUtility.CanSelectAmount(offer)) {
@@ -321,9 +344,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
             }, ClubRewards.EligibleCatalogPurchase(offer.LocalizationKey))) {
                 if (soldOut) {
                     offer.LimitedSells = offer.LimitedStack;
-                    session.SendNotification("This item has sold out! You have not been charged.");
-                    session.Send(new CatalogUpdatedComposer());
-                    session.Send(new PurchaseOKComposer());
+                    SendSoldOut(session);
                 }
 
                 return false;
@@ -333,13 +354,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
                 offer.LimitedSells = Math.Max(offer.LimitedSells, limitedEditionSells);
             }
 
-            if (total.Credits > 0) {
-                session.Send(new CreditBalanceComposer(session.GetHabbo().Credits));
-            }
-
-            if (total.Points > 0) {
-                session.Send(new HabboActivityPointNotificationComposer(session.GetHabbo().Currencies[total.PointsType], -total.Points, total.PointsType));
-            }
+            SendPaid(session, total.Credits, total.Points, total.PointsType);
 
             return true;
         }
@@ -536,6 +551,73 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         _plugins?.PurchaseCompleted(session.GetHabbo(), new(pageId, offerId, offer.LocalizationKey, amount, total.Credits, total.Points, total.PointsType));
 
         return true;
+    }
+
+    private void EnterRaffle(GameClient session, ILimitedSaleService sales, int pageId, CatalogOffer offer, string extraData, DateTimeOffset utcNow)
+    {
+        var habbo = session.GetHabbo();
+
+        if (_furniExtraData.Read(session, offer.Product, extraData, utcNow) is not { } furniExtraData) {
+            return;
+        }
+
+        if (habbo.Credits < offer.CostCredits || habbo.Currencies[offer.PointsType] < offer.CostPoints) {
+            session.Send(new PurchaseErrorComposer(habbo.Credits < offer.CostCredits ? PurchaseError.InsufficientCredits : PurchaseError.InsufficientActivityPoints));
+
+            return;
+        }
+
+        if (!MayBuy(session, pageId, offer.Id, offer.LocalizationKey, 1)) {
+            return;
+        }
+
+        RaffleEntryResult result;
+
+        try {
+            result = sales.Enter(habbo, offer, furniExtraData);
+        }
+        catch (MySqlConnector.MySqlException exception) {
+            _logger.LogError(exception, "Player {UserId} could not enter the raffle of offer {OfferId}", habbo.Id, offer.Id);
+            result = RaffleEntryResult.NotPaid;
+        }
+
+        switch (result) {
+            case RaffleEntryResult.Entered:
+                SendPaid(session, offer.CostCredits, offer.CostPoints, offer.PointsType);
+                session.Send(new LtdRaffleEnteredComposer(offer.Definition!.ItemName));
+                break;
+            case RaffleEntryResult.SoldOut:
+                SendSoldOut(session);
+                break;
+            case RaffleEntryResult.AlreadyEntered:
+                session.Send(new PurchaseErrorComposer(PurchaseError.LimitedPurchasesMustWait));
+                break;
+            case RaffleEntryResult.Closed:
+                session.Send(new PurchaseErrorComposer(PurchaseError.LimitedQueueIsBusy));
+                break;
+            default:
+                session.Send(new PurchaseErrorComposer(PurchaseError.Rejected));
+                break;
+        }
+    }
+
+    private static void SendSoldOut(GameClient session)
+    {
+        session.Send(new LimitedEditionSoldOutComposer());
+        session.Send(new CatalogUpdatedComposer());
+    }
+
+    private static void SendPaid(GameClient session, int credits, int points, int pointsType)
+    {
+        var habbo = session.GetHabbo();
+
+        if (credits > 0) {
+            session.Send(new CreditBalanceComposer(habbo.Credits));
+        }
+
+        if (points > 0) {
+            session.Send(new HabboActivityPointNotificationComposer(habbo.Currencies[pointsType], -points, pointsType));
+        }
     }
 
     private bool CatalogOpen(GameClient session)

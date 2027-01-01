@@ -81,6 +81,8 @@ public sealed class CatalogOffer
     // Null when a limited offer is sold at once to whoever is first.
     public LimitedRelease? Release { get; set; }
 
+    public bool IsShownAt(DateTimeOffset now) => Enabled && !(Release?.At > now);
+
     // How long one payment rents the furni; 0 when the offer sells it.
     public int RentalSeconds { get; set; }
 

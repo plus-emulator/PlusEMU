@@ -24,8 +24,20 @@ public sealed class LimitedRelease(DateTimeOffset at, int? raffleSeconds = null,
 
     public bool IsDrawn { get; set; } = isDrawn;
 
-    public LimitedPhase PhaseAt(DateTimeOffset now, int hotelRaffleSeconds) => throw new NotImplementedException();
+    public LimitedPhase PhaseAt(DateTimeOffset now, int hotelRaffleSeconds)
+    {
+        var raffle = TimeSpan.FromSeconds(RaffleSeconds ?? hotelRaffleSeconds);
+
+        if (now < At) {
+            return LimitedPhase.Waiting;
+        }
+
+        return IsDrawn || raffle <= TimeSpan.Zero ? LimitedPhase.Open : now < At + raffle ? LimitedPhase.Raffle : LimitedPhase.Drawing;
+    }
 
     /// <summary>A raffle hands out one plain furni, also to a winner who is not online.</summary>
-    public static bool CanRaffle(CatalogOffer offer) => throw new NotImplementedException();
+    public static bool CanRaffle(CatalogOffer offer) =>
+        offer is { IsLimited: true, IsBundle: false, Product: { Type: CatalogProductType.Furni, Amount: <= 1, Definition: { } definition } } &&
+        definition.InteractionType is not (InteractionType.GuildGate or InteractionType.GuildItem or InteractionType.GuildForum or InteractionType.Arrow
+            or InteractionType.Teleport or InteractionType.WiredRoomLinker or InteractionType.Moodlight or InteractionType.Toner);
 }

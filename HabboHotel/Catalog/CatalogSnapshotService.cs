@@ -31,7 +31,7 @@ public sealed class CatalogSnapshotService(ICatalogManager catalog, TimeProvider
         var offers = page.Layout is "frontpage" or "club_buy" or "vip_buy" or "loyalty_vip_buy"
             ? []
             // Habbo's offer has no enabled flag, so disabled offers are left out rather than sent as unbuyable.
-            : page.Offers.Values.Where(offer => offer.Enabled).Select(offer => CaptureOffer(offer, offer.LocalizationKey)).ToImmutableArray();
+            : page.Offers.Values.Where(offer => offer.IsShownAt(now)).Select(offer => CaptureOffer(offer, offer.LocalizationKey)).ToImmutableArray();
         var promotions = catalog.Promotions
             .Where(promotion => !promotion.HasExpiredAt(now))
             .OrderBy(promotion => promotion.Position)
@@ -49,7 +49,9 @@ public sealed class CatalogSnapshotService(ICatalogManager catalog, TimeProvider
         mode = CatalogModes.FromClient(mode);
         var children = pages.Where(page => page.CatalogMode == mode && page.IsAvailableTo(habbo)).ToLookup(page => page.ParentId);
 
-        return new CatalogIndexSnapshot(mode, children[-1].Select(page => IndexNode(children, page, 1)).ToImmutableArray());
+        var now = time.GetUtcNow();
+
+        return new CatalogIndexSnapshot(mode, children[-1].Select(page => IndexNode(children, page, 1, now)).ToImmutableArray());
     }
 
     public ClubGiftsSnapshot CaptureClubGifts(ClubGiftInfo info) => new(
@@ -107,7 +109,7 @@ public sealed class CatalogSnapshotService(ICatalogManager catalog, TimeProvider
             limited ? offer.LimitedStack - Math.Min(offer.LimitedSells, offer.LimitedStack) : 0);
     }
 
-    private static CatalogIndexNode IndexNode(ILookup<int, CatalogPage> children, CatalogPage page, int depth)
+    private static CatalogIndexNode IndexNode(ILookup<int, CatalogPage> children, CatalogPage page, int depth, DateTimeOffset now)
     {
         var childPages = depth < MaximumIndexDepth ? children[page.Id].ToImmutableArray() : [];
 
@@ -119,7 +121,7 @@ public sealed class CatalogSnapshotService(ICatalogManager catalog, TimeProvider
             page.ParentId,
             page.Link,
             page.Caption,
-            page.Enabled ? page.Offers.Values.Where(offer => offer.Enabled).Select(offer => offer.Id).ToImmutableArray() : [],
-            childPages.Select(child => IndexNode(children, child, depth + 1)).ToImmutableArray());
+            page.Enabled ? page.Offers.Values.Where(offer => offer.IsShownAt(now)).Select(offer => offer.Id).ToImmutableArray() : [],
+            childPages.Select(child => IndexNode(children, child, depth + 1, now)).ToImmutableArray());
     }
 }

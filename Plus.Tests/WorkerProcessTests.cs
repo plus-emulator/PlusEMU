@@ -70,6 +70,8 @@ public sealed class WorkerProcessTests(ITestOutputHelper output)
 
     private Task Recover(string fault, string? signal = null) => FoundationRuntimeDatabase.Run(async (_, connection) =>
     {
+        RentalTestSupport.Migrate(connection);
+        RentalTestSupport.Apply(connection, "225_LimitedRaffles.sql");
         FoundationRuntimeSmokeTests.Seed(connection);
 
         var saveRoom = fault is "room" or "wallet";

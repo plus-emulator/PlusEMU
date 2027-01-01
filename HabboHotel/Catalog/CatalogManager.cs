@@ -177,6 +177,7 @@ public class CatalogManager : ICatalogManager, IStartable
                 LimitedStack = row.LimitedStack,
                 LimitedSells = row.LimitedSold,
                 RentalSeconds = rentalSeconds,
+                Release = terms.Releases.GetValueOrDefault(row.Id),
                 Products = offerProducts
             });
         }

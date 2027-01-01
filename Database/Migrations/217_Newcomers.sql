@@ -1,6 +1,6 @@
 -- The screens of a new player, the rooms they choose from and the gifts of their first days. Idempotent.
 -- newcomer_steps holds the open screens: 1 name and looks, 2 first room. Players who exist already have none.
-ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `newcomer_steps` tinyint(3) unsigned NOT NULL DEFAULT 0;
+ALTER TABLE `users` ADD COLUMN IF NOT EXISTS `newcomer_steps` tinyint(3) unsigned NOT NULL DEFAULT 0 AFTER `last_online`;
 ALTER TABLE `users` ALTER COLUMN `newcomer_steps` SET DEFAULT 3;
 
 CREATE TABLE IF NOT EXISTS `newcomer_rooms` (

@@ -37,10 +37,13 @@ public sealed class FindPageCommand(ICatalog catalog) : ICommand<FindPageArgumen
 | `ParentId` | The id of the page above it. -1 is the top of the catalogue. It can be the id of a page that is switched off and hidden. That page is not in the list. |
 | `Caption` | The name of the page. It is empty when the page has none. |
 | `Texts` | The texts of the page in the order of their slots. An empty slot is an empty text. |
-| `RequiredPermission` | The permission key that a player needs to open the page. It is empty when every player can open it. |
+| `RequiredPermission` | The permission key that a player needs to open the page. It is empty when the page needs none. |
+| `IsSwitchedOn` | False for a page that is switched off but visible. Players see its name as a folder in the menu and cannot open it. |
+| `RequiredClubLevel` | The club level that a player needs to open the page. It is 0 when the page needs none. |
 
-- The list has every page that is switched on. That includes hidden pages and pages that need a permission or a club membership. It also has every page that is switched off but visible: players see its name as a folder in the menu and cannot open it. A page says which permission it needs. It does not say whether it is switched on, whether it is hidden or which club level it needs. Do not show the whole list to players.
-- The hotel hides every page under a page that a player cannot open. So a plugin that works with the pages of all players must leave out a page with a `RequiredPermission` and all pages under it.
+- The list has every page that is switched on. That includes hidden pages and pages that need a permission or a club membership. It also has every page that is switched off but visible: players see its name as a folder in the menu and cannot open it. A page does not say whether it is hidden. Do not show the whole list to players.
+- The hotel hides a page from a player who does not have its permission or its club level, and every page under it too. So a plugin that works with the pages of all players must leave out a page with a `RequiredPermission` or a `RequiredClubLevel` above 0, and all pages under it.
+- A page that is switched off hides only its own texts. Players can still open the pages under it.
 - The pages of the normal catalogue and of the Builders Club catalogue come in one list. A page does not say which of the two it belongs to.
 - All pages come from one load of the catalogue, also when the hotel loads it again during the read. When that happens in five reads in a row, the call throws `PluginCallException` with `CallError.Unavailable`. Try again later.
 - The name and the texts of one page have at most 1 MB together. When one page has more, `PagesAsync` throws with `CallError.Invalid` and gives no pages at all. The log of the emulator then has a warning with the id of the page, so the owner can make its texts shorter.

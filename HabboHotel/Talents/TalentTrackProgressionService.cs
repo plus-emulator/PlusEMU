@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Talents;
+using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Users;
@@ -13,7 +14,8 @@ public interface ITalentTrackProgressionService
     void Progress(Habbo habbo, IReadOnlyDictionary<string, Achievement> achievements);
 }
 
-public sealed class TalentTrackProgressionService(ITalentTrackManager talents, IItemDataManager items, ITalentTrackRewardStore rewards, ILogger<TalentTrackProgressionService> logger) : ITalentTrackProgressionService
+public sealed class TalentTrackProgressionService(ITalentTrackManager talents, IItemDataManager items, ITalentTrackRewardStore rewards, ISettingsManager settings,
+    ILogger<TalentTrackProgressionService> logger) : ITalentTrackProgressionService
 {
     private readonly ConditionalWeakTable<Habbo, HashSet<(string Type, int Level)>> _claimed = new();
 

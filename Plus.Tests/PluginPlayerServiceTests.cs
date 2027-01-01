@@ -61,7 +61,7 @@ public sealed class PluginPlayerServiceTests
         Proxy<IWordFilterManager>((_, args) => ((string)args[0]!).Replace("bad", "***")),
         Database(), TimeProvider.System, null!,
         Proxy<IRewardTrackManager>((method, _) => Progress(method)),
-        new AccountSessionGate(), null!);
+        new AccountSessionGate(), null!, null!);
 
     private object? Progress(string method)
     {

@@ -22,7 +22,7 @@ public sealed class ChatDisplayPreferencesTests
     private const string MigrationFile = "Database/Migrations/125_AccountChatDisplayPreferences.sql";
 
     private static UserProfileService Profiles(IDatabase database) =>
-        new(null!, null!, null!, null!, database, TimeProvider.System, null!, null!, null!, null!);
+        new(null!, null!, null!, null!, database, TimeProvider.System, null!, null!, null!, null!, null!);
 
     private static PacketManager Manager(IDatabase database) => new(
         [new SetChatDisplayPreferencesEvent(Profiles(database)), new SetOnlineIndicatorPreferenceEvent(Profiles(database)),

@@ -346,6 +346,17 @@ internal readonly record struct Ping(uint Correlation) : IWireMessage<Ping>
     public static Ping Read(ref WireReader reader) => new(reader.ReadUInt32());
 }
 
+internal readonly record struct HookLinesReady : IWireMessage<HookLinesReady>
+{
+    public static MessageKind Wire => MessageKind.HookLinesReady;
+
+    public void Write(WireWriter writer)
+    {
+    }
+
+    public static HookLinesReady Read(ref WireReader reader) => new();
+}
+
 internal readonly record struct Pong(uint Correlation) : IWireMessage<Pong>
 {
     public static MessageKind Wire => MessageKind.Pong;

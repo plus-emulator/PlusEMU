@@ -192,6 +192,9 @@ internal interface IPluginChild : IDisposable
     /// <summary>Completes when the process has ended. Null when the child cannot tell, so the caller looks at <see cref="HasExited"/>.</summary>
     Task? WhenExited => null;
 
+    /// <summary>The lines for questions to the process. Null when it has none, and questions then go with the other messages.</summary>
+    HookLines? HookLines => null;
+
     /// <summary>The memory the process uses right now, in bytes. 0 when it is not known.</summary>
     long MemoryBytes { get; }
 

@@ -22,6 +22,8 @@ internal sealed partial class PluginManager
         private readonly ReplyTable _hooks = new();
         private readonly HookBudgets.Window _hookWindow = new();
         private readonly ConcurrentDictionary<(ushort Plugin, ushort Type, ushort Handler), byte> _warmHooks = new();
+        private HookLines? _hookLines;
+        private int _largestFrame;
         private int _lateInARow;
         private int _silent;
         private readonly Lock _lifecycle = new();
@@ -53,6 +55,9 @@ internal sealed partial class PluginManager
         public bool OverMemoryLimit;
 
         public bool HasEnded => Volatile.Read(ref _ended) != 0;
+
+        /// <summary>How many lines of their own the questions to this process have.</summary>
+        public int HookLinesOpen => Volatile.Read(ref _hookLines)?.Open ?? 0;
         public DateTimeOffset? AllActiveSince;
 
         public void Attach(IPluginChild child, int largestFrame)
@@ -62,6 +67,7 @@ internal sealed partial class PluginManager
 
             lock (_lifecycle) {
                 if (_endReason == null) {
+                    _largestFrame = largestFrame;
                     Connection = connection;
                     Child = child;
                     child.Output += OnOutput;
@@ -142,18 +148,28 @@ internal sealed partial class PluginManager
                 return HookOutcome.NoAnswer;
             }
 
-            var wait = _hooks.BeginBlocking();
             var started = Stopwatch.GetTimestamp();
+            var limitMicroseconds = warm ? options.HookMicroseconds : Math.Max(options.HookMicroseconds, FirstQuestionMicroseconds);
+            var limit = options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(limitMicroseconds);
+            string? fault = null;
 
-            if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, handler, payload))) {
-                wait.Wait(TimeSpan.Zero, out _);
-                Interlocked.Increment(ref member.HooksSkipped);
+            // A line of its own is the short way. When none is free, the question goes with the other messages.
+            if (Volatile.Read(ref _hookLines) is not { } lines || !lines.TryAsk(member.Index, type, handler, payload, started, limit, out var outcome, out var reply, out var elapsed, out fault)) {
+                var wait = _hooks.BeginBlocking();
 
-                return HookOutcome.NotRunning;
+                if (!Connection.Send(new Hook(wait.Correlation, member.Index, type, handler, payload))) {
+                    wait.Wait(TimeSpan.Zero, out _);
+                    Interlocked.Increment(ref member.HooksSkipped);
+
+                    return HookOutcome.NotRunning;
+                }
+
+                outcome = wait.Wait(limit, started, out reply, out elapsed);
             }
 
-            var limitMicroseconds = warm ? options.HookMicroseconds : Math.Max(options.HookMicroseconds, FirstQuestionMicroseconds);
-            var outcome = wait.Wait(options.Debug ? Timeout.InfiniteTimeSpan : TimeSpan.FromMicroseconds(limitMicroseconds), started, out var reply, out var elapsed);
+            if (fault != null) {
+                End($"The plugin process broke the protocol: {fault}");
+            }
 
             if (outcome == WaitOutcome.TimedOut && HasEnded) {
                 outcome = WaitOutcome.Closed;
@@ -311,6 +327,11 @@ internal sealed partial class PluginManager
                 case MessageKind.HookResult:
                     var hook = WireCodec.Decode<HookResult>(body);
                     _hooks.Complete(hook.Correlation, new((byte)hook.Status, "", hook.Body));
+                    break;
+                case MessageKind.HookLinesReady:
+                    var lines = Child?.HookLines;
+                    lines?.AcceptWaiting(_largestFrame);
+                    Volatile.Write(ref _hookLines, lines);
                     break;
                 case MessageKind.Pong:
                     _invokes.Complete(WireCodec.Decode<Pong>(body).Correlation, new(1, "", []));

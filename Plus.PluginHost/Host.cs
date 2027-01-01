@@ -26,14 +26,21 @@ internal sealed class Host : IFrameHandler
     private readonly ReplyTable _replies = new();
     private readonly ManualResetEventSlim _ended = new();
     private readonly ConcurrentQueue<LogLine> _log = new();
-    private readonly HookWorkers _hookWorkers = new(Math.Clamp(Environment.ProcessorCount, 2, 4));
+    private static readonly int HookThreads = Math.Clamp(Environment.ProcessorCount, 2, 4);
+
+    private readonly HookWorkers _hookWorkers = new(HookThreads, HookThreads);
+    private readonly string? _hookLines;
     private PluginInstance[] _plugins = [];
     private Timer? _pump;
     private int _exitCode;
     private int _stopping;
     private int _hookStuckReported;
 
-    public Host(Stream input, Stream output) => _connection = new(input, output, LargestFrame, "host");
+    public Host(Stream input, Stream output, string? hookLines = null)
+    {
+        _connection = new(input, output, LargestFrame, "host");
+        _hookLines = hookLines;
+    }
 
     public HostLimits Limits { get; private set; }
 
@@ -205,17 +212,42 @@ internal sealed class Host : IFrameHandler
     internal void Log(ushort plugin, PluginLogLevel level, string message) =>
         _log.Enqueue(new(plugin, level, message.Length > LongestLogLine ? message[..LongestLogLine] + " (cut)" : message));
 
-    private void Answer(Hook hook)
+    /// <summary>Connects the lines for questions next to the start of the plugins, so the start does not wait for them.</summary>
+    private void ConnectHookLines()
     {
-        if (hook.Plugin >= _plugins.Length) {
-            _connection.Send(new HookResult(hook.Correlation, HookStatus.Unknown, []));
-
+        if (_hookLines == null) {
             return;
         }
 
+        var thread = new Thread(OpenHookLines) { IsBackground = true, Name = "plugin-hook-lines" };
+        thread.Start();
+    }
+
+    private void OpenHookLines()
+    {
+        try {
+            HookAnswerLines.Connect(_hookLines!, HookThreads, LargestFrame, AnswerOf, _hookWorkers.OnLine);
+            _connection.Send(new HookLinesReady());
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or IOException or NotSupportedException) {
+            // Without lines the questions come with the other messages.
+        }
+    }
+
+    private void Answer(Hook hook) => _connection.Send(AnswerOf(hook));
+
+    private HookResult AnswerOf(Hook hook)
+    {
+        var plugins = _plugins;
+
+        if (hook.Plugin >= plugins.Length) {
+            return new(hook.Correlation, HookStatus.Unknown, []);
+        }
+
         _hookWorkers.Answers(hook.Plugin);
-        var (status, body) = _plugins[hook.Plugin].Answer((PluginHookType)hook.Type, hook.Handler, hook.Body);
-        _connection.Send(new HookResult(hook.Correlation, status, body));
+        var (status, body) = plugins[hook.Plugin].Answer((PluginHookType)hook.Type, hook.Handler, hook.Body);
+
+        return new(hook.Correlation, status, body);
     }
 
     private void Begin(Welcome welcome)
@@ -234,6 +266,7 @@ internal sealed class Host : IFrameHandler
         }
 
         _pump = new(_ => Pump(), null, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100));
+        ConnectHookLines();
     }
 
     private void Pump()

@@ -16,6 +16,9 @@ internal enum MessageKind : byte
     PlayerRights = 29,
     Hook = 30,
     HookResult = 31,
+
+    /// <summary>The plugin process has connected its lines for questions.</summary>
+    HookLinesReady = 32,
     Call = 40,
     CallResult = 41,
     Ping = 50,

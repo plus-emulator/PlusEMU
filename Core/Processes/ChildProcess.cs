@@ -28,7 +28,7 @@ internal static class ChildProcess
         }
     }
 
-    internal static (Process Process, Stream ToChild, Stream FromChild) Start(ProcessStartInfo start, IEnumerable<string> arguments)
+    internal static (Process Process, Stream ToChild, Stream FromChild) Start(ProcessStartInfo start, IEnumerable<string> arguments, IEnumerable<string>? afterPipes = null)
     {
         start.UseShellExecute = false;
         start.RedirectStandardInput = true;
@@ -43,6 +43,11 @@ internal static class ChildProcess
         try {
             start.ArgumentList.Add(toChild.GetClientHandleAsString());
             start.ArgumentList.Add(fromChild.GetClientHandleAsString());
+
+            foreach (var argument in afterPipes ?? []) {
+                start.ArgumentList.Add(argument);
+            }
+
             var process = Process.Start(start) ?? throw new InvalidOperationException("The child process did not start.");
             toChild.DisposeLocalCopyOfClientHandle();
             fromChild.DisposeLocalCopyOfClientHandle();

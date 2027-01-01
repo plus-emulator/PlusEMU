@@ -584,4 +584,5 @@ public static class ClientPacketHeader
     public const uint GetRentOrBuyoutOfferEvent = 1807;
     public const uint ExtendRentOrBuyoutFurniEvent = 1636;
     public const uint ExtendRentOrBuyoutStripItemEvent = 2444;
+    public const uint GetLimitedOfferAppearingNextEvent = 1274;
 }

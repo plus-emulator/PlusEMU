@@ -1,3 +1,4 @@
+using Plus.HabboHotel.Catalog.LimitedSales;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users;
@@ -76,6 +77,9 @@ public sealed class CatalogOffer
     public IReadOnlyList<CatalogProduct> Products { get; set; } = [];
 
     public bool IsLimited => LimitedStack > 0;
+
+    // Null when a limited offer is sold at once to whoever is first.
+    public LimitedRelease? Release { get; set; }
 
     // How long one payment rents the furni; 0 when the offer sells it.
     public int RentalSeconds { get; set; }

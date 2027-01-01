@@ -16,6 +16,7 @@ using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Badges;
 using Plus.HabboHotel.Catalog.BuildersClub;
+using Plus.HabboHotel.Catalog.LimitedSales;
 using Plus.HabboHotel.Catalog.TargetedOffers;
 using Plus.HabboHotel.Catalog.Utilities;
 using Plus.HabboHotel.GameClients;
@@ -89,6 +90,7 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
     private readonly IBuildersClubService? _buildersClub;
     private readonly IGamePlugins? _plugins;
     private readonly IFurniRentalStore? _rentals;
+    private readonly ILimitedSaleService? _limitedSales;
     // Window id the client's club purchase page requests offers for.
     private const int ClubWindow = 1;
     public const int MostPerPurchase = 100;
@@ -105,9 +107,10 @@ public sealed class CatalogPurchaseService : ICatalogPurchaseService
         IGroupManager groups, IGroupForumStore forums, ICatalogFurniExtraData furniExtraData, IWordFilterManager wordFilter,
         TimeProvider clock, ILogger<CatalogPurchaseService> logger, IBuildersClubService? buildersClub = null,
         IPlannedShutdown? plannedShutdown = null, IHabbiconAchievementService? habbiconAchievements = null, IGamePlugins? plugins = null,
-        IFurniRentalStore? rentals = null)
+        IFurniRentalStore? rentals = null, ILimitedSaleService? limitedSales = null)
     {
         _rentals = rentals;
+        _limitedSales = limitedSales;
         _plugins = plugins;
         _plannedShutdown = plannedShutdown;
         _buildersClub = buildersClub;

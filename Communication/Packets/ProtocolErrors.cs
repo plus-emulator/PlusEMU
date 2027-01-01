@@ -8,6 +8,8 @@ public enum PurchaseError
     InsufficientActivityPoints = 3,
     AlreadyOwned = 4,
     DeliveryFailed = 5,
+    LimitedPurchasesMustWait = 6,
+    LimitedQueueIsBusy = 12,
     BlockedByReceiver = 13
 }
 

@@ -572,4 +572,8 @@ public static class ServerPacketHeader
     public const uint RentableSpaceRentFailedComposer = 359;
     public const uint FurniRentOrBuyoutOfferComposer = 3528;
     public const uint PurchaseNotAllowedComposer = 1284;
+    public const uint LimitedOfferAppearingNextComposer = 3685;
+    public const uint LtdRaffleEnteredComposer = 2610;
+    public const uint LtdRaffleResultComposer = 1207;
+    public const uint LimitedEditionSoldOutComposer = 3600;
 }

@@ -82,6 +82,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
+    /// <summary>How many lines of their own the questions to the process of a plugin have. 0 when they go with the other messages.</summary>
+    internal int HookLinesOf(string id)
+    {
+        lock (_lock) {
+            return _entries.TryGetValue(id, out var entry) ? entry.Group?.HookLinesOpen ?? 0 : 0;
+        }
+    }
+
     public PluginStatus? Find(string id)
     {
         lock (_lock) {

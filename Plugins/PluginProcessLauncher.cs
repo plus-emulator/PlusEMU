@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using Plus.Core.Processes;
 using Plus.Plugin.Protocol;
 
@@ -32,9 +33,29 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
         };
         start.Environment["DOTNET_GCHeapHardLimit"] = ((long)(memoryLimitMb * HeapShareOfMemoryLimit) * 1024 * 1024).ToString("X");
         start.Environment["DOTNET_gcServer"] = "0";
-        var (process, toChild, fromChild) = ChildProcess.Start(start, _leadingArguments);
+        var lines = ListenForHooks();
 
-        return new Child(process, toChild, fromChild);
+        try {
+            var (process, toChild, fromChild) = ChildProcess.Start(start, _leadingArguments, lines == null ? null : [lines.Path]);
+
+            return new Child(process, toChild, fromChild, lines);
+        }
+        catch {
+            lines?.Dispose();
+
+            throw;
+        }
+    }
+
+    private static HookLines? ListenForHooks()
+    {
+        try {
+            return HookLines.Listen();
+        }
+        catch (Exception e) when (e is SocketException or IOException or UnauthorizedAccessException or NotSupportedException) {
+            // Without lines the questions go with the other messages.
+            return null;
+        }
     }
 
     private sealed class Child : IPluginChild
@@ -46,9 +67,10 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
         private int _disposeRequested;
         private int _disposed;
 
-        public Child(Process process, Stream toChild, Stream fromChild)
+        public Child(Process process, Stream toChild, Stream fromChild, HookLines? hookLines)
         {
             _process = process;
+            HookLines = hookLines;
             ToChild = toChild;
             FromChild = fromChild;
             ProcessId = process.Id;
@@ -78,6 +100,8 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
         public event Action? Exited;
 
         public Task WhenExited => _exited.Task;
+
+        public HookLines? HookLines { get; }
 
         public Stream FromChild { get; }
         public Stream ToChild { get; }
@@ -136,6 +160,7 @@ internal sealed class PluginProcessLauncher : IPluginProcessLauncher
 
             // Kill only requests termination. Keep the handle until the OS confirms the exit.
             Kill();
+            HookLines?.Dispose();
 
             if (HasExited) {
                 _exited.TrySetResult();

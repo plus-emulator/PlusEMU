@@ -36,6 +36,7 @@ public sealed class NewcomerService(INewcomerStore store, IRoomManager rooms, IR
     private const string FlowSetting = "newcomers.flow_enabled";
     private const string BeginnerHoursSetting = "newcomers.beginner_hours";
     private const string NewHoursSetting = "newcomers.new_hours";
+    private const string LobbyRoomSetting = "newcomers.lobby_room";
 
     private bool IsEnabled => settings.GetOptionalValue(FlowSetting) != "0";
 
@@ -92,7 +93,7 @@ public sealed class NewcomerService(INewcomerStore store, IRoomManager rooms, IR
         session.Send(new FlatCreatedComposer(roomId, Fill(room.RoomName, habbo)));
     }
 
-    public uint? FindLobby() => null;
+    public uint? FindLobby() => uint.TryParse(settings.GetOptionalValue(LobbyRoomSetting), out var room) && room > 0 ? room : rooms.TryGetRandomLoadedRoom()?.Id;
 
     private uint? Create(Habbo habbo, NewcomerRoom room)
     {

@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS `newcomer_room_items` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT IGNORE INTO `server_settings` (`key`, `value`) VALUES
-  ('newcomers.flow_enabled', '1'), ('newcomers.beginner_hours', '24'), ('newcomers.new_hours', '168');
+  ('newcomers.flow_enabled', '1'), ('newcomers.beginner_hours', '24'), ('newcomers.new_hours', '168'), ('newcomers.lobby_room', '0');
 
 INSERT IGNORE INTO `room_models` (`id`, `door_x`, `door_y`, `door_z`, `door_dir`, `heightmap`, `custom`, `wall_height`) VALUES
   ('newcomer_11', 4, 4, 1, 2, 'xxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxx1111111\r\nxxxxx111111\r\nxxxxx111111\r\nxxxxx000000\r\nxxxxx000000\r\nxxx00000000\r\nxxx00000000\r\nxxx00000000\r\nxxx00000000', 1, -1);

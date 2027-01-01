@@ -60,7 +60,7 @@ public sealed class UsersComposer : IServerPacket
                 packet.WriteBoolean(user.Plant?.CanRevive ?? false);
                 packet.WriteBoolean(user.Plant?.BreedingPermission ?? user.HasBreedingPermission);
                 packet.WriteInteger(user.PetLevel);
-                packet.WriteString(user.Plant?.Posture ?? "");
+                packet.WriteString(user.Plant?.Posture ?? user.Posture);
             }
             else {
                 packet.WriteString(user.Gender);

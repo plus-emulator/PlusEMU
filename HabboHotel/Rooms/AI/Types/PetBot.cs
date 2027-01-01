@@ -171,7 +171,7 @@ public class PetBot : BotAi
                 RemovePetStatus();
                 _actionTimer = Random.Shared.Next(15, 40 + petData.VirtualId + 1);
 
-                if (!botUser.RidingHorse && !ConfigurationItemStates.PetMovementDisabled(botRoom)) {
+                if (!botUser.HasRider && !ConfigurationItemStates.PetMovementDisabled(botRoom)) {
                     // Remove Status
                     RemovePetStatus();
 
@@ -273,7 +273,7 @@ public class PetBot : BotAi
                         return;
                     }
 
-                    navigation.Mounts.Ride(rider, pet, false, _locale);
+                    navigation.Mounts.Ride(rider, pet, false, _locale, finishStep: false);
 
                     if (pet.RidingHorse) {
                         return;

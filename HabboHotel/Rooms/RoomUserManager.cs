@@ -3,6 +3,7 @@ using Plus.Communication.Packets;
 using System.Diagnostics.CodeAnalysis;
 using System.Collections.Concurrent;
 using Plus.Communication.Packets.Outgoing.Handshake;
+using Plus.Communication.Packets.Outgoing.Rooms.AI.Pets;
 using Plus.Communication.Packets.Outgoing.Rooms.Avatar;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
@@ -485,15 +486,7 @@ public partial class RoomUserManager
             session.GetHabbo().CurrentRoom = null;
 
             if (user != null) {
-                if (user.RidingHorse) {
-                    user.RidingHorse = false;
-                    var userRiding = GetRoomUserByVirtualId(user.HorseId);
-
-                    if (userRiding != null) {
-                        userRiding.RidingHorse = false;
-                        userRiding.HorseId = 0;
-                    }
-                }
+                LeaveHorse(user, session);
 
                 if (user.Team != Team.None) {
                     var team = _room.GetTeamManagerForFreeze();
@@ -674,8 +667,32 @@ public partial class RoomUserManager
         }
     }
 
+    private void LeaveHorse(RoomUser user, GameClient? session)
+    {
+        if (!user.RidingHorse || user.IsBot) {
+            return;
+        }
+
+        var horse = GetRoomUserByVirtualId(user.HorseId);
+        user.RidingHorse = false;
+        user.HorseId = 0;
+
+        if (session?.GetHabbo()?.Effects is { } effects && effects.CurrentEffect == user.RidingEffect) {
+            effects.CurrentEffect = 0;
+        }
+
+        if (horse != null) {
+            horse.RidingHorse = false;
+            horse.HorseId = 0;
+            horse.UpdateNeeded = true;
+            _room.SendPacket(new PetHorseFigureInformationComposer(PetAppearanceSnapshots.Horse(horse)));
+        }
+    }
+
     private void RemoveAbandonedRoomUser(RoomUser user)
     {
+        LeaveHorse(user, user.GetClient());
+
         if (RemoveRoomUser(user, true)) {
             return;
         }

@@ -24,6 +24,9 @@ public interface IRoomItemPlacementService
     void MoveWall(Room room, GameClient session, uint itemId, string location);
     void PlaceSticky(Room room, GameClient session, uint itemId, string location);
 
+    /// <summary>Places the note of a visitor without rights. The caller has checked that the room allows it and writes the note before the room sees it.</summary>
+    void PlaceSticky(Room room, GameClient session, uint itemId, string location, Action<Item> write) => throw new NotSupportedException();
+
     /// <summary>
     /// Places a floor furni with this definition from the inventory of the player, for a plugin, with the rules of a player.
     /// Plugins are not asked or told, and the player gets no notice and no progress.
@@ -412,9 +415,18 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
 
     public void PlaceSticky(Room room, GameClient session, uint itemId, string location)
     {
+        if (room.CheckRights(session)) {
+            PlaceNote(room, session, itemId, location, write: null);
+        }
+    }
+
+    public void PlaceSticky(Room room, GameClient session, uint itemId, string location, Action<Item> write) => PlaceNote(room, session, itemId, location, write);
+
+    private void PlaceNote(Room room, GameClient session, uint itemId, string location, Action<Item>? write)
+    {
         var habbo = session.GetHabbo();
 
-        if (!ReferenceEquals(habbo.CurrentRoom, room) || !room.CheckRights(session)) {
+        if (!ReferenceEquals(habbo.CurrentRoom, room)) {
             return;
         }
 
@@ -446,6 +458,8 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             if (room.Plugins?.FurniPlacing(habbo, room, placed.Definition, placed.GetX, placed.GetY, placed.Rotation) == false) {
                 return;
             }
+
+            write?.Invoke(placed);
 
             if (room.GetRoomItemHandler().SetWallItem(session, placed)) {
                 inventory.Furniture.RemoveItem(itemId);

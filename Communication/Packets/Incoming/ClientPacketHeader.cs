@@ -343,6 +343,8 @@ public static class ClientPacketHeader
     public const uint LatencyPingRequestEvent = 963;
     public const uint GetSelectedBadgesEvent = 1088;
     public const uint AddStickyNoteEvent = 748;
+    public const uint AddPoleNoteEvent = 1745;
+    public const uint OpenMysteryTrophyEvent = 1293;
     public const uint RideHorseEvent = 2138;
     public const uint InitializeNewNavigatorEvent = 103;
     public const uint GetForumsListDataEvent = 3549;

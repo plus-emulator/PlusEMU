@@ -116,6 +116,10 @@ public static class InteractionTypes
                 return InteractionType.SnowboardSlope;
             case "snowb_jump":
                 return InteractionType.SnowboardJump;
+            case "mystery_trophy":
+                return InteractionType.MysteryTrophy;
+            case "sticky_pole":
+                return InteractionType.StickyPole;
             case "mystery_box":
                 return InteractionType.MysteryBox;
             case "lowpool":

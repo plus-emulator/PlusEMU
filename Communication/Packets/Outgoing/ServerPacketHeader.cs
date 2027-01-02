@@ -276,6 +276,7 @@ public static class ServerPacketHeader
     public const uint VoucherRedeemOkComposer = 2083;
     public const uint FigureSetIdsComposer = 92;
     public const uint StickyNoteComposer = 2545;
+    public const uint RequestPoleNoteComposer = 1287;
     public const uint UserRemoveComposer = 3806;
     public const uint GetGuestRoomResultComposer = 3913;
     public const uint DoorbellComposer = 232;

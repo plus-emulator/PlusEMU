@@ -408,6 +408,7 @@ public static class ServerPacketHeader
     public const uint BroadcastMessageAlertComposer = 223;
     public const uint ModeratorMessageComposer = 2508;
     public const uint MarketplaceCancelOfferResultComposer = 2086;
+    public const uint MarketplaceCancelAllOffersResultComposer = 1939;
     public const uint MarketplaceBuyOfferResultComposer = 3793;
     public const uint NavigatorSettingsComposer = 2371;
 

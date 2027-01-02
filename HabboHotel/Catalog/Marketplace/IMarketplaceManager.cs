@@ -15,6 +15,9 @@ public interface IMarketplaceManager
     MarketplaceOwnOffers OwnOffers(int userId);
 
     Task<bool> TryCancelOffer(Habbo habbo, uint offerId);
+
+    /// <summary>Takes back every unsold offer of the player in one transaction. Empty when there was none or nothing was written.</summary>
+    Task<IReadOnlyList<uint>> TryCancelAllOffers(Habbo habbo);
 }
 
 public sealed record MarketplaceItemStats(int AveragePrice, int OfferCount, IReadOnlyList<MarketplaceHistoryDay>? History = null,

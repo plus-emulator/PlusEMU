@@ -309,6 +309,7 @@ public static class ClientPacketHeader
     public const uint BuildersClubPlaceWallItemEvent = 1911;
     public const uint GetGuideReportingStatusEvent = 3631;
     public const uint CancelOfferEvent = 3144;
+    public const uint CancelAllOffersEvent = 291;
     public const uint AcceptAllGroupMembershipsEvent = 3768;
     public const uint UnblockGroupMemberEvent = 3433;
     public const uint SaveWiredConditionConfigEvent = 2507;

@@ -66,7 +66,7 @@ public partial class PlacedFurniRoomTests
     {
         _client.GetHabbo().HabboStats = new(0, 0, 0, 0, 0, 0, 0, 0, 0, "");
         _client.Packets.Clear();
-        var quests = Proxy<IQuestManager>((method, _) => throw new InvalidOperationException(method));
+        var quests = Proxy<IQuestManager>((method, _) => method == nameof(IQuestManager.ProgressUserQuest) ? null : throw new InvalidOperationException(method));
         var polls = Proxy<IRoomPollService>((method, _) => method == nameof(IRoomPollService.Offer) ? null : throw new InvalidOperationException(method));
         new RoomEntryService(quests, TimeProvider.System, polls, EntryWordQuiz).Enter(_client);
     }

@@ -37,7 +37,7 @@ public partial class PlacedFurniRoomTests
         visitorClient.GetHabbo().HabboStats = new(0, 0, 0, 0, 0, 0, 0, 0, 0, "");
         typeof(RoomUserManager).GetField("_rewards", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .SetValue(_room.GetRoomUserManager(), new TestRewardProgress());
-        var quests = Proxy<IQuestManager>((method, _) => throw new InvalidOperationException(method));
+        var quests = Proxy<IQuestManager>((method, _) => method == nameof(IQuestManager.ProgressUserQuest) ? null : throw new InvalidOperationException(method));
         var polls = Proxy<IRoomPollService>((method, _) => method == nameof(IRoomPollService.Offer) ? null : throw new InvalidOperationException(method));
         var knewTheRoom = false;
         plugins.PlayerLoggedIn(visitorClient.GetHabbo());

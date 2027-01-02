@@ -118,7 +118,7 @@ public partial class PlacedFurniRoomTests
         typeof(RoomUserManager).GetField("_rewards", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
             .SetValue(_room.GetRoomUserManager(), new TestRewardProgress());
         _client.Packets.Clear();
-        var quests = Proxy<Plus.HabboHotel.Quests.IQuestManager>((method, _) => throw new InvalidOperationException(method));
+        var quests = Proxy<Plus.HabboHotel.Quests.IQuestManager>((method, _) => method == "ProgressUserQuest" ? null : throw new InvalidOperationException(method));
         var polls = Proxy<Plus.HabboHotel.Rooms.Polls.IRoomPollService>((method, _) => method == nameof(Plus.HabboHotel.Rooms.Polls.IRoomPollService.Offer) ? null : throw new InvalidOperationException(method));
 
         new RoomEntryService(quests, TimeProvider.System, polls, EntryWordQuiz).Enter(visitorClient);

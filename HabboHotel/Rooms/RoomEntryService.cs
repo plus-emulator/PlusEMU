@@ -77,6 +77,10 @@ public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, I
             session.Send(new FloodControlComposer(RemainingFloodSeconds(now, floodUntil)));
         }
 
+        if (room.OwnerId != habbo.Id) {
+            quests.ProgressUserQuest(session, QuestType.SocialVisit);
+        }
+
         polls.Offer(session);
         quizzes.Show(session);
         categories?.AskOwner(room, session);

@@ -53,7 +53,8 @@ internal sealed class HelperHotel : IHelpCaseStore, IChatReviewStore
 
         Help = new(Roster, this, settings, filter, tickets, achievements, currencies, Clock, NullLogger<HelpService>.Instance) { Background = work => work() };
         Reviews = new(Roster, this, chatlogs, settings, roomReports, Clients, users, access, tickets, actions, achievements, Clock,
-            NullLogger<ChatReviewService>.Instance) { Background = work => work() };
+            NullLogger<ChatReviewService>.Instance)
+        { Background = work => work() };
         Duty = new(Roster, Help, Reviews, settings, talents, achievements, Clock, NullLogger<HelperDutyService>.Instance);
         Help.Start();
         Reviews.Start();

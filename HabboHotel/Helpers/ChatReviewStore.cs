@@ -75,7 +75,12 @@ public sealed class ChatReviewStore(IDatabase database) : IChatReviewStore
             VALUES (@ReporterId, @SuspectId, @RoomId, @Record, @ReportedAt, @ClosedAt, @Verdict) RETURNING id
             """, new
         {
-            review.ReporterId, review.SuspectId, review.RoomId, review.Record, ReportedAt = review.ReportedAt.UtcDateTime, ClosedAt = review.ClosedAt.UtcDateTime,
+            review.ReporterId,
+            review.SuspectId,
+            review.RoomId,
+            review.Record,
+            ReportedAt = review.ReportedAt.UtcDateTime,
+            ClosedAt = review.ClosedAt.UtcDateTime,
             Verdict = Stored(review.Verdict)
         }, transaction);
         connection.Execute("INSERT INTO chat_review_votes (review_id, guardian_id, vote) VALUES (@reviewId, @GuardianId, @Vote)",

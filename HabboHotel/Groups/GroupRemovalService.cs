@@ -19,6 +19,9 @@ public interface IGroupRemovalService
 
     Task ConfirmRemove(GameClient session, int groupId, int userId);
     Task Remove(GameClient session, int groupId, int userId);
+
+    /// <summary>Removes a member like <see cref="Remove"/> and keeps him out until a manager unblocks him.</summary>
+    Task Block(GameClient session, int groupId, int userId);
 }
 
 public sealed class GroupRemovalService(
@@ -29,8 +32,13 @@ public sealed class GroupRemovalService(
     IGroupRemovalStore _store,
     IAccountSessionGate _sessions,
     IGroupMembershipEvents? _membership = null,
-    IGroupInvitationStore? _invitations = null) : IGroupRemovalService
+    IGroupInvitationStore? _invitations = null,
+    IGroupBlockStore? _blocks = null,
+    TimeProvider? _clock = null) : IGroupRemovalService
 {
+    public Task Block(GameClient session, int groupId, int userId) =>
+        _blocks == null || userId == session.GetHabbo().Id ? Task.CompletedTask : Remove(session, groupId, userId, isBlocking: true);
+
     public Task Delete(GameClient session, int groupId)
     {
         if (!_groupManager.TryGetGroup(groupId, out var group)) {
@@ -127,7 +135,9 @@ public sealed class GroupRemovalService(
         return Task.CompletedTask;
     }
 
-    public Task Remove(GameClient session, int groupId, int userId)
+    public Task Remove(GameClient session, int groupId, int userId) => Remove(session, groupId, userId, isBlocking: false);
+
+    private Task Remove(GameClient session, int groupId, int userId, bool isBlocking)
     {
         if (!_groupManager.TryGetGroup(groupId, out var group)) {
             return Task.CompletedTask;
@@ -160,11 +170,24 @@ public sealed class GroupRemovalService(
                 return Task.CompletedTask;
             }
 
-            if (!_store.RemoveMember(group.Id, userId, isMember, leaves ? stats?.FavouriteGroupId == group.Id : isMember)) {
+            var invitation = isBlocking ? _invitations?.Find(group.Id, userId) : null;
+            var removed = isBlocking
+                ? _blocks!.Block(group.Id, userId, session.GetHabbo().Id, (_clock ?? TimeProvider.System).GetUtcNow())
+                : _store.RemoveMember(group.Id, userId, isMember, leaves ? stats?.FavouriteGroupId == group.Id : isMember);
+
+            if (!removed) {
                 return Task.CompletedTask;
             }
 
             group.DeleteMember(userId);
+
+            if (isBlocking && group.HasRequest(userId)) {
+                group.HandleRequest(userId, false);
+            }
+
+            if (invitation != null) {
+                _clients.GetClientByUserId(userId)?.Send(GroupInvitationChangedComposer.Removed(invitation.Id, group.Id, _invitations!.Count(userId)));
+            }
 
             if (target != null && stats?.FavouriteGroupId == group.Id) {
                 stats.FavouriteGroupId = 0;

@@ -58,7 +58,7 @@ public interface IGroupInvitationService
 }
 
 public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupParticipationService participation, IGroupManager groups,
-    IGameClientManager clients, IGroupLimits limits, TimeProvider time) : IGroupInvitationService
+    IGameClientManager clients, IGroupLimits limits, TimeProvider time, IGroupBlockStore? blocks = null) : IGroupInvitationService
 {
     private const int FriendsWithRelationship = 1;
     private const int Nobody = 2;
@@ -71,6 +71,10 @@ public sealed class GroupInvitationService(IGroupInvitationStore store, IGroupPa
         lock (group) {
             if (group.IsMember(userId)) {
                 return GroupInvitationResult.AlreadyMember;
+            }
+
+            if (blocks?.IsBlocked(group.Id, userId) == true) {
+                return GroupInvitationResult.Blocked;
             }
 
             invitationId = store.Save(group.Id, userId, inviterId, roomId, time.GetUtcNow());

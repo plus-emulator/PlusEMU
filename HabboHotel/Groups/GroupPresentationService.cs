@@ -10,7 +10,11 @@ using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
 
-public sealed record GroupMembersRequest(int GroupId, int Page, string Search, int RequestType);
+public sealed record GroupMembersRequest(int GroupId, int Page, string Search, int RequestType)
+{
+    public const int Requests = 2;
+    public const int Blocked = 3;
+}
 
 public sealed record GroupMemberPresentation(int Role, int Id, string Username, string Look, string MemberSince = "", int InvitationId = 0)
 {

@@ -324,6 +324,24 @@ public sealed class RconConnectionTests
     }
 
     [Fact]
+    public async Task TheCodeOfAPurgeIsNotWrittenToTheLog()
+    {
+        const string code = "c0dec0dec0dec0dec0dec0dec0dec0de";
+        var logger = new RecordingLogger();
+
+        foreach (var request in new[] { "plugins\u0001purge:fish:run:r1:" + code, "PLUGINS\u0001purge:fish:run:r1:" + code, "{\"command\":\"plugins\",\"parameters\":[\"purge\",\"fish\",\"run\",\"r1\",\"" + code + "\"]}\n" }) {
+            using var sockets = await ConnectedSockets.Create();
+            using var connection = Connect(sockets, new RecordingCommands(false), string.Empty, logger);
+
+            await sockets.Client.SendAsync(Encoding.UTF8.GetBytes(request));
+            await AssertClosed(sockets.Client);
+        }
+
+        Assert.Equal(2, logger.Entries.Count(entry => entry.Text.Contains("plugins", StringComparison.OrdinalIgnoreCase)));
+        Assert.All(logger.Entries, entry => Assert.DoesNotContain(code, entry.Text));
+    }
+
+    [Fact]
     public void AnEmptySecretOnLoopbackStartsWithoutAWarning()
     {
         var logger = new RecordingLogger();

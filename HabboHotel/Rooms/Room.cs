@@ -56,6 +56,7 @@ public partial class Room
 
     public Task ProcessTask = Task.CompletedTask;
 
+    private static readonly TimeSpan LongestOutsideWait = TimeSpan.FromSeconds(5);
     private static readonly int SaveInterval = (int)(TimeSpan.FromSeconds(30) / RoomCycle.Interval);
     private int _saveTick;
     private Task? _regularSave;

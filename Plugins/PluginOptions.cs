@@ -8,6 +8,9 @@ public sealed class PluginOptions
     public bool Enabled { get; set; } = true;
     public string Directory { get; set; } = "plugins";
 
+    /// <summary>The start list that Plus Manager writes for marketplace plugins. The path is relative to the plugins folder. The emulator only reads the file.</summary>
+    public string StartList { get; set; } = "../marketplace/managed.json";
+
     /// <summary>"single" runs all plugins in one process. "perPlugin" gives each plugin its own process.</summary>
     public string Mode { get; set; } = "single";
 
@@ -67,6 +70,9 @@ public sealed class PluginOptions
     /// <summary>Messages that one player may send to plugins per second. The ready signal of the client does not count.</summary>
     public int ClientMessagesPerSecond { get; set; } = 10;
 
+    /// <summary>How long a stop with an operation number keeps a plugin off when no version runs after it.</summary>
+    internal TimeSpan StopHolds { get; set; } = TimeSpan.FromMinutes(5);
+
     /// <summary>Switches the time limits off, so an author can stop in a debugger.</summary>
     public bool Debug { get; set; }
 
@@ -110,6 +116,9 @@ public sealed record PluginStatus(
     long Failures,
     IReadOnlyList<string> Commands)
 {
+    /// <summary>The fixed word for the detail.</summary>
+    public ReasonCode Reason { get; init; }
+
     /// <summary>Answers that came in time.</summary>
     public long HooksAnswered { get; init; }
 

@@ -16,7 +16,7 @@ internal sealed partial class PluginManager
     public bool TryFurniBinding(string interaction, out WiredBinding binding) => _furniBindings.TryGetValue(interaction, out binding);
 
     /// <summary>Takes the furni interactions, balls and furniture rows of a plugin that starts.</summary>
-    private byte[] RegisterFurni(Entry member, FurniRegistration registration)
+    private byte[] RegisterFurni(PluginInstallation plugin, Entry member, FurniRegistration registration)
     {
         RegistrationOutcome[] interactions;
         RegistrationOutcome[] balls;
@@ -51,7 +51,7 @@ internal sealed partial class PluginManager
             }
         }
 
-        var rows = registration.Rows.Select(row => starting ? AddRow(member.Manifest.Id, row) : new(false, OnlyWhileStarting, "")).ToArray();
+        var rows = registration.Rows.Select(row => starting ? AddRow(plugin, row) : new(false, OnlyWhileStarting, "")).ToArray();
 
         return WireCodec.Encode(new FurniRegistrationOutcomes(interactions, balls, rows));
     }
@@ -67,8 +67,10 @@ internal sealed partial class PluginManager
     }
 
     /// <summary>Adds a furniture row of a plugin. A row of the hotel with the same item name stays as it is.</summary>
-    private RegistrationOutcome AddRow(string pluginId, FurniRowSpec row)
+    private RegistrationOutcome AddRow(PluginInstallation plugin, FurniRowSpec row)
     {
+        var pluginId = plugin.Id;
+
         if (RowRefusal(pluginId, row) is { } refusal) {
             return new(false, refusal, "");
         }
@@ -76,7 +78,7 @@ internal sealed partial class PluginManager
         RegistrationOutcome outcome;
 
         try {
-            outcome = _environment.AddFurniRow(pluginId, row);
+            outcome = _environment.AddFurniRow(plugin, row);
         }
         catch (Exception e) {
             _logger.LogError(e, "The furniture row {Row} of plugin {Plugin} could not be added", row.ItemName, pluginId);

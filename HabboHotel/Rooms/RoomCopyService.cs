@@ -32,7 +32,7 @@ public sealed class RoomCopyService(IRoomManager rooms, IRoomCreationService cre
         List<(FurniCopy Copy, bool Kept)> furni = [];
 
         // The room and its furni are read in one pass of the room, so the copy shows one moment.
-        room.RunFastPass(() =>
+        room.RunOutsidePass(() =>
         {
             var data = room.Data;
             request = new(name, data.Description ?? "", data.ModelName ?? "", data.Category, data.UsersMax, data.TradeSettings);

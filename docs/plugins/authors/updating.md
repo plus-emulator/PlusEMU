@@ -9,12 +9,23 @@ The owner can replace a plugin while the hotel runs. The players and the data of
 3. Type `plugins reload <id>` in the server console, for example `plugins reload guide`.
 4. Check with `plugins list` that the new version is `Active`.
 
+Plus Manager updates a plugin that it installed from the marketplace. Do not copy files into the folder of such a plugin: the emulator does not start files that Plus Manager did not check.
+
 What happens during the reload:
 
 - The plugin gets `StopAsync`, and then the SDK saves its player data.
 - The emulator restarts the plugin process with the new file. Other plugins in the same process restart with it.
 - Events that happen meanwhile wait and come after the start.
 - After the start the plugin gets the players who are online, with their player data.
+
+## An update by Plus Manager
+
+Plus Manager stops the old version, puts the new files in place and starts the new version. What your plugin should know:
+
+- **The old version stops only after a confirmed save.** The emulator pauses the plugin: no new events, commands or messages and no timers. Hooks still run. Then all changed `[PlayerData]` rows are saved, or none. One row that does not fit stops the update, and the old version goes on. So keep every value inside its column.
+- **`StopAsync` runs after that save.** What it changes in `[PlayerData]` rows is saved too. When that save fails, the change is lost and the old version starts again. Do not leave important work for `StopAsync`.
+- **Events of the time in between go to the new version**, once and in order. After a step back they go to the old version. Commands and client messages of that time are not kept.
+- **The new version can be taken back.** It is watched for 2 minutes. When it does not work, the old version runs again on the tables as the new version left them. Say with `backTo` in the package from which version on that works.
 
 ## What may change from one version to the next
 

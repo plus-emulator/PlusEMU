@@ -5,7 +5,7 @@ Run it from the repository root after you change a message:
     python3 tools/plugin-protocol/messages.py
 
 Each row is: name, MessageKind member (None for a nested or body shape), fields.
-A shape must come before the shapes that contain it.
+A shape must come before the shapes that contain it. A field can have a default value.
 """
 from pathlib import Path
 
@@ -14,7 +14,7 @@ SHAPES = [
     ("HostLimits", None, "int QueueStuckSeconds, int LogLinesPerMinute, int StartSeconds, bool Debug, int SaveMs, int LargestCallBytes"),
     ("PluginLoad", None, "ushort Index, string Id, string Version, string AssemblyPath, string DataDirectory"),
     ("Welcome", "Welcome", "int Protocol, HostLimits Limits, PluginLoad[] Plugins"),
-    ("PluginLoaded", "PluginLoaded", "ushort Index, bool Ok, string Error"),
+    ("PluginLoaded", "PluginLoaded", "ushort Index, bool Ok, string Error, string[] NotRegistered"),
     ("Registration", None, "RegistrationKind Kind, string Name, string Text, string Usage, string Permission"),
     ("Register", "Register", "uint Correlation, ushort Plugin, Registration[] Items"),
     ("RegistrationOutcome", None, "bool Accepted, string Error, string Value"),
@@ -72,8 +72,8 @@ SHAPES = [
     ("TransactionRef", None, "uint Transaction"),
     ("PlayerDataRow", None, "ushort Table, int PlayerId, bool Exists, Cell[] Cells"),
     ("PlayerData", "PlayerData", "ushort Plugin, ulong Sequence, PlayerDataRow[] Rows"),
-    ("PlayerDataSave", None, "uint Save, bool Last, ulong LastEvent, PlayerDataRow[] Rows"),
     ("RefusedRow", None, "ushort Table, int PlayerId, string Reason"),
+    ("PlayerDataSave", None, "uint Save, bool Last, bool Whole, ulong LastEvent, PlayerDataRow[] Rows, RefusedRow[] TooLarge"),
     ("SaveResult", None, "RefusedRow[] Refused"),
     ("CurrencyChange", None, "int PlayerId, int Type, int Amount, string OnceKey, bool KeepForever"),
     ("BadgeChange", None, "int PlayerId, string Badge, bool Take, string OnceKey, bool KeepForever"),
@@ -132,7 +132,7 @@ SHAPES = [
     ("RoomSnapshotRow", None, "RoomRow Room, int Width, int Length, TileRow[] Tiles, WiredAvatar[] Avatars, FurniSnapshot[] Furni, bool GameRunning, WiredTeam[] Teams"),
     ("FurniPlaceRow", None, "int DefinitionId, int X, int Y, int Rotation, string State, bool HasHeight, double Height"),
     ("FurniPlaceBatch", None, "int RoomId, int PlayerId, FurniPlaceRow[] Furni"),
-    ("FurniMoveRow", None, "int FurniId, int X, int Y, int Rotation"),
+    ("FurniMoveRow", None, 'int FurniId, int X, int Y, int Rotation, string State = "", bool HasHeight = false, double Height = 0'),
     ("FurniMoveBatch", None, "int RoomId, int PlayerId, FurniMoveRow[] Furni"),
     ("FurniPickUpBatch", None, "int RoomId, int PlayerId, int[] FurniIds"),
     ("BatchFailure", None, "int Index, string Reason"),
@@ -184,6 +184,11 @@ ENUMS = {
     "FurniHookStep": "byte",
 }
 
+# Fields that hold a set of flags. Known would refuse a value with two flags, so these are read as they are.
+FLAGS = {
+    "FurniInteractionSpec.Steps": "The registration refuses unknown steps with a reason.",
+}
+
 
 def main():
     names = {shape[0] for shape in SHAPES}
@@ -205,7 +210,7 @@ def main():
     ]
 
     for name, kind, fields in SHAPES:
-        parsed = [field.strip().split(" ") for field in fields.split(",")]
+        parsed = [field.strip().split(" ")[:2] for field in fields.split(",")]
         sizes[name] = sum(smallest(type_) for type_, _ in parsed)
         writes, reads = [], []
 
@@ -216,7 +221,11 @@ def main():
             elif type_ in ENUMS:
                 base = ENUMS[type_]
                 writes.append("writer." + PRIMITIVES[base][0].format(f"({base}){field}") + ";")
-                reads.append(f"WireCodec.Known(({type_}){PRIMITIVES[base][1]})")
+
+                if f"{name}.{field}" in FLAGS:
+                    reads.append(f"// A set of flags, so Known would refuse it. {FLAGS[name + "." + field]}\n            ({type_}){PRIMITIVES[base][1]}")
+                else:
+                    reads.append(f"WireCodec.Known(({type_}){PRIMITIVES[base][1]})")
             elif type_.endswith("[]") and type_[:-2] in names:
                 item = type_[:-2]
                 writes.append(f"WireCodec.WriteList(writer, {field});")

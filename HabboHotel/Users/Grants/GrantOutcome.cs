@@ -2,7 +2,7 @@ namespace Plus.HabboHotel.Users.Grants;
 
 /// <summary>
 /// Result of an external grant. <see cref="Code"/> is a stable machine-readable id that CMSes branch on; the detail is
-/// human-readable only. A result object is present only on success.
+/// human-readable only. A grant has a result object only on success. A plugin operation that broke off has one too, with its reason code.
 /// </summary>
 public sealed record GrantOutcome(string Code, object? Result = null, string? Detail = null)
 {
@@ -23,6 +23,7 @@ public sealed record GrantOutcome(string Code, object? Result = null, string? De
     public const string TooLarge = "too_large";
     public const string Busy = "busy";
     public const string InternalError = "internal_error";
+    public const string SecretRequired = "secret_required";
 
     public bool Succeeded => Code is Ok or AlreadyApplied;
 

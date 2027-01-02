@@ -25,6 +25,10 @@ internal sealed partial class PluginManager : IWiredPluginLayer
             return "This hotel keeps no Wired boxes, interactions or balls of plugins.";
         }
 
+        if (PurgeText(pluginId) is { } purge) {
+            return purge;
+        }
+
         if (Find(pluginId) is { State: PluginState.Active or PluginState.Starting or PluginState.Restarting }) {
             return $"The plugin '{pluginId}' runs. Disable it or take it out of the plugins folder first.";
         }

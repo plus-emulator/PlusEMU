@@ -5,6 +5,7 @@ using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 using Plus.PluginHost;
 using Plus.Plugins;
+using Plus.Plugins.Purge;
 using Plus.Plugins.Storage;
 using Xunit;
 
@@ -15,12 +16,13 @@ internal sealed class PluginHarness : IAsyncDisposable
 {
     public static readonly PlayerSnapshot Frank = new(42, "Frank", "hr-100-61", "M", "hello", 15);
 
-    public PluginHarness(Action<PluginOptions>? configure = null, IPluginProcessLauncher? launcher = null)
+    public PluginHarness(Action<PluginOptions>? configure = null, IPluginProcessLauncher? launcher = null, TimeProvider? clock = null)
     {
         Root = Directory.CreateTempSubdirectory("plus-plugins-").FullName;
         Options = new() { Directory = Root, StartSeconds = 20, StopSeconds = 5, FirstRestartDelayMs = 50, LongestRestartDelayMs = 400 };
         configure?.Invoke(Options);
         Launcher = launcher ?? RealLauncher();
+        Clock = clock ?? TimeProvider.System;
         Manager = NewManager();
     }
 
@@ -28,6 +30,7 @@ internal sealed class PluginHarness : IAsyncDisposable
     public PluginOptions Options { get; }
     public FakeHotel Hotel { get; } = new();
     public IPluginProcessLauncher Launcher { get; }
+    public TimeProvider Clock { get; }
     public PluginManager Manager { get; private set; }
 
     public static string Executable => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Plus Emulator.exe" : "Plus Emulator");
@@ -35,6 +38,17 @@ internal sealed class PluginHarness : IAsyncDisposable
     public static PluginProcessLauncher RealLauncher() => new(Executable, [PluginHostProgram.Switch]);
 
     public static string TestPlugin(string id) => Path.Combine(AppContext.BaseDirectory, "testplugins", id + ".dll");
+
+    /// <summary>Writes the file of the plugin <c>echo</c> with another id of 3 to 6 letters. The spaces before the field keep the length.</summary>
+    public static void PutEchoAs(string id, string file)
+    {
+        const string field = "  \"id\": \"echo\"";
+        var bytes = File.ReadAllBytes(TestPlugin("echo"));
+        var at = bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(field));
+        Assert.True(at > 0 && id.Length <= 6);
+        Encoding.UTF8.GetBytes($"\"id\": \"{id}\"".PadLeft(field.Length)).CopyTo(bytes, at);
+        File.WriteAllBytes(file, bytes);
+    }
 
     public string DataDirectory(string id) => Directory.CreateDirectory(Path.Combine(Root, ".data", id)).FullName;
 
@@ -49,7 +63,7 @@ internal sealed class PluginHarness : IAsyncDisposable
         return this;
     }
 
-    public PluginManager NewManager() => Manager = new(Options, Launcher, Hotel, NullLogger.Instance, TimeProvider.System);
+    public PluginManager NewManager() => Manager = new(Options, Launcher, Hotel, NullLogger.Instance, Clock);
 
     public async Task<PluginHarness> Started()
     {
@@ -382,6 +396,13 @@ internal sealed partial class FakeHotel : IPluginEnvironment
     /// <summary>The kept Wired boxes of plugins, in memory. Null for a hotel that takes no Wired boxes from plugins.</summary>
     public PluginRegistrations? Registrations { get; set; } = new(new MemoryPluginRegistrationStore());
 
+    public PluginPurge? Purge { get; set; }
+
+    /// <summary>What the hotel does when it hears that furniture rows are gone. A test can make it fail.</summary>
+    public Action<IReadOnlyCollection<uint>>? OnFurnitureRemoved { get; set; }
+
+    public void FurnitureRemoved(IReadOnlyCollection<uint> ids) => OnFurnitureRemoved?.Invoke(ids);
+
     /// <summary>The names of plugin boxes that were new, in the order in which they came.</summary>
     public ConcurrentQueue<string> WiredAdded { get; } = new();
 
@@ -413,7 +434,7 @@ internal sealed partial class FakeHotel : IPluginEnvironment
     public HashSet<string> HotelFurni { get; } = ["furnisher_slow"];
 
     /// <summary>The furniture rows that plugins added, by item name.</summary>
-    public ConcurrentDictionary<string, (string Plugin, FurniRowSpec Row)> FurniRows { get; } = new();
+    public ConcurrentDictionary<string, (string Plugin, long Install, FurniRowSpec Row)> FurniRows { get; } = new();
 
     /// <summary>The names of plugin interactions and balls that were new, in the order in which they came.</summary>
     public ConcurrentQueue<string> FurniNamesAdded { get; } = new();
@@ -425,10 +446,10 @@ internal sealed partial class FakeHotel : IPluginEnvironment
         }
     }
 
-    public RegistrationOutcome AddFurniRow(string pluginId, FurniRowSpec row)
+    public RegistrationOutcome AddFurniRow(PluginInstallation plugin, FurniRowSpec row)
     {
         lock (HotelFurni) {
-            return HotelFurni.Contains(row.ItemName) || !FurniRows.TryAdd(row.ItemName, (pluginId, row)) ? new(true, "", "exists") : new(true, "", "added");
+            return HotelFurni.Contains(row.ItemName) || !FurniRows.TryAdd(row.ItemName, (plugin.Id, plugin.Install, row)) ? new(true, "", "exists") : new(true, "", "added");
         }
     }
 }

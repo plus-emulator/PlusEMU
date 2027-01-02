@@ -161,7 +161,12 @@ internal sealed class CommandBinding
 /// <summary>The names that the emulator accepts from a plugin.</summary>
 internal static partial class Names
 {
-    public static readonly HashSet<string> ReservedIds = ["plus", "admin", "core", "volt", "system"];
+    public static readonly HashSet<string> ReservedIds =
+    [
+        "plus", "admin", "core", "volt", "system", "official", "standard", "plugins", "themes", "releases", "con", "prn", "aux", "nul",
+        .. Enumerable.Range(0, 10).SelectMany(number => new[] { $"com{number}", $"lpt{number}" }),
+        "ambassador", "avatar", "bot", "camera", "campaign", "catalog", "chat", "club", "command", "furni", "group", "housekeeping", "limit", "moderation", "navigator", "rewardtrack", "room", "staff",
+    ];
 
     public static bool IsCommand(string name) => CommandRule().IsMatch(name) && name != "commands";
 

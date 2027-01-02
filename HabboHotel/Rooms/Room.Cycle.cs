@@ -38,12 +38,21 @@ public partial class Room
 
     internal void RunFastPass(Action pass) => RunPass(pass);
 
+    /// <summary>
+    /// Like <see cref="RunFastPass"/>, for work from outside the room such as a call of a plugin.
+    /// A room that hangs must not hold the caller without end, so this gives up after some seconds.
+    /// </summary>
+    /// <exception cref="RoomBusyException">The room did not come free in time. Nothing ran.</exception>
+    internal void RunOutsidePass(Action pass) => RunPass(pass, LongestOutsideWait);
+
     public void ProcessRoom() => RunPass(null);
 
-    private void RunPass(Action? fastPass)
+    private void RunPass(Action? fastPass, TimeSpan? timeout = null)
     {
+        var scope = RoomOwnerScope.Enter(this, timeout ?? Timeout.InfiniteTimeSpan);
+
         try {
-            using var owner = RoomOwnerScope.Enter(this);
+            using var owner = scope;
 
             if (IsCrashed || MDisposed) {
                 return;

@@ -1,6 +1,6 @@
 # Limits
 
-The emulator limits what a plugin may use, so one plugin cannot slow down the hotel. These are the defaults. The owner can change most of them in the `Plugins` part of `Config/config.json`.
+The emulator limits what a plugin may use, so one plugin cannot slow down the hotel. These are the defaults. The owner can change most of them with the [settings](#settings-of-the-owner).
 
 ## Time
 
@@ -14,6 +14,7 @@ The emulator limits what a plugin may use, so one plugin cannot slow down the ho
 | A hook that hangs, before the process is replaced | 5 seconds |
 | A handler on the queue, before it counts as stuck | 30 seconds |
 | One call to the emulator | 10 seconds |
+| The wait of one call for a room that is busy | 5 seconds |
 | One storage query | 5 seconds |
 | One transaction | 10 seconds |
 | One RCON command | 5 seconds |
@@ -63,6 +64,45 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | Actions in one answer of a Wired box or a furni interaction | 256 |
 | Numbers of a ball | See [Furniture from plugins](furniture.md#balls) |
 | A furniture row | A public name of up to 56 characters, 1 to 32 tiles wide and long |
+
+## Settings of the owner
+
+These settings are in the `Plugins` part of `Config/config.json`. A setting that is not in the file has its default. "In the file" says which settings the file of a new hotel has. The emulator reads them when it starts.
+
+| Setting | Default | In the file | What it does |
+|---|---|---|---|
+| `Enabled` | `true` | yes | `false` switches all plugins off. |
+| `Directory` | `plugins` | yes | The plugins folder. |
+| `StartList` | `../marketplace/managed.json` | yes | The start list that Plus Manager writes for marketplace plugins. The path starts in the plugins folder. See [Prepare a hotel for the marketplace](../hotel-setup-for-the-marketplace.md). |
+| `Mode` | `single` | yes | `single` runs all uploaded plugins in one process. `perPlugin` gives each one its own. A marketplace plugin always has its own process. |
+| `MemoryLimitMb` | `128` | yes | The memory of one plugin process. |
+| `MemoryPerPluginMb` | `32` | no | The memory that a process gets on top for each plugin in it. |
+| `StartSeconds` | `30` | no | The time for `StartAsync`. |
+| `StopSeconds` | `10` | no | The time for each save of a stop, and for the process to end. |
+| `QueueStuckSeconds` | `30` | no | After this time a handler counts as stuck, and its process is replaced. |
+| `CallsPerSecond` | `2000` | no | Calls per second of one plugin. |
+| `CallsInFlight` | `256` | no | Calls that wait at the same time in one process. |
+| `LargestMessageKb` | `256` | no | The largest message from a plugin to the emulator. |
+| `LogLinesPerMinute` | `600` | no | Log lines per minute of one plugin. |
+| `PlayerDataSaveMs` | `5000` | no | How often a plugin saves the player data that changed. |
+| `EventBuffer` | `20000` | no | The events that the emulator keeps for one plugin. |
+| `FirstRestartDelayMs` | `500` | no | The wait before a process that ended starts again. It doubles each time. |
+| `LongestRestartDelayMs` | `30000` | no | The longest wait before a process starts again. |
+| `HookMicroseconds` | `2000` | no | The time for one answer of a hook. |
+| `RoomHookBudgetMicroseconds` | `4000` | no | The time for all hook answers in one room, per 50 ms. |
+| `PlayerHookBudgetMicroseconds` | `10000` | no | The time for all hook answers for one player outside a room, per second. |
+| `ProcessHookBudgetMicroseconds` | `20000` | no | The time for all hook answers of one process, per 50 ms. |
+| `HookTimeoutsBeforeSkip` | `3` | no | Late hook answers in a row, before the hooks of the process are skipped. |
+| `PingSeconds` | `5` | no | A process that does not answer in this time is replaced. |
+| `StoragePoolSize` | `8` | yes | The database connections for the storage of all plugins. |
+| `StorageStatementSeconds` | `5` | yes | The time for one storage query. |
+| `StorageSchemaSeconds` | `900` | no | The time for one change of a plugin table when a plugin starts. |
+| `OnceKeyDays` | `90` | no | How long a once-only key is kept. |
+| `ClientMessagesPerSecond` | `10` | no | Messages that one player may send to plugins. |
+| `Debug` | `false` | no | `true` switches the time limits off, for a debugger. Never use it in a live hotel. |
+| `CopyKeepsValuables` | `false` | no | `true` lets a room copy keep limited furni and furni that can be exchanged for currency. |
+
+The 5 minutes after which a stop ends by itself are fixed. There is no setting for them.
 
 ## What a hook may not do
 

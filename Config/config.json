@@ -52,6 +52,7 @@
         "AllowedAddresses": [
             "127.0.0.1"
         ],
+        "SecretHelp": "Secret has at least 32 characters, or is empty. Plus Manager needs a secret to install plugins.",
         "Secret": ""
     },
     "Encryption": {
@@ -78,6 +79,7 @@
     "Plugins": {
         "Enabled": true,
         "Directory": "plugins",
+        "StartList": "../marketplace/managed.json",
         "Mode": "single",
         "MemoryLimitMb": 128,
         "StoragePoolSize": 8,

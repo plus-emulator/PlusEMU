@@ -5,6 +5,10 @@ using Plus.Plugin.Protocol;
 
 namespace Plus.Plugins;
 
+/// <summary>One installation of a plugin.</summary>
+/// <param name="Install">The number that the start list and the marker of the folder have, or 0 for a plugin that the owner uploaded.</param>
+internal readonly record struct PluginInstallation(string Id, long Install);
+
 /// <summary>Adds the furniture rows that plugins declare to the table <c>furniture</c>.</summary>
 internal sealed class PluginFurnitureRows(IDatabase database)
 {
@@ -16,16 +20,17 @@ internal sealed class PluginFurnitureRows(IDatabase database)
 
     /// <summary>
     /// Adds the row when the hotel has no furni with its item name, and returns the new row. Null when the name is taken.
+    /// The record of who added it is written in the same transaction, with the id that the database gave the row.
     /// The new row gets the next free sprite id of its kind from <see cref="FirstSpriteId"/> up, so the owner can give the client a furni with that id.
     /// </summary>
-    public DataTable? Add(FurniRowSpec row)
+    public DataTable? Add(PluginInstallation plugin, FurniRowSpec row)
     {
         lock (_gate) {
-            return AddAlone(row);
+            return AddAlone(plugin, row);
         }
     }
 
-    private DataTable? AddAlone(FurniRowSpec row)
+    private DataTable? AddAlone(PluginInstallation plugin, FurniRowSpec row)
     {
         using var connection = database.Connection();
         connection.Open();
@@ -51,6 +56,8 @@ internal sealed class PluginFurnitureRows(IDatabase database)
         var id = connection.ExecuteScalar<long>("INSERT INTO furniture (item_name, public_name, type, width, length, can_stack, can_sit, is_walkable, interaction_type, sprite_id) "
             + "SELECT @ItemName, @PublicName, @Type, @Width, @Length, @CanStack, @CanSit, @CanWalk, @InteractionName, GREATEST(COALESCE(MAX(sprite_id), 0), @Before) + 1 "
             + "FROM furniture WHERE type = @Type; SELECT LAST_INSERT_ID()", values, transaction);
+        connection.Execute("INSERT INTO plugin_records (kind, target_id, name, plugin_id, install, made_at) VALUES ('furniture', @Row, @ItemName, @Id, @Install, UTC_TIMESTAMP())",
+            new { Row = id, row.ItemName, plugin.Id, plugin.Install }, transaction);
         var added = new DataTable();
 
         using (var reader = connection.ExecuteReader("SELECT * FROM furniture WHERE id = @id", new { id }, transaction)) {

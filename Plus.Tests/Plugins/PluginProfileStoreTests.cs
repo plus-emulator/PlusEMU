@@ -1,6 +1,5 @@
 using Dapper;
 using MySqlConnector;
-using Plus.Database;
 using Plus.Plugin.Protocol;
 using Plus.Plugins;
 using Xunit;
@@ -19,7 +18,7 @@ public sealed class PluginProfileStoreTests
         await admin.ExecuteAsync($"CREATE DATABASE `{schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
 
         try {
-            var database = new RawDatabase(new MySqlConnectionStringBuilder(server) { Database = schema }.ConnectionString);
+            var database = new Database.Database(PluginTestDatabase.ConfigurationOf(schema));
             using var connection = database.Connection();
             connection.Execute("CREATE TABLE users(id INT NOT NULL PRIMARY KEY, username VARCHAR(125) NOT NULL, look VARCHAR(255) NULL, gender ENUM('M','F') NOT NULL DEFAULT 'M', motto VARCHAR(50) NULL)");
             connection.Execute("INSERT INTO users VALUES (42,'Frank','hr-100','M','hello'),(77,'Grace',NULL,'F',NULL),(78,'Hal','hr-3','M','x')");
@@ -31,14 +30,8 @@ public sealed class PluginProfileStoreTests
             Assert.Empty(await store.ReadAsync([], ""));
         }
         finally {
+            MySqlConnection.ClearAllPools();
             await admin.ExecuteAsync($"DROP DATABASE `{schema}`");
         }
-    }
-
-    private sealed class RawDatabase(string connectionString) : IDatabase
-    {
-        public bool IsConnected() => true;
-
-        public System.Data.IDbConnection Connection() => new MySqlConnection(connectionString);
     }
 }

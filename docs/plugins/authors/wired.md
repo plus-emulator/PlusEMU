@@ -169,7 +169,7 @@ When the plugin starts, the emulator makes every furni with a box name a Wired b
 - The emulator keeps every box that a plugin registered, in the table `plugin_registrations`. While the plugin is off, its furni stay Wired boxes and keep their settings. They are skipped.
 - A box keeps its kind: an effect stays an effect.
 - A new version of the plugin can change the fields. A box in a loaded room keeps its old fields until the room loads again. A stored value that no longer fits a field gets the default of the field.
-- When the owner uninstalls a plugin, `plugins forget <id>` removes its boxes. It refuses while the plugin runs. Their furni then load as unknown boxes.
+- When the owner takes an uploaded plugin out of the folder, `plugins forget <id>` removes its boxes. It refuses while the plugin runs. Their furni then load as unknown boxes. The boxes of a marketplace plugin go when the owner [deletes its data](uninstalling.md).
 
 ## Test a box
 

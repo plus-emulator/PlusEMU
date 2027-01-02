@@ -14,6 +14,8 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 {
     private const int LongestErrorText = 2000;
     private const int LongestRconAnswer = 32_000;
+    private const int MostNotRegistered = 20;
+    private const int LongestNotRegistered = 500;
 
     /// <summary>The count of handled items is sent at least this often, besides the report every 100 ms.</summary>
     private const int HandledReportStep = 32;
@@ -45,9 +47,15 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private ulong _saved;
     private uint _saves;
     private int _stopRequested;
+
+    /// <summary>Set when the pause that holds now is over. Null without a pause.</summary>
+    private ManualResetEventSlim? _pause;
     private PluginBase? _plugin;
     private IServiceProvider? _provider;
     private volatile bool _started;
+
+    /// <summary>What the load left out, in the words of the log. Only the load changes it.</summary>
+    private readonly List<string> _notRegistered = [];
     private int _stuckReported;
     private int _logLines;
     private int _logLinesDropped;
@@ -93,7 +101,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     {
         // The log lines of the load reach the emulator before the result does.
         _host.FlushLog();
-        _host.Send(new PluginLoaded(Index, error == null, Describe(error)));
+        _host.Send(new PluginLoaded(Index, error == null, Describe(error), _notRegistered.ToArray()));
     });
 
     /// <summary>The player of an event or a command, as this plugin sees them.</summary>
@@ -310,50 +318,92 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     }
 
     /// <summary>
-    /// Sends the player rows that changed, with the number of the last event that this plugin handled.
+    /// Saves the player rows that changed, with the number of the last event that this plugin handled.
     /// It runs on the plugin's queue, so no handler runs while the rows are read. A save that fails is tried again later.
-    /// Many rows go in several calls. The emulator stores them together when the last one arrives.
     /// </summary>
     private async ValueTask SaveAsync()
     {
-        var (rows, stored) = _data.Changed();
-        var handled = _handled;
+        var changes = _data.Changed();
+        var again = changes.Rows.Where(row => row.Again).Select(row => row.Key).ToHashSet();
 
-        if (rows.Length == 0 && handled == _saved) {
-            stored([]);
+        // A row that was refused goes with every save, but it is no reason for one.
+        if (_handled == _saved && again.Count == changes.Rows.Count) {
+            _data.Answered(changes, again, stored: true);
 
             return;
-        }
-
-        var refused = new List<RefusedRow>();
-        var largest = _host.LargestCallBytes;
-
-        // A row that does not fit in one call can never be stored. It is left out, so the other rows are saved.
-        if (rows.Any(row => RowParts.SizeOf(row) > largest - 1024)) {
-            refused.AddRange(rows.Where(row => RowParts.SizeOf(row) > largest - 1024).Select(row => new RefusedRow(row.Table, row.PlayerId, "The row is larger than one message to the emulator.")));
-            rows = rows.Where(row => RowParts.SizeOf(row) <= largest - 1024).ToArray();
         }
 
         try {
-            var save = ++_saves;
-            var parts = RowParts.Split(rows, largest / 2).ToArray();
-            byte[] answer = [];
-
-            for (var part = 0; part == 0 || part < parts.Length; part++) {
-                answer = await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, part >= parts.Length - 1, handled, parts.Length == 0 ? [] : parts[part])));
-            }
-
-            refused.AddRange(WireCodec.Decode<SaveResult>(answer).Refused);
-            _saved = handled;
-            stored(refused.Select(row => (row.Table, row.PlayerId)).ToHashSet());
+            NoteAnswer(changes, await SendAsync(changes, _handled, whole: false), again, stored: true);
         }
         catch (PluginCallException e) {
             Log(PluginLogLevel.Warning, $"The player data could not be saved, it is tried again: {e.Message}");
+        }
+    }
 
-            return;
+    /// <summary>
+    /// Saves every changed row or none, and returns why nothing was stored, or null.
+    /// It holds the thread of the queue until the answer is there, so nothing of the plugin runs meanwhile.
+    /// </summary>
+    private string? SaveWhole()
+    {
+        if (!_data.Any) {
+            return null;
         }
 
-        foreach (var row in refused) {
+        try {
+            // Reading the rows runs code of the plugin.
+            var changes = _data.Changed();
+            var refused = Task.Run(() => SendAsync(changes, _handled, whole: true)).GetAwaiter().GetResult();
+            NoteAnswer(changes, refused, [], stored: refused.Length == 0);
+
+            return refused.Length == 0 ? null : "The database refused rows.";
+        }
+        catch (PluginCallException e) {
+            return e.Message;
+        }
+        catch (Exception e) {
+            var cause = e is TargetInvocationException { InnerException: { } inner } ? inner : e;
+            ReportFailure("save player data", cause);
+
+            return Describe(cause);
+        }
+    }
+
+    /// <summary>Many rows go in several calls. The emulator stores them together when the last one arrives.</summary>
+    private async Task<RefusedRow[]> SendAsync(PlayerDataStore.Changes changes, ulong handled, bool whole)
+    {
+        var largest = _host.LargestCallBytes;
+        var rows = changes.Rows.Select(row => new PlayerDataRow(row.Key.Table, row.Key.Player, true, row.Cells)).ToLookup(row => RowParts.SizeOf(row) <= largest - 1024);
+        var tooLarge = rows[false].Select(row => new RefusedRow(row.Table, row.PlayerId, "The row is larger than one message to the emulator.")).ToArray();
+        var named = tooLarge.Take(largest / 256).ToArray();
+        var parts = RowParts.Split(rows[true].ToArray(), largest / 2).ToList();
+        var save = ++_saves;
+        byte[] answer = [];
+
+        // The rows that are too large are named in a part of their own, because a part with rows can be full.
+        if (parts.Count == 0 || named.Length > 0) {
+            parts.Add([]);
+        }
+
+        for (var part = 0; part < parts.Count; part++) {
+            var last = part == parts.Count - 1;
+            answer = await CallAsync(CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, last, whole, handled, parts[part], last ? named : [])));
+        }
+
+        return [.. WireCodec.Decode<SaveResult>(answer).Refused, .. tooLarge.Skip(named.Length)];
+    }
+
+    /// <param name="known">The refused rows that the log has already.</param>
+    private void NoteAnswer(PlayerDataStore.Changes changes, RefusedRow[] refused, HashSet<(ushort Table, int Player)> known, bool stored)
+    {
+        _data.Answered(changes, refused.Select(row => (row.Table, row.PlayerId)).ToHashSet(), stored);
+
+        if (stored) {
+            _saved = _handled;
+        }
+
+        foreach (var row in refused.Where(row => !known.Contains((row.Table, row.PlayerId)))) {
             Log(PluginLogLevel.Error, $"The data of player {row.PlayerId} in the table '{(row.Table < _tables.Count ? _tables[row.Table].Name : row.Table.ToString())}' was not saved: {row.Reason}");
         }
     }
@@ -458,7 +508,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 });
                 break;
             case InvokeKind.Stop:
-                StopAsync().ContinueWith(_ => _host.Send(new InvokeResult(correlation, true, "")));
+                StopAsync().ContinueWith(stop => _host.Send(new InvokeResult(correlation, stop.Result == null, stop.Result ?? "")));
+                break;
+            case InvokeKind.Pause:
+                Pause(correlation);
+                break;
+            case InvokeKind.Resume:
+                Resume();
                 break;
             case InvokeKind.Command:
                 var command = WireCodec.Decode<CommandInvocation>(invoke.Body);
@@ -550,7 +606,41 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             : throw new InvalidOperationException($"The answer of the RCON command '{invocation.Command}' has {answer.Length} characters. The limit is {LongestRconAnswer}.");
     }
 
-    public async Task StopAsync()
+    /// <summary>
+    /// Holds the timers and, after what waits, saves every changed row or none. Then the queue of the plugin stands still until a resume or a stop.
+    /// Hooks do not run on that queue, so they go on.
+    /// </summary>
+    private void Pause(uint correlation)
+    {
+        var over = new ManualResetEventSlim();
+        Volatile.Write(ref _pause, over);
+        Queue.Post("pause", () =>
+        {
+            // The emulator can give up before the pause has its turn.
+            if (!over.IsSet) {
+                var problem = SaveWhole();
+                ReportHandled(always: true);
+                _host.FlushLog();
+                _host.Send(new InvokeResult(correlation, problem == null, problem ?? ""));
+                over.Wait();
+            }
+
+            return ValueTask.CompletedTask;
+        });
+    }
+
+    private bool Paused => Volatile.Read(ref _pause) != null;
+
+    private bool Resume()
+    {
+        var pause = Interlocked.Exchange(ref _pause, null);
+        pause?.Set();
+
+        return pause != null;
+    }
+
+    /// <summary>Stops the plugin. Returns why its last save was not stored, or null.</summary>
+    public async Task<string?> StopAsync()
     {
         // A stop of the plugin and a stop of the whole process can come at the same time.
         lock (_timers) {
@@ -561,8 +651,11 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             _timers.Clear();
         }
 
-        if (!_started || Interlocked.Exchange(ref _stopRequested, 1) != 0) {
-            return;
+        var first = _started && Interlocked.Exchange(ref _stopRequested, 1) == 0;
+        var paused = Resume();
+
+        if (!first) {
+            return null;
         }
 
         try {
@@ -578,6 +671,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             ReportFailure("stop", e);
         }
 
+        if (paused) {
+            return await SaveLastAsync();
+        }
+
         if (_data.Any) {
             try {
                 await Queue.Run("save player data", SaveAsync);
@@ -588,6 +685,32 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         }
 
         _stopping.Cancel();
+
+        return null;
+    }
+
+    /// <summary>The save after which nothing of the plugin runs any more.</summary>
+    private async Task<string?> SaveLastAsync()
+    {
+        string? problem = null;
+        await Queue.Run("last save", () =>
+        {
+            // Code of the plugin can wait for this, so it comes before the save.
+            try {
+                _stopping.Cancel();
+            }
+            catch (Exception e) {
+                ReportFailure("stop", e);
+            }
+
+            problem = SaveWhole();
+            Queue.Close();
+
+            return ValueTask.CompletedTask;
+        });
+        _host.FlushLog();
+
+        return problem;
     }
 
     private async ValueTask LoadAsync()
@@ -679,7 +802,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                     Add(_hooks, hookType, binding);
                 }
                 else {
-                    Log(PluginLogLevel.Warning, $"{type.Name} handles {subject.Name}, which this emulator version does not send yet.");
+                    NotRegistered($"{type.Name} handles {subject.Name}, which this emulator version does not send yet.");
                 }
             }
 
@@ -705,13 +828,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 binding.Priority.ToString(CultureInfo.InvariantCulture), binding.CancelOnError ? "1" : "", handler.ToString(CultureInfo.InvariantCulture))));
         }
 
-        _wired = WiredBoxes.Find(types, message => Log(PluginLogLevel.Warning, message));
+        _wired = WiredBoxes.Find(types, NotRegistered);
 
         foreach (var box in _wired.Classes) {
             _services.TryAddSingleton(box);
         }
 
-        _furni = FurniClasses.Find(types, message => Log(PluginLogLevel.Warning, message));
+        _furni = FurniClasses.Find(types, NotRegistered);
 
         foreach (var furni in _furni.Classes) {
             _services.TryAddSingleton(furni);
@@ -731,13 +854,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                     break;
                 case RegistrationKind.Command:
                     nextCommand++;
-                    Log(PluginLogLevel.Warning, $"The command '{registration.Name}' was not added: {outcome.Error}");
+                    NotRegistered($"The command '{registration.Name}' was not added: {outcome.Error}");
                     break;
                 case RegistrationKind.RconCommand when outcome.Accepted:
                     _rconCommands[registration.Name] = rconCommands[registration.Name];
                     break;
                 case RegistrationKind.RconCommand:
-                    Log(PluginLogLevel.Warning, $"The RCON command '{registration.Name}' was not added: {outcome.Error}");
+                    NotRegistered($"The RCON command '{registration.Name}' was not added: {outcome.Error}");
                     break;
                 case RegistrationKind.Setting:
                     Settings.Set(registration.Name, outcome.Value);
@@ -745,6 +868,10 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
                 case RegistrationKind.Text:
                     Texts.Set(registration.Name, outcome.Value);
                     break;
+            }
+
+            if (!outcome.Accepted && registration.Kind is not (RegistrationKind.Command or RegistrationKind.RconCommand)) {
+                NotRegistered($"The {registration.Kind.ToString().ToLowerInvariant()} '{registration.Name}' was not added: {outcome.Error}");
             }
         }
 
@@ -761,12 +888,12 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     /// <summary>Registers the furni interactions, balls and furniture rows. What the emulator refuses is logged and never asked.</summary>
     private async ValueTask RegisterFurniAsync(FurniClasses furni)
     {
-        var registration = furni.Registration(_provider!, message => Log(PluginLogLevel.Warning, message));
+        var registration = furni.Registration(_provider!, NotRegistered);
         var outcomes = WireCodec.Decode<FurniRegistrationOutcomes>(await CallAsync(CallKind.FurniRegister, WireCodec.Encode(registration)));
 
-        Refused("furni interaction", registration.Interactions.Select(interaction => interaction.Name), outcomes.Interactions);
-        Refused("ball", registration.Balls.Select(ball => ball.Name), outcomes.Balls);
-        Refused("furniture row", registration.Rows.Select(row => row.ItemName), outcomes.Rows);
+        NotRegistered("furni interaction", registration.Interactions.Select(interaction => interaction.Name), outcomes.Interactions);
+        NotRegistered("ball", registration.Balls.Select(ball => ball.Name), outcomes.Balls);
+        NotRegistered("furniture row", registration.Rows.Select(row => row.ItemName), outcomes.Rows);
     }
 
     /// <summary>Sends the numbers of the balls again, after a setting changed, because a ball may read its numbers from settings.</summary>
@@ -778,27 +905,39 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
 
         var balls = furni.Balls(_provider!, message => Log(PluginLogLevel.Warning, message));
         var outcomes = WireCodec.Decode<WiredBoxOutcomes>(await CallAsync(CallKind.BallTune, WireCodec.Encode(new BallList(balls)))).Outcomes;
-        Refused("new numbers of the ball", balls.Select(ball => ball.Name), outcomes);
+
+        foreach (var refused in Refused("new numbers of the ball", balls.Select(ball => ball.Name), outcomes)) {
+            Log(PluginLogLevel.Warning, refused);
+        }
     }
 
-    private void Refused(string what, IEnumerable<string> names, RegistrationOutcome[] outcomes)
+    private static IEnumerable<string> Refused(string what, IEnumerable<string> names, RegistrationOutcome[] outcomes) =>
+        names.Zip(outcomes).Where(pair => !pair.Second.Accepted).Select(pair => $"The {what} '{pair.First}' was not added: {pair.Second.Error}");
+
+    private void NotRegistered(string what, IEnumerable<string> names, RegistrationOutcome[] outcomes)
     {
-        foreach (var (name, outcome) in names.Zip(outcomes).Where(pair => !pair.Second.Accepted)) {
-            Log(PluginLogLevel.Warning, $"The {what} '{name}' was not added: {outcome.Error}");
+        foreach (var refused in Refused(what, names, outcomes)) {
+            NotRegistered(refused);
+        }
+    }
+
+    /// <summary>Logs what this start left out. The status of the plugin shows it too.</summary>
+    private void NotRegistered(string text)
+    {
+        Log(PluginLogLevel.Warning, text);
+
+        if (_notRegistered.Count < MostNotRegistered) {
+            _notRegistered.Add(text.Length <= LongestNotRegistered ? text : text[..LongestNotRegistered]);
         }
     }
 
     /// <summary>Registers the Wired boxes. A box that the emulator refuses is logged and never asked.</summary>
     private async ValueTask RegisterWiredAsync(WiredBoxes wired)
     {
-        var specs = wired.Specs(_provider!, message => Log(PluginLogLevel.Warning, message));
+        var specs = wired.Specs(_provider!, NotRegistered);
         var outcomes = WireCodec.Decode<WiredBoxOutcomes>(await CallAsync(CallKind.WiredRegister, WireCodec.Encode(new WiredBoxList(specs)))).Outcomes;
 
-        for (var i = 0; i < specs.Length && i < outcomes.Length; i++) {
-            if (!outcomes[i].Accepted) {
-                Log(PluginLogLevel.Warning, $"The Wired box '{specs[i].Name}' was not added: {outcomes[i].Error}");
-            }
-        }
+        NotRegistered("Wired box", specs.Select(spec => spec.Name), outcomes);
     }
 
     private (HookStatus Status, byte[] Body) AnswerWired(PluginHookType type, ushort handler, byte[] body)
@@ -837,13 +976,13 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
     private void BindMessage(Type handler, Type message, Func<object, object, MessageContext, ValueTask<object?>> run)
     {
         if (ClientJson.NameOf(message) is not { } bound || !PluginChannel.IsMessageOf(Plugin.Id, bound)) {
-            Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {message.Name} needs [Message(\"{Plugin.Id}.<name>\")], not '{ClientJson.NameOf(message) ?? "no name"}'.");
+            NotRegistered($"{handler.Name} is not used: {message.Name} needs [Message(\"{Plugin.Id}.<name>\")], not '{ClientJson.NameOf(message) ?? "no name"}'.");
 
             return;
         }
 
         if (!_messageHandlers.TryAdd(bound, new(handler, message, run))) {
-            Log(PluginLogLevel.Warning, $"{handler.Name} is not used: {_messageHandlers[bound].Class.Name} handles the message '{bound}' already.");
+            NotRegistered($"{handler.Name} is not used: {_messageHandlers[bound].Class.Name} handles the message '{bound}' already.");
         }
     }
 
@@ -915,7 +1054,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             var every = TimeSpan.FromMilliseconds(Math.Max(50, _host.Limits.SaveMs));
             _timers.Add(new(_ =>
             {
-                if (Interlocked.Exchange(ref saving, 1) == 0) {
+                if (!Paused && Interlocked.Exchange(ref saving, 1) == 0) {
                     Queue.Post("save player data", SaveAsync, error =>
                     {
                         Volatile.Write(ref saving, 0);
@@ -930,7 +1069,7 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
             _timers.Add(new(_ =>
             {
                 // A run that is still waiting or running is not queued a second time.
-                if (Interlocked.Exchange(ref busy, 1) != 0) {
+                if (Paused || Interlocked.Exchange(ref busy, 1) != 0) {
                     return;
                 }
 

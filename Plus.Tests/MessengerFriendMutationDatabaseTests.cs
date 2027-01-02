@@ -44,6 +44,7 @@ public sealed class MessengerFriendSchema : IDisposable
         using var connection = new MySqlConnection(ConnectionString);
         connection.Open();
         connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Resources/SQLs/Original Database.sql")), commandTimeout: 900);
+        connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/219_PluginPurges.sql")));
     }
 
     public void Dispose()

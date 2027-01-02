@@ -42,7 +42,7 @@ public sealed class RoomOwnerService(IDatabase database, IRoomManager rooms, IRo
         }
 
         if (rooms.TryGetRoom(roomId, out var room)) {
-            room.RunFastPass(() => Apply(room, owner));
+            room.RunOutsidePass(() => Apply(room, owner));
         }
 
         return RoomOwnerRefusal.None;

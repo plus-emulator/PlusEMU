@@ -10,10 +10,17 @@ public static class RoomOwnerScope
     public static bool IsOwner(Room room) => ReferenceEquals(CurrentOwner, room);
 
     // Ownership is synchronous. A task started inside the scope must still post its commands.
-    public static IDisposable Enter(Room room)
+    public static IDisposable Enter(Room room) => Enter(room, Timeout.InfiniteTimeSpan);
+
+    /// <exception cref="RoomBusyException">The room did not come free in time.</exception>
+    internal static IDisposable Enter(Room room, TimeSpan timeout)
     {
         var scope = new Scope(room, _current);
-        Monitor.Enter(room.NavigationSync);
+
+        if (!Monitor.TryEnter(room.NavigationSync, timeout)) {
+            throw new RoomBusyException(room.Id);
+        }
+
         _current = scope;
 
         return scope;

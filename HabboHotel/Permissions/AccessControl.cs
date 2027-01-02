@@ -38,10 +38,11 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
     public async Task Start()
     {
         using var connection = _database.Connection();
+        await AccessStore.EndKeptPermissionsAsync(connection).ConfigureAwait(false);
         var rows = (await AccessStore.RolesAsync(connection).ConfigureAwait(false)).ToArray();
         var permissions = (await AccessStore.RolePermissionsAsync(connection).ConfigureAwait(false)).ToArray();
         var limits = (await AccessStore.RoleLimitsAsync(connection).ConfigureAwait(false)).ToArray();
-        var definitions = Definitions(rows);
+        var definitions = Definitions(rows, await AccessStore.KeptPermissionsAsync(connection).ConfigureAwait(false));
 
         if (connection is System.Data.Common.DbConnection asyncConnection) {
             await asyncConnection.OpenAsync().ConfigureAwait(false);
@@ -69,7 +70,7 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
             var rows = AccessStore.Roles(connection).ToArray();
             var permissions = AccessStore.RolePermissions(connection).ToArray();
             var limits = AccessStore.RoleLimits(connection).ToArray();
-            var definitions = Definitions(rows);
+            var definitions = Definitions(rows, AccessStore.KeptPermissions(connection));
             connection.Open();
             using var transaction = connection.BeginTransaction();
             AccessStore.MarkPermissionsOrphaned(connection, transaction);
@@ -83,8 +84,8 @@ public sealed class AccessControl : IAccessControl, IDisposable, IStartable
         }
     }
 
-    private PermissionDefinition[] Definitions(IEnumerable<AccessStore.RoleRow> rows) =>
-        PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).Concat(_extraKeys.Values.SelectMany(keys => keys))
+    private PermissionDefinition[] Definitions(IEnumerable<AccessStore.RoleRow> rows, IEnumerable<PermissionDefinition> kept) =>
+        PermissionKeys.All.Concat(PermissionKeys.ForRoles(rows.Select(role => role.Slug))).Concat(_extraKeys.Values.SelectMany(keys => keys)).Concat(kept)
             .DistinctBy(permission => permission.Key).ToArray();
 
     public void RegisterKeys(string owner, IReadOnlyCollection<PermissionDefinition> keys)

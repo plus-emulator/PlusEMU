@@ -81,6 +81,14 @@ internal sealed partial class PluginManager
                 return [];
             }
 
+            if (part.Whole && member.EventsSent > 0 && part.LastEvent < member.SentEvent) {
+                throw new PluginStorageException("The save does not include the last event that the plugin got.");
+            }
+
+            if (part.LastEvent > (member.EventsSent > 0 ? member.SentEvent : member.StoredEvent)) {
+                throw new PluginStorageException("The save names an event that the plugin did not get.");
+            }
+
             rows = member.SaveRows.ToArray();
             member.SaveOf = default;
             member.SaveRows = [];
@@ -95,9 +103,9 @@ internal sealed partial class PluginManager
                 throw new PluginStorageException("This save is older than what the plugin has now. It was not stored.");
             }
 
-            var refused = await storage.SavePlayerDataAsync(member.Manifest.Id, part.LastEvent, rows);
+            var refused = await storage.SavePlayerDataAsync(member.Manifest.Id, part.LastEvent, rows, part.TooLarge, part.Whole);
             member.LastSave = (group, part.Save);
-            Saved(member, part.LastEvent);
+            Saved(member, part, refused);
 
             return WireCodec.Encode(new SaveResult(refused));
         }
@@ -127,7 +135,8 @@ internal sealed partial class PluginManager
                     plugin, Stopwatch.GetElapsedTime(started).TotalSeconds);
             }
 
-            var saved = await storage.LastEventAsync(plugin);
+            var last = await storage.LastEventAsync(plugin);
+            var saved = await storage.SavedEventAsync(plugin);
             var hasPlayerData = tables.Any(table => table.PlayerData);
 
             // The process can also end while the tables change. A plugin gets its next process under this lock.
@@ -141,9 +150,9 @@ internal sealed partial class PluginManager
                     member.HasPlayerData = hasPlayerData;
 
                     // Event numbers go on from the last save, also after a restart of the emulator.
-                    if (member.Sequence < saved) {
-                        member.Sequence = saved;
-                    }
+                    member.Sequence = Math.Max(member.Sequence, last);
+                    member.StoredEvent = last;
+                    member.History.NoteSaved(saved);
                 }
 
                 // The plugin hears of every login and logout, so the rows of a player are loaded and saved at the right time.
@@ -171,6 +180,32 @@ internal sealed partial class PluginManager
         }
         finally {
             member.DataGate.Release();
+        }
+    }
+
+    /// <summary>Reads the number of the last save of each plugin that no process has told it for, so the status has it for a plugin that is off.</summary>
+    private async Task ReadSavedEventsAsync()
+    {
+        if (_environment.Storage is not { } storage) {
+            return;
+        }
+
+        List<(string Id, History History)> unknown;
+
+        lock (_lock) {
+            unknown = _entries.Where(entry => !entry.Value.History.SavedEventIsKnown).Select(entry => (entry.Key, entry.Value.History)).ToList();
+        }
+
+        foreach (var (id, history) in unknown) {
+            try {
+                history.NoteSaved(await storage.SavedEventAsync(id));
+            }
+            catch (Exception e) {
+                // The other reads would most likely fail too, and a start waits for this.
+                _logger.LogError(e, "The last saved event of the plugin {Plugin} could not be read", id);
+
+                return;
+            }
         }
     }
 

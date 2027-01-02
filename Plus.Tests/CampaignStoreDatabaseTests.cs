@@ -382,7 +382,7 @@ public sealed class CampaignStoreDatabaseTests : IClassFixture<CampaignSchema>
 
         Assert.NotEmpty(quests);
         Assert.Equal(quests, campaigns);
-        Assert.Matches(@"\('command\.update_campaigns','command','[^']+',0\)", fresh);
+        Assert.Matches(@"\('command\.update_campaigns','command','[^']+',0,0\)", fresh);
         Assert.Contains("CREATE TABLE `campaigns` (", fresh);
         Assert.Contains("CREATE TABLE `campaign_audit` (", fresh);
     }

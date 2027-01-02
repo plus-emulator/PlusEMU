@@ -1,5 +1,6 @@
 using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
+using Plus.Plugins.Purge;
 using Plus.Plugins.Storage;
 
 namespace Plus.Plugins;
@@ -122,6 +123,29 @@ internal interface IPluginEnvironment
     /// <summary>The kept Wired boxes of plugins, or null in a hotel that takes no Wired boxes from plugins.</summary>
     PluginRegistrations? Registrations => null;
 
+    /// <summary>Deletes what a plugin left in the database, or null in a hotel without one.</summary>
+    PluginPurge? Purge => null;
+
+    /// <summary>
+    /// Forgets the settings and texts of a plugin and runs the delete of their rows. A reload of the settings never comes in between,
+    /// because it would write the rows again.
+    /// </summary>
+    /// <param name="delete">Deletes the rows and returns the stored keys that are gone.</param>
+    void ForgetValues(string pluginId, Func<IReadOnlyCollection<string>> delete) => delete();
+
+    /// <summary>Forgets the permission keys of a plugin, runs the delete of their rows, and reads the rights of ranks and players again.</summary>
+    void ForgetKeys(string pluginId, Action delete) => delete();
+
+    /// <summary>Forgets the Wired boxes, interactions and balls of a plugin, also in loaded rooms.</summary>
+    /// <param name="known">The names that the plugin had. The rows of some can be gone already.</param>
+    void ForgetRegistrations(string pluginId, IReadOnlyCollection<string>? known = null) { }
+
+    /// <summary>These furniture rows were deleted.</summary>
+    void FurnitureRemoved(IReadOnlyCollection<uint> ids) { }
+
+    /// <summary>Entries of the catalogue were deleted.</summary>
+    void CatalogChanged() { }
+
     /// <summary>Plugin boxes with these names are new. Furni with these interaction names become Wired boxes, also in loaded rooms.</summary>
     void WiredBoxesAdded(IReadOnlyCollection<string> names) { }
 
@@ -135,7 +159,7 @@ internal interface IPluginEnvironment
     /// Adds the furniture row of a plugin when the hotel has no furni with its item name. A row of the hotel is never changed.
     /// The value of an accepted outcome is "added" or "exists".
     /// </summary>
-    RegistrationOutcome AddFurniRow(string pluginId, FurniRowSpec row) => new(false, "This hotel takes no furniture rows from plugins.", "");
+    RegistrationOutcome AddFurniRow(PluginInstallation plugin, FurniRowSpec row) => new(false, "This hotel takes no furniture rows from plugins.", "");
 
     // Rooms API of plugins. A room or player that does not exist answers not found.
 

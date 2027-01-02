@@ -36,6 +36,28 @@ public sealed class PluginRightsTests
         ], harness.Hotel.RegisteredKeys["keeper"].OrderBy(key => key.Key));
     }
 
+    /// <summary>A purge deletes only the keys that are on record for the plugin.</summary>
+    [FoundationSchemaDatabaseFact]
+    public async Task ThePluginsOwnKeysAreOnRecord()
+    {
+        using var data = new PluginTestDatabase("acl_permissions", "plugin_permission_keys");
+        data.Run("INSERT INTO acl_permissions (`key`, category, is_kept) VALUES ('keeper.vip', 'keeper', 1), ('other.vip', 'other', 1)");
+        await using var harness = new PluginHarness().Add("keeper");
+        harness.Hotel.Purge = new(data.Database);
+        await harness.Started();
+        string[] expected = ["keeper.max_notes keeper", "keeper.use keeper", "keeper.vip keeper"];
+        Assert.Equal(expected, data.List<string>("SELECT CONCAT(`key`, ' ', plugin_id) FROM plugin_permission_keys ORDER BY `key`"));
+
+        // The key belongs to a plugin again, so it stops when that plugin is gone.
+        Assert.Equal(["other.vip"], data.List<string>("SELECT `key` FROM acl_permissions WHERE is_kept = 1"));
+        data.Run("UPDATE plugin_permission_keys SET first_seen = '2020-01-01', last_seen = '2020-01-01'");
+
+        await harness.Manager.RestartAsync("keeper");
+        await harness.WaitFor("keeper", PluginState.Active);
+
+        Assert.Equal(expected, data.List<string>("SELECT CONCAT(`key`, ' ', plugin_id) FROM plugin_permission_keys WHERE first_seen = '2020-01-01' AND last_seen > '2020-01-01' ORDER BY `key`"));
+    }
+
     [Fact]
     public async Task ThePluginKnowsTheRightsOfAPlayerFromTheLoginOn()
     {

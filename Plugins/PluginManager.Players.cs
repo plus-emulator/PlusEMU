@@ -249,6 +249,13 @@ internal sealed partial class PluginManager
         }
 
         try {
+            _environment.Purge?.NoteKeys(member.Manifest.Id, own.Select(key => key.Key).ToArray());
+        }
+        catch (Exception e) {
+            _logger.LogError(e, "The permission keys of the plugin {Plugin} could not be put on record. A purge would keep them", member.Manifest.Id);
+        }
+
+        try {
             // A key of the hotel that the plugin only reads is known already.
             _environment.RegisterKeys(member.Manifest.Id, own);
         }

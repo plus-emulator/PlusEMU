@@ -290,6 +290,7 @@ public class PlusEnvironment : IPlusEnvironment
                 Clients.SendPacket(new BroadcastMessageAlertComposer(LanguageManager.TryGetValue("server.shutdown.message")));
             }
 
+            _rcon?.Close();
             var web = WebServer.Stop();
             CurrentGame.StopGameLoop();
 

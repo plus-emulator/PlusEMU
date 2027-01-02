@@ -147,14 +147,14 @@ public sealed class GoalBell(IRooms rooms, IPlayers players, TimeProvider clock)
 - The item name follows the rule of the names: the plugin id, an underscore, then lower-case letters, digits and underscores, 64 characters at most.
 - A public name has at most 56 characters. A furni is 1 to 32 tiles wide and long.
 - `Kind`, `Width`, `Length`, `CanWalk`, `CanSit` and `CanStack` set the row. `CanStack` is true by default.
-- The row stays in the table `furniture`, also when the plugin is gone. Selling the furni stays the choice of the owner.
+- The row stays in the table `furniture` while the plugin is off. When the owner [uninstalls the plugin and deletes its data](uninstalling.md), the row goes only when nothing in the hotel points at it. Selling the furni stays the choice of the owner.
 - A row on a class without an interaction, a ball or a Wired box is not added, and the log says so.
 
 Plugin code finds a definition with `IFurniDirectory`. See [The rooms API](rooms.md#furniture-definitions).
 
 ## Names stay
 
-The emulator keeps every interaction and ball in the table `plugin_registrations`. A name keeps its kind. `plugins forget <id>` removes them after the owner uninstalled the plugin. After that a ball moves with the numbers of the hotel until the next start, then it is a plain furni.
+The emulator keeps every interaction and ball in the table `plugin_registrations`. A name keeps its kind. `plugins forget <id>` removes them after the owner took an uploaded plugin out of the folder. After that a ball moves with the numbers of the hotel until the next start, then it is a plain furni.
 
 ## Test furniture
 

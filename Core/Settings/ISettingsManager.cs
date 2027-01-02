@@ -12,6 +12,9 @@ public interface ISettingsManager
     /// <summary>Returns the stored value of a setting. A setting that does not exist is stored with the default first.</summary>
     string Ensure(string key, string defaultValue) => TryGetValue(key, defaultValue);
 
+    /// <summary>Forgets settings whose rows were deleted.</summary>
+    void Forget(IReadOnlyCollection<string> keys) { }
+
     /// <summary>Raised after the settings were read from the database again.</summary>
     event Action? Reloaded
     {

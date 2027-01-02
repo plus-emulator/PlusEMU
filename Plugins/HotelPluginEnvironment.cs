@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Plugins;
 using Plus.Core.Language;
@@ -47,6 +48,9 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
     private readonly ConcurrentDictionary<string, string> _textValues = new();
     private readonly ConcurrentDictionary<string, ILogger> _logs = new();
 
+    /// <summary>Held while a reload passes on changes, which writes missing rows, and while the rows of a plugin are deleted.</summary>
+    private readonly Lock _values = new();
+
     public HotelPluginEnvironment(ICommandManager commands, IGameClientManager clients, ISettingsManager settings, ILanguageManager texts, ILoggerFactory loggers,
         GamePlugins? game = null, IPluginStorage? storage = null, IUserMaintenanceService? maintenance = null, IUserGrantService? grants = null,
         PluginProfileStore? profiles = null, IAccessControl? access = null, IUserProfileService? looks = null, IModeratorActionService? moderation = null,
@@ -75,8 +79,18 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
         _settings = settings;
         _texts = texts;
         _loggers = loggers;
-        settings.Reloaded += () => PassOnChanges(_settingValues, settings.Ensure, SettingChanged);
-        texts.Reloaded += () => PassOnChanges(_textValues, texts.Ensure, TextChanged);
+        settings.Reloaded += () =>
+        {
+            lock (_values) {
+                PassOnChanges(_settingValues, settings.Ensure, SettingChanged);
+            }
+        };
+        texts.Reloaded += () =>
+        {
+            lock (_values) {
+                PassOnChanges(_textValues, texts.Ensure, TextChanged);
+            }
+        };
     }
 
     public IPluginStorage? Storage { get; }
@@ -131,6 +145,21 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
     public string EnsureSetting(string key, string defaultValue) => _settingValues[key] = _settings.Ensure(StoredKey(key), defaultValue);
 
     public string EnsureText(string key, string defaultValue) => _textValues[key] = _texts.Ensure(StoredKey(key), defaultValue);
+
+    public void ForgetValues(string pluginId, Func<IReadOnlyCollection<string>> delete)
+    {
+        lock (_values) {
+            foreach (var known in new[] { _settingValues, _textValues }) {
+                foreach (var key in known.Keys.Where(key => key.StartsWith(pluginId + ".", StringComparison.Ordinal))) {
+                    known.TryRemove(key, out _);
+                }
+            }
+
+            var gone = delete();
+            _settings.Forget(gone);
+            _texts.Forget(gone);
+        }
+    }
 
     // Plugin values have their own part of the hotel's tables, so a plugin id can never match a key of the hotel.
     private static string StoredKey(string key) => "plugin." + key;
@@ -233,7 +262,7 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
         var shown = false;
 
         if (habbo.CurrentRoom is { } room) {
-            room.RunFastPass(() =>
+            room.RunOutsidePass(() =>
             {
                 if (room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Id) is { } avatar) {
                     avatar.ApplyEffect(effectId);
@@ -358,6 +387,13 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
         _access?.RegisterKeys("plugin:" + pluginId, keys.Select(key => new PermissionDefinition(key.Key, pluginId,
             key.Description.Length > 0 ? key.Description : $"Allows {key.Key.Replace('.', ' ').Replace('_', ' ')}.")).ToArray());
 
+    public void ForgetKeys(string pluginId, Action delete)
+    {
+        RegisterKeys(pluginId, []);
+        delete();
+        _access?.Reload();
+    }
+
     public PlayerRightsRow RightsOf(int playerId, IReadOnlyList<string> keys, IReadOnlyList<string> numberKeys)
     {
         if (_clients.GetClientByUserId(playerId)?.GetHabbo()?.Access is not { } access) {
@@ -450,7 +486,9 @@ internal sealed partial class HotelPluginEnvironment : IPluginEnvironment
 /// <summary>Turns the owner's "plugins" command into actions and lines of text.</summary>
 internal static class PluginConsole
 {
-    public const string Usage = "plugins list | info <id> | enable <id> | disable <id> | reload [id] | restart [id] | forget <id>";
+    public const string Usage = "plugins list | info <id> | enable <id> | disable <id> | reload [id] | restart [id] | forget <id>"
+        + " | status <id> | stop <id> <operation> [now] | start <id> <operation> [after <stop>] | cancel <operation>"
+        + " | purge <id> estimate [page] | purge <id> plan <install> <removal> | purge <id> run <removal> <code> | purge <id> cancel <removal> | purge <id> status <removal> [page]";
 
     private const string OnlyOnTheConsole = "Use the server console for this.";
 
@@ -466,8 +504,42 @@ internal static class PluginConsole
         ["restart"] => [await manager.RestartAsync()],
         ["restart", var id] => [await manager.RestartAsync(id)],
         ["forget", var id] => [staff ? OnlyOnTheConsole : manager.Forget(id)],
+        _ when IsOperation(arguments) => [staff ? OnlyOnTheConsole : arguments[0] == "purge" ? await PurgeAsync(manager, arguments[1..]) : Operate(manager, arguments)],
         _ => [Usage],
     };
+
+    /// <summary>True for the words that Plus Manager uses to install and update plugins. They answer with one JSON object.</summary>
+    public static bool IsOperation(string[] arguments) => arguments is ["status" or "stop" or "start" or "cancel" or "purge", ..];
+
+    private static string Operate(PluginManager manager, string[] arguments) => arguments switch
+    {
+        ["status", var id] => manager.OperationStatus(id),
+        ["stop", var id, var number] when PluginManifest.IsId(id) && IsNumber(number) => manager.StopOperation(id, number, now: false),
+        ["stop", var id, var number, "now"] when PluginManifest.IsId(id) && IsNumber(number) => manager.StopOperation(id, number, now: true),
+        ["start", var id, var number] when PluginManifest.IsId(id) && IsNumber(number) => manager.StartOperation(id, number, after: null),
+        ["start", var id, var number, "after", var stop] when PluginManifest.IsId(id) && IsNumber(number) && IsNumber(stop) => manager.StartOperation(id, number, stop),
+        ["cancel", var number] when IsNumber(number) => manager.CancelOperation(number),
+        _ => Usage,
+    };
+
+    private static Task<string> PurgeAsync(PluginManager manager, string[] arguments) => arguments switch
+    {
+        [var id, "estimate"] when PluginManifest.IsId(id) => manager.EstimatePurgeAsync(id, 1),
+        [var id, "estimate", var page] when PluginManifest.IsId(id) && IsPage(page, out var number) => manager.EstimatePurgeAsync(id, number),
+        [var id, "plan", var install, var removal] when PluginManifest.IsId(id) && IsInstall(install, out var number) && IsNumber(removal) => manager.PlanPurgeAsync(id, number, removal),
+        [var id, "run", var removal, var code] when PluginManifest.IsId(id) && IsNumber(removal) && IsNumber(code) => manager.RunPurgeAsync(id, removal, code),
+        [var id, "cancel", var removal] when PluginManifest.IsId(id) && IsNumber(removal) => manager.CancelPurgeAsync(id, removal),
+        [var id, "status", var removal] when PluginManifest.IsId(id) && IsNumber(removal) => manager.PurgeStatusAsync(id, removal, 1),
+        [var id, "status", var removal, var page] when PluginManifest.IsId(id) && IsNumber(removal) && IsPage(page, out var number) => manager.PurgeStatusAsync(id, removal, number),
+        _ => Task.FromResult(Usage),
+    };
+
+    private static bool IsInstall(string text, out long install) => long.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out install) && install > 0;
+
+    private static bool IsPage(string text, out int page) => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out page) && page > 0;
+
+    /// <summary>The number of an operation is made by the caller: 1 to 64 letters, digits and hyphens.</summary>
+    private static bool IsNumber(string number) => number.Length is > 0 and <= 64 && number.All(letter => char.IsAsciiLetterOrDigit(letter) || letter == '-');
 
     /// <summary>The game shows the answer in an alert that draws HTML. Error reports come from players, so they must show as plain text.</summary>
     private static string AsText(string line) => line.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
@@ -478,7 +550,7 @@ internal static class PluginConsole
 
         return plugins.Count == 0
             ? ["There are no plugins in the plugins folder."]
-            : plugins.Select(plugin => plugin.State == PluginState.Rejected
+            : plugins.Select(plugin => plugin is { State: PluginState.Rejected, Version: "" }
                 ? $"{plugin.Name}  {plugin.State}  {plugin.Detail}"
                 : $"{plugin.Id}  {plugin.Version}  {plugin.State}  {plugin.Detail}".TrimEnd()).ToList();
     }

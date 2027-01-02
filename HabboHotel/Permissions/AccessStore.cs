@@ -13,6 +13,22 @@ internal static class AccessStore
     private const string RegisterPermissionSql = "INSERT INTO acl_permissions (`key`, category, description, is_orphan) VALUES (@Key, @Category, @Description, 0) " +
         "ON DUPLICATE KEY UPDATE category = @Category, description = @Description, is_orphan = 0";
 
+    /// <summary>The keys of plugins that are gone, which a part of the hotel still asks for.</summary>
+    private const string KeptPermissionsSql = "SELECT `key`, category, description FROM acl_permissions WHERE is_kept = 1";
+
+    /// <summary>A kept key ends when no part of the hotel asks for it any more.</summary>
+    private static readonly string EndKeptPermissionsSql = "UPDATE acl_permissions SET is_kept = 0 WHERE is_kept = 1"
+        + string.Concat(PermissionLocks.All.Select(place => $" AND NOT EXISTS (SELECT 1 FROM {place.Table} WHERE {place.Table}.{place.Column} = acl_permissions.`key`)"));
+
+    internal static Task<int> EndKeptPermissionsAsync(IDbConnection connection) =>
+        connection.ExecuteAsync(EndKeptPermissionsSql);
+
+    internal static Task<IEnumerable<PermissionDefinition>> KeptPermissionsAsync(IDbConnection connection) =>
+        connection.QueryAsync<PermissionDefinition>(KeptPermissionsSql);
+
+    internal static IEnumerable<PermissionDefinition> KeptPermissions(IDbConnection connection) =>
+        connection.Query<PermissionDefinition>(KeptPermissionsSql);
+
     internal static Task<IEnumerable<RoleRow>> RolesAsync(IDbConnection connection) =>
         connection.QueryAsync<RoleRow>(RolesSql);
 

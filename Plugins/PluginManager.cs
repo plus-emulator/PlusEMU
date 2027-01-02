@@ -14,8 +14,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private const int EndsInARowBeforeSwitchOff = 5;
     private const int FaultsBeforeSwitchOff = 2;
 
+    private static readonly PluginReason OffByOwner = new(ReasonCode.SwitchedOffByOwner, "Switched off by the owner.");
+    private static readonly PluginReason ProcessStopped = new(ReasonCode.ProcessStopped, "The plugin process was stopped.");
+
     private static readonly TimeSpan FaultWindow = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan MemoryCheckEvery = TimeSpan.FromSeconds(2);
+
+    /// <summary>Plus Manager watches a new version for 2 minutes, so it sees many marks in that time.</summary>
+    private static readonly TimeSpan CheckMarkEvery = TimeSpan.FromSeconds(10);
 
     private readonly PluginOptions _options;
     private readonly IPluginProcessLauncher _launcher;
@@ -24,6 +30,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private readonly TimeProvider _clock;
     private readonly PluginStaging _staging;
     private readonly PluginStateFile _stateFile;
+    private readonly string _startListPath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lock _lock = new();
     private readonly ConcurrentDictionary<string, Entry> _entries = new();
@@ -34,7 +41,11 @@ internal sealed partial class PluginManager : IAsyncDisposable
     private readonly List<Group> _groups = [];
     private List<PluginStatus> _rejected = [];
     private ITimer? _memoryCheck;
+    private ITimer? _checkMarks;
     private volatile bool _stopped;
+
+    /// <summary>The ids of the last start list that could be read.</summary>
+    private volatile IReadOnlySet<string> _listed = new HashSet<string>();
 
     public PluginManager(PluginOptions options, IPluginProcessLauncher launcher, IPluginEnvironment environment, ILogger logger, TimeProvider clock)
     {
@@ -47,6 +58,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         _clock = clock;
         _staging = new(Path.Combine(options.Directory, ".staging"));
         _stateFile = new(Path.Combine(options.Directory, "state.json"));
+        _startListPath = Path.GetFullPath(Path.Combine(options.Directory, options.StartList));
         environment.RightsChanged += RightsChanged;
     }
 
@@ -58,6 +70,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// <summary>Starts every enabled plugin. Returns when each one is active or has failed, or when the start limit has passed.</summary>
     public async Task StartAsync()
     {
+        // A purge that was stopped halfway goes on, also when plugins are switched off since.
+        ReadPurges();
+
         if (!_options.Enabled) {
             return;
         }
@@ -65,10 +80,11 @@ internal sealed partial class PluginManager : IAsyncDisposable
         await _gate.WaitAsync();
 
         try {
-            Rescan();
+            await RescanAsync();
             await StartGroupsAsync(PlanGroups());
             _staging.Prune(StagedInUse());
             _memoryCheck ??= _clock.CreateTimer(_ => CheckMemory(), null, MemoryCheckEvery, MemoryCheckEvery);
+            _checkMarks ??= _clock.CreateTimer(_ => SendCheckMarks(), null, CheckMarkEvery, CheckMarkEvery);
         }
         finally {
             _gate.Release();
@@ -117,7 +133,17 @@ internal sealed partial class PluginManager : IAsyncDisposable
             return null;
         }
 
-        var reply = await group.InvokeAsync(entry, InvokeKind.Rcon, WireCodec.Encode(new RconInvocation(command, arguments)), RconLimit);
+        Task<Reply?> asked;
+
+        lock (entry.EventGate) {
+            if (entry.Paused) {
+                return new(false, "The plugin saves its data for a stop. Try again in a moment.", Busy: true);
+            }
+
+            asked = group.InvokeAsync(entry, InvokeKind.Rcon, WireCodec.Encode(new RconInvocation(command, arguments)), RconLimit);
+        }
+
+        var reply = await asked;
 
         return reply switch
         {
@@ -171,7 +197,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     /// <summary>
     /// True while a plugin runs, starts or restarts. Without one, the game builds no event at all.
-    /// A plugin that restarts counts, because its events are kept for it.
+    /// A plugin that restarts counts, because its events are kept for it. So does one that a stop keeps off.
     /// </summary>
     public bool HasProcesses => _anyRunning;
 
@@ -179,7 +205,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     public void EndProcessOf(string pluginId, string reason)
     {
         if (_entries.TryGetValue(pluginId, out var entry)) {
-            entry.Group?.End(reason);
+            entry.Group?.End(new(ReasonCode.ProtocolBroken, reason));
         }
     }
 
@@ -191,7 +217,8 @@ internal sealed partial class PluginManager : IAsyncDisposable
     {
         lock (_lock) {
             var running = _entries.Values.Where(entry => entry.State is PluginState.Active or PluginState.Starting or PluginState.Restarting).ToList();
-            var events = running
+            var waiting = _entries.Values.Concat(_histories.Values.Select(history => history.Shelved).OfType<Entry>()).Where(entry => IsOn(entry.State) || entry.History.KeepsEvents).ToList();
+            var events = waiting
                 .SelectMany(entry => entry.Events.Select(type => (type, entry)))
                 .GroupBy(pair => pair.type, pair => pair.entry)
                 .ToDictionary(group => group.Key, group => group.OrderBy(entry => entry.Manifest.Id, StringComparer.Ordinal).ToArray());
@@ -203,14 +230,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
             _subscriptions = new(events, hooks);
             _wiredBindings = WiredBindings(running);
             _furniBindings = FurniBindings(running);
-            _anyRunning = running.Count > 0;
+            _anyRunning = waiting.Count > 0;
             PublishList();
         }
     }
 
-    public void SettingChanged(string key, string value) => SendValue(InvokeKind.SettingChanged, key, value);
+    public void SettingChanged(string key, string value) => SendValue(EventItem.SettingChanged, key, value);
 
-    public void TextChanged(string key, string value) => SendValue(InvokeKind.TextChanged, key, value);
+    public void TextChanged(string key, string value) => SendValue(EventItem.TextChanged, key, value);
 
     /// <summary>Asks the plugins to stop and ends the plugin processes.</summary>
     public async Task StopAsync()
@@ -224,6 +251,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
             _stopped = true;
             _memoryCheck?.Dispose();
+            _checkMarks?.Dispose();
             await StopGroupsAsync(Groups());
 
             lock (_lock) {
@@ -231,7 +259,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     RemoveCommandsAndAvatars(entry);
                     StopEvents(entry);
                     entry.State = PluginState.Stopped;
-                    entry.Detail = "The emulator stopped.";
+                    entry.Detail = new(ReasonCode.EmulatorStops, "The emulator stopped.");
                 }
 
                 Rebuild();
@@ -244,12 +272,22 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await StopAsync();
 
-    private void SendValue(InvokeKind kind, string key, string value)
+    private void SendValue(PluginEventType type, string key, string value)
     {
         var separator = key.IndexOf('.');
 
         if (separator > 0 && _entries.TryGetValue(key[..separator], out var entry) && entry is { State: PluginState.Active, Group: { } group }) {
-            group.Connection.Send(new Invoke(0, entry.Index, kind, WireCodec.Encode(new ValueChanged(key, value))));
+            var body = WireCodec.Encode(new ValueChanged(key, value));
+
+            lock (entry.EventGate) {
+                if (entry.Paused) {
+                    entry.Pending.Enqueue(new(type, body, 0, 0));
+                    entry.WaitingInvokes++;
+                }
+                else {
+                    group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body));
+                }
+            }
         }
     }
 
@@ -260,88 +298,208 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
-    /// <summary>Reads the folder and the owner's choices. Keeps what is known about plugins that are still there.</summary>
-    private void Rescan()
+    /// <summary>Reads the start list. When it cannot be used, the plugins that it named last still belong to the marketplace.</summary>
+    private PluginStartList ReadStartList()
     {
-        var candidates = PluginDiscovery.Scan(_options.Directory);
+        var list = PluginStartList.Read(_startListPath);
+
+        if (list.Problem != null) {
+            return list with { Ids = list.Ids.Concat(_listed).ToHashSet() };
+        }
+
+        _listed = list.Ids;
+
+        return list;
+    }
+
+    /// <summary>Reads the folder and the owner's choices. Keeps what is known about plugins that are still there.</summary>
+    /// <param name="only">The one id to look at, or null for all.</param>
+    private async Task RescanAsync(string? only = null)
+    {
+        ReadPurges();
+        Rescan(only);
+        await ReadSavedEventsAsync();
+    }
+
+    private void Rescan(string? only)
+    {
+        var list = ReadStartList();
+        var candidates = PluginDiscovery.Scan(_options.Directory, list.Ids);
         var choices = _stateFile.Read();
 
         lock (_lock) {
-            _rejected = candidates
+            var rejected = candidates
                 .Where(candidate => candidate.Manifest == null)
-                .Select(candidate => new PluginStatus(Path.GetFileNameWithoutExtension(candidate.Path), Path.GetFileName(candidate.Path), "", PluginState.Rejected, candidate.Rejection ?? "", candidate.Path, "", 0, 0, 0, 0, []))
-                .ToList();
+                .Select(candidate => new PluginStatus(Path.GetFileNameWithoutExtension(candidate.Path), Path.GetFileName(candidate.Path), "", PluginState.Rejected, candidate.Rejection ?? "", candidate.Path, "", 0, 0, 0, 0, []) { Reason = candidate.Why?.Code ?? ReasonCode.None })
+                .Where(plugin => IsAsked(plugin.Id));
+            _rejected = _rejected.Where(plugin => !IsAsked(plugin.Id)).Concat(rejected).ToList();
 
-            var found = candidates.Where(candidate => candidate.Manifest != null).ToDictionary(candidate => candidate.Manifest!.Id);
+            var found = candidates.Where(candidate => candidate.Manifest != null && IsAsked(candidate.Manifest.Id)).ToDictionary(candidate => candidate.Manifest!.Id);
 
-            foreach (var gone in _entries.Values.Where(entry => !found.ContainsKey(entry.Manifest.Id)).ToList()) {
+            foreach (var gone in _entries.Values.Where(entry => IsAsked(entry.Manifest.Id) && !found.ContainsKey(entry.Manifest.Id) && !entry.History.RunsHeld).ToList()) {
                 RemoveCommandsAndAvatars(gone);
                 StopEvents(gone);
                 _entries.TryRemove(gone.Manifest.Id, out _);
+
+                // An update moves the folder away for a moment. The events go on waiting.
+                gone.History.Shelved = gone.Keeping ? gone : null;
             }
 
             foreach (var (id, candidate) in found) {
-                var entry = _entries.GetOrAdd(id, _ => new(candidate));
-                entry.Candidate = candidate;
+                if (!_entries.TryGetValue(id, out var entry)) {
+                    var history = HistoryOf(id);
+                    _entries[id] = entry = history.Shelved ?? new(candidate, history);
+                    (entry.State, entry.Detail) = history.StaysOff is { } off ? (PluginState.Stopped, off) : (PluginState.Starting, PluginReason.None);
+                    history.Shelved = null;
+
+                    if (PluginManifest.IsReserved(id)) {
+                        _logger.LogWarning("The id {Plugin} is reserved now. The plugin goes on, because this hotel had it before. A purge will keep its permission keys and limits", id);
+                    }
+                }
+
                 entry.RunAlone = choices.RunAlone.Contains(id);
+
+                if (!entry.History.RunsHeld) {
+                    entry.Candidate = candidate;
+                    entry.Managed = PluginStartRule.For(list, id, candidate.Marker).Managed;
+                }
 
                 if (choices.Disabled.Contains(id)) {
                     RemoveCommandsAndAvatars(entry);
                     StopEvents(entry);
                     entry.State = PluginState.Stopped;
-                    entry.Detail = "Switched off by the owner.";
+                    entry.Detail = OffByOwner;
                 }
-                else if (entry.State == PluginState.Stopped) {
+                else if (entry.State == PluginState.Stopped && entry.History.Holding == null && (entry.History.StaysOff == null || entry.History.OwnerStarts)) {
                     entry.State = PluginState.Starting;
-                    entry.Detail = "";
+                    entry.Detail = PluginReason.None;
                 }
             }
 
             Rebuild();
         }
+
+        bool IsAsked(string id) => only == null || id == only;
     }
 
-    private List<(string Name, List<Entry> Members)> PlanGroups()
+    /// <summary>Every start goes through here, so each one reads the start list again. A plugin that may not start is left out.</summary>
+    /// <param name="only">The plugins to start, or null for every plugin that has no process and is not off.</param>
+    private List<(string Name, List<Entry> Members)> PlanGroups(IEnumerable<Entry>? only = null)
     {
+        var list = ReadStartList();
+
         lock (_lock) {
-            return _entries.Values
+            return (only ?? _entries.Values)
                 .Where(entry => entry.Group == null && entry.State is not (PluginState.Stopped or PluginState.Disabled))
                 .OrderBy(entry => entry.Manifest.Id, StringComparer.Ordinal)
+                .ToList()
+                .Where(entry => MayStart(entry, PluginStartRule.For(list, entry.Manifest.Id, PluginMarker.Read(entry.Candidate.Path))))
                 .GroupBy(GroupNameOf)
                 .Select(group => (group.Key, group.ToList()))
                 .ToList();
         }
     }
 
-    private string GroupNameOf(Entry entry) => _options.Mode == "perPlugin" || entry.RunAlone ? entry.Manifest.Id : SharedGroup;
+    /// <summary>Applies the start list to a plugin that is about to start. Runs under the lock of the manager.</summary>
+    private bool MayStart(Entry entry, PluginStartRule rule)
+    {
+        entry.Managed = rule.Managed;
+
+        if (HeldByPurge(entry.Manifest.Id, rule.Managed) is { } purge) {
+            Refuse(entry, PluginState.Rejected, purge);
+        }
+        else if (entry.History.Holding is { } stop) {
+            Refuse(entry, PluginState.Stopped, StoppedBy(stop));
+        }
+        else if (entry.History.Starting is { CancelAsked: true } start) {
+            Refuse(entry, PluginState.Stopped, CancelledBy(start));
+        }
+        else if (rule.Why != null) {
+            Refuse(entry, rule);
+        }
+        else {
+            return true;
+        }
+
+        return false;
+    }
+
+    private void Refuse(Entry entry, PluginStartRule rule) => Refuse(entry, rule.Off ? PluginState.Stopped : PluginState.Rejected, rule.Why!);
+
+    private void Refuse(Entry entry, PluginState state, PluginReason reason)
+    {
+        RemoveCommandsAndAvatars(entry);
+
+        // A plugin that starts again after its process ended can still have events that it did not save.
+        entry.LeavesEvents |= entry.Managed && IsOn(entry.State);
+        StopEvents(entry);
+        entry.State = state;
+        entry.Detail = reason;
+        entry.Group = null;
+        Rebuild();
+        _logger.Log(state == PluginState.Rejected ? LogLevel.Warning : LogLevel.Information, "Plugin {Plugin} does not start: {Reason}", entry.Manifest.Id, reason.Text);
+    }
+
+    private string GroupNameOf(Entry entry) =>
+        entry.Managed ? OwnGroup(entry.Manifest.Id) : _options.Mode == "perPlugin" || entry.RunAlone ? entry.Manifest.Id : SharedGroup;
+
+    /// <summary>The process of a marketplace plugin. A plugin with the id "plugins" does not land in the shared process.</summary>
+    private static string OwnGroup(string id) => id == SharedGroup ? id + "-alone" : id;
 
     private Task StartGroupsAsync(List<(string Name, List<Entry> Members)> groups) =>
         Task.WhenAll(groups.Select(group => StartGroupAsync(group.Name, group.Members)));
 
     private async Task StartGroupAsync(string name, List<Entry> members)
     {
-        var loads = new List<PluginLoad>();
-        var started = new List<Entry>();
+        var copies = new List<PluginCopy>();
 
         foreach (var member in members) {
             try {
-                var staged = member.Staged = _staging.Stage(member.Candidate);
-                var data = Directory.CreateDirectory(Path.Combine(_options.Directory, ".data", member.Manifest.Id)).FullName;
-                loads.Add(new((ushort)started.Count, member.Manifest.Id, member.Manifest.Version, staged, data));
-                started.Add(member);
+                copies.Add(CopyOf(member));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-                Fail(member, $"The plugin files could not be copied: {e.Message}");
+                Fail(member, new(ReasonCode.FilesNotCopied, $"The plugin files could not be copied: {e.Message}"));
+            }
+            catch (PluginRejectedException rejected) {
+                lock (_lock) {
+                    Refuse(member, PluginState.Rejected, new(rejected.Code, rejected.Message));
+                }
+            }
+            catch (Exception e) {
+                _logger.LogError(e, "The files of the plugin {Plugin} could not be read", member.Manifest.Id);
+
+                lock (_lock) {
+                    Refuse(member, PluginState.Rejected, new(ReasonCode.UnreadableFile, PluginDiscovery.Unreadable));
+                }
             }
         }
 
-        if (started.Count == 0) {
-            return;
-        }
-
-        var group = new Group(this, name, started);
+        var list = ReadStartList();
+        var loads = new List<PluginLoad>();
+        var started = new List<Entry>();
+        var installs = new List<long>();
+        Group group;
 
         lock (_lock) {
+            // The list is checked for the copy, in one step with the new group. So a stop from now on finds the group.
+            foreach (var copy in copies.Where(copy => MayStart(copy.Member, PluginStartRule.ForCopy(list, copy.Member.Manifest.Id, copy.Marker, copy.Files, copy.Member.History.NewRan)))) {
+                if (copy.Member.Managed && name != OwnGroup(copy.Member.Manifest.Id)) {
+                    Refuse(copy.Member, PluginState.Rejected, new(ReasonCode.ListRefused, "The start list changed while the plugin started. Start it again."));
+
+                    continue;
+                }
+
+                copy.Member.Staged = copy.Assembly;
+                loads.Add(new((ushort)started.Count, copy.Member.Manifest.Id, copy.Member.Manifest.Version, copy.Assembly, copy.Data));
+                started.Add(copy.Member);
+                installs.Add(copy.Member.Managed ? copy.Marker!.Install : 0);
+            }
+
+            if (started.Count == 0) {
+                return;
+            }
+
+            group = new(this, name, started) { Installs = installs };
             _groups.Add(group);
 
             for (var i = 0; i < started.Count; i++) {
@@ -352,7 +510,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.Group = group;
                 member.Index = (ushort)i;
                 member.State = PluginState.Starting;
-                member.Detail = "";
+                member.Detail = PluginReason.None;
                 member.Busy = false;
                 member.StartTimedOut = false;
                 member.EventsThisRun = [];
@@ -381,7 +539,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
         catch (Exception e) {
             _logger.LogError(e, "The plugin process {Group} could not be started", name);
-            group.End($"The plugin process could not be started: {e.Message}");
+            group.End(new(ReasonCode.ProcessNotStarted, $"The plugin process could not be started: {e.Message}"));
+
+            return;
+        }
+
+        // A stop that came before the process was there could not end it.
+        if (group.HasEnded) {
+            group.End(ProcessStopped);
 
             return;
         }
@@ -390,13 +555,13 @@ internal sealed partial class PluginManager : IAsyncDisposable
             var hello = await group.Hello.Task.WaitAsync(StartLimit);
 
             if (hello.Protocol != ProtocolVersion.Current) {
-                group.End($"The plugin process speaks protocol version {hello.Protocol}. This emulator speaks version {ProtocolVersion.Current}.");
+                group.End(new(ReasonCode.OtherProtocol, $"The plugin process speaks protocol version {hello.Protocol}. This emulator speaks version {ProtocolVersion.Current}."));
 
                 return;
             }
         }
         catch (TimeoutException) {
-            group.End($"The plugin process did not answer in {_options.StartSeconds} seconds.");
+            group.End(new(ReasonCode.ProcessNoAnswer, $"The plugin process did not answer in {_options.StartSeconds} seconds."));
 
             return;
         }
@@ -404,7 +569,20 @@ internal sealed partial class PluginManager : IAsyncDisposable
             return;
         }
 
+        // The process took time to start. The copy and the list can have changed since they were checked.
+        if (started is [{ Managed: true } managed] && RuleOfCopy(managed) is { Why: { } refusal } rule) {
+            lock (_lock) {
+                group.Stopping = true;
+                Refuse(managed, rule);
+            }
+
+            group.End(refusal);
+
+            return;
+        }
+
         var limits = new HostLimits(_options.QueueStuckSeconds, _options.LogLinesPerMinute, _options.StartSeconds, _options.Debug, _options.PlayerDataSaveMs, _options.LargestMessageKb * 1024);
+        NoteRuns(group, copies);
         group.Connection.Send(new Welcome(ProtocolVersion.Current, limits, loads.ToArray()));
         SendOnlinePlayers(group);
 
@@ -414,7 +592,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         catch (TimeoutException) {
             foreach (var member in started.Where(member => member.State == PluginState.Starting && member.Group == group)) {
                 member.StartTimedOut = true;
-                Fail(member, $"The plugin did not start in {_options.StartSeconds} seconds.");
+                Fail(member, new(ReasonCode.StartTimeout, $"The plugin did not start in {_options.StartSeconds} seconds."));
             }
         }
 
@@ -436,7 +614,84 @@ internal sealed partial class PluginManager : IAsyncDisposable
             }
         }
 
-        await StartGroupAsync(name, rest);
+        await StartGroupsAsync(PlanGroups(rest));
+    }
+
+    /// <summary>The start list as it is now, for the copy as it is now.</summary>
+    private PluginStartRule RuleOfCopy(Entry member)
+    {
+        var folder = Path.GetDirectoryName(member.Staged)!;
+        string? files;
+
+        try {
+            files = PluginFilesHash.Of(folder);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            files = null;
+        }
+
+        return PluginStartRule.ForCopy(ReadStartList(), member.Manifest.Id, PluginMarker.Read(folder), files, member.History.NewRan);
+    }
+
+    /// <summary>Notes what a process gets, right before it gets it. From then on code of the plugin can run.</summary>
+    private void NoteRuns(Group group, List<PluginCopy> copies)
+    {
+        lock (_lock) {
+            foreach (var copy in copies.Where(copy => copy.Member.Group == group)) {
+                var history = copy.Member.History;
+                var install = copy.Member.Managed ? copy.Marker!.Install : 0;
+
+                if (history.Install is > 0 && history.Install != install) {
+                    _logger.LogInformation("The plugin {Plugin} is installed anew, so it does not get the events that waited for the installation before", copy.Member.Manifest.Id);
+                    DropEvents(copy.Member);
+                }
+
+                history.Install = install;
+
+                // The version may fail before it takes an event.
+                copy.Member.LeavesEvents |= history.KeepsEvents;
+                history.OtherRan |= history.Held != null && history.Held.Files != copy.Files;
+
+                // An update still needs its stop when the new version fails, so a start that names a stop ends it only when the plugin is Active.
+                history.EndStops(except: history.Starting?.After);
+                history.Runs++;
+
+                if (history.Turn is { } operation) {
+                    operation.Ran = true;
+                }
+
+                history.Version = copy.Member.Manifest.Version;
+                history.Messages = copy.Member.Manifest.Messages;
+                history.Files = copy.Files ?? "";
+            }
+        }
+    }
+
+    private sealed record PluginCopy(Entry Member, string Assembly, string Data, PluginMarker? Marker, string? Files);
+
+    /// <summary>Copies the files of a plugin and says what the copy holds. For a marketplace plugin only the copy counts, not the folder.</summary>
+    private PluginCopy CopyOf(Entry member)
+    {
+        if (member.Managed && PluginFolder.Problem(member.Candidate.Path) is { } problem) {
+            throw new PluginRejectedException(problem.Code, problem.Text);
+        }
+
+        var assembly = _staging.Stage(member.Candidate, fresh: member.Managed);
+        var folder = Path.GetDirectoryName(assembly)!;
+
+        if (member.Managed) {
+            var manifest = PluginManifestReader.Read(assembly, id => id == member.Manifest.Id);
+
+            if (manifest.Id != member.Manifest.Id) {
+                throw new PluginRejectedException(ReasonCode.OtherId, $"The plugin file now has the id '{manifest.Id}'.");
+            }
+
+            member.Candidate = member.Candidate with { Manifest = manifest };
+        }
+
+        var data = Directory.CreateDirectory(Path.Combine(_options.Directory, ".data", member.Manifest.Id)).FullName;
+
+        return new(member, assembly, data, PluginMarker.Read(folder), PluginFilesHash.Of(folder));
     }
 
     private async Task StopGroupsAsync(IEnumerable<Group> groups)
@@ -454,14 +709,26 @@ internal sealed partial class PluginManager : IAsyncDisposable
             group.Connection?.Send(new Shutdown(false));
         }
 
+        var callsUntil = Stopwatch.GetTimestamp() + (long)(_options.StopSeconds * (double)Stopwatch.Frequency);
         await WaitForExitAsync(stopping, _options.StopSeconds);
 
         foreach (var group in stopping) {
-            group.End("The plugin process was stopped.");
+            group.End(ProcessStopped);
         }
 
         // Forced termination is asynchronous. All remaining children share one final second to exit.
         await WaitForExitAsync(stopping, 1);
+
+        // What the plugins asked for last is stored before other code runs with their data.
+        while (stopping.Any(HasCalls) && Stopwatch.GetTimestamp() < callsUntil) {
+            await Task.Delay(20);
+        }
+
+        foreach (var group in stopping.Where(HasCalls)) {
+            _logger.LogWarning("Calls of the plugin process {Group} still run after {Seconds} seconds", group.Name, _options.StopSeconds);
+        }
+
+        static bool HasCalls(Group group) => group.Members.Any(member => Volatile.Read(ref member.History.CallsInFlight) > 0);
 
         lock (_lock) {
             foreach (var group in stopping) {
@@ -499,10 +766,11 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
-    private void Activate(Entry member)
+    private void Activate(Entry member, Group group)
     {
         lock (_lock) {
-            if (member.State != PluginState.Starting) {
+            // A plugin that says "started" while its process is ended does not run.
+            if (member.State != PluginState.Starting || member.Group != group || group.Stopping || group.HasEnded) {
                 return;
             }
 
@@ -519,7 +787,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
             member.Recovering = false;
             member.State = PluginState.Active;
-            member.Detail = "";
+            member.Detail = PluginReason.None;
             member.Events = member.EventsThisRun;
             member.Hooks = member.HooksThisRun;
             member.RconCommands = member.RconCommandsThisRun;
@@ -533,17 +801,18 @@ internal sealed partial class PluginManager : IAsyncDisposable
         member.Started.TrySetResult();
     }
 
-    private void Fail(Entry member, string detail)
+    private void Fail(Entry member, PluginReason detail)
     {
         lock (_lock) {
             RemoveCommandsAndAvatars(member);
             member.State = PluginState.Failed;
             member.Detail = detail;
+            member.LeavesEvents |= member.Managed;
             StopEvents(member);
             Rebuild();
         }
 
-        _logger.LogError("Plugin {Plugin} failed: {Detail}", member.Manifest.Id, detail);
+        _logger.LogError("Plugin {Plugin} failed: {Detail}", member.Manifest.Id, detail.Text);
         member.Started.TrySetResult();
     }
 
@@ -551,8 +820,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
     {
         RemoveCommandsAndAvatars(member);
         member.State = PluginState.Disabled;
-        member.Detail = detail;
+        member.Detail = new(ReasonCode.SwitchedOffAfterCrashes, detail);
         member.Group = null;
+        member.LeavesEvents = member.Managed;
         StopEvents(member);
         Rebuild();
         _logger.LogError("Plugin {Plugin} was switched off: {Detail}", member.Manifest.Id, detail);
@@ -570,7 +840,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
     }
 
     /// <summary>Runs after a plugin process ended on its own. Finds the cause, switches off what keeps failing and starts the rest again.</summary>
-    private async Task OnGroupEndedAsync(Group group, string reason)
+    private async Task OnGroupEndedAsync(Group group, PluginReason reason)
     {
         await _gate.WaitAsync();
 
@@ -587,14 +857,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
                 var now = _clock.GetUtcNow();
                 var members = group.Members.Where(member => member.Group == group).ToList();
-                _logger.LogWarning("The plugin process {Group} ended: {Reason}", group.Name, reason);
+                _logger.LogWarning("The plugin process {Group} ended: {Reason}", group.Name, reason.Text);
 
                 if (group.Culprit(members) is { } culprit) {
                     culprit.Faults.RemoveAll(fault => now - fault > FaultWindow);
                     culprit.Faults.Add(now);
 
                     if (culprit.Faults.Count >= FaultsBeforeSwitchOff) {
-                        SwitchOff(culprit, $"Plus switched it off. It ended the plugin process twice in {FaultWindow.TotalMinutes:0} minutes. Last time: {reason}");
+                        SwitchOff(culprit, $"Plus switched it off. It ended the plugin process twice in {FaultWindow.TotalMinutes:0} minutes. Last time: {reason.Text}");
                     }
                 }
 
@@ -608,7 +878,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
 
                 if (health.EndsInARow >= EndsInARowBeforeSwitchOff) {
                     foreach (var member in survivors) {
-                        SwitchOff(member, $"Plus switched it off. The plugin process ended {EndsInARowBeforeSwitchOff} times in a row. Last time: {reason}");
+                        SwitchOff(member, $"Plus switched it off. The plugin process ended {EndsInARowBeforeSwitchOff} times in a row. Last time: {reason.Text}");
                     }
 
                     _health.Remove(group.Name);
@@ -656,7 +926,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 waiting = members.Where(member => member is { State: PluginState.Restarting, Group: null }).ToList();
             }
 
-            await StartGroupAsync(name, waiting);
+            await StartGroupsAsync(PlanGroups(waiting));
         }
         catch (Exception e) {
             _logger.LogError(e, "The plugin process {Group} could not be restarted", name);
@@ -673,7 +943,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 var over = group.Child is { } child && child.MemoryBytes > group.MemoryLimitMb * 1024L * 1024;
 
                 if (over && group.OverMemoryLimit) {
-                    group.End($"The plugin process used more than {group.MemoryLimitMb} MB of memory. Raise Plugins:MemoryLimitMb in Config/config.json if the plugins need more.");
+                    group.End(new(ReasonCode.MemoryLimit, $"The plugin process used more than {group.MemoryLimitMb} MB of memory. Raise Plugins:MemoryLimitMb in Config/config.json if the plugins need more."));
                 }
 
                 group.OverMemoryLimit = over;
@@ -694,17 +964,33 @@ internal sealed partial class PluginManager : IAsyncDisposable
     }
 
     /// <summary>What the manager knows about one plugin in the folder. Fields are changed under the manager's lock.</summary>
-    private sealed class Entry(PluginCandidate candidate)
+    private sealed class Entry(PluginCandidate candidate, History history)
     {
+        public readonly History History = history;
         public PluginCandidate Candidate = candidate;
-        public PluginState State = PluginState.Starting;
-        public string Detail = "";
+
+        /// <summary>Each change can end an operation that was done.</summary>
+        public PluginState State
+        {
+            get;
+            set
+            {
+                field = value;
+                History.StateChanged(value);
+            }
+        } = PluginState.Starting;
+
+        public PluginReason Detail = PluginReason.None;
         public Group? Group;
         public ushort Index;
         public bool RunAlone;
+
+        /// <summary>True for a marketplace plugin: the start list names it or its folder has the marker.</summary>
+        public bool Managed;
         public bool Busy;
         public int Restarts;
         public long Calls;
+
         public long Failures;
         public long HooksAnswered;
         public long HookTimeouts;
@@ -732,10 +1018,44 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public bool Pumping;
         public bool Overloaded;
 
+        /// <summary>True while the plugin runs and its events are held for a stop that can still be undone.</summary>
+        public bool Paused;
+
+        /// <summary>True while events wait for the version that runs next. When the buffer is full, new ones are dropped.</summary>
+        public bool Keeping;
+
+        /// <summary>True for a version that may fail or has failed. What it did not save goes to the version that runs next, also without a stop.</summary>
+        public bool LeavesEvents;
+
+        /// <summary>The last event from before this start, or 0. Until the plugin is done with it, a full buffer drops new events and does not stop the plugin.</summary>
+        public ulong CatchesUpTo;
+        public int DroppedMeanwhile;
+
         /// <summary>Goes up each time delivery starts or stops, so work of an earlier start does not send anything.</summary>
         public int DeliveryRun;
 
         public ulong Sequence;
+
+        /// <summary>The last event that went to the plugin, and the last one it is known to have finished.</summary>
+        public ulong SentEvent;
+        public ulong DoneEvent;
+
+        /// <summary>The event number that the database had when this run of the plugin declared its tables.</summary>
+        public ulong StoredEvent;
+
+        /// <summary>The numbers of the events that went to this run of the plugin and that it has not finished, in order.</summary>
+        public readonly Queue<ulong> InProcess = new();
+
+        /// <summary>The number of the last check mark for this run, or 0.</summary>
+        public ulong CheckMark;
+
+        /// <summary>The answer to the last save that stores all rows or none.</summary>
+        public bool WholeSaved;
+        public RefusedRow[] Refused = [];
+        public int RefusedCount;
+
+        /// <summary>What the plugin could not register, and the process that said so. Changed under the lock of the manager.</summary>
+        public (Group? Of, string[] Texts) NotRegistered = (null, []);
         public TableSchema[] Tables = [];
 
         /// <summary>Saves and row reads of the plugin's player data run one after the other. So a read never sees less than a save that is on its way.</summary>
@@ -760,7 +1080,7 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public readonly Lock EventGate = new();
         public readonly Queue<EventItem> Pending = new();
 
-        /// <summary>How many of the waiting items are commands, client messages and ready signals. Changed under the event gate.</summary>
+        /// <summary>How many of the waiting items are commands, client messages, ready signals and changed values. Changed under the event gate.</summary>
         public int WaitingInvokes;
 
         /// <summary>Events that the plugin got and has not confirmed with a save. Only for a plugin with player data.</summary>
@@ -823,8 +1143,9 @@ internal sealed partial class PluginManager : IAsyncDisposable
             }
 
             lock (ClientErrors) {
-                return new(Manifest.Id, Manifest.Name, Manifest.Version, State, Detail, Candidate.Path, Group?.Name ?? "", Group?.Child?.ProcessId ?? 0, Restarts, Interlocked.Read(ref Calls), Interlocked.Read(ref Failures), Commands.Order(StringComparer.Ordinal).ToList())
+                return new(Manifest.Id, Manifest.Name, Manifest.Version, State, Detail.Text, Candidate.Path, Group?.Name ?? "", Group?.Child?.ProcessId ?? 0, Restarts, Interlocked.Read(ref Calls), Interlocked.Read(ref Failures), Commands.Order(StringComparer.Ordinal).ToList())
                 {
+                    Reason = Detail.Code,
                     HooksAnswered = Interlocked.Read(ref HooksAnswered),
                     HookTimeouts = Interlocked.Read(ref HookTimeouts),
                     HooksSkipped = Interlocked.Read(ref HooksSkipped),

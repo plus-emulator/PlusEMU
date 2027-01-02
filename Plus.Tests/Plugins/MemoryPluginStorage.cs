@@ -12,12 +12,16 @@ internal sealed class MemoryPluginStorage : IPluginStorage
     private readonly Dictionary<string, Dictionary<string, Table>> _tables = [];
     private readonly Dictionary<string, TableSchema[]> _declared = [];
     private readonly Dictionary<string, ulong> _lastEvent = [];
+    private readonly Dictionary<string, ulong> _wholeEvent = [];
     private readonly HashSet<(string Plugin, string Key)> _keys = [];
     private readonly Dictionary<uint, (string Plugin, Dictionary<string, Table> Tables)> _open = [];
     private uint _lastTransaction;
 
     /// <summary>While true, every save of player data fails.</summary>
     public volatile bool FailSaves;
+
+    /// <summary>While true, the number of the last saved event cannot be read.</summary>
+    public volatile bool FailEventReads;
 
     /// <summary>How long a read of player rows takes, as a slow database would.</summary>
     public TimeSpan LoadDelay { get; set; }
@@ -180,7 +184,7 @@ internal sealed class MemoryPluginStorage : IPluginStorage
         }
     }
 
-    public async Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
+    public async Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows, RefusedRow[]? leftOut = null, bool whole = false)
     {
         if (HoldSave is { } hold) {
             Interlocked.Increment(ref SavesHeld);
@@ -194,7 +198,8 @@ internal sealed class MemoryPluginStorage : IPluginStorage
 
             var declared = _declared[pluginId];
             var checkedTables = PluginTable.Parse(pluginId, declared);
-            var refused = new List<RefusedRow>();
+            var refused = new List<RefusedRow>(leftOut ?? []);
+            var fitting = new List<PlayerDataRow>();
 
             foreach (var row in rows.Where(row => row.Exists)) {
                 // Like the real storage, a row with a value that does not fit is left out and named in the answer.
@@ -209,7 +214,19 @@ internal sealed class MemoryPluginStorage : IPluginStorage
                     continue;
                 }
 
+                fitting.Add(row);
+            }
+
+            if (whole && refused.Count > 0) {
+                return refused.ToArray();
+            }
+
+            foreach (var row in fitting) {
                 _tables[pluginId][declared[row.Table].Name].Rows[row.PlayerId + ":"] = row.Cells;
+            }
+
+            if (refused.Count == 0) {
+                _wholeEvent[pluginId] = Math.Max(lastEvent, _wholeEvent.GetValueOrDefault(pluginId));
             }
 
             _lastEvent[pluginId] = Math.Max(lastEvent, _lastEvent.GetValueOrDefault(pluginId));
@@ -220,6 +237,17 @@ internal sealed class MemoryPluginStorage : IPluginStorage
     }
 
     public Task<ulong> LastEventAsync(string pluginId) => Task.FromResult(LastEvent(pluginId));
+
+    public Task<ulong> SavedEventAsync(string pluginId)
+    {
+        if (FailEventReads) {
+            throw new InvalidOperationException("The read failed on purpose.");
+        }
+
+        lock (_lock) {
+            return Task.FromResult(_wholeEvent.GetValueOrDefault(pluginId));
+        }
+    }
 
     public async Task<CallOutcome> GrantAsync(string pluginId, string key, bool keepForever, Func<PluginGrantKey?, Task<CallOutcome>> apply)
     {

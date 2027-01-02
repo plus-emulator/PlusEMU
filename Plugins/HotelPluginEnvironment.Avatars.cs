@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Plus.Core.FigureData;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Pets.Locale;
@@ -26,7 +27,7 @@ internal sealed partial class HotelPluginEnvironment
         var avatars = add.Avatars.Select(avatar => new TemporaryAvatarRequest((TemporaryAvatarKind)avatar.Kind, avatar.Name.Trim(),
             avatar.Look.Length > 0 ? avatar.Look : Figures.GenerateRandomFigure(avatar.Gender, Random.Shared), avatar.Gender, avatar.OnHorse)).ToList();
         (string? Refusal, int[] Ids) result = (RoomClosed, []);
-        room.RunFastPass(() => result = room.GetRoomUserManager().AddTemporaryAvatars(pluginId, avatars, add.HasTile ? (add.X, add.Y) : null, add.Rotation, PetLocale));
+        room.RunOutsidePass(() => result = room.GetRoomUserManager().AddTemporaryAvatars(pluginId, avatars, add.HasTile ? (add.X, add.Y) : null, add.Rotation, PetLocale));
 
         return Task.FromResult<(CallOutcome, int[])>(result.Refusal == null ? (CallStatus.Ok, result.Ids) : (new CallOutcome(CallStatus.Invalid, result.Refusal), []));
     }
@@ -56,7 +57,7 @@ internal sealed partial class HotelPluginEnvironment
 
         var failures = new List<BatchFailure>();
         await Task.Yield();
-        room.RunFastPass(() =>
+        room.RunOutsidePass(() =>
         {
             var manager = room.GetRoomUserManager();
 
@@ -75,7 +76,12 @@ internal sealed partial class HotelPluginEnvironment
     public async Task RemoveAllTemporaryAvatarsAsync(string pluginId)
     {
         foreach (var room in Rooms?.GetRooms().ToList() ?? []) {
-            await RemoveFromAsync(room, pluginId, null);
+            try {
+                await RemoveFromAsync(room, pluginId, null);
+            }
+            catch (RoomBusyException e) {
+                _loggers.CreateLogger<HotelPluginEnvironment>().LogError(e, "The temporary avatars of the plugin {Plugin} could not be removed from room {Room}", pluginId, room.Id);
+            }
         }
     }
 
@@ -87,7 +93,7 @@ internal sealed partial class HotelPluginEnvironment
         while (true) {
             await Task.Yield();
             var removed = 0;
-            room.RunFastPass(() => removed = room.GetRoomUserManager().RemoveTemporaryAvatars(pluginId, ids, MostRemovedPerPass));
+            room.RunOutsidePass(() => removed = room.GetRoomUserManager().RemoveTemporaryAvatars(pluginId, ids, MostRemovedPerPass));
             total += removed;
 
             if (removed < MostRemovedPerPass) {

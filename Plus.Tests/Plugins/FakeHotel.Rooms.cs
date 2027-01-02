@@ -32,8 +32,15 @@ internal sealed partial class FakeHotel
 
     public Task<RoomRow?> FindRoomAsync(int roomId) => Task.FromResult<RoomRow?>(Rooms.TryGetValue(roomId, out var room) ? room : null);
 
+    /// <summary>The loaded rooms that hang, so no call comes through.</summary>
+    public HashSet<int> BusyRooms { get; } = [];
+
     public Task<RoomSnapshotRow?> SnapshotRoomAsync(int roomId)
     {
+        if (BusyRooms.Contains(roomId)) {
+            throw new Plus.HabboHotel.Rooms.RoomBusyException((uint)roomId);
+        }
+
         if (!LoadedRooms.Contains(roomId) || !Rooms.TryGetValue(roomId, out var room)) {
             return Task.FromResult<RoomSnapshotRow?>(null);
         }

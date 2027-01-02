@@ -27,25 +27,26 @@ public sealed class RconConnection : IDisposable
     };
 
     private readonly ILogger<RconConnection> _logger;
-    private readonly ICommandManager? _commands;
+    private readonly ICommandManager _commands;
     private readonly byte[]? _secret;
     private readonly byte[] _buffer = new byte[1024];
     private readonly object _gate = new();
     private readonly MemoryStream _request = new();
     private readonly ITimer _timeout;
     private Socket? _socket;
+    private Action? _leavePlace;
     private bool _jsonRequest;
     private RequestState _state;
     private int _disposed;
 
-    public RconConnection(Socket socket, ILogger<RconConnection> logger, byte[]? secret) : this(socket, logger, null, TimeProvider.System, secret) { }
-
-    internal RconConnection(Socket socket, ILogger<RconConnection> logger, ICommandManager? commands, TimeProvider time, byte[]? secret = null)
+    /// <param name="leavePlace">Runs once, when the request is read or the connection is over. A command that takes long then holds up no other caller.</param>
+    internal RconConnection(Socket socket, ILogger<RconConnection> logger, ICommandManager commands, TimeProvider time, byte[]? secret = null, Action? leavePlace = null)
     {
         _socket = socket;
         _logger = logger;
         _commands = commands;
         _secret = secret;
+        _leavePlace = leavePlace;
         _timeout = time.CreateTimer(_ => TimeoutRequest(), null, RequestTimeout, Timeout.InfiniteTimeSpan);
         Receive();
     }
@@ -112,9 +113,10 @@ public sealed class RconConnection : IDisposable
                     }
 
                     var data = Encoding.Default.GetString(_buffer, 0, bytes);
+                    LeavePlace();
 
-                    if (!Commands.Parse(data)) {
-                        _logger.LogError("Failed to execute a MUS command. Raw data: {Data}", data);
+                    if (!_commands.Parse(data)) {
+                        _logger.LogError("Failed to execute a MUS command. Raw data: {Data}", ForTheLog(data));
                     }
 
                     Dispose();
@@ -155,7 +157,8 @@ public sealed class RconConnection : IDisposable
         }
     }
 
-    private ICommandManager Commands => _commands ?? PlusEnvironment.RconSocket.GetCommands();
+    /// <summary>The words after "plugins" can hold the code of a purge, which goes in no log.</summary>
+    private static string ForTheLog(string data) => data.TrimStart().StartsWith("plugins", StringComparison.OrdinalIgnoreCase) ? "plugins" : data;
 
     private void ProcessJsonRequest()
     {
@@ -185,7 +188,7 @@ public sealed class RconConnection : IDisposable
                 return;
             }
 
-            var acknowledged = request?.Command == null ? null : Commands.Acknowledged(request.Command);
+            var acknowledged = request?.Command == null ? null : _commands.Acknowledged(request.Command);
 
             if (!Valid(request, acknowledged != null ? MaxRequestBytes : MaxLegacyParameterLength, acknowledged is PluginRconCommand)) {
                 Reject(InvalidRequest);
@@ -193,16 +196,17 @@ public sealed class RconConnection : IDisposable
                 return;
             }
 
+            LeavePlace();
+
             if (acknowledged != null) {
-                var outcome = Execute(acknowledged, request!.Parameters!);
-                Respond(outcome.Succeeded ? 0 : 1, outcome.Code, outcome.Result, outcome.Detail);
+                _ = AnswerAsync(acknowledged, request!.Parameters!);
 
                 return;
             }
 
             var legacy = request!.Command + Convert.ToChar(1) + string.Join(':', request.Parameters!);
 
-            if (!Commands.Parse(legacy)) {
+            if (!_commands.Parse(legacy)) {
                 Reject($"RCON command '{request.Command}' was rejected.");
 
                 return;
@@ -222,10 +226,24 @@ public sealed class RconConnection : IDisposable
         }
     }
 
-    private GrantOutcome Execute(IAcknowledgedRconCommand command, string[] parameters)
+    private void LeavePlace() => Interlocked.Exchange(ref _leavePlace, null)?.Invoke();
+
+    /// <summary>Holds no thread while the command waits for something.</summary>
+    private async Task AnswerAsync(IAcknowledgedRconCommand command, string[] parameters)
     {
         try {
-            return command.Execute(parameters).GetAwaiter().GetResult();
+            var outcome = await ExecuteAsync(command, parameters);
+            Respond(outcome.Succeeded ? 0 : 1, outcome.Code, outcome.Result, outcome.Detail);
+        }
+        catch (Exception exception) {
+            _logger.LogWarning(exception, "Failed to answer an acknowledged RCON request.");
+        }
+    }
+
+    private async Task<GrantOutcome> ExecuteAsync(IAcknowledgedRconCommand command, string[] parameters)
+    {
+        try {
+            return await command.Execute(parameters);
         }
         catch (TimeoutException) {
             return GrantOutcome.Fail(GrantOutcome.Busy);
@@ -344,6 +362,8 @@ public sealed class RconConnection : IDisposable
 
             _request.Dispose();
         }
+
+        LeavePlace();
     }
 
     private sealed class AcknowledgedRequest

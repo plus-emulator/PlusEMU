@@ -6,6 +6,8 @@ namespace Plus.Plugins;
 
 internal sealed partial class PluginManager
 {
+    internal const string RoomBusy = "The room is busy. Try again in a moment.";
+
     private const int MostFurniPerBatch = 100;
     private const int HighestTileCoordinate = 1023;
     private const double HighestFurniHeight = 40.0;

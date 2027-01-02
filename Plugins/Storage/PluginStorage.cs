@@ -88,6 +88,8 @@ internal sealed partial class PluginStorage : IPluginStorage
         _declared[pluginId] = declared;
     }
 
+    public void Forget(string pluginId) => _declared.TryRemove(pluginId, out _);
+
     public async Task<TableResult> QueryAsync(string pluginId, TableQuery query)
     {
         var table = Table(pluginId, query.Table);
@@ -129,11 +131,11 @@ internal sealed partial class PluginStorage : IPluginStorage
             : new PlayerDataRow((ushort)table.Position, player, false, []))).ToArray();
     }
 
-    public async Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows)
+    public async Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows, RefusedRow[]? leftOut = null, bool whole = false)
     {
         var tables = Tables(pluginId);
         var upserts = new List<PluginStatement>();
-        var refused = new List<RefusedRow>();
+        var refused = new List<RefusedRow>(leftOut ?? []);
 
         foreach (var group in rows.Where(r => r.Exists).GroupBy(r => r.Table)) {
             var table = group.Key < tables.Length && tables[group.Key].PlayerData
@@ -163,6 +165,12 @@ internal sealed partial class PluginStorage : IPluginStorage
             upserts.AddRange(fitting.Chunk(PlayerChunk).Select(chunk => PluginQuery.Upsert(table, chunk)));
         }
 
+        if (whole && refused.Count > 0) {
+            return [.. refused];
+        }
+
+        var wholeEvent = refused.Count == 0 ? lastEvent : 0;
+
         await Guard(pluginId, "save the player data", async () =>
         {
             await using var connection = await OpenAsync(own: true);
@@ -172,9 +180,10 @@ internal sealed partial class PluginStorage : IPluginStorage
                 await upsert.ExecuteAsync(connection, transaction);
             }
 
-            // The number never goes back, also when a new process saves before it got its first event.
-            await connection.ExecuteAsync("INSERT INTO plugin_storage_state (plugin_id, last_event) VALUES (@pluginId, @lastEvent) " +
-                                          "ON DUPLICATE KEY UPDATE last_event = GREATEST(last_event, VALUES(last_event))", new { pluginId, lastEvent }, transaction);
+            // The numbers never go back, also when a new process saves before it got its first event.
+            await connection.ExecuteAsync("INSERT INTO plugin_storage_state (plugin_id, last_event, whole_event) VALUES (@pluginId, @lastEvent, @wholeEvent) " +
+                                          "ON DUPLICATE KEY UPDATE last_event = GREATEST(last_event, VALUES(last_event)), whole_event = GREATEST(whole_event, VALUES(whole_event))",
+                new { pluginId, lastEvent, wholeEvent }, transaction);
             await transaction.CommitAsync();
 
             return 0;
@@ -183,7 +192,11 @@ internal sealed partial class PluginStorage : IPluginStorage
         return [.. refused];
     }
 
-    public async Task<ulong> LastEventAsync(string pluginId)
+    public Task<ulong> LastEventAsync(string pluginId) => EventAsync(pluginId, "last_event");
+
+    public Task<ulong> SavedEventAsync(string pluginId) => EventAsync(pluginId, "whole_event");
+
+    private async Task<ulong> EventAsync(string pluginId, string column)
     {
         PluginTable.CheckPluginId(pluginId);
 
@@ -191,7 +204,7 @@ internal sealed partial class PluginStorage : IPluginStorage
         {
             await using var connection = await OpenAsync(own: true);
 
-            return await connection.ExecuteScalarAsync<ulong?>("SELECT last_event FROM plugin_storage_state WHERE plugin_id = @pluginId", new { pluginId }) ?? 0;
+            return await connection.ExecuteScalarAsync<ulong?>($"SELECT {column} FROM plugin_storage_state WHERE plugin_id = @pluginId", new { pluginId }) ?? 0;
         });
     }
 

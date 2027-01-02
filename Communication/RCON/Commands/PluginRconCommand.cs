@@ -15,6 +15,7 @@ internal sealed class PluginRconCommand(IPluginService plugins, string key) : IA
     public async Task<GrantOutcome> Execute(string[] parameters) => await plugins.RunRconAsync(key, parameters) switch
     {
         { Ok: true } answer => GrantOutcome.Success(answer.Text),
+        { Busy: true } answer => GrantOutcome.Fail(GrantOutcome.Busy, answer.Text),
         { } answer => GrantOutcome.Fail(GrantOutcome.InternalError, answer.Text),
         null => GrantOutcome.Fail(GrantOutcome.Busy, "The plugin is not running."),
     };

@@ -32,7 +32,7 @@ To set up only the emulator by hand:
 
 On an empty database, the emulator creates all tables by itself.
 
-To connect a client, set its `socket.url` to `ws://127.0.0.1:2096`. See [Configuration](https://docs.plusemu.dev/getting-started/configuration/) for all settings.
+To connect a client, set its `socket.url` to `ws://127.0.0.1:2096`. See [Configuration](https://docs.plusemu.dev/getting-started/configuration/) for all settings. To install plugins and themes with Plus Manager, see [Prepare a hotel for the marketplace](docs/plugins/hotel-setup-for-the-marketplace.md).
 
 ## Garbage collection
 

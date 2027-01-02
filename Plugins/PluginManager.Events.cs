@@ -68,7 +68,7 @@ internal sealed partial class PluginManager
                 if (entry is { State: PluginState.Active, Delivering: true, Pumping: false, Pending.Count: 0, Group.Connection: { WaitingBytes: <= MostBytesInFlight } connection }
                     && entry.EventsInProcess < Math.Min(MostLossyBacklog, _options.EventBuffer)
                     && connection.Send(new Event((ushort)type, entry.Index, ++entry.Sequence, 0, copy ??= body.ToArray()))) {
-                    entry.EventsSent++;
+                    NoteSent(entry, entry.Sequence);
 
                     continue;
                 }
@@ -85,6 +85,26 @@ internal sealed partial class PluginManager
             // Commands and client messages that wait are not events. They have their own limit and do not stop a plugin.
             // Events that are not saved yet include those that the plugin process has not handled yet.
             if (entry.Pending.Count - entry.WaitingInvokes + Math.Max(entry.Unsaved.Count, entry.EventsInProcess) >= _options.EventBuffer) {
+                // A plugin that a stop holds cannot keep up, and that is not its fault.
+                if (entry.Paused || entry.Keeping) {
+                    if (Interlocked.Increment(ref entry.History.NotKept) == 1) {
+                        _logger.LogWarning("{Events} events wait for the plugin {Plugin} while it is stopped. New ones are dropped", _options.EventBuffer, entry.Manifest.Id);
+                    }
+
+                    return;
+                }
+
+                // At most one more buffer is dropped, so a plugin that never catches up is stopped too.
+                if (CatchesUp(entry) && ++entry.DroppedMeanwhile <= _options.EventBuffer) {
+                    Interlocked.Increment(ref entry.EventsDropped);
+
+                    if (entry.DroppedMeanwhile == 1) {
+                        _logger.LogWarning("The plugin {Plugin} still handles the events from before its start. New ones that do not fit in the buffer are dropped", entry.Manifest.Id);
+                    }
+
+                    return;
+                }
+
                 if (!entry.Overloaded) {
                     entry.Overloaded = true;
                     _ = Task.Run(() => StopOverloadedAsync(entry));
@@ -104,6 +124,12 @@ internal sealed partial class PluginManager
         }
     }
 
+    /// <summary>True while an event from before the start of the plugin waits, runs or is not saved. Runs under the event gate.</summary>
+    private static bool CatchesUp(Entry entry) =>
+        entry.Unsaved.TryPeek(out var unsaved) && unsaved.Sequence <= entry.CatchesUpTo
+        || entry.InProcess.TryPeek(out var inProcess) && inProcess <= entry.CatchesUpTo
+        || entry.Pending.Any(item => item.Sequence > 0 && item.Sequence <= entry.CatchesUpTo);
+
     /// <summary>
     /// Sends a command, a client message or a ready signal to a plugin. It goes after the events that wait for the plugin,
     /// so the plugin has heard of the player, and has the player's rows and rights, when it runs.
@@ -118,7 +144,8 @@ internal sealed partial class PluginManager
 
             // A plugin that takes no events at this moment starts or stops. A command would run before the events that wait for it.
             // A ready signal also goes out with the next list of players.
-            if (!entry.Delivering) {
+            // A pause can be undone. The signal then waits for that.
+            if (!entry.Delivering && !(entry.Paused && type == EventItem.ClientReady)) {
                 return false;
             }
 
@@ -129,7 +156,7 @@ internal sealed partial class PluginManager
                 return false;
             }
 
-            if (entry is { Pumping: false, Pending.Count: 0 }) {
+            if (entry is { Delivering: true, Pumping: false, Pending.Count: 0 }) {
                 if (!group.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(type), body))) {
                     return false;
                 }
@@ -167,14 +194,33 @@ internal sealed partial class PluginManager
             return false;
         }
 
-        entry.EventsSent++;
+        NoteSent(entry, item.Sequence);
 
         // A plugin with player data confirms events with its saves. Until then an event is kept, to send it again after a crash.
-        if (entry.HasPlayerData) {
+        if (entry.HasPlayerData && item.Type != EventItem.CheckMark) {
             entry.Unsaved.Enqueue(item);
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Puts a check mark in the line of each marketplace plugin. No plugin code runs for it, so a plugin that finishes it shows that its line moves.
+    /// The next one comes only after that.
+    /// </summary>
+    private void SendCheckMarks()
+    {
+        foreach (var entry in _entries.Values.Where(entry => entry.Managed)) {
+            lock (entry.EventGate) {
+                if (entry is not { State: PluginState.Active, Delivering: true } || entry.CheckMark > entry.DoneEvent) {
+                    continue;
+                }
+
+                entry.CheckMark = ++entry.Sequence;
+                entry.Pending.Enqueue(new(EventItem.CheckMark, [], entry.CheckMark, 0));
+                Pump(entry);
+            }
+        }
     }
 
     /// <summary>Starts the work that sends the waiting events in order. Runs under the event gate of the entry.</summary>
@@ -260,7 +306,7 @@ internal sealed partial class PluginManager
             }
 
             if (EventItem.IsInvoke(item.Type)) {
-                if (entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body)) == true) {
+                if (entry.Group?.Connection.Send(new Invoke(0, entry.Index, EventItem.KindOf(item.Type), item.Body)) == true && !EventItem.IsValue(item.Type)) {
                     entry.InvokesSent++;
                 }
 
@@ -429,11 +475,23 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <summary>The plugin stored everything up to this event. The emulator no longer keeps those events.</summary>
-    private static void Saved(Entry entry, ulong lastEvent)
+    /// <summary>The plugin stored everything up to the last event of the save. The emulator no longer keeps those events.</summary>
+    private static void Saved(Entry entry, PlayerDataSave save, RefusedRow[] refused)
     {
         lock (entry.EventGate) {
-            while (entry.Unsaved.TryPeek(out var item) && item.Sequence <= lastEvent) {
+            if (save.Whole) {
+                (entry.WholeSaved, entry.RefusedCount) = (refused.Length == 0, refused.Length);
+                entry.Refused = refused.Take(MostRefusedShown).Select(row => row with { Reason = Cut(row.Reason) }).ToArray();
+            }
+
+            if (refused.Length == 0) {
+                entry.History.NoteSaved(Math.Max(entry.History.SavedEvent, save.LastEvent));
+            }
+            else if (save.Whole) {
+                return;
+            }
+
+            while (entry.Unsaved.TryPeek(out var item) && item.Sequence <= save.LastEvent) {
                 entry.Unsaved.Dequeue();
             }
         }
@@ -443,7 +501,7 @@ internal sealed partial class PluginManager
     {
         try {
             var group = entry.Group;
-            Fail(entry, $"It did not keep up: {_options.EventBuffer} events wait for it. Restart it when the cause is found.");
+            Fail(entry, new(ReasonCode.FellBehind, $"It did not keep up: {_options.EventBuffer} events wait for it. Restart it when the cause is found."));
 
             if (group != null) {
                 await group.StopPluginAsync(entry, TimeSpan.FromSeconds(_options.StopSeconds));
@@ -503,17 +561,60 @@ internal sealed partial class PluginManager
             member.DeliveryRun++;
             member.Delivering = true;
             member.Pumping = false;
+            member.Keeping = false;
+            member.LeavesEvents = false;
+            member.CatchesUpTo = again.Count > 0 ? again[^1].Sequence : 0;
+            member.DroppedMeanwhile = 0;
             Pump(member);
+        }
+    }
+
+    /// <summary>Holds the events of a plugin that runs. What waits stays in line, so the plugin can go on as if nothing happened.</summary>
+    private static void HoldEvents(Entry entry)
+    {
+        lock (entry.EventGate) {
+            entry.DeliveryRun++;
+            entry.Delivering = false;
+            entry.Pumping = false;
+            entry.Paused = true;
+        }
+    }
+
+    private void ResumeEvents(Entry entry)
+    {
+        lock (entry.EventGate) {
+            entry.Paused = false;
+            entry.Delivering = true;
+            Pump(entry);
         }
     }
 
     /// <summary>A new process of the plugin counts what it handled from zero. Runs under the event gate.</summary>
     private static void ForgetHandled(Entry entry)
     {
+        NoteDone(entry);
+        entry.InProcess.Clear();
+        entry.CheckMark = 0;
         entry.EventsSent = 0;
         entry.InvokesSent = 0;
         Interlocked.Exchange(ref entry.EventsHandled, 0);
         Interlocked.Exchange(ref entry.InvokesHandled, 0);
+    }
+
+    /// <summary>Runs under the event gate.</summary>
+    private static void NoteSent(Entry entry, ulong sequence)
+    {
+        entry.EventsSent++;
+        entry.SentEvent = sequence;
+        entry.InProcess.Enqueue(sequence);
+    }
+
+    /// <summary>A plugin finishes its events in the order in which it got them. Runs under the event gate.</summary>
+    private static void NoteDone(Entry entry)
+    {
+        while (entry.InProcess.Count > Math.Max(0, entry.EventsInProcess)) {
+            entry.DoneEvent = Math.Max(entry.DoneEvent, entry.InProcess.Dequeue());
+        }
     }
 
     /// <summary>The process of the plugin ended. Events wait until the plugin runs again.</summary>
@@ -523,6 +624,7 @@ internal sealed partial class PluginManager
             entry.DeliveryRun++;
             entry.Delivering = false;
             entry.Pumping = false;
+            entry.Paused = false;
             entry.RowsSent.Clear();
 
             // The list of players, and the rows of players who left, are sent again at the next start.
@@ -537,27 +639,68 @@ internal sealed partial class PluginManager
         }
     }
 
-    /// <summary>A plugin that is off gets no events later for the time it was off.</summary>
+    /// <summary>
+    /// A plugin that is off gets no events later for the time it was off. Only a stop, and a marketplace version that keeps failing,
+    /// leave their events for the version that runs next. Runs under the lock of the manager.
+    /// </summary>
     private static void StopEvents(Entry entry)
     {
+        if (entry.History.KeepsEvents || entry.LeavesEvents) {
+            PauseEvents(entry);
+
+            lock (entry.EventGate) {
+                entry.Keeping = true;
+                entry.Overloaded = false;
+                ForgetHandled(entry);
+            }
+
+            return;
+        }
+
         lock (entry.EventGate) {
             entry.DeliveryRun++;
             entry.Delivering = false;
             entry.Pumping = false;
+            entry.Paused = false;
+            entry.Keeping = false;
             entry.Overloaded = false;
+            entry.RowsSent.Clear();
+            DropEvents(entry);
+            ForgetHandled(entry);
+        }
+    }
+
+    /// <summary>Drops what waits for a plugin and what it did not save.</summary>
+    private static void DropEvents(Entry entry)
+    {
+        lock (entry.EventGate) {
             entry.Pending.Clear();
             entry.WaitingInvokes = 0;
             entry.Unsaved.Clear();
-            entry.RowsSent.Clear();
-            ForgetHandled(entry);
         }
+    }
+
+    /// <summary>Drops the events that a stop kept, when no stop keeps them any more and the plugin did not run. Runs under the lock of the manager.</summary>
+    private void DropKeptEvents(History history, Entry? entry)
+    {
+        if (history.KeepsEvents) {
+            return;
+        }
+
+        history.Shelved = null;
+
+        if (entry is { Keeping: true, LeavesEvents: false } && !IsOn(entry.State)) {
+            StopEvents(entry);
+        }
+
+        Rebuild();
     }
 
     /// <summary>Something that waits to be sent to a plugin in order.</summary>
     /// <param name="Type">
     /// An event type, <see cref="ListOfPlayers"/> for the place where the full list of players goes,
-    /// <see cref="RowsOfGone"/> for the rows of players who logged out while the plugin was down (their ids are the body),
-    /// or one of the invoke types: a command of a player, a client message or a ready signal of a client part.
+    /// <see cref="RowsOfGone"/> for the rows of players who logged out while the plugin was down (their ids are the body), <see cref="CheckMark"/>,
+    /// or one of the invoke types: a command of a player, a client message, a ready signal of a client part, or a changed setting or text.
     /// </param>
     /// <summary>What happened to the first waiting item: it was sent, it must be tried again, or this run of the sending is over.</summary>
     private enum Step
@@ -575,15 +718,25 @@ internal sealed partial class PluginManager
         public const PluginEventType ClientReady = (PluginEventType)(ushort.MaxValue - 2);
         public const PluginEventType RowsOfGone = (PluginEventType)(ushort.MaxValue - 3);
 
-        /// <summary>True for a step of a start. It is made new at each start, so it is not kept across a process end.</summary>
-        public static bool IsStep(PluginEventType type) => type is ListOfPlayers or RowsOfGone;
+        /// <summary>An event that no plugin can ask for. The plugin process only puts it in the line and counts it.</summary>
+        public const PluginEventType CheckMark = (PluginEventType)(ushort.MaxValue - 4);
+        public const PluginEventType SettingChanged = (PluginEventType)(ushort.MaxValue - 5);
+        public const PluginEventType TextChanged = (PluginEventType)(ushort.MaxValue - 6);
 
-        public static bool IsInvoke(PluginEventType type) => type is Command or ClientMessage or ClientReady;
+        /// <summary>True for what is made new for each process, so it is not kept across a process end.</summary>
+        public static bool IsStep(PluginEventType type) => type is ListOfPlayers or RowsOfGone or CheckMark;
+
+        public static bool IsInvoke(PluginEventType type) => type is Command or ClientMessage or ClientReady || IsValue(type);
+
+        /// <summary>True for a changed setting or text. The plugin process does not count it as handled.</summary>
+        public static bool IsValue(PluginEventType type) => type is SettingChanged or TextChanged;
 
         public static InvokeKind KindOf(PluginEventType type) => type switch
         {
             ClientMessage => InvokeKind.ClientMessage,
             ClientReady => InvokeKind.ClientReady,
+            SettingChanged => InvokeKind.SettingChanged,
+            TextChanged => InvokeKind.TextChanged,
             _ => InvokeKind.Command,
         };
     }

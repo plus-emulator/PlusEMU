@@ -31,6 +31,9 @@ internal interface IPluginStorage
     /// <summary>Rolls back every transaction that a plugin left open, for example when its process ended.</summary>
     void Abandon(string pluginId);
 
+    /// <summary>Forgets the tables that a plugin declared. The plugin has to declare them again.</summary>
+    void Forget(string pluginId) { }
+
     /// <summary>The rows of these players in every player data table of the plugin. A player without a row gets a row with <c>Exists</c> false.</summary>
     Task<PlayerDataRow[]> LoadPlayerDataAsync(string pluginId, IReadOnlyList<int> playerIds);
 
@@ -38,10 +41,15 @@ internal interface IPluginStorage
     /// Stores the rows and the number of the last event that they include, in one transaction.
     /// A row with a value that does not fit its column is left out. The answer names each such row and says why.
     /// </summary>
-    Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows);
+    /// <param name="leftOut">The rows that the plugin process could not send. They count as refused.</param>
+    /// <param name="whole">True to store nothing at all when a row is refused.</param>
+    Task<RefusedRow[]> SavePlayerDataAsync(string pluginId, ulong lastEvent, IReadOnlyList<PlayerDataRow> rows, RefusedRow[]? leftOut = null, bool whole = false);
 
     /// <summary>The event number of the last save of this plugin, or 0.</summary>
     Task<ulong> LastEventAsync(string pluginId);
+
+    /// <summary>The event number of the last save of this plugin that was stored with every row, or 0.</summary>
+    Task<ulong> SavedEventAsync(string pluginId);
 
     Task<CallOutcome> GrantAsync(string pluginId, string key, bool keepForever, Func<PluginGrantKey?, Task<CallOutcome>> apply);
 }

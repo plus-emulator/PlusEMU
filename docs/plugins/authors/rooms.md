@@ -22,6 +22,8 @@ Each call does what the hotel does for a player, with the same checks. A call is
 | `OrderTemporaryAvatarsAsync(roomId, orders)` | Makes temporary avatars of the plugin walk to a tile, say a line, or both. Needs SDK 1.4. |
 | `FireTriggerAsync<TTrigger>(roomId, avatar, furni, key)` | Fires a Wired trigger of the plugin in a loaded room. |
 
+A call waits at most 5 seconds for a room that is busy. Then it answers with `CallError.Unavailable`, and you can try it again. `SetOwnerAsync` has saved the new owner by then, but the loaded room shows the old one until you try again. `RemoveTemporaryAvatarsAsync` can have removed some of the avatars. The other calls have done nothing. A batch that meets a busy room stops there: the furni before it are done, and each furni after it is in `Failures`.
+
 ## Batches
 
 `PlaceAsync`, `MoveAsync` and `PickUpAsync` take a batch of furni:

@@ -294,13 +294,14 @@ public sealed class PluginLimitsTests
     [Fact]
     public async Task APartOfAnOlderSaveDoesNotThrowAwayThePartsOfANewerSave()
     {
-        var launcher = new FakeLauncher(process => process.Declare = [Stats]);
+        var launcher = new FakeLauncher(process => (process.Declare, process.Events) = ([Stats], ["PlayerChatted"]));
         await using var harness = await new PluginHarness(launcher: launcher).Add("echo").Started();
         var process = launcher.Current;
+        await process.GotChats(harness.Manager, 9);
         var store = harness.Hotel.Store;
         PlayerDataRow Row(int player, long chats) => new(0, player, true, [new(player, ""), new(chats, ""), new(0, "")]);
         Task<CallResult> Save(uint save, bool last, ulong lastEvent, params PlayerDataRow[] rows) =>
-            process.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, last, lastEvent, rows)));
+            process.CallAsync(0, CallKind.PlayerDataSave, WireCodec.Encode(new PlayerDataSave(save, last, false, lastEvent, rows, [])));
 
         Assert.Equal(CallStatus.Ok, (await Save(2, false, 9, Row(1, 10))).Status);
         await Save(1, false, 5, Row(3, 30));
@@ -346,7 +347,10 @@ public sealed class PluginLimitsTests
     }
 
     /// <summary>Sends one RCON request, as a website does, and returns the "message" of the answer.</summary>
-    private static async Task<string?> RconAnswer(PluginManager manager, string command)
+    private static async Task<string?> RconAnswer(PluginManager manager, string command) => (await AskOverRcon(manager, command)).Message;
+
+    /// <summary>The same, with the "detail" of the answer.</summary>
+    internal static async Task<(string? Message, string? Detail)> AskOverRcon(PluginManager manager, string command)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -361,7 +365,7 @@ public sealed class PluginLimitsTests
         var read = await client.ReceiveAsync(buffer);
         using var response = JsonDocument.Parse(buffer.AsMemory(0, read));
 
-        return response.RootElement.GetProperty("message").GetString();
+        return (response.RootElement.GetProperty("message").GetString(), response.RootElement.TryGetProperty("detail", out var detail) ? detail.GetString() : null);
     }
 
     /// <summary>The plugin manager as the service that the RCON command list uses, as <c>PluginService</c> does.</summary>

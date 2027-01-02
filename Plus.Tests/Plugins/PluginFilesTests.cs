@@ -292,4 +292,51 @@ public sealed class PluginFilesTests : IDisposable
         Assert.Empty(choices.Disabled);
         Assert.Empty(choices.RunAlone);
     }
+
+    [Fact]
+    public void AFreshCopyWaitsUntilTheOldOneIsFree()
+    {
+        File.Copy(TestPlugin("echo"), Path.Combine(_root, "echo.dll"));
+        var candidate = Assert.Single(PluginDiscovery.Scan(_root));
+        var tries = 0;
+        var staging = new PluginStaging(Path.Combine(_root, ".staging"))
+        {
+            Delete = folder =>
+            {
+                if (++tries <= 2) {
+                    throw tries == 1 ? new IOException("In use, on purpose.") : new UnauthorizedAccessException("In use, on purpose.");
+                }
+
+                Directory.Delete(folder, recursive: true);
+            },
+        };
+        var first = staging.Stage(candidate);
+        File.WriteAllText(first, "changed");
+
+        Assert.Equal(first, staging.Stage(candidate, fresh: true));
+
+        Assert.Equal(3, tries);
+        Assert.Equal(File.ReadAllBytes(TestPlugin("echo")), File.ReadAllBytes(first));
+    }
+
+    [Fact]
+    public void AFreshCopyGivesUpWhenTheOldOneIsNeverFree()
+    {
+        File.Copy(TestPlugin("echo"), Path.Combine(_root, "echo.dll"));
+        var candidate = Assert.Single(PluginDiscovery.Scan(_root));
+        var tries = 0;
+        var staging = new PluginStaging(Path.Combine(_root, ".staging"))
+        {
+            Delete = _ =>
+            {
+                tries++;
+
+                throw new IOException("In use, on purpose.");
+            },
+        };
+        staging.Stage(candidate);
+
+        Assert.Throws<IOException>(() => staging.Stage(candidate, fresh: true));
+        Assert.InRange(tries, 3, 100);
+    }
 }

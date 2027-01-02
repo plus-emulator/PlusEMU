@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
+using Plus.HabboHotel.Rooms;
 using Plus.Plugin.Protocol;
 using Plus.Plugins.Storage;
 
@@ -13,6 +14,8 @@ internal sealed partial class PluginManager
     {
         private const int OutputLinesPerMinute = 300;
         private const int FirstQuestionMicroseconds = 100_000;
+
+        private static readonly PluginReason ProcessEnded = new(ReasonCode.ProcessEnded, "The plugin process ended.");
 
         private readonly PluginManager _manager;
         private const int LongestWhisper = 512;
@@ -27,7 +30,7 @@ internal sealed partial class PluginManager
         private int _lateInARow;
         private int _silent;
         private readonly Lock _lifecycle = new();
-        private string? _endReason;
+        private PluginReason? _endReason;
         private int _ended;
         private int _inFlight;
         private int _stuckPlugin = -1;
@@ -44,6 +47,9 @@ internal sealed partial class PluginManager
 
         public string Name { get; }
         public List<Entry> Members { get; }
+
+        /// <summary>The number of the installation that each member of this process got its files from, by the number of the member. 0 for a plugin that the owner uploaded.</summary>
+        public required IReadOnlyList<long> Installs { get; init; }
         public int MemoryLimitMb => _manager._options.MemoryLimitMb + Members.Count * _manager._options.MemoryPerPluginMb;
         public IPluginChild? Child { get; private set; }
         public FrameConnection Connection { get; private set; } = null!;
@@ -58,6 +64,11 @@ internal sealed partial class PluginManager
 
         /// <summary>How many lines of their own the questions to this process have.</summary>
         public int HookLinesOpen => Volatile.Read(ref _hookLines)?.Open ?? 0;
+
+        /// <summary>True until the process has ended or was told to end.</summary>
+        public bool Runs => !Stopping && !HasEnded && Child is { HasExited: false };
+
+        public PluginReason? EndReason => Volatile.Read(ref _endReason);
         public DateTimeOffset? AllActiveSince;
 
         public void Attach(IPluginChild child, int largestFrame)
@@ -89,17 +100,17 @@ internal sealed partial class PluginManager
             }
         }
 
-        private void OnExited() => End("The plugin process ended.");
+        private void OnExited() => End(ProcessEnded);
 
         /// <summary>Ends the process. The manager then handles the end like any other.</summary>
-        public void End(string reason)
+        public void End(PluginReason reason)
         {
             lock (_lifecycle) {
                 if (_endReason != null || HasEnded) {
                     return;
                 }
 
-                _endReason = reason;
+                Volatile.Write(ref _endReason, reason);
             }
 
             if (Child == null) {
@@ -109,7 +120,7 @@ internal sealed partial class PluginManager
             }
 
             Child.Kill();
-            Connection.Dispose();
+            Connection?.Dispose();
         }
 
         /// <summary>The plugin that caused the end, when exactly one plugin can be named.</summary>
@@ -168,7 +179,7 @@ internal sealed partial class PluginManager
             }
 
             if (fault != null) {
-                End($"The plugin process broke the protocol: {fault}");
+                End(new(ReasonCode.ProtocolBroken, $"The plugin process broke the protocol: {fault}"));
             }
 
             if (outcome == WaitOutcome.TimedOut && HasEnded) {
@@ -228,7 +239,7 @@ internal sealed partial class PluginManager
                 }
 
                 if (task.Result == null) {
-                    End($"The plugin process did not answer for {seconds} seconds.");
+                    End(new(ReasonCode.ProcessNoAnswer, $"The plugin process did not answer for {seconds} seconds."));
 
                     return;
                 }
@@ -306,6 +317,10 @@ internal sealed partial class PluginManager
                     if (handling.Group == this) {
                         Interlocked.Exchange(ref handling.EventsHandled, (long)handled.Events);
                         Interlocked.Exchange(ref handling.InvokesHandled, (long)handled.Invokes);
+
+                        lock (handling.EventGate) {
+                            NoteDone(handling);
+                        }
                     }
 
                     break;
@@ -317,7 +332,7 @@ internal sealed partial class PluginManager
                     var stuck = WireCodec.Decode<Stuck>(body);
                     var stuckMember = Member(stuck.Plugin);
                     _stuckPlugin = stuck.Plugin;
-                    End($"The plugin '{stuckMember.Manifest.Id}' was stuck for {stuck.Seconds} seconds in {stuck.What}.");
+                    End(new(ReasonCode.PluginStuck, $"The plugin '{stuckMember.Manifest.Id}' was stuck for {stuck.Seconds} seconds in {Cut(stuck.What)}."));
                     break;
                 case MessageKind.Fatal:
                     var fatal = WireCodec.Decode<Fatal>(body);
@@ -349,7 +364,7 @@ internal sealed partial class PluginManager
                 return;
             }
 
-            var reason = _endReason ?? (error != null ? $"The plugin process broke the protocol: {error.Message}" : "The plugin process ended.");
+            var reason = _endReason ?? (error != null ? new(ReasonCode.ProtocolBroken, $"The plugin process broke the protocol: {error.Message}") : ProcessEnded);
             _invokes.Close();
             _hooks.Close();
             Hello.TrySetCanceled();
@@ -373,6 +388,9 @@ internal sealed partial class PluginManager
             });
         }
 
+        /// <summary>A plugin can fail without a text.</summary>
+        private static PluginReason PluginError(string text) => new(ReasonCode.PluginError, text.Length == 0 ? "The plugin failed without a text." : Cut(text));
+
         private Entry Member(ushort index) =>
             index < Members.Count ? Members[index] : throw new WireFormatException($"The plugin process named plugin number {index}, which it does not have.");
 
@@ -381,9 +399,13 @@ internal sealed partial class PluginManager
             var member = Member(loaded.Index);
 
             if (!loaded.Ok) {
-                _manager.Fail(member, loaded.Error);
+                _manager.Fail(member, PluginError(loaded.Error));
 
                 return;
+            }
+
+            lock (_manager._lock) {
+                member.NotRegistered = (this, loaded.NotRegistered.Take(MostNotRegisteredShown).Select(Cut).ToArray());
             }
 
             var correlation = _invokes.BeginAsync(_manager.StartLimit, out var pending);
@@ -396,14 +418,14 @@ internal sealed partial class PluginManager
 
                 if (task.Result is not { } reply) {
                     member.StartTimedOut = true;
-                    _manager.Fail(member, $"The plugin did not start in {_manager._options.StartSeconds} seconds.");
+                    _manager.Fail(member, new(ReasonCode.StartTimeout, $"The plugin did not start in {_manager._options.StartSeconds} seconds."));
                 }
                 else if (reply.Status == 1) {
-                    _manager.Activate(member);
+                    _manager.Activate(member, this);
                     NoteWhenAllStarted();
                 }
                 else {
-                    _manager.Fail(member, reply.Error);
+                    _manager.Fail(member, PluginError(reply.Error));
                 }
             }, TaskScheduler.Default);
         }
@@ -586,6 +608,7 @@ internal sealed partial class PluginManager
             }
 
             Interlocked.Increment(ref member.Calls);
+            Interlocked.Increment(ref member.History.CallsInFlight);
 
             // What a plugin tells a player keeps its order: the lines of a reply must not arrive mixed up.
             // These calls only hand a packet to the session, so they run here, one after the other.
@@ -628,7 +651,7 @@ internal sealed partial class PluginManager
                         status = _manager.FireWiredTrigger(member, WireCodec.Decode<WiredTriggerFire>(call.Body));
                         break;
                     case CallKind.FurniRegister:
-                        answer = _manager.RegisterFurni(member, WireCodec.Decode<FurniRegistration>(call.Body));
+                        answer = _manager.RegisterFurni(new(member.Manifest.Id, Installs[call.Plugin]), member, WireCodec.Decode<FurniRegistration>(call.Body));
                         break;
                     case CallKind.BallTune:
                         answer = _manager.TuneBalls(member, WireCodec.Decode<BallList>(call.Body));
@@ -647,6 +670,9 @@ internal sealed partial class PluginManager
                 // The text of a storage error is written for the plugin author.
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, e.Message, []));
             }
+            catch (RoomBusyException) {
+                Connection.Send(new CallResult(call.Correlation, CallStatus.Unavailable, RoomBusy, []));
+            }
             catch (WireFormatException) {
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, Explain(CallStatus.Invalid), []));
             }
@@ -657,6 +683,7 @@ internal sealed partial class PluginManager
             }
             finally {
                 Interlocked.Decrement(ref _inFlight);
+                Interlocked.Decrement(ref member.History.CallsInFlight);
             }
         }
 

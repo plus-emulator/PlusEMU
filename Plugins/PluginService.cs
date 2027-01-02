@@ -4,6 +4,7 @@ using Plus.Core;
 using Plus.Core.FigureData;
 using Plus.Core.Language;
 using Plus.Core.Settings;
+using Plus.HabboHotel.Catalog;
 using Plus.HabboHotel.GameClients;
 using Plus.Database;
 using Plus.HabboHotel.Items;
@@ -16,6 +17,7 @@ using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Effects;
 using Plus.HabboHotel.Users.Grants;
 using Plus.HabboHotel.Users.Inventory.Furniture;
+using Plus.Plugins.Purge;
 using Plus.Plugins.Storage;
 
 namespace Plus.Plugins;
@@ -40,7 +42,8 @@ public interface IPluginService
 
 /// <param name="Ok">False when the command failed or gave no answer in time.</param>
 /// <param name="Text">The text of the plugin for the RCON client, or why there is none.</param>
-public readonly record struct RconAnswer(bool Ok, string Text);
+/// <param name="Busy">True when the plugin takes no command at this moment. The RCON client can try again.</param>
+public readonly record struct RconAnswer(bool Ok, string Text, bool Busy = false);
 
 /// <summary>Runs the plugin manager as part of the hotel.</summary>
 internal sealed class PluginService : IPluginService, IStartable
@@ -56,7 +59,7 @@ internal sealed class PluginService : IPluginService, IStartable
         IUserProfileService looks, IModeratorActionService moderation, IModerationManager bans, IAvatarEffectService effects, IFurnitureInventoryLoader inventories, IModeratorUserLookup users,
         IPluginRegistrationStore? registrations = null, IItemDataManager? items = null, IRoomManager? rooms = null, IRoomDataLoader? roomData = null,
         IRoomItemPlacementService? placement = null, IRoomItemPickupService? pickup = null, IRoomCreationService? creation = null, IRoomCopyService? copier = null,
-        IRoomOwnerService? owners = null, IFigureDataManager? figures = null, IPetLocale? petLocale = null, IInventoryClearService? inventoryDelete = null)
+        IRoomOwnerService? owners = null, IFigureDataManager? figures = null, IPetLocale? petLocale = null, IInventoryClearService? inventoryDelete = null, ICatalogManager? catalog = null)
     {
         _logger = loggers.CreateLogger<PluginService>();
         var environment = new HotelPluginEnvironment(commands, clients, settings, texts, loggers, game, storage, maintenance, grants, new PluginProfileStore(database), access,
@@ -64,7 +67,9 @@ internal sealed class PluginService : IPluginService, IStartable
         {
             Registrations = registrations == null ? null : new PluginRegistrations(registrations),
             FurnitureRows = registrations == null ? null : new PluginFurnitureRows(database),
+            Purge = new PluginPurge(database),
             Items = items,
+            Catalog = catalog,
             Rooms = rooms,
             RoomData = roomData,
             Placement = placement,

@@ -51,6 +51,9 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public ConcurrentQueue<Event> EventsSeen { get; } = new();
 
+    /// <summary>Says for each event whether a plugin finishes it. Without it every event is finished at once.</summary>
+    public Func<Event, bool>? Handles { get; set; }
+
     /// <summary>The events and invokes that each plugin of this process handled. Like a real process, it handles each one at once and says so.</summary>
     private readonly ConcurrentDictionary<ushort, (ulong Events, ulong Invokes)> _handled = new();
 
@@ -63,8 +66,26 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     /// <summary>The RCON commands that every plugin of this process registers. Each one answers "ok".</summary>
     public string[] Rcon { get; set; } = [];
 
+    /// <summary>What every plugin of this process says that it could not register.</summary>
+    public string[] NotRegistered { get; set; } = [];
+
     /// <summary>While set, the process waits for it before it loads its plugins.</summary>
     public Task? HoldLoad { get; set; }
+
+    /// <summary>While set, the process waits for it before it says that a plugin has started.</summary>
+    public Task? HoldStart { get; set; }
+
+    /// <summary>Runs before the process answers an invoke. A text makes the answer a failure.</summary>
+    public Func<FakePluginProcess, Invoke, Task<string?>>? BeforeAnswer { get; set; }
+
+    /// <summary>Runs once, right before the process ends.</summary>
+    public Action? BeforeEnd;
+
+    /// <summary>While true, asking whether the process has ended is an error.</summary>
+    public volatile bool HideEnd;
+
+    /// <summary>True when the process got the plugins that it has to load.</summary>
+    public volatile bool GotPlugins;
 
     /// <summary>The tables that every plugin of this process declares before it registers.</summary>
     public TableSchema[]? Declare { get; set; }
@@ -85,7 +106,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     public Stream FromChild { get; }
     public Stream ToChild => _toChild;
     public int ProcessId => 1;
-    public bool HasExited => _ended;
+    public bool HasExited => HideEnd ? throw new InvalidOperationException("The process does not say whether it has ended, on purpose.") : _ended;
     public bool ExitOnSubscription { get; set; }
     public bool ExitDelivered { get; private set; }
 
@@ -121,6 +142,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
 
     public void Kill()
     {
+        Interlocked.Exchange(ref BeforeEnd, null)?.Invoke();
         _ended = true;
         _childSide.Dispose();
     }
@@ -131,6 +153,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     {
         switch (kind) {
             case MessageKind.Welcome:
+                GotPlugins = true;
                 var plugins = WireCodec.Decode<Welcome>(body).Plugins.Select(plugin => plugin.Index).ToArray();
 
                 if (HoldLoad is { } hold) {
@@ -156,7 +179,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 var registered = WireCodec.Decode<RegisterResult>(body).Correlation;
 
                 if (registered >= FirstRegistration) {
-                    _childSide.Send(new PluginLoaded((ushort)(registered - FirstRegistration), true, ""));
+                    _childSide.Send(new PluginLoaded((ushort)(registered - FirstRegistration), true, "", NotRegistered));
                 }
 
                 break;
@@ -164,7 +187,14 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 var invoke = WireCodec.Decode<Invoke>(body);
                 Invokes.Enqueue(invoke with { Body = invoke.Body.ToArray() });
 
-                if (invoke.Correlation != 0) {
+                if (invoke.Kind == InvokeKind.Start && HoldStart is { } holdStart) {
+                    holdStart.ContinueWith(_ => _childSide.Send(new InvokeResult(invoke.Correlation, true, "")), TaskScheduler.Default);
+                }
+                else if (invoke.Correlation != 0 && BeforeAnswer is { } before) {
+                    var asked = invoke with { Body = invoke.Body.ToArray() };
+                    Task.Run(() => before(this, asked)).ContinueWith(error => _childSide.Send(new InvokeResult(asked.Correlation, error.Result == null, error.Result ?? "")), TaskScheduler.Default);
+                }
+                else if (invoke.Correlation != 0) {
                     _childSide.Send(new InvokeResult(invoke.Correlation, true, invoke.Kind == InvokeKind.Rcon ? "ok" : ""));
                 }
                 else if (invoke.Kind is InvokeKind.Command or InvokeKind.ClientMessage or InvokeKind.ClientReady) {
@@ -199,7 +229,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
                 var happened = WireCodec.Decode<Event>(body);
                 EventsSeen.Enqueue(happened);
 
-                if (happened.Plugin != PluginChannel.NoPlugin) {
+                if (happened.Plugin != PluginChannel.NoPlugin && Handles?.Invoke(happened) != false) {
                     Handled(happened.Plugin, events: 1, invokes: 0);
                 }
 
@@ -214,6 +244,24 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
     }
 
     public void OnClosed(Exception? error) => _ended = true;
+
+    /// <summary>Sends lines of chat and waits until the first plugin of this process got them. The process must ask for "PlayerChatted".</summary>
+    public async Task GotChats(PluginManager manager, int lines)
+    {
+        var events = new PluginEvents(manager);
+
+        for (var i = 0; i < lines; i++) {
+            events.PlayerChatted(42, 15, "line", 0);
+        }
+
+        await PluginHarness.Until(() => EventsSeen.Count(happened => happened is { Plugin: 0, Type: (ushort)PluginEventType.PlayerChatted }) == lines, "the plugin got every line");
+    }
+
+    /// <summary>Says that a plugin handled this many events and invokes, whatever it really got.</summary>
+    public void Claim(ushort plugin, ulong events, ulong invokes) => _childSide.Send(new Handled(plugin, events, invokes));
+
+    /// <summary>Says that a plugin hangs in this work.</summary>
+    public void SayStuck(ushort plugin, string what) => _childSide.Send(new Stuck(plugin, 30, what));
 
     private void Handled(ushort plugin, ulong events, ulong invokes)
     {
@@ -246,7 +294,7 @@ internal sealed class FakePluginProcess : IPluginChild, IFrameHandler
             _childSide.Send(new Register(FirstRegistration + plugin, plugin, asked));
         }
         else {
-            _childSide.Send(new PluginLoaded(plugin, true, ""));
+            _childSide.Send(new PluginLoaded(plugin, true, "", NotRegistered));
         }
     }
 

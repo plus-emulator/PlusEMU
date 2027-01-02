@@ -3,6 +3,7 @@ using Dapper;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using MySqlConnector;
 using Plus.Core.Composition;
@@ -49,10 +50,10 @@ public sealed class PluginStorageTests : IDisposable
 
         using var server = new MySqlConnection(_server);
         server.Execute($"CREATE DATABASE `{_schema}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-        var migration = MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Single(s => s.Id == "180_PluginStorage.sql");
+        var migrations = MigrationScripts.Load(typeof(SchemaMigrator).Assembly).Where(s => s.Id is "180_PluginStorage.sql" or "217_PluginWholeSaves.sql");
         using var db = Db();
 
-        foreach (var statement in SqlScript.Split(migration.Sql)) {
+        foreach (var statement in migrations.SelectMany(migration => SqlScript.Split(migration.Sql))) {
             db.Execute(statement);
         }
     }
@@ -701,6 +702,40 @@ public sealed class PluginStorageTests : IDisposable
     }
 
     [FoundationSchemaDatabaseFact]
+    public async Task AWholeSaveStoresNothingWhenARowIsRefused()
+    {
+        var storage = Storage();
+        await storage.DeclareAsync(Shop, [Progress]);
+        await storage.SavePlayerDataAsync(Shop, 3, [new PlayerDataRow(0, 2, true, [N(2), N(1), T("old")])], whole: true);
+
+        var refused = await storage.SavePlayerDataAsync(Shop, 4,
+            [new PlayerDataRow(0, 1, true, [N(1), N(10), T(new string('x', 256))]), new PlayerDataRow(0, 2, true, [N(2), N(20), T("fine")])], whole: true);
+        var leftOut = await storage.SavePlayerDataAsync(Shop, 5, [new PlayerDataRow(0, 2, true, [N(2), N(20), T("fine")])], [new RefusedRow(0, 9, "too large")], whole: true);
+
+        Assert.Equal([(0, 1)], refused.Select(row => ((int)row.Table, row.PlayerId)));
+        Assert.Equal([new RefusedRow(0, 9, "too large")], leftOut);
+        Assert.Equal((3ul, 3ul), (await storage.LastEventAsync(Shop), await storage.SavedEventAsync(Shop)));
+        Assert.Equal("old", Db().ExecuteScalar<string>("SELECT Title FROM plg_shop_progress WHERE PlayerId = 2"));
+        Assert.Equal(1, Db().ExecuteScalar<int>("SELECT COUNT(*) FROM plg_shop_progress"));
+    }
+
+    [FoundationSchemaDatabaseFact]
+    public async Task OnlyASaveWithEveryRowMovesTheSavedEvent()
+    {
+        var storage = Storage();
+        await storage.DeclareAsync(Shop, [Progress]);
+        Assert.Equal(0ul, await storage.SavedEventAsync(Shop));
+
+        await storage.SavePlayerDataAsync(Shop, 7, [new PlayerDataRow(0, 1, true, [N(1), N(10), T("a")])]);
+        await storage.SavePlayerDataAsync(Shop, 8, [new PlayerDataRow(0, 1, true, [N(1), N(long.MaxValue), T("a")])]);
+        await storage.SavePlayerDataAsync(Shop, 9, [], [new RefusedRow(0, 1, "too large")]);
+
+        Assert.Equal((9ul, 7ul), (await storage.LastEventAsync(Shop), await storage.SavedEventAsync(Shop)));
+        await storage.SavePlayerDataAsync(Shop, 0, []);
+        Assert.Equal((9ul, 7ul), (await Storage().LastEventAsync(Shop), await Storage().SavedEventAsync(Shop)));
+    }
+
+    [FoundationSchemaDatabaseFact]
     public async Task ASaveWithALowerEventNumberDoesNotTurnTheNumberBack()
     {
         var storage = Storage();
@@ -715,8 +750,7 @@ public sealed class PluginStorageTests : IDisposable
     [FoundationSchemaDatabaseFact]
     public async Task OpenTransactionsOfPluginsDoNotBlockTheRowsOfPlayers()
     {
-        var pooled = new MySqlConnectionStringBuilder(Connection()) { Pooling = true }.ConnectionString;
-        var storage = new PluginStorage(pooled, new PluginOptions { StoragePoolSize = 2 }, NullLogger<PluginStorage>.Instance, _clock);
+        var storage = Storage(new PluginOptions { StoragePoolSize = 2 });
         await storage.DeclareAsync(Shop, [Progress]);
 
         // Two open transactions hold every connection that the queries of plugins may use.
@@ -865,7 +899,7 @@ public sealed class PluginStorageTests : IDisposable
     }
 
     private PluginStorage Storage(PluginOptions? options = null) =>
-        new(Connection(), options ?? new PluginOptions(), NullLogger<PluginStorage>.Instance, _clock);
+        new(PluginTestDatabase.ConfigurationOf(_schema), Options.Create(options ?? new PluginOptions()), NullLogger<PluginStorage>.Instance, _clock);
 
     private async Task<PluginStorage> Declared(PluginOptions? options = null)
     {
@@ -886,9 +920,7 @@ public sealed class PluginStorageTests : IDisposable
         return storage;
     }
 
-    private string Connection() => new MySqlConnectionStringBuilder(_server!) { Database = _schema }.ConnectionString;
-
-    private MySqlConnection Db() => new(Connection());
+    private MySqlConnection Db() => new(new MySqlConnectionStringBuilder(_server!) { Database = _schema }.ConnectionString);
 
     private static async Task<string> Refused(Func<Task> action) => (await Assert.ThrowsAsync<PluginStorageException>(action)).Message;
 

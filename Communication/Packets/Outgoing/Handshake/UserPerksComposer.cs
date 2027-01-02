@@ -1,8 +1,9 @@
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Helpers;
 
 namespace Plus.Communication.Packets.Outgoing.Handshake;
 
-public class UserPerksComposer(bool cameraAllowed) : IServerPacket
+public class UserPerksComposer(bool cameraAllowed, HelperPerks helpers) : IServerPacket
 {
     public uint MessageId => ServerPacketHeader.UserPerksComposer;
 
@@ -15,14 +16,14 @@ public class UserPerksComposer(bool cameraAllowed) : IServerPacket
         // HABBO_CLUB_OFFER_BETA stays denied because this hotel has no Habbo Club offer.
         (string Code, string DenialKey, bool Allowed)[] perks =
         [
-            ("JUDGE_CHAT_REVIEWS", "requirement.unfulfilled.helper_level_6", true),
+            ("JUDGE_CHAT_REVIEWS", "requirement.unfulfilled.helper_level_6", helpers.CanReviewChats),
             ("NAVIGATOR_PHASE_TWO_2014", "", true),
             ("TRADE", "requirement.unfulfilled.citizenship_level_3", true),
-            ("CALL_ON_HELPERS", "", false),
+            ("CALL_ON_HELPERS", "", helpers.CanAsk),
             ("CITIZEN", "", true),
             ("BUILDER_AT_WORK", "requirement.unfulfilled.group_membership", false),
             ("HABBO_CLUB_OFFER_BETA", "", false),
-            ("USE_GUIDE_TOOL", "requirement.unfulfilled.helper_level_4", false),
+            ("USE_GUIDE_TOOL", "requirement.unfulfilled.helper_level_4", helpers.CanHelp),
             ("MOUSE_ZOOM", "", true),
             ("NAVIGATOR_ROOM_THUMBNAIL_CAMERA", "", cameraAllowed),
             ("VOTE_IN_COMPETITIONS", "requirement.unfulfilled.helper_level_2", true),

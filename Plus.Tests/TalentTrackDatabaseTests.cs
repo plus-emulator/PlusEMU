@@ -90,7 +90,7 @@ public sealed class TalentTrackDatabaseTests
             habbo.Client = client;
             var itemDefinitions = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((method, _) =>
                 method == "GetItemByName" ? gifts[0] : throw new InvalidOperationException(method));
-            var progression = new TalentTrackProgressionService(definitions, itemDefinitions, store, NullLogger<TalentTrackProgressionService>.Instance);
+            var progression = new TalentTrackProgressionService(definitions, itemDefinitions, store, HelperTalentTests.NoHelpers, NullLogger<TalentTrackProgressionService>.Instance);
             var badges = CatalogSnapshotTestSupport.Proxy<IBadgeManager>((method, _) =>
                 method == "PrepareReplacement" ? null : throw new InvalidOperationException(method));
             var messenger = CatalogSnapshotTestSupport.Proxy<Plus.HabboHotel.Friends.IMessengerDataLoader>((method, _) =>

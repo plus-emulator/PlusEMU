@@ -575,11 +575,29 @@ public static class ServerPacketHeader
     public const uint CancelMysteryBoxWaitComposer = 2638;
     public const uint GotMysteryBoxPrizeComposer = 3220;
 
+    public const uint TalentTrackLevelComposer = 3922;
+
+    public const uint GuideOnDutyStatusComposer = 225;
+    public const uint GuideSessionAttachedComposer = 706;
+    public const uint GuideSessionStartedComposer = 3514;
+    public const uint GuideSessionMessageComposer = 2964;
+    public const uint GuideSessionPartnerIsTypingComposer = 529;
+    public const uint GuideSessionRequesterRoomComposer = 3580;
+    public const uint GuideSessionInvitedToGuideRoomComposer = 3875;
+    public const uint GuideSessionEndedComposer = 3232;
+    public const uint GuideSessionDetachedComposer = 3194;
+    public const uint GuideSessionErrorComposer = 2032;
+    public const uint GuideTicketResolutionComposer = 3205;
+
+    public const uint ChatReviewSessionOfferedToGuideComposer = 904;
+    public const uint ChatReviewSessionStartedComposer = 3100;
+    public const uint ChatReviewSessionVotingStatusComposer = 2082;
+    public const uint ChatReviewSessionResultsComposer = 3378;
+    public const uint ChatReviewSessionDetachedComposer = 1776;
     // The line of a full room, and the players who only watch it.
     public const uint RoomQueueStatusComposer = 1828;
     public const uint YouAreSpectatorComposer = 2987;
     public const uint YouAreNotSpectatorComposer = 3438;
-
     public const uint RaidProtectionSettingsComposer = 2828;
     public const uint RaidProtectionSettingsResultComposer = 1665;
 

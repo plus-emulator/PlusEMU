@@ -91,7 +91,7 @@ public partial class PlacedFurniRoomTests
     }
 
     private static RoomEntryService Entry() =>
-        new(null!, TimeProvider.System, Proxy<IRoomPollService>((_, _) => null), EntryWordQuiz);
+        new(Proxy<Plus.HabboHotel.Quests.IQuestManager>((_, _) => null), TimeProvider.System, Proxy<IRoomPollService>((_, _) => null), EntryWordQuiz);
 
     // The room's own tick runs on another thread; here it lands between the start of the entry and the avatar joining the room.
     private sealed class TickBeforeEntry(Room room, IRoomEntryService entry) : IRoomEntryService

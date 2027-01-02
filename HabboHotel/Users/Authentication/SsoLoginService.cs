@@ -117,7 +117,7 @@ public sealed class SsoLoginService : ISsoLoginService
 
         if (error == null) {
             session.UpdateResumeState();
-            session.Send(new AuthenticationOkComposer(session.GetHabbo().Id, _newcomers?.LoginActions(session.GetHabbo())));
+            session.Send(new AuthenticationOkComposer(session.GetHabbo().Id, session.IsOlderClient ? null : _newcomers?.LoginActions(session.GetHabbo())));
 
             // TODO @80O: Move to individual incoming message handlers.
             session.Send(new AvatarEffectsComposer(_avatarEffects.Capture(session.GetHabbo())));

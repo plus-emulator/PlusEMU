@@ -8,6 +8,8 @@ namespace Plus.Communication.Packets.Incoming.Handshake;
 [NoAuthenticationRequired]
 public class ClientHelloEvent : IPacketEvent
 {
+    private const string OlderClientType = "HTML5";
+
     private readonly IRevisionsCache _revisionsCache;
     private readonly ILogger _logger;
 
@@ -33,6 +35,7 @@ public class ClientHelloEvent : IPacketEvent
 
         var revision = _revisionsCache.InternalRevision;
         session.Revision = revision;
+        session.IsOlderClient = clientType == OlderClientType;
 
         if (session.TryRecordRevisionSelection()) {
             _logger.LogInformation("Packet revision selected {revision}.", revision.Name);

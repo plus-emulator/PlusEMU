@@ -3,6 +3,7 @@ using Plus.Communication.Packets.Incoming.Rooms.Connection;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
+using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Games.Banzai;
 using Plus.HabboHotel.Rooms.Games.Teams;
@@ -159,8 +160,15 @@ public partial class PlacedFurniRoomTests
         var clock = new EntryClock();
         habbo.Effects = new Plus.HabboHotel.Users.Effects.EffectsComponent(clock);
         var polls = Proxy<IRoomPollService>((method, _) => method == nameof(IRoomPollService.Offer) ? null : throw new InvalidOperationException(method));
-        habbo.SetHotelServices(TestGameClientManager.Empty, null!, null, new RoomEntryService(null!, clock, polls, EntryWordQuiz));
         var events = new List<string>();
+        var quests = Proxy<IQuestManager>((method, args) =>
+        {
+            Assert.Equal(nameof(IQuestManager.ProgressUserQuest), method);
+            events.Add($"{args[1]}");
+
+            return null;
+        });
+        habbo.SetHotelServices(TestGameClientManager.Empty, null!, null, new RoomEntryService(quests, clock, polls, EntryWordQuiz));
         habbo.SetRoomVisitRecorder(new RecordingEntry(events), new TestRoomAchievements((_, group, _) => events.Add(group)));
         WithUnavailableRoomGame(() => Assert.True(habbo.EnterRoom(_room)));
         var admitted = _room.GetRoomUserManager().GetRoomUserByHabbo(7);
@@ -174,7 +182,7 @@ public partial class PlacedFurniRoomTests
             }
         });
 
-        Assert.Equal(["visit", "ACH_RoomEntry"], events);
+        Assert.Equal(["visit", "ACH_RoomEntry", nameof(QuestType.SocialVisit)], events);
         Assert.Equal(1, habbo.HabboStats.RoomVisits);
         Assert.Empty(_client.Sent);
         Assert.Same(_room, habbo.CurrentRoom);

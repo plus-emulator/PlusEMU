@@ -51,9 +51,9 @@ public sealed class PlayerReportTests
     }
 
     [Fact]
-    public void AMutedPlayerCannotReportUnlessTheHotelAllowsIt()
+    public void AMutedPlayerCanReportUnlessTheHotelRefusesIt()
     {
-        var world = new World(new() { ["moderation.info_url"] = "https://example.com/rules" });
+        var world = new World(new() { ["moderation.info_url"] = "https://example.com/rules", ["moderation.report.muted_players"] = "0" });
         world.Reporter.GetHabbo().TimeMuted = 60;
         world.Tickets.Submit(world.Reporter, new("He scams", 9, 2, 0, []));
         Assert.Equal(Payload(new CallForHelpDisabledNotifyComposer("https://example.com/rules")), Assert.Single(world.ReporterSent).Payload);

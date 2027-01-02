@@ -1,5 +1,6 @@
 using Plus.Communication.Packets.Incoming.Handshake;
 using Plus.Communication.Packets.Outgoing;
+using Plus.Core.Language;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Moderation;
 using Plus.HabboHotel.Users;
@@ -47,13 +48,15 @@ public sealed class ClientIdentityServiceTests
             return banned;
         });
 
-        new ClientIdentityService(moderation).SetMachineIdentity(client, "machine");
+        new ClientIdentityService(moderation, PlayerSanctionTests.Fake<ILanguageManager>((_, args) => args[0])).SetMachineIdentity(client, "machine");
 
         Assert.Equal(banned, disconnected);
         Assert.Equal(banned, client.Closed.IsCancellationRequested);
 
         if (banned) {
-            Assert.Empty(sent);
+            var notice = Assert.Single(sent);
+            Assert.Equal(ServerPacketHeader.UserBannedComposer, notice.Header);
+            Assert.Equal("moderation.ban.other_account", new Plus.Communication.Flash.FlashIncomingPacket { Buffer = notice.Payload }.ReadString());
         }
         else {
             var response = Assert.Single(sent);
@@ -68,7 +71,7 @@ public sealed class ClientIdentityServiceTests
     public void OnlyTheFirstMachineIdOfAConnectionIsRecordedAndEchoed()
     {
         var (client, sent) = HabbiconTestSupport.Client(null);
-        var service = new ClientIdentityService(NoBans());
+        var service = new ClientIdentityService(NoBans(), null!);
 
         service.SetMachineIdentity(client, "first");
         service.SetMachineIdentity(client, "second");
@@ -83,7 +86,7 @@ public sealed class ClientIdentityServiceTests
     {
         var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 1 });
 
-        new ClientIdentityService(NoBans()).SetMachineIdentity(client, "late");
+        new ClientIdentityService(NoBans(), null!).SetMachineIdentity(client, "late");
 
         Assert.Equal(string.Empty, client.MachineId);
         Assert.Empty(sent);
@@ -100,7 +103,7 @@ public sealed class ClientIdentityServiceTests
         var (client, sent) = HabbiconTestSupport.Client(null);
         var machineId = new string('A', length);
 
-        new ClientIdentityService(NoBans()).SetMachineIdentity(client, machineId);
+        new ClientIdentityService(NoBans(), null!).SetMachineIdentity(client, machineId);
 
         Assert.Equal(accepted ? new[] { machineId } : Array.Empty<string>(), Echoes(sent));
         Assert.Equal(accepted ? machineId : string.Empty, client.MachineId);
@@ -111,7 +114,7 @@ public sealed class ClientIdentityServiceTests
     public void IgnoredLongMachineIdLeavesRoomForAValidOne()
     {
         var (client, sent) = HabbiconTestSupport.Client(null);
-        var service = new ClientIdentityService(NoBans());
+        var service = new ClientIdentityService(NoBans(), null!);
 
         service.SetMachineIdentity(client, new string('A', 64));
         service.SetMachineIdentity(client, "valid");

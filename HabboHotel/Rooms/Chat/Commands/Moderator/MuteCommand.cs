@@ -8,6 +8,9 @@ namespace Plus.HabboHotel.Rooms.Chat.Commands.Moderator;
 
 internal class MuteCommand : ITargetChatCommand
 {
+    // A sanction counts in hours. A shorter mute only makes a room quiet.
+    private const int ShortestSanctionSeconds = 3600;
+
     private readonly IDatabase _database;
     private readonly IPlayerSanctionRecord? _sanctions;
     public string Key => "mute";
@@ -37,9 +40,14 @@ internal class MuteCommand : ITargetChatCommand
                 time = 600;
             }
 
+            time = Math.Min(time, int.MaxValue);
+
             using var connection = _database.Connection();
             ModerationCommandStore.Mute(connection, target.Id, time);
-            _sanctions?.Add(target.Id, SanctionStep.Mute(TimeSpan.FromSeconds(time)), "", session.GetHabbo().Username);
+
+            if (time >= ShortestSanctionSeconds) {
+                _sanctions?.Add(target.Id, SanctionStep.Mute(TimeSpan.FromSeconds(time)), "", session.GetHabbo().Username);
+            }
 
             if (target.Client != null) {
                 target.TimeMuted = time;

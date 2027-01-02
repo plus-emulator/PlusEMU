@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS `user_reports` (
 INSERT IGNORE INTO `server_settings` (`key`, `value`) VALUES
   ('moderation.sanction.ladder', 'ALERT,MUTE:1,BAN:18,BAN:168,BAN:720,BAN_PERMANENT'),
   ('moderation.sanction.probation_days', '30'),
-  ('moderation.report.muted_players', '0'),
+  ('moderation.report.muted_players', '1'),
   ('moderation.report.appeal_days', '180'),
   ('moderation.info_url', '');
 

@@ -119,8 +119,31 @@ public sealed class PlayerSanctionTests
             world.Record.Add(2, SanctionStep.Alert, "", "Staff");
         }
 
+        world.Clock.Advance(TimeSpan.FromMinutes(1));
         Assert.True(await world.Service.GiveNext(world.Staff, 2, topic, ""));
         Assert.Equal([expected], world.Done);
+    }
+
+    [Fact]
+    public async Task ASecondClickDoesNotGiveTheNextMeasure()
+    {
+        var world = new World();
+        world.Record.Add(2, SanctionStep.Alert, "", "Staff");
+        Assert.True(await world.Service.GiveNext(world.Staff, 2, 12, ""));
+        Assert.Empty(world.Done);
+        world.Clock.Advance(TimeSpan.FromSeconds(5));
+        Assert.True(await world.Service.GiveNext(world.Staff, 2, 12, ""));
+        Assert.Equal(["mute 2 60 Be nice."], world.Done);
+    }
+
+    [Fact]
+    public void ASanctionThatStaffTookBackDoesNotCount()
+    {
+        var world = new World();
+        world.Record.Add(2, SanctionStep.Alert, "", "Staff");
+        world.Record.Add(2, new(SanctionKind.Mute, 1), "", "Staff");
+        world.Record.End(2, SanctionKind.Mute);
+        Assert.Equal(new SanctionStep(SanctionKind.Mute, 1), world.Record.Next(2, SanctionStep.Alert));
     }
 
     [Fact]
@@ -148,6 +171,10 @@ public sealed class PlayerSanctionTests
         Assert.Equal([7], store.PlayersOnProbation([7, 8], Now.AddDays(1)));
         Assert.Empty(store.PlayersOnProbation([7, 8], Now.AddDays(3)));
         Assert.Empty(store.OnProbation(7, Now.AddDays(3)));
+        Assert.Equal(Now.AddHours(1), store.LastGivenAt(7));
+        Assert.Null(store.LastGivenAt(8));
+        store.End(7, SanctionKind.BanPermanent, Now.AddHours(2));
+        Assert.Equal([new(SanctionKind.TradeLock, 24)], store.OnProbation(7, Now.AddHours(2)).Select(sanction => sanction.Step));
 
         return Task.CompletedTask;
     });
@@ -226,6 +253,8 @@ public sealed class PlayerSanctionTests
             [.. Rows.Where(row => row.UserId == userId && row.Sanction.ProbationEndsAt > now).Select(row => row.Sanction)];
         public IReadOnlySet<int> PlayersOnProbation(IReadOnlyCollection<int> userIds, DateTimeOffset now) =>
             userIds.Where(id => OnProbation(id, now).Count > 0).ToHashSet();
+        public void End(int userId, SanctionKind kind, DateTimeOffset now) => Rows.RemoveAt(Rows.FindIndex(row => row.UserId == userId && row.Sanction.Step.Kind == kind));
+        public DateTimeOffset? LastGivenAt(int userId) => Rows.Where(row => row.UserId == userId).Select(row => (DateTimeOffset?)row.Sanction.CreatedAt).Max();
     }
 
     internal static T Fake<T>(Func<string, object?[], object?> call) where T : class

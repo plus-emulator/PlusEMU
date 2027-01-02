@@ -116,7 +116,7 @@ public sealed class ModeratorTicketService(IModerationManager moderation, IGameC
     {
         var sender = client.GetHabbo();
 
-        if (sender.TimeMuted > 0 && settings?.TryGetValue("moderation.report.muted_players") != "1") {
+        if (sender.TimeMuted > 0 && settings?.TryGetValue("moderation.report.muted_players") == "0") {
             client.Send(new CallForHelpDisabledNotifyComposer(settings?.TryGetValue("moderation.info_url", "") ?? ""));
 
             return;

@@ -16,6 +16,11 @@ public interface IPlayerSanctionStore
 
     /// <summary>The players of the list who have a sanction whose probation still runs.</summary>
     IReadOnlySet<int> PlayersOnProbation(IReadOnlyCollection<int> userIds, DateTimeOffset now);
+
+    DateTimeOffset? LastGivenAt(int userId);
+
+    /// <summary>Ends the probation of the newest running sanction of the kind, so that it no longer counts.</summary>
+    void End(int userId, SanctionKind kind, DateTimeOffset now);
 }
 
 public sealed class PlayerSanctionStore(IDatabase database) : IPlayerSanctionStore
@@ -59,5 +64,19 @@ public sealed class PlayerSanctionStore(IDatabase database) : IPlayerSanctionSto
 
         return connection.Query<int>("SELECT DISTINCT user_id FROM user_sanctions WHERE user_id IN @userIds AND probation_ends_at > @now",
             new { userIds, now = now.UtcDateTime }).ToHashSet();
+    }
+
+    public DateTimeOffset? LastGivenAt(int userId)
+    {
+        using var connection = database.Connection();
+
+        return connection.ExecuteScalar<DateTimeOffset?>("SELECT MAX(created_at) FROM user_sanctions WHERE user_id = @userId", new { userId });
+    }
+
+    public void End(int userId, SanctionKind kind, DateTimeOffset now)
+    {
+        using var connection = database.Connection();
+        connection.Execute("UPDATE user_sanctions SET probation_ends_at = @now WHERE user_id = @userId AND kind = @kind AND probation_ends_at > @now ORDER BY id DESC LIMIT 1",
+            new { userId, kind = new SanctionStep(kind).Name, now = now.UtcDateTime });
     }
 }

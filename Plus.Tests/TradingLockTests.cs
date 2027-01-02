@@ -25,10 +25,21 @@ public class TradingLockTests
             TradingLockCount = 2
         };
 
-        new ModeratorUserInfoComposer(data, true, now).Compose(packet);
+        new ModeratorUserInfoComposer(data, null, true, now).Compose(packet);
 
         Assert.Equal(new object[] { 42, "target", "figure", 1440, 0, true, 0, 0, 0, 0, 2,
-            "03/01/2042 10:00:00", "", 0, 0, "user@example.com", "" }, packet.Writes);
+            "03/01/2042 10:00:00", "", 0, 0, "user@example.com", "", "", 0 }, packet.Writes);
+    }
+
+    [Fact]
+    public void ModeratorInfoTellsWhenTheLastSanctionWas()
+    {
+        var now = new DateTimeOffset(2042, 1, 5, 12, 30, 0, TimeSpan.Zero);
+        var packet = new HabbiconTestSupport.RecordingPacket();
+
+        new ModeratorUserInfoComposer(new ModerationUserData(), now.AddHours(-50), false, now).Compose(packet);
+
+        Assert.Equal(new object[] { "03/01/2042 10:30:00", 50 }, packet.Writes.TakeLast(2));
     }
 
     [Theory]

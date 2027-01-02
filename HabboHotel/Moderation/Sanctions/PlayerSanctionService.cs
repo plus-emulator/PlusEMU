@@ -28,6 +28,9 @@ public sealed class PlayerSanctionService(IPlayerSanctionRecord record, IModerat
     private const int HoursInDay = 24;
     private const int SecondsInHour = 3600;
 
+    // A second click on the button must not give the next measure as well.
+    private static readonly TimeSpan RepeatPause = TimeSpan.FromSeconds(5);
+
     public void ShowOwn(GameClient session)
     {
         var userId = session.GetHabbo().Id;
@@ -52,6 +55,10 @@ public sealed class PlayerSanctionService(IPlayerSanctionRecord record, IModerat
     {
         if (Topic(topicId) is not { } topic || access?.Outranks(staff.GetHabbo().Id, userId) == false) {
             return false;
+        }
+
+        if (record.OnProbation(userId).FirstOrDefault() is { } last && last.AddedBy == staff.GetHabbo().Username && clock.GetUtcNow() - last.CreatedAt < RepeatPause) {
+            return true;
         }
 
         var step = record.Next(userId, StepOf(topic));

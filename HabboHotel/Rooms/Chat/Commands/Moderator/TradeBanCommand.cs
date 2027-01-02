@@ -26,6 +26,7 @@ internal class TradeBanCommand(ITradingLockService tradingLocks, IPlayerSanction
 
         if (days == 0) {
             tradingLocks.Clear(target.Id);
+            sanctions?.End(target.Id, SanctionKind.TradeLock);
             target.TradingLockExpiresAt = null;
             target.Client?.SendNotification("Your outstanding trade ban has been removed.");
             session.SendWhisper($"You have successfully removed {target.Username}'s trade ban.");

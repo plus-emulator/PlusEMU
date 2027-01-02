@@ -12,6 +12,9 @@ public interface IPlayerSanctionRecord
     void Add(int userId, SanctionStep step, string reason, string addedBy);
     IReadOnlyList<PlayerSanction> OnProbation(int userId);
     SanctionStep Next(int userId, SanctionStep topic);
+
+    /// <summary>Forgets the newest sanction of the kind, because staff took it back.</summary>
+    void End(int userId, SanctionKind kind);
 }
 
 public sealed class PlayerSanctionRecord(IPlayerSanctionStore store, ISettingsManager settings, TimeProvider clock) : IPlayerSanctionRecord
@@ -32,4 +35,6 @@ public sealed class PlayerSanctionRecord(IPlayerSanctionStore store, ISettingsMa
 
     public SanctionStep Next(int userId, SanctionStep topic) =>
         SanctionLadder.Parse(settings.TryGetValue("moderation.sanction.ladder")).Next(OnProbation(userId).Count, topic);
+
+    public void End(int userId, SanctionKind kind) => store.End(userId, kind, clock.GetUtcNow());
 }

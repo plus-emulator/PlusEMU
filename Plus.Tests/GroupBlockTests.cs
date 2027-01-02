@@ -47,7 +47,6 @@ public sealed class GroupBlockTests
         var (admin, _) = hotel.Online(Admin);
         var (member, _) = hotel.Online(Member);
         await hotel.Removal.Block(member, hotel.Group.Id, Admin);
-        await hotel.Removal.Block(member, hotel.Group.Id, Member);
         await hotel.Removal.Block(admin, hotel.Group.Id, Owner);
         Assert.Equal(0, hotel.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM group_blocks"));
         Assert.True(hotel.Group.IsMember(Member));

@@ -8,11 +8,13 @@ using Plus.Database;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Camera;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Helpers;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Rooms.Chat.Styles;
 using Plus.HabboHotel.Subscriptions;
+using Plus.HabboHotel.Talents;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.Utilities;
 
@@ -54,7 +56,8 @@ public sealed class UserProfileService(
     IQuestManager questManager,
     IWordFilterManager wordFilterManager,
     IDatabase database, TimeProvider clock, IChatStyleManager styles,
-    IRewardTrackManager rewardTrackManager, IAccountSessionGate accountSessionGate, ISettingsManager settings) : IUserProfileService
+    IRewardTrackManager rewardTrackManager, IAccountSessionGate accountSessionGate, ISettingsManager settings,
+    ITalentTrackManager talents) : IUserProfileService
 {
     public void ApplyMannequin(GameClient session, FigureUpdateRequest request)
     {
@@ -93,7 +96,8 @@ public sealed class UserProfileService(
     {
         session.Send(new UserObjectComposer(UserObjectSnapshot.Capture(session.GetHabbo())));
         // The client only shows the toolbar camera when this perk is allowed.
-        session.Send(new UserPerksComposer(CameraAccess.HasPermission(settings, session.GetHabbo())));
+        session.Send(new UserPerksComposer(CameraAccess.HasPermission(settings, session.GetHabbo()),
+            HelperPerks.Of(session.GetHabbo(), settings, talents.GetLevels(), achievementManager.Achievements)));
     }
 
     public async Task SetChatPreference(GameClient session, bool enabled)

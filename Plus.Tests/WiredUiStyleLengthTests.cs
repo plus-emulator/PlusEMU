@@ -22,7 +22,7 @@ public sealed class WiredUiStyleLengthTests
         HabbiconTestSupport.Incoming(true, false, true, 0, false, true, style);
 
     private static UserProfileService Profiles(IDatabase database) =>
-        new(null!, null!, null!, null!, database, TimeProvider.System, null!, null!, null!, null!);
+        new(null!, null!, null!, null!, database, TimeProvider.System, null!, null!, null!, null!, null!);
 
     [Theory]
     [InlineData(31)]

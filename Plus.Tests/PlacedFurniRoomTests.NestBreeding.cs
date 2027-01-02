@@ -88,6 +88,7 @@ public partial class PlacedFurniRoomTests
         Assert.True(world.Service.Wait(_room, world.Nest, world.First));
         Assert.Empty(_client.Sent);
 
+        _client.GetHabbo().CurrentRoom = _room;
         Assert.True(_room.GetRoomUserManager().AddAvatarToRoom(_client));
         _client.Sent.Clear();
         Assert.True(world.Service.Wait(_room, world.Nest, world.First));

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Reflection;
 using System.Text;
 using Plus.Communication.Packets.Incoming.Navigator;
 using Plus.Communication.Packets.Incoming.Rooms.Session;
@@ -175,6 +176,7 @@ public partial class PlacedFurniRoomTests
         visitor.GetHabbo().WordFilter = new(["pumpkin"]);
         _room.WordFilterList = [];
         var speaker = _room.GetRoomUserManager().GetRoomUserByHabbo(Inside().GetHabbo().Id)!;
+        typeof(RoomUser).GetField("_chatEmotions", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(speaker, new TestChatEmotions());
 
         speaker.OnChat(0, "a pumpkin here", false);
 

@@ -39,6 +39,18 @@ public sealed class PlayerReportTests
     }
 
     [Fact]
+    public void AForwardedCaseIsKeptAsAReportOfItsSender()
+    {
+        var world = new World();
+        world.Tickets.Forward(new(world.Reporter.GetHabbo(), 2, "Player2", 9, " Bullying ", 0, ["line"]));
+        var report = Assert.Single(world.Store.Added);
+        Assert.Equal((3, 1, 9, 2, "Player2", "Bullying"), (report.UserId, report.Source, report.TopicId, report.ReportedId, report.ReportedName, report.Message));
+        world.Tickets.Pick(world.Staff, 1);
+        world.Tickets.Close(world.Staff, 1, SupportTicketResult.Resolved);
+        Assert.Equal(["decide 1 True"], world.Store.Done);
+    }
+
+    [Fact]
     public void AMutedPlayerCannotReportUnlessTheHotelAllowsIt()
     {
         var world = new World(new() { ["moderation.info_url"] = "https://example.com/rules" });

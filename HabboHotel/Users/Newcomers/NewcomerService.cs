@@ -14,6 +14,9 @@ namespace Plus.HabboHotel.Users.Newcomers;
 [Singleton]
 public interface INewcomerService
 {
+    /// <summary>Whether the hotel leads new players through their first days.</summary>
+    bool IsEnabled { get; }
+
     /// <summary>The screens the client opens before the hotel.</summary>
     IReadOnlyList<LoginAction> LoginActions(Habbo habbo);
 
@@ -25,6 +28,9 @@ public interface INewcomerService
     void FinishStyle(Habbo habbo);
 
     Task SelectRoom(GameClient session, string type);
+
+    /// <summary>The room where new players meet others, or null when nobody is in the hotel.</summary>
+    uint? FindLobby();
 }
 
 public sealed class NewcomerService(INewcomerStore store, IRoomManager rooms, IRoomDataLoader roomData, IItemDataManager items, ISettingsManager settings,
@@ -33,8 +39,9 @@ public sealed class NewcomerService(INewcomerStore store, IRoomManager rooms, IR
     private const string FlowSetting = "newcomers.flow_enabled";
     private const string BeginnerHoursSetting = "newcomers.beginner_hours";
     private const string NewHoursSetting = "newcomers.new_hours";
+    private const string LobbyRoomSetting = "newcomers.lobby_room";
 
-    private bool IsEnabled => settings.GetOptionalValue(FlowSetting) != "0";
+    public bool IsEnabled => settings.GetOptionalValue(FlowSetting) != "0";
 
     public IReadOnlyList<LoginAction> LoginActions(Habbo habbo)
     {
@@ -88,6 +95,8 @@ public sealed class NewcomerService(INewcomerStore store, IRoomManager rooms, IR
         session.Send(new SelectInitialRoomComposer(roomId));
         session.Send(new FlatCreatedComposer(roomId, Fill(room.RoomName, habbo)));
     }
+
+    public uint? FindLobby() => uint.TryParse(settings.GetOptionalValue(LobbyRoomSetting), out var room) && room > 0 ? room : rooms.TryGetRandomLoadedRoom()?.Id;
 
     private uint? Create(Habbo habbo, NewcomerRoom room)
     {

@@ -6,6 +6,7 @@ using Plus.HabboHotel.Users.Badges;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Catalog.BuildersClub;
+using Plus.HabboHotel.Rooms.Raids;
 
 namespace Plus.HabboHotel.Users.UserData;
 
@@ -25,8 +26,9 @@ public class UserDataFactory : IUserDataFactory
     private readonly IBuildersClubService? _buildersClub;
     private readonly IRoomEntryService? _roomEntry;
     private readonly IRoomDataLoader? _roomData;
+    private readonly IRaidProtectionService? _raids;
 
-    public UserDataFactory(BadgeManager badgeManager, IDatabase database, IEnumerable<IUserDataLoadingTask> userDataLoadingTasks, IUserPersistenceService persistence, IUserComponentLoader components, Clothing.IClothingStore clothingStore, IRoomVisitRecorder roomVisits, TimeProvider time, IAchievementManager achievements, IGameClientManager clients, IRoomManager rooms, IBuildersClubService? buildersClub = null, IRoomEntryService? roomEntry = null, IRoomDataLoader? roomData = null)
+    public UserDataFactory(BadgeManager badgeManager, IDatabase database, IEnumerable<IUserDataLoadingTask> userDataLoadingTasks, IUserPersistenceService persistence, IUserComponentLoader components, Clothing.IClothingStore clothingStore, IRoomVisitRecorder roomVisits, TimeProvider time, IAchievementManager achievements, IGameClientManager clients, IRoomManager rooms, IBuildersClubService? buildersClub = null, IRoomEntryService? roomEntry = null, IRoomDataLoader? roomData = null, IRaidProtectionService? raids = null)
     {
         _badgeManager = badgeManager;
         _database = database;
@@ -42,6 +44,7 @@ public class UserDataFactory : IUserDataFactory
         _buildersClub = buildersClub;
         _roomEntry = roomEntry;
         _roomData = roomData;
+        _raids = raids;
     }
 
     public async Task<Habbo?> Create(int userId, CancellationToken cancellationToken = default)
@@ -113,7 +116,7 @@ public class UserDataFactory : IUserDataFactory
         var habbo = users.SingleOrDefault();
         habbo?.Currencies.Load(UserCurrencyStore.Load(connection, userId));
         habbo?.SetRoomVisitRecorder(_roomVisits, _achievements);
-        habbo?.SetHotelServices(_clients, _rooms, _buildersClub, _roomEntry, _roomData);
+        habbo?.SetHotelServices(_clients, _rooms, _buildersClub, _roomEntry, _roomData, _raids);
 
         return habbo;
     }

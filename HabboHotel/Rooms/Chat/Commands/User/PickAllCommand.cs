@@ -30,7 +30,7 @@ internal class PickAllCommand : IChatCommand
         }
 
         // A Builders Club furni has no inventory to go to; :pickallbc returns it to the warehouse.
-        var items = room.GetRoomItemHandler().GetWallAndFloor.Where(item => !item.IsTemporary && !item.IsBuildersClub && item.UserId == habbo.Id).ToArray();
+        var items = room.GetRoomItemHandler().GetWallAndFloor.Where(item => !item.IsTemporary && !item.IsBuildersClub && item.SpaceRent == null && item.UserId == habbo.Id).ToArray();
         var handler = room.GetRoomItemHandler();
 
         if (!handler.TryReserveTransfers(items, out var transfer)) {

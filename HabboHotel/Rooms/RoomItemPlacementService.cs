@@ -8,9 +8,11 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Plugins;
+using Plus.HabboHotel.Items.Rentals;
 using Plus.HabboHotel.Items.Wired.Modern.Actions;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Rooms.RentableSpaces;
 using Plus.HabboHotel.Users.Inventory;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.Plugins;
@@ -62,7 +64,8 @@ public enum FurniRefusal
 }
 
 public sealed class RoomItemPlacementService(ISettingsManager settings, IAchievementManager achievements,
-    IRewardTrackManager rewardTracks, IQuestManager quests, ILogger<RoomItemPlacementService> logger) : IRoomItemPlacementService
+    IRewardTrackManager rewardTracks, IQuestManager quests, ILogger<RoomItemPlacementService> logger,
+    IFurniRentalService? rentals = null, IRentableSpaceService? spaces = null, TimeProvider? clock = null) : IRoomItemPlacementService
 {
     public void Place(Room room, GameClient session, string rawData)
     {
@@ -92,8 +95,10 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
     private FurniRefusal Place(Room room, GameClient session, uint itemId, string[] data, PluginPlacement? plugin)
     {
         var hasRights = room.CheckRights(session, false, true);
+        // A plugin places furni with the rights of the player in the room, not with a rent.
+        var rentedSpace = plugin == null ? RentedSpace(room, session) : null;
 
-        if (!hasRights) {
+        if (!hasRights && rentedSpace == null) {
             return FurniRefusal.NoRights;
         }
 
@@ -111,7 +116,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
 
         using var placement = room.GetRoomItemHandler().BeginPlacement();
 
-        if (!placement.Allowed || !inventoryItem.TryReserve()) {
+        if (!placement.Allowed || inventoryItem.Rental is { IsOver: true } || !inventoryItem.TryReserve()) {
             return FurniRefusal.Ignored;
         }
 
@@ -122,12 +127,18 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                 return FurniRefusal.Ignored;
             }
 
-            return PlaceReserved(room, session, data, plugin, inventory, inventoryItem);
+            return PlaceReserved(room, session, data, plugin, inventory, inventoryItem, new(hasRights, rentedSpace));
         }
         finally {
             inventoryItem.ReleaseReservation();
         }
     }
+
+    /// <summary>Where the player may place: in the whole room with rights, and in the space that the player rents.</summary>
+    private readonly record struct PlacementRight(bool WholeRoom, Item? RentedSpace);
+
+    private Item? RentedSpace(Room room, GameClient session) => spaces == null ? null
+        : RentableSpace.RentedBy(room, session.GetHabbo().Id, (clock ?? TimeProvider.System).GetUtcNow());
 
     private int PlacementLimit => Convert.ToInt32(settings.TryGetValue("room.item.placement_limit"));
 
@@ -162,10 +173,11 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
     }
 
-    private FurniRefusal PlaceReserved(Room room, GameClient session, string[] data, PluginPlacement? plugin, InventoryComponent inventory, InventoryItem inventoryItem)
+    private FurniRefusal PlaceReserved(Room room, GameClient session, string[] data, PluginPlacement? plugin, InventoryComponent inventory, InventoryItem inventoryItem,
+        PlacementRight right)
     {
         if (!Music.RoomMusicDefinition.IsPlayer(inventoryItem.Definition)) {
-            return PlaceReservedCore(room, session, data, plugin, inventory, inventoryItem);
+            return PlaceReservedCore(room, session, data, plugin, inventory, inventoryItem, right);
         }
 
         if (!room.Music.TryBeginPlacement()) {
@@ -173,14 +185,15 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         }
 
         try {
-            return PlaceReservedCore(room, session, data, plugin, inventory, inventoryItem);
+            return PlaceReservedCore(room, session, data, plugin, inventory, inventoryItem, right);
         }
         finally {
             room.Music.EndPlacement();
         }
     }
 
-    private FurniRefusal PlaceReservedCore(Room room, GameClient session, string[] data, PluginPlacement? plugin, InventoryComponent inventory, InventoryItem inventoryItem)
+    private FurniRefusal PlaceReservedCore(Room room, GameClient session, string[] data, PluginPlacement? plugin, InventoryComponent inventory, InventoryItem inventoryItem,
+        PlacementRight right)
     {
         var itemId = inventoryItem.Id;
         var item = inventoryItem.ToRoomObject(session.GetHabbo());
@@ -243,6 +256,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
         if (!item.IsWallItem) {
             int x, y, rotation;
             double height;
+            Item? space = null;
 
             if (plugin != null) {
                 (x, y, rotation) = (plugin.X, plugin.Y, plugin.Rotation);
@@ -266,6 +280,11 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                 }
 
                 height = BuildHeight(room, session, item, x, y, rotation);
+                space = right.RentedSpace is { } rented && RentableSpace.Allows(item.Definition) && RentableSpace.Covers(rented, item.Definition, x, y, rotation) ? rented : null;
+
+                if (!right.WholeRoom && space == null) {
+                    return FurniRefusal.NoRights;
+                }
 
                 if (!MayPlaceFloor(room, session, item, x, y, rotation, height)) {
                     return FurniRefusal.NotHere;
@@ -277,9 +296,19 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                 room.AddTent(item.Id);
             }
 
-            if (!room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true, height: height, tellPlugins: plugin == null)) {
+            bool Put() => room.GetRoomItemHandler().SetFloorItem(session, item, x, y, rotation, true, false, true, height: height, tellPlugins: plugin == null);
+
+            item.RentedSpaceId = space?.Id ?? 0;
+
+            if (space == null ? !Put() : !spaces!.WhileRented(space, item.UserId, itemId, Put)) {
                 return FurniRefusal.NotHere;
             }
+
+            if (space == null && right.RentedSpace != null) {
+                spaces!.Forget(item);
+            }
+
+            rentals?.Placed(item);
 
             inventory.Furniture.RemoveItem(itemId);
             session.Send(new FurniListRemoveComposer(itemId));
@@ -308,6 +337,10 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.None;
         }
 
+        if (!right.WholeRoom) {
+            return FurniRefusal.NoRights;
+        }
+
         var correctedData = new string[data.Length - 1];
 
         for (var i = 1; i < data.Length; i++) {
@@ -332,6 +365,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                 return FurniRefusal.Ignored;
             }
 
+            rentals?.Placed(item);
             inventory.Furniture.RemoveItem(itemId);
             session.Send(new FurniListRemoveComposer(itemId));
 
@@ -474,9 +508,56 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return FurniRefusal.NotInRoom;
         }
 
+        Item? item = room.GetRoomItemHandler().GetItem(itemId);
+
+        if (item is { RentedSpaceId: > 0 } && room.GetRoomItemHandler().GetItem(item.RentedSpaceId) is { SpaceRent: { } rent } space) {
+            return MoveInSpace(room, session, item, space, rent, x, y, rotation, byPlugin, state, pluginHeight);
+        }
+
+        if (item is { SpaceRent: not null } && room.CheckRights(session, false, true)) {
+            ShowWhereItIs(room, item);
+
+            if (!byPlugin) {
+                session.Send(new RoomNotificationComposer("furni_placement_error", "message", RentableSpace.AlreadyRentedText));
+            }
+
+            return FurniRefusal.NotHere;
+        }
+
+        return Move(room, session, itemId, x, y, rotation, byPlugin, false, state, pluginHeight);
+    }
+
+    // The furni of a renter stays inside the rented space, whoever moves it, so that the end of the rent takes it out of the room.
+    private FurniRefusal MoveInSpace(Room room, GameClient session, Item item, Item space, RentableSpaceRent rent, int x, int y, int rotation, bool byPlugin, string state, double? pluginHeight)
+    {
+        var mine = !byPlugin && item.UserId == session.GetHabbo().Id && rent.RenterId == item.UserId && !rent.IsOver((clock ?? TimeProvider.System).GetUtcNow());
+
+        if (!mine && !room.CheckRights(session, false, true)) {
+            return FurniRefusal.NoRights;
+        }
+
+        if (!RentableSpace.Covers(space, item.Definition, x, y, rotation)) {
+            ShowWhereItIs(room, item);
+
+            if (!byPlugin) {
+                session.Send(new RoomNotificationComposer("furni_placement_error", "message", "${room.error.cant_set_item}"));
+            }
+
+            return FurniRefusal.NotHere;
+        }
+
+        // The end of the rent waits for a move that runs.
+        lock (space) {
+            return Move(room, session, item.Id, x, y, rotation, byPlugin, mine, state, pluginHeight);
+        }
+    }
+
+    /// <param name="inOwnSpace">True when a renter moves a furni inside the rented space, which needs no rights in the room.</param>
+    private FurniRefusal Move(Room room, GameClient session, uint itemId, int x, int y, int rotation, bool byPlugin, bool inOwnSpace, string state, double? pluginHeight)
+    {
         Item? item;
 
-        if (room.Group != null) {
+        if (!inOwnSpace && room.Group != null) {
             if (!room.CheckRights(session, false, true)) {
                 item = room.GetRoomItemHandler().GetItem(itemId);
 
@@ -491,10 +572,8 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                 return FurniRefusal.NoRights;
             }
         }
-        else {
-            if (!room.CheckRights(session)) {
-                return FurniRefusal.NoRights;
-            }
+        else if (!inOwnSpace && !room.CheckRights(session)) {
+            return FurniRefusal.NoRights;
         }
 
         item = room.GetRoomItemHandler().GetItem(itemId);

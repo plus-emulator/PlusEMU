@@ -16,7 +16,7 @@ public static class RoomEngineSerializers
         packet.WriteString(item.Height);
         packet.WriteInteger(item.FloorExtra);
         FurnitureDataSerializer.Write(packet, item.Data, item.UniqueNumber, item.UniqueSeries);
-        packet.WriteInteger(-1);
+        packet.WriteInteger(item.SecondsToExpiration);
         packet.WriteInteger(item.UseButton);
         packet.WriteInteger(item.UserId);
     }
@@ -27,7 +27,7 @@ public static class RoomEngineSerializers
         packet.WriteInteger(item.SpriteId);
         packet.WriteString(item.WallCoordinates);
         packet.WriteString(item.WallData);
-        packet.WriteInteger(-1);
+        packet.WriteInteger(item.SecondsToExpiration);
         packet.WriteInteger(item.UseButton);
         packet.WriteInteger(item.UserId);
     }

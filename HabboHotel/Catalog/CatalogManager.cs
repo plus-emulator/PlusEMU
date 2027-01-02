@@ -8,6 +8,7 @@ using Plus.HabboHotel.Catalog.Marketplace;
 using Plus.HabboHotel.Catalog.Pets;
 using Plus.HabboHotel.Catalog.Vouchers;
 using Plus.HabboHotel.Items;
+using Plus.HabboHotel.Items.Rentals;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Catalog;
@@ -27,13 +28,16 @@ public class CatalogManager : ICatalogManager, IStartable
     private readonly IPetRaceManager _petRaceManager;
     private readonly IVoucherManager _voucherManager;
     private readonly IItemDataManager _itemDataManager;
+    private readonly ICatalogOfferTermsStore? _offerTerms;
 
-    public CatalogManager(IMarketplaceManager marketplace, IPetRaceManager petRaceManager, IVoucherManager voucherManager, IDatabase database, ILogger<CatalogManager> logger, IItemDataManager itemDataManager)
+    public CatalogManager(IMarketplaceManager marketplace, IPetRaceManager petRaceManager, IVoucherManager voucherManager, IDatabase database, ILogger<CatalogManager> logger, IItemDataManager itemDataManager,
+        ICatalogOfferTermsStore? offerTerms = null)
     {
         _marketplace = marketplace;
         _petRaceManager = petRaceManager;
         _voucherManager = voucherManager;
         _itemDataManager = itemDataManager;
+        _offerTerms = offerTerms;
         _database = database;
         _logger = logger;
     }
@@ -129,6 +133,7 @@ public class CatalogManager : ICatalogManager, IStartable
             "o.`cost_points` AS `CostPoints`, o.`points_type` AS `PointsType`, o.`club_level` AS `ClubLevel`, o.`bulk_purchase` AS `BulkPurchase`, o.`enabled`, " +
             "o.`preview_image` AS `PreviewImage`, COALESCE(l.`stack`, 0) AS `LimitedStack`, COALESCE(l.`sold`, 0) AS `LimitedSold` " +
             "FROM `catalog_offers` o LEFT JOIN `catalog_offer_limited` l ON l.`offer_id` = o.`id`");
+        var terms = _offerTerms == null ? CatalogOfferTerms.None : await _offerTerms.Load();
         var offers = new Dictionary<int, CatalogOffer>();
 
         foreach (var row in rows) {
@@ -149,6 +154,15 @@ public class CatalogManager : ICatalogManager, IStartable
                 continue;
             }
 
+            var rentalSeconds = terms.RentalSeconds.GetValueOrDefault(row.Id);
+
+            // Never sold for good at the price of a rent.
+            if (rentalSeconds > 0 && !(offerProducts is [{ Type: CatalogProductType.Furni, Amount: 1, Definition: { } rented }]
+                && row.LimitedStack == 0 && FurniRental.CanRent(rented))) {
+                _logger.LogError("Skipped catalog offer #{Id}: a rent offer has one plain furni and is not limited", row.Id);
+                continue;
+            }
+
             offers.Add(row.Id, new CatalogOffer
             {
                 Id = row.Id,
@@ -162,6 +176,8 @@ public class CatalogManager : ICatalogManager, IStartable
                 PreviewImage = row.PreviewImage,
                 LimitedStack = row.LimitedStack,
                 LimitedSells = row.LimitedSold,
+                RentalSeconds = rentalSeconds,
+                Release = terms.Releases.GetValueOrDefault(row.Id),
                 Products = offerProducts
             });
         }

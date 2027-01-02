@@ -1,3 +1,4 @@
+using Plus.HabboHotel.Catalog.LimitedSales;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users;
@@ -76,6 +77,16 @@ public sealed class CatalogOffer
     public IReadOnlyList<CatalogProduct> Products { get; set; } = [];
 
     public bool IsLimited => LimitedStack > 0;
+
+    // Null when a limited offer is sold at once to whoever is first.
+    public LimitedRelease? Release { get; set; }
+
+    public bool IsShownAt(DateTimeOffset now) => Enabled && !(Release?.At > now);
+
+    // How long one payment rents the furni; 0 when the offer sells it.
+    public int RentalSeconds { get; set; }
+
+    public bool IsRental => RentalSeconds > 0;
 
     // What the offer sells besides badges given with it; a badge-only offer sells its badge.
     public CatalogProduct Product => Products.FirstOrDefault(product => product.Type != CatalogProductType.Badge) ?? Products[0];

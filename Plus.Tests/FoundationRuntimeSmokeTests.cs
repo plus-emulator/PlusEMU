@@ -59,6 +59,8 @@ public sealed class FoundationRuntimeSmokeTests(ITestOutputHelper output)
     {
         await FoundationRuntimeDatabase.Run(async (database, connection) =>
         {
+            RentalTestSupport.Migrate(connection);
+            RentalTestSupport.Apply(connection, "225_LimitedRaffles.sql");
             Seed(connection);
             using var runtime = new Runtime(database);
             var services = runtime.Services;

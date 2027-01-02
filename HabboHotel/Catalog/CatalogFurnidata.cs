@@ -71,11 +71,12 @@ public sealed class CatalogFurnidata(IDatabase database, ICatalogManager catalog
 
     // Sets offerid to the offer that sells the entry's furni (-1 when none does) and buyout to whether that offer
     // sells only this furni; bc and bcofferid name the Builders Club offer that places it, which the Builders Club search
-    // and the info stand's copy use. Rent offers do not exist here.
+    // and the info stand's copy use. rentofferid names the offer that rents the furni, and rentbuyout says that its rent can be extended.
     public static void Overlay(JsonObject root, IEnumerable<CatalogPage> pages)
     {
         var all = pages.ToList();
         var offers = OffersByFurni(all, CatalogModes.Normal);
+        var rentOffers = OffersByFurni(all, CatalogModes.Normal, rentals: true);
         var buildersClubOffers = OffersByFurni(all, CatalogModes.BuildersClub);
 
         foreach (var (section, isWall) in new[] { ("roomitemtypes", false), ("wallitemtypes", true) }) {
@@ -87,9 +88,10 @@ public sealed class CatalogFurnidata(IDatabase database, ICatalogManager catalog
                 var classname = entry["classname"] is JsonValue value && value.TryGetValue<string>(out var text) ? text.ToLowerInvariant() : "";
                 var offer = offers.GetValueOrDefault((classname, isWall));
                 entry["offerid"] = offer?.Id ?? -1;
-                entry["buyout"] = offer is { IsBundle: false };
-                entry["rentofferid"] = -1;
-                entry["rentbuyout"] = false;
+                entry["buyout"] = offer != null && SellsOnlyThisFurni(offer);
+                var rentOffer = rentOffers.GetValueOrDefault((classname, isWall));
+                entry["rentofferid"] = rentOffer?.Id ?? -1;
+                entry["rentbuyout"] = rentOffer != null;
                 var buildersClubOffer = buildersClubOffers.GetValueOrDefault((classname, isWall));
                 entry["bc"] = buildersClubOffer != null;
                 entry["bcofferid"] = buildersClubOffer?.Id ?? -1;
@@ -97,10 +99,13 @@ public sealed class CatalogFurnidata(IDatabase database, ICatalogManager catalog
         }
     }
 
+    // The price of such an offer buys one furni out of its rent.
+    internal static bool SellsOnlyThisFurni(CatalogOffer offer) => offer is { IsBundle: false, IsLimited: false, Amount: <= 1 };
+
     // Per furni, the offer furnidata names, from pages a player without permissions finds in the catalog index:
     // one selling the furni alone and singly, then a multi-pack, then a bundle; an offer on a visible page with no
     // club requirement before one that is not; then the lowest id.
-    private static Dictionary<(string Classname, bool IsWall), CatalogOffer> OffersByFurni(IEnumerable<CatalogPage> pages, string mode)
+    internal static Dictionary<(string Classname, bool IsWall), CatalogOffer> OffersByFurni(IEnumerable<CatalogPage> pages, string mode, bool rentals = false)
     {
         var byId = pages.ToDictionary(page => page.Id);
         var best = new Dictionary<(string, bool), (CatalogOffer Offer, (int, int, int) Rank)>();
@@ -110,7 +115,7 @@ public sealed class CatalogFurnidata(IDatabase database, ICatalogManager catalog
                 continue;
             }
 
-            foreach (var offer in page.Offers.Values.Where(offer => offer.Enabled)) {
+            foreach (var offer in page.Offers.Values.Where(offer => offer.Enabled && offer.IsRental == rentals)) {
                 var rank = (offer.IsBundle ? 2 : offer.Amount == 1 ? 0 : 1, open ? 0 : 1, offer.Id);
 
                 foreach (var product in offer.Products.Where(product => product.Type == CatalogProductType.Furni)) {

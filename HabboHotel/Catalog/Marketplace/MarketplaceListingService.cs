@@ -35,7 +35,7 @@ public sealed class MarketplaceListingService(IMarketplaceOfferStore store, IMar
                 foreach (var itemId in itemIds) {
                     var item = inventory.Furniture.GetItem(itemId);
 
-                    if (item == null || (long)item.OwnerId != habbo.Id || !item.Definition.AllowTrade || !item.Definition.AllowMarketplaceSell || IsOffered(habbo, itemId)) {
+                    if (item == null || (long)item.OwnerId != habbo.Id || item.Rental != null || !item.Definition.AllowTrade || !item.Definition.AllowMarketplaceSell || IsOffered(habbo, itemId)) {
                         return false;
                     }
 

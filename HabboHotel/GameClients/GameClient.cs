@@ -471,6 +471,9 @@ public abstract partial class GameClient
     }
 
     // The official hotel sends no such message, so a Flash socket session gets none.
+    /// <summary>True for a client that has no window for the line of a full room or for the first days of a new player.</summary>
+    internal bool IsOlderClient { get; set; }
+
     internal virtual bool SkipsClientExtensions => _server is { SkipsClientExtensions: true };
 
     public void Send(IServerPacket composer) => Send(composer, countPing: false);

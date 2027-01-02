@@ -557,7 +557,7 @@ public class Habbo
         var isFull = (room.UserCount >= room.UsersMax || room.Queue?.HasWaiting == true) && !Access.Can(PermissionKeys.RoomEnterFull) && Id != room.OwnerId;
 
         // Who comes through a teleporter is at the other end at once, so they do not stand in the line.
-        if (isFull && (isAtArrival || room.Queue is not { IsOpen: true })) {
+        if (isFull && (isAtArrival || Client.IsOlderClient || room.Queue is not { IsOpen: true })) {
             Client.Send(new CantConnectComposer(RoomConnectionError.Full));
             Client.Send(new CloseConnectionComposer());
 

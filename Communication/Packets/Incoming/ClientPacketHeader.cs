@@ -313,6 +313,7 @@ public static class ClientPacketHeader
     public const uint GetGuideReportingStatusEvent = 3631;
     public const uint CancelOfferEvent = 3144;
     public const uint CancelAllOffersEvent = 291;
+    public const uint ReplenishRespectEvent = 668;
     public const uint AcceptAllGroupMembershipsEvent = 3768;
     public const uint UnblockGroupMemberEvent = 3433;
     // The number of the HTML5 client; the AIR client has no message for it.

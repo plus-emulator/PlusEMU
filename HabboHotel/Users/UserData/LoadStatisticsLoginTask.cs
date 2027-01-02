@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Users.Respect;
 
 namespace Plus.HabboHotel.Users.UserData;
 
@@ -11,15 +12,18 @@ internal class LoadStatisticsLoginTask : IUserDataLoadingTask
     private readonly TimeProvider _clock;
     private readonly ILogger<LoadStatisticsLoginTask> _logger;
     private readonly IQuestManager? _quests;
+    private readonly IRespectReplenishService? _respects;
 
     public LoadStatisticsLoginTask(IHabboStatsService habboStatsService, IGroupManager groups,
-        TimeProvider clock, ILogger<LoadStatisticsLoginTask> logger, IQuestManager? quests = null)
+        TimeProvider clock, ILogger<LoadStatisticsLoginTask> logger, IQuestManager? quests = null,
+        IRespectReplenishService? respects = null)
     {
         _habboStatsService = habboStatsService;
         _groups = groups;
         _clock = clock;
         _logger = logger;
         _quests = quests;
+        _respects = respects;
     }
 
     public async Task Load(Habbo habbo)
@@ -51,6 +55,7 @@ internal class LoadStatisticsLoginTask : IUserDataLoadingTask
                 stats.QuestId = 0;
             }
 
+            stats.RespectReplenishesLeft = _respects?.ReplenishesLeft(habbo.Id) ?? 0;
             habbo.HabboStats = stats;
         }
         catch (Exception e) {

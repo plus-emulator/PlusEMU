@@ -1,8 +1,10 @@
 using Plus.Communication.Packets.Outgoing.Pets;
+using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.AI.MonsterPlants;
+using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Rooms.AI;
 
@@ -12,7 +14,7 @@ public interface IPetRespectService
 }
 
 public sealed class PetRespectService(IAchievementManager achievements, IQuestManager quests,
-    IRewardTrackManager rewards, IMonsterPlantStore? plants = null, TimeProvider? clock = null) : IPetRespectService
+    IRewardTrackManager rewards, IMonsterPlantStore? plants = null, TimeProvider? clock = null, ISettingsManager? settings = null) : IPetRespectService
 {
     public void Respect(Room room, GameClient session, int petId)
     {
@@ -76,6 +78,13 @@ public sealed class PetRespectService(IAchievementManager achievements, IQuestMa
             return;
         }
 
+        if (int.TryParse(settings?.GetOptionalValue("pets.respect.min_account_days"), out var requiredDays) && AccountDays(habbo) is var accountDays
+            && accountDays < requiredDays) {
+            session.Send(new PetRespectFailedComposer(requiredDays, accountDays));
+
+            return;
+        }
+
         stats.DailyPetRespectPoints--;
         achievements.ProgressAchievement(session, "ACH_PetRespectGiver", 1);
         var petScratch = actor.Hand.SetSilently(999999999, 5);
@@ -86,6 +95,9 @@ public sealed class PetRespectService(IAchievementManager achievements, IQuestMa
         rewards.Progress(session, RewardTrackActions.PetRespect);
         room.SendHandItem(actor, petScratch);
     }
+
+    private int AccountDays(Habbo habbo) =>
+        habbo.AccountCreatedAt is { } createdAt ? (int)((clock ?? TimeProvider.System).GetUtcNow() - createdAt).TotalDays : int.MaxValue;
 
     /// <summary>Treating a plant uses no daily respect point: it refills a living plant's wellbeing and counts as respect.</summary>
     private void Treat(Room room, GameClient session, RoomUser user, Pet pet, MonsterPlant plant)

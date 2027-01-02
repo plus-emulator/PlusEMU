@@ -22,10 +22,10 @@ public sealed class UserObjectSnapshotTests
             Motto = "motto",
             ChangingName = true,
             LastOnlineAt = DateTimeOffset.FromUnixTimeSeconds(2200000000),
-            HabboStats = new(0, 0, 8, 0, 9, 10, 0, 0, 0, "")
+            HabboStats = new(0, 0, 8, 0, 9, 10, 0, 0, 0, "") { RespectReplenishesLeft = 1 }
         };
         var composer = new UserObjectComposer(UserObjectSnapshot.Capture(user));
-        object[] expected = [7, "Alice", "look", "F", "motto", "", false, 8, 9, 10, false, "2200000000", true, false];
+        object[] expected = [7, "Alice", "look", "F", "motto", "", false, 8, 9, 10, false, "2200000000", true, false, "", 1, 10];
         var first = new HabbiconTestSupport.RecordingPacket();
         composer.Compose(first);
         Assert.Equal(expected, first.Writes);

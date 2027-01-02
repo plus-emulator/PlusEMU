@@ -130,6 +130,7 @@ public class Habbo
 
     public DateTimeOffset? LastOnlineAt { get; set; }
     public DateTimeOffset? AccountCreatedAt { get; set; }
+    public int DailyRespectLimit => Access.Limit("limit.daily_respects", 10);
 
     public List<int> ClientVolume { get; set; } = new() { 0, 0, 0 };
 

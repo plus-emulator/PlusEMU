@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Plus.Communication.Packets.Outgoing.Handshake;
 using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
+using Plus.HabboHotel.Users.Respect;
 
 namespace Plus.HabboHotel.Users.Process;
 
@@ -75,12 +76,13 @@ public sealed class ProcessComponent(ILogger<ProcessComponent> logger, TimeProvi
             // Keep the reset and its live counts atomic with the final logout save.
             lock (player.WalletSync) {
                 if (!player.WalletClosed && player.HabboStats is { } stats && stats.RespectsTimestamp != day) {
-                    var respects = player.Access.Limit("limit.daily_respects", 10);
+                    var respects = player.DailyRespectLimit;
                     var petRespects = player.Access.Limit("limit.daily_pet_respects", 10);
                     store.ResetDailyRespects(player.Id, respects, petRespects, day);
                     stats.RespectsTimestamp = day;
                     stats.DailyRespectPoints = respects;
                     stats.DailyPetRespectPoints = petRespects;
+                    stats.RespectReplenishesLeft = RespectReplenishRules.Read(settings).PerDay;
 
                     if (player.Client != null) {
                         player.Client.Send(new UserObjectComposer(UserObjectSnapshot.Capture(player)));

@@ -8,14 +8,14 @@ internal static class HandItemDelivery
     internal static void SendEntry(Room room, RoomUser actor, HandItem hand, RoomUser? entrant, GameClient session) =>
         Send(room, actor, hand, [(entrant, session)]);
 
-    internal static void Broadcast(Room room, RoomUser actor, HandItem hand, IEnumerable<RoomUser> viewers)
+    internal static void Broadcast(Room room, RoomUser actor, HandItem hand, IEnumerable<RoomUser> users, IEnumerable<GameClient> spectators)
     {
         if (!actor.Hand.BeginDelivery(hand)) {
             return;
         }
 
         try {
-            Send(room, actor, hand, viewers.Select(user => ((RoomUser?)user, user.GetClient())));
+            Send(room, actor, hand, users.Select(user => ((RoomUser?)user, user.GetClient())).Concat(spectators.Select(client => ((RoomUser?)null, (GameClient?)client))));
         }
         finally {
             actor.Hand.EndDelivery();
@@ -31,7 +31,7 @@ internal static class HandItemDelivery
         GameClient.SendBroadcast(new CarryObjectComposer(actor.VirtualId, hand.Id), Recipients(), CanSend);
 
         bool Current(GameClient client) => !room.MDisposed && users?.IsCurrentActor(actor) == true
-            && (visit == null ? ReferenceEquals(client.GetHabbo()?.CurrentRoom, room) : users.IsCurrentVisit(visit, client));
+            && (visit == null ? ReferenceEquals(client.GetHabbo()?.CurrentRoom, room) || room.IsWatchedBy(client) : users.IsCurrentVisit(visit, client));
 
         bool CanSend(GameClient client)
         {

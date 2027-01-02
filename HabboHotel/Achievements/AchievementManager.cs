@@ -18,6 +18,8 @@ namespace Plus.HabboHotel.Achievements;
 
 public class AchievementManager : IAchievementManager, IStartable
 {
+    public event Action<GameClient, string, int>? LevelReached;
+
     public Dictionary<string, Achievement> Achievements { get; private set; }
     private readonly IAchievementLevelFactory _achievementLevelFactory;
     private readonly IDatabase _database;
@@ -95,6 +97,7 @@ public class AchievementManager : IAchievementManager, IStartable
             unlocked = true;
             _messenger.BroadcastStatusUpdate(habbo, MessengerEventTypes.AchievementUnlocked, unlock.Badge);
             _plugins?.AchievementUnlocked(habbo, userData.AchievementGroup, unlock.Level);
+            LevelReached?.Invoke(session, group, unlock.Level);
         }
 
         if (data.Visible && AchievementProgressSnapshot.Capture(data, userData) is { } next) {

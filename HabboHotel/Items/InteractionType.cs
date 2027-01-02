@@ -147,5 +147,6 @@ public enum InteractionType
     StandingEffect,
     PetMovementDisabler,
     CameraDisabler,
+    AchievementResolution,
     RentableSpace
 }

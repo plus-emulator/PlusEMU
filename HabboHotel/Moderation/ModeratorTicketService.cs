@@ -13,6 +13,7 @@ namespace Plus.HabboHotel.Moderation;
 
 public sealed record SubmitTicketRequest(string Message, int Category, int ReportedUserId, int ReportedRoomId, ImmutableArray<string> Chats,
     string? ReportedName = null);
+public sealed record ForwardTicketRequest(Habbo Sender, int ReportedId, string ReportedName, int Category, string Message, uint RoomId, IReadOnlyList<string> Chats);
 public sealed record ModeratorTicketSnapshot(int Id, ModerationTicketStatus Status, int Type, int Category, int AgeMilliseconds,
     int Priority, int SenderId, string SenderName, int ReportedId, string ReportedName, int ModeratorId, string ModeratorName,
     string Issue, uint RoomId, DateTimeOffset CreatedAt);
@@ -45,6 +46,10 @@ public interface IModeratorTicketService
 {
     void SendInitialization(GameClient client);
     void Submit(GameClient client, SubmitTicketRequest request);
+
+    /// <summary>Puts a case of another part of the hotel on the desk of the moderators. It does not count as a call for help of the player.</summary>
+    void Forward(ForwardTicketRequest request);
+
     void Pick(GameClient client, int ticketId);
     void Release(GameClient client, IReadOnlyList<int> ticketIds);
     void Close(GameClient client, int ticketId, SupportTicketResult result);
@@ -144,6 +149,21 @@ public sealed class ModeratorTicketService(IModerationManager moderation, IGameC
             clients.ModAlert("A new support ticket has been submitted!");
             Broadcast(ticket, sender.Id);
         }
+    }
+
+    public void Forward(ForwardTicketRequest request)
+    {
+        var reported = users.GetById(request.ReportedId) ?? new Habbo { Id = request.ReportedId, Username = request.ReportedName };
+        var room = request.RoomId > 0 && rooms.TryGetData(request.RoomId, out var loaded) ? loaded : null;
+        var ticket = new ModerationTicket(1, 1, request.Category, clock.GetUtcNow(), 1, request.Sender, reported, StringCharFilter.Escape(request.Message.Trim()), room,
+            [.. request.Chats]);
+
+        if (!moderation.TryAddTicket(ticket)) {
+            return;
+        }
+
+        clients.ModAlert("A new support ticket has been submitted!");
+        Broadcast(ticket, request.Sender.Id);
     }
 
     public void Pick(GameClient client, int ticketId)

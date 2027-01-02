@@ -226,6 +226,8 @@ public static class InteractionTypes
                 return InteractionType.Tent;
             case "tent_small":
                 return InteractionType.TentSmall;
+            case "achievement_resolution":
+                return InteractionType.AchievementResolution;
             case "badge_display":
                 return InteractionType.BadgeDisplay;
             case "tile_walkmagic":

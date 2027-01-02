@@ -3,11 +3,11 @@ using Plus.HabboHotel.Quests;
 
 namespace Plus.Communication.Packets.Incoming.Quests;
 
-internal sealed class CancelQuestEvent(IQuestProgressService quests) : IPacketEvent
+internal sealed class CancelQuestEvent(IDailyQuests quests) : IPacketEvent
 {
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
-        quests.Cancel(session, packet.ReadInt());
+        quests.Cancel(session);
 
         return Task.CompletedTask;
     }

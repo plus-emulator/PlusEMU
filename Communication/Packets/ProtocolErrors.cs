@@ -144,3 +144,27 @@ public enum HabbiconActionError
     MessageForbidden = 6,
     MessageRateLimited = 7
 }
+
+public enum HelpError
+{
+    General = 0,
+    NobodyHelps = 1,
+    TooFewGuardians = 2,
+    TooFewVotes = 3,
+    NoChat = 4
+}
+
+public enum GuideReportingStatus
+{
+    Free = 0,
+    Pending = 1,
+    Blocked = 2,
+    TooSoon = 3
+}
+
+public enum GuideTicketResolution
+{
+    Bad = 0,
+    VeryBad = 1,
+    Invalid = 2
+}

@@ -27,6 +27,10 @@
     <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormTile.cs" />
     <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormTree.cs" />
 
+    <DomainSource Include="HabboHotel\Helpers\ChatReviewRecord.cs" />
+    <DomainSource Include="HabboHotel\Helpers\ChatReviewTypes.cs" />
+    <DomainSource Include="HabboHotel\Helpers\HelpTypes.cs" />
+
     <DomainSource Include="HabboHotel\Moderation\BanTypeUtility.cs" />
     <DomainSource Include="HabboHotel\Moderation\ModerationBan.cs" />
     <DomainSource Include="HabboHotel\Moderation\ModerationBanType.cs" />

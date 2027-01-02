@@ -41,7 +41,8 @@ internal static class WiredActionVerbs
                 target!.Send(packet);
             }
             else {
-                room.SendChat(receiver => packet with { ReceiverVirtualId = receiver }, receiver => WiredChatRate.For(receiver).TryAdmit(shownAt));
+                room.SendChat(receiver => packet with { ReceiverVirtualId = receiver }, receiver => WiredChatRate.For(receiver).TryAdmit(shownAt),
+                    spectator => WiredChatRate.For(spectator).TryAdmit(shownAt));
             }
 
             if (turnsHeads) {

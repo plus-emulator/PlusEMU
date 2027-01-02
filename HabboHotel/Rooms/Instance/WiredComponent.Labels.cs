@@ -58,7 +58,7 @@ public partial class WiredComponent
 
     private void PublishLabel(WiredLabel? changed, uint furniId)
     {
-        foreach (var client in _room.GetRoomUserManager()?.GetRoomUsers().Select(user => user.GetClient()).OfType<GameClient>() ?? []) {
+        foreach (var client in _room.GetRoomUserManager() == null ? [] : _room.Viewers) {
             client.Send(changed != null && CanSeeLabel(client, changed)
                 ? new WiredLabelsUpdateComposer([changed], [])
                 : new WiredLabelsUpdateComposer([], [furniId]));

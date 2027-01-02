@@ -24,9 +24,12 @@ public partial class RoomUser
         var style = IsPet ? 0 : Temporary != null || colour != 0 ? colour : 2;
 
         room.SendChat(receiver => new ChatComposer(VirtualId, message, 0, style, receiver),
-            user => user.GetClient()?.GetHabbo() is { } habbo && (Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech)));
+            user => user.GetClient()?.GetHabbo() is { } habbo && Reaches(habbo), client => client.GetHabbo() is { } habbo && Reaches(habbo));
+
 
         room.GetRoomUserManager().TurnHeadsToward(this);
+
+        bool Reaches(Habbo habbo) => Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech);
     }
 
     /// <summary>
@@ -176,6 +179,10 @@ public partial class RoomUser
                 }
 
                 client.Send(Packet(user.VirtualId));
+            }
+
+            if (audience == null) {
+                room.SendSpectatorChat(Packet, client => client.GetHabbo()?.IgnoresComponent?.IsIgnored(habbo.Id) != true);
             }
 
             room.GetRoomUserManager().TurnHeadsToward(this, audience == null ? null : audience.Hears);

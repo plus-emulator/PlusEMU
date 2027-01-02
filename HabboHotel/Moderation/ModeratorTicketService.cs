@@ -151,7 +151,20 @@ public sealed class ModeratorTicketService(IModerationManager moderation, IGameC
         }
     }
 
-    public void Forward(ForwardTicketRequest request) => throw new NotImplementedException();
+    public void Forward(ForwardTicketRequest request)
+    {
+        var reported = users.GetById(request.ReportedId) ?? new Habbo { Id = request.ReportedId, Username = request.ReportedName };
+        var room = request.RoomId > 0 && rooms.TryGetData(request.RoomId, out var loaded) ? loaded : null;
+        var ticket = new ModerationTicket(1, 1, request.Category, clock.GetUtcNow(), 1, request.Sender, reported, StringCharFilter.Escape(request.Message.Trim()), room,
+            [.. request.Chats]);
+
+        if (!moderation.TryAddTicket(ticket)) {
+            return;
+        }
+
+        clients.ModAlert("A new support ticket has been submitted!");
+        Broadcast(ticket, request.Sender.Id);
+    }
 
     public void Pick(GameClient client, int ticketId)
     {

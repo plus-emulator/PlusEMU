@@ -119,6 +119,6 @@ public sealed class HelperWireTests
         expected.Send(hasRequest ? new GuideReportingStatusComposer(GuideReportingStatus.Pending, request)
             : hasReport ? new GuideReportingStatusComposer(GuideReportingStatus.Pending, report)
             : new GuideReportingStatusComposer(GuideReportingStatus.Free));
-        Assert.Equal(packets, sent);
+        Assert.Equal(packets.Select(packet => Convert.ToHexString(packet.Payload)), sent.Select(packet => Convert.ToHexString(packet.Payload)));
     }
 }

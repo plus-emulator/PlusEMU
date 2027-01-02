@@ -242,6 +242,7 @@ public sealed class ChatReviewServiceTests
     {
         Guardians(3);
         var reporter = Report();
+        _hotel.Player(31, "Stranger");
         reporter.Sent.Clear();
         _hotel.Pass(3);
 

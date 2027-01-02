@@ -34,7 +34,7 @@ public sealed class HelperStoreDatabaseTests
     {
         connection.Execute("""
             INSERT INTO users (id, username) VALUES (20, 'Victim'), (30, 'Bully'), (40, 'Other');
-            INSERT INTO rooms (id, roomtype, caption, owner) VALUES (7, 'private', 'Lobby', 20), (8, 'private', 'Secret', 30);
+            INSERT INTO rooms (id, roomtype, caption, owner, model_name) VALUES (7, 'private', 'Lobby', 20, 'model_a'), (8, 'private', 'Secret', 30, 'model_a');
             """);
         void Say(int userId, int roomId, string message, int minutesAgo) => connection.Execute(
             "INSERT INTO chatlogs (user_id, room_id, message, timestamp) VALUES (@userId, @roomId, @message, @at)",

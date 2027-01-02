@@ -181,7 +181,7 @@ internal sealed class HelperPlayer
         Sent.Clear();
     }
 
-    public void Disconnect() => Habbo.OnDisconnect();
+    public void Disconnect() => Habbo.Dispose();
 
     private static string Describe((uint Header, byte[] Payload) message) => $"{message.Header} {Convert.ToHexString(message.Payload)}";
 }

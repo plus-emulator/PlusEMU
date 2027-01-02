@@ -63,7 +63,7 @@ public sealed class HelperTalentTests
 
         var (expected, packets) = HabbiconTestSupport.Client(null);
         expected.Send(new TalentTrackLevelComposer("helper", level, 2));
-        Assert.Equal(packets, sent);
+        Assert.Equal(packets.Select(packet => (packet.Header, Convert.ToHexString(packet.Payload))), sent.Select(packet => (packet.Header, Convert.ToHexString(packet.Payload))));
     }
 
     [Fact]
@@ -74,7 +74,8 @@ public sealed class HelperTalentTests
         var (client, sent) = HabbiconTestSupport.Client(player);
         player.Client = client;
         var rewards = CatalogSnapshotTestSupport.Proxy<ITalentTrackRewardStore>((_, _) => Array.Empty<Plus.HabboHotel.Users.Inventory.Furniture.InventoryItem>());
-        var service = new TalentTrackProgressionService(new TalentTrackPresentationTests.FixedTalents([.. Track.Take(2)]), null!, rewards,
+        var service = new TalentTrackProgressionService(new TalentTrackPresentationTests.FixedTalents([.. Track.Take(2)]),
+            CatalogSnapshotTestSupport.Proxy<Plus.HabboHotel.Items.IItemDataManager>((method, _) => throw new NotSupportedException(method)), rewards,
             Settings(("camera.enabled", "0")), Microsoft.Extensions.Logging.Abstractions.NullLogger<TalentTrackProgressionService>.Instance);
 
         service.Progress(player, Achievements());

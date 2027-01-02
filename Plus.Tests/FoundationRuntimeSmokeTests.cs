@@ -61,6 +61,8 @@ public sealed class FoundationRuntimeSmokeTests(ITestOutputHelper output)
         {
             RentalTestSupport.Migrate(connection);
             RentalTestSupport.Apply(connection, "225_LimitedRaffles.sql");
+            RentalTestSupport.Apply(connection, "229_ReportsAndSanctions.sql");
+            RentalTestSupport.Apply(connection, "230_SmallFeatures.sql");
             Seed(connection);
             using var runtime = new Runtime(database);
             var services = runtime.Services;

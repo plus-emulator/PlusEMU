@@ -98,7 +98,7 @@ The step throws an `ArgumentException` when a player in the list is not in the r
 - `options.PluginId`: an id when the classes are not in a plugin DLL with a `plugin.json`.
 - `options.StartsAt`: the time that `TimeProvider` gives the plugin at the start. The default is 7 December 2026, 12:00 UTC.
 
-The word filter has no words at the start. `hotel.AddFilteredWord(word, replacement)`, `hotel.AddBannedWord(word, replacement)` and `FilteredWords` of a fake room add them for `IWordFilter`. See [The word filter](word-filter.md#test-it).
+The word filter has no words at the start. `hotel.AddFilteredWord(word, replacement)`, `hotel.AddBannedWord(word, replacement)` and `FilteredWords` of a fake room add them for `IWordFilter`. `player.HideWords(words)` sets the words that one player hides. See [The word filter](word-filter.md#test-it).
 
 A player gets keys with `player.Grant(key)` and numbers with `player.SetNumber(key, number)`.
 

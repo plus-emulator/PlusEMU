@@ -55,6 +55,7 @@ The three version fields have different names on purpose: each one names the con
 | Know who heard a line | `e.HeardBy` of `PlayerChatted` | [Events](events.md#who-heard-a-line) |
 | Read the pages of the catalogue | `await catalog.PagesAsync()` of `ICatalog`, and `RevisionAsync()` to see a change | [The catalogue](catalog.md) |
 | Filter a text before others see it | `await filter.CheckAsync(text, room)` of `IWordFilter` | [The word filter](word-filter.md) |
+| Hide the words that a reader filters | `await filter.HideForAsync(text, readers)` of `IWordFilter` | [Words that a player hides](word-filter.md#words-that-a-player-hides) |
 | Read the time | `TimeProvider` | [How plugin code runs](how-code-runs.md#the-time) |
 | Work again and again | `[Schedule("hh:mm:ss")]` and `IScheduledJob` | [Scheduled jobs](scheduled-jobs.md) |
 | Talk with the client part | `[Message]` records, `IClientMessages`, `IMessageHandler<T>`, `IRequest<TAnswer>` and `IRequestHandler<TRequest, TAnswer>` | [Messages to the client part](client-messages.md) |

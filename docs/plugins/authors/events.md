@@ -110,9 +110,12 @@ public sealed class DiceRoll(IPlayers players) : IEventHandler<PlayerChatted>
 - A whisper is heard by the sender and by the player who got it. When that player ignores the sender, only the sender is in `HeardBy`.
 - Staff can get a copy of a whisper or of a line in a tent. A copy does not count, so these staff members are not in `HeardBy`.
 - Bots and pets are never in `HeardBy`.
+- `HeardBy` has only players who are in the room. A spectator of the room is not in it, also when the spectator sees the line.
 - The speaker is in `HeardBy`, unless a Wired box hides the line from the speaker too.
 
 A player in `HeardBy` can log out before the plugin handles the event. `players.Find(id)` is then null.
+
+A player can hide words of a line with their own word filter. `Text` still has these words. See [Words that a player hides](word-filter.md#words-that-a-player-hides).
 
 `HeardBy` needs SDK 1.9 too. See [Testing with the fake hotel](testing.md#who-hears-a-line) for a test.
 

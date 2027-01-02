@@ -25,3 +25,17 @@ public sealed class TellRoomCommand(IWordFilter filter, IPlayers players) : ICom
     }
 }
 #endregion
+
+#region hide
+public sealed class TextBoard(IWordFilter filter)
+{
+    public async ValueTask ShowAsync(string text, IReadOnlyCollection<IPlayer> readers)
+    {
+        var hidden = await filter.HideForAsync(text, readers.Select(reader => reader.Id).ToList());
+
+        foreach (var reader in readers) {
+            await reader.BubbleAsync(hidden.GetValueOrDefault(reader.Id, text));
+        }
+    }
+}
+#endregion

@@ -49,6 +49,7 @@ The plugin makes its hook classes when it starts, so the first answer is short. 
 | An RCON answer | 32,000 characters |
 | A whisper, an alert of `IPlayer` | 512 characters, 4,096 characters. A longer text is refused with `CallError.Invalid`. |
 | A text for `IWordFilter.CheckAsync` | 4,096 characters, and 1 MB for the answer. A larger one is refused with `CallError.Invalid`. |
+| Readers of one `IWordFilter.HideForAsync` | 500. The text has at most 4,096 characters, and the answer at most 1 MB. A larger call is refused with `CallError.Invalid`. |
 | The name and the texts of one catalogue page | 1 MB together. With a larger page, `PagesAsync` is refused with `CallError.Invalid`. |
 | The reason of a hook that stops an action | 512 characters. A longer reason is cut. |
 | Furni in one batch of the rooms API | 1 to 100 |

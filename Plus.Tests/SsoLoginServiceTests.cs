@@ -154,6 +154,22 @@ public class SsoLoginServiceTests
     }
 
     [Fact]
+    public async Task AnOlderClientIsAskedToOpenNoScreens()
+    {
+        using var world = new LoginWorld(newcomers: Proxy<INewcomerService>((method, _) => method switch
+        {
+            nameof(INewcomerService.LevelOf) => NoobnessLevel.Beginner,
+            nameof(INewcomerService.IsFirstLoginOfDay) => true,
+            _ => throw new NotSupportedException(method)
+        }));
+        world.Client.IsOlderClient = true;
+
+        await world.Service.Login(world.Client, "valid");
+
+        Assert.Equal(new byte[] { 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 7 }, world.Sent[0].Payload);
+    }
+
+    [Fact]
     public async Task PluginsHearOfALoginWhenTheClientHasAllItsWelcomePackets()
     {
         var events = new RecordingPluginEvents();

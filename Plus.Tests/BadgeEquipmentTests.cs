@@ -66,14 +66,23 @@ public sealed class BadgeEquipmentTests
             var habbo = new Habbo { Id = 42, Inventory = new InventoryComponent { Badges = new(new() { ["old"] = new("old", 1), ["new"] = new("new", 0) }) } };
             var (client, packets) = HabbiconTestSupport.Client(habbo);
             var rewards = new Rewards();
+            var progressed = new List<object?>();
+            var quests = CatalogSnapshotTestSupport.Proxy<IQuestManager>((method, args) =>
+            {
+                Assert.Equal(nameof(IQuestManager.ProgressUserQuest), method);
+                progressed.Add(args[1]);
+
+                return null;
+            });
             var manager = new BadgeManager(database, DispatchProxy.Create<IGameClientManager, UnusedClients>(), NullLogger<BadgeManager>.Instance);
-            var service = new BadgeEquipmentService(manager, rewards);
+            var service = new BadgeEquipmentService(manager, rewards, quests);
             await Assert.ThrowsAsync<MySqlException>(() => service.Set(client, [new("new", 5)]));
             Assert.Equal(1, habbo.Inventory.Badges.GetBadge("old")!.Slot);
             Assert.Equal(0, habbo.Inventory.Badges.GetBadge("new")!.Slot);
             Assert.Equal(1, connection.ExecuteScalar<int>("SELECT badge_slot FROM user_badges WHERE badge_id='old'"));
             Assert.Equal(0, connection.ExecuteScalar<int>("SELECT badge_slot FROM user_badges WHERE badge_id='new'"));
             Assert.Equal(0, rewards.Progressed);
+            Assert.Empty(progressed);
             Assert.Empty(packets);
             connection.Execute("DROP TRIGGER force_badge_failure");
             await service.Set(client, [new("new", 5), new("old", 9), new("unknown", 1)]);
@@ -81,7 +90,10 @@ public sealed class BadgeEquipmentTests
             Assert.Equal(5, habbo.Inventory.Badges.GetBadge("new")!.Slot);
             Assert.Equal(5, connection.ExecuteScalar<int>("SELECT badge_slot FROM user_badges WHERE badge_id='new'"));
             Assert.Equal(1, rewards.Progressed);
+            Assert.Equal(QuestType.ProfileBadge, Assert.Single(progressed));
             Assert.Single(packets);
+            await service.Set(client, [new("new", 5)]);
+            Assert.Single(progressed);
         }
         finally {
             server.Execute($"DROP DATABASE `{schema}`");

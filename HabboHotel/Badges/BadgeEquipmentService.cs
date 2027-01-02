@@ -14,7 +14,7 @@ public interface IBadgeEquipmentService
     Task Show(GameClient session, int userId);
 }
 
-public sealed class BadgeEquipmentService(BadgeManager badges, IRewardTrackManager rewards) : IBadgeEquipmentService
+public sealed class BadgeEquipmentService(BadgeManager badges, IRewardTrackManager rewards, IQuestManager quests) : IBadgeEquipmentService
 {
     public async Task Set(GameClient session, ImmutableArray<BadgeSlotSnapshot> requested)
     {
@@ -29,6 +29,7 @@ public sealed class BadgeEquipmentService(BadgeManager badges, IRewardTrackManag
 
         if (change.Added > 0) {
             rewards.Progress(session, RewardTrackActions.WearBadge, change.Added);
+            quests.ProgressUserQuest(session, QuestType.ProfileBadge);
         }
 
         var packet = new HabboUserBadgesComposer(habbo.Id, change.Equipped);

@@ -322,6 +322,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
                 }
 
                 rewardTracks.Progress(session, RewardTrackActions.PlaceItem);
+                quests.ProgressUserQuest(session, QuestType.FurniPlace);
             }
             else if (plugin.State.Length > 0) {
                 // The state is stored with the next save of moved furni.
@@ -377,6 +378,7 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             }
 
             rewardTracks.Progress(session, RewardTrackActions.PlaceItem);
+            quests.ProgressUserQuest(session, QuestType.FurniPlace);
 
             return FurniRefusal.None;
         }

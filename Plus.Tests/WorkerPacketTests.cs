@@ -210,6 +210,37 @@ public sealed class WorkerPacketTests
         GameMessage Receive() => WireCodec.Decode<GameMessage>(link.RightReceived.Take(TestTimeouts.Token()).Body);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EveryWorkerLearnsThatTheClientIsOlder(bool isOlder)
+    {
+        using var link = new FrameConnectionTests.Link(4096);
+        using var back = new FrameConnectionTests.Link(4096);
+        using var handshake = new PacketManager([], NullLogger<PacketManager>.Instance);
+        var gateway = new GameGateway(handshake, NullLogger<GameGateway>.Instance);
+        var client = Client();
+        client.IsOlderClient = isOlder;
+        client.RemoteAddress = new(IPAddress.Loopback, false);
+        gateway.Ready(link.Left, false);
+        await gateway.TryExecutePacket(client, ClientPacketHeader.UniqueIdEvent, HabbiconTestSupport.Incoming("data"));
+        var open = WireCodec.Decode<GameMessage>(link.RightReceived.Take(TestTimeouts.Token()).Body);
+        var joined = new TaskCompletionSource<GameClient>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var login = CatalogSnapshotTestSupport.Proxy<ISsoLoginService>((_, args) =>
+        {
+            joined.SetResult((GameClient)args[0]!);
+
+            return Task.CompletedTask;
+        });
+        using var packets = new PacketManager([new SSOTicketEvent(login)], NullLogger<PacketManager>.Instance);
+        var server = new WorkerServer(back.Left, packets, new RevisionsCache(), new FlashPacketFactory(), TestLogging.GameClient, login, null!, new(false, []), null!);
+
+        server.OnFrame(MessageKind.Game, WireCodec.Encode(open));
+        server.OnFrame(MessageKind.Game, WireCodec.Encode(new GameMessage(Operation.Packet, client.Id, ClientPacketHeader.SSOTicketEvent, HabbiconTestSupport.Incoming("ticket").Buffer)));
+
+        Assert.Equal(isOlder, (await joined.Task.WaitAsync(TimeSpan.FromSeconds(5))).IsOlderClient);
+    }
+
     [Fact]
     public async Task LoginWaitsForTheWorkerToAcceptTheConnection()
     {

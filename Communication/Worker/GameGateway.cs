@@ -171,7 +171,7 @@ internal sealed class GameGateway(PacketManager handshake, ILogger<GameGateway> 
         {
             Login?.Reopen();
             var remote = client.RemoteAddress!.Value;
-            var open = new OpenClient(remote.Address.ToString(), remote.IsVisitor, client.SkipsClientExtensions, hotelView, State);
+            var open = new OpenClient(remote.Address.ToString(), remote.IsVisitor, client.SkipsClientExtensions, hotelView, State, client.IsOlderClient);
             worker.Send(new GameMessage(Operation.Open, client.Id, Data: JsonSerializer.SerializeToUtf8Bytes(open)));
         }
     }

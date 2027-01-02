@@ -42,7 +42,7 @@ internal readonly record struct GameMessage(Operation Kind, Guid Client = defaul
         new(new BufferedStream(input, 16 * 1024), output, HabboHotel.GameClients.GameClient.SendBufferLimit + 64, "game", sendQueueBytes: 256 * 1024 * 1024);
 }
 
-internal sealed record OpenClient(string Address, bool Visitor, bool Flash, bool HotelView, ReadOnlyMemory<byte>? State);
+internal sealed record OpenClient(string Address, bool Visitor, bool Flash, bool HotelView, ReadOnlyMemory<byte>? State, bool Older = false);
 internal sealed record WorkerStart(bool Restarting, Dictionary<uint, DateTimeOffset> BlockedRooms)
 {
     public ShutdownPlan? Pending { get; set; }

@@ -47,7 +47,7 @@ public sealed class NewcomerJourneyService(INewcomerJourneyStore store, INewcome
 
     public void OfferToOldPlayer(GameClient session) => Guard(session, habbo =>
     {
-        if (MayAcceptLate(habbo)) {
+        if (!session.IsOlderClient && MayAcceptLate(habbo)) {
             session.Send(new NewUserExperienceNotCompleteComposer());
         }
     });
@@ -73,7 +73,7 @@ public sealed class NewcomerJourneyService(INewcomerJourneyStore store, INewcome
 
     public void EnterRoom(GameClient session, Room room) => Guard(session, habbo =>
     {
-        if (!newcomers.IsEnabled || JourneyOf(habbo) is not { IsStarted: true, IsFinished: false } journey || journey.OpensOn > Today) {
+        if (session.IsOlderClient || !newcomers.IsEnabled || JourneyOf(habbo) is not { IsStarted: true, IsFinished: false } journey || journey.OpensOn > Today) {
             return;
         }
 

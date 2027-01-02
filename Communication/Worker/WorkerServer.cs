@@ -103,6 +103,7 @@ internal sealed class WorkerServer(FrameConnection pipe, IPacketManager packets,
             Id = id,
             Revision = revisions.InternalRevision,
             RemoteAddress = new(IPAddress.Parse(open.Address), open.Visitor),
+            IsOlderClient = open.Older,
         };
         _clients.Add(id, client);
         client.SendOwned = packet =>

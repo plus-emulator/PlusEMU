@@ -10,9 +10,9 @@ import { createAvatarStore } from './avatar-store.mjs';
 import { createBadgeImages } from './badge-images.mjs';
 import { animatedPng, avatarRequest, avatarSettings, AVATAR_ROOM_ID, loopLength } from './avatar.mjs';
 import { createEnabledPlugins } from './enabled-plugins.mjs';
-import { createFurnitureDataSource, fetchCameraData } from './furniture-data.mjs';
+import { createFileVersion, createFurnitureDataSource, fetchCameraData } from './furniture-data.mjs';
 import { graphicsWork, openGraphics } from './graphics.mjs';
-import { allowedBrowserRequest, assetLayout, authorized, buildEffectCatalogue, cameraEffectAsset, containedPath, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_AVATAR_QUEUE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, PREPARE_DEADLINE_MS, QUEUE_WAIT_MS, SMALL_PNG_SIZE, spoilsPhoto, validPng, validateJob, validatePreparation } from './security.mjs';
+import { allowedBrowserRequest, assetLayout, authorized, buildEffectCatalogue, cameraEffectAsset, containedPath, iconName, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_AVATAR_QUEUE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, PREPARE_DEADLINE_MS, QUEUE_WAIT_MS, SMALL_PNG_SIZE, spoilsPacketPhoto, spoilsPhoto, validPng, validateJob, validatePreparation } from './security.mjs';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const secret = process.env.CAMERA_RENDERER_SECRET;
@@ -24,6 +24,7 @@ const rooted = (env, fallback) => env ? resolve(env) : resolve(directory, fallba
 const assets = rooted(process.env.CAMERA_ASSET_ROOT, '../../nitro-assets');
 const layout = assetLayout(process.env.CAMERA_ASSET_LAYOUT);
 const images = rooted(process.env.CAMERA_IMAGES_ROOT, '../../../retro-hotel-files/flash/c_images');
+const icons = rooted(process.env.CAMERA_ICONS_ROOT, resolve(images, 'hof_furni/icons'));
 const media = rooted(process.env.CAMERA_MEDIA_ROOT, '../camera');
 // The page is camera.html from the Volt client build, so photos use the same renderer as the client.
 const pageRoot = rooted(process.env.CAMERA_PAGE_ROOT, '../../Volt/dist');
@@ -34,7 +35,9 @@ const avatars = avatarSettings(process.env);
 const avatarStore = avatars ? createAvatarStore(avatars) : null;
 const assetOrigin = process.env.CAMERA_ASSET_ORIGIN ? new URL(process.env.CAMERA_ASSET_ORIGIN) : null;
 if (assetOrigin && (assetOrigin.protocol !== 'https:' || assetOrigin.username || assetOrigin.password || assetOrigin.pathname !== '/' || assetOrigin.search || assetOrigin.hash)) throw new Error('CAMERA_ASSET_ORIGIN must be an HTTPS origin');
-const furnitureData = createFurnitureDataSource({ url: process.env.CAMERA_FURNIDATA_URL, filename: resolve(assets, layout.gamedata['FurnitureData.json']) });
+const furnitureData = layout.extension === 'volt'
+    ? createFileVersion({ load: () => assetOrigin ? fetchCameraData(new URL('/assets/packed/furniture-names.txt', assetOrigin)).then(({ body }) => body) : readFile(resolve(assets, 'packed/furniture-names.txt')) })
+    : createFurnitureDataSource({ url: process.env.CAMERA_FURNIDATA_URL, filename: resolve(assets, layout.gamedata['FurnitureData.json']) });
 const originAsset = createAssetCache({
     load: async (path, signal) => {
         const response = await fetchCameraData(new URL(path, assetOrigin), {}, signal);
@@ -91,7 +94,7 @@ Object.assign(configuration, {
 });
 const catalogue = buildEffectCatalogue(configuration['camera.available.effects']);
 const pageConfig = pageConfiguration(configuration, secret);
-const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.nitro':'application/octet-stream','.hab':'application/octet-stream'};
+const mime = {'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.txt':'text/plain','.png':'image/png','.nitro':'application/octet-stream','.hab':'application/octet-stream'};
 let browser;
 let shuttingDown = false;
 let active = 0;
@@ -158,8 +161,8 @@ async function createPage(abort, furniture) {
     const context = await (await browser).newContext({viewport:{width:2048,height:2048},deviceScaleFactor:1,extraHTTPHeaders:{Authorization:`Bearer ${secret}`}});
     if (abort) abort.context = context;
     if (abort?.done) throw new Error('Camera render timed out');
-    const slot = { context, page: null, graphics: null, busy: true, preparing: null, roomId: 0, geometry: null, usedAt: 0, failures: [], drawing: false, furnitureVersion: furniture.version };
-    const failed = (href, reason) => { if (spoilsPhoto(href, slot.drawing)) slot.failures.push(reason); };
+    const slot = { context, page: null, graphics: null, busy: true, preparing: null, roomId: 0, geometry: null, usedAt: 0, failures: [], drawing: false, readsPackets: false, furnitureVersion: furniture.version };
+    const failed = (href, reason, status) => { if (slot.readsPackets ? spoilsPacketPhoto(href, origin, status) : spoilsPhoto(href, slot.drawing)) slot.failures.push(reason); };
     try {
         await context.route('**/*', async route => {
             const request = route.request();
@@ -175,7 +178,7 @@ async function createPage(abort, furniture) {
                 catch (error) { console.error(`Badge image failed: ${href}: ${error.message}`); await route.fulfill({ status: 404 }); }
                 return;
             }
-            if (!allowedBrowserRequest(request.method(), href, origin, catalogue)) { failed(href, 'Blocked asset request: '+href); console.error('Blocked camera asset: '+href); await route.abort(); return; }
+            if (!allowedBrowserRequest(request.method(), href, origin, catalogue, layout)) { failed(href, 'Blocked asset request: '+href); console.error('Blocked camera asset: '+href); await route.abort(); return; }
             // Pin one catalogue to the page for its entire lifetime, including concurrent jobs.
             if (new URL(href).pathname === '/gamedata/FurnitureData.json') { await route.fulfill({ contentType: 'application/json', body: furniture.body }); return; }
             await route.continue();
@@ -191,10 +194,11 @@ async function createPage(abort, furniture) {
         // A room ad or badge image that cannot load stays empty, as it does in the client. A photo does without a
         // plugin whose files are missing.
         const optional = href => adImages.has(href) || badgeImages.has(href) || new URL(href).pathname.startsWith('/page/plugins/');
-        page.on('response', response => { const path = new URL(response.url()).pathname; if (response.status() >= 400 && !mediaPath.test(path) && !optional(response.url())) { failed(response.url(), 'Missing trusted asset: '+path); console.error('Missing camera asset: '+path); } });
+        page.on('response', response => { const path = new URL(response.url()).pathname; if (response.status() >= 400 && !mediaPath.test(path) && !optional(response.url())) { failed(response.url(), 'Missing trusted asset: '+path, response.status()); console.error('Missing camera asset: '+path); } });
         page.on('requestfailed', request => { if (!optional(request.url())) failed(request.url(), 'Failed trusted asset: '+request.url()); });
         await page.goto(`${origin}/page/camera.html`, {waitUntil:'load',timeout:15000});
         await page.waitForFunction(() => window.cameraReady === true, {timeout:15000});
+        slot.readsPackets = await page.evaluate(() => window.canReadRoomPackets === true);
         slot.graphics = await openGraphics(page);
         if (!slot.graphics) { restartWithoutGraphics(); throw new Error('Camera browser has no WebGL'); }
         if (slot.failures.length) throw new Error(slot.failures[0]);
@@ -287,6 +291,12 @@ async function revalidateCatalogue() {
 // photo waits, and the photo itself still renders the room as it is at the shutter.
 // A photo waiting for capacity or a page always comes first.
 const photoWaiting = () => queue.length > 0 || borrowing > 0;
+// A page gets the room once: as packets when it reads them, else as lists.
+function pageBody(request, { readsPackets }) {
+    const { packets, ...lists } = request.scene;
+    const { roomId, plugins } = lists;
+    return JSON.stringify({ ...request, scene: readsPackets ? { roomId, packets, plugins } : lists });
+}
 async function prepare(request) {
     const { scene } = request;
     if (preparation || photoWaiting()) return false;
@@ -308,7 +318,7 @@ async function prepare(request) {
             const loading = slot.page.evaluate(async body => {
                 if (typeof window.cameraPrepare !== 'function') throw new Error('Camera preparation is unavailable');
                 await window.cameraPrepare(JSON.parse(body));
-            }, JSON.stringify(request));
+            }, pageBody(request, slot));
             // The page stays out of reach until the load really ends, even after this request gives up on it, and its
             // failures end with it. A page whose preparation failed keeps that library pending for good, so it goes.
             // slot.preparing never rejects.
@@ -357,7 +367,7 @@ async function onPage(roomId, geometry, work) {
         await acquire(abort);
         slot = await borrowPage(abort, roomId, geometry);
         if (abort.done) throw new Error('Camera render timed out');
-        const result = await work(slot.page);
+        const result = await work(slot.page, slot);
         if (abort.done) throw new Error('Camera render timed out');
         if (!await graphicsWork(slot.graphics)) throw new Error('Camera page lost WebGL');
         if (slot.failures.length) throw new Error(slot.failures[0]);
@@ -387,7 +397,7 @@ async function onPage(roomId, geometry, work) {
     }
 }
 async function render(job) {
-    const result = await onPage(job.scene.roomId, viewGeometry(job.viewport), page =>
+    const result = await onPage(job.scene.roomId, viewGeometry(job.viewport), (page, slot) =>
         // A string crosses into the page far faster than Playwright's object serialization of a large scene.
         page.evaluate(async ({ body, smallSize }) => {
             const job = JSON.parse(body);
@@ -402,7 +412,7 @@ async function render(job) {
             context.imageSmoothingEnabled = true;
             context.drawImage(image, 0, 0, smallSize, smallSize);
             return { png, smallPng: canvas.toDataURL('image/png').split(',')[1] };
-        }, { body: JSON.stringify(job), smallSize: SMALL_PNG_SIZE }));
+        }, { body: pageBody(job, slot), smallSize: SMALL_PNG_SIZE }));
     validPng(result.png, job.viewport.cropWidth);
     validPng(result.smallPng, SMALL_PNG_SIZE);
     return result;
@@ -491,6 +501,7 @@ const server = http.createServer(async (request, response) => {
             if (!body) {response.writeHead(413).end(); return;}
             const preparation = validatePreparation(body);
             adImages.allow(preparation.scene);
+            if (preparation.scene.plugins) preparation.scene.plugins = await enabledPlugins(preparation.scene.plugins);
             response.writeHead(await prepare(preparation) ? 204 : 409).end(); return;
         }
         if (request.method !== 'GET') {response.writeHead(405).end(); return;}
@@ -504,6 +515,7 @@ const server = http.createServer(async (request, response) => {
             else data=assetOrigin ? await originAsset(path, lifetime.signal) : await safeFile(assets,relative);
         } else if (path.startsWith('/c_images/Habbo-Stories/')) data=await safeFile(images, cameraEffectAsset(path, catalogue));
         else if (mediaPath.test(path)) data=await safeFile(media,path.slice(8));
+        else if (iconName(path)) data=await safeFile(icons, iconName(path));
         else {
             const relative = nitroAssetRelative(path, layout);
             if (!relative) throw new Error('Unknown trusted asset');
@@ -513,7 +525,7 @@ const server = http.createServer(async (request, response) => {
     } catch (error) {
         // Nobody waits for the answer to a closed request.
         if (!lifetime.signal.aborted) console.error(`Camera request failed: ${error.message}`);
-        if (!response.headersSent) response.writeHead(422);
+        if (!response.headersSent) response.writeHead(error.code === 'ENOENT' ? 404 : 422);
         response.end();
     }
 });

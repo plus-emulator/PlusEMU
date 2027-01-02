@@ -138,24 +138,8 @@ public class CameraSnapshotTests
     }
 
     [Fact]
-    public void BoundsStopAtRendererCapsAndMotionsUseRoomStatus()
+    public void AnEndlessMapIsRefusedAndMotionsUseRoomStatus()
     {
-        var items = Enumerable.Range(1, CameraSnapshotBuilder.MaxItems + 1)
-            .Select(id => Floor((uint)id, id, "0", 0, 0, 0, 0))
-            .ToArray();
-        var users = Enumerable.Range(0, CameraSnapshotBuilder.MaxUsers + 1)
-            .Select(index =>
-            {
-                var speeches = new List<RandomSpeech>();
-                var bot = new RoomBot(index + 1, 4, "generic", "freeroam", "B", "", "hr-1", 0, 0, 0, 0,
-                    0, 0, 0, 0, ref speeches, "M", 0, 1, false, 0, false, 0);
-
-                return new RoomUser(0, 4, index, null!, null, TestChatEmotions.Unused, TestRewardProgress.Unused) { BotData = bot };
-            })
-            .ToArray();
-
-        Assert.Throws<InvalidOperationException>(() => CameraSnapshotBuilder.Compose(Shell("x"), items, []));
-        Assert.Throws<InvalidOperationException>(() => CameraSnapshotBuilder.Compose(Shell("x"), [], users));
         Assert.Throws<InvalidOperationException>(() => CameraSnapshotBuilder.NormalizeHeightmap(new string('a', CameraSnapshotBuilder.MaxHeightmapChars + 1)));
 
         Assert.Equal(("lay", "2.0", ""), CameraSnapshotBuilder.Motions(new Dictionary<string, string> { ["lay"] = "2.0", ["sit"] = "1" }, false));

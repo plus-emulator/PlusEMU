@@ -52,7 +52,15 @@ public sealed record BadgeEditorPresentation(
     ImmutableArray<BadgePartPresentation> Symbols,
     ImmutableArray<BadgeColourPresentation> BaseColours,
     ImmutableArray<BadgeColourPresentation> SymbolColours,
-    ImmutableArray<BadgeColourPresentation> BackgroundColours);
+    ImmutableArray<BadgeColourPresentation> BackgroundColours)
+{
+    public static BadgeEditorPresentation Capture(IGroupManager groups) => new(
+        [.. groups.BadgeBases.Select(BadgePartPresentation.Capture)],
+        [.. groups.BadgeSymbols.Select(BadgePartPresentation.Capture)],
+        [.. groups.BadgeBaseColours.Select(BadgeColourPresentation.Capture)],
+        [.. groups.BadgeSymbolColours.Select(BadgeColourPresentation.Capture)],
+        [.. groups.BadgeBackColours.Select(BadgeColourPresentation.Capture)]);
+}
 
 public sealed record GroupCreationRoom(uint Id, string Name, bool HasControllers);
 
@@ -156,13 +164,7 @@ public sealed class GroupPresentationService(IGroupManager groups, IGroupMemberS
 
     public void ShowBadgeEditor(GameClient session)
     {
-        var presentation = new BadgeEditorPresentation(
-            groups.BadgeBases.Select(BadgePartPresentation.Capture).ToImmutableArray(),
-            groups.BadgeSymbols.Select(BadgePartPresentation.Capture).ToImmutableArray(),
-            groups.BadgeBaseColours.Select(BadgeColourPresentation.Capture).ToImmutableArray(),
-            groups.BadgeSymbolColours.Select(BadgeColourPresentation.Capture).ToImmutableArray(),
-            groups.BadgeBackColours.Select(BadgeColourPresentation.Capture).ToImmutableArray());
-        session.Send(new BadgeEditorPartsComposer(presentation));
+        session.Send(new BadgeEditorPartsComposer(BadgeEditorPresentation.Capture(groups)));
     }
 
     public void ShowCreationWindow(GameClient session)

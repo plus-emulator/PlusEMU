@@ -98,6 +98,30 @@ public partial class PlacedFurniRoomTests
         }
     }
 
+    [Theory]
+    [InlineData(7, 0)]
+    [InlineData(8, 1)]
+    public void OnlyTheRoomOfAnotherPlayerCountsAsAVisit(int ownerId, int visits)
+    {
+        _room.OwnerId = ownerId;
+        _client.GetHabbo().Look = "hd-180-1.ch-210-66";
+        var clock = new EntryClock();
+        _client.GetHabbo().Effects = new Plus.HabboHotel.Users.Effects.EffectsComponent(clock);
+        var counted = new List<object?>();
+        var quests = Proxy<IQuestManager>((method, args) =>
+        {
+            if (method == nameof(IQuestManager.ProgressUserQuest)) {
+                counted.Add(args[1]);
+            }
+
+            return null;
+        });
+
+        new RoomEntryService(quests, clock, Proxy<IRoomPollService>((_, _) => null), EntryWordQuiz).Enter(_client);
+
+        Assert.Equal(Enumerable.Repeat<object?>(QuestType.SocialVisit, visits), counted);
+    }
+
     [Fact]
     // The server sends the room data itself when it opens the room; a repeated or legacy request must neither admit again nor remove the user.
     public void RepeatedEntryRequestForAnAdmittedUserChangesNothing()

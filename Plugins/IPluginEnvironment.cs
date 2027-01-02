@@ -100,6 +100,9 @@ internal interface IPluginEnvironment
     /// <summary>A text after the word filter of the hotel, and after the one of the room when that room is loaded. A room id of 0 is no room.</summary>
     (string Text, bool HasBannedWord) FilterText(string text, int roomId) => throw new HotelPartMissingException("word filter");
 
+    /// <summary>A text as each of these players sees it, only for the players who are online and hide a word of it with their own word filter.</summary>
+    IReadOnlyList<(int PlayerId, string Text)> HideFor(string text, IReadOnlyList<int> playerIds) => throw new HotelPartMissingException("word filter");
+
     /// <summary>True when the other player is on the friend list of a player who is online. False for a player who is not online.</summary>
     bool IsFriend(int playerId, int otherId) => false;
 

@@ -642,6 +642,9 @@ internal sealed partial class PluginManager
                     case CallKind.WordFilterCheck:
                         ((status, text), answer) = _manager.CheckWords(WireCodec.Decode<WordFilterQuery>(call.Body));
                         break;
+                    case CallKind.WordFilterHide:
+                        ((status, text), answer) = _manager.HideWords(WireCodec.Decode<WordFilterHideQuery>(call.Body));
+                        break;
                     default:
                         status = CallStatus.Invalid;
                         break;

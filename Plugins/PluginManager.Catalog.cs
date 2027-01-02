@@ -7,6 +7,7 @@ internal sealed partial class PluginManager
 {
     private const int CatalogPartBytes = 512 * 1024;
     private const int LongestFilterText = 4096;
+    private const int MostReadersPerCall = 500;
 
     /// <summary>The next part of the catalogue. Each part is read anew, so the plugin process compares the revisions of the parts.</summary>
     private (CallOutcome Outcome, byte[] Answer) ReadCatalog(CatalogQuery query)
@@ -32,7 +33,7 @@ internal sealed partial class PluginManager
     private (CallOutcome Outcome, byte[] Answer) CheckWords(WordFilterQuery query)
     {
         if (query.Text.Length > LongestFilterText) {
-            return (new(CallStatus.Invalid, $"The text has {query.Text.Length} characters. The limit is {LongestFilterText}."), []);
+            return (TooLong(query.Text), []);
         }
 
         var (text, hasBannedWord) = _environment.FilterText(query.Text, query.RoomId);
@@ -42,4 +43,23 @@ internal sealed partial class PluginManager
             ? (new CallOutcome(CallStatus.Invalid, "The text has more than 1 MB after the word filter."), [])
             : (CallStatus.Ok, answer);
     }
+
+    private (CallOutcome Outcome, byte[] Answer) HideWords(WordFilterHideQuery query)
+    {
+        if (query.Text.Length > LongestFilterText) {
+            return (TooLong(query.Text), []);
+        }
+
+        if (query.PlayerIds.Length > MostReadersPerCall) {
+            return (new(CallStatus.Invalid, $"One call takes at most {MostReadersPerCall} readers."), []);
+        }
+
+        var answer = WireCodec.Encode(new WordFilterHideAnswer([.. _environment.HideFor(query.Text, query.PlayerIds).Select(shown => new PlayerText(shown.PlayerId, shown.Text))]));
+
+        return answer.Length > MostSnapshotBytes
+            ? (new CallOutcome(CallStatus.Invalid, "The texts for these readers have more than 1 MB together. Ask for fewer readers."), [])
+            : (CallStatus.Ok, answer);
+    }
+
+    private static CallOutcome TooLong(string text) => new(CallStatus.Invalid, $"The text has {text.Length} characters. The limit is {LongestFilterText}.");
 }

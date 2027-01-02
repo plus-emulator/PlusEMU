@@ -54,6 +54,7 @@ internal sealed class FakeCatalog(FakeHotel hotel) : ICatalog
 internal sealed class FakeWordFilter(FakeHotel hotel) : IWordFilter
 {
     private const int LongestText = 4096;
+    private const int MostReaders = 500;
 
     private readonly List<(string Word, string Replacement, bool Banned)> _words = [];
 
@@ -66,11 +67,7 @@ internal sealed class FakeWordFilter(FakeHotel hotel) : IWordFilter
     public async ValueTask<FilteredText> CheckAsync(string text, RoomId? room = null)
     {
         await hotel.CallAsync(null, false);
-
-        if (text.Length > LongestText) {
-            throw new PluginCallException(CallError.Invalid, $"The text has {text.Length} characters. The limit is {LongestText}.");
-        }
-
+        RequireShort(text);
         var end = text.TrimEnd(' ').Length;
         var filtered = text[..end];
 
@@ -79,13 +76,43 @@ internal sealed class FakeWordFilter(FakeHotel hotel) : IWordFilter
         }
 
         if (room is { } id && hotel.Rooms.Room(id) is { Loaded: true, FilteredWords.Count: > 0 } loaded) {
-            // The longest word wins, and a replacement is never replaced again.
-            var words = string.Join('|', loaded.FilteredWords.OrderByDescending(word => word.Length).Select(Regex.Escape));
-            filtered = Regex.Replace(filtered, words, "Bobba", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            filtered = Hide(filtered, loaded.FilteredWords);
         }
 
         var letters = text.Replace(" ", "").Replace(".", "").Replace("_", "");
 
         return new(filtered.TrimEnd(' ') + text[end..], _words.Any(row => row.Banned && letters.Contains(row.Word, StringComparison.OrdinalIgnoreCase)));
     }
+
+    public async ValueTask<IReadOnlyDictionary<PlayerId, string>> HideForAsync(string text, IReadOnlyCollection<PlayerId> readers)
+    {
+        var ids = readers.ToHashSet();
+
+        if (ids.Count == 0) {
+            return new Dictionary<PlayerId, string>();
+        }
+
+        await hotel.CallAsync(null, false);
+        RequireShort(text);
+
+        if (ids.Count > MostReaders) {
+            throw new PluginCallException(CallError.Invalid, $"One call takes at most {MostReaders} readers.");
+        }
+
+        return hotel.Known.Where(player => player.IsOnline && player.HiddenWords.Count > 0 && ids.Contains(player.Id))
+            .Select(player => (player.Id, Text: Hide(text, player.HiddenWords)))
+            .Where(shown => shown.Text != text)
+            .ToDictionary(shown => shown.Id, shown => shown.Text);
+    }
+
+    private static void RequireShort(string text)
+    {
+        if (text.Length > LongestText) {
+            throw new PluginCallException(CallError.Invalid, $"The text has {text.Length} characters. The limit is {LongestText}.");
+        }
+    }
+
+    // The longest word wins, and a replacement is never replaced again.
+    private static string Hide(string text, IEnumerable<string> words) =>
+        Regex.Replace(text, string.Join('|', words.OrderByDescending(word => word.Length).Select(Regex.Escape)), "Bobba", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 }

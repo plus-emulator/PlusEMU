@@ -8,6 +8,8 @@ public sealed class FakePlayer : IPlayer
 {
     private const int LongestWhisper = 512;
     private const int LongestAlert = 4096;
+    private const int ShortestHiddenWord = 3;
+    private const int LongestHiddenWord = 30;
 
     private readonly FakeHotel _hotel;
     private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
@@ -115,6 +117,21 @@ public sealed class FakePlayer : IPlayer
 
     /// <summary>The friend categories that the friend list of the player shows. Friends who are not friends of the player are left out.</summary>
     public FriendCategories ShownFriendCategories { get; private set; } = FriendCategories.None;
+
+    internal IReadOnlyList<string> HiddenWords { get; private set; } = [];
+
+    /// <summary>
+    /// Sets the words that the player hides with their own word filter, in place of the earlier ones. The player reads "Bobba" in their place.
+    /// A word has 3 to 30 characters. The emulator also limits the whole list, and the fake hotel does not.
+    /// </summary>
+    public void HideWords(params string[] words)
+    {
+        if (words.FirstOrDefault(word => word.Length is < ShortestHiddenWord or > LongestHiddenWord) is { } refused) {
+            throw new ArgumentException($"A player cannot hide '{refused}'. A word has {ShortestHiddenWord} to {LongestHiddenWord} characters.", nameof(words));
+        }
+
+        HiddenWords = [.. words];
+    }
 
     /// <summary>Makes the two players friends of each other.</summary>
     public FakePlayer Befriend(FakePlayer other)

@@ -46,4 +46,17 @@ internal sealed class HostWordFilter(PluginInstance plugin) : IWordFilter
 
         return new(answer.Text, answer.HasBannedWord);
     }
+
+    public async ValueTask<IReadOnlyDictionary<PlayerId, string>> HideForAsync(string text, IReadOnlyCollection<PlayerId> readers)
+    {
+        var ids = readers.Select(reader => reader.Value).Distinct().ToArray();
+
+        if (ids.Length == 0) {
+            return new Dictionary<PlayerId, string>();
+        }
+
+        var answer = WireCodec.Decode<WordFilterHideAnswer>(await plugin.CallAsync(CallKind.WordFilterHide, WireCodec.Encode(new WordFilterHideQuery(text, ids))));
+
+        return answer.Texts.ToDictionary(row => new PlayerId(row.PlayerId), row => row.Text);
+    }
 }

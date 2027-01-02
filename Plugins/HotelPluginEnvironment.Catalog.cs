@@ -47,4 +47,15 @@ internal sealed partial class HotelPluginEnvironment
 
         return (filtered, WordFilter.CheckBannedWords(text));
     }
+
+    public IReadOnlyList<(int PlayerId, string Text)> HideFor(string text, IReadOnlyList<int> playerIds)
+    {
+        if (WordFilter == null) {
+            throw new HotelPartMissingException("word filter");
+        }
+
+        return [.. playerIds
+            .Select(id => (PlayerId: id, Text: _clients.GetClientByUserId(id)?.GetHabbo()?.WordFilter.Hide(text) ?? text))
+            .Where(shown => shown.Text != text)];
+    }
 }

@@ -1,4 +1,3 @@
-using Plus.Communication.Packets.Outgoing.Handshake;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Core.Settings;
 using Plus.HabboHotel.GameClients;
@@ -46,7 +45,6 @@ public sealed class RespectReplenishService(IRespectReplenishStore store, ISetti
             stats.RespectReplenishesLeft = 0;
         }
 
-        session.Send(new UserObjectComposer(UserObjectSnapshot.Capture(habbo)));
         session.Send(new HabboActivityPointNotificationComposer(habbo.Duckets, -rules.Cost));
         rewards.Progress(session, RewardTrackActions.ReplenishRespect);
     }

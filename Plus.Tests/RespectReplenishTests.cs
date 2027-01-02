@@ -21,7 +21,7 @@ public sealed class RespectReplenishTests
         await world.Ask();
         Assert.Equal((10, 0, 30), (world.Stats.DailyRespectPoints, world.Stats.RespectReplenishesLeft, world.Habbo.Duckets));
         Assert.Equal(30, world.StoredDuckets);
-        Assert.Equal([ServerPacketHeader.UserObjectComposer, ServerPacketHeader.HabboActivityPointNotificationComposer], world.Sent.Select(packet => packet.Header));
+        Assert.Equal([ServerPacketHeader.HabboActivityPointNotificationComposer], world.Sent.Select(packet => packet.Header));
         Assert.Equal(0, world.Service.ReplenishesLeft(7));
 
         // A second session that still thinks it may buy is stopped by the database.

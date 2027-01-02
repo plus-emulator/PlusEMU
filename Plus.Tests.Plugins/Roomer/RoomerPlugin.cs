@@ -227,3 +227,41 @@ public sealed class FilterCommand(IWordFilter filter) : ICommand
         }
     }
 }
+
+[Command("hide")]
+public sealed class HideCommand(IWordFilter filter) : ICommand
+{
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        var words = context.Arguments;
+
+        try {
+            // "long 5000" asks for one reader with a text of that length, "many 501" for that many readers.
+            if (words[0] == "long") {
+                var one = await filter.HideForAsync(new string('é', int.Parse(words[1], CultureInfo.InvariantCulture)), [new PlayerId(42)]);
+                context.Reply($"{one.Count}");
+
+                return;
+            }
+
+            if (words[0] == "many") {
+                var readers = Enumerable.Range(1, int.Parse(words[1], CultureInfo.InvariantCulture)).Select(id => new PlayerId(id)).ToList();
+                var many = await filter.HideForAsync("apple", readers);
+                context.Reply($"{many.Count}|{many.Values.Select(text => text.Length).DefaultIfEmpty().Max()}");
+
+                return;
+            }
+
+            // "7,8" are the readers, "-" is nobody.
+            var asked = words[0] == "-" ? [] : words[0].Split(',').Select(id => new PlayerId(int.Parse(id, CultureInfo.InvariantCulture))).ToList();
+            var hidden = await filter.HideForAsync(string.Join(' ', words.Skip(1)), asked);
+            context.Reply(hidden.Count == 0 ? "none" : string.Join(';', hidden.OrderBy(pair => pair.Key.Value).Select(pair => $"{pair.Key.Value}={pair.Value}")));
+        }
+        catch (PluginCallException e) {
+            context.Reply($"error {e.Error}");
+        }
+        catch (Exception e) {
+            context.Reply($"error {e.GetType().Name}: {e.Message}");
+        }
+    }
+}

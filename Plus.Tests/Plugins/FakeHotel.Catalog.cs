@@ -46,6 +46,19 @@ internal sealed partial class FakeHotel
     /// <summary>The text that the word filter puts in the place of "bad".</summary>
     public string BadWordReplacement { get; set; } = "***";
 
+    /// <summary>What the own word filter of a player makes of a text, by player id. A player who is not here hides nothing.</summary>
+    public ConcurrentDictionary<int, Func<string, string>> Hides { get; } = new();
+
+    /// <summary>The texts and readers that plugins asked the word filters of players about, in order.</summary>
+    public ConcurrentQueue<(string Text, int[] Readers)> HideAsks { get; } = new();
+
+    public IReadOnlyList<(int PlayerId, string Text)> HideFor(string text, IReadOnlyList<int> playerIds)
+    {
+        HideAsks.Enqueue((text, [.. playerIds]));
+
+        return [.. playerIds.Where(Hides.ContainsKey).Select(id => (PlayerId: id, Text: Hides[id](text))).Where(hidden => hidden.Text != text)];
+    }
+
     public (string Text, bool HasBannedWord) FilterText(string text, int roomId)
     {
         FilterAsks.Enqueue((text, roomId));

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Plus.Plugin.Protocol;
 using Xunit;
 
@@ -6,6 +7,52 @@ namespace Plus.Tests.Plugins;
 public sealed class ReplyTableTests
 {
     private static readonly TimeSpan Long = TimeSpan.FromSeconds(20);
+
+    [Fact]
+    public void AReplyAlreadyPublishedIsUsedWithoutChargingForTheCallerWakingLate()
+    {
+        var table = new ReplyTable();
+        var wait = table.BeginBlocking();
+        var started = Stopwatch.GetTimestamp();
+        Assert.True(table.Complete(wait.Correlation, new(0, "", [7])));
+        var published = Stopwatch.GetTimestamp();
+
+        Assert.Equal(WaitOutcome.Answered, wait.Wait(TimeSpan.Zero, started, out var reply, out var elapsed));
+        Assert.Equal(new byte[] { 7 }, reply.Body);
+        Assert.InRange(elapsed, 0L, published - started);
+    }
+
+    [Fact]
+    public void TimeSpentSendingCountsTowardsTheDeadline()
+    {
+        var table = new ReplyTable();
+        var wait = table.BeginBlocking();
+        var started = Stopwatch.GetTimestamp() - Stopwatch.Frequency;
+
+        Assert.Equal(WaitOutcome.TimedOut, wait.Wait(TimeSpan.FromMilliseconds(20), started, out _, out var elapsed));
+        Assert.Equal(Stopwatch.Frequency / 50, elapsed);
+        Assert.False(table.Complete(wait.Correlation, new(0, "", [])));
+        Assert.Equal(0, table.Waiting);
+    }
+
+    [Fact]
+    public async Task ExactlyOneOfTimeoutAndReplyWins()
+    {
+        var table = new ReplyTable();
+
+        for (var i = 0; i < 500; i++) {
+            var wait = table.BeginBlocking();
+            var sent = Task.Run(() => table.Complete(wait.Correlation, new(0, "", [1])));
+            var outcome = wait.Wait(TimeSpan.Zero, out var reply);
+            Assert.Equal(await sent ? WaitOutcome.Answered : WaitOutcome.TimedOut, outcome);
+
+            if (outcome == WaitOutcome.Answered) {
+                Assert.Equal(new byte[] { 1 }, reply.Body);
+            }
+        }
+
+        Assert.Equal(0, table.Waiting);
+    }
 
     [Fact]
     public void RepliesReachTheirOwnWaitersInAnyOrder()

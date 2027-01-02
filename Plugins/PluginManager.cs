@@ -82,6 +82,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
         }
     }
 
+    /// <summary>How many lines of their own the questions to the process of a plugin have. 0 when they go with the other messages.</summary>
+    internal int HookLinesOf(string id)
+    {
+        lock (_lock) {
+            return _entries.TryGetValue(id, out var entry) ? entry.Group?.HookLinesOpen ?? 0 : 0;
+        }
+    }
+
     public PluginStatus? Find(string id)
     {
         lock (_lock) {
@@ -139,12 +147,12 @@ internal sealed partial class PluginManager : IAsyncDisposable
     /// Asks a plugin and waits a short time for the answer. Returns false when there is no answer to use:
     /// the plugin is not running, it did not answer in time, or a time budget is used up. The caller then goes on without the plugin.
     /// </summary>
-    public bool TryHook(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer) =>
+    public bool TryHook(string pluginId, ushort type, byte[] payload, HookScope scope, out byte[] answer) =>
         Ask(pluginId, type, payload, scope, out answer) == HookOutcome.Answered;
 
     /// <summary>Like <see cref="TryHook"/>, and also says whether the plugin was running at all.</summary>
     /// <param name="handler">The number of the hook class inside the plugin.</param>
-    public HookOutcome Ask(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer, ushort handler = 0)
+    public HookOutcome Ask(string pluginId, ushort type, byte[] payload, HookScope scope, out byte[] answer, ushort handler = 0)
     {
         answer = [];
 
@@ -347,7 +355,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 member.Detail = "";
                 member.Busy = false;
                 member.StartTimedOut = false;
-                member.AskedTypes.Clear();
                 member.EventsThisRun = [];
 
                 // What the process before this one declared does not count for the new one. It declares again when it loads.
@@ -447,15 +454,14 @@ internal sealed partial class PluginManager : IAsyncDisposable
             group.Connection?.Send(new Shutdown(false));
         }
 
-        var deadline = Stopwatch.GetTimestamp() + (long)(_options.StopSeconds * (double)Stopwatch.Frequency);
-
-        while (stopping.Any(group => group.Child is { HasExited: false }) && Stopwatch.GetTimestamp() < deadline) {
-            await Task.Delay(20);
-        }
+        await WaitForExitAsync(stopping, _options.StopSeconds);
 
         foreach (var group in stopping) {
             group.End("The plugin process was stopped.");
         }
+
+        // Forced termination is asynchronous. All remaining children share one final second to exit.
+        await WaitForExitAsync(stopping, 1);
 
         lock (_lock) {
             foreach (var group in stopping) {
@@ -466,6 +472,29 @@ internal sealed partial class PluginManager : IAsyncDisposable
                     member.Group = null;
                     member.Busy = false;
                 }
+            }
+        }
+    }
+
+    private static async Task WaitForExitAsync(List<Group> stopping, int seconds)
+    {
+        var deadline = Stopwatch.GetTimestamp() + (long)(seconds * (double)Stopwatch.Frequency);
+
+        while (Stopwatch.GetTimestamp() < deadline) {
+            var running = stopping.Select(group => group.Child).Where(child => child is { HasExited: false }).ToList();
+
+            if (running.Count == 0) {
+                return;
+            }
+
+            // A child that reports its own exit ends the wait at once. Any other child is looked at again after a short time.
+            var step = Task.Delay(20);
+
+            if (running.All(child => child!.WhenExited is { IsCompleted: false })) {
+                await Task.WhenAny(Task.WhenAll(running.Select(child => child!.WhenExited!)), step);
+            }
+            else {
+                await step;
             }
         }
     }
@@ -729,8 +758,6 @@ internal sealed partial class PluginManager : IAsyncDisposable
         public Dictionary<string, (string Description, bool HasNumber)> KeysThisRun = new(StringComparer.Ordinal);
         public bool HasPlayerData;
         public readonly Lock EventGate = new();
-        /// <summary>The hooks that were asked since the start, and whether the first answer has come. Until then a hook has the long time limit.</summary>
-        public readonly ConcurrentDictionary<uint, bool> AskedTypes = new();
         public readonly Queue<EventItem> Pending = new();
 
         /// <summary>How many of the waiting items are commands, client messages and ready signals. Changed under the event gate.</summary>

@@ -21,7 +21,12 @@ public sealed record WiredNativeEditorConfiguration
     public int? Quantifier { get; init; }
     public bool? Filter { get; init; }
     public bool? Inverse { get; init; }
-    public WiredNativeSavedState SavedState { get; init; } = new();
+    private static readonly WiredNativeSavedState EmptyState = new();
+    public WiredNativeSavedState SavedState
+    {
+        get;
+        init => field = value is { StateDropped: false, Snapshots.IsDefault: false, Snapshots.IsEmpty: true } ? EmptyState : value;
+    } = EmptyState;
 
     /// <summary>
     /// How many ids the save sent in the first and in the second pick list when a list repeated an id or held an id that names no furni; 0

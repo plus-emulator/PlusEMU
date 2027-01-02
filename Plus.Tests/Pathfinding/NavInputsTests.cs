@@ -246,7 +246,7 @@ public class NavInputsTests
         fixture.Map.GenerateMaps();
         var navigation = NavTest.Enable(fixture.Map);
         var engine = Get(wired, "_engine");
-        var wiredLock = Get(engine, "_sync");
+        var wiredLock = (Lock)Get(engine, "_sync");
         var remove = handler.GetType().GetMethod("RemoveRoomItem", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         Task pickup;
         bool lockAvailable;

@@ -33,6 +33,10 @@ internal sealed class FrameConnection : IDisposable
     private int _refusing;
     private Exception? _refused;
     private int _outputClosed;
+    private readonly object _stateGate = new();
+    private ulong _stateSent;
+    private ulong _stateTaken;
+    private bool _readEnded;
 
     /// <param name="sendQueueBytes">
     /// With a value above 0, a send only queues the message and a writer thread sends it. A send then never waits
@@ -52,6 +56,32 @@ internal sealed class FrameConnection : IDisposable
 
     /// <summary>The bytes waiting to be delivered, including referenced payloads.</summary>
     public int WaitingBytes => Volatile.Read(ref _waitingBytes);
+
+    /// <summary>How many messages with rights or rows of players were sent.</summary>
+    public ulong StateSent => Volatile.Read(ref _stateSent);
+
+    /// <summary>Waits until that many messages with rights or rows of players are taken in. Returns false when the connection ends first.</summary>
+    public bool WaitForState(ulong count)
+    {
+        if (Volatile.Read(ref _stateTaken) >= count) {
+            return true;
+        }
+
+        lock (_stateGate) {
+            while (_stateTaken < count) {
+                if (_readEnded) {
+                    return false;
+                }
+
+                Monitor.Wait(_stateGate);
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The plugin process takes these in on the thread that reads, so they are there before the next message is read.</summary>
+    private static bool IsState(MessageKind kind) => kind is MessageKind.PlayerRights or MessageKind.PlayerData;
 
     public void Start(IFrameHandler handler)
     {
@@ -80,7 +110,13 @@ internal sealed class FrameConnection : IDisposable
         writer.PatchInt32(header, writer.Length - HeaderSize);
         writer.PatchByte(header + 4, (byte)T.Wire);
 
-        return _sendQueue == null ? Write(writer.Written) : Queue(writer.Written.ToArray(), checked(writer.Length + referencedBytes));
+        var sent = _sendQueue == null ? Write(writer.Written) : Queue(writer.Written.ToArray(), checked(writer.Length + referencedBytes));
+
+        if (sent && IsState(T.Wire)) {
+            Interlocked.Increment(ref _stateSent);
+        }
+
+        return sent;
     }
 
     private bool Write(ReadOnlySpan<byte> frame)
@@ -246,7 +282,15 @@ internal sealed class FrameConnection : IDisposable
                 }
 
                 ReadWhole(body, length, endAllowed: false);
-                _handler!.OnFrame((MessageKind)header[4], body.AsSpan(0, length));
+                var kind = (MessageKind)header[4];
+                _handler!.OnFrame(kind, body.AsSpan(0, length));
+
+                if (IsState(kind)) {
+                    lock (_stateGate) {
+                        _stateTaken++;
+                        Monitor.PulseAll(_stateGate);
+                    }
+                }
             }
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException) {
@@ -254,6 +298,11 @@ internal sealed class FrameConnection : IDisposable
         }
         catch (Exception e) {
             error = e;
+        }
+
+        lock (_stateGate) {
+            _readEnded = true;
+            Monitor.PulseAll(_stateGate);
         }
 
         Close(error);

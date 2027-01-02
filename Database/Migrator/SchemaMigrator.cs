@@ -40,18 +40,18 @@ public sealed class SchemaMigrator : ISchemaMigrator
 
     private readonly DatabaseConfiguration _configuration;
     private readonly ILogger<SchemaMigrator> _logger;
-    private readonly IReadOnlyList<MigrationScript> _scripts;
+    private readonly IReadOnlyList<MigrationScript>? _providedScripts;
     private readonly Func<string?> _freshInstall;
     private string? _restorePoint;
 
     public SchemaMigrator(IOptions<DatabaseConfiguration> configuration, ILogger<SchemaMigrator> logger)
-        : this(configuration.Value, logger, MigrationScripts.Load(), () => MigrationScripts.FreshInstall(typeof(SchemaMigrator).Assembly)) { }
+        : this(configuration.Value, logger, null, () => MigrationScripts.FreshInstall(typeof(SchemaMigrator).Assembly)) { }
 
-    internal SchemaMigrator(DatabaseConfiguration configuration, ILogger<SchemaMigrator> logger, IReadOnlyList<MigrationScript> scripts, Func<string?> freshInstall)
+    internal SchemaMigrator(DatabaseConfiguration configuration, ILogger<SchemaMigrator> logger, IReadOnlyList<MigrationScript>? scripts, Func<string?> freshInstall)
     {
         _configuration = configuration;
         _logger = logger;
-        _scripts = scripts;
+        _providedScripts = scripts;
         _freshInstall = freshInstall;
     }
 
@@ -62,10 +62,12 @@ public sealed class SchemaMigrator : ISchemaMigrator
         options ??= new MigrationRunOptions();
 
         try {
+            // The singleton must not retain the embedded SQL after startup.
+            var scripts = _providedScripts ?? MigrationScripts.Load();
             await using var connection = Open();
 
             if (mode == MigrationMode.Status) {
-                return Status(connection);
+                return Status(connection, scripts);
             }
 
             if (connection.ExecuteScalar<int>("SELECT GET_LOCK(@name, 600)", new { name = LockName }) != 1) {
@@ -75,7 +77,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
             }
 
             try {
-                return await Migrate(connection, mode, options);
+                return await Migrate(connection, mode, options, scripts);
             }
             finally {
                 connection.Execute("DO RELEASE_LOCK(@name)", new { name = LockName });
@@ -88,9 +90,9 @@ public sealed class SchemaMigrator : ISchemaMigrator
         }
     }
 
-    private async Task<bool> Migrate(MySqlConnection connection, MigrationMode mode, MigrationRunOptions options)
+    private async Task<bool> Migrate(MySqlConnection connection, MigrationMode mode, MigrationRunOptions options, IReadOnlyList<MigrationScript> scripts)
     {
-        var plan = Plan(connection, options);
+        var plan = Plan(connection, options, scripts);
 
         if (plan == null) {
             return false;
@@ -108,7 +110,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
             }
 
             using var fresh = Open();
-            plan = Plan(fresh, options, freshInstall: true);
+            plan = Plan(fresh, options, scripts, freshInstall: true);
 
             if (plan == null) {
                 return false;
@@ -148,7 +150,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
         Record(connection, plan.Marked, "marked");
 
         if (plan.Pending.Count == 0) {
-            _logger.LogInformation("Database schema is up to date ({Count} migrations).", _scripts.Count);
+            _logger.LogInformation("Database schema is up to date ({Count} migrations).", scripts.Count);
 
             return true;
         }
@@ -169,9 +171,9 @@ public sealed class SchemaMigrator : ISchemaMigrator
         return true;
     }
 
-    private bool Status(MySqlConnection connection)
+    private bool Status(MySqlConnection connection, IReadOnlyList<MigrationScript> scripts)
     {
-        var plan = Plan(connection, new MigrationRunOptions(AllowGaps: true));
+        var plan = Plan(connection, new MigrationRunOptions(AllowGaps: true), scripts);
 
         if (plan == null) {
             return false;
@@ -183,7 +185,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
             return true;
         }
 
-        foreach (var script in _scripts) {
+        foreach (var script in scripts) {
             var state = plan.Ledger.Contains(script.Id) ? "applied" :
                 plan.Interrupted.Any(i => i.Id == script.Id) ? "PENDING (interrupted while applying)" :
                 plan.Detected.Contains(script) ? "already in the database (will be recorded)" :
@@ -211,7 +213,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
         List<MigrationScript> Pending,
         List<(string Id, DateTime At)> Interrupted);
 
-    private MigrationPlan? Plan(MySqlConnection connection, MigrationRunOptions options, bool freshInstall = false)
+    private MigrationPlan? Plan(MySqlConnection connection, MigrationRunOptions options, IReadOnlyList<MigrationScript> scripts, bool freshInstall = false)
     {
         var schema = new SchemaSnapshot(connection);
         var ledger = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -229,7 +231,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
             }
         }
 
-        foreach (var script in _scripts) {
+        foreach (var script in scripts) {
             if (ledger.TryGetValue(script.Id, out var checksum) && checksum != script.Checksum) {
                 _logger.LogDebug("{Migration} changed after it was applied; it is not run again.", script.Id);
             }
@@ -248,7 +250,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
 
         // A database from before the ledger: find out which legacy migrations it already has.
         if (ledger.Count == 0 && !empty) {
-            var applied = _scripts.Where(s => s.Probe != null).Select(s => (Script: s, Applied: s.Probe!.Evaluate(schema))).ToList();
+            var applied = scripts.Where(s => s.Probe != null).Select(s => (Script: s, Applied: s.Probe!.Evaluate(schema))).ToList();
             detected.AddRange(applied.Where(a => a.Applied).Select(a => a.Script));
             var lastApplied = applied.FindLastIndex(a => a.Applied);
             var markedNames = options.MarkApplied ?? Array.Empty<string>();
@@ -268,7 +270,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
         var marked = new List<MigrationScript>();
 
         foreach (var name in options.MarkApplied ?? Array.Empty<string>()) {
-            var script = _scripts.FirstOrDefault(s => s.Id == name);
+            var script = scripts.FirstOrDefault(s => s.Id == name);
 
             if (script == null) {
                 _logger.LogError("--migrate-mark-applied: there is no migration named {Name}.", name);
@@ -281,7 +283,7 @@ public sealed class SchemaMigrator : ISchemaMigrator
             }
         }
 
-        var pending = _scripts.Where(s => !ledger.ContainsKey(s.Id) && !detected.Contains(s) && !marked.Contains(s)).ToList();
+        var pending = scripts.Where(s => !ledger.ContainsKey(s.Id) && !detected.Contains(s) && !marked.Contains(s)).ToList();
 
         return new MigrationPlan(empty, freshInstall, ledger.Keys.ToHashSet(StringComparer.Ordinal), detected,
             freshInstall ? "fresh_install" : "detected", marked, gaps, pending, interrupted);

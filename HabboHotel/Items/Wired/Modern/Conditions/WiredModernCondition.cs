@@ -27,14 +27,13 @@ public sealed class WiredModernCondition : WiredModernBox
     public override bool TryValidateConfiguration(WiredConfiguration proposed, out WiredConfiguration validated, out string error)
     {
         if (WiredNativeEditorProjection.Supports(Descriptor.CanonicalName)) {
-            if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
-                validated = proposed;
+            if (!WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error)) {
                 error = "Invalid native condition authority.";
 
                 return false;
             }
 
-            return WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error);
+            return true;
         }
 
         return WiredConditionConfiguration.TryValidate(Descriptor.CanonicalName, proposed, out validated, out error);

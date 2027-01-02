@@ -184,21 +184,25 @@ public partial class WiredComponent : IWiredRuntimeOperations
 
     private readonly Dictionary<uint, (long Firing, long At)> _tileChanges = [];
 
-    internal WiredConfigurationStore.RoomLoad? PrepareRoomLoad(IEnumerable<Item> items)
+    internal WiredConfigurationStore.IRoomLoad? PrepareRoomLoad(IEnumerable<Item> items, WiredConfigurationStore.IRoomLoad? joined)
     {
         if (ConfigurationStore is not WiredConfigurationStore store) {
             return null;
         }
 
+        if (joined != null) {
+            return joined;
+        }
+
         var ids = items.Where(item => item.IsWired && item.Definition.InteractionType != InteractionType.Toner).Select(item => item.Id).ToArray();
 
-        return ids.Length < 2 ? null : new(store, ids, error =>
+        return ids.Length < 2 ? null : new WiredConfigurationStore.RoomLoad(store, ids, error =>
             _logger.LogWarning(error, "Reading Wired configurations individually after a batch failed in room {RoomId}", _room.Id));
     }
 
     public IWiredItem? LoadWiredBox(Item item) => LoadWiredBox(item, null);
 
-    internal IWiredItem? LoadWiredBox(Item item, WiredConfigurationStore.RoomLoad? roomLoad)
+    internal IWiredItem? LoadWiredBox(Item item, WiredConfigurationStore.IRoomLoad? roomLoad)
     {
         if (DescriptorOf(item) is not { } descriptor || CreateConfiguredBox(item, descriptor) is not { } configured) {
             _logger.LogWarning("Unsupported wired type {WiredType} on item {ItemId} in room {RoomId}",

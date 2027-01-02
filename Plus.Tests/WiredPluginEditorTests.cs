@@ -130,6 +130,7 @@ public sealed class WiredPluginEditorTests : IDisposable
         var descriptor = Register(WiredBoxCategory.Action, [new(WiredFieldKind.Number, "A", 0, 0, 5, 1)]);
         var item = BoxItem(9, descriptor);
         Assert.True(WiredNativeEditorProjection.TryCompile(9, descriptor, Native(descriptor, [5]), out var runtime));
+        Assert.Equal([1], WiredNativeEditorProjection.Metadata(descriptor.CanonicalName).OwnedDefaults.ToArray());
 
         WiredBoxRegistry.AddPlugin((descriptor.Plugin! with { Fields = [new(WiredFieldKind.Number, "A", 0, 0, 2, 0), new(WiredFieldKind.Number, "B", 1, 0, 2, 0)] }).Descriptor());
 
@@ -138,6 +139,7 @@ public sealed class WiredPluginEditorTests : IDisposable
         Assert.Equal([5], native.OwnedIntParams.ToArray());
 
         Assert.True(WiredBoxRegistry.TryGetPlugin(descriptor.CanonicalName, out var changed));
+        Assert.Equal([0, 0], WiredNativeEditorProjection.Metadata(descriptor.CanonicalName).OwnedDefaults.ToArray());
         Assert.True(WiredNativeEditorProjection.TryCompile(9, changed, native, out var reloaded, storedRow: true));
         Assert.Equal([0, 0], reloaded.IntParams.ToArray());
     }

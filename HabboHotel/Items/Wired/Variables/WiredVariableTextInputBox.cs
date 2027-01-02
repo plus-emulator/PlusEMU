@@ -13,7 +13,12 @@ public sealed class WiredVariableTextInputBox(Room room, Item item, WiredBoxDesc
     public WiredBoxDescriptor Descriptor { get; } = descriptor with { Support = WiredBoxSupport.Implemented };
     public WiredConfiguration Configuration { get; private set; } = WiredNativeEditorProjection.DefaultRuntime(item.Id, descriptor) ?? new();
     public WiredBoxType Type => WiredBoxType.None;
-    public ConcurrentDictionary<uint, Item> SetItems { get; set; } = new();
+    private ConcurrentDictionary<uint, Item>? _setItems;
+    public ConcurrentDictionary<uint, Item> SetItems
+    {
+        get => LazyInitializer.EnsureInitialized(ref _setItems);
+        set => Volatile.Write(ref _setItems, value);
+    }
     public string StringData { get; set; } = "";
     public string ItemsData { get; set; } = "";
     public bool BoolData { get; set; }
@@ -22,8 +27,7 @@ public sealed class WiredVariableTextInputBox(Room room, Item item, WiredBoxDesc
         validated = proposed;
         error = "Choose a context variable and capturer name.";
 
-        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)
-            || !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out _, out error)) {
+        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
             return false;
         }
 
@@ -39,8 +43,6 @@ public sealed class WiredVariableTextInputBox(Room room, Item item, WiredBoxDesc
 
             return false;
         }
-
-        error = "Choose a context variable and capturer name.";
 
         // Any variable, or none, is accepted. Only a context variable is captured.
         return proposed.Version == 1 && proposed.IntParams.Length == 1 && proposed.IntParams[0] is 1 or 2 && proposed.VariableIds.Length == 1

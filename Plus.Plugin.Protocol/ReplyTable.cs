@@ -19,9 +19,9 @@ internal sealed class ReplyTable
     private int _lastNumber;
     private volatile bool _closed;
 
-    private interface IWaiter
+    internal interface IWaiter
     {
-        void Answer(in Reply reply);
+        bool Answer(in Reply reply);
         void Close();
     }
 
@@ -55,9 +55,7 @@ internal sealed class ReplyTable
             return false;
         }
 
-        wait.Answer(reply);
-
-        return true;
+        return wait.Answer(reply);
     }
 
     /// <summary>Ends every wait at once. Later waits end at once too.</summary>
@@ -123,10 +121,12 @@ internal sealed class ReplyTable
             }
         }
 
-        public void Answer(in Reply reply)
+        public bool Answer(in Reply reply)
         {
             _source.TrySetResult(reply);
             _limit?.Dispose();
+
+            return true;
         }
 
         public void Close()
@@ -135,95 +135,91 @@ internal sealed class ReplyTable
             _limit?.Dispose();
         }
     }
-
-    private sealed class BlockingAdapter(BlockingReply wait) : IWaiter
-    {
-        public void Answer(in Reply reply) => wait.Answer(reply);
-
-        public void Close() => wait.Close();
-    }
-
-    private void Add(uint correlation, BlockingReply wait) => Add(correlation, new BlockingAdapter(wait));
 }
 
-internal sealed class BlockingReply
+internal sealed class BlockingReply(ReplyTable table, uint correlation) : ReplyTable.IWaiter
 {
-    private const int Waiting = 0;
-    private const int Answered = 1;
-    private const int Closed = 2;
-
-    private readonly ReplyTable _table;
     private readonly ManualResetEventSlim _signal = new(false);
     private Reply _reply;
-    private int _state;
+    private WaitOutcome? _outcome;
+    private long _completed;
 
-    internal BlockingReply(ReplyTable table, uint correlation)
+    public uint Correlation { get; } = correlation;
+
+    public WaitOutcome Wait(TimeSpan limit, out Reply reply) => Wait(limit, Stopwatch.GetTimestamp(), out reply, out _);
+
+    // Charge until the reader publishes the answer, even if the game thread wakes up much later.
+    internal WaitOutcome Wait(TimeSpan limit, long started, out Reply reply, out long elapsed)
     {
-        _table = table;
-        Correlation = correlation;
-    }
+        var duration = (long)(limit.TotalSeconds * Stopwatch.Frequency);
 
-    public uint Correlation { get; }
+        if (limit == Timeout.InfiniteTimeSpan) {
+            _signal.Wait();
+        }
+        else {
+            WaitUntil(started + duration);
+        }
 
-    public WaitOutcome Wait(TimeSpan limit, out Reply reply)
-    {
-        if (!WaitFor(limit) && _table.Remove(Correlation)) {
-            reply = default;
+        // A reader may already have removed the entry but not yet published its answer.
+        lock (_signal) {
             _signal.Dispose();
+
+            if (_outcome is { } result) {
+                reply = _reply;
+                elapsed = Math.Max(0, _completed - started);
+
+                return result;
+            }
+
+            _outcome = WaitOutcome.TimedOut;
+            table.Remove(Correlation);
+            reply = default;
+            elapsed = duration;
 
             return WaitOutcome.TimedOut;
         }
-
-        // Either the signal is set, or an answer took this wait out of the table and sets the signal next.
-        _signal.Wait();
-        reply = _reply;
-        _signal.Dispose();
-
-        return Volatile.Read(ref _state) == Answered ? WaitOutcome.Answered : WaitOutcome.Closed;
     }
 
-    /// <summary>
-    /// A timed wait of the signal counts in whole milliseconds, and on Windows in steps of about 15 milliseconds.
-    /// So the last part of the time is spent in a loop. A limit of 900 microseconds then waits 900 microseconds.
-    /// </summary>
-    private bool WaitFor(TimeSpan limit)
+    private void WaitUntil(long deadline)
     {
-        if (limit == Timeout.InfiniteTimeSpan) {
-            _signal.Wait();
+        var remaining = deadline - Stopwatch.GetTimestamp();
 
-            return true;
+        if (remaining <= 0) {
+            return;
         }
 
-        var deadline = Stopwatch.GetTimestamp() + (long)(limit.TotalSeconds * Stopwatch.Frequency);
-        var blocking = (int)limit.TotalMilliseconds - (OperatingSystem.IsWindows() ? 16 : 1);
+        // A timed wait counts whole milliseconds, on Windows in steps of about 15 milliseconds. The rest is spent in a loop.
+        // No whole millisecond is held back for the loop, because a thread in the loop takes a core from the plugin process.
+        var blocking = (int)(remaining * 1000 / Stopwatch.Frequency) - (OperatingSystem.IsWindows() ? 15 : 0);
 
         if (blocking > 0 && _signal.Wait(blocking)) {
-            return true;
+            return;
         }
 
         var spin = new SpinWait();
 
-        while (!_signal.IsSet) {
-            if (Stopwatch.GetTimestamp() >= deadline) {
+        while (!_signal.IsSet && Stopwatch.GetTimestamp() < deadline) {
+            spin.SpinOnce(sleep1Threshold: -1);
+        }
+    }
+
+    bool ReplyTable.IWaiter.Answer(in Reply reply) => Finish(WaitOutcome.Answered, reply);
+
+    void ReplyTable.IWaiter.Close() => Finish(WaitOutcome.Closed, default);
+
+    private bool Finish(WaitOutcome outcome, in Reply reply)
+    {
+        lock (_signal) {
+            if (_outcome != null) {
                 return false;
             }
 
-            spin.SpinOnce(sleep1Threshold: -1);
+            _reply = reply;
+            _completed = Stopwatch.GetTimestamp();
+            _outcome = outcome;
+            _signal.Set();
+
+            return true;
         }
-
-        return true;
-    }
-
-    internal void Answer(in Reply reply)
-    {
-        _reply = reply;
-        Volatile.Write(ref _state, Answered);
-        _signal.Set();
-    }
-
-    internal void Close()
-    {
-        Volatile.Write(ref _state, Closed);
-        _signal.Set();
     }
 }

@@ -73,12 +73,13 @@ internal readonly struct PathSearchRun
         return PathOutcome.Unreachable;
     }
 
+    // The highest surface of the goal comes last. The others cost half a step, so they only win when they are fewer steps away.
     private void Seed(int start)
     {
         for (var index = 0; index < _goal.Count; index++) {
             var slot = _goal[index];
             _stamps[slot] = _generation;
-            _costs[slot] = 0;
+            _costs[slot] = index == _goal.Count - 1 ? 0 : ClaimMatrix.Step * StepWeight / 2;
             _sequences[slot] = _ws.NextSequence++;
             _ws.Insert(slot, Key(slot, start, _goal.X, _goal.Y));
         }
@@ -157,7 +158,26 @@ internal readonly struct PathSearchRun
         var diagonal = to.X != from.X && to.Y != from.Y;
 
         return ClaimMatrix.StepCost(_req.Actor, PurposeOf(slot), _req.View, _req.Occupancy?.Targets[slot] ?? TargetOccupancy.None, diagonal) * StepWeight
-            + StepClimb.Cost(_req.Actor.IgnoreStepHeight || _legacy ? 0 : to.Z - from.Z, diagonal, ClaimMatrix.Step * StepWeight, DiagonalCost);
+            + StepClimb.Cost(_req.Actor.IgnoreStepHeight || _legacy ? 0 : to.Z - from.Z, diagonal, ClaimMatrix.Step * StepWeight, DiagonalCost)
+            + (to.Z < from.Z && DropsPastSurface(from, to) ? ClaimMatrix.Step * StepWeight : 0);
+    }
+
+    // Such a drop costs more than any climb, so a walk over raised furni does not fall to the floor below it.
+    private bool DropsPastSurface(in NavPosition from, in NavPosition to)
+    {
+        var tile = to.Y * _grid.Width + to.X;
+        var surfaces = _legacy ? 1 : _grid.SurfaceCount(tile);
+
+        for (var ordinal = 1; ordinal < surfaces; ordinal++) {
+            var slot = _grid.SurfaceAt(tile, ordinal);
+            var other = _grid.Position(slot, _legacy);
+
+            if (other.Z > to.Z && Math.Abs(other.Z - from.Z) <= from.Z - to.Z && Allows(from, other, slot)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private bool Allows(in NavPosition from, in NavPosition to, int slot)

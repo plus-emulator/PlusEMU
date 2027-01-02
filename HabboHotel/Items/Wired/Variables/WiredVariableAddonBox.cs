@@ -16,7 +16,7 @@ public sealed class WiredVariableAddonBox : IWiredContextualAddon
     {
         Instance = room;
         Item = item;
-        Descriptor = descriptor with { Support = WiredBoxSupport.Implemented };
+        Descriptor = descriptor.AsImplemented();
         _variables = variables;
         _textConnector = textConnector;
         Configuration = WiredNativeEditorProjection.DefaultRuntime(item.Id, descriptor) ?? new();
@@ -27,7 +27,12 @@ public sealed class WiredVariableAddonBox : IWiredContextualAddon
     public WiredBoxDescriptor Descriptor { get; }
     public WiredConfiguration Configuration { get; private set; }
     public WiredBoxType Type => WiredBoxType.None;
-    public ConcurrentDictionary<uint, Item> SetItems { get; set; } = new();
+    private ConcurrentDictionary<uint, Item>? _setItems;
+    public ConcurrentDictionary<uint, Item> SetItems
+    {
+        get => LazyInitializer.EnsureInitialized(ref _setItems);
+        set => Volatile.Write(ref _setItems, value);
+    }
     public string StringData { get; set; } = "";
     public string ItemsData { get; set; } = "";
     public bool BoolData { get; set; }
@@ -50,12 +55,9 @@ public sealed class WiredVariableAddonBox : IWiredContextualAddon
         validated = proposed;
         error = "Invalid variable addon configuration.";
 
-        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)
-            || !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out _, out error)) {
+        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
             return false;
         }
-
-        error = "Invalid variable addon configuration.";
 
         return TryDecode(proposed, null, out _);
     }

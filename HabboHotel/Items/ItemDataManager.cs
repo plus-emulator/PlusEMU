@@ -35,26 +35,8 @@ public class ItemDataManager : IItemDataManager, IStartable
     {
         var addedSince = AddedRows;
         using var connection = _database.Connection();
-        var rows = await connection.QueryAsync("SELECT * FROM `furniture`");
-        var table = new DataTable();
-
-        foreach (var values in rows.Cast<IDictionary<string, object?>>()) {
-            if (table.Columns.Count == 0) {
-                foreach (var name in values.Keys) {
-                    table.Columns.Add(name, typeof(object));
-                }
-            }
-
-            var row = table.NewRow();
-
-            foreach (var value in values) {
-                row[value.Key] = value.Value ?? DBNull.Value;
-            }
-
-            table.Rows.Add(row);
-        }
-
-        Load(table, addedSince);
+        using var reader = await connection.ExecuteReaderAsync("SELECT * FROM `furniture`").ConfigureAwait(false);
+        await LoadRowsAsync(reader, addedSince).ConfigureAwait(false);
     }
 
     /// <summary>How many tables of new rows were added. A reload notes it before it reads the table <c>furniture</c>.</summary>
@@ -74,18 +56,31 @@ public class ItemDataManager : IItemDataManager, IStartable
     // after the read began are kept, because the read may not have seen them.
     internal void Load(DataTable? itemData, int addedSince)
     {
+        using var reader = itemData?.CreateDataReader();
+        LoadRowsAsync(reader, addedSince).GetAwaiter().GetResult();
+    }
+
+    private async Task LoadRowsAsync(IDataReader? reader, int addedSince)
+    {
         var gifts = new Dictionary<int, uint>();
         var items = new Dictionary<uint, ItemDefinition>();
         var furnidataDirections = new Dictionary<string, int>(StringComparer.Ordinal);
         var withoutFurnidata = new List<ItemDefinition>();
 
-        if (itemData != null) {
-            foreach (DataRow row in itemData.Rows) {
+        if (reader != null) {
+            var columns = Columns(reader);
+            var row = new FurnitureRow(reader, columns);
+            var names = new HashSet<string>(StringComparer.Ordinal);
+
+            while (reader is System.Data.Common.DbDataReader db ? await db.ReadAsync().ConfigureAwait(false) : reader.Read()) {
                 try {
                     var definition = Read(row);
+                    definition.ProductType = Share(names, definition.ProductType);
+                    definition.InteractionName = Share(names, definition.InteractionName);
+                    definition.FurniLine = Share(names, definition.FurniLine);
 
                     // Rows sharing a classname take the defaultdir of its furnidata row.
-                    if (row.Table.Columns.Contains("has_furnidata")) {
+                    if (row.Has("has_furnidata")) {
                         if (FurnitureNumbers.BooleanFromCell(row["has_furnidata"])) {
                             furnidataDirections[definition.ItemName] = definition.DefaultDirection;
                         }
@@ -111,7 +106,7 @@ public class ItemDataManager : IItemDataManager, IStartable
         }
 
         lock (_swap) {
-            foreach (var definition in _added.Skip(addedSince).SelectMany(rows => rows.Rows.Cast<DataRow>()).Select(Read)) {
+            foreach (var definition in _added.Skip(addedSince).SelectMany(ReadAdded)) {
                 if (items.TryAdd(definition.Id, definition)) {
                     gifts.TryAdd(definition.SpriteId, definition.Id);
                 }
@@ -124,7 +119,37 @@ public class ItemDataManager : IItemDataManager, IStartable
         _logger.LogInformation("Item Manager -> LOADED");
     }
 
-    private static ItemDefinition Read(DataRow row)
+    private static string Share(HashSet<string> names, string value)
+    {
+        if (names.TryGetValue(value, out var existing)) {
+            return existing;
+        }
+
+        names.Add(value);
+
+        return value;
+    }
+
+    private static Dictionary<string, int> Columns(IDataReader reader) =>
+        Enumerable.Range(0, reader.FieldCount).ToDictionary(reader.GetName, StringComparer.OrdinalIgnoreCase);
+
+    private readonly record struct FurnitureRow(IDataRecord Record, Dictionary<string, int> Columns)
+    {
+        public object this[string name] => Record[Columns[name]];
+        public bool Has(string name) => Columns.ContainsKey(name);
+    }
+
+    private static IEnumerable<ItemDefinition> ReadAdded(DataTable table)
+    {
+        using var reader = table.CreateDataReader();
+        var row = new FurnitureRow(reader, Columns(reader));
+
+        while (reader.Read()) {
+            yield return Read(row);
+        }
+    }
+
+    private static ItemDefinition Read(FurnitureRow row)
     {
         var productType = Convert.ToString(row["type"])?.ToLowerInvariant() ?? "s";
 
@@ -132,14 +157,19 @@ public class ItemDataManager : IItemDataManager, IStartable
         var interaction = Convert.ToString(row["interaction_type"]) ?? string.Empty;
         var vending = Convert.ToString(row["vending_ids"]);
         var heights = Convert.ToString(row["height_adjustable"]);
+        var wiredType = ReadWiredType(row["wired_id"]);
+        var custom = row.Has("custom_params") ? Convert.ToString(row["custom_params"], CultureInfo.InvariantCulture) ?? "" : "";
 
-        return new ItemDefinition
+        var publicName = Convert.ToString(row["public_name"]) ?? string.Empty;
+        var furniName = row.Has("name") ? Convert.ToString(row["name"]) ?? "" : "";
+
+        var definition = new ItemDefinition
         {
             Id = Convert.ToUInt32(row["id"]),
             SpriteId = Convert.ToInt32(row["sprite_id"]),
             ItemName = itemName,
-            PublicName = Convert.ToString(row["public_name"]) ?? string.Empty,
-            FurniName = row.Table.Columns.Contains("name") ? Convert.ToString(row["name"]) ?? "" : "",
+            PublicName = publicName,
+            FurniName = furniName == publicName ? publicName : furniName,
             ProductType = productType,
             Type = productType == "s" ? ItemType.Floor : ItemType.Wall,
             Width = Convert.ToInt32(row["width"]),
@@ -153,32 +183,35 @@ public class ItemDataManager : IItemDataManager, IStartable
             AllowMarketplaceSell = FurnitureNumbers.BooleanFromCell(row["allow_marketplace_sell"]),
             AllowGift = FurnitureNumbers.BooleanFromCell(row["allow_gift"]),
             AllowInventoryStack = FurnitureNumbers.BooleanFromCell(row["allow_inventory_stack"]),
-            InteractionType = ReadInteractionType(itemName, interaction, ReadWiredType(row["wired_id"])),
-            WiredType = ReadWiredType(row["wired_id"]),
+            InteractionType = ReadInteractionType(itemName, interaction, wiredType),
+            WiredType = wiredType,
             InteractionName = interaction,
             BehaviourData = Convert.ToInt32(row["behaviour_data"]),
             Modes = Convert.ToInt32(row["interaction_modes_count"]),
-            VendingIds = vending is { Length: > 0 } and not "0"
-                ? vending.Split(",").Select(FurnitureNumbers.ParseInt).ToList()
-                : new(0),
-            AdjustableHeights = heights is { Length: > 0 } and not "0"
-                ? heights.Split(",").Select(FurnitureNumbers.Parse).ToList()
-                : new(0),
             EffectId = Convert.ToInt32(row["effect_id"]),
             IsRare = FurnitureNumbers.BooleanFromCell(row["is_rare"]),
             ExtraRot = FurnitureNumbers.BooleanFromCell(row["extra_rot"]),
-            FurniLine = row.Table.Columns.Contains("furni_line") ? Convert.ToString(row["furni_line"], CultureInfo.InvariantCulture) ?? "" : "",
+            FurniLine = row.Has("furni_line") ? Convert.ToString(row["furni_line"], CultureInfo.InvariantCulture) ?? "" : "",
             Directions = FurnitureDirections.For(itemName),
-            DefaultDirection = row.Table.Columns.Contains("default_dir") && row["default_dir"] is not DBNull ? Convert.ToInt32(row["default_dir"], CultureInfo.InvariantCulture) : 0,
-            FigureSetIds = ReadFigureSetIds(row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
-            BreedingPetType = ReadBreedingPetType(itemName, row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null),
-            BreedingBabyType = ReadBreedingPetType(itemName, row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null, 2),
-            PetPackage = ReadPetPackage(row.Table.Columns.Contains("custom_params") ? row["custom_params"] : null)
-                         ?? PetPackage.Hatchling(Convert.ToString(row["item_name"]) ?? ""),
-            Revision = row.Table.Columns.Contains("revision") && row["revision"] is not DBNull ? Convert.ToInt32(row["revision"], CultureInfo.InvariantCulture) : 0,
-            CustomParams = row.Table.Columns.Contains("custom_params") ? Convert.ToString(row["custom_params"], CultureInfo.InvariantCulture) ?? "" : "",
-            SpecialType = row.Table.Columns.Contains("special_type") && row["special_type"] is not DBNull ? Convert.ToInt32(row["special_type"], CultureInfo.InvariantCulture) : 1,
+            DefaultDirection = row.Has("default_dir") && row["default_dir"] is not DBNull ? Convert.ToInt32(row["default_dir"], CultureInfo.InvariantCulture) : 0,
+            FigureSetIds = custom.Length == 0 ? [] : ReadFigureSetIds(custom),
+            BreedingPetType = ReadBreedingPetType(itemName, custom),
+            BreedingBabyType = ReadBreedingPetType(itemName, custom, 2),
+            PetPackage = (custom.Length == 0 ? null : ReadPetPackage(custom)) ?? PetPackage.Hatchling(itemName),
+            Revision = row.Has("revision") && row["revision"] is not DBNull ? Convert.ToInt32(row["revision"], CultureInfo.InvariantCulture) : 0,
+            CustomParams = custom,
+            SpecialType = row.Has("special_type") && row["special_type"] is not DBNull ? Convert.ToInt32(row["special_type"], CultureInfo.InvariantCulture) : 1,
         };
+
+        if (vending is { Length: > 0 } and not "0") {
+            definition.VendingIds = vending.Split(",").Select(FurnitureNumbers.ParseInt).ToList();
+        }
+
+        if (heights is { Length: > 0 } and not "0") {
+            definition.AdjustableHeights = heights.Split(",").Select(FurnitureNumbers.Parse).ToList();
+        }
+
+        return definition;
     }
 
     /// <summary>Adds the definitions of new furniture rows to the loaded ones. A definition that is loaded already keeps its object.</summary>
@@ -189,9 +222,7 @@ public class ItemDataManager : IItemDataManager, IStartable
             var items = new Dictionary<uint, ItemDefinition>(Items);
             var gifts = new Dictionary<int, uint>(Gifts);
 
-            foreach (DataRow row in rows.Rows) {
-                var definition = Read(row);
-
+            foreach (var definition in ReadAdded(rows)) {
                 if (items.TryAdd(definition.Id, definition)) {
                     gifts.TryAdd(definition.SpriteId, definition.Id);
                 }

@@ -88,6 +88,22 @@ public sealed class PluginRightsTests
     }
 
     [Fact]
+    public async Task AHookAskedRightAfterAChangeOfRightsSeesTheNewRights()
+    {
+        await using var harness = await new PluginHarness(WideBudgets).Add("keeper").Started();
+        var events = new PluginEvents(harness.Manager);
+        events.PlayerLoggedIn(Frank);
+        await PluginHarness.Until(() => harness.Manager.HookLinesOf("keeper") >= 1, "the plugin process has its lines");
+
+        for (var i = 0; i < 400; i++) {
+            var vip = i % 2 == 0;
+            harness.Hotel.SetRights(42, vip ? ["keeper.vip"] : []);
+
+            Assert.Equal(vip ? "a vip" : "no vip", events.PlayerChatting(42, 15, "vip?", Talk).Text);
+        }
+    }
+
+    [Fact]
     public async Task APlayerWhoIsOnlineWhenThePluginStartsHasRightsAtOnce()
     {
         var harness = new PluginHarness().Add("keeper");

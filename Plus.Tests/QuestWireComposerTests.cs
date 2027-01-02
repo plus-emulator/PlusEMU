@@ -114,4 +114,15 @@ public sealed class QuestWireComposerTests
         Assert.Equal(Quest.MainChain, listed.ChainCode);
         Assert.Null(listed.SecondsLeft);
     }
+
+    [Fact]
+    public void AQuestAloneInItsCategoryCountsFromZero()
+    {
+        var (client, _) = HabbiconTestSupport.Client(new Habbo { Id = 7, HabboStats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 0, 0, "") });
+        var fourthDay = new Quest(42, "season_4", 4, QuestType.SocialChat, 5, "talk", 10, "", 3);
+
+        Assert.Equal(0, QuestWireDataFactory.Create(client, fourthDay, 1, null).CategoryProgress);
+        Assert.Equal(1, QuestWireDataFactory.Create(client, fourthDay, 1, null, QuestWireKind.Completed).CategoryProgress);
+        Assert.Equal(3, QuestWireDataFactory.Create(client, fourthDay, 7, null).CategoryProgress);
+    }
 }

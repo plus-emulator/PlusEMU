@@ -153,7 +153,7 @@ public sealed class AchievementResolutions(IResolutionStore store, IAchievementM
 
     private static Item? FindOwnItem(GameClient session, uint itemId) =>
         session.GetHabbo() is { CurrentRoom: { } room } habbo && room.GetRoomItemHandler().GetItem(itemId) is
-            { IsTemporary: false, Definition.InteractionType: InteractionType.AchievementResolution } item && item.OwnerId == habbo.Id ? item : null;
+        { IsTemporary: false, Definition.InteractionType: InteractionType.AchievementResolution } item && item.OwnerId == habbo.Id ? item : null;
 
     private static ResolutionFurniState StateOf(Item item) =>
         item.ExtraData is AchievementResolutionDataFormat { Data: [var state, ..] } && Enum.TryParse<ResolutionFurniState>(state, out var parsed) ? parsed : ResolutionFurniState.NotStarted;

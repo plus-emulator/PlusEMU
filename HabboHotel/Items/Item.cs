@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Drawing;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Interactor;
@@ -49,7 +50,15 @@ public partial class Item
     internal long Placement => Volatile.Read(ref _placement);
     internal void AdvancePlacement() => Interlocked.Increment(ref _placement);
 
-    public uint Id { get; set; }
+    public uint Id
+    {
+        get;
+        set
+        {
+            field = value;
+            MarkWiredMovement();
+        }
+    }
     public bool IsTemporary { get; internal init; }
     /// <summary>True while a room move (not a new placement) runs the interactor's placement hook.</summary>
     internal bool Moving { get; set; }
@@ -309,7 +318,7 @@ public partial class Item
     {
         get
         {
-            if (Definition is not { } definition) {
+            if (Definition is not { } definition || definition.Length == 1 && definition.Width == 1) {
                 return EmptyFootprint;
             }
 
@@ -328,7 +337,24 @@ public partial class Item
         }
     }
 
-    private static readonly IReadOnlyDictionary<int, ThreeDCoord> EmptyFootprint = new Dictionary<int, ThreeDCoord>();
+    private static readonly IReadOnlyDictionary<int, ThreeDCoord> EmptyFootprint = FrozenDictionary<int, ThreeDCoord>.Empty;
+
+    // Shared by the room's registered boxes. Placement writes can hold NavSync, so avoid calling the engine here.
+    internal sealed class WiredMovement
+    {
+        private long _revision;
+        public long Revision => Volatile.Read(ref _revision);
+        public void Invalidate() => Interlocked.Increment(ref _revision);
+    }
+
+    internal volatile WiredMovement? WiredPositions;
+
+    private void MarkWiredMovement()
+    {
+        if (WiredPositions is { } positions) {
+            positions.Invalidate();
+        }
+    }
 
     private int _getX;
     public int GetX
@@ -338,6 +364,7 @@ public partial class Item
         {
             if (!Volatile.Read(ref _navigationSynchronized)) {
                 _getX = value;
+                MarkWiredMovement();
 
                 return;
             }
@@ -348,6 +375,7 @@ public partial class Item
                 }
 
                 _getX = value;
+                MarkWiredMovement();
                 NavigationInputs?.PublishCurrent(this);
             }
         }
@@ -361,6 +389,7 @@ public partial class Item
         {
             if (!Volatile.Read(ref _navigationSynchronized)) {
                 _getY = value;
+                MarkWiredMovement();
 
                 return;
             }
@@ -371,6 +400,7 @@ public partial class Item
                 }
 
                 _getY = value;
+                MarkWiredMovement();
                 NavigationInputs?.PublishCurrent(this);
             }
         }
@@ -384,6 +414,7 @@ public partial class Item
         {
             if (!Volatile.Read(ref _navigationSynchronized)) {
                 _getZ = value;
+                MarkWiredMovement();
 
                 return;
             }
@@ -394,6 +425,7 @@ public partial class Item
                 }
 
                 _getZ = value;
+                MarkWiredMovement();
                 NavigationInputs?.PublishCurrent(this);
             }
         }
@@ -643,6 +675,8 @@ public partial class Item
         if (!double.IsInfinity(pZ)) {
             _getZ = pZ;
         }
+
+        MarkWiredMovement();
 
         if (rotation is { } direction) {
             _rotation = direction;

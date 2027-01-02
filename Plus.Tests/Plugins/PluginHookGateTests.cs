@@ -80,7 +80,7 @@ public sealed class PluginHookGateTests
 
         public bool TryWiredBinding(string box, out WiredBinding binding) => Bindings.TryGetValue(box, out binding);
 
-        public HookOutcome Ask(string pluginId, ushort type, ReadOnlySpan<byte> payload, HookScope scope, out byte[] answer, ushort handler = 0)
+        public HookOutcome Ask(string pluginId, ushort type, byte[] payload, HookScope scope, out byte[] answer, ushort handler = 0)
         {
             Asked.Add((pluginId, type, handler, scope, payload.ToArray()));
             answer = Outcome == HookOutcome.Answered ? Answer : [];

@@ -89,7 +89,7 @@ public partial class RoomItemHandling
 
         if (inputs != null && item.IsFloorItem) {
             lock (item.NavSync) {
-                if (!_floorItems.TryRemove(new KeyValuePair<uint, Item>(item.Id, item))) {
+                if (!TryRemoveFloorItem(item)) {
                     return false;
                 }
 
@@ -102,7 +102,7 @@ public partial class RoomItemHandling
                 return false;
             }
         }
-        else if (inputs == null && !_floorItems.TryRemove(new KeyValuePair<uint, Item>(item.Id, item))) {
+        else if (inputs == null && !TryRemoveFloorItem(item)) {
             return false;
         }
 
@@ -170,13 +170,13 @@ public partial class RoomItemHandling
                 var inputs = _room.GetGameMap().Navigation?.Inputs;
 
                 if (inputs == null) {
-                    if (!_floorItems.TryRemove(new KeyValuePair<uint, Item>(item.Id, item))) {
+                    if (!TryRemoveFloorItem(item)) {
                         continue;
                     }
                 }
                 else {
                     lock (item.NavSync) {
-                        if (!_floorItems.TryRemove(new KeyValuePair<uint, Item>(item.Id, item))) {
+                        if (!TryRemoveFloorItem(item)) {
                             continue;
                         }
 

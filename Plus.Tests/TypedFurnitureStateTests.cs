@@ -138,7 +138,7 @@ public sealed class TypedFurnitureStateTests
     public void ActualLoaderReloadsAllCapturedRowsAndLegacyScoreResetCannotEraseThem()
     {
         using var fixture = new WiredChestDatabaseTests.Fixture();
-        PrepareItems(fixture);
+        fixture.PrepareRoomFurniture();
         using var captured = JsonDocument.Parse(File.ReadAllText(HabbiconPacketTests.Repo("Plus.Tests/Fixtures/TypedFurnitureCapturedScores.json")));
         var definitions = new Dictionary<uint, ItemDefinition>();
         uint id = 500;
@@ -181,7 +181,7 @@ public sealed class TypedFurnitureStateTests
     public void TonerCompanionLoadToggleWriteReloadAndSqlFailurePreserveExactTypedState()
     {
         using var fixture = new WiredChestDatabaseTests.Fixture();
-        PrepareItems(fixture);
+        fixture.PrepareRoomFurniture();
         fixture.Connection.Execute("CREATE TABLE room_items_toner(id INT UNSIGNED PRIMARY KEY,enabled BOOL,data1 INT,data2 INT,data3 INT); INSERT INTO items(id,user_id,room_id,base_item,extra_data) VALUES(100,1,42,100,'0'); INSERT INTO room_items_toner VALUES(100,TRUE,120,141,120)");
         var definition = new ItemDefinition { Id = 100, Type = ItemType.Floor, ItemName = "roombg_color", InteractionType = InteractionType.Toner, Width = 1, Length = 1 };
         var definitions = new TestWiredDefinitions(() => new() { [100] = definition });
@@ -224,7 +224,6 @@ public sealed class TypedFurnitureStateTests
         Assert.Empty(world.Packets);
     }
 
-    private static void PrepareItems(WiredChestDatabaseTests.Fixture fixture) => fixture.Connection.Execute("ALTER TABLE items ADD x INT DEFAULT 1,ADD y INT DEFAULT 1,ADD z DOUBLE DEFAULT 0,ADD rot INT DEFAULT 0,ADD wall_pos TEXT; CREATE TABLE items_groups(id INT UNSIGNED PRIMARY KEY,group_id INT); CREATE TABLE items_builders_club(item_id INT UNSIGNED PRIMARY KEY,user_id INT)");
     private static void AssertToner(Item item, int[] expected) => Assert.Equal(expected, Assert.IsType<FurnitureDataSnapshot.Integers>(RoomItemSnapshot.Capture(item).Data).Values);
 
     internal static WiredChestProtocolTests.World TonerWorld()

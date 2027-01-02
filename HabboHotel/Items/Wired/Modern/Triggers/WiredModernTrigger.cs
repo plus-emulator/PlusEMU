@@ -10,27 +10,29 @@ namespace Plus.HabboHotel.Items.Wired.Modern.Triggers;
 
 public class WiredModernTrigger : WiredModernBox, IWiredClickTrigger
 {
+    private static readonly IReadOnlyDictionary<WiredEventKind, IReadOnlyCollection<WiredEventKind>> EventsByKind =
+        Enum.GetValues<WiredEventKind>().Distinct().ToDictionary(kind => kind, kind => (IReadOnlyCollection<WiredEventKind>)[kind]);
+
     public WiredModernTrigger(Room room, Item item, WiredBoxDescriptor descriptor) : base(room, item, descriptor)
     {
         if (!WiredTriggerConfiguration.Events.TryGetValue(descriptor.CanonicalName, out var kind)) {
             throw new ArgumentException("Unknown trigger.", nameof(descriptor));
         }
 
-        Events = [kind];
+        Events = EventsByKind[kind];
     }
     private (int Threshold, int Team)? _scoreSettings;
     public IReadOnlyCollection<WiredEventKind> Events { get; }
     public override bool TryValidateConfiguration(WiredConfiguration proposed, out WiredConfiguration validated, out string error)
     {
         if (WiredNativeEditorProjection.Supports(Descriptor.CanonicalName)) {
-            if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
-                validated = proposed;
+            if (!WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error)) {
                 error = "Invalid native trigger authority.";
 
                 return false;
             }
 
-            return WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error);
+            return true;
         }
 
         if (!WiredTriggerConfiguration.TryValidate(Descriptor.CanonicalName, proposed, out validated, out error)) {

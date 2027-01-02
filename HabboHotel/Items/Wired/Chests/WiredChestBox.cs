@@ -38,12 +38,10 @@ public class WiredChestBox : WiredModernBox
         validated = proposed;
         error = "Invalid chest Wired configuration.";
 
-        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)
-            || !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out _, out error)) {
+        if (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)) {
             return false;
         }
 
-        error = "Invalid chest Wired configuration.";
         var p = proposed.IntParams;
         bool B(int i) => p[i] is 0 or 1;
         bool T(int i) => p[i] is >= 0 and <= 3;

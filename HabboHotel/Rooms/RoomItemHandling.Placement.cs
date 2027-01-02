@@ -545,7 +545,7 @@ public partial class RoomItemHandling
         var inputs = _room.GetGameMap().Navigation?.Inputs;
 
         if (inputs == null) {
-            if (_floorItems.TryAdd(item.Id, item)) {
+            if (TryAddFloorItem(item)) {
                 _room.IceTagAdmitted(item);
 
                 return true;
@@ -563,7 +563,7 @@ public partial class RoomItemHandling
         item.EnableNavigationSynchronization();
 
         lock (item.NavSync) {
-            if (!_floorItems.TryAdd(item.Id, item)) {
+            if (!TryAddFloorItem(item)) {
                 if (_floorItems.TryGetValue(item.Id, out admitted) && ReferenceEquals(admitted, item)) {
                     return true;
                 }

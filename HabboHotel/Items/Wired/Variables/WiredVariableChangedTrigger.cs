@@ -14,8 +14,7 @@ public sealed class WiredVariableChangedTrigger : WiredModernBox, IWiredContextu
     public override bool TryValidateConfiguration(WiredConfiguration proposed, out WiredConfiguration validated, out string error)
     {
         if (WiredNativeEditorProjection.Supports(Descriptor.CanonicalName)
-            && (!WiredNativeEditorProjection.IsBound(Item.Id, Descriptor, proposed)
-                || !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error))) {
+            && !WiredNativeEditorProjection.TryValidateRuntime(Item, Descriptor, proposed, out validated, out error)) {
             validated = proposed;
             error = "Invalid native variable authority.";
 

@@ -696,6 +696,7 @@ public sealed class MarketplaceDatabaseTests
         public MarketplaceItemStats ItemStats(uint spriteId) => new(0, 0);
         public MarketplaceOwnOffers OwnOffers(int userId) => new(0, []);
         public Task<bool> TryCancelOffer(Habbo habbo, uint offerId) => Task.FromResult(false);
+        public Task<IReadOnlyList<uint>> TryCancelAllOffers(Habbo habbo) => Task.FromResult<IReadOnlyList<uint>>([]);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

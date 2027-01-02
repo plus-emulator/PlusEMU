@@ -30,7 +30,7 @@ public sealed class MessengerPresentationService(IConsoleMessageStore consoleMes
         }
 
         foreach (var message in await consoleMessages.TakeOffline(habbo.Id)) {
-            session.Send(new NewConsoleMessageComposer(message.SenderId, message));
+            session.Send(new NewConsoleMessageComposer(message.SenderId, message.ReadBy(habbo)));
         }
     }
 

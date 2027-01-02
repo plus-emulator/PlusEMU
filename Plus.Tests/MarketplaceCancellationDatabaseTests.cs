@@ -344,6 +344,49 @@ public sealed class MarketplaceCancellationDatabaseTests
         Assert.Equal(["0", "5", "b01010s21084", "84de00", "9844e7"], Assert.IsType<string[]>(GroupFurniInventoryTests.Entry.Read(added).Strings));
     }
 
+    [RecyclerDatabaseFact]
+    public async Task TakingBackEveryOfferReturnsAllUnsoldFurniOnceAndKeepsTheRest()
+    {
+        using var fixture = new Fixture();
+        fixture.Connection.Execute("""
+            INSERT INTO catalog_marketplace_offers(offer_id,state,user_id,furni_id,item_id,extra_data,limited_number,limited_stack,total_price,listed_at) VALUES
+            (2,'1',7,78,10,'',0,0,100,'2040-01-01 00:00:00'),(3,'2',7,79,10,'',0,0,100,'2040-01-01 00:00:00'),
+            (4,'1',8,80,10,'',0,0,100,'2040-01-01 00:00:00'),(5,'1',7,81,11,'',0,0,100,'2040-01-01 00:00:00')
+            """);
+        var (manager, owner, sent) = Returning(fixture, fixture.Source);
+
+        Assert.Equal([1u, 2u], await manager.TryCancelAllOffers(owner));
+        Assert.Equal([77u, 78u], fixture.Connection.Query<uint>("SELECT id FROM items WHERE user_id=7 AND room_id=0 ORDER BY id"));
+        Assert.Equal([3u, 4u, 5u], fixture.Connection.Query<uint>("SELECT offer_id FROM catalog_marketplace_offers ORDER BY offer_id"));
+        Assert.NotNull(owner.Inventory!.Furniture.GetItem(78));
+        Assert.Single(sent, packet => packet.Header == Plus.Communication.Packets.Outgoing.ServerPacketHeader.FurniListUpdateComposer);
+        Assert.Empty(await manager.TryCancelAllOffers(owner));
+    }
+
+    [RecyclerDatabaseFact]
+    public async Task TakingBackEveryOfferIsAllOrNothing()
+    {
+        using var fixture = new Fixture();
+        fixture.Connection.Execute("INSERT INTO catalog_marketplace_offers(offer_id,state,user_id,furni_id,item_id,extra_data,limited_number,limited_stack,total_price) VALUES(2,'1',7,78,10,'',0,0,100)");
+        var (manager, owner, _) = Returning(fixture, new MarketplaceCommitFaultDatabase(fixture.Source, false));
+
+        Assert.Empty(await manager.TryCancelAllOffers(owner));
+        Assert.Equal((2, 0), fixture.Connection.QuerySingle<(int, int)>("SELECT (SELECT COUNT(*) FROM catalog_marketplace_offers),(SELECT COUNT(*) FROM items)"));
+        Assert.Null(owner.Inventory!.Furniture.GetItem(77));
+    }
+
+    private static (MarketplaceManager Manager, Plus.HabboHotel.Users.Habbo Owner, List<(uint Header, byte[] Payload)> Sent) Returning(Fixture fixture, IDatabase database)
+    {
+        var definitions = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((method, _) => method == "get_Items"
+            ? new Dictionary<uint, ItemDefinition> { [10] = fixture.Definition } : throw new InvalidOperationException(method));
+        var factory = CatalogSnapshotTestSupport.Proxy<IItemFactory>((method, _) => throw new InvalidOperationException(method));
+        var owner = new Plus.HabboHotel.Users.Habbo { Id = 7, Inventory = new InventoryComponent { Furniture = new FurnitureInventoryComponent([], []) } };
+        var (client, sent) = HabbiconTestSupport.Client(owner);
+        owner.Client = client;
+
+        return (new MarketplaceManager(database, definitions, factory, TimeProvider.System), owner, sent);
+    }
+
     internal static Plus.HabboHotel.Groups.IGroupManager GroupLook(int groupId)
     {
         var group = new Plus.HabboHotel.Groups.Group(groupId, "group", "", "b01010s21084", 1, 7, null, 0, 19, 37, 0, false,

@@ -146,5 +146,9 @@ public enum InteractionType
     MysteryBox,
     StandingEffect,
     PetMovementDisabler,
-    CameraDisabler
+    CameraDisabler,
+    MysteryTrophy,
+    StickyPole,
+    AchievementResolution,
+    RentableSpace
 }

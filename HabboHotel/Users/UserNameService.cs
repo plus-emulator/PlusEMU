@@ -9,6 +9,7 @@ using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Filter;
+using Plus.HabboHotel.Users.Newcomers;
 using Plus.HabboHotel.Users.UserData;
 using Plus.Utilities.DependencyInjection;
 
@@ -29,7 +30,8 @@ public sealed class UserNameService(
     IAchievementManager achievements,
     INameChangeStore store,
     TimeProvider clock,
-    ILogger<UserNameService> logger) : IUserNameService
+    ILogger<UserNameService> logger,
+    INewcomerService? newcomers = null) : IUserNameService
 {
     private const string AllowedCharacters = "abcdefghijklmnopqrstuvwxyz.,_-;:?!1234567890";
 
@@ -70,15 +72,11 @@ public sealed class UserNameService(
     public async Task Change(GameClient session, string newName)
     {
         var habbo = session.GetHabbo();
+        var isNewcomer = habbo.NewcomerSteps.HasFlag(NewcomerSteps.Style);
         var room = habbo.CurrentRoom;
+        var roomUser = room?.GetRoomUserManager().GetRoomUserByHabbo(habbo.Username);
 
-        if (room == null) {
-            return;
-        }
-
-        var roomUser = room.GetRoomUserManager().GetRoomUserByHabbo(habbo.Username);
-
-        if (roomUser == null) {
+        if (roomUser == null && !isNewcomer) {
             return;
         }
 
@@ -91,30 +89,26 @@ public sealed class UserNameService(
             }
 
             habbo.LastNameChangedAt = changedAt;
+            FinishStyle(habbo, isNewcomer);
             session.Send(new UpdateUsernameComposer(newName));
 
             return;
         }
 
-        if (!NameChangePolicy.CanChange(habbo, changedAt)) {
+        if (!isNewcomer && !NameChangePolicy.CanChange(habbo, changedAt)) {
             session.SendNotification("Oops, it appears you currently cannot change your username!");
 
             return;
         }
 
-        var lowerName = newName.ToLower();
+        if (await Refuse(habbo, newName) is { } error) {
+            session.Send(new UpdateUsernameComposer(newName, error));
 
-        if (lowerName.Any(character => !AllowedCharacters.Contains(character)) ||
-            HasReservedChangePrefix(habbo, lowerName) || newName.Length is > 15 or < 3 || wordFilter.IsFiltered(newName)) {
-            return;
-        }
-
-        if (await users.HabboExists(newName)) {
             return;
         }
 
         if (!ReferenceEquals(habbo.CurrentRoom, room) ||
-            room.GetRoomUserManager().GetRoomUserByHabbo(oldName) != roomUser) {
+            room?.GetRoomUserManager().GetRoomUserByHabbo(oldName) != roomUser) {
             return;
         }
 
@@ -134,13 +128,17 @@ public sealed class UserNameService(
         }
 
         habbo.ChangingName = false;
-        room.GetRoomUserManager().RemoveUserFromRoom(session, true);
+        FinishStyle(habbo, isNewcomer);
+        room?.GetRoomUserManager().RemoveUserFromRoom(session, true);
         habbo.Username = newName;
         habbo.ProfileChanged();
         habbo.LastNameChangedAt = changedAt;
         habbo.Messenger?.NotifyChangesToFriends();
         session.Send(new UpdateUsernameComposer(newName));
-        room.SendPacket(new UserNameChangeComposer(room.Id, roomUser.VirtualId, newName));
+
+        if (room != null && roomUser != null) {
+            room.SendPacket(new UserNameChangeComposer(room.Id, roomUser.VirtualId, newName));
+        }
 
         foreach (var ownedRoom in rooms.GetRooms().ToList()) {
             if (ownedRoom == null || ownedRoom.OwnerId != habbo.Id || ownedRoom.OwnerName == newName) {
@@ -152,7 +150,28 @@ public sealed class UserNameService(
         }
 
         achievements.ProgressAchievement(session, "ACH_Name", 1);
-        session.Send(new RoomForwardComposer(room.Id));
+
+        if (room != null) {
+            session.Send(new RoomForwardComposer(room.Id));
+        }
+    }
+
+    private async Task<NameChangeError?> Refuse(Habbo habbo, string name)
+    {
+        var lowerName = name.ToLower();
+
+        return name.Length < 3 ? NameChangeError.TooShort
+            : name.Length > 15 ? NameChangeError.TooLong
+            : lowerName.Any(character => !AllowedCharacters.Contains(character)) || HasReservedChangePrefix(habbo, lowerName) || wordFilter.IsFiltered(name) ? NameChangeError.InvalidName
+            : await users.HabboExists(name) ? NameChangeError.InUse
+            : null;
+    }
+
+    private void FinishStyle(Habbo habbo, bool isNewcomer)
+    {
+        if (isNewcomer) {
+            newcomers?.FinishStyle(habbo);
+        }
     }
 
     private bool Persist(int userId, string oldName, string newName, DateTimeOffset changedAt, bool writeLog)

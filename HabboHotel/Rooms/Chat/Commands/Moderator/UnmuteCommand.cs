@@ -1,5 +1,6 @@
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Sanctions;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Rooms.Chat.Commands.Moderator;
@@ -7,6 +8,7 @@ namespace Plus.HabboHotel.Rooms.Chat.Commands.Moderator;
 internal class UnmuteCommand : ITargetChatCommand
 {
     private readonly IDatabase _database;
+    private readonly IPlayerSanctionRecord? _sanctions;
     public string Key => "unmute";
 
     public string Parameters => "%username%";
@@ -15,9 +17,10 @@ internal class UnmuteCommand : ITargetChatCommand
 
     public bool MustBeInSameRoom => false;
 
-    public UnmuteCommand(IDatabase database)
+    public UnmuteCommand(IDatabase database, IPlayerSanctionRecord? sanctions = null)
     {
         _database = database;
+        _sanctions = sanctions;
     }
 
     public Task Execute(GameClient session, Room room, Habbo target, string[] parameters)
@@ -28,6 +31,7 @@ internal class UnmuteCommand : ITargetChatCommand
 
         using var connection = _database.Connection();
         ModerationCommandStore.Unmute(connection, target.Id);
+        _sanctions?.End(target.Id, SanctionKind.Mute);
         target.TimeMuted = 0;
         target.Client?.SendNotification($"You have been un-muted by {session.GetHabbo().Username}!");
         session.SendWhisper($"You have successfully un-muted {target.Username}!");

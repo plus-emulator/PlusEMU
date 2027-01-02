@@ -8,6 +8,10 @@ public static class TargetedOfferRules
     /// </summary>
     public static int MostPerPurchase(CatalogOffer offer)
     {
+        if (offer.IsRental) {
+            return 0;
+        }
+
         // The offer window has no input for a pet name, a group, a trophy text or a badge.
         if (offer.Products.Any(product => product.Type is CatalogProductType.Pet or CatalogProductType.Habbicon
                 || product.Type == CatalogProductType.Furni && CatalogFurniExtraData.NeedsBuyerInput(product.Definition!.InteractionType))) {

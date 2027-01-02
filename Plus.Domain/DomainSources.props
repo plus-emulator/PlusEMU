@@ -27,9 +27,16 @@
     <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormTile.cs" />
     <DomainSource Include="HabboHotel\Games\SnowStorm\Simulation\SnowStormTree.cs" />
 
+    <DomainSource Include="HabboHotel\Helpers\ChatReviewRecord.cs" />
+    <DomainSource Include="HabboHotel\Helpers\ChatReviewTypes.cs" />
+    <DomainSource Include="HabboHotel\Helpers\HelpTypes.cs" />
+
     <DomainSource Include="HabboHotel\Moderation\BanTypeUtility.cs" />
     <DomainSource Include="HabboHotel\Moderation\ModerationBan.cs" />
     <DomainSource Include="HabboHotel\Moderation\ModerationBanType.cs" />
+    <DomainSource Include="HabboHotel\Moderation\ReportSource.cs" />
+    <DomainSource Include="HabboHotel\Moderation\Sanctions\SanctionLadder.cs" />
+    <DomainSource Include="HabboHotel\Moderation\Sanctions\SanctionStep.cs" />
 
     <DomainSource Include="HabboHotel\Navigator\NavigatorCategoryType.cs" />
     <DomainSource Include="HabboHotel\Navigator\NavigatorCategoryTypeUtility.cs" />

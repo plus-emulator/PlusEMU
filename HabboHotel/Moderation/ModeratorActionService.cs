@@ -1,10 +1,13 @@
 using System.Globalization;
 using Dapper;
+using Plus.Communication.Packets.Outgoing.Moderation;
 using Plus.Communication.Packets.Outgoing.Navigator;
 using Plus.Communication.Packets.Outgoing.Rooms.Settings;
 using Plus.Core.Language;
+using Plus.Core.Settings;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Sanctions;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
@@ -58,7 +61,8 @@ public sealed class ModeratorActionStore(IDatabase database) : IModeratorActionS
 public interface IModeratorActionService
 {
     void Caution(GameClient actor, int targetId, string message);
-    void Mute(GameClient actor, int targetId, int minutes);
+    void Message(GameClient actor, int targetId, string message);
+    void Mute(GameClient actor, int targetId, int minutes, string reason = "");
     void Kick(GameClient actor, int targetId);
 
     /// <summary>Takes a player out of the room without a moderator, with the reason as an alert when there is one. False when the player is not in a room.</summary>
@@ -70,46 +74,73 @@ public interface IModeratorActionService
 }
 
 public sealed class ModeratorActionService(IGameClientManager clients, IModeratorUserLookup users, IRoomManager rooms,
-    IAccessControl access, ILanguageManager language, IModeratorActionStore store) : IModeratorActionService
+    IAccessControl access, ILanguageManager language, IModeratorActionStore store, IPlayerSanctionRecord? sanctions = null,
+    ISettingsManager? settings = null) : IModeratorActionService
 {
     internal const string InappropriateRoomText = "Inappropriate to Hotel Management";
 
     public void Caution(GameClient actor, int targetId, string message)
     {
-        var target = clients.GetClientByUserId(targetId);
-        var habbo = target?.GetHabbo();
-
-        if (habbo == null || !actor.GetHabbo().Access.Outranks(habbo.Access)) {
+        if (!MayAct(actor, targetId)) {
             return;
         }
 
-        store.AddCaution(habbo.Id);
-        target!.SendNotification(StringCharFilter.WithoutMarkup(message));
+        var text = StringCharFilter.WithoutMarkup(message);
+        store.AddCaution(targetId);
+        sanctions?.Add(targetId, SanctionStep.Alert, text, actor.GetHabbo().Username);
+        clients.GetClientByUserId(targetId)?.Send(new ModeratorCautionComposer(text, InfoUrl));
     }
 
-    public void Mute(GameClient actor, int targetId, int minutes)
+    public void Message(GameClient actor, int targetId, string message)
+    {
+        if (MayAct(actor, targetId)) {
+            clients.GetClientByUserId(targetId)?.Send(new ModeratorMessageComposer(StringCharFilter.WithoutMarkup(message), InfoUrl));
+        }
+    }
+
+    private string InfoUrl => settings?.TryGetValue("moderation.info_url", "") ?? "";
+
+    private bool MayAct(GameClient actor, int targetId)
+    {
+        var online = users.GetById(targetId);
+
+        return (online != null || users.GetUsername(targetId) != null) && MayAct(actor, targetId, online);
+    }
+
+    private bool MayAct(GameClient actor, int targetId, Habbo? online) => online != null
+        ? actor.GetHabbo().Access.Outranks(online.Access)
+        : access.Outranks(actor.GetHabbo().Id, targetId);
+
+    public void Mute(GameClient actor, int targetId, int minutes, string reason = "")
     {
         if (minutes < 0) {
             return;
         }
 
-        var target = users.GetById(targetId);
+        var online = users.GetById(targetId);
 
-        if (target == null) {
+        if (online == null && users.GetUsername(targetId) == null) {
             actor.SendWhisper("An error occoured whilst finding that user in the database.");
 
             return;
         }
 
-        if (!actor.GetHabbo().Access.Outranks(target.Access)) {
+        if (!MayAct(actor, targetId, online)) {
             actor.SendWhisper("Oops, you cannot mute that user.");
 
             return;
         }
 
         var seconds = (long)minutes * 60;
-        Mute(target.Id, target, seconds);
-        target.Client?.SendNotification($"You have been muted by a moderator for {seconds.ToString(CultureInfo.InvariantCulture)} seconds!");
+        var text = StringCharFilter.WithoutMarkup(reason);
+        Mute(targetId, online, seconds);
+
+        if (minutes > 0) {
+            sanctions?.Add(targetId, SanctionStep.Mute(TimeSpan.FromMinutes(minutes)), text, actor.GetHabbo().Username);
+        }
+
+        online?.Client?.SendNotification($"You have been muted by a moderator for {seconds.ToString(CultureInfo.InvariantCulture)} seconds!"
+            + (text.Length > 0 ? $"\r\r{text}" : ""));
     }
 
     public void Kick(GameClient actor, int targetId)

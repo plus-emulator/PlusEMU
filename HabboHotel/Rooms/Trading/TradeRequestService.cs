@@ -293,7 +293,7 @@ public sealed class TradeRequestService(ITradingLockService tradingLocks, IPlann
 
                     var item = habbo.Inventory?.Furniture.GetItem(itemId);
 
-                    if (item == null || !item.Definition.AllowTrade) {
+                    if (item == null || item.Rental != null || !item.Definition.AllowTrade) {
                         return;
                     }
 

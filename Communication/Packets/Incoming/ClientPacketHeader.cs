@@ -84,7 +84,7 @@ public static class ClientPacketHeader
     public const uint GetQuestListEvent = 625;
     public const uint StartQuestEvent = 314;
     public const uint GetCurrentQuestEvent = 2684;
-    public const uint CancelQuestEvent = 454;
+    public const uint RejectQuestEvent = 454;
 
     // Room Avatar
     public const uint ActionEvent = 2475;
@@ -112,12 +112,15 @@ public static class ClientPacketHeader
 
     // Users
     public const uint GetIgnoredUsersEvent = 380;
+    public const uint GetCustomFilterEvent = 1169;
+    public const uint AddCustomFilterWordEvent = 3346;
+    public const uint RemoveCustomFilterWordEvent = 1248;
 
     // Moderation
     public const uint OpenHelpToolEvent = 1196;
     public const uint CallForHelpPendingCallsDeletedEvent = 981;
     public const uint ModeratorActionEvent = 1828;
-    public const uint ModerationMsgEvent = 3198;
+    public const uint ModerationCautionEvent = 3198;
     public const uint ModerationMuteEvent = 2689;
     public const uint ModerationTradeLockEvent = 2554;
     public const uint GetModeratorUserRoomVisitsEvent = 1276;
@@ -128,10 +131,17 @@ public static class ClientPacketHeader
     public const uint ModerateRoomEvent = 3438;
     public const uint GetModeratorUserChatlogEvent = 792;
     public const uint GetModeratorTicketChatlogsEvent = 191;
-    public const uint ModerationCautionEvent = 1862;
+    public const uint ModerationMsgEvent = 1862;
     public const uint ModerationBanEvent = 1329;
     public const uint SubmitNewTicketEvent = 3523;
     public const uint CloseIssueDefaultActionEvent = 709;
+    public const uint CallForHelpFromPhotoEvent = 868;
+    public const uint CallForHelpFromSelfieEvent = 3500;
+    public const uint CallForHelpFromIMEvent = 2722;
+    public const uint GetDefaultSanctionEvent = 2500;
+    public const uint DefaultSanctionEvent = 1646;
+    public const uint GetMyReportStatusEvent = 2927;
+    public const uint AppealReportEvent = 2251;
 
     // Inventory
     public const uint GetCreditsInfoEvent = 1474;
@@ -199,10 +209,17 @@ public static class ClientPacketHeader
     public const uint ModifyWhoCanRideHorseEvent = 2510;
     public const uint TogglePetBreedingPermissionEvent = 1083;
     public const uint BreedPetsEvent = 3656;
+    public const uint ClassifyRoomUsersEvent = 611;
+    public const uint ClassifyPeerUsersEvent = 1114;
+    public const uint ConfirmPetBreedingEvent = 839;
+    public const uint CancelPetBreedingEvent = 609;
+    public const uint HarvestPlantEvent = 180;
+    public const uint CompostPlantEvent = 2244;
     public const uint RemoveFriendEvent = 2852;
     public const uint RefreshCampaignEvent = 1079;
     public const uint AcceptFriendEvent = 1467;
     public const uint FollowFriendEvent = 1834;
+    public const uint VisitUserEvent = 3641;
     public const uint SaveBotActionEvent = 1465;
     public const uint LetUserInEvent = 2026;
     public const uint GetMarketplaceItemStatsEvent = 711;
@@ -219,7 +236,7 @@ public static class ClientPacketHeader
     public const uint UseHabboWheelEvent = 919;
     public const uint SaveRoomSettingsEvent = 1647;
     public const uint ToggleMoodlightEvent = 1583;
-    public const uint GetDailyQuestEvent = 2105;
+    public const uint GetConcurrentUsersGoalProgressEvent = 2105;
     public const uint SetMannequinNameEvent = 457;
     public const uint OneWayGateEvent = 1708;
     public const uint EventTrackerEvent = 65429;
@@ -299,6 +316,16 @@ public static class ClientPacketHeader
     public const uint BuildersClubPlaceWallItemEvent = 1911;
     public const uint GetGuideReportingStatusEvent = 3631;
     public const uint CancelOfferEvent = 3144;
+    public const uint CancelAllOffersEvent = 291;
+    public const uint ReplenishRespectEvent = 668;
+    public const uint GetHotLooksEvent = 1011;
+    public const uint GetBadgeInfoEvent = 1043;
+    public const uint RequestBadgeEvent = 105;
+    public const uint GetBadgeRequestStatusEvent = 1784;
+    public const uint AcceptAllGroupMembershipsEvent = 3768;
+    public const uint UnblockGroupMemberEvent = 3433;
+    // The number of the HTML5 client; the AIR client has no message for it.
+    public const uint RelinkTeleportersEvent = 2291;
     public const uint SaveWiredConditionConfigEvent = 2507;
     public const uint RedeemVoucherEvent = 588;
     public const uint ThrowDiceEvent = 3038;
@@ -320,6 +347,8 @@ public static class ClientPacketHeader
     public const uint LatencyPingRequestEvent = 963;
     public const uint GetSelectedBadgesEvent = 1088;
     public const uint AddStickyNoteEvent = 748;
+    public const uint AddPoleNoteEvent = 1745;
+    public const uint OpenMysteryTrophyEvent = 1293;
     public const uint RideHorseEvent = 2138;
     public const uint InitializeNewNavigatorEvent = 103;
     public const uint GetForumsListDataEvent = 3549;
@@ -446,7 +475,6 @@ public static class ClientPacketHeader
 
     //FriendList
     //public const uint FriendFurniConfirmLockEvent =;
-    //public const uint VisitUserEvent =;
 
     //crafting
     public const uint CraftEvent = 1990;
@@ -575,5 +603,66 @@ public static class ClientPacketHeader
     public const uint ClaimProductEvent = 211;
     public const uint GetSecondsUntilEvent = 2186;
 
+    public const uint SelectInitialRoomEvent = 3800;
+    public const uint NewUserExperienceGetGiftsEvent = 943;
+    public const uint NewUserExperienceScriptProceedEvent = 412;
+    public const uint SetPhoneNumberVerificationStatusEvent = 2208;
+
     public const uint MysteryBoxWaitingCanceledEvent = 3806;
+
+    public const uint RentableSpaceRentEvent = 1701;
+    public const uint RentableSpaceCancelRentEvent = 783;
+    public const uint GetRentOrBuyoutOfferEvent = 1807;
+    public const uint ExtendRentOrBuyoutFurniEvent = 1636;
+    public const uint ExtendRentOrBuyoutStripItemEvent = 2444;
+    public const uint GetLimitedOfferAppearingNextEvent = 1274;
+
+    public const uint GetTalentTrackLevelEvent = 2238;
+
+    public const uint GuideSessionOnDutyUpdateEvent = 3547;
+    public const uint GuideSessionCreateEvent = 3624;
+    public const uint GuideSessionGuideDecidesEvent = 165;
+    public const uint GuideSessionRequesterCancelsEvent = 2110;
+    public const uint GuideSessionMessageEvent = 677;
+    public const uint GuideSessionIsTypingEvent = 1888;
+    public const uint GuideSessionGetRequesterRoomEvent = 1084;
+    public const uint GuideSessionInviteRequesterEvent = 3960;
+    public const uint GuideSessionResolvedEvent = 3595;
+    public const uint GuideSessionReportEvent = 1350;
+    public const uint GuideSessionFeedbackEvent = 3906;
+
+    public const uint ChatReviewGuideDecidesOnOfferEvent = 1280;
+    public const uint ChatReviewGuideVoteEvent = 3747;
+    public const uint ChatReviewGuideDetachedEvent = 2687;
+
+    public const uint ChangeQueueEvent = 2789;
+    public const uint GetRaidProtectionSettingsEvent = 2491;
+    public const uint SaveRaidProtectionSettingsEvent = 1629;
+
+    // Community goals and room competitions.
+    public const uint GetCommunityGoalProgressEvent = 3355;
+    public const uint GetCommunityGoalHallOfFameEvent = 1749;
+    public const uint CommunityGoalVoteEvent = 377;
+    public const uint GetConcurrentUsersRewardEvent = 178;
+    public const uint RoomCompetitionInitEvent = 3202;
+    public const uint SubmitRoomToCompetitionEvent = 3784;
+    public const uint VoteForRoomEvent = 3701;
+    public const uint CompetitionRoomsSearchEvent = 3731;
+    public const uint ForwardToACompetitionRoomEvent = 1461;
+    public const uint ForwardToASubmittableRoomEvent = 52;
+    public const uint ForwardToRandomCompetitionRoomEvent = 3839;
+    public const uint GetIsUserPartOfCompetitionEvent = 637;
+
+    // Daily and seasonal quests.
+    public const uint GetDailyQuestEvent = 1141;
+    public const uint ActivateQuestEvent = 1182;
+    public const uint CancelQuestEvent = 811;
+    public const uint StartCampaignEvent = 3413;
+    public const uint GetSeasonalQuestsOnlyEvent = 3488;
+    public const uint GetSeasonalCalendarDailyOfferEvent = 3581;
+
+    // Achievement challenges in furni and treasure hunts.
+    public const uint GetResolutionAchievementsEvent = 3430;
+    public const uint ResetResolutionAchievementEvent = 1631;
+    public const uint ProgressTreasureHuntEvent = 2886;
 }

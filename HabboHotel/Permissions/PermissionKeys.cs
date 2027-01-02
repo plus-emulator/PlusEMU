@@ -115,6 +115,8 @@ public static class PermissionKeys
     public const string GroupDeleteLimitOverride = "group.delete_limit_override";
     public const string GroupDeleteOverride = "group.delete_override";
     public const string GroupManagementOverride = "group.management_override";
+    public const string HelperChatReviews = "helper.chat_reviews";
+    public const string HelperTool = "helper.tool";
     public const string HousekeepingRolesManage = "housekeeping.roles.manage";
     public const string ModerationAlert = "moderation.alert";
     public const string ModerationBan = "moderation.ban";

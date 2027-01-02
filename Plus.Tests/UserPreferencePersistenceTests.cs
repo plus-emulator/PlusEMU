@@ -26,7 +26,7 @@ public sealed class UserPreferencePersistenceTests
     {
         var user = new Habbo { Id = 7, HomeRoom = 20, ChatPreference = false, ClientVolume = [20, 30, 40] };
         var (session, sent) = HabbiconTestSupport.Client(user);
-        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!);
+        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!, null!);
         var navigator = new NavigatorManager(new FailingDatabase(), TestLogging.For<NavigatorManager>(), new Rooms(), TestRoomSettings.Empty);
         await Assert.ThrowsAsync<InvalidOperationException>(() => new SetChatPreferenceEvent(profiles).Parse(session, HabbiconTestSupport.Incoming(true)));
         await Assert.ThrowsAsync<InvalidOperationException>(() => new UpdateNavigatorSettingsEvent(navigator).Parse(session, HabbiconTestSupport.Incoming(42)));
@@ -47,7 +47,7 @@ public sealed class UserPreferencePersistenceTests
         var user = new Habbo { Id = 7, CustomBubbleId = 3, Access = UserAccess.Empty };
         var (session, sent) = HabbiconTestSupport.Client(user);
         var styles = new Styles(new ChatStyle(7, "Restricted", "chat.style.special"));
-        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, styles, null!, null!, null!);
+        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, styles, null!, null!, null!, null!);
 
         await profiles.SetChatStylePreference(session, bubbleId);
 
@@ -60,7 +60,7 @@ public sealed class UserPreferencePersistenceTests
     {
         var user = new Habbo { Id = 7, CustomBubbleId = 3 };
         var (session, sent) = HabbiconTestSupport.Client(user);
-        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!);
+        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!, null!);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => profiles.SetChatStylePreference(session, 0));
 
@@ -80,7 +80,7 @@ public sealed class UserPreferencePersistenceTests
         };
         var (session, sent) = HabbiconTestSupport.Client(user);
         user.Save();
-        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!);
+        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!, null!);
 
         await profiles.SetChatStylePreference(session, 0);
 
@@ -128,7 +128,7 @@ public sealed class UserPreferencePersistenceTests
             };
             var (session, sent) = HabbiconTestSupport.Client(user);
             var profiles = new UserProfileService(null!, null!, null!, null!, database, TimeProvider.System,
-                new Styles(new ChatStyle(5, "Public", "")), null!, null!, null!);
+                new Styles(new ChatStyle(5, "Public", "")), null!, null!, null!, null!);
             using var enteredWrite = new ManualResetEventSlim();
             using var releaseWrite = new ManualResetEventSlim();
             using var startedSave = new ManualResetEventSlim();
@@ -187,7 +187,7 @@ public sealed class UserPreferencePersistenceTests
     {
         var user = new Habbo { Id = 7 };
         var (session, sent) = HabbiconTestSupport.Client(user);
-        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!);
+        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!, null!);
 
         profiles.SetUiFlags(session, flags);
 
@@ -215,7 +215,7 @@ public sealed class UserPreferencePersistenceTests
             var user = new Habbo { Id = 7, CustomBubbleId = 3, Access = UserAccess.Empty };
             var (session, sent) = HabbiconTestSupport.Client(user);
             var profiles = new UserProfileService(null!, null!, null!, null!, database, TimeProvider.System,
-                new Styles(new ChatStyle(5, "Public", "")), null!, null!, null!);
+                new Styles(new ChatStyle(5, "Public", "")), null!, null!, null!, null!);
 
             await profiles.SetChatStylePreference(session, 5);
             Assert.Equal(5, user.CustomBubbleId);
@@ -251,7 +251,7 @@ public sealed class UserPreferencePersistenceTests
 
             var user = new Habbo { Id = 7, HomeRoom = 20 };
             var (session, sent) = HabbiconTestSupport.Client(user);
-            var profiles = new UserProfileService(null!, null!, null!, null!, database, TimeProvider.System, null!, null!, null!, null!);
+            var profiles = new UserProfileService(null!, null!, null!, null!, database, TimeProvider.System, null!, null!, null!, null!, null!);
             var navigator = new NavigatorManager(database, TestLogging.For<NavigatorManager>(), new Rooms(), TestRoomSettings.Empty);
             await new SetChatPreferenceEvent(profiles).Parse(session, HabbiconTestSupport.Incoming(true));
             await new UpdateNavigatorSettingsEvent(navigator).Parse(session, HabbiconTestSupport.Incoming(42));
@@ -308,7 +308,7 @@ public sealed class UserPreferencePersistenceTests
                     connection.Execute(definition);
                 }
 
-                connection.Execute("ALTER TABLE users ADD bubble_id TINYINT NOT NULL DEFAULT 0; ALTER TABLE user_stats RENAME TO user_statistics; INSERT INTO users(id,username,auth_ticket,account_created) VALUES(7,'VolumeUser','ticket','2042-01-01 00:00:00'); INSERT INTO users_settings(user_id,home_room,ignore_invites,volume) VALUES(7,42,true,'20,50,80')");
+                connection.Execute("ALTER TABLE users ADD bubble_id TINYINT NOT NULL DEFAULT 0, ADD newcomer_steps TINYINT UNSIGNED NOT NULL DEFAULT 0; ALTER TABLE user_stats RENAME TO user_statistics; INSERT INTO users(id,username,auth_ticket,account_created) VALUES(7,'VolumeUser','ticket','2042-01-01 00:00:00'); INSERT INTO users_settings(user_id,home_room,ignore_invites,volume) VALUES(7,42,true,'20,50,80')");
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/59_UserCurrencies.sql")));
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/122_AccountWiredPreferences.sql")));
                 connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo("Database/Migrations/125_AccountChatDisplayPreferences.sql")));

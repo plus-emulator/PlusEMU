@@ -37,7 +37,7 @@ public sealed class GroupRemovalServiceTests
         await new RemoveGroupMemberEvent(calls).Parse(null!, packet);
         Assert.False(packet.HasDataRemaining());
         await new RemoveGroupMemberEvent(calls).Parse(null!, HabbiconTestSupport.Incoming(9, 8));
-        Assert.Equal(new[] { ("delete", 9, 0), ("confirm", 9, 8), ("remove", 9, 8), ("remove", 9, 8) }, calls.Calls);
+        Assert.Equal(new[] { ("delete", 9, 0), ("confirm", 9, 8), ("block", 9, 8), ("remove", 9, 8) }, calls.Calls);
     }
 
     [Theory]
@@ -61,7 +61,7 @@ public sealed class GroupRemovalServiceTests
         var removal = GroupFrame(2780, block);
         client.OnReceived(removal, 0, removal.Length);
         await server.Pending;
-        Assert.Equal(new[] { ("confirm", 9, 8), ("remove", 9, 8) }, calls.Calls);
+        Assert.Equal(new[] { ("confirm", 9, 8), (block ? "block" : "remove", 9, 8) }, calls.Calls);
         Assert.True(server.Consumed);
         Assert.Equal(2780u, ClientPacketHeader.RemoveGroupMemberEvent);
         Assert.Equal(3686u, ClientPacketHeader.ConfirmRemoveGroupMemberEvent);
@@ -564,6 +564,12 @@ public sealed class GroupRemovalServiceTests
         public Task Remove(GameClient session, int groupId, int userId)
         {
             Calls.Add(("remove", groupId, userId));
+
+            return Task.CompletedTask;
+        }
+        public Task Block(GameClient session, int groupId, int userId)
+        {
+            Calls.Add(("block", groupId, userId));
 
             return Task.CompletedTask;
         }

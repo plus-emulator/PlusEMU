@@ -68,6 +68,8 @@ public class AchievementSeedTests
         Assert.Equal(new[] { "ACH_Motto" }, rows.Where(row => row.Visible && row.Official == "NULL").Select(row => row.Group).Distinct());
         // The other hotel achievements stay for their owners, out of the list.
         Assert.Equal(new[] { "ACH_BaseJumpBigParachute", "ACH_BaseJumpDaysPlayed", "ACH_BaseJumpMissile", "ACH_BaseJumpShield", "ACH_BaseJumpWins",
+            "ACH_GuideChatReviewer", "ACH_GuideChatReviewRequester", "ACH_GuideFeedbackGiver", "ACH_GuideOnDutyPresence", "ACH_GuideRecommendation",
+            "ACH_GuideRequester", "ACH_GuideRequestHandler", "ACH_GuideTourGiver", "ACH_GuideTourTaker",
             "ACH_HabboWayGraduate", "ACH_SelfModBanSeen", "ACH_SelfModChatFloodFilterSeen", "ACH_SelfModChatHearRangeSeen",
             "ACH_SelfModChatScrollSpeedSeen", "ACH_SelfModIgnoreSeen", "ACH_SelfModKickSeen", "ACH_SelfModMuteSeen", "ACH_SelfModRoomFilterSeen",
             "ACH_SelfModWalkthroughSeen" }, rows.Where(row => !row.Visible).Select(row => row.Group).Distinct().Order());

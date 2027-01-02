@@ -1,13 +1,13 @@
-using Plus.Communication.Packets.Outgoing.Help;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Sanctions;
 
 namespace Plus.Communication.Packets.Incoming.Help;
 
-internal class GetSanctionStatusEvent : IPacketEvent
+internal sealed class GetSanctionStatusEvent(IPlayerSanctionService sanctions) : IPacketEvent
 {
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
-        session.Send(new SanctionStatusComposer());
+        sanctions.ShowOwn(session);
 
         return Task.CompletedTask;
     }

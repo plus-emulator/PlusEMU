@@ -80,7 +80,7 @@ public sealed class ModeratorUserInfoTests
         var (session, sent) = HabbiconTestSupport.Client(Viewer(rights));
         var clients = RoomChatServiceTests.ClientDirectory.Create(out _);
 
-        new ModeratorUserInfoService(new Users(), clients, null!, TimeProvider.System).Send(session, 42);
+        new ModeratorUserInfoService(new Users(), new PlayerSanctionTests.MemoryStore(), clients, null!, TimeProvider.System).Send(session, 42);
 
         var (header, payload) = Assert.Single(sent);
         Assert.Equal(ServerPacketHeader.ModeratorUserInfoComposer, header);
@@ -102,6 +102,8 @@ public sealed class ModeratorUserInfoTests
         packet.ReadInt();
         var email = packet.ReadString();
         Assert.Equal("", packet.ReadString());
+        Assert.Equal("", packet.ReadString());
+        Assert.Equal(0, packet.ReadInt());
         Assert.Equal(0, packet.Buffer.Length);
 
         return email;

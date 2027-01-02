@@ -1,8 +1,11 @@
 using Dapper;
+using Microsoft.Extensions.Logging;
 using Plus.Database;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
+using Plus.HabboHotel.Items.Rentals;
 using Plus.HabboHotel.Items.Wired.Configuration;
+using Plus.HabboHotel.Rooms.RentableSpaces;
 using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Rooms;
@@ -24,10 +27,12 @@ internal sealed class LoadedRoomFurniture : List<Item>, WiredConfigurationStore.
         WiredConfigurationStore.Decode(itemId, descriptor, _configurations.GetValueOrDefault(itemId));
 }
 
-public sealed class RoomFurnitureLoader(IDatabase database, IItemDataManager definitions) : IRoomFurnitureLoader
+public sealed class RoomFurnitureLoader(IDatabase database, IItemDataManager definitions, ILogger<RoomFurnitureLoader> logger,
+    IRentalStateStore? rentals = null) : IRoomFurnitureLoader
 {
     public IReadOnlyList<Item> Load(uint roomId)
     {
+        var rented = rentals?.ForRoom(roomId);
         using var connection = database.Connection();
 
         var furniture = new LoadedRoomFurniture();
@@ -46,7 +51,7 @@ public sealed class RoomFurnitureLoader(IDatabase database, IItemDataManager def
             WHERE items.room_id = @roomId
             """, (row, configuration) =>
             {
-                var item = Materialize(row, roomId);
+                var item = rented?.Over.Contains(row.Id) == true ? null : TryMaterialize(row, roomId, rented);
 
                 if (item != null && configuration != null) {
                     furniture.AddConfiguration(configuration);
@@ -64,7 +69,20 @@ public sealed class RoomFurnitureLoader(IDatabase database, IItemDataManager def
         return furniture;
     }
 
-    private Item? Materialize(ItemRow row, uint roomId)
+    // The row stays as it is, so a furni with unreadable data comes back once its data is repaired.
+    private Item? TryMaterialize(ItemRow row, uint roomId, RentalState? rented)
+    {
+        try {
+            return Materialize(row, roomId, rented);
+        }
+        catch (Exception exception) {
+            logger.LogError(exception, "Left item {ItemId} out of room {RoomId}: its data cannot be read", row.Id, roomId);
+
+            return null;
+        }
+    }
+
+    private Item? Materialize(ItemRow row, uint roomId, RentalState? rented)
     {
         if (!definitions.Items.TryGetValue(row.BaseItem, out var definition)) {
             return null;
@@ -90,6 +108,16 @@ public sealed class RoomFurnitureLoader(IDatabase database, IItemDataManager def
             IsBuildersClub = row.IsBuildersClub
         };
         MagicTileHeight.Sync(item);
+
+        if (rented != null) {
+            item.Rental = rented.Rentals.GetValueOrDefault(item.Id);
+            item.RentedSpaceId = rented.SpaceOfItem.GetValueOrDefault(item.Id);
+
+            if (RentableSpace.Is(definition) && rented.Rents.TryGetValue(item.Id, out var rent)) {
+                item.SpaceRent = rent;
+                item.ExtraData = RentableSpace.Data(rent);
+            }
+        }
 
         if (item.IsBuildersClub) {
             BuildersClubItemIds.Assign(item.Id);

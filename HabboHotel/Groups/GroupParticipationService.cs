@@ -26,7 +26,8 @@ public interface IGroupParticipationService
 // Lock order is account gate, then group lock, then the database rows. Each operation holds the gate until its packets are sent,
 // so two requests from one account publish in the same order their writes commit.
 public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSnapshotService groupInfo, IGameClientManager clients,
-    IGroupParticipationStore store, IAccountSessionGate accounts, IGroupLimits limits, IGroupInvitationStore? invitations = null, IGroupMembershipEvents? membership = null) : IGroupParticipationService
+    IGroupParticipationStore store, IAccountSessionGate accounts, IGroupLimits limits, IGroupInvitationStore? invitations = null, IGroupMembershipEvents? membership = null,
+    IGroupBlockStore? blocks = null) : IGroupParticipationService
 {
 
     public Task Join(GameClient session, int groupId)
@@ -47,6 +48,12 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
             var group = found;
 
             if (group.IsMember(habbo.Id) || group.IsAdmin(habbo.Id)) {
+                return Task.CompletedTask;
+            }
+
+            if (blocks?.IsBlocked(group.Id, habbo.Id) == true) {
+                session.Send(new HabboGroupJoinFailedComposer(HabboGroupJoinFailedComposer.RequestsClosed));
+
                 return Task.CompletedTask;
             }
 
@@ -267,6 +274,7 @@ public sealed class GroupParticipationService(IGroupManager groups, IGroupInfoSn
                 memberGroup.Badge,
                 groups.GetColourCode(memberGroup.Colour1, true),
                 groups.GetColourCode(memberGroup.Colour2, false),
+                memberGroup.Id == session.GetHabbo().HabboStats?.FavouriteGroupId,
                 memberGroup.CreatorId,
                 memberGroup.ForumEnabled))
             .ToArray()));

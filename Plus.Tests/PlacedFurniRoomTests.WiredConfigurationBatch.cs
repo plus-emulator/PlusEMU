@@ -43,7 +43,7 @@ public partial class PlacedFurniRoomTests
             Last = JsonSerializer.Serialize(native)
         });
 
-        var items = new RoomFurnitureLoader(probe, new TestWiredDefinitions(() => definitions)).Load(RoomId);
+        var items = new RoomFurnitureLoader(probe, new TestWiredDefinitions(() => definitions), TestLogging.For<RoomFurnitureLoader>()).Load(RoomId);
         _room.GetRoomItemHandler().LoadFurniture(items);
 
         Assert.Equal(1, probe.Commands);

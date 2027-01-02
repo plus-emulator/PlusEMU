@@ -38,13 +38,13 @@ public class CatalogStructureWireTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void UserPerksListTheHabboPerksInOrderWithADenialKeyOnlyWhenDenied(bool cameraAllowed)
+    [InlineData(true, "", "")]
+    [InlineData(false, "requirement.unfulfilled.helper_level_6", "requirement.unfulfilled.helper_level_4")]
+    public void UserPerksListTheHabboPerksInOrderWithADenialKeyOnlyWhenDenied(bool isAllowed, string reviewDenial, string toolDenial)
     {
         var packet = new HabbiconTestSupport.RecordingPacket();
 
-        new UserPerksComposer(cameraAllowed).Compose(packet);
+        new UserPerksComposer(isAllowed, new(isAllowed, isAllowed, isAllowed)).Compose(packet);
 
         // There are 12 perks, and the denial key is empty for an allowed perk.
         var perks = packet.Writes.Skip(1).Chunk(3).Select(perk => ((string)perk[0], (string)perk[1], (bool)perk[2])).ToArray();
@@ -52,18 +52,18 @@ public class CatalogStructureWireTests
         Assert.Equal(1 + 12 * 3, packet.Writes.Count);
         Assert.Equal(
             [
-                ("JUDGE_CHAT_REVIEWS", "", true),
+                ("JUDGE_CHAT_REVIEWS", reviewDenial, isAllowed),
                 ("NAVIGATOR_PHASE_TWO_2014", "", true),
                 ("TRADE", "", true),
-                ("CALL_ON_HELPERS", "", false),
+                ("CALL_ON_HELPERS", "", isAllowed),
                 ("CITIZEN", "", true),
                 ("BUILDER_AT_WORK", "requirement.unfulfilled.group_membership", false),
                 ("HABBO_CLUB_OFFER_BETA", "", false),
-                ("USE_GUIDE_TOOL", "requirement.unfulfilled.helper_level_4", false),
+                ("USE_GUIDE_TOOL", toolDenial, isAllowed),
                 ("MOUSE_ZOOM", "", true),
-                ("NAVIGATOR_ROOM_THUMBNAIL_CAMERA", "", cameraAllowed),
+                ("NAVIGATOR_ROOM_THUMBNAIL_CAMERA", "", isAllowed),
                 ("VOTE_IN_COMPETITIONS", "", true),
-                ("CAMERA", "", cameraAllowed)
+                ("CAMERA", "", isAllowed)
             ],
             perks);
     }

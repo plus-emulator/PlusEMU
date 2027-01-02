@@ -196,6 +196,7 @@ public class ItemDataManager : IItemDataManager, IStartable
             DefaultDirection = row.Has("default_dir") && row["default_dir"] is not DBNull ? Convert.ToInt32(row["default_dir"], CultureInfo.InvariantCulture) : 0,
             FigureSetIds = custom.Length == 0 ? [] : ReadFigureSetIds(custom),
             BreedingPetType = ReadBreedingPetType(itemName, custom),
+            BreedingBabyType = ReadBreedingPetType(itemName, custom, 2),
             PetPackage = (custom.Length == 0 ? null : ReadPetPackage(custom)) ?? PetPackage.Hatchling(itemName),
             Revision = row.Has("revision") && row["revision"] is not DBNull ? Convert.ToInt32(row["revision"], CultureInfo.InvariantCulture) : 0,
             CustomParams = custom,
@@ -297,16 +298,16 @@ public class ItemDataManager : IItemDataManager, IStartable
         return InteractionTypes.GetTypeFromString(interactionType);
     }
 
-    // A breeding box is a pet_breeding_ classname; its customparams start with the pet type it is for, as in "0,10,29".
-    internal static int? ReadBreedingPetType(string? itemName, object? cell)
+    // A breeding box is a pet_breeding_ classname; its customparams start with the pet type it is for and end with the type of the baby, as in "0,10,29".
+    internal static int? ReadBreedingPetType(string? itemName, object? cell, int index = 0)
     {
         if (itemName?.StartsWith("pet_breeding_", StringComparison.Ordinal) != true) {
             return null;
         }
 
-        var first = (Convert.ToString(cell, CultureInfo.InvariantCulture) ?? string.Empty).Split(',')[0].Trim();
+        var value = (Convert.ToString(cell, CultureInfo.InvariantCulture) ?? string.Empty).Split(',').ElementAtOrDefault(index);
 
-        return int.TryParse(first, NumberStyles.Integer, CultureInfo.InvariantCulture, out var type) ? type : null;
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var type) ? type : null;
     }
 
     // Habbo writes clothing customparams as "3442, 3443" or "3592," as well as "3375".

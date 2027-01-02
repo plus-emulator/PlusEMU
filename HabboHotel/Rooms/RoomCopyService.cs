@@ -1,4 +1,3 @@
-using System.Data;
 using Dapper;
 using Plus.Database;
 using Plus.HabboHotel.Items;
@@ -61,7 +60,7 @@ public sealed class RoomCopyService(IRoomManager rooms, IRoomCreationService cre
             using var connection = database.Connection();
             connection.Open();
             using var transaction = connection.BeginTransaction();
-            OwnFloorPlan(connection, transaction, asked.ModelName, copy.Id);
+            RoomModelCopy.TakeOwn(connection, transaction, asked.ModelName, copy.Id);
 
             foreach (var item in kept) {
                 var made = items.CreateMultipleItems(connection, transaction, item.Definition, owner.Id, item.ExtraData, 1)[0];
@@ -79,19 +78,6 @@ public sealed class RoomCopyService(IRoomManager rooms, IRoomCreationService cre
         }
 
         return new(true, created, kept.Count, furni.Count - kept.Count);
-    }
-
-    // A floor plan that a player drew is a row of its own room. A copy that shared it would change with every new floor plan of the source.
-    private static void OwnFloorPlan(IDbConnection connection, IDbTransaction transaction, string model, uint roomId)
-    {
-        var own = $"model_bc_{roomId}";
-        var copied = connection.Execute("INSERT INTO room_models (id, door_x, door_y, door_z, door_dir, heightmap, required_club_level, required_permission, custom, "
-            + "wall_height, half_scale, camera_x, camera_y, camera_z) SELECT @own, door_x, door_y, door_z, door_dir, heightmap, required_club_level, required_permission, "
-            + "custom, wall_height, half_scale, camera_x, camera_y, camera_z FROM room_models WHERE id = @model AND custom = TRUE", new { own, model }, transaction);
-
-        if (copied == 1) {
-            connection.Execute("UPDATE rooms SET model_name = @own WHERE id = @roomId LIMIT 1", new { own, roomId }, transaction);
-        }
     }
 
     // Furni with linked data have no complete copy. The settings of a Wired box are such data, and they name furni of the source.

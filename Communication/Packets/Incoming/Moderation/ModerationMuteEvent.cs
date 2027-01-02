@@ -14,9 +14,9 @@ internal sealed class ModerationMuteEvent(IModeratorActionService moderation) : 
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
         var userId = packet.ReadInt();
-        packet.ReadString();
-        packet.ReadInt(); // topic id; an optional issue id follows
-        moderation.Mute(session, userId, MuteMinutes);
+        var reason = packet.ReadString();
+        // A topic id and an optional issue id follow.
+        moderation.Mute(session, userId, MuteMinutes, reason);
 
         return Task.CompletedTask;
     }

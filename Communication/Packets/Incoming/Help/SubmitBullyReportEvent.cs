@@ -1,13 +1,16 @@
 using Plus.HabboHotel.GameClients;
-using Plus.HabboHotel.Moderation;
+using Plus.HabboHotel.Helpers;
 
 namespace Plus.Communication.Packets.Incoming.Help;
 
-internal sealed class SubmitBullyReportEvent(IAdvertisingReportService reports) : IPacketEvent
+/// <summary>A player reports a bully. Older clients do not send the room.</summary>
+internal sealed class SubmitBullyReportEvent(IChatReviewService reviews) : IPacketEvent
 {
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
-        reports.Submit(session, packet.ReadInt());
+        var suspectId = packet.ReadInt();
+        var roomId = packet.HasDataRemaining() ? packet.ReadInt() : 0;
+        reviews.Submit(session, suspectId, roomId);
 
         return Task.CompletedTask;
     }

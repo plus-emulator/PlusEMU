@@ -49,6 +49,7 @@ public sealed class ItemInteractorFactory(
         {
             InteractionType.IceSkates or InteractionType.IceTagPole => new InteractorIceTag(),
             InteractionType.AreaHide => new InteractorAreaHide(),
+            InteractionType.RentableSpace => new InteractorRentableSpace(),
             InteractionType.WiredLink => new InteractorWiredLink(),
             InteractionType.WiredUi => new InteractorWiredUi(),
             InteractionType.WiredLabel => new InteractorWiredLabel(),
@@ -84,6 +85,7 @@ public sealed class ItemInteractorFactory(
             InteractionType.CrackableEgg => new InteractorCrackable(achievements),
             InteractionType.Skateboard => new InteractorSkateboard(achievements),
             InteractionType.CameraPicture => new InteractorCameraPicture(),
+            InteractionType.AchievementResolution => new InteractorAchievementResolution(),
             InteractionType.CraftingTable => new InteractorCraftingTable(),
             InteractionType.MysteryBox => new InteractorMysteryBox(),
             InteractionType.EffectBox => new InteractorEffectBox(redemptions, timeProvider),

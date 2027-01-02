@@ -4,13 +4,16 @@ using Plus.HabboHotel.Rooms;
 
 namespace Plus.Communication.Packets.Incoming.Rooms.Furni.Stickys;
 
-internal class AddStickyNoteEvent(IRoomItemPlacementService placement) : RoomPacketEvent
+internal class AddStickyNoteEvent(IRoomItemPlacementService placement, IStickyPoleService? poles = null) : RoomPacketEvent
 {
     public override Task Parse(Room room, GameClient session, IIncomingPacket packet)
     {
         var itemId = packet.ReadUInt();
         var location = packet.ReadString();
-        placement.PlaceSticky(room, session, itemId, location);
+
+        if (poles?.AskForNote(room, session, itemId, location) != true) {
+            placement.PlaceSticky(room, session, itemId, location);
+        }
 
         return Task.CompletedTask;
     }

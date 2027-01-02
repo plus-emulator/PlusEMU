@@ -1,35 +1,30 @@
 using Plus.Communication.Attributes;
-using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.GameClients;
-using Plus.Utilities;
+using Plus.HabboHotel.Moderation;
+using Plus.HabboHotel.Permissions;
 
 namespace Plus.Communication.Packets.Incoming.Moderation;
 
+/// <summary>Fields: player, text, two empty texts, topic and, when the message is about a report, the report.</summary>
 [RequiresPermission(PermissionKeys.ModerationAlert)]
-internal class ModerationMsgEvent : IPacketEvent
+internal sealed class ModerationMsgEvent(IModeratorActionService moderation, IModeratorTicketService tickets) : IPacketEvent
 {
-    private readonly IGameClientManager _clientManager;
-
-    public ModerationMsgEvent(IGameClientManager clientManager)
-    {
-        _clientManager = clientManager;
-    }
-
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
         var userId = packet.ReadInt();
         var message = packet.ReadString();
-        var client = _clientManager.GetClientByUserId(userId);
+        var reportId = 0;
 
-        if (client == null) {
-            return Task.CompletedTask;
+        if (packet.HasDataRemaining()) {
+            packet.ReadString();
+            packet.ReadString();
+            packet.ReadInt();
+            reportId = packet.HasDataRemaining() ? packet.ReadInt() : 0;
         }
 
-        if (client.GetHabbo() == null || !session.GetHabbo().Access.Outranks(client.GetHabbo().Access)) {
-            return Task.CompletedTask;
+        if (!tickets.Reply(session, reportId, userId, message)) {
+            moderation.Message(session, userId, message);
         }
-
-        client.SendNotification(StringCharFilter.WithoutMarkup(message));
 
         return Task.CompletedTask;
     }

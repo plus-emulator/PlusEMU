@@ -23,6 +23,7 @@ public class HabboStats
     public int RespectGiven { get; set; }
     public int DailyRespectPoints { get; set; }
     public int DailyPetRespectPoints { get; set; }
+    public int RespectReplenishesLeft { get; set; }
     public int AchievementPoints { get; set; }
     private int _questId;
 

@@ -14,8 +14,8 @@ public sealed class ScalarCollectionFreezeTests
     public void ScalarCollectionsCannotChangeAfterComposerConstruction()
     {
         Verify(new List<RoomRightHolder> { new(7, "owner") }, values => new RoomRightsListComposer(42, values), [42u, 1, 7, "owner"]);
-        Verify(new List<GroupFurniConfig> { new(9, "group", "badge", "AA", "BB", 7, true) },
-            values => new GroupFurniConfigComposer(values), [1, 9, "group", "badge", "AA", "BB", false, 7, true]);
+        Verify(new List<GroupFurniConfig> { new(9, "group", "badge", "AA", "BB", true, 7, true) },
+            values => new GroupFurniConfigComposer(values), [1, 9, "group", "badge", "AA", "BB", true, 7, true]);
         Verify(new List<(int X, int Y)> { (2, 3) }, values => new RoomOccupiedTilesComposer(values), [1, 2, 3]);
         Verify(new List<KeyValuePair<string, int>> { new("tag", 5) }, values => new PopularRoomTagsResultComposer(values), [1, "tag", 5]);
         Verify(new List<FloorHeightMapComposer.AreaHide> { new(7, true, 2, 3, 4, 5, false) },

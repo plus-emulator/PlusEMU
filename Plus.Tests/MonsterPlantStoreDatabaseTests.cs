@@ -97,12 +97,26 @@ public sealed class MonsterPlantStoreDatabaseTests
         var (first, second) = BreedablePair(scratch);
         var grown = PlantedAt.AddDays(3);
 
-        var seed = Assert.IsType<Item>(scratch.Store.Breed(first.AfterBreeding(grown)!, second.AfterBreeding(grown)!, SeedDefinition, Owner, 2));
+        var seed = Assert.Single(scratch.Store.Breed(first.AfterBreeding(grown)!, second.AfterBreeding(grown)!, SeedDefinition, [new(Owner, 2)])!);
 
         Assert.Equal((1, 4582u, "rarity\t2"), scratch.Connection.QuerySingle<(int, uint, string)>(
             "SELECT user_id, base_item, extra_data FROM items WHERE id = @Id", new { seed.Id }));
         Assert.Equal(2, MonsterPlantSeedRarity.Of(seed.ExtraData));
         Assert.Equal([false, false], scratch.Connection.Query<bool>("SELECT can_breed FROM bots_monsterplants ORDER BY pet_id"));
+    }
+
+    [PetPlacementDatabaseFact]
+    public void BreedingForTwoOwnersGivesEachOwnerASeed()
+    {
+        using var scratch = Scratch.Create();
+        var (first, second) = BreedablePair(scratch);
+        var grown = PlantedAt.AddDays(3);
+
+        var seeds = scratch.Store.Breed(first.AfterBreeding(grown)!, second.AfterBreeding(grown)!, SeedDefinition,
+            [new(Owner, 2), new(new() { Id = 2, Username = "friend" }, 1)])!;
+
+        Assert.Equal([(1, "rarity\t2"), (2, "rarity\t1")], seeds.Select(seed => scratch.Connection.QuerySingle<(int, string)>(
+            "SELECT user_id, extra_data FROM items WHERE id = @Id", new { seed.Id })));
     }
 
     [PetPlacementDatabaseFact]
@@ -114,7 +128,7 @@ public sealed class MonsterPlantStoreDatabaseTests
         scratch.Connection.Execute("UPDATE bots_monsterplants SET can_breed = 0 WHERE pet_id = @PetId", new { second.PetId });
         var items = scratch.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items");
 
-        Assert.Null(scratch.Store.Breed(first.AfterBreeding(grown)!, second.AfterBreeding(grown)!, SeedDefinition, Owner, 2));
+        Assert.Null(scratch.Store.Breed(first.AfterBreeding(grown)!, second.AfterBreeding(grown)!, SeedDefinition, [new(Owner, 2)]));
 
         Assert.Equal(items, scratch.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM items"));
         Assert.Equal([true, false], scratch.Connection.Query<bool>("SELECT can_breed FROM bots_monsterplants ORDER BY pet_id"));

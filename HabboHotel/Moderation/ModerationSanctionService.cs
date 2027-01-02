@@ -50,7 +50,8 @@ public sealed class ModerationSanctionService(
     IGameClientManager clients,
     IModeratorUserLookup users,
     IModerationManager moderation,
-    TimeProvider clock) : IModerationSanctionService
+    TimeProvider clock,
+    IAccessControl? access = null) : IModerationSanctionService
 {
     public async Task Ban(GameClient actor, ModerationBanRequest request)
     {
@@ -71,13 +72,15 @@ public sealed class ModerationSanctionService(
         var targetClient = clients.GetClientByUserId(request.UserId);
         var target = targetClient?.GetHabbo() ?? users.GetById(request.UserId);
 
-        if (target == null) {
+        var username = target?.Username ?? (access == null ? null : users.GetUsername(request.UserId));
+
+        if (username == null) {
             actor.SendWhisper("An error occoured whilst finding that user in the database.");
 
             return;
         }
 
-        if (!moderator.Access.Outranks(target.Access)) {
+        if (!(target != null ? moderator.Access.Outranks(target.Access) : access!.Outranks(moderator.Id, request.UserId))) {
             actor.SendWhisper("Oops, you cannot ban that user.");
 
             return;
@@ -93,9 +96,13 @@ public sealed class ModerationSanctionService(
 
         // Fail closed first for a live mod-tool target. The coordinator keeps the account, address and device
         // revocation under this action's one deadline and preserves its retry ordering.
-        targetClient?.Disconnect();
-        await moderation.BanAccount(moderator.Username, target.Id, target.Username,
-            request.Message ?? "No reason specified.", expiresAt, deadline.Token,
+        var reason = request.Message ?? "No reason specified.";
+
+        if (targetClient != null) {
+            BanNotice.Close(targetClient, reason, expiresAt, now);
+        }
+
+        await moderation.BanAccount(moderator.Username, request.UserId, username, reason, expiresAt, deadline.Token,
             includeAddress: request.IpBan || request.MachineBan,
             machineId: machineId);
     }

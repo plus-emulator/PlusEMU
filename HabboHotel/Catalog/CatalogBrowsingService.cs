@@ -47,7 +47,7 @@ public sealed class CatalogBrowsingService(IPetRaceManager races, IRoomDataLoade
         }
 
         session.Send(new CatalogPageComposer(snapshots.CapturePage(page,
-            page.Offers.TryGetValue(request.OfferId, out var preselected) && preselected.Enabled ? request.OfferId : -1)));
+            page.Offers.TryGetValue(request.OfferId, out var preselected) && preselected.IsShownAt(clock.GetUtcNow()) ? request.OfferId : -1)));
     }
 
     public void ShowIndex(GameClient session, string mode)
@@ -69,7 +69,7 @@ public sealed class CatalogBrowsingService(IPetRaceManager races, IRoomDataLoade
 
     public void ShowOffer(GameClient session, int offerId)
     {
-        if (catalog.TryGetOffer(offerId, session.GetHabbo(), out _, out var item) && item.Enabled) {
+        if (catalog.TryGetOffer(offerId, session.GetHabbo(), out _, out var item) && item.IsShownAt(clock.GetUtcNow())) {
             session.Send(new CatalogOfferComposer(snapshots.CaptureOffer(item)));
         }
     }

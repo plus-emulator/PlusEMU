@@ -36,7 +36,7 @@ public class ClubRewards(IDatabase database, ICatalogManager catalog, IGameClien
         var requirements = ClubRewardStore.GiftRequirements(connection);
 
         return catalog.Pages.Where(page => page.CanOpen(habbo)).SelectMany(page => page.Offers.Values).DistinctBy(offer => offer.Id)
-            .Where(offer => requirements.ContainsKey(offer.Id) && offer.Enabled && offer.CanPurchase(habbo) && !offer.IsLimited &&
+            .Where(offer => requirements.ContainsKey(offer.Id) && offer.Enabled && offer.CanPurchase(habbo) && !offer.IsLimited && !offer.IsRental &&
                 offer.Products is [{ Type: CatalogProductType.Furni, Amount: > 0 and <= 100, Definition.InteractionType: InteractionType.None }])
             .Select(offer => new ClubGift(offer, requirements[offer.Id])).ToArray();
     }

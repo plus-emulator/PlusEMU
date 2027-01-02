@@ -171,7 +171,7 @@ public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvid
             }
 
             if (wanted.Any(id => inventory.GetItem(id) is not { } item
-                || item.OwnerId != client.GetHabbo().Id || !item.Definition.AllowTrade
+                || item.OwnerId != client.GetHabbo().Id || item.Rental != null || !item.Definition.AllowTrade
                 || WiredChestFurniture.IsChest(item.Definition) || WiredChestFurniture.IsContract(item.Definition)
                 || !WiredChestContracts.CanOffer(session.Contract, item))) {
                 client.Send(new WiredTradeErrorComposer(WiredTradeError.InvalidItem));
@@ -346,7 +346,7 @@ public sealed class WiredChestRoom(Room room, IWiredChestStore store, TimeProvid
                     foreach (var id in request.PaymentIds) {
                         var item = inventory.Furniture.GetItem(id);
 
-                        if (item == null || item.OwnerId != habbo.Id || !item.TryReserve()) {
+                        if (item == null || item.OwnerId != habbo.Id || item.Rental != null || !item.TryReserve()) {
                             return WiredChestTransferResult.Refused(WiredChestFailure.Invalid);
                         }
 

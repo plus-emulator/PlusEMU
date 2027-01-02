@@ -452,6 +452,8 @@ public sealed class GroupMembershipMutationServiceTests
     private sealed class RecordingService : IGroupMembershipMutationService
     {
         public List<(string Operation, int GroupId, int UserId)> Calls { get; } = [];
+        public Task<bool> AcceptAll(GameClient session, int groupId) => throw new NotSupportedException();
+        public Task Unblock(GameClient session, int groupId, int userId) => throw new NotSupportedException();
         public Task Accept(GameClient session, int groupId, int userId)
         {
             Calls.Add(("accept", groupId, userId));

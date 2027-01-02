@@ -78,7 +78,7 @@ public sealed class WiredAccountPreferencesTests
     {
         var habbo = new Habbo { Id = 7 };
         var (session, sent) = HabbiconTestSupport.Client(habbo);
-        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!);
+        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!, null!);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => profiles.SetWiredPreferences(session, Everything));
 
@@ -91,7 +91,7 @@ public sealed class WiredAccountPreferencesTests
     {
         var habbo = new Habbo { Id = 7 };
         var (session, sent) = HabbiconTestSupport.Client(habbo);
-        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!);
+        var profiles = new UserProfileService(null!, null!, null!, null!, new FailingDatabase(), TimeProvider.System, null!, null!, null!, null!, null!);
 
         await profiles.SetWiredPreferences(session, Everything with { UiStyle = new string('a', WiredAccountPreferences.MaxUiStyleLength + 1) });
 
@@ -155,7 +155,7 @@ public sealed class WiredAccountPreferencesTests
             connection.Execute(File.ReadAllText(HabbiconPacketTests.Repo(MigrationFile)));
             var habbo = new Habbo { Id = 7 };
             var (session, sent) = HabbiconTestSupport.Client(habbo);
-            var profiles = new UserProfileService(null!, null!, null!, null!, database, TimeProvider.System, null!, null!, null!, null!);
+            var profiles = new UserProfileService(null!, null!, null!, null!, database, TimeProvider.System, null!, null!, null!, null!, null!);
 
             await profiles.SetWiredPreferences(session, Everything);
 

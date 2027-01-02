@@ -2,8 +2,10 @@ using System.Collections.Frozen;
 using System.Drawing;
 using Plus.HabboHotel.Items.DataFormat;
 using Plus.HabboHotel.Items.Interactor;
+using Plus.HabboHotel.Items.Rentals;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms;
+using Plus.HabboHotel.Rooms.RentableSpaces;
 using Plus.HabboHotel.Rooms.Games.Freeze;
 using Plus.HabboHotel.Rooms.Games.Teams;
 using Plus.HabboHotel.Rooms.PathFinding;
@@ -63,6 +65,12 @@ public partial class Item
     // Placed from the Builders Club catalogue: it counts against the placer's Builders Club furni limit and is deleted,
     // never stored, when it leaves the room.
     public bool IsBuildersClub { get; init; }
+    /// <summary>Set while the furni is rented from the shop.</summary>
+    public FurniRental? Rental { get; set; }
+    /// <summary>The running rent of a rentable space.</summary>
+    public RentableSpaceRent? SpaceRent { get; set; }
+    /// <summary>The rented space that the renter put this furni in, or 0.</summary>
+    public uint RentedSpaceId { get; set; }
     /// <summary>A Builders Club teleport and a copy that Wired places have no partner. Using one only switches its state.</summary>
     public bool IsLinkedTeleport => Definition.InteractionType == InteractionType.Teleport && !IsBuildersClub && !IsTemporary;
     public uint OwnerId { get; set; }

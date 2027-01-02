@@ -6,6 +6,7 @@ using Plus.HabboHotel.Users.Badges;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Achievements;
 using Plus.HabboHotel.Catalog.BuildersClub;
+using Plus.HabboHotel.Rooms.Raids;
 
 namespace Plus.HabboHotel.Users.UserData;
 
@@ -25,8 +26,9 @@ public class UserDataFactory : IUserDataFactory
     private readonly IBuildersClubService? _buildersClub;
     private readonly IRoomEntryService? _roomEntry;
     private readonly IRoomDataLoader? _roomData;
+    private readonly IRaidProtectionService? _raids;
 
-    public UserDataFactory(BadgeManager badgeManager, IDatabase database, IEnumerable<IUserDataLoadingTask> userDataLoadingTasks, IUserPersistenceService persistence, IUserComponentLoader components, Clothing.IClothingStore clothingStore, IRoomVisitRecorder roomVisits, TimeProvider time, IAchievementManager achievements, IGameClientManager clients, IRoomManager rooms, IBuildersClubService? buildersClub = null, IRoomEntryService? roomEntry = null, IRoomDataLoader? roomData = null)
+    public UserDataFactory(BadgeManager badgeManager, IDatabase database, IEnumerable<IUserDataLoadingTask> userDataLoadingTasks, IUserPersistenceService persistence, IUserComponentLoader components, Clothing.IClothingStore clothingStore, IRoomVisitRecorder roomVisits, TimeProvider time, IAchievementManager achievements, IGameClientManager clients, IRoomManager rooms, IBuildersClubService? buildersClub = null, IRoomEntryService? roomEntry = null, IRoomDataLoader? roomData = null, IRaidProtectionService? raids = null)
     {
         _badgeManager = badgeManager;
         _database = database;
@@ -42,6 +44,7 @@ public class UserDataFactory : IUserDataFactory
         _buildersClub = buildersClub;
         _roomEntry = roomEntry;
         _roomData = roomData;
+        _raids = raids;
     }
 
     public async Task<Habbo?> Create(int userId, CancellationToken cancellationToken = default)
@@ -94,7 +97,7 @@ public class UserDataFactory : IUserDataFactory
     {
         using var connection = _database.Connection();
         var users = await connection.QueryAsync<Habbo, StoredSettings, Habbo>(
-            "SELECT u.`id`, u.`username`, u.`motto`, u.`look`, u.`gender`, u.`last_online` AS LastOnlineAt, u.`credits`, us.`home_room`, us.`block_newfriends` as AllowFriendRequests, u.`account_created` AS AccountCreatedAt, u.`account_level` AS AccountLevel, us.`chat_preference`, us.`focus_preference`, us.`pets_muted` as AllowPetSpeech, us.`bots_muted` as AllowBotSpeech, u.`last_change` as LastNameChangedAt, us.`ignore_invites` as AllowMessengerInvites, u.`time_muted`, us.`allow_gifts`, us.`friend_bar_state` AS UiFlags, us.`disable_forced_effects`, us.`allow_mimic`, u.`bubble_id` as CustomBubbleId, s.`AchievementScore` as AchievementPoints, s.`groupid` as FavouriteGroupId, i.`trading_locked` AS TradingLockExpiresAt, us.`volume` AS Volume, us.`wired_menu_button` AS WiredMenuButton, us.`wired_inspect_button` AS WiredInspectButton, us.`wired_play_test` AS WiredPlayTest, us.`wired_whisper_disabled` AS WiredWhisperDisabled, us.`wired_show_all_notifications` AS WiredShowAllNotifications, us.`wired_ui_style` AS WiredUiStyle, us.`chat_font_size` AS ChatFontSize, us.`chat_mode` AS ChatMode, us.`chat_bubble_width` AS ChatBubbleWidth, us.`chat_scroll_speed` AS ChatScrollSpeed, us.`friend_online_indicator` AS FriendOnlineIndicator, us.`keyboard_layout` AS KeyboardLayout " +
+            "SELECT u.`id`, u.`username`, u.`motto`, u.`look`, u.`gender`, u.`last_online` AS LastOnlineAt, u.`credits`, us.`home_room`, us.`block_newfriends` as AllowFriendRequests, u.`account_created` AS AccountCreatedAt, u.`account_level` AS AccountLevel, u.`newcomer_steps` AS NewcomerSteps, us.`chat_preference`, us.`focus_preference`, us.`pets_muted` as AllowPetSpeech, us.`bots_muted` as AllowBotSpeech, u.`last_change` as LastNameChangedAt, us.`ignore_invites` as AllowMessengerInvites, u.`time_muted`, us.`allow_gifts`, us.`friend_bar_state` AS UiFlags, us.`disable_forced_effects`, us.`allow_mimic`, u.`bubble_id` as CustomBubbleId, s.`AchievementScore` as AchievementPoints, s.`groupid` as FavouriteGroupId, i.`trading_locked` AS TradingLockExpiresAt, us.`volume` AS Volume, us.`wired_menu_button` AS WiredMenuButton, us.`wired_inspect_button` AS WiredInspectButton, us.`wired_play_test` AS WiredPlayTest, us.`wired_whisper_disabled` AS WiredWhisperDisabled, us.`wired_show_all_notifications` AS WiredShowAllNotifications, us.`wired_ui_style` AS WiredUiStyle, us.`chat_font_size` AS ChatFontSize, us.`chat_mode` AS ChatMode, us.`chat_bubble_width` AS ChatBubbleWidth, us.`chat_scroll_speed` AS ChatScrollSpeed, us.`friend_online_indicator` AS FriendOnlineIndicator, us.`keyboard_layout` AS KeyboardLayout " +
             "FROM `users` u " +
             "INNER JOIN `users_settings` us ON us.user_id = u.id " +
             "LEFT JOIN `user_statistics` s ON u.id = s.id " +
@@ -113,7 +116,7 @@ public class UserDataFactory : IUserDataFactory
         var habbo = users.SingleOrDefault();
         habbo?.Currencies.Load(UserCurrencyStore.Load(connection, userId));
         habbo?.SetRoomVisitRecorder(_roomVisits, _achievements);
-        habbo?.SetHotelServices(_clients, _rooms, _buildersClub, _roomEntry, _roomData);
+        habbo?.SetHotelServices(_clients, _rooms, _buildersClub, _roomEntry, _roomData, _raids);
 
         return habbo;
     }

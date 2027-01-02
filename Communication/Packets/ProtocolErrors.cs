@@ -8,7 +8,15 @@ public enum PurchaseError
     InsufficientActivityPoints = 3,
     AlreadyOwned = 4,
     DeliveryFailed = 5,
+    LimitedPurchasesMustWait = 6,
+    LimitedQueueIsBusy = 12,
     BlockedByReceiver = 13
+}
+
+public enum PurchaseNotAllowedReason
+{
+    Unknown = 0,
+    HabboClubRequired = 1
 }
 
 public enum VoucherRedeemError
@@ -28,6 +36,7 @@ public enum PetNameError
 public enum RoomConnectionError
 {
     Full = 1,
+    Queue = 3,
     Banned = 4,
     BlockedByOwner = 5
 }
@@ -134,4 +143,28 @@ public enum HabbiconActionError
     DeliveryFailed = 5,
     MessageForbidden = 6,
     MessageRateLimited = 7
+}
+
+public enum HelpError
+{
+    General = 0,
+    NobodyHelps = 1,
+    TooFewGuardians = 2,
+    TooFewVotes = 3,
+    NoChat = 4
+}
+
+public enum GuideReportingStatus
+{
+    Free = 0,
+    Pending = 1,
+    Blocked = 2,
+    TooSoon = 3
+}
+
+public enum GuideTicketResolution
+{
+    Bad = 0,
+    VeryBad = 1,
+    Invalid = 2
 }

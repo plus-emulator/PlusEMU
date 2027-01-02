@@ -15,9 +15,16 @@ public class ItemFactory : IItemFactory
             throw new InvalidOperationException("Data cannot be null.");
         }
 
+        return Insert(connection, transaction, definition, habbo.Id, extraData, groupId, limitedNumber, limitedStack);
+    }
+
+    /// <summary>One furni for an owner who does not have to be online.</summary>
+    internal static Item Insert(IDbConnection connection, IDbTransaction transaction, ItemDefinition definition, int ownerId, string extraData, int groupId,
+        uint limitedNumber, uint limitedStack)
+    {
         var item = new Item()
         {
-            OwnerId = (uint)habbo.Id,
+            OwnerId = (uint)ownerId,
             Definition = definition,
             ExtraData = FurniExtraData.Load(definition, extraData, keepLegacy: true),
             UniqueNumber = limitedNumber,
@@ -26,7 +33,7 @@ public class ItemFactory : IItemFactory
         };
         connection.Execute(
             "INSERT INTO `items` (base_item,user_id,room_id,x,y,z,wall_pos,rot,extra_data,`limited_number`,`limited_stack`) VALUES (@did,@uid,0,0,0,0,'',0,@extraData,@limitedNumber,@limitedStack)",
-            new { did = definition.Id, uid = habbo.Id, extraData, limitedNumber, limitedStack }, transaction);
+            new { did = definition.Id, uid = ownerId, extraData, limitedNumber, limitedStack }, transaction);
         item.Id = connection.QuerySingle<uint>("SELECT LAST_INSERT_ID()", transaction: transaction);
 
         if (groupId > 0) {

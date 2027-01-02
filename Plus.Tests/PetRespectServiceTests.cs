@@ -136,6 +136,22 @@ public partial class PlacedFurniRoomTests
         Assert.DoesNotContain(ServerPacketHeader.RespectPetNotificationComposer, _client.Sent);
     }
 
+    [Fact]
+    public void ANewAccountIsToldWhenItMayScratchAPet()
+    {
+        LegacyRider();
+        LegacyHorse(2, 1);
+        _client.GetHabbo().HabboStats = RespectStats(2);
+        _client.GetHabbo().AccountCreatedAt = new DateTimeOffset(2042, 2, 1, 0, 0, 0, TimeSpan.Zero);
+        var service = new PetRespectService(null!, null!, null!, null, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new(2042, 2, 3, 12, 0, 0, TimeSpan.Zero)),
+            new TestRoomSettings(new() { ["pets.respect.min_account_days"] = "3" }));
+        service.Respect(_room, _client, 50);
+        var packet = Assert.Single(_client.Packets);
+        Assert.Equal(ServerPacketHeader.PetRespectFailedComposer, packet.Header);
+        Assert.Equal([0, 0, 0, 3, 0, 0, 0, 2], packet.Body);
+        Assert.Equal(2, _client.GetHabbo().HabboStats!.DailyPetRespectPoints);
+    }
+
     private PetRespectService DeniedRespectService() => RespectService(
         (_, _) => throw new InvalidOperationException("Denied respect must not progress achievements"),
         (_, _) => throw new InvalidOperationException("Denied respect must not progress quests"),

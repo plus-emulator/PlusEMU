@@ -10,6 +10,7 @@ public sealed class HabboGroupJoinFailedComposer(int reason) : IServerPacket
     public const int Full = 0;
     public const int MembershipLimit = 1;
     public const int Closed = 2;
+    public const int RequestsClosed = 3;
     public const int ClubRequired = 4;
     public const int MemberClubRequired = 5;
     public const int MemberMembershipLimit = 6;

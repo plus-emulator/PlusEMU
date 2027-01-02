@@ -88,7 +88,7 @@ public sealed class MessengerCommunicationService(
         var valid = habbo.Messenger?.GetFriend(friendId) != null &&
             (beforeMessageId.Length == 0 || int.TryParse(beforeMessageId, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out beforeId) && beforeId > 0);
 
-        output.ConsoleHistory(session, friendId, valid ? await consoleMessages.History(habbo.Id, friendId, beforeId, HistoryPageSize) : []);
+        output.ConsoleHistory(session, friendId, valid ? [.. (await consoleMessages.History(habbo.Id, friendId, beforeId, HistoryPageSize)).Select(message => message.ReadBy(habbo))] : []);
     }
 
     private MessengerBuddy? FriendOf(GameClient session, int friendId)
@@ -146,7 +146,7 @@ public sealed class MessengerCommunicationService(
         output.ConsoleMessage(session, friend.Id, message, confirmationId);
 
         if (target?.GetHabbo().Messenger?.GetFriend(sender.Id) != null) {
-            output.ConsoleMessage(target, sender.Id, message, 0);
+            output.ConsoleMessage(target, sender.Id, message.ReadBy(target.GetHabbo()), 0);
         }
 
         return true;

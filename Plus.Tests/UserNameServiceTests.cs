@@ -15,6 +15,7 @@ using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Rooms.Chat.Filter;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Messenger;
+using Plus.HabboHotel.Users.Newcomers;
 using Plus.HabboHotel.Users.UserData;
 using Xunit;
 
@@ -71,6 +72,67 @@ public sealed class UserNameServiceTests
 
         Assert.Equal("Dennis", context.Habbo.Username);
         Assert.Empty(context.ClientNames.Updates);
+    }
+
+    [Theory]
+    [InlineData("ab", 2)]
+    [InlineData("abcdefghijklmnop", 3)]
+    [InlineData("bad<name", 4)]
+    public async Task ARefusedNameTellsTheClientWhy(string name, int error)
+    {
+        var context = Context(lookupAllowed: false);
+
+        await context.Service.Change(context.Client, name);
+
+        var answer = Assert.Single(context.Sent);
+        Assert.Equal(ServerPacketHeader.UpdateUsernameComposer, answer.Header);
+        Assert.Equal(error, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(answer.Payload));
+    }
+
+    [Fact]
+    public async Task ATakenNameTellsTheClientSo()
+    {
+        var context = Context(nameExists: true);
+
+        await context.Service.Change(context.Client, "Renamed");
+
+        Assert.Equal(5, System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(Assert.Single(context.Sent).Payload));
+        Assert.Equal("Dennis", context.Habbo.Username);
+    }
+
+    [Theory]
+    [InlineData("Renamed")]
+    [InlineData("Dennis")]
+    public async Task ANewPlayerTakesANameBeforeEnteringARoom(string name)
+    {
+        var finished = new List<Habbo>();
+        var context = Context(newcomers: Proxy<INewcomerService>((method, arguments) =>
+        {
+            Assert.Equal(nameof(INewcomerService.FinishStyle), method);
+            finished.Add((Habbo)arguments[0]!);
+
+            return null;
+        }));
+        context.Habbo.CurrentRoom = null;
+        context.Habbo.NewcomerSteps = NewcomerSteps.Style | NewcomerSteps.Room;
+
+        await context.Service.Change(context.Client, name);
+
+        Assert.Equal(name, context.Habbo.Username);
+        Assert.Equal(context.Habbo, Assert.Single(finished));
+        Assert.Equal(new[] { ServerPacketHeader.UpdateUsernameComposer }, context.Sent.Select(packet => packet.Header));
+    }
+
+    [Fact]
+    public async Task APlayerWithoutARoomKeepsTheirNameWhenTheStyleStepIsDone()
+    {
+        var context = Context(lookupAllowed: false);
+        context.Habbo.CurrentRoom = null;
+
+        await context.Service.Change(context.Client, "Renamed");
+
+        Assert.Equal("Dennis", context.Habbo.Username);
+        Assert.Empty(context.Sent);
     }
 
     [Fact]
@@ -303,7 +365,7 @@ public sealed class UserNameServiceTests
         }
     }
 
-    private static TestContext Context(bool storeSucceeds = true, bool nameExists = false, bool wordFiltered = false, bool lookupAllowed = true)
+    private static TestContext Context(bool storeSucceeds = true, bool nameExists = false, bool wordFiltered = false, bool lookupAllowed = true, INewcomerService? newcomers = null)
     {
         var room = (Room)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Room));
         room.Id = 7;
@@ -341,7 +403,8 @@ public sealed class UserNameServiceTests
                 : throw new NotSupportedException(method)),
             store,
             clock,
-            NullLogger<UserNameService>.Instance);
+            NullLogger<UserNameService>.Instance,
+            newcomers);
 
         return new(service, client, habbo, sent, clientNames, store, clock);
     }

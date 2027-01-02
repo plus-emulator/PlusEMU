@@ -10,6 +10,10 @@ public interface IItemTravelStore
     uint FindLinkedTeleporter(uint itemId);
     (uint ItemId, uint RoomId) FindTravelDestination(uint itemId, uint roomId) => default;
     bool SetLinkedTeleporter(uint itemId, uint roomId, uint targetId) => false;
+
+    /// <summary>Pairs two teleporters of one owner in one room and frees their old partners.</summary>
+    bool Relink(int ownerId, uint roomId, uint firstId, uint secondId) => false;
+
     uint FindItemRoom(uint itemId);
     void RegisterHopper(uint itemId, uint roomId);
     void RemoveHopper(uint itemId, uint roomId);
@@ -99,6 +103,29 @@ public sealed class ItemTravelStore(IDatabase database) : IItemTravelStore
                 new { itemId, targetId }, transaction);
         }
 
+        transaction.Commit();
+
+        return true;
+    }
+
+    public bool Relink(int ownerId, uint roomId, uint firstId, uint secondId)
+    {
+        using var connection = database.Connection();
+        connection.Open();
+        using var transaction = connection.BeginTransaction();
+        var pair = new { firstId, secondId };
+        var owned = connection.Query<uint>("""
+            SELECT i.id FROM items i JOIN furniture f ON f.id = i.base_item
+            WHERE i.id IN (@firstId, @secondId) AND i.user_id = @ownerId AND i.room_id = @roomId AND f.interaction_type = 'teleport'
+            ORDER BY i.id FOR UPDATE
+            """, new { firstId, secondId, ownerId, roomId }, transaction).AsList();
+
+        if (owned.Count != 2) {
+            return false;
+        }
+
+        connection.Execute("DELETE FROM room_items_tele_links WHERE tele_one_id IN (@firstId, @secondId) OR tele_two_id IN (@firstId, @secondId)", pair, transaction);
+        connection.Execute("INSERT INTO room_items_tele_links (tele_one_id, tele_two_id) VALUES (@firstId, @secondId), (@secondId, @firstId)", pair, transaction);
         transaction.Commit();
 
         return true;

@@ -22,10 +22,10 @@ public sealed class UserObjectSnapshotTests
             Motto = "motto",
             ChangingName = true,
             LastOnlineAt = DateTimeOffset.FromUnixTimeSeconds(2200000000),
-            HabboStats = new(0, 0, 8, 0, 9, 10, 0, 0, 0, "")
+            HabboStats = new(0, 0, 8, 0, 9, 10, 0, 0, 0, "") { RespectReplenishesLeft = 1 }
         };
         var composer = new UserObjectComposer(UserObjectSnapshot.Capture(user));
-        object[] expected = [7, "Alice", "look", "F", "motto", "", false, 8, 9, 10, false, "2200000000", true, false];
+        object[] expected = [7, "Alice", "look", "F", "motto", "", false, 8, 9, 10, false, "2200000000", true, false, "", 1, 10];
         var first = new HabbiconTestSupport.RecordingPacket();
         composer.Compose(first);
         Assert.Equal(expected, first.Writes);
@@ -44,7 +44,7 @@ public sealed class UserObjectSnapshotTests
     {
         var user = new Habbo { Id = 7, HabboStats = new(0, 0, 0, 0, 0, 0, 0, 0, 0, "") };
         var (session, sent) = HabbiconTestSupport.Client(user);
-        var service = new UserProfileService(null!, null!, null!, null!, null!, TimeProvider.System, null!, null!, null!, new CameraSettings("0"));
+        var service = new UserProfileService(null!, NoAchievements, null!, null!, null!, TimeProvider.System, null!, null!, null!, new CameraSettings("0"), new TalentTrackPresentationTests.FixedTalents([]));
         await new InfoRetrieveEvent(service).Parse(session, HabbiconTestSupport.Incoming());
         Assert.Equal([ServerPacketHeader.UserObjectComposer, ServerPacketHeader.UserPerksComposer], sent.Select(packet => packet.Header));
     }
@@ -62,7 +62,7 @@ public sealed class UserObjectSnapshotTests
             Access = EditorTestSupport.Access(canUseCamera ? [PermissionKeys.CameraUse] : [])
         };
         var (session, sent) = HabbiconTestSupport.Client(user);
-        var service = new UserProfileService(null!, null!, null!, null!, null!, TimeProvider.System, null!, null!, null!, new CameraSettings(cameraEnabled));
+        var service = new UserProfileService(null!, NoAchievements, null!, null!, null!, TimeProvider.System, null!, null!, null!, new CameraSettings(cameraEnabled), new TalentTrackPresentationTests.FixedTalents([]));
 
         service.ShowUserObject(session);
 
@@ -73,6 +73,9 @@ public sealed class UserObjectSnapshotTests
         Assert.True(index >= 0);
         Assert.Equal(expected, perks[index + camera.Length] == 1);
     }
+
+    private static Plus.HabboHotel.Achievements.IAchievementManager NoAchievements { get; } =
+        CatalogSnapshotTestSupport.Proxy<Plus.HabboHotel.Achievements.IAchievementManager>((_, _) => new Dictionary<string, Plus.HabboHotel.Achievements.Achievement>());
 
     private sealed class CameraSettings(string cameraEnabled) : ISettingsManager
     {

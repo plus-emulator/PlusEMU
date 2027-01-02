@@ -129,6 +129,9 @@ public class Habbo
     /// <summary>The screens this player still has to finish.</summary>
     public Newcomers.NewcomerSteps NewcomerSteps { get; set; }
 
+    /// <summary>The first days of this player. Null until the player enters a room.</summary>
+    public Newcomers.Guide.NewcomerJourney? Journey { get; set; }
+
     public DateTimeOffset? LastOnlineAt { get; set; }
     public DateTimeOffset? AccountCreatedAt { get; set; }
 

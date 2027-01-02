@@ -9,6 +9,7 @@ using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Rooms.Polls;
+using Plus.HabboHotel.Users.Newcomers.Guide;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -20,7 +21,8 @@ public interface IRoomEntryService
     void Watch(GameClient session, Room room);
 }
 
-public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, IRoomPollService polls, IRoomWordQuizService quizzes) : IRoomEntryService
+public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, IRoomPollService polls, IRoomWordQuizService quizzes,
+    INewcomerJourneyService? journeys = null) : IRoomEntryService
 {
     public void Enter(GameClient session)
     {
@@ -76,6 +78,7 @@ public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, I
 
         polls.Offer(session);
         quizzes.Show(session);
+        journeys?.EnterRoom(session, room);
     }
 
     public void Watch(GameClient session, Room room)

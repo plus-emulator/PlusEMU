@@ -21,7 +21,7 @@ namespace Plus.HabboHotel.Rooms.AI;
 
 public enum BotAction
 {
-    CopyLooks = 1, Speech = 2, Relax = 3, Dance = 4, Rename = 5
+    CopyLooks = 1, Speech = 2, Relax = 3, Dance = 4, Rename = 5, Proceed = 8, Tour = 10
 }
 public sealed record BotActionRequest(int BotId, BotAction Action, string Data);
 public readonly record struct BotActionViewSnapshot(int BotId, int ActionId, string Data);

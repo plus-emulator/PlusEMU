@@ -14,6 +14,9 @@ namespace Plus.HabboHotel.Users.Newcomers;
 [Singleton]
 public interface INewcomerService
 {
+    /// <summary>Whether the hotel leads new players through their first days.</summary>
+    bool IsEnabled { get; }
+
     /// <summary>The screens the client opens before the hotel.</summary>
     IReadOnlyList<LoginAction> LoginActions(Habbo habbo);
 
@@ -38,7 +41,7 @@ public sealed class NewcomerService(INewcomerStore store, IRoomManager rooms, IR
     private const string NewHoursSetting = "newcomers.new_hours";
     private const string LobbyRoomSetting = "newcomers.lobby_room";
 
-    private bool IsEnabled => settings.GetOptionalValue(FlowSetting) != "0";
+    public bool IsEnabled => settings.GetOptionalValue(FlowSetting) != "0";
 
     public IReadOnlyList<LoginAction> LoginActions(Habbo habbo)
     {

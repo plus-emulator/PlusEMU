@@ -10,7 +10,7 @@ namespace Plus.HabboHotel.Rooms;
 
 public partial class RoomUserManager
 {
-    public RoomUser DeployBot(RoomBot bot, Pet? pet)
+    public RoomUser DeployBot(RoomBot bot, Pet? pet, BotAi? ai = null)
     {
         var user = new RoomUser(0, _room.RoomId, Interlocked.Increment(ref _primaryPrivateUserId) - 1, _room, null, _chatEmotions, _rewards);
         bot.VirtualId = user.VirtualId;
@@ -33,7 +33,7 @@ public partial class RoomUserManager
         }
 
         user.BotData = bot;
-        user.BotAi = pet?.Type == MonsterPlant.PetType ? new MonsterPlantBot(_clock) : _botAiFactory.Create(bot.AiType, user.VirtualId);
+        user.BotAi = ai ?? (pet?.Type == MonsterPlant.PetType ? new MonsterPlantBot(_clock) : _botAiFactory.Create(bot.AiType, user.VirtualId));
 
         user.BotAi.Init(bot.BotId, user.VirtualId, _room.RoomId, user, _room);
 

@@ -410,6 +410,8 @@ public static class ServerPacketHeader
     public const uint ModeratorMessageComposer = 2508;
     public const uint MarketplaceCancelOfferResultComposer = 2086;
     public const uint MarketplaceCancelAllOffersResultComposer = 1939;
+    // The number of the HTML5 client; the AIR client has no message for it.
+    public const uint TeleportRelinkResultComposer = 425;
     public const uint MarketplaceBuyOfferResultComposer = 3793;
     public const uint NavigatorSettingsComposer = 2371;
 

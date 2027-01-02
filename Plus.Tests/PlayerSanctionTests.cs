@@ -145,6 +145,8 @@ public sealed class PlayerSanctionTests
         Assert.Equal([new(SanctionStep.BanPermanent, "two", "Staff", Now.AddHours(1), Now.AddDays(3)), new(new(SanctionKind.TradeLock, 24), "one", "Staff", Now, Now.AddDays(1))],
             store.OnProbation(7, Now.AddHours(2)));
         Assert.Single(store.OnProbation(7, Now.AddDays(1)));
+        Assert.Equal([7], store.PlayersOnProbation([7, 8], Now.AddDays(1)));
+        Assert.Empty(store.PlayersOnProbation([7, 8], Now.AddDays(3)));
         Assert.Empty(store.OnProbation(7, Now.AddDays(3)));
 
         return Task.CompletedTask;
@@ -222,6 +224,8 @@ public sealed class PlayerSanctionTests
         public void Add(int userId, PlayerSanction sanction) => Rows.Insert(0, (userId, sanction));
         public IReadOnlyList<PlayerSanction> OnProbation(int userId, DateTimeOffset now) =>
             [.. Rows.Where(row => row.UserId == userId && row.Sanction.ProbationEndsAt > now).Select(row => row.Sanction)];
+        public IReadOnlySet<int> PlayersOnProbation(IReadOnlyCollection<int> userIds, DateTimeOffset now) =>
+            userIds.Where(id => OnProbation(id, now).Count > 0).ToHashSet();
     }
 
     internal static T Fake<T>(Func<string, object?[], object?> call) where T : class

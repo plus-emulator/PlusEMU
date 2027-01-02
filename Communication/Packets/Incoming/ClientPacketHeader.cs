@@ -209,6 +209,8 @@ public static class ClientPacketHeader
     public const uint ModifyWhoCanRideHorseEvent = 2510;
     public const uint TogglePetBreedingPermissionEvent = 1083;
     public const uint BreedPetsEvent = 3656;
+    public const uint ClassifyRoomUsersEvent = 611;
+    public const uint ClassifyPeerUsersEvent = 1114;
     public const uint RemoveFriendEvent = 2852;
     public const uint RefreshCampaignEvent = 1079;
     public const uint AcceptFriendEvent = 1467;

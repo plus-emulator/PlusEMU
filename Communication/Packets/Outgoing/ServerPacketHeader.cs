@@ -316,6 +316,7 @@ public static class ServerPacketHeader
     public const uint RoomRatingComposer = 2794;
     public const uint JoinQueueComposer = 65499;
     public const uint MarketPlaceOwnOffersComposer = 2404;
+    public const uint UserClassificationComposer = 1898;
     public const uint GoToBreedingNestFailureComposer = 473;
     public const uint SubmitBullyReportComposer = 1788;
     public const uint UserNameChangeComposer = 2398;

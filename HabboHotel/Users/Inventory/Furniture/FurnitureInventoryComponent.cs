@@ -6,6 +6,7 @@ using Plus.HabboHotel.Groups;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.AreaHide;
 using Plus.HabboHotel.Items.DataFormat;
+using Plus.HabboHotel.Items.Rentals;
 
 namespace Plus.HabboHotel.Users.Inventory.Furniture;
 
@@ -90,6 +91,8 @@ public class InventoryItem
     public int GroupId { get; set; }
     // A Builders Club furni that left its room; it never enters an inventory.
     public bool IsBuildersClub { get; init; }
+    /// <summary>Set while the furni is rented from the shop. It stays with the player who rented it.</summary>
+    public FurniRental? Rental { get; set; }
 
     public uint UniqueNumber;
     public uint UniqueSeries;

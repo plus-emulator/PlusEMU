@@ -149,5 +149,6 @@ public enum InteractionType
     CameraDisabler,
     MysteryTrophy,
     StickyPole,
-    AchievementResolution
+    AchievementResolution,
+    RentableSpace
 }

@@ -6,8 +6,11 @@ namespace Plus.HabboHotel.Users.Inventory.Furniture;
 
 public sealed record InventoryItemSnapshot(uint Id, string Type, int SpriteId, FurniCategory Category,
     FurnitureDataSnapshot Data, uint UniqueNumber, uint UniqueSeries, bool Recyclable, bool Tradeable,
-    bool Stackable, bool StackableWhenAdded, bool MarketplaceSellable, bool IsWallItem)
+    bool Stackable, bool StackableWhenAdded, bool MarketplaceSellable, bool IsWallItem,
+    int SecondsToExpiration = InventoryItemSnapshot.NotRented, bool RentStarted = false)
 {
+    public const int NotRented = -1;
+
     public static InventoryItemSnapshot Capture(InventoryItem item) => Capture(item, null);
 
     public static InventoryItemSnapshot Capture(InventoryItem item, GuildFurnitureAppearance? guild)
@@ -40,10 +43,13 @@ public sealed record InventoryItemSnapshot(uint Id, string Type, int SpriteId, F
 
         var isSeed = category == FurniCategory.MonsterplantSeed;
 
+        var rental = item.Rental;
+
         return new(item.Id, definition.Type.ToCharCode(), definition.SpriteId, category,
             data, item.UniqueNumber, item.UniqueSeries,
-            !isSeed && definition.AllowEcotronRecycle, definition.AllowTrade, !isSeed && item.ShouldStackInInventory(),
-            !isSeed && item.UniqueNumber == 0 && definition.AllowInventoryStack, definition.AllowMarketplaceSell, item.IsWallItem);
+            !isSeed && rental == null && definition.AllowEcotronRecycle, rental == null && definition.AllowTrade, !isSeed && item.ShouldStackInInventory(),
+            !isSeed && item.UniqueNumber == 0 && rental == null && definition.AllowInventoryStack, rental == null && definition.AllowMarketplaceSell, item.IsWallItem,
+            rental?.SecondsLeft ?? NotRented, rental?.HasStarted ?? false);
     }
 
     // The inventory stores most states as empty data; a group furni then shows state 0.

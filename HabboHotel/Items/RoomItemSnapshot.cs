@@ -80,7 +80,7 @@ public sealed record FurnitureMetadata(bool Stackable, bool IsSeat, bool IsBed, 
 public sealed record RoomItemSnapshot(
     uint Id, int SpriteId, int X, int Y, int Rotation, string Z, string Height, int FloorExtra,
     FurnitureDataSnapshot Data, uint UniqueNumber, uint UniqueSeries, string WallCoordinates,
-    string WallData, int UseButton, int UserId, string Username, FurnitureMetadata Metadata)
+    string WallData, int UseButton, int UserId, string Username, FurnitureMetadata Metadata, int SecondsToExpiration = -1)
 {
     public static RoomItemSnapshot Capture(Item item)
     {
@@ -113,7 +113,7 @@ public sealed record RoomItemSnapshot(
     private static int UsagePolicy(ItemDefinition definition) => definition.WiredDescriptor != null ? 1 : IsNeverUsed(definition) ? 0 : definition.InteractionType switch
     {
         // The other score board colours and Floor Switch 2 follow the same rule.
-        InteractionType.VendingMachine or InteractionType.WfFloorSwitch1 or InteractionType.WfFloorSwitch2 => 2,
+        InteractionType.RentableSpace or InteractionType.VendingMachine or InteractionType.WfFloorSwitch1 or InteractionType.WfFloorSwitch2 => 2,
         InteractionType.Footballcounterred or InteractionType.Footballcounterblue or InteractionType.Footballcountergreen
             or InteractionType.Footballcounteryellow => 0,
         InteractionType.Counter or InteractionType.Recolorable or InteractionType.GuildItem or InteractionType.GuildForum => 1,
@@ -171,7 +171,7 @@ public sealed record RoomItemSnapshot(
             data, item.UniqueNumber, item.UniqueSeries, item.WallCoordinates ?? "",
             type == InteractionType.Postit ? legacy.Split(' ')[0] : legacy,
             UsagePolicy(definition), item.UserId, item.Username ?? "",
-            new(definition.Stackable, definition.IsSeat, type == InteractionType.Bed, definition.Walkable, definition.Width, definition.Length));
+            new(definition.Stackable, definition.IsSeat, type == InteractionType.Bed, definition.Walkable, definition.Width, definition.Length), item.Rental?.SecondsLeft ?? -1);
     }
 }
 

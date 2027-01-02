@@ -598,6 +598,15 @@ public static class ServerPacketHeader
     public const uint CancelMysteryBoxWaitComposer = 2638;
     public const uint GotMysteryBoxPrizeComposer = 3220;
 
+    public const uint RentableSpaceRentOkComposer = 3937;
+    public const uint RentableSpaceRentFailedComposer = 359;
+    public const uint FurniRentOrBuyoutOfferComposer = 3528;
+    public const uint PurchaseNotAllowedComposer = 1284;
+    public const uint LimitedOfferAppearingNextComposer = 3685;
+    public const uint LtdRaffleEnteredComposer = 2610;
+    public const uint LtdRaffleResultComposer = 1207;
+    public const uint LimitedEditionSoldOutComposer = 3600;
+
     public const uint TalentTrackLevelComposer = 3922;
 
     public const uint GuideOnDutyStatusComposer = 225;
@@ -617,6 +626,7 @@ public static class ServerPacketHeader
     public const uint ChatReviewSessionVotingStatusComposer = 2082;
     public const uint ChatReviewSessionResultsComposer = 3378;
     public const uint ChatReviewSessionDetachedComposer = 1776;
+
     // The line of a full room, and the players who only watch it.
     public const uint RoomQueueStatusComposer = 1828;
     public const uint YouAreSpectatorComposer = 2987;

@@ -101,7 +101,7 @@ public sealed class RecyclerService(IRecyclerStore store, IItemDataManager defin
 
                 var selected = itemIds.Select(userInventory.Furniture.GetItem).ToArray();
 
-                if (selected.Any(item => item is null || item.OwnerId != (uint)habbo.Id || !item.Definition.AllowEcotronRecycle
+                if (selected.Any(item => item is null || item.OwnerId != (uint)habbo.Id || item.Rental != null || !item.Definition.AllowEcotronRecycle
                     || item.UniqueNumber != 0 || item.UniqueSeries != 0)) {
                     session.Send(new RecyclerFinishedComposer(2, 0));
 

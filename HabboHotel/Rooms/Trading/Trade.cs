@@ -225,7 +225,7 @@ public sealed class Trade
     }
 
     private static bool CanTransfer(FurnitureInventoryComponent sender, FurnitureInventoryComponent recipient, IEnumerable<InventoryItem> items) =>
-        items.All(item => !item.IsBuildersClub && (item.IsFloorItem || item.IsWallItem) &&
+        items.All(item => !item.IsBuildersClub && item.Rental == null && (item.IsFloorItem || item.IsWallItem) &&
             ReferenceEquals(sender.GetItem(item.Id), item) && !recipient.HasItem(item.Id));
 
     private static bool ShouldRedeem(InventoryItem item, bool autoRedeem) =>

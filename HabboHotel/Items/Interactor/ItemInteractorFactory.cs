@@ -49,6 +49,7 @@ public sealed class ItemInteractorFactory(
         {
             InteractionType.IceSkates or InteractionType.IceTagPole => new InteractorIceTag(),
             InteractionType.AreaHide => new InteractorAreaHide(),
+            InteractionType.RentableSpace => new InteractorRentableSpace(),
             InteractionType.WiredLink => new InteractorWiredLink(),
             InteractionType.WiredUi => new InteractorWiredUi(),
             InteractionType.WiredLabel => new InteractorWiredLabel(),

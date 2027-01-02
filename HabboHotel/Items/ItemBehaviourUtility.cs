@@ -7,7 +7,7 @@ internal static class ItemBehaviourUtility
 {
     public static bool ShouldStackInInventory(this InventoryItem item)
     {
-        if (item.IsLimited()) {
+        if (item.IsLimited() || item.Rental != null) {
             return false;
         }
 
@@ -33,6 +33,7 @@ internal static class ItemBehaviourUtility
         UniqueNumber = item.UniqueNumber,
         UniqueSeries = item.UniqueSeries,
         GroupId = item.GroupId,
+        Rental = item.Rental,
     };
 
     public static InventoryItem ToInventoryItem(this Item item) => new()
@@ -44,7 +45,8 @@ internal static class ItemBehaviourUtility
         UniqueNumber = item.UniqueNumber,
         UniqueSeries = item.UniqueSeries,
         GroupId = item.GroupId,
-        IsBuildersClub = item.IsBuildersClub
+        IsBuildersClub = item.IsBuildersClub,
+        Rental = item.Rental
     };
 
 }

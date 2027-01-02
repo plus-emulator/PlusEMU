@@ -1,9 +1,11 @@
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
+using Plus.Communication.Packets.Outgoing.Rooms.Notifications;
 using Plus.HabboHotel.Catalog.BuildersClub;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Quests;
+using Plus.HabboHotel.Rooms.RentableSpaces;
 using Plus.HabboHotel.Users.Inventory.Furniture;
 using Plus.Utilities.DependencyInjection;
 
@@ -112,6 +114,14 @@ public sealed class RoomItemPickupService(
                 item.RoomId != room.Id || item.OwnerId is 0 or > int.MaxValue ||
                 item.Definition.InteractionType == InteractionType.Postit) {
                 handler.CancelUnstartedTransfer(transfer);
+
+                return false;
+            }
+
+            // The furni of the renter stand in the space, so it stays until the rent ends.
+            if (item.SpaceRent != null) {
+                handler.CancelUnstartedTransfer(transfer);
+                session.Send(new RoomNotificationComposer("furni_placement_error", "message", RentableSpace.AlreadyRentedText));
 
                 return false;
             }

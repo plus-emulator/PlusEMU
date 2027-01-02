@@ -610,6 +610,13 @@ public static class ClientPacketHeader
 
     public const uint MysteryBoxWaitingCanceledEvent = 3806;
 
+    public const uint RentableSpaceRentEvent = 1701;
+    public const uint RentableSpaceCancelRentEvent = 783;
+    public const uint GetRentOrBuyoutOfferEvent = 1807;
+    public const uint ExtendRentOrBuyoutFurniEvent = 1636;
+    public const uint ExtendRentOrBuyoutStripItemEvent = 2444;
+    public const uint GetLimitedOfferAppearingNextEvent = 1274;
+
     public const uint GetTalentTrackLevelEvent = 2238;
 
     public const uint GuideSessionOnDutyUpdateEvent = 3547;
@@ -627,6 +634,7 @@ public static class ClientPacketHeader
     public const uint ChatReviewGuideDecidesOnOfferEvent = 1280;
     public const uint ChatReviewGuideVoteEvent = 3747;
     public const uint ChatReviewGuideDetachedEvent = 2687;
+
     public const uint ChangeQueueEvent = 2789;
     public const uint GetRaidProtectionSettingsEvent = 2491;
     public const uint SaveRaidProtectionSettingsEvent = 1629;

@@ -109764,20 +109764,20 @@ INSERT INTO `moderation_topic_actions` VALUES
 (11,3,'mods','stealing_accounts_or_furni','','ban',0,2678400,0,0),
 (12,4,'mods_till_logout','bullying','Do not bully, harass, or abuse other users; avoid violent or aggressive behaviour.','alert',0,0,0,0),
 (13,4,'mods','habbo_name','Do not create a username with an offensive name that is insulting, racist, harassing, or generally objectionable.','ban',0,2678400,0,0),
-(14,4,'auto_reply','swearing','This CFH has been deemed a non-emergency. Please use the ignore feature, swearing is not moderated on this hotel.','alert',0,0,0,0),
+(14,4,'auto_reply','swearing','','alert',0,0,0,0),
 (15,4,'mods_till_logout','drugs_promotion','','alert',0,0,0,0),
-(16,4,'auto_reply','gambling','This CFH has been deemed a non-emergency. Gambling is allowed on this hotel','',0,0,0,0),
-(17,4,'mods','staff_impersonation','Do not pretend to be a representative of this hotel Hotel or claim to have their powers.','alert',0,0,0,0),
-(18,4,'auto_reply','minors_access','This CFH has been deemed a non-emergency. Minors are allowed on this hotel as long as they follow the rules.','',0,0,0,0),
+(16,4,'auto_reply','gambling','','',0,0,0,0),
+(17,4,'mods','staff_impersonation','Do not pretend to be a member of staff or claim to have their powers.','alert',0,0,0,0),
+(18,4,'auto_reply','minors_access','','',0,0,0,0),
 (19,5,'mods_till_logout','hate_speech','','alert',0,0,0,0),
 (20,5,'mods_till_logout','violent_roleplay','','alert',0,0,0,0),
 (21,5,'mods','self_threatening','','alert',0,0,0,0),
 (22,6,'mods_till_logout','flooding','Do not excessively repeat identical or similar statements (flooding).','mute',1,0,0,0),
-(23,6,'auto_reply','door_blocking','This CFH has been deemed a non-emergency. Please ask the room owner to kick the person from the room.','kick',0,0,0,0),
+(23,6,'auto_reply','door_blocking','','kick',0,0,0,0),
 (29,6,'mods','raids','Users are to not participate in any raids, including mass flooding across this hotel services.','kick',0,0,0,0),
 (31,1,'mods','sexually_inappropiate_behaviour','Users are to not participate in any sexual, inappropriate, or generally objective acts towards other users without their prior consent.','alert',0,0,0,0),
-(32,3,'auto_reply','hacking_scamming_tricks','This CFH has been deemed a non-emergency. Please report this activity with video evidence.','',0,0,0,0),
-(33,3,'auto_reply','fraud','This CFH has been deemed a non-emergency. Please report this activity with video evidence.','',0,0,0,0),
+(32,3,'auto_reply','hacking_scamming_tricks','','',0,0,0,0),
+(33,3,'auto_reply','fraud','','',0,0,0,0),
 (34,4,'mods','inappropiate_room_group_event','Do not create a group with an offensive name that is insulting, racist, harassing, or generally objectionable.','alert',0,0,0,0),
 (35,6,'mods','scripting','Users are to not participate in any scripting, hacking or malicious acts against users or this hotel services.','ban',0,2678400,0,0),
 (36,1,'mods','sex_links','Users are to not participate in any sexual, inappropriate, or generally objective acts towards other users without their prior consent.','alert',0,0,0,0);
@@ -112173,7 +112173,7 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `server_landing` WRITE;
 /*!40000 ALTER TABLE `server_landing` DISABLE KEYS */;
 INSERT INTO `server_landing` VALUES
-(1,'Habboon PlusEMU Edit.','Thanks for using our edit, please keep the credits in :about.','','0','','web_promos/laptop_habbo.png');
+(1,'Welcome to the hotel!','Visit a room, meet new friends and make a home of your own.','','0','','web_promos/laptop_habbo.png');
 /*!40000 ALTER TABLE `server_landing` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -112636,6 +112636,7 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('229_ReportsAndSanctions.sql','46a82d9496c9750ed3f3452385259a196d89c66b5db6f362c7c1f9152b556834','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('230_SmallFeatures.sql','d970f0db208b2ad8591a8207d6063828802c0b402ad1d5ce5249067c6d1f5216','fresh_install',UTC_TIMESTAMP(6)),
+('231_StandardTexts.sql','90438d7cb04c9ecaa8a8a9c4da510510854e8128a91296613254711187ad55ed','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),
 ('25_UseUtcMarketplaceTimes.sql','98307bd5911e6b0b64538cc4163453bdb57a57db5ebc7fbc8fcfa9c800ea4bed','fresh_install',UTC_TIMESTAMP(6)),
 ('26_UseUtcGroupCreationTime.sql','06f8f2813596acc41612f60fc2060d4a0f01171b86f28175fc4392ca03910ec6','fresh_install',UTC_TIMESTAMP(6)),

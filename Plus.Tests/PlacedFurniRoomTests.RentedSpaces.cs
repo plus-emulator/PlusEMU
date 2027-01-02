@@ -31,6 +31,17 @@ public partial class PlacedFurniRoomTests
     private static readonly TimeSpan RentTime = TimeSpan.FromDays(1);
 
     [FoundationRuntimeDatabaseFact]
+    public Task NothingIsForRentUntilTheHotelTurnsItOn() => FoundationRuntimeDatabase.Run((_, connection) =>
+    {
+        RentalTestSupport.Migrate(connection);
+
+        Assert.Equal((4, 0), connection.QuerySingle<(int, int)>("SELECT COUNT(*), CAST(SUM(enabled) AS SIGNED) FROM rentable_space_terms"));
+        Assert.Equal(0, connection.QuerySingle<int>("SELECT COUNT(*) FROM catalog_offer_rentals"));
+
+        return Task.CompletedTask;
+    });
+
+    [FoundationRuntimeDatabaseFact]
     public Task ADoubleClickPaysOneRentAndNobodyElseGetsTheSpace() => RentedRoom(hotel =>
     {
         hotel.Spaces.Rent(hotel.Renter, SpaceId);
@@ -229,6 +240,7 @@ public partial class PlacedFurniRoomTests
                 INSERT INTO items (id, user_id, room_id, base_item, extra_data, x, y) VALUES (1000, 7, 42, @spaceBase, '', 1, 1);
                 INSERT INTO items (id, user_id, room_id, base_item, extra_data) VALUES (1001, 42, 0, @chairBase, ''), (1002, 42, 0, @chairBase, '');
                 DELETE FROM rentable_space_terms WHERE furniture_id <> @spaceBase;
+                UPDATE rentable_space_terms SET enabled = 1;
                 """, new { spaceBase, chairBase });
             Space = Furni(SpaceId, InteractionType.RentableSpace, Plus.HabboHotel.Items.Wired.WiredBoxType.None);
             (Space.Definition.Id, Space.Definition.Width, Space.Definition.Length, Space.Definition.Height, Space.Definition.Walkable) = (spaceBase, 2, 2, 0, true);

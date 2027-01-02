@@ -7,7 +7,7 @@
 --   points_type     NULL takes credits. A number takes activity points of that type (0 duckets, 5 diamonds).
 --   period_seconds  How long one rent lasts.
 --   club_level      0 everybody, 1 or 2 only members of Habbo Club.
---   enabled         0 stops new rents. A running rent ends at its own time.
+--   enabled         0 stops new rents. A running rent ends at its own time. The spaces below start at 0.
 --
 -- catalog_offer_rentals makes a shop offer a rent offer: the price of the offer pays for period_seconds.
 --
@@ -68,8 +68,8 @@ UPDATE `furniture` SET `interaction_type` = 'rentable_space'
 WHERE `interaction_type` = 'default'
   AND `item_name` IN ('hblooza_spacerent3x4', 'hblooza_spacerent5x5', 'hblooza_spacerent6x6', 'hblooza_spacerent7x7', 'spacerent_room', 'test_spacerent', 'testing_rentablespace');
 
-INSERT IGNORE INTO `rentable_space_terms` (`furniture_id`, `item_id`, `cost`, `points_type`, `period_seconds`)
-SELECT `id`, 0, CASE `item_name` WHEN 'hblooza_spacerent3x4' THEN 10 WHEN 'hblooza_spacerent5x5' THEN 15 WHEN 'hblooza_spacerent6x6' THEN 20 ELSE 25 END, NULL, 86400
+INSERT IGNORE INTO `rentable_space_terms` (`furniture_id`, `item_id`, `cost`, `points_type`, `period_seconds`, `enabled`)
+SELECT `id`, 0, CASE `item_name` WHEN 'hblooza_spacerent3x4' THEN 10 WHEN 'hblooza_spacerent5x5' THEN 15 WHEN 'hblooza_spacerent6x6' THEN 20 ELSE 25 END, NULL, 86400, 0
 FROM `furniture` WHERE `item_name` IN ('hblooza_spacerent3x4', 'hblooza_spacerent5x5', 'hblooza_spacerent6x6', 'hblooza_spacerent7x7');
 
 INSERT IGNORE INTO `server_settings` (`key`, `value`) VALUES ('rentable_spaces.enabled', '1');

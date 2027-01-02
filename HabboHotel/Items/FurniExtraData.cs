@@ -240,6 +240,12 @@ internal static class FurniExtraData
 
                     return display;
                 }
+            case InteractionType.AchievementResolution: {
+                    var challenge = new AchievementResolutionDataFormat();
+                    challenge.Store(stored);
+
+                    return challenge;
+                }
             case InteractionType.AreaHide:
                 return AreaHide.AreaHideState.Load(stored);
             case InteractionType.Toner when Data.Toner.TonerState.Load(stored) is { } toner:

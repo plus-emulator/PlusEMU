@@ -148,5 +148,6 @@ public enum InteractionType
     PetMovementDisabler,
     CameraDisabler,
     MysteryTrophy,
-    StickyPole
+    StickyPole,
+    AchievementResolution
 }

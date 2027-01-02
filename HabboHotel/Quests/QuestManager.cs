@@ -7,6 +7,7 @@ using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Communication.Packets.Outgoing.Quests;
 using Plus.Database;
 using Plus.HabboHotel.Campaigns;
+using Plus.HabboHotel.CommunityGoals;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Users;
@@ -26,13 +27,14 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
     private readonly ICampaigns _campaigns;
     private readonly TimeProvider _clock;
     private readonly IGameClientManager _clients;
+    private readonly ICommunityGoals? _communityGoals;
     private readonly ITimer _days;
     private readonly Lock _arming = new();
     private long _wakeAtTicks = long.MaxValue;
     private QuestCatalog _catalog = QuestCatalog.Empty;
 
     public QuestManager(IDatabase database, IMessengerDataLoader messengerDataLoader, ILogger<QuestManager> logger, IQuestProgressStore progressStore,
-        ICampaigns campaigns, TimeProvider clock, IGameClientManager clients)
+        ICampaigns campaigns, TimeProvider clock, IGameClientManager clients, ICommunityGoals? communityGoals = null)
     {
         _database = database;
         _messengerDataLoader = messengerDataLoader;
@@ -41,6 +43,7 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
         _campaigns = campaigns;
         _clock = clock;
         _clients = clients;
+        _communityGoals = communityGoals;
         _days = clock.CreateTimer(_ => OnDay(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
@@ -177,7 +180,13 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
 
     public void ProgressUserQuest(GameClient session, QuestType type, int data = 0)
     {
-        if (session == null || session.GetHabbo() == null || session.GetHabbo().HabboStats is not { QuestId: > 0 } stats) {
+        if (session?.GetHabbo() is not { } habbo) {
+            return;
+        }
+
+        _communityGoals?.Count(habbo, type, data);
+
+        if (habbo.HabboStats is not { QuestId: > 0 } stats) {
             return;
         }
 
@@ -297,6 +306,7 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
 
         _messengerDataLoader.BroadcastStatusUpdate(habbo, MessengerEventTypes.QuestCompleted, $"{quest.Category}.{quest.Name}");
         session.Send(new QuestCompletedComposer(completion));
+        _communityGoals?.CountCompletedQuest(habbo);
 
         if (startNext && stats.QuestId == 0) {
             StartNextInChain(session, stats, quest);
@@ -351,7 +361,7 @@ public class QuestManager : IQuestManager, IStartable, IDisposable
         var userQuests = new Dictionary<string, Quest?>();
 
         foreach (var quest in catalog.All) {
-            if (userQuests.ContainsKey(quest.Category) || !quest.IsOpen(book, now)) {
+            if (quest.IsDaily || userQuests.ContainsKey(quest.Category) || !quest.IsOpen(book, now)) {
                 continue;
             }
 

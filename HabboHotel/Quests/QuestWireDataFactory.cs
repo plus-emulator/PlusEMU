@@ -14,7 +14,8 @@ public static class QuestWireDataFactory
         QuestWireKind kind = QuestWireKind.Started, DateTimeOffset? now = null)
     {
         var progress = session.GetHabbo().GetQuestProgress(quest.Id);
-        var categoryProgress = kind == QuestWireKind.Completed ? quest.Number : quest.Number - 1;
+        var earlierQuests = categoryTotal == 1 ? 0 : quest.Number - 1;
+        var categoryProgress = kind == QuestWireKind.Completed ? earlierQuests + 1 : earlierQuests;
 
         if (kind == QuestWireKind.Started && quest.IsCompleted(progress)) {
             categoryProgress++;

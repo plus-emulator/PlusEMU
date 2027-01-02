@@ -94,16 +94,21 @@ public interface IQuestProgressService
     /// <summary>Cancels the active quest when it is the quest the client names.</summary>
     void Cancel(GameClient session, int questId);
     void StartNext(GameClient session);
+
+    /// <summary>Starts a quest of today's daily quests. <see cref="Start"/> refuses those, because it does not know the day.</summary>
+    void StartDaily(GameClient session, Quest quest) { }
 }
 
 public sealed class QuestProgressService(IQuestProgressStore store, IQuestManager quests) : IQuestProgressService
 {
     public void Start(GameClient session, int questId)
     {
-        if (quests.GetQuest(questId) is { } quest) {
+        if (quests.GetQuest(questId) is { IsDaily: false } quest) {
             PublishStarted(session, quest);
         }
     }
+
+    public void StartDaily(GameClient session, Quest quest) => PublishStarted(session, quest);
 
     public void Cancel(GameClient session, int questId)
     {
@@ -136,7 +141,7 @@ public sealed class QuestProgressService(IQuestProgressStore store, IQuestManage
 
         var completed = quests.GetQuest(habbo.QuestLastCompleted);
 
-        if (completed == null) {
+        if (completed == null || completed.IsDaily) {
             return;
         }
 

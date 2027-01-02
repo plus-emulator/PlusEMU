@@ -78,6 +78,24 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void AnOwnerWhoComesBackIsAskedAgain()
+    {
+        var world = NestWorld();
+        world.Service.Wait(_room, world.Nest, world.First);
+        world.Service.Wait(_room, world.Nest, world.Second);
+        _room.GetRoomUserManager().RemoveUserFromRoom(_client, false);
+        _client.Sent.Clear();
+        Assert.True(world.Service.Wait(_room, world.Nest, world.First));
+        Assert.Empty(_client.Sent);
+
+        Assert.True(_room.GetRoomUserManager().AddAvatarToRoom(_client));
+        _client.Sent.Clear();
+        Assert.True(world.Service.Wait(_room, world.Nest, world.First));
+        Assert.True(world.Service.Wait(_room, world.Nest, world.Second));
+        Assert.Equal([ServerPacketHeader.NestBreedingRequestComposer], _client.Sent);
+    }
+
+    [Fact]
     public void TrainedParentsHaveABetterChanceOfARareBaby()
     {
         var settings = new TestRoomSettings([]);

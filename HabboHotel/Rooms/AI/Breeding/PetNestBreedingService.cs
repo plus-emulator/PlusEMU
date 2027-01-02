@@ -43,18 +43,17 @@ public sealed class PetNestBreedingService(IGnomePackageStore store, ISettingsMa
 
             meeting.Pets.RemoveAll(waiting => !IsAt(room, nest, waiting));
 
-            if (meeting.Pets.Contains(pet)) {
-                return true;
+            if (!meeting.Pets.Contains(pet)) {
+                if (meeting.Pets.Count == 2) {
+                    return false;
+                }
+
+                meeting.Pets.Add(pet);
+                meeting.Asked = null;
             }
 
             if (meeting.Pets.Count == 2) {
-                return false;
-            }
-
-            meeting.Pets.Add(pet);
-
-            if (meeting.Pets.Count == 2) {
-                Ask(room, nest, meeting.Pets[0].PetData!, meeting.Pets[1].PetData!);
+                Ask(room, nest, meeting);
             }
 
             return true;
@@ -134,9 +133,18 @@ public sealed class PetNestBreedingService(IGnomePackageStore store, ISettingsMa
         return (NestBreedingResult.Success, baby, chance.Rarity);
     }
 
-    private void Ask(Room room, Item nest, Pet first, Pet second) =>
-        room.GetRoomUserManager().GetRoomUserByHabbo((int)nest.OwnerId)?.GetClient()?.Send(new NestBreedingRequestComposer(nest.Id,
+    // An owner who left the room has lost the question, so the next visit asks it again.
+    private void Ask(Room room, Item nest, Meeting meeting)
+    {
+        if (room.GetRoomUserManager().GetRoomUserByHabbo((int)nest.OwnerId) is not { } owner || ReferenceEquals(owner, meeting.Asked)) {
+            return;
+        }
+
+        var (first, second) = (meeting.Pets[0].PetData!, meeting.Pets[1].PetData!);
+        meeting.Asked = owner;
+        owner.GetClient()?.Send(new NestBreedingRequestComposer(nest.Id,
             NestBreedingParent.Of(first), NestBreedingParent.Of(second), Chances(first, second), nest.Definition.BreedingBabyType!.Value));
+    }
 
     private ImmutableArray<NestBreedingChance> Chances(Pet first, Pet second) => NestBreedingChance.Of(settings, first.Level, second.Level);
 
@@ -160,5 +168,6 @@ public sealed class PetNestBreedingService(IGnomePackageStore store, ISettingsMa
     {
         public List<RoomUser> Pets { get; } = [];
         public HashSet<int> Dismissed { get; } = [];
+        public RoomUser? Asked { get; set; }
     }
 }

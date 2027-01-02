@@ -39,6 +39,13 @@ public sealed class BadgeRequestTests
         Assert.Equal((ServerPacketHeader.BadgeRequestStatusComposer, 1), (sent[^1].Header, sent[^1].Payload[^1]));
         Assert.True(habbo.Inventory.Badges.HasBadge("TEST1"));
 
+        connection.Execute("DELETE FROM user_badge_requests");
+        service.ShowRequest(client, "open");
+        Assert.Equal(1, sent[^1].Payload[^1]);
+        service.Request(client, "open");
+        Assert.Equal(1, connection.ExecuteScalar<int>("SELECT COUNT(*) FROM user_badges"));
+        connection.Execute("INSERT INTO user_badge_requests (user_id, request_code, created_at) VALUES (7, 'open', '2042-02-03')");
+
         connection.Execute("DELETE FROM user_badges");
         service.Request(client, "open");
 

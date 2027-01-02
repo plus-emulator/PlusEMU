@@ -9,6 +9,7 @@ namespace Plus.HabboHotel.Badges;
 [Singleton]
 public interface IBadgeRequestStore
 {
+    /// <summary>True when the player got the badge of this request, or has that badge from elsewhere.</summary>
     bool HasRequested(int userId, string requestCode);
 
     /// <summary>Gives the badge of an open request once. Returns the badge that was given, or null.</summary>
@@ -21,8 +22,11 @@ public sealed class BadgeRequestStore(IDatabase database, IBadgeManager badges) 
     {
         using var connection = database.Connection();
 
-        return connection.ExecuteScalar<int>("SELECT COUNT(*) FROM user_badge_requests WHERE user_id = @userId AND request_code = @requestCode",
-            new { userId, requestCode }) > 0;
+        return connection.ExecuteScalar<bool>("""
+            SELECT EXISTS (SELECT 1 FROM user_badge_requests WHERE user_id = @userId AND request_code = @requestCode)
+                OR EXISTS (SELECT 1 FROM badge_requests request JOIN user_badges badge ON badge.badge_id = request.badge_code
+                    WHERE request.request_code = @requestCode AND badge.user_id = @userId)
+            """, new { userId, requestCode });
     }
 
     public string? Fulfil(Habbo habbo, string requestCode, DateTimeOffset now)

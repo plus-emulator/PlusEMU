@@ -21,6 +21,7 @@ public sealed record InventoryItemSnapshot(uint Id, string Type, int SpriteId, F
             InteractionType.Wallpaper => FurniCategory.WallPaper,
             InteractionType.Floor => FurniCategory.Floor,
             InteractionType.Landscape => FurniCategory.Landscape,
+            InteractionType.Postit => FurniCategory.PostIt,
             InteractionType.HorseBodyDye => FurniCategory.PetShampoo,
             InteractionType.HorseHairstyle => FurniCategory.PetCustomPart,
             InteractionType.HorseHairDye => FurniCategory.PetCustomPartShampoo,

@@ -12,7 +12,8 @@ public sealed class InventoryPetProductCategoryTests
     [InlineData(InteractionType.HorseHairDye, FurniCategory.PetCustomPartShampoo)]
     [InlineData(InteractionType.HorseSaddle1, FurniCategory.PetSaddle)]
     [InlineData(InteractionType.HorseSaddle2, FurniCategory.PetSaddle)]
-    public void HorseProductsReachTheInventoryAsPetProducts(InteractionType product, FurniCategory category)
+    [InlineData(InteractionType.Postit, FurniCategory.PostIt)]
+    public void AProductReachesTheInventoryWithItsOwnCategory(InteractionType product, FurniCategory category)
     {
         var item = new InventoryItem { Id = 5, Definition = new ItemDefinition { Type = ItemType.Floor, InteractionType = product } };
 

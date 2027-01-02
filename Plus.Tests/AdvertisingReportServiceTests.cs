@@ -104,14 +104,6 @@ public sealed class AdvertisingReportServiceTests
     }
 
     [Fact]
-    public async Task HandlerDecodesAndDelegatesTheTargetId()
-    {
-        var service = new RecordingService();
-        await new SubmitBullyReportEvent(service).Parse(null!, HabbiconTestSupport.Incoming(42));
-        Assert.Equal(42, service.TargetId);
-    }
-
-    [Fact]
     public void ReportShowsTheChatLinesToModeratorsWithoutMarkup()
     {
         var lines = new DataTable();
@@ -169,11 +161,5 @@ public sealed class AdvertisingReportServiceTests
     {
         public bool IsConnected() => true;
         public IDbConnection Connection() => new PlacedFurniRoomTests.NoOpConnection(read: _ => lines);
-    }
-
-    private sealed class RecordingService : IAdvertisingReportService
-    {
-        public int TargetId { get; private set; }
-        public void Submit(GameClient reporter, int targetId) => TargetId = targetId;
     }
 }

@@ -110,7 +110,7 @@ public sealed class TalentTrackProgressionTests
             CatalogSnapshotTestSupport.Proxy<ITalentTrackManager>((_, _) => throw new InvalidOperationException("No definitions expected")),
             CatalogSnapshotTestSupport.Proxy<IItemDataManager>((_, _) => throw new InvalidOperationException("No gifts expected")),
             CatalogSnapshotTestSupport.Proxy<ITalentTrackRewardStore>((_, _) => throw new InvalidOperationException("No writes expected")),
-            NullLogger<TalentTrackProgressionService>.Instance);
+            HelperTalentTests.NoHelpers, NullLogger<TalentTrackProgressionService>.Instance);
         service.Progress(habbo, TalentTrackPresentationTests.Achievements());
     }
 
@@ -118,5 +118,5 @@ public sealed class TalentTrackProgressionTests
     private static TalentTrackProgressionService Service(ITalentTrackRewardStore store, ItemDefinition? gift) => new(
         new TalentTrackPresentationTests.FixedTalents(TalentTrackPresentationTests.Levels()),
         CatalogSnapshotTestSupport.Proxy<IItemDataManager>((method, _) => method == "GetItemByName" ? gift : throw new InvalidOperationException(method)),
-        store, NullLogger<TalentTrackProgressionService>.Instance);
+        store, HelperTalentTests.NoHelpers, NullLogger<TalentTrackProgressionService>.Instance);
 }

@@ -241,7 +241,7 @@ namespace Plus.Tests
                 var definitions = new TalentTrackManager(NullLogger<TalentTrackManager>.Instance, Database);
                 await definitions.Start();
                 var items = CatalogSnapshotTestSupport.Proxy<IItemDataManager>((_, _) => throw new InvalidOperationException("Empty configured gifts do not need item metadata."));
-                var talents = new TalentTrackProgressionService(definitions, items, new TalentTrackRewardStore(Database), NullLogger<TalentTrackProgressionService>.Instance);
+                var talents = new TalentTrackProgressionService(definitions, items, new TalentTrackRewardStore(Database), HelperTalentTests.NoHelpers, NullLogger<TalentTrackProgressionService>.Instance);
                 var messenger = CatalogSnapshotTestSupport.Proxy<Plus.HabboHotel.Friends.IMessengerDataLoader>((method, _) =>
                     method == "BroadcastStatusUpdate" ? null : throw new InvalidOperationException(method));
                 var manager = new AchievementManager(new AchievementLevelFactory(Database), Database, badges, talents, messenger);

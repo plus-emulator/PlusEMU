@@ -582,6 +582,23 @@ public static class ClientPacketHeader
 
     public const uint MysteryBoxWaitingCanceledEvent = 3806;
 
+    public const uint GetTalentTrackLevelEvent = 2238;
+
+    public const uint GuideSessionOnDutyUpdateEvent = 3547;
+    public const uint GuideSessionCreateEvent = 3624;
+    public const uint GuideSessionGuideDecidesEvent = 165;
+    public const uint GuideSessionRequesterCancelsEvent = 2110;
+    public const uint GuideSessionMessageEvent = 677;
+    public const uint GuideSessionIsTypingEvent = 1888;
+    public const uint GuideSessionGetRequesterRoomEvent = 1084;
+    public const uint GuideSessionInviteRequesterEvent = 3960;
+    public const uint GuideSessionResolvedEvent = 3595;
+    public const uint GuideSessionReportEvent = 1350;
+    public const uint GuideSessionFeedbackEvent = 3906;
+
+    public const uint ChatReviewGuideDecidesOnOfferEvent = 1280;
+    public const uint ChatReviewGuideVoteEvent = 3747;
+    public const uint ChatReviewGuideDetachedEvent = 2687;
     public const uint ChangeQueueEvent = 2789;
     public const uint GetRaidProtectionSettingsEvent = 2491;
     public const uint SaveRaidProtectionSettingsEvent = 1629;

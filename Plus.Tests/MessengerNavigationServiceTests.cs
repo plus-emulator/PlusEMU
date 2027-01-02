@@ -12,6 +12,7 @@ using Plus.Communication.Packets.Outgoing.FriendList;
 using Plus.Database;
 using Plus.HabboHotel.Friends;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Messenger;
@@ -158,6 +159,42 @@ public sealed class MessengerNavigationServiceTests
         Assert.Equal(0u, client.GetHabbo().PendingFollowRoomId);
     }
 
+    [Fact]
+    public async Task OnlyStaffVisitAPlayerWhoIsNotAFriend()
+    {
+        var (online, _) = Client(new Habbo { Id = 2, Username = "Anna", CurrentRoom = RoomWithId(99) });
+        var (idle, _) = Client(new Habbo { Id = 3, Username = "Bert" });
+        var clients = PlayerSanctionTests.Fake<IGameClientManager>((method, args) => args[0] switch
+        {
+            "Anna" or 2 => online,
+            "Bert" => idle,
+            _ => null
+        });
+        var service = new MessengerNavigationService(new RecordingSearch(), clients);
+        var (player, playerSent) = Client(new Habbo { Id = 1, Username = "One", Messenger = Messenger() });
+        await new VisitUserEvent(service).Parse(player, HabbiconTestSupport.Incoming("Anna"));
+        AssertFollowError(Assert.Single(playerSent), FriendFollowError.NotFriend);
+        Assert.Equal(0u, player.GetHabbo().PendingFollowRoomId);
+
+        var anna = Friend(2, online.GetHabbo());
+        anna.Username = "Anna";
+        var (friend, friendSent) = Client(new Habbo { Id = 4, Username = "Four", Messenger = Messenger(anna) });
+        service.Visit(friend, "anna");
+        Assert.Equal(ServerPacketHeader.RoomForwardComposer, Assert.Single(friendSent).Header);
+
+        var (staff, sent) = Client(new Habbo { Id = 5, Username = "Staff", Messenger = Messenger(), Access = EditorTestSupport.Access([PermissionKeys.ModerationTool]) });
+        service.Visit(staff, "");
+        service.Visit(staff, "staff");
+        Assert.Empty(sent);
+        service.Visit(staff, "Nobody");
+        service.Visit(staff, "Bert");
+        AssertFollowError(sent[0], FriendFollowError.Offline);
+        AssertFollowError(sent[1], FriendFollowError.Unavailable);
+        service.Visit(staff, "Anna");
+        Assert.Equal(ServerPacketHeader.RoomForwardComposer, sent[2].Header);
+        Assert.Equal(99u, staff.GetHabbo().PendingFollowRoomId);
+    }
+
     private static void AssertFollowError((uint Header, byte[] Payload) packet, FriendFollowError error)
     {
         Assert.Equal(ServerPacketHeader.FollowFriendFailedComposer, packet.Header);
@@ -292,6 +329,7 @@ public sealed class MessengerNavigationServiceTests
         public List<string> Calls = [];
         public void Search(GameClient session, string query) => Calls.Add("search " + query);
         public void Follow(GameClient session, int buddyId) => Calls.Add("follow " + buddyId);
+        public void Visit(GameClient session, string username) => Calls.Add("visit " + username);
     }
     private sealed class SearchDatabase(string connectionString) : IDatabase
     {

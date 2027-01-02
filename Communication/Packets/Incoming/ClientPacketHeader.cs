@@ -215,6 +215,7 @@ public static class ClientPacketHeader
     public const uint RefreshCampaignEvent = 1079;
     public const uint AcceptFriendEvent = 1467;
     public const uint FollowFriendEvent = 1834;
+    public const uint VisitUserEvent = 3641;
     public const uint SaveBotActionEvent = 1465;
     public const uint LetUserInEvent = 2026;
     public const uint GetMarketplaceItemStatsEvent = 711;

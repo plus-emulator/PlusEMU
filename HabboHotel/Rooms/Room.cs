@@ -165,6 +165,13 @@ public partial class Room
     public Music.RoomMusicComponent Music => _music ?? throw new InvalidOperationException("The room music component has not been initialized.");
     internal void SetMusic(Music.RoomMusicComponent music) => _music = music;
 
+    /// <summary>The line of players who wait for a place. Null in a room that was built without one.</summary>
+    public Queue.RoomQueue? Queue { get; private set; }
+    internal void SetQueue(Queue.RoomQueue queue) => Queue = queue;
+
+    internal Raids.RoomRaids? Raids { get; private set; }
+    internal void SetRaids(Raids.RoomRaids raids) => Raids = raids;
+
     internal void SetBans(BansComponent bans) => _bansComponent = bans;
     internal void SetFilter(FilterComponent filter) => _filterComponent = filter;
     internal void SetTrading(TradingComponent trading) => _tradingComponent = trading;
@@ -473,6 +480,7 @@ public partial class Room
             _gamemap?.Navigation?.Shutdown();
             _gamemap?.ClosePlacementUpdates();
             RemoveRemainingUsers();
+            Queue?.Close();
             DisposeCompletedTask();
             ClearRoomCollections();
             DisposeGames();

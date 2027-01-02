@@ -585,9 +585,24 @@ public static class ServerPacketHeader
     public const uint NoobnessLevelComposer = 2039;
     public const uint IsFirstLoginOfDayComposer = 613;
     public const uint SelectInitialRoomComposer = 240;
+    public const uint NewUserExperienceGiftOfferComposer = 632;
+    public const uint NewUserExperienceNotCompleteComposer = 1254;
+    public const uint BotSkillListUpdateComposer = 2700;
+    public const uint BotForceOpenContextMenuComposer = 1536;
+    public const uint ElementPointerComposer = 99;
+
+    public const uint CustomUserNotificationComposer = 1744;
 
     public const uint MysteryBoxKeysComposer = 653;
     public const uint ShowMysteryBoxWaitComposer = 3692;
     public const uint CancelMysteryBoxWaitComposer = 2638;
     public const uint GotMysteryBoxPrizeComposer = 3220;
+
+    // The line of a full room, and the players who only watch it.
+    public const uint RoomQueueStatusComposer = 1828;
+    public const uint YouAreSpectatorComposer = 2987;
+    public const uint YouAreNotSpectatorComposer = 3438;
+
+    public const uint RaidProtectionSettingsComposer = 2828;
+    public const uint RaidProtectionSettingsResultComposer = 1665;
 }

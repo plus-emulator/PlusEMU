@@ -24,9 +24,12 @@ public partial class RoomUser
         var style = IsPet ? 0 : Temporary != null || colour != 0 ? colour : 2;
 
         room.SendChat(receiver => new ChatComposer(VirtualId, message, 0, style, receiver),
-            user => user.GetClient()?.GetHabbo() is { } habbo && (Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech)));
+            user => user.GetClient()?.GetHabbo() is { } habbo && Reaches(habbo), client => client.GetHabbo() is { } habbo && Reaches(habbo));
+
 
         room.GetRoomUserManager().TurnHeadsToward(this);
+
+        bool Reaches(Habbo habbo) => Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech);
     }
 
     /// <summary>
@@ -145,10 +148,11 @@ public partial class RoomUser
         habbo.HasSpoken = true;
         message = RoomFiltered(room, habbo, message);
         var gesture = _chatEmotions.GetEmotionsForText(message);
-        IServerPacket Packet(RoomUser receiver) => shout
-            ? new ShoutComposer(VirtualId, ReadBy(receiver, message), gesture, colour, receiver.VirtualId, audience?.IndicatorColour)
-            : new ChatComposer(VirtualId, ReadBy(receiver, message), gesture, colour, receiver.VirtualId, receiver == this ? trackingId : RoomChatPacket.NoTrackingId,
+        IServerPacket Line(int receiver, string text) => shout
+            ? new ShoutComposer(VirtualId, text, gesture, colour, receiver, audience?.IndicatorColour)
+            : new ChatComposer(VirtualId, text, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId,
                 audience?.IndicatorColour);
+        IServerPacket Packet(RoomUser receiver) => Line(receiver.VirtualId, ReadBy(receiver, message));
 
         if (habbo.TentId > 0) {
             room.SendToTent(habbo.Id, habbo.TentId, Packet, audience);
@@ -180,6 +184,11 @@ public partial class RoomUser
                 }
 
                 client.Send(Packet(user));
+            }
+
+            if (audience == null) {
+                room.SendSpectatorChat((client, avatar) => Line(avatar, client.GetHabbo()?.WordFilter.Hide(message) ?? message),
+                    client => client.GetHabbo()?.IgnoresComponent?.IsIgnored(habbo.Id) != true);
             }
 
             room.GetRoomUserManager().TurnHeadsToward(this, audience == null ? null : audience.Hears);

@@ -5,7 +5,7 @@ namespace Plus.Communication.Packets.Incoming.Rooms;
 
 public abstract class RoomPacketEvent : IPacketEvent
 {
-    public Task Parse(GameClient session, IIncomingPacket packet)
+    public virtual Task Parse(GameClient session, IIncomingPacket packet)
     {
         var room = session.GetHabbo().CurrentRoom;
 

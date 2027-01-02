@@ -604,6 +604,13 @@ public static class ClientPacketHeader
     public const uint GetSecondsUntilEvent = 2186;
 
     public const uint SelectInitialRoomEvent = 3800;
+    public const uint NewUserExperienceGetGiftsEvent = 943;
+    public const uint NewUserExperienceScriptProceedEvent = 412;
+    public const uint SetPhoneNumberVerificationStatusEvent = 2208;
 
     public const uint MysteryBoxWaitingCanceledEvent = 3806;
+
+    public const uint ChangeQueueEvent = 2789;
+    public const uint GetRaidProtectionSettingsEvent = 2491;
+    public const uint SaveRaidProtectionSettingsEvent = 1629;
 }

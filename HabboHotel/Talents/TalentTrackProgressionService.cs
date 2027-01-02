@@ -1,8 +1,12 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
+using Plus.Communication.Packets.Outgoing.Handshake;
 using Plus.Communication.Packets.Outgoing.Inventory.Furni;
 using Plus.Communication.Packets.Outgoing.Talents;
+using Plus.Core.Settings;
 using Plus.HabboHotel.Achievements;
+using Plus.HabboHotel.Camera;
+using Plus.HabboHotel.Helpers;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Users;
 
@@ -13,7 +17,8 @@ public interface ITalentTrackProgressionService
     void Progress(Habbo habbo, IReadOnlyDictionary<string, Achievement> achievements);
 }
 
-public sealed class TalentTrackProgressionService(ITalentTrackManager talents, IItemDataManager items, ITalentTrackRewardStore rewards, ILogger<TalentTrackProgressionService> logger) : ITalentTrackProgressionService
+public sealed class TalentTrackProgressionService(ITalentTrackManager talents, IItemDataManager items, ITalentTrackRewardStore rewards, ISettingsManager settings,
+    ILogger<TalentTrackProgressionService> logger) : ITalentTrackProgressionService
 {
     private readonly ConditionalWeakTable<Habbo, HashSet<(string Type, int Level)>> _claimed = new();
 
@@ -26,6 +31,7 @@ public sealed class TalentTrackProgressionService(ITalentTrackManager talents, I
             }
 
             var claimed = _claimed.GetOrCreateValue(habbo);
+            var hasNewTools = false;
 
             foreach (var track in talents.GetLevels().GroupBy(level => level.Type)) {
                 var snapshot = TalentTrackSnapshot.Capture(track, habbo, achievements);
@@ -68,7 +74,12 @@ public sealed class TalentTrackProgressionService(ITalentTrackManager talents, I
                     }
 
                     habbo.Client?.Send(new TalentLevelUpComposer(track.Key, level));
+                    hasNewTools |= track.Key == "helper" && level.Actions.Length > 0;
                 }
+            }
+
+            if (hasNewTools) {
+                habbo.Client?.Send(new UserPerksComposer(CameraAccess.HasPermission(settings, habbo), HelperPerks.Of(habbo, settings, talents.GetLevels(), achievements)));
             }
         }
     }

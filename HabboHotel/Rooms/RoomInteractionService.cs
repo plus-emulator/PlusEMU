@@ -4,9 +4,7 @@ using Plus.Communication.Packets.Outgoing.Rooms.Furni.Stickys;
 using Plus.Database;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
-using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Rooms.Chat.Filter;
-using Plus.Utilities;
 
 namespace Plus.HabboHotel.Rooms;
 
@@ -15,6 +13,9 @@ public interface IRoomInteractionStore
     int AddRating(uint roomId, int rating);
     void DeleteSticky(uint itemId, uint roomId);
     void UpdateSticky(uint itemId, uint roomId, string data);
+
+    /// <summary>Writes on a note that is still in the inventory of its owner.</summary>
+    void WriteSticky(uint itemId, int ownerId, string data) => throw new NotSupportedException();
 }
 
 public sealed class RoomInteractionStore(IDatabase database) : IRoomInteractionStore
@@ -44,6 +45,15 @@ public sealed class RoomInteractionStore(IDatabase database) : IRoomInteractionS
         }
     }
 
+    public void WriteSticky(uint itemId, int ownerId, string data)
+    {
+        using var connection = database.Connection();
+
+        if (connection.Execute("UPDATE items SET extra_data=@data WHERE id=@itemId AND user_id=@ownerId AND room_id=0", new { itemId, ownerId, data }) != 1) {
+            throw new InvalidOperationException("Sticky note was not persisted.");
+        }
+    }
+
     public void DeleteSticky(uint itemId, uint roomId)
     {
         using var connection = database.Connection();
@@ -64,9 +74,6 @@ public interface IRoomInteractionService
 
 public sealed class RoomInteractionService(IRoomInteractionStore store, IWordFilterManager wordFilter) : IRoomInteractionService
 {
-    // A note keeps the 500 characters its editor takes.
-    private const int MaxStickyLength = 500;
-
     public void Rate(Room room, GameClient session, int rating)
     {
         if (rating is not (-1 or 1)) {
@@ -121,18 +128,10 @@ public sealed class RoomInteractionService(IRoomInteractionStore store, IWordFil
                 return;
             }
 
-            if (colour is not ("9CCEFF" or "FF9CFF" or "9CFF9C" or "FFFF33" or "FFFFFF" or "FF9C9C" or "FFCC66" or "9CFFFF")) {
+            if (StickyNote.Write(session.GetHabbo(), colour, text, wordFilter) is not { } data) {
                 return;
             }
 
-            text = StringCharFilter.Escape(text, allowBreaks: true);
-            text = text.Length > MaxStickyLength ? text[..MaxStickyLength] : text;
-
-            if (!session.GetHabbo().Access.Can(PermissionKeys.ChatFilterBypass)) {
-                text = wordFilter.CheckMessage(text);
-            }
-
-            var data = $"{colour} {text}";
             store.UpdateSticky(item.Id, room.Id, data);
             item.LegacyDataString = data;
             item.UpdateState(true, true);

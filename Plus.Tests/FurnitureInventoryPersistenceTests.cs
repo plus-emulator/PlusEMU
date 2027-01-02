@@ -383,17 +383,18 @@ public sealed class FurnitureInventoryPersistenceTests
                 new ItemDefinition { Id = 104, Type = ItemType.Floor, InteractionType = InteractionType.MysteryBox },
                 new ItemDefinition { Id = 105, Type = ItemType.Floor, InteractionType = InteractionType.Trophy },
                 new ItemDefinition { Id = 106, Type = ItemType.Floor, InteractionType = InteractionType.Mannequin },
-                new ItemDefinition { Id = 107, Type = ItemType.Floor, InteractionType = InteractionType.Lovelock });
+                new ItemDefinition { Id = 107, Type = ItemType.Floor, InteractionType = InteractionType.Lovelock },
+                new ItemDefinition { Id = 108, Type = ItemType.Floor, ItemName = "highscore_classic*1" });
             var database = new TestDatabase(builder.ConnectionString);
 
-            var loaded = await new FurnitureInventoryLoader(database, definitions).Load(1);
+            var loaded = await new FurnitureInventoryLoader(database, definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(1);
 
             Assert.Equal(new uint[] { 10, 12 }, loaded.Select(item => item.Id));
             Assert.Equal(new uint[] { 4, 6 }, loaded.Select(item => item.UniqueNumber));
             Assert.Equal(new uint[] { 40, 60 }, loaded.Select(item => item.UniqueSeries));
             Assert.Equal(["1", ""], loaded.Select(item => item.ExtraData.Serialize()));
             await connection.ExecuteAsync("UPDATE items SET extra_data='3' WHERE id=10");
-            var reloaded = await new FurnitureInventoryLoader(database, definitions).Load(1);
+            var reloaded = await new FurnitureInventoryLoader(database, definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(1);
             Assert.Equal("0", reloaded.Single(item => item.Id == 10).ExtraData.Serialize());
             Assert.Equal(new[] { 3, 0 }, loaded.Select(item => item.GroupId));
 
@@ -431,15 +432,15 @@ public sealed class FurnitureInventoryPersistenceTests
             // A photo's image record must survive a relog, or it is placed without its image.
             const string photo = "{\"w\":\"/camera/photo.png\"}";
             await connection.ExecuteAsync("INSERT INTO items VALUES (15,1,0,102,@photo,0,0)", new { photo });
-            Assert.Equal(photo, Assert.Single(await new FurnitureInventoryLoader(database, definitions).Load(1)).ExtraData.Serialize());
+            Assert.Equal(photo, Assert.Single(await new FurnitureInventoryLoader(database, definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(1)).ExtraData.Serialize());
 
             // A floor pattern keeps its pattern too, or it can never be applied to a room.
             await connection.ExecuteAsync("INSERT INTO items VALUES (16,1,0,103,'104',0,0)");
-            Assert.Equal("104", (await new FurnitureInventoryLoader(database, definitions).Load(1)).Single(item => item.Id == 16).ExtraData.Serialize());
+            Assert.Equal("104", (await new FurnitureInventoryLoader(database, definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(1)).Single(item => item.Id == 16).ExtraData.Serialize());
 
             // A mystery box keeps its colour state, or it is placed as an inactive box.
             await connection.ExecuteAsync("INSERT INTO items VALUES (17,1,0,104,'22',0,0)");
-            Assert.Equal("22", (await new FurnitureInventoryLoader(database, definitions).Load(1)).Single(item => item.Id == 17).ExtraData.Serialize());
+            Assert.Equal("22", (await new FurnitureInventoryLoader(database, definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(1)).Single(item => item.Id == 17).ExtraData.Serialize());
 
             // A trophy, mannequin or love lock keeps its text, or it is placed empty and a love lock can be locked again.
             const string trophy = "Gemma\t19-12-2026\tWell done";
@@ -447,8 +448,14 @@ public sealed class FurnitureInventoryPersistenceTests
             const string lovelock = "1\u0005Gemma\u0005Alex\u0005hd-1\u0005hd-2\u000519/12/2026";
             await connection.ExecuteAsync("INSERT INTO items VALUES (18,1,0,105,@trophy,0,0),(19,1,0,106,@mannequin,0,0),(20,1,0,107,@lovelock,0,0)",
                 new { trophy, mannequin, lovelock });
-            var content = await new FurnitureInventoryLoader(database, definitions).Load(1);
+            var content = await new FurnitureInventoryLoader(database, definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(1);
             Assert.Equal([trophy, mannequin, lovelock], content.Where(item => item.Id >= 18).OrderBy(item => item.Id).Select(item => item.ExtraData.Serialize()));
+
+            // One furni with unreadable data does not keep its owner from the other furni.
+            await connection.ExecuteAsync("INSERT INTO items VALUES (21,1,0,108,'malformed history',0,0)");
+            var readable = await new FurnitureInventoryLoader(database, definitions, TestLogging.For<FurnitureInventoryLoader>()).Load(1);
+            Assert.Equal(content.Select(item => item.Id).Order(), readable.Select(item => item.Id).Order());
+            Assert.Equal("malformed history", await connection.ExecuteScalarAsync<string>("SELECT extra_data FROM items WHERE id=21"));
         }
         finally {
             await server.ExecuteAsync($"DROP DATABASE IF EXISTS `{schema}`");

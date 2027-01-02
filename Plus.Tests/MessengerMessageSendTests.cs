@@ -34,6 +34,21 @@ public sealed class MessengerMessageSendTests
     }
 
     [Fact]
+    public async Task OnlyTheReaderWithAWordFilterDoesNotReadTheWord()
+    {
+        var f = new Fixture();
+        f.Online(f.Target);
+        await f.LogIn();
+        f.Target.Habbo.WordFilter = new(["hello"]);
+
+        await f.Communication.SendMessage(f.Sender.Client, f.Target.Habbo.Id, "hello you", 7);
+
+        Assert.Equal("Bobba you", ConsolePayload.NewConsole(f.Target.Only(ServerPacketHeader.NewConsoleMessageComposer))[2]);
+        Assert.Equal("hello you", ConsolePayload.NewConsole(f.Sender.Only(ServerPacketHeader.NewConsoleMessageComposer))[2]);
+        Assert.Equal("hello you", Assert.Single(f.Store.Records).Item3.Text);
+    }
+
+    [Fact]
     public async Task OfflineFriendGetsTheMessageQueuedAndTheSenderStillGetsItsConfirmation()
     {
         var f = new Fixture();

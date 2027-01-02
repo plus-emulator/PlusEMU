@@ -10,10 +10,8 @@ internal class RemoveGroupMemberEvent(IGroupRemovalService groups) : IPacketEven
         var groupId = packet.ReadInt();
         var userId = packet.ReadInt();
 
-        if (packet.HasDataRemaining()) {
-            packet.ReadBool();
-        }
-
-        return groups.Remove(session, groupId, userId);
+        return packet.HasDataRemaining() && packet.ReadBool()
+            ? groups.Block(session, groupId, userId)
+            : groups.Remove(session, groupId, userId);
     }
 }

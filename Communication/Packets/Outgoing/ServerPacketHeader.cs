@@ -276,6 +276,7 @@ public static class ServerPacketHeader
     public const uint VoucherRedeemOkComposer = 2083;
     public const uint FigureSetIdsComposer = 92;
     public const uint StickyNoteComposer = 2545;
+    public const uint RequestPoleNoteComposer = 1287;
     public const uint UserRemoveComposer = 3806;
     public const uint GetGuestRoomResultComposer = 3913;
     public const uint DoorbellComposer = 232;
@@ -316,7 +317,11 @@ public static class ServerPacketHeader
     public const uint RoomRatingComposer = 2794;
     public const uint JoinQueueComposer = 65499;
     public const uint MarketPlaceOwnOffersComposer = 2404;
-    public const uint PetBreedingComposer = 1306;
+    public const uint NestBreedingRequestComposer = 1306;
+    public const uint EnforceRoomCategoryComposer = 3372;
+    public const uint UserClassificationComposer = 1898;
+    public const uint NestBreedingResultComposer = 935;
+    public const uint NestBreedingSuccessComposer = 798;
     public const uint GoToBreedingNestFailureComposer = 473;
     public const uint SubmitBullyReportComposer = 1788;
     public const uint UserNameChangeComposer = 2398;
@@ -336,6 +341,7 @@ public static class ServerPacketHeader
     public const uint PetStatusUpdateComposer = 2017;
     public const uint PetLevelUpdateComposer = 521;
     public const uint PetBreedingResultComposer = 1127;
+    public const uint PlantBreedingStateComposer = 1690;
     public const uint PetSupplementedNotificationComposer = 490;
     public const uint FlatAccessDeniedComposer = 3357;
     public const uint LatencyPingResponseComposer = 177;
@@ -347,6 +353,8 @@ public static class ServerPacketHeader
     public const uint InstantMessageErrorComposer = 3186;
     public const uint GnomeBoxComposer = 1122;
     public const uint IgnoreStatusComposer = 1026;
+    public const uint CustomFilterResultComposer = 1419;
+    public const uint ModifyCustomFilterResultComposer = 631;
     public const uint BlockListComposer = 3834;
     public const uint BlockUserUpdateComposer = 210;
     public const uint PetInformationComposer = 386;
@@ -354,6 +362,15 @@ public static class ServerPacketHeader
     public const uint ConcurrentUsersGoalProgressComposer = 1804;
     public const uint VideoOffersRewardsComposer = 3339;
     public const uint SanctionStatusComposer = 2688;
+    public const uint MyReportStatusComposer = 701;
+    public const uint CallForHelpResultComposer = 3695;
+    public const uint CallForHelpReplyComposer = 1813;
+    public const uint CallForHelpDisabledNotifyComposer = 1088;
+    public const uint CallForHelpPendingCallsDeletedComposer = 3476;
+    public const uint CfhSanctionComposer = 1401;
+    public const uint ModeratorCautionComposer = 1802;
+    public const uint UserBannedComposer = 3561;
+    public const uint BanInfoComposer = 2076;
     public const uint GetYouTubeVideoComposer = 1350;
     public const uint CheckPetNameComposer = 1133;
     public const uint RespectPetNotificationComposer = 497;
@@ -397,6 +414,13 @@ public static class ServerPacketHeader
     public const uint BroadcastMessageAlertComposer = 223;
     public const uint ModeratorMessageComposer = 2508;
     public const uint MarketplaceCancelOfferResultComposer = 2086;
+    public const uint MarketplaceCancelAllOffersResultComposer = 1939;
+    public const uint PetRespectFailedComposer = 3109;
+    public const uint HotLooksComposer = 3792;
+    public const uint BadgeInfoComposer = 3961;
+    public const uint BadgeRequestStatusComposer = 614;
+    // The number of the HTML5 client; the AIR client has no message for it.
+    public const uint TeleportRelinkResultComposer = 425;
     public const uint MarketplaceBuyOfferResultComposer = 3793;
     public const uint NavigatorSettingsComposer = 2371;
 
@@ -557,8 +581,79 @@ public static class ServerPacketHeader
     public const uint ClaimProductResultComposer = 3458;
     public const uint SecondsUntilComposer = 217;
 
+    // The first visits of a new player.
+    public const uint NoobnessLevelComposer = 2039;
+    public const uint IsFirstLoginOfDayComposer = 613;
+    public const uint SelectInitialRoomComposer = 240;
+    public const uint NewUserExperienceGiftOfferComposer = 632;
+    public const uint NewUserExperienceNotCompleteComposer = 1254;
+    public const uint BotSkillListUpdateComposer = 2700;
+    public const uint BotForceOpenContextMenuComposer = 1536;
+    public const uint ElementPointerComposer = 99;
+
+    public const uint CustomUserNotificationComposer = 1744;
+
     public const uint MysteryBoxKeysComposer = 653;
     public const uint ShowMysteryBoxWaitComposer = 3692;
     public const uint CancelMysteryBoxWaitComposer = 2638;
     public const uint GotMysteryBoxPrizeComposer = 3220;
+
+    public const uint RentableSpaceRentOkComposer = 3937;
+    public const uint RentableSpaceRentFailedComposer = 359;
+    public const uint FurniRentOrBuyoutOfferComposer = 3528;
+    public const uint PurchaseNotAllowedComposer = 1284;
+    public const uint LimitedOfferAppearingNextComposer = 3685;
+    public const uint LtdRaffleEnteredComposer = 2610;
+    public const uint LtdRaffleResultComposer = 1207;
+    public const uint LimitedEditionSoldOutComposer = 3600;
+
+    public const uint TalentTrackLevelComposer = 3922;
+
+    public const uint GuideOnDutyStatusComposer = 225;
+    public const uint GuideSessionAttachedComposer = 706;
+    public const uint GuideSessionStartedComposer = 3514;
+    public const uint GuideSessionMessageComposer = 2964;
+    public const uint GuideSessionPartnerIsTypingComposer = 529;
+    public const uint GuideSessionRequesterRoomComposer = 3580;
+    public const uint GuideSessionInvitedToGuideRoomComposer = 3875;
+    public const uint GuideSessionEndedComposer = 3232;
+    public const uint GuideSessionDetachedComposer = 3194;
+    public const uint GuideSessionErrorComposer = 2032;
+    public const uint GuideTicketResolutionComposer = 3205;
+
+    public const uint ChatReviewSessionOfferedToGuideComposer = 904;
+    public const uint ChatReviewSessionStartedComposer = 3100;
+    public const uint ChatReviewSessionVotingStatusComposer = 2082;
+    public const uint ChatReviewSessionResultsComposer = 3378;
+    public const uint ChatReviewSessionDetachedComposer = 1776;
+
+    // The line of a full room, and the players who only watch it.
+    public const uint RoomQueueStatusComposer = 1828;
+    public const uint YouAreSpectatorComposer = 2987;
+    public const uint YouAreNotSpectatorComposer = 3438;
+    public const uint RaidProtectionSettingsComposer = 2828;
+    public const uint RaidProtectionSettingsResultComposer = 1665;
+
+    // Community goals and room competitions.
+    public const uint CommunityGoalProgressComposer = 2079;
+    public const uint CommunityGoalHallOfFameComposer = 1397;
+    public const uint CommunityVoteReceivedComposer = 3096;
+    public const uint CompetitionEntrySubmitResultComposer = 1525;
+    public const uint CompetitionVotingInfoComposer = 2065;
+    public const uint CompetitionRoomsDataComposer = 2264;
+    public const uint IsUserPartOfCompetitionComposer = 2446;
+    public const uint GuestRoomSearchResultComposer = 2884;
+
+    // Daily and seasonal quests.
+    public const uint QuestDailyComposer = 696;
+    public const uint SeasonalQuestsComposer = 2519;
+    public const uint SeasonalCalendarDailyOfferComposer = 2901;
+
+    // Achievement challenges in furni and treasure hunts.
+    public const uint AchievementResolutionsComposer = 1855;
+    public const uint AchievementResolutionProgressComposer = 2476;
+    public const uint AchievementResolutionCompletedComposer = 872;
+    public const uint TreasureHuntUpdateComposer = 1383;
+    public const uint TreasureHuntFailComposer = 1843;
+    public const uint TreasureHuntFirstWinnerComposer = 3978;
 }

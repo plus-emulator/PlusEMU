@@ -253,7 +253,9 @@ public partial class RoomUserManager
     }
 
     public void SendRaidProtection(GameClient session) =>
-        session.Send(new RaidProtectionCapabilityComposer(_room.RoomId, ControllerLevel(session) >= 3));
+        session.Send(new RaidProtectionCapabilityComposer(_room.RoomId, Raids.RaidProtectionService.IsOffered(_settings) && CanManageRaidProtection(session)));
+
+    internal bool CanManageRaidProtection(GameClient session) => ControllerLevel(session) >= 3;
 
     public void RemoveUserFromRoom(GameClient? session, bool nofityUser, bool notifyKick = false, short? closeReason = null)
     {
@@ -440,8 +442,7 @@ public partial class RoomUserManager
 
         // The leaver itself gets no UserRemove; its client drops the whole room.
         var leaver = user.IsBot ? null : user.GetClient();
-        var recipients = GetRoomUsers().Select(roomUser => roomUser.GetClient()).Where(client => client != null && !ReferenceEquals(client, leaver))
-            .Cast<GameClient>().ToArray();
+        var recipients = _room.Viewers.Where(client => !ReferenceEquals(client, leaver)).ToArray();
 
         if (!_users.TryRemove(new KeyValuePair<int, RoomUser>(user.InternalRoomId, user))) {
             return false;

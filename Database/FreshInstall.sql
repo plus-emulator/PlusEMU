@@ -112,6 +112,23 @@ CREATE TABLE `badge_definitions` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `badge_requests`
+--
+
+DROP TABLE IF EXISTS `badge_requests`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `badge_requests` (
+  `request_code` varchar(50) NOT NULL,
+  `badge_code` varchar(50) NOT NULL,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `starts_at` datetime DEFAULT NULL,
+  `ends_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`request_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `bans`
 --
 
@@ -452,6 +469,22 @@ CREATE TABLE `campaign_calendars` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `campaign_daily_offers`
+--
+
+DROP TABLE IF EXISTS `campaign_daily_offers`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `campaign_daily_offers` (
+  `campaign_id` int(11) NOT NULL,
+  `day` int(11) NOT NULL COMMENT 'The day of the campaign, from 1.',
+  `offer_id` int(11) NOT NULL,
+  PRIMARY KEY (`campaign_id`,`day`),
+  CONSTRAINT `fk_campaign_daily_offers_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `campaigns` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `campaigns`
 --
 
@@ -602,6 +635,9 @@ CREATE TABLE `catalog_offer_limited` (
   `offer_id` int(11) NOT NULL,
   `stack` int(10) unsigned NOT NULL,
   `sold` int(10) unsigned NOT NULL DEFAULT 0,
+  `released_at` datetime DEFAULT NULL,
+  `raffle_seconds` int(10) unsigned DEFAULT NULL,
+  `drawn_at` datetime DEFAULT NULL,
   PRIMARY KEY (`offer_id`),
   CONSTRAINT `fk_catalog_offer_limited_offer` FOREIGN KEY (`offer_id`) REFERENCES `catalog_offers` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `ck_catalog_offer_limited_stock` CHECK (`stack` > 0 and `sold` <= `stack`)
@@ -639,6 +675,22 @@ CREATE TABLE `catalog_offer_products` (
   CONSTRAINT `fk_catalog_offer_products_offer` FOREIGN KEY (`offer_id`) REFERENCES `catalog_offers` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `ck_catalog_offer_products_amount` CHECK (`amount` between 1 and 1000),
   CONSTRAINT `ck_catalog_offer_products_target` CHECK (`product_type` = 'furni' = (`furniture_id` is not null) and `product_type` = 'effect' = (`effect_id` is not null) and `product_type` = 'badge' = (`badge_code` is not null) and `product_type` = 'bot' = (`bot_preset_id` is not null) and `product_type` = 'pet' = (`pet_type` is not null) and `product_type` = 'habbicon' = (`habbicon_id` is not null))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `catalog_offer_rentals`
+--
+
+DROP TABLE IF EXISTS `catalog_offer_rentals`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `catalog_offer_rentals` (
+  `offer_id` int(11) NOT NULL,
+  `period_seconds` int(10) unsigned NOT NULL,
+  PRIMARY KEY (`offer_id`),
+  CONSTRAINT `fk_catalog_offer_rentals_offer` FOREIGN KEY (`offer_id`) REFERENCES `catalog_offers` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `ck_catalog_offer_rentals_period` CHECK (`period_seconds` between 1 and 315360000)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -783,6 +835,31 @@ CREATE TABLE `catalog_promotions` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `catalog_raffle_entries`
+--
+
+DROP TABLE IF EXISTS `catalog_raffle_entries`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `catalog_raffle_entries` (
+  `offer_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `furniture_id` int(11) unsigned NOT NULL,
+  `extra_data` text NOT NULL,
+  `credits` int(10) unsigned NOT NULL,
+  `points` int(10) unsigned NOT NULL,
+  `points_type` int(10) unsigned NOT NULL,
+  `entered_at` datetime NOT NULL,
+  `state` enum('entered','won','lost','cancelled') NOT NULL DEFAULT 'entered',
+  `serial` int(10) unsigned NOT NULL DEFAULT 0,
+  `series` int(10) unsigned NOT NULL DEFAULT 0,
+  PRIMARY KEY (`offer_id`,`user_id`),
+  KEY `user_id` (`user_id`),
+  CONSTRAINT `fk_catalog_raffle_entries_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `catalog_vouchers`
 --
 
@@ -797,6 +874,45 @@ CREATE TABLE `catalog_vouchers` (
   `max_uses` int(11) NOT NULL DEFAULT 1,
   `enabled` tinyint(1) DEFAULT 1,
   PRIMARY KEY (`voucher`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `chat_review_votes`
+--
+
+DROP TABLE IF EXISTS `chat_review_votes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `chat_review_votes` (
+  `review_id` int(11) NOT NULL,
+  `guardian_id` int(11) NOT NULL,
+  `vote` tinyint(4) DEFAULT NULL COMMENT '0 acceptable, 1 bad, 2 very bad, NULL no vote',
+  PRIMARY KEY (`review_id`,`guardian_id`),
+  KEY `guardian_id` (`guardian_id`),
+  CONSTRAINT `fk_chat_review_votes_review_id` FOREIGN KEY (`review_id`) REFERENCES `chat_reviews` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `chat_reviews`
+--
+
+DROP TABLE IF EXISTS `chat_reviews`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `chat_reviews` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `reporter_id` int(11) NOT NULL,
+  `suspect_id` int(11) NOT NULL,
+  `room_id` int(10) unsigned NOT NULL,
+  `record` text NOT NULL,
+  `reported_at` datetime(6) NOT NULL,
+  `closed_at` datetime(6) NOT NULL,
+  `verdict` tinyint(4) DEFAULT NULL COMMENT '0 acceptable, 1 bad, 2 very bad, NULL no answer',
+  PRIMARY KEY (`id`),
+  KEY `reporter_closed` (`reporter_id`,`closed_at`),
+  KEY `suspect_closed` (`suspect_id`,`closed_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -1097,6 +1213,72 @@ CREATE TABLE `collectible_wallets` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `community_goal_prizes`
+--
+
+DROP TABLE IF EXISTS `community_goal_prizes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `community_goal_prizes` (
+  `goal_id` int(11) NOT NULL,
+  `tier` int(11) NOT NULL,
+  `winners` int(11) NOT NULL COMMENT 'The number of players in this tier, after the players of the tiers before it.',
+  `badge` varchar(64) NOT NULL DEFAULT '',
+  PRIMARY KEY (`goal_id`,`tier`),
+  CONSTRAINT `fk_community_goal_prizes_goal` FOREIGN KEY (`goal_id`) REFERENCES `community_goals` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `community_goal_scores`
+--
+
+DROP TABLE IF EXISTS `community_goal_scores`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `community_goal_scores` (
+  `goal_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `side` tinyint(4) NOT NULL DEFAULT 0 COMMENT '1 or 2 for a team or a vote.',
+  `score` int(11) NOT NULL DEFAULT 0,
+  `scored_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`goal_id`,`user_id`),
+  KEY `ranking` (`goal_id`,`score`,`scored_at`),
+  KEY `user_id` (`user_id`),
+  CONSTRAINT `fk_community_goal_scores_goal` FOREIGN KEY (`goal_id`) REFERENCES `community_goals` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_community_goal_scores_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `community_goals`
+--
+
+DROP TABLE IF EXISTS `community_goals`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `community_goals` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `campaign_id` int(11) NOT NULL,
+  `mode` enum('points','teams','vote') NOT NULL DEFAULT 'points',
+  `goal_type` int(11) DEFAULT NULL COMMENT 'The player action that scores, as in quests. NULL: every completed quest scores.',
+  `goal_data` int(11) NOT NULL DEFAULT 0 COMMENT 'The furni or item the action must use. 0: any.',
+  `points` int(11) NOT NULL DEFAULT 1,
+  `level_one` int(11) NOT NULL,
+  `level_two` int(11) NOT NULL,
+  `level_three` int(11) NOT NULL,
+  `group_one` int(11) NOT NULL DEFAULT 0 COMMENT 'The group of the first team, for the mode teams.',
+  `group_two` int(11) NOT NULL DEFAULT 0,
+  `prizes_given` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `code` (`code`),
+  KEY `campaign_id` (`campaign_id`),
+  CONSTRAINT `fk_community_goals_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `campaigns` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `crafting_altars_recipes`
 --
 
@@ -1154,6 +1336,21 @@ CREATE TABLE `crafting_recipes_ingredients` (
   CONSTRAINT `fk_crafting_recipes_ingredients_item_id` FOREIGN KEY (`item_id`) REFERENCES `furniture` (`id`),
   CONSTRAINT `fk_crafting_recipes_ingredients_recipe_id` FOREIGN KEY (`recipe_id`) REFERENCES `crafting_recipes` (`id`) ON DELETE CASCADE,
   CONSTRAINT `CONSTRAINT_1` CHECK (`amount` between 1 and 50)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `daily_quests`
+--
+
+DROP TABLE IF EXISTS `daily_quests`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `daily_quests` (
+  `quest_id` int(10) unsigned NOT NULL,
+  `is_easy` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`quest_id`),
+  CONSTRAINT `fk_daily_quests_quest` FOREIGN KEY (`quest_id`) REFERENCES `quests` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -1288,6 +1485,25 @@ CREATE TABLE `games_config` (
   `game_server_port` varchar(25) NOT NULL DEFAULT '',
   `game_enabled` tinyint(1) DEFAULT 1,
   PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `group_blocks`
+--
+
+DROP TABLE IF EXISTS `group_blocks`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `group_blocks` (
+  `group_id` int(11) unsigned NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `blocked_by` int(11) NOT NULL DEFAULT 0,
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`group_id`,`user_id`),
+  KEY `user_id` (`user_id`),
+  CONSTRAINT `fk_group_blocks_group_id` FOREIGN KEY (`group_id`) REFERENCES `groups` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_group_blocks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -1571,6 +1787,51 @@ CREATE TABLE `habbicons` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `helper_cases`
+--
+
+DROP TABLE IF EXISTS `helper_cases`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `helper_cases` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `type` tinyint(4) NOT NULL,
+  `requester_id` int(11) NOT NULL,
+  `helper_id` int(11) NOT NULL,
+  `description` varchar(255) NOT NULL DEFAULT '',
+  `asked_at` datetime(6) NOT NULL,
+  `started_at` datetime(6) NOT NULL,
+  `ended_at` datetime(6) NOT NULL,
+  `end_reason` tinyint(4) NOT NULL,
+  `helpful` tinyint(1) DEFAULT NULL,
+  `reported` tinyint(1) NOT NULL DEFAULT 0,
+  `rewarded` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `helper_ended` (`helper_id`,`ended_at`),
+  KEY `requester_ended` (`requester_id`,`ended_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `helper_messages`
+--
+
+DROP TABLE IF EXISTS `helper_messages`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `helper_messages` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `case_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `message` varchar(255) NOT NULL,
+  `sent_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `case_id` (`case_id`),
+  CONSTRAINT `fk_helper_messages_case_id` FOREIGN KEY (`case_id`) REFERENCES `helper_cases` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `items`
 --
 
@@ -1639,6 +1900,23 @@ CREATE TABLE `items_groups` (
   KEY `group_id` (`group_id`),
   CONSTRAINT `fk_items_groups_group_id` FOREIGN KEY (`group_id`) REFERENCES `groups` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_items_groups_id` FOREIGN KEY (`id`) REFERENCES `items` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `items_rented`
+--
+
+DROP TABLE IF EXISTS `items_rented`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `items_rented` (
+  `item_id` int(10) unsigned NOT NULL,
+  `period_seconds` int(10) unsigned NOT NULL,
+  `expires_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`item_id`),
+  KEY `expires_at` (`expires_at`),
+  CONSTRAINT `fk_items_rented_item` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -1941,6 +2219,20 @@ CREATE TABLE `mystery_box_prizes` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `mystery_trophy_prizes`
+--
+
+DROP TABLE IF EXISTS `mystery_trophy_prizes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mystery_trophy_prizes` (
+  `item_name` varchar(70) NOT NULL,
+  `weight` int(11) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`item_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `navigator_categories`
 --
 
@@ -1979,6 +2271,162 @@ CREATE TABLE `navigator_publics` (
   PRIMARY KEY (`room_id`),
   KEY `ordernum` (`order_num`),
   CONSTRAINT `fk_navigator_publics_room_id` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_gift_products`
+--
+
+DROP TABLE IF EXISTS `newcomer_gift_products`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_gift_products` (
+  `gift_id` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `kind` enum('furni','pet','club','badge') NOT NULL DEFAULT 'furni',
+  `product_code` varchar(100) NOT NULL DEFAULT '',
+  `text_key` varchar(100) NOT NULL DEFAULT '',
+  `reward` varchar(100) NOT NULL DEFAULT '',
+  `amount` int(11) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`gift_id`,`position`),
+  CONSTRAINT `fk_newcomer_gift_products_gift_id` FOREIGN KEY (`gift_id`) REFERENCES `newcomer_gifts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_gifts`
+--
+
+DROP TABLE IF EXISTS `newcomer_gifts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_gifts` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `day` int(11) NOT NULL,
+  `step` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `picture` varchar(255) NOT NULL DEFAULT '',
+  `menu_text` varchar(100) NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `day_step_position` (`day`,`step`,`position`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_guide_choices`
+--
+
+DROP TABLE IF EXISTS `newcomer_guide_choices`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_guide_choices` (
+  `day` int(11) NOT NULL,
+  `step` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `kind` enum('proceed','link','tour') NOT NULL DEFAULT 'proceed',
+  `label` varchar(100) NOT NULL DEFAULT '',
+  `link` varchar(255) NOT NULL DEFAULT '',
+  `next_step` int(11) DEFAULT NULL,
+  PRIMARY KEY (`day`,`step`,`position`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_guide_lines`
+--
+
+DROP TABLE IF EXISTS `newcomer_guide_lines`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_guide_lines` (
+  `day` int(11) NOT NULL,
+  `step` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `kind` enum('say','link','point','gift') NOT NULL DEFAULT 'say',
+  `text` varchar(500) NOT NULL DEFAULT '',
+  `pause_seconds` int(11) NOT NULL DEFAULT 4,
+  PRIMARY KEY (`day`,`step`,`position`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_room_items`
+--
+
+DROP TABLE IF EXISTS `newcomer_room_items`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_room_items` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `type` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `item_name` varchar(100) NOT NULL,
+  `x` int(11) NOT NULL DEFAULT 0,
+  `y` int(11) NOT NULL DEFAULT 0,
+  `z` double NOT NULL DEFAULT 0,
+  `rot` int(11) NOT NULL DEFAULT 0,
+  `wall_pos` varchar(100) NOT NULL DEFAULT '',
+  `extra_data` varchar(255) NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`),
+  KEY `type` (`type`),
+  CONSTRAINT `fk_newcomer_room_items_type` FOREIGN KEY (`type`) REFERENCES `newcomer_rooms` (`type`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_rooms`
+--
+
+DROP TABLE IF EXISTS `newcomer_rooms`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_rooms` (
+  `type` varchar(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `room_name` varchar(100) NOT NULL DEFAULT '%username%''s  room',
+  `description` varchar(255) NOT NULL DEFAULT '%username% has entered the building',
+  `model_name` varchar(100) NOT NULL,
+  `wallpaper` varchar(10) NOT NULL DEFAULT '0.0',
+  `floor` varchar(10) NOT NULL DEFAULT '0.0',
+  `landscape` varchar(10) NOT NULL DEFAULT '0.0',
+  `users_max` int(11) NOT NULL DEFAULT 75,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `online_goal_claims`
+--
+
+DROP TABLE IF EXISTS `online_goal_claims`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `online_goal_claims` (
+  `goal_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  PRIMARY KEY (`goal_id`,`user_id`),
+  KEY `user_id` (`user_id`),
+  CONSTRAINT `fk_online_goal_claims_goal` FOREIGN KEY (`goal_id`) REFERENCES `online_goals` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_online_goal_claims_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `online_goals`
+--
+
+DROP TABLE IF EXISTS `online_goals`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `online_goals` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `campaign_id` int(11) NOT NULL,
+  `users_needed` int(11) NOT NULL,
+  `badge` varchar(64) NOT NULL,
+  `reached_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `campaign_id` (`campaign_id`),
+  CONSTRAINT `fk_online_goals_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `campaigns` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -2329,6 +2777,93 @@ CREATE TABLE `recycler_settings` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `rentable_space_items`
+--
+
+DROP TABLE IF EXISTS `rentable_space_items`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rentable_space_items` (
+  `item_id` int(10) unsigned NOT NULL,
+  `space_id` int(10) unsigned NOT NULL,
+  PRIMARY KEY (`item_id`),
+  KEY `space_id` (`space_id`),
+  CONSTRAINT `fk_rentable_space_items_item` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_rentable_space_items_rent` FOREIGN KEY (`space_id`) REFERENCES `rentable_space_rents` (`space_id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `rentable_space_rents`
+--
+
+DROP TABLE IF EXISTS `rentable_space_rents`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rentable_space_rents` (
+  `space_id` int(10) unsigned NOT NULL,
+  `renter_id` int(11) NOT NULL,
+  `expires_at` datetime NOT NULL,
+  PRIMARY KEY (`space_id`),
+  UNIQUE KEY `renter_id` (`renter_id`),
+  KEY `expires_at` (`expires_at`),
+  CONSTRAINT `fk_rentable_space_rents_renter` FOREIGN KEY (`renter_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_rentable_space_rents_space` FOREIGN KEY (`space_id`) REFERENCES `items` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `rentable_space_terms`
+--
+
+DROP TABLE IF EXISTS `rentable_space_terms`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `rentable_space_terms` (
+  `furniture_id` int(11) unsigned NOT NULL,
+  `item_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `cost` int(10) unsigned NOT NULL DEFAULT 0,
+  `points_type` int(10) unsigned DEFAULT NULL,
+  `period_seconds` int(10) unsigned NOT NULL,
+  `club_level` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`furniture_id`,`item_id`),
+  CONSTRAINT `fk_rentable_space_terms_furniture` FOREIGN KEY (`furniture_id`) REFERENCES `furniture` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `ck_rentable_space_terms` CHECK (`period_seconds` between 1 and 315360000 and `club_level` <= 2)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `resolution_achievements`
+--
+
+DROP TABLE IF EXISTS `resolution_achievements`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `resolution_achievements` (
+  `item_name` varchar(100) NOT NULL,
+  `group_name` varchar(64) NOT NULL,
+  PRIMARY KEY (`item_name`,`group_name`),
+  CONSTRAINT `fk_resolution_achievements_furniture` FOREIGN KEY (`item_name`) REFERENCES `resolution_furniture` (`item_name`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `resolution_furniture`
+--
+
+DROP TABLE IF EXISTS `resolution_furniture`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `resolution_furniture` (
+  `item_name` varchar(100) NOT NULL,
+  `days` int(11) NOT NULL DEFAULT 30 COMMENT 'The time a player has for the challenge.',
+  `levels` int(11) NOT NULL DEFAULT 1 COMMENT 'The number of levels above the level of the player.',
+  PRIMARY KEY (`item_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `reward_track_prizes`
 --
 
@@ -2498,6 +3033,87 @@ CREATE TABLE `room_chat_styles` (
   `enabled` tinyint(1) NOT NULL DEFAULT 1,
   `requires_ownership` tinyint(1) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `room_competition_entries`
+--
+
+DROP TABLE IF EXISTS `room_competition_entries`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `room_competition_entries` (
+  `competition_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `room_id` int(11) DEFAULT NULL COMMENT 'NULL: the player accepted the rules and has no entry yet.',
+  `entered_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`competition_id`,`user_id`),
+  UNIQUE KEY `room` (`competition_id`,`room_id`),
+  KEY `user_id` (`user_id`),
+  KEY `room_id` (`room_id`),
+  CONSTRAINT `fk_room_competition_entries_competition` FOREIGN KEY (`competition_id`) REFERENCES `room_competitions` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_room_competition_entries_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_room_competition_entries_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `room_competition_furniture`
+--
+
+DROP TABLE IF EXISTS `room_competition_furniture`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `room_competition_furniture` (
+  `competition_id` int(11) NOT NULL,
+  `item_name` varchar(100) NOT NULL,
+  PRIMARY KEY (`competition_id`,`item_name`),
+  CONSTRAINT `fk_room_competition_furniture_competition` FOREIGN KEY (`competition_id`) REFERENCES `room_competitions` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `room_competition_votes`
+--
+
+DROP TABLE IF EXISTS `room_competition_votes`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `room_competition_votes` (
+  `competition_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `room_id` int(11) NOT NULL,
+  `voted_on` date NOT NULL,
+  PRIMARY KEY (`competition_id`,`user_id`,`room_id`),
+  KEY `room` (`competition_id`,`room_id`),
+  KEY `user_id` (`user_id`),
+  KEY `room_id` (`room_id`),
+  CONSTRAINT `fk_room_competition_votes_competition` FOREIGN KEY (`competition_id`) REFERENCES `room_competitions` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_room_competition_votes_room` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_room_competition_votes_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `room_competitions`
+--
+
+DROP TABLE IF EXISTS `room_competitions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `room_competitions` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `campaign_id` int(11) NOT NULL,
+  `has_rules` tinyint(1) NOT NULL DEFAULT 1 COMMENT 'The player accepts the rules before the first entry.',
+  `votes_per_day` int(11) NOT NULL DEFAULT 5,
+  `voting_badge` varchar(64) NOT NULL DEFAULT '' COMMENT 'Only players with this badge may vote. Empty: everybody.',
+  `first_room_id` int(11) NOT NULL DEFAULT 0 COMMENT 'Rooms with a lower id are too old to enter. 0: every room.',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `code` (`code`),
+  KEY `campaign_id` (`campaign_id`),
+  CONSTRAINT `fk_room_competitions_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `campaigns` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -2752,6 +3368,28 @@ CREATE TABLE `room_promotions` (
   `category_id` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`room_id`),
   CONSTRAINT `fk_room_promotions_room_id` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `room_raid_protection`
+--
+
+DROP TABLE IF EXISTS `room_raid_protection`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `room_raid_protection` (
+  `room_id` int(10) NOT NULL,
+  `enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `sensitivity` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT '0 low, 1 medium, 2 high',
+  `action` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT '0 kick, 1 temporary ban',
+  `ban_seconds` int(11) NOT NULL DEFAULT 900,
+  `guard_enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `guard_seconds` int(11) NOT NULL DEFAULT 900,
+  `guard_sensitivity` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT '0 low, 1 medium, 2 high',
+  `last_raid_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`room_id`),
+  CONSTRAINT `fk_room_raid_protection_room_id` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -3114,6 +3752,45 @@ CREATE TABLE `targeted_offers` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `treasure_hunt_steps`
+--
+
+DROP TABLE IF EXISTS `treasure_hunt_steps`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `treasure_hunt_steps` (
+  `hunt_id` int(11) NOT NULL,
+  `code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'The secret word of the step. The player finds it in a link or a hint.',
+  PRIMARY KEY (`hunt_id`,`code`),
+  CONSTRAINT `fk_treasure_hunt_steps_hunt` FOREIGN KEY (`hunt_id`) REFERENCES `treasure_hunts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `treasure_hunts`
+--
+
+DROP TABLE IF EXISTS `treasure_hunts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `treasure_hunts` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `campaign_id` int(11) NOT NULL,
+  `min_level` int(11) NOT NULL DEFAULT 0,
+  `min_level_paying` int(11) NOT NULL DEFAULT 0 COMMENT 'The level for a player with an active club membership.',
+  `badge` varchar(64) NOT NULL DEFAULT '',
+  `first_winner_id` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `code` (`code`),
+  KEY `campaign_id` (`campaign_id`),
+  KEY `first_winner_id` (`first_winner_id`),
+  CONSTRAINT `fk_treasure_hunts_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `campaigns` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_treasure_hunts_winner` FOREIGN KEY (`first_winner_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `user_access_tokens`
 --
 
@@ -3152,6 +3829,22 @@ CREATE TABLE `user_achievements` (
   `progress` int(11) NOT NULL,
   PRIMARY KEY (`userid`,`group`),
   CONSTRAINT `fk_user_achievements_userid` FOREIGN KEY (`userid`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `user_badge_requests`
+--
+
+DROP TABLE IF EXISTS `user_badge_requests`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_badge_requests` (
+  `user_id` int(11) NOT NULL,
+  `request_code` varchar(50) NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`user_id`,`request_code`),
+  CONSTRAINT `fk_user_badge_requests_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -3376,6 +4069,24 @@ CREATE TABLE `user_currencies` (
   KEY `type_amount` (`type`,`amount`),
   CONSTRAINT `fk_user_currencies_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
   CONSTRAINT `chk_user_currencies_type` CHECK (`type` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `user_daily_quests`
+--
+
+DROP TABLE IF EXISTS `user_daily_quests`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_daily_quests` (
+  `user_id` int(11) NOT NULL,
+  `quest_id` int(10) unsigned NOT NULL,
+  `started_on` date NOT NULL,
+  PRIMARY KEY (`user_id`,`quest_id`),
+  KEY `quest_id` (`quest_id`),
+  CONSTRAINT `fk_user_daily_quests_quest` FOREIGN KEY (`quest_id`) REFERENCES `quests` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_user_daily_quests_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -3607,6 +4318,44 @@ CREATE TABLE `user_navigator_view_modes` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `user_newcomer_gifts`
+--
+
+DROP TABLE IF EXISTS `user_newcomer_gifts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_newcomer_gifts` (
+  `user_id` int(11) NOT NULL,
+  `day` int(11) NOT NULL,
+  `step` int(11) NOT NULL,
+  `gift_id` int(11) NOT NULL,
+  `received_at` datetime NOT NULL,
+  PRIMARY KEY (`user_id`,`day`,`step`),
+  CONSTRAINT `fk_user_newcomer_gifts_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `user_newcomer_journeys`
+--
+
+DROP TABLE IF EXISTS `user_newcomer_journeys`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_newcomer_journeys` (
+  `user_id` int(11) NOT NULL,
+  `day` int(11) NOT NULL DEFAULT 1,
+  `step` int(11) NOT NULL DEFAULT 1,
+  `line` int(11) NOT NULL DEFAULT 0,
+  `opens_on` date NOT NULL,
+  `has_guide` tinyint(1) NOT NULL DEFAULT 1,
+  `finished` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`user_id`),
+  CONSTRAINT `fk_user_newcomer_journeys_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `user_nft_outfits`
 --
 
@@ -3765,6 +4514,55 @@ CREATE TABLE `user_remember_tokens` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `user_reports`
+--
+
+DROP TABLE IF EXISTS `user_reports`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_reports` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `source` int(11) NOT NULL,
+  `topic_id` int(11) NOT NULL DEFAULT 0,
+  `reported_id` int(11) NOT NULL DEFAULT 0,
+  `reported_name` varchar(125) NOT NULL DEFAULT '',
+  `room_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `message` varchar(1000) NOT NULL DEFAULT '',
+  `evidence` mediumtext NOT NULL DEFAULT '[]',
+  `created_at` datetime NOT NULL,
+  `decided_at` datetime DEFAULT NULL,
+  `had_sanction` tinyint(1) DEFAULT NULL,
+  `appealed_at` datetime DEFAULT NULL,
+  `appeal_decided_at` datetime DEFAULT NULL,
+  `appeal_had_sanction` tinyint(1) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `user_created` (`user_id`,`created_at`),
+  CONSTRAINT `fk_user_reports_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `user_resolutions`
+--
+
+DROP TABLE IF EXISTS `user_resolutions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_resolutions` (
+  `item_id` int(10) unsigned NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `group_name` varchar(64) NOT NULL,
+  `target_level` int(11) NOT NULL,
+  `ends_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`item_id`),
+  KEY `challenge` (`user_id`,`group_name`),
+  CONSTRAINT `fk_user_resolutions_item` FOREIGN KEY (`item_id`) REFERENCES `items` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_user_resolutions_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `user_roles`
 --
 
@@ -3829,6 +4627,28 @@ CREATE TABLE `user_safety_quizzes` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `user_sanctions`
+--
+
+DROP TABLE IF EXISTS `user_sanctions`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_sanctions` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) NOT NULL,
+  `kind` enum('ALERT','MUTE','BAN','BAN_PERMANENT','TRADE_LOCK') CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  `hours` int(11) NOT NULL DEFAULT 0,
+  `reason` varchar(500) NOT NULL DEFAULT '',
+  `added_by` varchar(125) NOT NULL DEFAULT '',
+  `created_at` datetime NOT NULL,
+  `probation_ends_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `user_probation` (`user_id`,`probation_ends_at`),
+  CONSTRAINT `fk_user_sanctions_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `user_saved_searches`
 --
 
@@ -3885,6 +4705,7 @@ CREATE TABLE `user_statistics` (
   `groupid` int(11) unsigned NOT NULL DEFAULT 0,
   `respectsTimestamp` varchar(6) DEFAULT '10/19',
   `group_ref` int(11) unsigned GENERATED ALWAYS AS (nullif(`groupid`,0)) STORED,
+  `respect_replenished_on` date DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `OnlineTime` (`OnlineTime`),
   KEY `Respect` (`Respect`),
@@ -3931,6 +4752,24 @@ CREATE TABLE `user_targeted_offers` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `user_treasure_hunt_steps`
+--
+
+DROP TABLE IF EXISTS `user_treasure_hunt_steps`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_treasure_hunt_steps` (
+  `user_id` int(11) NOT NULL,
+  `hunt_id` int(11) NOT NULL,
+  `code` varchar(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  PRIMARY KEY (`user_id`,`hunt_id`,`code`),
+  KEY `step` (`hunt_id`,`code`),
+  CONSTRAINT `fk_user_treasure_hunt_steps_step` FOREIGN KEY (`hunt_id`, `code`) REFERENCES `treasure_hunt_steps` (`hunt_id`, `code`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_user_treasure_hunt_steps_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `user_vouchers`
 --
 
@@ -3968,6 +4807,21 @@ CREATE TABLE `user_wardrobe` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `user_word_filter`
+--
+
+DROP TABLE IF EXISTS `user_word_filter`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_word_filter` (
+  `user_id` int(11) NOT NULL,
+  `word` varchar(30) NOT NULL,
+  PRIMARY KEY (`user_id`,`word`),
+  CONSTRAINT `fk_user_word_filter_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `users`
 --
 
@@ -3996,6 +4850,7 @@ CREATE TABLE `users` (
   `auth_ticket_session` char(32) DEFAULT NULL,
   `account_created` datetime DEFAULT NULL,
   `last_online` datetime DEFAULT NULL,
+  `newcomer_steps` tinyint(3) unsigned NOT NULL DEFAULT 3,
   `last_change` datetime DEFAULT NULL,
   `account_level` int(11) NOT NULL DEFAULT 8,
   PRIMARY KEY (`id`),
@@ -6395,7 +7250,59 @@ INSERT INTO `achievements` VALUES
 (2084,'ACH_RewardTracksCompleted','explore',7,0,10,7,0,334,1,1,NULL),
 (2085,'ACH_RewardTracksCompleted','explore',8,0,10,8,0,334,1,1,NULL),
 (2086,'ACH_RewardTracksCompleted','explore',9,0,10,9,0,334,1,1,NULL),
-(2087,'ACH_RewardTracksCompleted','explore',10,0,10,10,0,334,1,1,NULL);
+(2087,'ACH_RewardTracksCompleted','explore',10,0,10,10,0,334,1,1,NULL),
+(2088,'ACH_GuideRequester','social',1,5,5,1,0,NULL,1,0,NULL),
+(2089,'ACH_GuideRequester','social',2,5,5,5,0,NULL,1,0,NULL),
+(2090,'ACH_GuideFeedbackGiver','social',1,5,5,1,0,NULL,1,0,NULL),
+(2091,'ACH_GuideFeedbackGiver','social',2,5,5,5,0,NULL,1,0,NULL),
+(2092,'ACH_GuideTourTaker','social',1,5,5,1,0,NULL,1,0,NULL),
+(2093,'ACH_GuideTourTaker','social',2,5,5,10,0,NULL,1,0,NULL),
+(2094,'ACH_GuideTourTaker','social',3,5,5,30,0,NULL,1,0,NULL),
+(2095,'ACH_GuideRequestHandler','social',1,5,5,1,0,NULL,1,0,NULL),
+(2096,'ACH_GuideRequestHandler','social',2,5,5,5,0,NULL,1,0,NULL),
+(2097,'ACH_GuideRequestHandler','social',3,5,5,10,0,NULL,1,0,NULL),
+(2098,'ACH_GuideRequestHandler','social',4,5,5,20,0,NULL,1,0,NULL),
+(2099,'ACH_GuideRequestHandler','social',5,5,5,40,0,NULL,1,0,NULL),
+(2100,'ACH_GuideRequestHandler','social',6,5,5,75,0,NULL,1,0,NULL),
+(2101,'ACH_GuideRequestHandler','social',7,5,5,125,0,NULL,1,0,NULL),
+(2102,'ACH_GuideRequestHandler','social',8,5,5,200,0,NULL,1,0,NULL),
+(2103,'ACH_GuideRequestHandler','social',9,5,5,350,0,NULL,1,0,NULL),
+(2104,'ACH_GuideRequestHandler','social',10,5,5,500,0,NULL,1,0,NULL),
+(2105,'ACH_GuideTourGiver','social',1,5,5,1,0,NULL,1,0,NULL),
+(2106,'ACH_GuideTourGiver','social',2,5,5,10,0,NULL,1,0,NULL),
+(2107,'ACH_GuideTourGiver','social',3,5,5,30,0,NULL,1,0,NULL),
+(2108,'ACH_GuideTourGiver','social',4,5,5,60,0,NULL,1,0,NULL),
+(2109,'ACH_GuideTourGiver','social',5,5,5,120,0,NULL,1,0,NULL),
+(2110,'ACH_GuideTourGiver','social',6,5,5,240,0,NULL,1,0,NULL),
+(2111,'ACH_GuideTourGiver','social',7,5,5,480,0,NULL,1,0,NULL),
+(2112,'ACH_GuideTourGiver','social',8,5,5,960,0,NULL,1,0,NULL),
+(2113,'ACH_GuideTourGiver','social',9,5,5,1920,0,NULL,1,0,NULL),
+(2114,'ACH_GuideRecommendation','social',1,5,5,1,0,NULL,1,0,NULL),
+(2115,'ACH_GuideRecommendation','social',2,5,5,5,0,NULL,1,0,NULL),
+(2116,'ACH_GuideRecommendation','social',3,5,5,10,0,NULL,1,0,NULL),
+(2117,'ACH_GuideRecommendation','social',4,5,5,25,0,NULL,1,0,NULL),
+(2118,'ACH_GuideRecommendation','social',5,5,5,50,0,NULL,1,0,NULL),
+(2119,'ACH_GuideRecommendation','social',6,5,5,100,0,NULL,1,0,NULL),
+(2120,'ACH_GuideRecommendation','social',7,5,5,200,0,NULL,1,0,NULL),
+(2121,'ACH_GuideOnDutyPresence','social',1,5,5,30,0,NULL,1,0,NULL),
+(2122,'ACH_GuideOnDutyPresence','social',2,5,5,60,0,NULL,1,0,NULL),
+(2123,'ACH_GuideOnDutyPresence','social',3,5,5,120,0,NULL,1,0,NULL),
+(2124,'ACH_GuideOnDutyPresence','social',4,5,5,300,0,NULL,1,0,NULL),
+(2125,'ACH_GuideOnDutyPresence','social',5,5,5,600,0,NULL,1,0,NULL),
+(2126,'ACH_GuideOnDutyPresence','social',6,5,5,1200,0,NULL,1,0,NULL),
+(2127,'ACH_GuideOnDutyPresence','social',7,5,5,3000,0,NULL,1,0,NULL),
+(2128,'ACH_GuideOnDutyPresence','social',8,5,5,6000,0,NULL,1,0,NULL),
+(2129,'ACH_GuideOnDutyPresence','social',9,5,5,12000,0,NULL,1,0,NULL),
+(2130,'ACH_GuideChatReviewer','social',1,5,5,1,0,NULL,1,0,NULL),
+(2131,'ACH_GuideChatReviewer','social',2,5,5,5,0,NULL,1,0,NULL),
+(2132,'ACH_GuideChatReviewer','social',3,5,5,10,0,NULL,1,0,NULL),
+(2133,'ACH_GuideChatReviewer','social',4,5,5,25,0,NULL,1,0,NULL),
+(2134,'ACH_GuideChatReviewer','social',5,5,5,50,0,NULL,1,0,NULL),
+(2135,'ACH_GuideChatReviewer','social',6,5,5,100,0,NULL,1,0,NULL),
+(2136,'ACH_GuideChatReviewer','social',7,5,5,200,0,NULL,1,0,NULL),
+(2137,'ACH_GuideChatReviewer','social',8,5,5,400,0,NULL,1,0,NULL),
+(2138,'ACH_GuideChatReviewRequester','social',1,5,5,1,0,NULL,1,0,NULL),
+(2139,'ACH_GuideChatReviewRequester','social',2,5,5,5,0,NULL,1,0,NULL);
 /*!40000 ALTER TABLE `achievements` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -6564,6 +7471,8 @@ INSERT INTO `acl_permissions` VALUES
 ('group.delete_limit_override','group','',1),
 ('group.delete_override','group','',1),
 ('group.management_override','group','',1),
+('helper.chat_reviews','helper','Review chats as a guardian without the helper talent track.',0),
+('helper.tool','helper','Use the helper tool without the helper talent track.',0),
 ('housekeeping.access','housekeeping','Can open the in-client housekeeping panel and its lookups.',1),
 ('housekeeping.alert','housekeeping','Housekeeping: send a hotel-wide alert.',1),
 ('housekeeping.economy','housekeeping','Housekeeping: give currency, furniture and Habbo Club to lower ranks.',1),
@@ -13600,6 +14509,18 @@ COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 
 --
+-- Dumping data for table `badge_requests`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `badge_requests` WRITE;
+/*!40000 ALTER TABLE `badge_requests` DISABLE KEYS */;
+/*!40000 ALTER TABLE `badge_requests` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
 -- Dumping data for table `bots_pet_commands`
 --
 
@@ -13787,7 +14708,11 @@ LOCK TABLES `campaigns` WRITE;
 INSERT INTO `campaigns` VALUES
 (1,'habboween2026','habboween2026','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:44:30.554750'),
 (2,'introduction','introduction','hotel',1,NULL,NULL,'','','',1,NULL,'2026-12-23 05:44:30.554750'),
-(4,'xmas2012','xmas2012','hotel',0,'2012-12-03 06:00:00.000000','2012-12-24 06:00:00.000000','','','',1,NULL,'2026-12-23 05:44:30.558412');
+(4,'xmas2012','xmas2012','hotel',0,'2012-12-03 06:00:00.000000','2012-12-24 06:00:00.000000','','','',1,NULL,'2026-12-23 05:44:30.558412'),
+(5,'example_goal','Example: community goal','hotel',0,NULL,NULL,'','','',1,NULL,'2027-01-02 08:25:58.482017'),
+(6,'example_vote','Example: community vote','hotel',0,NULL,NULL,'','','',1,NULL,'2027-01-02 08:25:58.482017'),
+(7,'example_competition','Example: room competition','hotel',0,NULL,NULL,'','','',1,NULL,'2027-01-02 08:25:58.482017'),
+(8,'example_hunt','Example: treasure hunt','hotel',0,NULL,NULL,'','','',1,NULL,'2027-01-02 08:25:58.847635');
 /*!40000 ALTER TABLE `campaigns` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -33852,6 +34777,18 @@ INSERT INTO `catalog_offer_products` VALUES
 (1900000653,0,'furni',1000012545,NULL,NULL,NULL,NULL,NULL,1,''),
 (1900000654,0,'furni',1000012546,NULL,NULL,NULL,NULL,NULL,1,'');
 /*!40000 ALTER TABLE `catalog_offer_products` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `catalog_offer_rentals`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `catalog_offer_rentals` WRITE;
+/*!40000 ALTER TABLE `catalog_offer_rentals` DISABLE KEYS */;
+/*!40000 ALTER TABLE `catalog_offer_rentals` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -87818,6 +88755,48 @@ COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 
 --
+-- Dumping data for table `community_goal_prizes`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `community_goal_prizes` WRITE;
+/*!40000 ALTER TABLE `community_goal_prizes` DISABLE KEYS */;
+INSERT INTO `community_goal_prizes` VALUES
+(1,1,1,''),
+(1,2,9,'');
+/*!40000 ALTER TABLE `community_goal_prizes` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `community_goals`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `community_goals` WRITE;
+/*!40000 ALTER TABLE `community_goals` DISABLE KEYS */;
+INSERT INTO `community_goals` VALUES
+(1,'friendshipChallenge',5,'points',11,0,1,100,500,1000,0,0,0),
+(2,'PALOOZAVOTE01',6,'vote',NULL,0,1,10,50,100,0,0,0);
+/*!40000 ALTER TABLE `community_goals` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `online_goals`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `online_goals` WRITE;
+/*!40000 ALTER TABLE `online_goals` DISABLE KEYS */;
+/*!40000 ALTER TABLE `online_goals` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
 -- Dumping data for table `collectible_collections`
 --
 
@@ -93745,7 +94724,7 @@ INSERT INTO `furniture` VALUES
 (90077,'picnic_blanket_yel','Yellow Picnic Blanket','s',3,3,0.01,1,0,1,3980,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,48082,'rug',0,3,3,NULL,'Yellow Picnic Blanket','Put on a picnic spread',NULL,0,NULL,1,1,0,0,1,0.01,'country','countryside',0,1,1,3980,'picnic_blanket_yel'),
 (90078,'picnic_pillow_yel','Yellow Picnic Pillow','s',1,1,0.5,0,1,0,3981,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,48082,'chair',0,1,1,NULL,'Yellow Picnic Pillow','Comfier than the ground!',NULL,0,NULL,1,0,1,0,0,0.5,'country','',0,1,1,3981,'picnic_pillow_yel'),
 (90079,'picnic_food1','Cheese Platter','s',1,1,1,0,0,0,3982,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,48082,'food',0,1,1,NULL,'Cheese Platter','Time for a snack?',NULL,0,NULL,1,0,0,0,0,1,'country','countryside',0,1,1,3982,'picnic_food1'),
-(90080,'note_tag','Stickie Pole','s',1,1,1,0,0,0,3983,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,52046,'other',2,1,1,NULL,'Stickie Pole','Put this in your room to allow others to leave you notes!',NULL,0,NULL,1,0,0,0,0,1,'extras','',0,0,0,3983,'note_tag'),
+(90080,'note_tag','Stickie Pole','s',1,1,1,0,0,0,3983,1,1,1,1,1,'sticky_pole',0,1,'0','0',0,0,0,0,1,52046,'other',2,1,1,NULL,'Stickie Pole','Put this in your room to allow others to leave you notes!',NULL,0,NULL,1,0,0,0,0,1,'extras','',0,0,0,3983,'note_tag'),
 (90081,'picnic_wfall','Wild Cascades','s',2,2,1,0,0,0,3984,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,48082,'other',0,2,2,NULL,'Wild Cascades','Let it run wild!',NULL,0,NULL,1,0,0,0,0,1,'country','countryside',0,1,1,3984,'picnic_wfall'),
 (90082,'picnic_blanket_blu','Blue Picnic Blanket','s',3,3,0.01,1,0,1,3985,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,48082,'rug',0,3,3,NULL,'Blue Picnic Blanket','Put on a picnic spread',NULL,0,NULL,1,1,0,0,1,0.01,'country','countryside',0,1,1,3985,'picnic_blanket_blu'),
 (90083,'picnic_food3','Picnic Refreshments','s',1,1,1,0,0,0,3986,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,48082,'food',0,1,1,NULL,'Picnic Refreshments','Cheers to a sunny day!',NULL,0,NULL,1,0,0,0,0,1,'country','countryside',0,1,1,3986,'picnic_food3'),
@@ -93994,7 +94973,7 @@ INSERT INTO `furniture` VALUES
 (493512,'pirate_dvdr2','Ship Edging 2','s',1,1,1.5,1,0,0,5208,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,56746,'divider',0,1,1,NULL,'Ship Edging 2','don\'t fall overboard',NULL,0,NULL,1,0,0,0,1,1.5,'pirates','',0,1,1,5208,'pirate_dvdr2'),
 (493612,'pirate_gate','Gate','s',1,1,0.000001,0,0,1,5214,1,1,1,1,1,'gate',0,2,'0','0',0,0,0,0,1,56746,'gate',0,1,1,NULL,'Gate','let your crew aboard',NULL,0,NULL,1,1,0,0,0,0.000001,'pirates','',0,1,1,5214,'pirate_gate'),
 (493712,'pirate_grate','Grate','s',2,2,0.000001,1,0,1,5226,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,56746,'other',0,2,2,NULL,'Grate','for holding prisoners',NULL,0,NULL,1,1,0,0,1,0.000001,'pirates','',0,1,1,5226,'pirate_grate'),
-(493812,'spacerent_room','spacerent_room name','s',1,1,0,1,0,1,5224,1,1,1,1,1,'default',0,3,'0','0',0,0,0,0,1,46773,'other',0,1,1,NULL,'spacerent_room name','spacerent_room desc',NULL,0,'room',1,1,0,0,1,0,'pirates',NULL,0,1,1,5224,'spacerent_room'),
+(493812,'spacerent_room','spacerent_room name','s',1,1,0,1,0,1,5224,1,1,1,1,1,'rentable_space',0,3,'0','0',0,0,0,0,1,46773,'other',0,1,1,NULL,'spacerent_room name','spacerent_room desc',NULL,0,'room',1,1,0,0,1,0,'pirates',NULL,0,1,1,5224,'spacerent_room'),
 (493912,'pirate_bottle_3','Glass Bottle 3','s',1,1,1,0,0,0,5199,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,56737,'other',0,1,1,NULL,'Glass Bottle 3','poof!',NULL,0,NULL,1,0,0,0,0,1,'pirates','',0,1,1,5199,'pirate_bottle_3'),
 (494012,'pirate_parrot','Pirate Talking Parrot','s',1,1,1,0,0,0,5210,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,56737,'other',0,1,1,NULL,'Pirate Talking Parrot','ask me a question',NULL,0,NULL,1,0,0,0,0,1,'pirates','',0,1,1,5210,'pirate_parrot'),
 (494112,'pirate_mast3grp','Group Upper Sail','s',1,1,4.7,1,0,0,5211,1,1,1,1,1,'gld_item',0,2,'0','0',0,0,0,0,1,46825,'other',0,1,1,NULL,'Group Upper Sail','catch the wind',NULL,0,NULL,17,0,0,0,1,4.7,'pirates','',0,1,1,5211,'pirate_mast3grp'),
@@ -94088,7 +95067,7 @@ INSERT INTO `furniture` VALUES
 (900116,'badge_display5','Badge Display Case','s',1,1,2.4,1,0,0,5017,1,1,1,1,1,'badge_display',0,1,'0','0',0,0,0,0,1,45615,'other',2,1,1,NULL,'Badge Display Case','Show off your favourite badge!',NULL,0,NULL,1,0,0,0,1,2.4,'display','',0,1,1,5017,'badge_display5'),
 (900117,'tile_stackmagic','Stack Magic Tile','s',1,1,0,1,0,0,5103,1,1,1,1,1,'stacktool',0,2,'0','0',0,0,0,0,1,70084,'other',0,1,1,NULL,'Stack Magic Tile','Defy the laws of physics stack items by placing them on the tile and setting the stack height! Tile can be reused in other stacks.',NULL,0,NULL,1,0,0,0,1,0,'extras','',0,1,1,5103,'tile_stackmagic'),
 (900118,'yttv1','Basic Video Set','s',2,1,0,0,0,0,5175,1,1,1,1,1,'television',0,1,'0','0',0,0,0,0,1,48082,'other',2,2,1,NULL,'Basic Video Set','Double click for video',NULL,0,NULL,1,0,0,0,0,0,'habbopalooza',NULL,0,0,0,5175,'yttv1'),
-(900119,'hblooza_spacerent5x5','Rental Space','s',5,5,0.0001,1,0,1,5172,1,1,1,1,1,'default',0,3,'0','0',0,0,0,0,1,46491,'other',0,5,5,NULL,'Rental Space','A little space of your own',NULL,0,NULL,1,1,0,0,1,0.0001,'habbopalooza','',0,1,1,5172,'hblooza_spacerent5x5'),
+(900119,'hblooza_spacerent5x5','Rental Space','s',5,5,0.0001,1,0,1,5172,1,1,1,1,1,'rentable_space',0,3,'0','0',0,0,0,0,1,46491,'other',0,5,5,NULL,'Rental Space','A little space of your own',NULL,0,NULL,1,1,0,0,1,0.0001,'habbopalooza','',0,1,1,5172,'hblooza_spacerent5x5'),
 (900120,'tile_stackmagic1','2x1 Stack Magic Tile','s',2,1,0,1,0,0,5180,1,1,1,1,1,'stacktool',0,2,'0','0',0,0,0,0,1,70084,'other',0,2,1,NULL,'2x1 Stack Magic Tile','Defy the laws of physics stack items by placing them on the tile and setting the stack height! Tile can be reused in other stacks.',NULL,0,NULL,1,0,0,0,1,0,'extras','',0,1,1,5180,'tile_stackmagic1'),
 (900121,'tile_stackmagic2','2x2 Stack Magic Tile','s',2,2,0,1,0,0,5181,1,1,1,1,1,'stacktool',0,2,'0','0',0,0,0,0,1,70084,'other',0,2,2,NULL,'2x2 Stack Magic Tile','Defy the laws of physics stack items by placing them on the tile and setting the stack height! Tile can be reused in other stacks.',NULL,0,NULL,1,0,0,0,1,0,'extras','',0,1,1,5181,'tile_stackmagic2'),
 (900122,'yttv2','Red Stackable Video TV','s',3,2,2.45,1,0,0,5174,1,1,1,1,1,'television',0,1,'0','0',0,0,0,0,1,52046,'other',4,3,2,NULL,'Red Stackable Video TV','Double click for video',NULL,0,NULL,1,0,0,0,1,2.45,'habbopalooza',NULL,0,1,1,5174,'yttv2'),
@@ -96001,8 +96980,8 @@ INSERT INTO `furniture` VALUES
 (111111115,'hblooza_tfnc_1','Multicoloured Stage Fence','s',1,1,0.000001,1,0,1,5132,1,1,1,1,1,'default',0,3,'0','0',0,0,0,0,0,0,NULL,0,1,1,NULL,NULL,NULL,NULL,0,NULL,1,0,0,0,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL),
 (111111116,'hblooza_stage2','','s',2,2,1,1,0,1,1116,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,0,0,NULL,0,1,1,NULL,NULL,NULL,NULL,0,NULL,1,0,0,0,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL),
 (111111117,'hblooza_stage1','','s',2,2,1,1,0,1,1117,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,0,0,NULL,0,1,1,NULL,NULL,NULL,NULL,0,NULL,1,0,0,0,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL),
-(111111118,'hblooza_spacerent6x6','Large Rental Space','s',6,6,0.0001,1,0,1,5155,1,1,1,1,1,'default',0,3,'0','0',0,0,0,0,1,46458,'other',0,6,6,NULL,'Large Rental Space','A little space of your own',NULL,0,NULL,1,1,0,0,1,0.0001,'habbopalooza','',0,1,1,5155,'hblooza_spacerent6x6'),
-(111111119,'hblooza_spacerent3x4','Rental Space','s',3,4,0.0001,1,0,1,5134,1,1,1,1,1,'default',0,3,'0','0',0,0,0,0,1,46458,'other',0,3,4,NULL,'Rental Space','A little space of your own',NULL,0,NULL,1,1,0,0,1,0.0001,'habbopalooza','',0,1,1,5134,'hblooza_spacerent3x4'),
+(111111118,'hblooza_spacerent6x6','Large Rental Space','s',6,6,0.0001,1,0,1,5155,1,1,1,1,1,'rentable_space',0,3,'0','0',0,0,0,0,1,46458,'other',0,6,6,NULL,'Large Rental Space','A little space of your own',NULL,0,NULL,1,1,0,0,1,0.0001,'habbopalooza','',0,1,1,5155,'hblooza_spacerent6x6'),
+(111111119,'hblooza_spacerent3x4','Rental Space','s',3,4,0.0001,1,0,1,5134,1,1,1,1,1,'rentable_space',0,3,'0','0',0,0,0,0,1,46458,'other',0,3,4,NULL,'Rental Space','A little space of your own',NULL,0,NULL,1,1,0,0,1,0.0001,'habbopalooza','',0,1,1,5134,'hblooza_spacerent3x4'),
 (111111120,'hblooza_sfnc_crnr','','s',1,1,0,1,0,1,1120,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,0,0,NULL,0,1,1,NULL,NULL,NULL,NULL,0,NULL,1,0,0,0,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL),
 (111111121,'hblooza_sfnc','','s',1,2,0,1,0,0,1121,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,0,0,NULL,0,1,1,NULL,NULL,NULL,NULL,0,NULL,1,0,0,0,NULL,NULL,NULL,NULL,0,NULL,NULL,NULL,NULL),
 (111111122,'hblooza_popcorn','Popcorn Stand','s',2,1,4.5,0,0,0,5130,1,1,1,1,1,'vendingmachine',0,1,'63','0',0,0,0,0,1,46347,'vending_machine',2,2,1,NULL,'Popcorn Stand','Get your popcorn here!',NULL,0,NULL,1,0,0,0,0,4.5,'habbopalooza','',0,1,1,5130,'hblooza_popcorn'),
@@ -96548,8 +97527,8 @@ INSERT INTO `furniture` VALUES
 (1000000524,'sfx_strange_echoes_1','Strange Echoes SFX','s',1,1,1,0,0,0,4802,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,48082,'sound_fx',0,1,1,NULL,'Strange Echoes SFX','Some sounds shouldn\'t be heard',NULL,0,NULL,1,0,0,0,0,1,'sfx','',0,1,1,4802,'sfx_strange_echoes_1'),
 (1000000525,'sfx_strange_echoes_3','Strange Echoes III SFX','s',1,1,1,0,0,0,4803,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,48082,'sound_fx',0,1,1,NULL,'Strange Echoes III SFX','This time it\'s personal',NULL,0,NULL,1,0,0,0,0,1,'sfx','',0,1,1,4803,'sfx_strange_echoes_3'),
 (1000000526,'pet_breeding_terrier','Baby Terrier Breeding Box','s',1,1,0,0,0,1,4825,1,1,1,1,1,'pet_breeding_box',0,3,'0','0',0,0,0,0,1,74526,'other',2,1,1,NULL,'Baby Terrier Breeding Box','Use this box to breed your Terriers',NULL,0,'3,10,25',1,1,0,0,0,0,'pet_accessories',NULL,0,1,1,4825,'pet_breeding_terrier'),
-(1000000527,'ny2013_res','New Year\'s Resolution 2013','s',1,1,1,0,0,0,4831,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,45508,'trophy',0,1,1,NULL,'New Year\'s Resolution 2013','What will your resolution be?',NULL,0,NULL,1,0,0,0,0,1,'xmas2012','',0,0,0,4831,'ny2013_res'),
-(1000000528,'ny2013_extrares','New Year\'s Resolution 2013','s',1,1,1,0,0,0,4832,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,45508,'trophy',0,1,1,NULL,'New Year\'s Resolution 2013','What will your resolution be?',NULL,0,NULL,1,0,0,0,0,1,'xmas2012','',0,1,1,4832,'ny2013_extrares'),
+(1000000527,'ny2013_res','New Year\'s Resolution 2013','s',1,1,1,0,0,0,4831,1,1,1,1,1,'achievement_resolution',0,4,'0','0',0,0,0,0,1,45508,'trophy',0,1,1,NULL,'New Year\'s Resolution 2013','What will your resolution be?',NULL,0,NULL,1,0,0,0,0,1,'xmas2012','',0,0,0,4831,'ny2013_res'),
+(1000000528,'ny2013_extrares','New Year\'s Resolution 2013','s',1,1,1,0,0,0,4832,1,1,1,1,1,'achievement_resolution',0,4,'0','0',0,0,0,0,1,45508,'trophy',0,1,1,NULL,'New Year\'s Resolution 2013','What will your resolution be?',NULL,0,NULL,1,0,0,0,0,1,'xmas2012','',0,1,1,4832,'ny2013_extrares'),
 (1000000529,'prizetrophy_cake*1','prizetrophy_cake_g','s',1,1,1,0,0,0,4855,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,45508,'trophy',0,1,1,'#ffffff,#FFDD3F,#ffffff,#ffffff,#ffffff','prizetrophy_cake_g','prizetrophy_cake_g',NULL,0,NULL,11,0,0,0,0,1,'trophies',NULL,0,1,1,4855,'prizetrophy_cake*1'),
 (1000000530,'prizetrophy_cake*2','prizetrophy_cake_s','s',1,1,1,0,0,0,4856,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,45508,'trophy',0,1,1,'#ffffff,#ffffff,#ffffff,#ffffff,#ffffff','prizetrophy_cake_s','prizetrophy_cake_s',NULL,0,NULL,11,0,0,0,0,1,'trophies',NULL,0,1,1,4856,'prizetrophy_cake*2'),
 (1000000531,'prizetrophy_cake*3','prizetrophy_cake_b','s',1,1,1,0,0,0,4857,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,45508,'trophy',0,1,1,'#ffffff,#996600,#ffffff,#ffffff,#ffffff','prizetrophy_cake_b','prizetrophy_cake_b',NULL,0,NULL,11,0,0,0,0,1,'trophies',NULL,0,1,1,4857,'prizetrophy_cake*3'),
@@ -96635,7 +97614,7 @@ INSERT INTO `furniture` VALUES
 (1000000611,'ads_clearasil_tile1','ads_clearasil_tile1 name','s',1,1,0.2,0,0,1,5119,1,1,1,1,1,'pressure_pad',0,4,'0','0',0,0,0,0,1,46279,'other',0,1,1,NULL,'ads_clearasil_tile1 name','ads_clearasil_tile1 desc',NULL,0,'157',1,1,0,0,0,0.2,'ad_sales','',0,0,0,5119,'ads_clearasil_tile1'),
 (1000000612,'tent_orange','Orange Tent','s',2,3,0.8,0,0,0,5121,1,1,1,1,1,'bed',0,2,'0','0',0,0,0,0,1,56737,'tent',0,2,3,NULL,'Orange Tent','Your own private campout',NULL,1,NULL,1,0,0,1,0,0.8,'habbopalooza','',0,1,1,5121,'tent_orange'),
 (1000000613,'hblooza_sign','Direction Sign','s',1,1,1,0,0,0,5170,1,1,1,1,1,'default',0,13,'0','0',0,0,0,0,1,46453,'other',0,1,1,NULL,'Direction Sign','This sign leads to enlightenment',NULL,0,NULL,1,0,0,0,0,1,'habbopalooza','',0,1,1,5170,'hblooza_sign'),
-(1000000614,'hblooza_spacerent7x7','Large Rental Space','s',7,7,0.000001,1,0,1,5171,1,1,1,1,1,'default',0,3,'0','0',0,0,0,0,1,46491,'other',0,7,7,NULL,'Large Rental Space','A little space of your own',NULL,0,NULL,1,1,0,0,1,0.000001,'habbopalooza','',0,1,1,5171,'hblooza_spacerent7x7'),
+(1000000614,'hblooza_spacerent7x7','Large Rental Space','s',7,7,0.000001,1,0,1,5171,1,1,1,1,1,'rentable_space',0,3,'0','0',0,0,0,0,1,46491,'other',0,7,7,NULL,'Large Rental Space','A little space of your own',NULL,0,NULL,1,1,0,0,1,0.000001,'habbopalooza','',0,1,1,5171,'hblooza_spacerent7x7'),
 (1000000615,'prizetrophy_hblooza*1','Habbo Palooza 2013','s',1,1,1,0,0,0,5177,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,46552,'trophy',0,1,1,'#FFDD3F,#ffffff,#ffffff','Habbo Palooza 2013','Gold',NULL,0,NULL,11,0,0,0,0,1,'trophies','',0,1,1,5177,'prizetrophy_hblooza*1'),
 (1000000616,'prizetrophy_hblooza*2','Habbo Palooza 2013','s',1,1,1,0,0,0,5178,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,46552,'trophy',0,1,1,'#ffffff,#ffffff,#ffffff','Habbo Palooza 2013','Silver',NULL,0,NULL,11,0,0,0,0,1,'trophies','',0,1,1,5178,'prizetrophy_hblooza*2'),
 (1000000617,'prizetrophy_hblooza*3','Habbo Palooza 2013','s',1,1,1,0,0,0,5179,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,46552,'trophy',0,1,1,'#996600,#ffffff,#ffffff','Habbo Palooza 2013','Bronze',NULL,0,NULL,11,0,0,0,0,1,'trophies','',0,1,1,5179,'prizetrophy_hblooza*3'),
@@ -96667,7 +97646,7 @@ INSERT INTO `furniture` VALUES
 (1000000643,'info_terminal_test','Forum Terminal','s',1,1,1,0,0,0,5370,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,50598,'other',2,1,1,NULL,'Forum Terminal','Double-click to open a forum.',NULL,0,NULL,1,0,0,0,0,1,'testing',NULL,0,0,1,5370,'info_terminal_test'),
 (1000000644,'talking_fridge','talking_fridge name','s',1,1,1,0,0,0,5371,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,45503,'other',2,1,1,NULL,'talking_fridge name','talking_fridge desc',NULL,0,NULL,1,0,0,0,0,1,'testing','',0,1,1,5371,'talking_fridge'),
 (1000000645,'telescopetest','telescopetest name','s',2,1,0,0,0,0,5372,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,46918,'other',0,2,1,NULL,'telescopetest name','telescopetest desc',NULL,0,NULL,1,0,0,0,0,0,'testing',NULL,0,1,1,5372,'telescopetest'),
-(1000000646,'test_spacerent','test_spacerent name','s',6,6,0,1,0,1,5373,1,1,1,1,1,'default',0,3,'0','0',0,0,0,0,1,46210,'other',0,6,6,NULL,'test_spacerent name','test_spacerent desc',NULL,0,NULL,1,1,0,0,1,0,'testing',NULL,0,1,1,5373,'test_spacerent'),
+(1000000646,'test_spacerent','test_spacerent name','s',6,6,0,1,0,1,5373,1,1,1,1,1,'rentable_space',0,3,'0','0',0,0,0,0,1,46210,'other',0,6,6,NULL,'test_spacerent name','test_spacerent desc',NULL,0,NULL,1,1,0,0,1,0,'testing',NULL,0,1,1,5373,'test_spacerent'),
 (1000000647,'guild_customized','Test guild custom furni','s',1,1,1,0,0,0,5374,1,1,1,1,1,'gld_item',0,1,'0','0',0,0,0,0,1,45503,'other',0,1,1,NULL,'Test guild custom furni','Testing guild colours and badge',NULL,0,NULL,1,0,0,0,0,1,'testing',NULL,0,1,1,5374,'guild_customized'),
 (1000000648,'test_effectswitch','test_effectswitch name','s',1,3,1,0,0,0,5375,1,1,1,1,1,'bed',0,2,'0','0',0,0,0,0,1,45503,'other',4,1,3,NULL,'test_effectswitch name','test_effectswitch desc',NULL,0,'93',1,0,0,1,0,1,'testing',NULL,0,1,1,5375,'test_effectswitch'),
 (1000000649,'test_cnd_not_hv_avtrs','test_cnd_not_hv_avtrs name','s',1,1,0.65,1,0,1,5376,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,48029,'wired',2,1,1,NULL,'test_cnd_not_hv_avtrs name','test_cnd_not_hv_avtrs desc',NULL,0,'14',1,1,0,0,1,0.65,'testing',NULL,0,1,1,5376,'test_cnd_not_hv_avtrs'),
@@ -96677,7 +97656,7 @@ INSERT INTO `furniture` VALUES
 (1000000653,'ytprojector','ytprojector name','s',3,3,0,0,0,0,5380,1,1,1,1,1,'television',0,1,'0','0',0,0,0,0,1,46957,'other',4,3,3,NULL,'ytprojector name','ytprojector desc',NULL,0,NULL,1,0,0,0,0,0,'testing',NULL,0,1,1,5380,'ytprojector'),
 (1000000654,'test_cnd_not_match_snap','test_cnd_not_match_snap name','s',1,1,0.65,1,0,1,5381,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,48029,'wired',2,1,1,NULL,'test_cnd_not_match_snap name','test_cnd_not_match_snap desc',NULL,0,'13',1,1,0,0,1,0.65,'testing',NULL,0,1,1,5381,'test_cnd_not_match_snap'),
 (1000000655,'testbot','testbot name','s',1,1,1,0,0,0,5382,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,45503,'other',0,1,1,NULL,'testbot name','testbot desc',NULL,0,NULL,1,0,0,0,0,1,'testing',NULL,0,1,1,5382,'testbot'),
-(1000000656,'ach_resolution_test','ach Resolution test','s',1,1,1,0,0,0,5383,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,45503,'trophy',0,1,1,NULL,'ach Resolution test','Ka-blam!',NULL,0,NULL,1,0,0,0,0,1,'testing',NULL,0,1,1,5383,'ach_resolution_test'),
+(1000000656,'ach_resolution_test','ach Resolution test','s',1,1,1,0,0,0,5383,1,1,1,1,1,'achievement_resolution',0,4,'0','0',0,0,0,0,1,45503,'trophy',0,1,1,NULL,'ach Resolution test','Ka-blam!',NULL,0,NULL,1,0,0,0,0,1,'testing',NULL,0,1,1,5383,'ach_resolution_test'),
 (1000000657,'test_bigtent','test_bigtent name','s',5,5,0,1,0,1,5384,1,1,1,1,1,'tent',0,2,'0','0',0,0,0,0,1,46049,'tent',0,5,5,NULL,'test_bigtent name','test_bigtent desc',NULL,0,NULL,1,1,0,0,1,0,'testing','',0,1,1,5384,'test_bigtent'),
 (1000000658,'test_cnd_not_in_team','test_cnd_not_in_team name','s',1,1,0.65,1,0,1,5385,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,48029,'wired',2,1,1,NULL,'test_cnd_not_in_team name','test_cnd_not_in_team desc',NULL,0,'17',1,1,0,0,1,0.65,'testing',NULL,0,1,1,5385,'test_cnd_not_in_team'),
 (1000000659,'icecream_stand','icecream_stand name','s',2,1,4,0,0,0,5386,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,47899,'other',2,2,1,NULL,'icecream_stand name','icecream_stand desc',NULL,0,NULL,1,0,0,0,0,4,'testing',NULL,0,1,1,5386,'icecream_stand'),
@@ -96724,7 +97703,7 @@ INSERT INTO `furniture` VALUES
 (1000000700,'statestoragetesting*9','statestoragetesting','s',1,1,0.99,0,1,0,5429,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,47612,'chair',0,1,1,'#FFFFFF,#E14218,#FFFFFF','statestoragetesting','',NULL,0,NULL,1,0,1,0,0,0.99,'testing',NULL,0,1,1,5429,'statestoragetesting*9'),
 (1000000701,'test_cnd_not_user_count','test_cnd_not_user_count name','s',1,1,0.65,1,0,1,5430,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,48029,'wired',0,1,1,NULL,'test_cnd_not_user_count name','test_cnd_not_user_count desc',NULL,0,'16',1,1,0,0,1,0.65,'testing',NULL,0,1,1,5430,'test_cnd_not_user_count'),
 (1000000702,'soundblock','soundblock name','s',1,1,1,0,0,0,5431,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,45503,'other',0,1,1,NULL,'soundblock name','soundblock desc',NULL,0,NULL,1,0,0,0,0,1,'testing',NULL,0,1,1,5431,'soundblock'),
-(1000000703,'testing_rentablespace','testing_rentablespace name','s',5,5,0,1,0,1,5432,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,46200,'other',0,5,5,NULL,'testing_rentablespace name','testing_rentablespace desc',NULL,0,NULL,1,1,0,0,1,0,'testing',NULL,0,1,1,5432,'testing_rentablespace'),
+(1000000703,'testing_rentablespace','testing_rentablespace name','s',5,5,0,1,0,1,5432,1,1,1,1,1,'rentable_space',0,2,'0','0',0,0,0,0,1,46200,'other',0,5,5,NULL,'testing_rentablespace name','testing_rentablespace desc',NULL,0,NULL,1,1,0,0,1,0,'testing',NULL,0,1,1,5432,'testing_rentablespace'),
 (1000000704,'test_festhotdog','test_festhotdog name','s',1,1,4,0,0,0,5433,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,46207,'other',0,1,1,NULL,'test_festhotdog name','test_festhotdog desc',NULL,0,NULL,1,0,0,0,0,4,'testing',NULL,0,1,1,5433,'test_festhotdog'),
 (1000000705,'random_teleport','random_teleport name','s',1,1,0,0,0,0,5434,1,1,1,1,1,'hopper',0,3,'0','0',0,0,0,0,1,45503,'teleport',2,1,1,NULL,'random_teleport name','random_teleport desc',NULL,0,'1,9',1,0,0,0,0,0,'testing','',0,1,1,5434,'random_teleport'),
 (1000000706,'soundblock_breakbeat','soundblock_breakbeat name','s',1,1,0.0001,0,0,1,5435,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,45503,'games',0,1,1,NULL,'soundblock_breakbeat name','soundblock_breakbeat desc',NULL,0,NULL,1,1,0,0,0,0.0001,'testing',NULL,0,1,1,5435,'soundblock_breakbeat'),
@@ -96776,7 +97755,7 @@ INSERT INTO `furniture` VALUES
 (1000000752,'prizetrophy_fballbrazil*1','Gold Football Trophy','s',1,1,1,0,0,0,5973,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,53081,'trophy',0,1,1,'#FFDD3F','Gold Football Trophy','No guts, no glory',NULL,0,NULL,11,0,0,0,0,1,'trophies',NULL,0,1,1,5973,'prizetrophy_fballbrazil*1'),
 (1000000753,'prizetrophy_fballbrazil*2','Silver Football Trophy','s',1,1,1,0,0,0,5974,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,53081,'trophy',0,1,1,'#ffffff','Silver Football Trophy','There\'s always next time',NULL,0,NULL,11,0,0,0,0,1,'trophies',NULL,0,1,1,5974,'prizetrophy_fballbrazil*2'),
 (1000000754,'prizetrophy_fballbrazil*3','Bronze Football Trophy','s',1,1,1,0,0,0,5975,1,1,1,1,1,'trophy',0,1,'0','0',0,0,0,0,1,53081,'trophy',0,1,1,'#996600','Bronze Football Trophy','Winning isn\'t everything',NULL,0,NULL,11,0,0,0,0,1,'trophies',NULL,0,1,1,5975,'prizetrophy_fballbrazil*3'),
-(1000000755,'gift_mysterytrophy','Mystery Trophy','s',1,1,1.2,1,0,0,5976,1,1,1,1,1,'default',0,1,'0','0',0,0,0,0,1,53081,'other',0,1,1,NULL,'Mystery Trophy','It contains one of the 3 existing Rare World Cup Trophies: Gold, Silver, Bronze',NULL,0,NULL,1,0,0,0,1,1.2,'gifts',NULL,0,1,1,5976,'gift_mysterytrophy'),
+(1000000755,'gift_mysterytrophy','Mystery Trophy','s',1,1,1.2,1,0,0,5976,1,1,1,1,1,'mystery_trophy',0,1,'0','0',0,0,0,0,1,53081,'other',0,1,1,NULL,'Mystery Trophy','It contains one of the 3 existing Rare World Cup Trophies: Gold, Silver, Bronze',NULL,0,NULL,1,0,0,0,1,1.2,'gifts',NULL,0,1,1,5976,'gift_mysterytrophy'),
 (1000000756,'hblooza14_pinata2','Coffee Stand Piñata','s',1,1,0.000001,0,0,1,5985,1,1,1,1,1,'crackable_egg',0,1,'0','0',0,0,0,0,1,53366,'other',0,1,1,NULL,'Coffee Stand Piñata','Orange you glad I\'m not pink?!',NULL,0,NULL,1,1,0,0,0,0.000001,'habbopalooza_2014','',0,1,1,5985,'hblooza14_pinata2'),
 (1000000757,'hblooza14_pinata1','Duck Piñata','s',1,1,0.000001,0,0,1,5990,1,1,1,1,1,'crackable_egg',0,1,'0','0',0,0,0,0,1,53366,'other',0,1,1,NULL,'Duck Piñata','I\'m blueeeee',NULL,0,NULL,1,1,0,0,0,0.000001,'habbopalooza_2014','',0,1,1,5990,'hblooza14_pinata1'),
 (1000000758,'hblooza14_pinata3','Carousel Horse Piñata','s',1,1,0.000001,0,0,1,6001,1,1,1,1,1,'crackable_egg',0,1,'0','0',0,0,0,0,1,53366,'other',0,1,1,NULL,'Carousel Horse Piñata','Oooh WHAT\'S INSIDE?',NULL,0,NULL,1,1,0,0,0,0.000001,'habbopalooza_2014','',0,1,1,6001,'hblooza14_pinata3'),
@@ -97015,9 +97994,9 @@ INSERT INTO `furniture` VALUES
 (1000000991,'clothing_polkadress','Polka Dot Dress','s',1,1,1,0,0,0,8612,1,1,1,1,1,'purchasable_clothing',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Polka Dot Dress','Polka dots - always fashionable.',NULL,0,'3517,3518',23,0,0,0,0,1,'easter_2016',NULL,0,1,1,8612,'clothing_polkadress'),
 (1000000992,'clothing_tuxoutfit','Posh Waiter Outfit','s',1,1,0.5,0,0,0,8613,1,1,1,1,1,'purchasable_clothing',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Posh Waiter Outfit','You can smell the starch.',NULL,0,'3503,3504,3505,3506,3507,3508',23,0,0,0,0,0.5,'easter_2016',NULL,0,1,1,8613,'clothing_tuxoutfit'),
 (1000000993,'clothing_rippedtop','Ripped Up Top','s',1,1,0.12,1,0,0,8614,1,1,1,1,1,'purchasable_clothing',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Ripped Up Top','Realistically rugged.',NULL,0,'3527,3530',23,0,0,0,1,0.12,'easter_2016',NULL,0,1,1,8614,'clothing_rippedtop'),
-(1000000994,'easter16_habberge7ltd','Efflorescent Habberge Egg','s',1,1,2,1,0,0,8615,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Efflorescent Habberge Egg','Smells totally wonderful inside.',NULL,0,NULL,1,0,0,0,1,2,'easter_2016',NULL,0,1,0,8615,'easter16_habberge7ltd'),
-(1000000995,'clothing_hipoutfit1','Bearded Hipster Outfit','s',1,1,0.5,0,0,0,8616,1,1,1,1,1,'purchasable_clothing',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Bearded Hipster Outfit','Flat whites and laptops.',NULL,0,'3342,3344,3531',23,0,0,0,0,0.5,'easter_2016',NULL,0,1,1,8616,'clothing_hipoutfit1');
+(1000000994,'easter16_habberge7ltd','Efflorescent Habberge Egg','s',1,1,2,1,0,0,8615,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Efflorescent Habberge Egg','Smells totally wonderful inside.',NULL,0,NULL,1,0,0,0,1,2,'easter_2016',NULL,0,1,0,8615,'easter16_habberge7ltd');
 INSERT INTO `furniture` VALUES
+(1000000995,'clothing_hipoutfit1','Bearded Hipster Outfit','s',1,1,0.5,0,0,0,8616,1,1,1,1,1,'purchasable_clothing',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Bearded Hipster Outfit','Flat whites and laptops.',NULL,0,'3342,3344,3531',23,0,0,0,0,0.5,'easter_2016',NULL,0,1,1,8616,'clothing_hipoutfit1'),
 (1000000996,'clothing_hipoutfit2','Spectacled Designer Outfit','s',1,1,0.5,0,0,0,8617,1,1,1,1,1,'purchasable_clothing',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Spectacled Designer Outfit','Seriously good hair.',NULL,0,'3499,3524,3528,3529,3484,3328',23,0,0,0,0,0.5,'easter_2016',NULL,0,1,1,8617,'clothing_hipoutfit2'),
 (1000000997,'clothing_camera','Paparazzi Camera','s',1,1,0.2,1,0,0,8618,1,1,1,1,1,'purchasable_clothing',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Paparazzi Camera','Follow the famous Habbos.',NULL,0,'3485',23,0,0,0,1,0.2,'easter_2016',NULL,0,1,1,8618,'clothing_camera'),
 (1000000998,'clothing_bedhair','Bed Hair','s',1,1,0.96,1,0,0,8619,1,1,1,1,1,'purchasable_clothing',0,2,'0','0',0,0,0,0,1,61703,'other',0,1,1,NULL,'Bed Hair','Smells as bad as it looks.',NULL,0,'3520',23,0,0,0,1,0.96,'easter_2016',NULL,0,1,1,8619,'clothing_bedhair'),
@@ -100801,9 +101780,9 @@ INSERT INTO `furniture` VALUES
 (1000004776,'bc_panel*49','Panel Block 49','s',2,1,2.01,1,0,0,12397,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#fdd97e,#ffffff,#ffffff,#ffffff,#fdd97e','Panel Block 49','bc_panel_49 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12397,'bc_panel*49'),
 (1000004777,'bc_panel*5','Panel Block 5','s',2,1,2.01,1,0,0,12398,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#e14218,#ffffff,#ffffff,#ffffff,#e14218','Panel Block 5','bc_panel_5 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12398,'bc_panel*5'),
 (1000004778,'bc_panel*50','Panel Block 50','s',2,1,2.01,1,0,0,12399,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#9abd00,#ffffff,#ffffff,#ffffff,#9abd00','Panel Block 50','bc_panel_50 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12399,'bc_panel*50'),
-(1000004779,'bc_panel*51','Panel Block 51','s',2,1,2.01,1,0,0,12400,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#dbf96f,#ffffff,#ffffff,#ffffff,#dbf96f','Panel Block 51','bc_panel_51 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12400,'bc_panel*51'),
-(1000004780,'bc_panel*52','Panel Block 52','s',2,1,2.01,1,0,0,12401,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#bafa00,#ffffff,#ffffff,#ffffff,#bafa00','Panel Block 52','bc_panel_52 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12401,'bc_panel*52');
+(1000004779,'bc_panel*51','Panel Block 51','s',2,1,2.01,1,0,0,12400,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#dbf96f,#ffffff,#ffffff,#ffffff,#dbf96f','Panel Block 51','bc_panel_51 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12400,'bc_panel*51');
 INSERT INTO `furniture` VALUES
+(1000004780,'bc_panel*52','Panel Block 52','s',2,1,2.01,1,0,0,12401,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#bafa00,#ffffff,#ffffff,#ffffff,#bafa00','Panel Block 52','bc_panel_52 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12401,'bc_panel*52'),
 (1000004781,'bc_panel*53','Panel Block 53','s',2,1,2.01,1,0,0,12402,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#00ba00,#ffffff,#ffffff,#ffffff,#00ba00','Panel Block 53','bc_panel_53 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12402,'bc_panel*53'),
 (1000004782,'bc_panel*54','Panel Block 54','s',2,1,2.01,1,0,0,12403,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#007900,#ffffff,#ffffff,#ffffff,#007900','Panel Block 54','bc_panel_54 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12403,'bc_panel*54'),
 (1000004783,'bc_panel*55','Panel Block 55','s',2,1,2.01,1,0,0,12404,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,70394,'other',0,2,1,'#ffffff,#2e632e,#ffffff,#ffffff,#ffffff,#2e632e','Panel Block 55','bc_panel_55 desc',NULL,0,'-0.5',1,0,0,0,1,2.01,'buildersclub',NULL,0,0,1,12404,'bc_panel*55'),
@@ -103287,8 +104266,8 @@ INSERT INTO `furniture` VALUES
 (1000007261,'clothing_r24_carnivalheadpiece','Carnival Headpiece','s',1,1,1,0,0,0,14991,1,1,1,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,71165,'other',0,1,1,NULL,'Carnival Headpiece','clothing_r24_carnivalheadpiece desc',NULL,0,'5486',23,0,0,0,0,1,'winter',NULL,0,1,1,14991,'clothing_r24_carnivalheadpiece'),
 (1000007262,'clothing_r24_revealingswimsuit','Revealing Swimsuit','s',1,1,1,0,0,0,14992,1,1,1,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,71165,'other',0,1,1,NULL,'Revealing Swimsuit','clothing_r24_revealingswimsuit desc',NULL,0,'5487, 5488',23,0,0,0,0,1,'winter',NULL,0,1,1,14992,'clothing_r24_revealingswimsuit'),
 (1000007263,'nft_h24_haf_frosty','Frosty Action Figure','s',1,1,1,0,0,0,14993,1,1,1,1,1,'default',0,5,'0','0',0,0,0,0,1,71218,'other',0,1,1,NULL,'Frosty Action Figure','nft_h24_haf_frosty desc',NULL,0,NULL,1,0,0,0,0,1,'nft2024',NULL,0,0,0,14993,'nft_h24_haf_frosty'),
-(1000007264,'china_c24_resolution2','Jade Lunar Challenge Statue','s',1,1,1,0,0,0,14994,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,71169,'trophy',0,1,1,NULL,'Jade Lunar Challenge Statue','china_c24_resolution2 desc',NULL,0,NULL,1,0,0,0,0,1,'asian',NULL,0,1,1,14994,'china_c24_resolution2'),
-(1000007265,'china_c24_resolution1','Lunar Challenge Statue','s',1,1,1,0,0,0,14995,1,1,1,1,1,'default',0,4,'0','0',0,0,0,0,1,71175,'trophy',0,1,1,NULL,'Lunar Challenge Statue','china_c24_resolution1 desc',NULL,0,NULL,1,0,0,0,0,1,'asian',NULL,0,0,1,14995,'china_c24_resolution1'),
+(1000007264,'china_c24_resolution2','Jade Lunar Challenge Statue','s',1,1,1,0,0,0,14994,1,1,1,1,1,'achievement_resolution',0,4,'0','0',0,0,0,0,1,71169,'trophy',0,1,1,NULL,'Jade Lunar Challenge Statue','china_c24_resolution2 desc',NULL,0,NULL,1,0,0,0,0,1,'asian',NULL,0,1,1,14994,'china_c24_resolution2'),
+(1000007265,'china_c24_resolution1','Lunar Challenge Statue','s',1,1,1,0,0,0,14995,1,1,1,1,1,'achievement_resolution',0,4,'0','0',0,0,0,0,1,71175,'trophy',0,1,1,NULL,'Lunar Challenge Statue','china_c24_resolution1 desc',NULL,0,NULL,1,0,0,0,0,1,'asian',NULL,0,0,1,14995,'china_c24_resolution1'),
 (1000007266,'nft_u24_heartcontainer','Heart Container','s',1,1,1,0,0,0,14996,1,1,1,1,1,'default',0,2,'0','0',0,0,0,0,1,72050,'other',0,1,1,NULL,'Heart Container','nft_u24_heartcontainer desc',NULL,0,NULL,1,0,0,0,0,1,'nft2024',NULL,0,1,1,14996,'nft_u24_heartcontainer'),
 (1000007267,'clothing_nftwinterblack','Yellow Ski Jacket','s',1,1,1,0,0,0,14997,1,1,1,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,71184,'other',0,1,1,NULL,'Yellow Ski Jacket','clothing_nftwinterblack desc',NULL,0,'5506,5507',23,0,0,0,0,1,'nft2024',NULL,0,0,0,14997,'clothing_nftwinterblack'),
 (1000007268,'clothing_nftwhitebeanie','White Ski Beanie','s',1,1,1,0,0,0,14998,1,1,1,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,71184,'other',0,1,1,NULL,'White Ski Beanie','clothing_nftwhitebeanie desc',NULL,0,'5510',23,0,0,0,0,1,'nft2024',NULL,0,0,0,14998,'clothing_nftwhitebeanie'),
@@ -104568,9 +105547,9 @@ INSERT INTO `furniture` VALUES
 (1000009148,'clothing_nftledbracelet','LED Bracelet','s',1,1,1,0,0,0,18744,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,75066,'other',0,1,1,NULL,'LED Bracelet','clothing_nftledbracelet desc',NULL,0,'6445,6446',23,0,0,0,0,1,'nft2026',NULL,0,0,0,18744,'clothing_nftledbracelet'),
 (1000009149,'clothing_nftledhorns','LED Horns','s',1,1,1,0,0,0,18745,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,75066,'other',0,1,1,NULL,'LED Horns','clothing_nftledhorns desc',NULL,0,'6443,6444',23,0,0,0,0,1,'nft2026',NULL,0,0,0,18745,'clothing_nftledhorns'),
 (1000009150,'clothing_nftlittlemonkey','Mini Shoulder Monkey','s',1,1,1,0,0,0,18802,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,75185,'other',0,1,1,NULL,'Mini Shoulder Monkey','clothing_nftlittlemonkey desc',NULL,0,'6487',23,0,0,0,0,1,'nft2026',NULL,0,0,0,18802,'clothing_nftlittlemonkey'),
-(1000009151,'clothing_nftmayhair1','Big Bouffant Hair','s',1,1,1,0,0,0,18746,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,75066,'other',0,1,1,NULL,'Big Bouffant Hair','clothing_nftmayhair1 desc',NULL,0,'6465',23,0,0,0,0,1,'nft2026',NULL,0,0,0,18746,'clothing_nftmayhair1'),
-(1000009152,'clothing_nftmayhair2','Spiky Mullet','s',1,1,1,0,0,0,18747,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,75066,'other',0,1,1,NULL,'Spiky Mullet','clothing_nftmayhair2 desc',NULL,0,'6466',23,0,0,0,0,1,'nft2026',NULL,0,0,0,18747,'clothing_nftmayhair2');
+(1000009151,'clothing_nftmayhair1','Big Bouffant Hair','s',1,1,1,0,0,0,18746,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,75066,'other',0,1,1,NULL,'Big Bouffant Hair','clothing_nftmayhair1 desc',NULL,0,'6465',23,0,0,0,0,1,'nft2026',NULL,0,0,0,18746,'clothing_nftmayhair1');
 INSERT INTO `furniture` VALUES
+(1000009152,'clothing_nftmayhair2','Spiky Mullet','s',1,1,1,0,0,0,18747,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,75066,'other',0,1,1,NULL,'Spiky Mullet','clothing_nftmayhair2 desc',NULL,0,'6466',23,0,0,0,0,1,'nft2026',NULL,0,0,0,18747,'clothing_nftmayhair2'),
 (1000009153,'clothing_nftmayhair3','Tight Curls','s',1,1,1,0,0,0,18748,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,75066,'other',0,1,1,NULL,'Tight Curls','clothing_nftmayhair3 desc',NULL,0,'6467',23,0,0,0,0,1,'nft2026',NULL,0,0,0,18748,'clothing_nftmayhair3'),
 (1000009154,'clothing_nftmduckhat','Habbo Duck Hat','s',1,1,1,0,0,0,18676,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,74965,'other',0,1,1,NULL,'Habbo Duck Hat','clothing_nftmduckhat desc',NULL,0,'6413',23,0,0,0,0,1,'nftmerch',NULL,0,0,0,18676,'clothing_nftmduckhat'),
 (1000009155,'clothing_nftmerryxmasprint','Merry Xmas Print','s',1,1,1,0,0,0,18177,0,0,0,1,1,'purchasable_clothing',0,1,'0','0',0,0,0,0,1,74426,'other',0,1,1,NULL,'Merry Xmas Print','clothing_nftmerryxmasprint desc',NULL,0,'6282',23,0,0,0,0,1,'nft2025',NULL,0,0,0,18177,'clothing_nftmerryxmasprint'),
@@ -108785,22 +109764,22 @@ INSERT INTO `moderation_topic_actions` VALUES
 (11,3,'mods','stealing_accounts_or_furni','','ban',0,2678400,0,0),
 (12,4,'mods_till_logout','bullying','Do not bully, harass, or abuse other users; avoid violent or aggressive behaviour.','alert',0,0,0,0),
 (13,4,'mods','habbo_name','Do not create a username with an offensive name that is insulting, racist, harassing, or generally objectionable.','ban',0,2678400,0,0),
-(14,4,'auto_reply','swearing','This CFH has been deemed a non-emergency. Please use the ignore feature, swearing is not moderated on Habboon.','alert',0,0,0,0),
+(14,4,'auto_reply','swearing','This CFH has been deemed a non-emergency. Please use the ignore feature, swearing is not moderated on this hotel.','alert',0,0,0,0),
 (15,4,'mods_till_logout','drugs_promotion','','alert',0,0,0,0),
-(16,4,'auto_reply','gambling','This CFH has been deemed a non-emergency. Gambling is allowed on Habboon.com','',0,0,0,0),
-(17,4,'mods','staff_impersonation','Do not pretend to be a representative of Habboon Hotel or claim to have their powers.','alert',0,0,0,0),
-(18,4,'auto_reply','minors_access','This CFH has been deemed a non-emergency. Minors are allowed on Habboon as long as they follow the rules.','',0,0,0,0),
+(16,4,'auto_reply','gambling','This CFH has been deemed a non-emergency. Gambling is allowed on this hotel','',0,0,0,0),
+(17,4,'mods','staff_impersonation','Do not pretend to be a representative of this hotel Hotel or claim to have their powers.','alert',0,0,0,0),
+(18,4,'auto_reply','minors_access','This CFH has been deemed a non-emergency. Minors are allowed on this hotel as long as they follow the rules.','',0,0,0,0),
 (19,5,'mods_till_logout','hate_speech','','alert',0,0,0,0),
 (20,5,'mods_till_logout','violent_roleplay','','alert',0,0,0,0),
 (21,5,'mods','self_threatening','','alert',0,0,0,0),
 (22,6,'mods_till_logout','flooding','Do not excessively repeat identical or similar statements (flooding).','mute',1,0,0,0),
 (23,6,'auto_reply','door_blocking','This CFH has been deemed a non-emergency. Please ask the room owner to kick the person from the room.','kick',0,0,0,0),
-(29,6,'mods','raids','Users are to not participate in any raids, including mass flooding across Habboon services.','kick',0,0,0,0),
+(29,6,'mods','raids','Users are to not participate in any raids, including mass flooding across this hotel services.','kick',0,0,0,0),
 (31,1,'mods','sexually_inappropiate_behaviour','Users are to not participate in any sexual, inappropriate, or generally objective acts towards other users without their prior consent.','alert',0,0,0,0),
-(32,3,'auto_reply','hacking_scamming_tricks','This CFH has been deemed a non-emergency. Please report this activity with video evidence via BoonForums.com.','',0,0,0,0),
-(33,3,'auto_reply','fraud','This CFH has been deemed a non-emergency. Please report this activity with video evidence via BoonForums.com.','',0,0,0,0),
+(32,3,'auto_reply','hacking_scamming_tricks','This CFH has been deemed a non-emergency. Please report this activity with video evidence.','',0,0,0,0),
+(33,3,'auto_reply','fraud','This CFH has been deemed a non-emergency. Please report this activity with video evidence.','',0,0,0,0),
 (34,4,'mods','inappropiate_room_group_event','Do not create a group with an offensive name that is insulting, racist, harassing, or generally objectionable.','alert',0,0,0,0),
-(35,6,'mods','scripting','Users are to not participate in any scripting, hacking or malicious acts against users or Habboon services.','ban',0,2678400,0,0),
+(35,6,'mods','scripting','Users are to not participate in any scripting, hacking or malicious acts against users or this hotel services.','ban',0,2678400,0,0),
 (36,1,'mods','sex_links','Users are to not participate in any sexual, inappropriate, or generally objective acts towards other users without their prior consent.','alert',0,0,0,0);
 /*!40000 ALTER TABLE `moderation_topic_actions` ENABLE KEYS */;
 UNLOCK TABLES;
@@ -108839,6 +109818,22 @@ INSERT INTO `mystery_box_prizes` VALUES
 (22,45291,5),
 (23,45301,5);
 /*!40000 ALTER TABLE `mystery_box_prizes` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `mystery_trophy_prizes`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `mystery_trophy_prizes` WRITE;
+/*!40000 ALTER TABLE `mystery_trophy_prizes` DISABLE KEYS */;
+INSERT INTO `mystery_trophy_prizes` VALUES
+('prizetrophy_fballbrazil*1',1),
+('prizetrophy_fballbrazil*2',1),
+('prizetrophy_fballbrazil*3',1);
+/*!40000 ALTER TABLE `mystery_trophy_prizes` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -108886,6 +109881,38 @@ COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 
 --
+-- Dumping data for table `campaign_daily_offers`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `campaign_daily_offers` WRITE;
+/*!40000 ALTER TABLE `campaign_daily_offers` DISABLE KEYS */;
+/*!40000 ALTER TABLE `campaign_daily_offers` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `daily_quests`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `daily_quests` WRITE;
+/*!40000 ALTER TABLE `daily_quests` DISABLE KEYS */;
+INSERT INTO `daily_quests` VALUES
+(182,1),
+(183,1),
+(184,1),
+(185,1),
+(186,0),
+(187,0),
+(188,0);
+/*!40000 ALTER TABLE `daily_quests` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
 -- Dumping data for table `quests`
 --
 
@@ -108928,28 +109955,35 @@ INSERT INTO `quests` VALUES
 (133,NULL,'explore',16,17,2199,'ROLLERSKATE','MAIN_CHAIN',1,10,'',0,NULL,NULL),
 (142,4,'xmas2012_30',0,19,4,'add_25_friends','MAIN_CHAIN',1,0,'',0,NULL,0),
 (143,4,'xmas2012_1',1,20,10,'wave_10_users','MAIN_CHAIN',1,0,'',0,NULL,86400),
-(144,4,'xmas2012_2',2,21,10,'blow_kiss','MAIN_CHAIN',1,0,'',0,86400,172800),
-(145,4,'xmas2012_3',3,22,1,'wear_hat','MAIN_CHAIN',1,0,'',0,172800,259200),
-(146,4,'xmas2012_4',4,23,1,'dance_with_others','MAIN_CHAIN',1,0,'',0,259200,345600),
-(147,4,'xmas2012_5',5,24,5,'gift_others','MAIN_CHAIN',1,0,'',0,345600,432000),
-(148,4,'xmas2012_6',6,25,1378,'its_snowing','MAIN_CHAIN',1,0,'',0,432000,518400),
-(149,4,'xmas2012_7',7,27,5,'pass_coffee','MAIN_CHAIN',1,0,'',0,518400,518400),
-(150,4,'xmas2012_8',8,28,5,'wave_reindeer','MAIN_CHAIN',1,0,'',0,604800,691200),
-(151,4,'xmas2012_9',9,23,1,'place_tree','MAIN_CHAIN',1,0,'',0,691200,777600),
-(152,4,'xmas2012_10',10,23,100,'dance','MAIN_CHAIN',1,0,'',0,777600,NULL),
-(156,4,'xmas2012_11',11,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(157,4,'xmas2012_12',12,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(158,4,'xmas2012_13',13,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(159,4,'xmas2012_14',14,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(160,4,'xmas2012_15',15,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(161,4,'xmas2012_16',16,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(162,4,'xmas2012_17',17,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(163,4,'xmas2012_18',18,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(164,4,'xmas2012_19',19,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
-(165,4,'xmas2012_20',20,0,0,'placeholder','MAIN_CHAIN',1,10,'',0,NULL,0),
+(144,4,'xmas2012_2',2,21,10,'blow_kiss','MAIN_CHAIN',2,0,'',0,86400,172800),
+(145,4,'xmas2012_3',3,22,1,'wear_hat','MAIN_CHAIN',3,0,'',0,172800,259200),
+(146,4,'xmas2012_4',4,23,1,'dance_with_others','MAIN_CHAIN',4,0,'',0,259200,345600),
+(147,4,'xmas2012_5',5,24,5,'gift_others','MAIN_CHAIN',5,0,'',0,345600,432000),
+(148,4,'xmas2012_6',6,25,1378,'its_snowing','MAIN_CHAIN',6,0,'',0,432000,518400),
+(149,4,'xmas2012_7',7,27,5,'pass_coffee','MAIN_CHAIN',7,0,'',0,518400,518400),
+(150,4,'xmas2012_8',8,28,5,'wave_reindeer','MAIN_CHAIN',8,0,'',0,604800,691200),
+(151,4,'xmas2012_9',9,23,1,'place_tree','MAIN_CHAIN',9,0,'',0,691200,777600),
+(152,4,'xmas2012_10',10,23,100,'dance','MAIN_CHAIN',10,0,'',0,777600,NULL),
+(156,4,'xmas2012_11',11,0,0,'placeholder','MAIN_CHAIN',11,10,'',0,NULL,0),
+(157,4,'xmas2012_12',12,0,0,'placeholder','MAIN_CHAIN',12,10,'',0,NULL,0),
+(158,4,'xmas2012_13',13,0,0,'placeholder','MAIN_CHAIN',13,10,'',0,NULL,0),
+(159,4,'xmas2012_14',14,0,0,'placeholder','MAIN_CHAIN',14,10,'',0,NULL,0),
+(160,4,'xmas2012_15',15,0,0,'placeholder','MAIN_CHAIN',15,10,'',0,NULL,0),
+(161,4,'xmas2012_16',16,0,0,'placeholder','MAIN_CHAIN',16,10,'',0,NULL,0),
+(162,4,'xmas2012_17',17,0,0,'placeholder','MAIN_CHAIN',17,10,'',0,NULL,0),
+(163,4,'xmas2012_18',18,0,0,'placeholder','MAIN_CHAIN',18,10,'',0,NULL,0),
+(164,4,'xmas2012_19',19,0,0,'placeholder','MAIN_CHAIN',19,10,'',0,NULL,0),
+(165,4,'xmas2012_20',20,0,0,'placeholder','MAIN_CHAIN',20,10,'',0,NULL,0),
 (166,4,'xmas2012_21',0,0,0,'','MAIN_CHAIN',1,10,'',0,NULL,0),
-(180,4,'xmas2012_22',22,17,45207,'find_fire','MAIN_CHAIN',1,0,'',0,1814400,NULL),
-(181,4,'xmas2012_23',23,29,300,'party','MAIN_CHAIN',1,0,'',0,NULL,0);
+(180,4,'xmas2012_22',22,17,45207,'find_fire','MAIN_CHAIN',22,0,'',0,1814400,NULL),
+(181,4,'xmas2012_23',23,29,300,'party','MAIN_CHAIN',23,0,'',0,NULL,0),
+(182,NULL,'daily',1,12,1,'DANCE','MAIN_CHAIN',1,20,'',0,NULL,NULL),
+(183,NULL,'daily',2,16,1,'BADGE1','MAIN_CHAIN',1,20,'',0,NULL,NULL),
+(184,NULL,'daily',3,11,1,'RESPECT1','MAIN_CHAIN',1,20,'',0,NULL,NULL),
+(185,NULL,'daily',4,14,3,'CHANGELOOK1','MAIN_CHAIN',1,20,'',0,NULL,NULL),
+(186,NULL,'daily',5,8,10,'EXPLORE','MAIN_CHAIN',1,20,'',0,NULL,NULL),
+(187,NULL,'daily',6,10,3,'FRIEND1','MAIN_CHAIN',1,20,'',0,NULL,NULL),
+(188,NULL,'daily',7,14,3,'CHANGELOOK2','MAIN_CHAIN',1,20,'',0,NULL,NULL);
 /*!40000 ALTER TABLE `quests` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -109013,6 +110047,23 @@ LOCK TABLES `recycler_settings` WRITE;
 INSERT INTO `recycler_settings` VALUES
 (1,1,8,10,10);
 /*!40000 ALTER TABLE `recycler_settings` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `rentable_space_terms`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `rentable_space_terms` WRITE;
+/*!40000 ALTER TABLE `rentable_space_terms` DISABLE KEYS */;
+INSERT INTO `rentable_space_terms` VALUES
+(900119,0,15,NULL,86400,0,0),
+(111111118,0,20,NULL,86400,0,0),
+(111111119,0,10,NULL,86400,0,0),
+(1000000614,0,25,NULL,86400,0,0);
+/*!40000 ALTER TABLE `rentable_space_terms` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -109103,6 +110154,117 @@ INSERT INTO `reward_track_prizes` VALUES
 ('introduction','track_champ',50,4,'ACH_RewardTracksCompleted1','',1,0,1),
 ('introduction','track_champ_premium',200,4,'ACH_RewardTracksCompleted2','',1,1,2);
 /*!40000 ALTER TABLE `reward_track_prizes` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `resolution_achievements`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `resolution_achievements` WRITE;
+/*!40000 ALTER TABLE `resolution_achievements` DISABLE KEYS */;
+INSERT INTO `resolution_achievements` VALUES
+('ach_resolution_test','ACH_AllTimeHotelPresence'),
+('ach_resolution_test','ACH_BattleBallPlayer'),
+('ach_resolution_test','ACH_CameraPhotoCount'),
+('ach_resolution_test','ACH_FriendListSize'),
+('ach_resolution_test','ACH_GiftGiver'),
+('ach_resolution_test','ACH_Login'),
+('ach_resolution_test','ACH_PetFeeding'),
+('ach_resolution_test','ACH_PetLover'),
+('ach_resolution_test','ACH_PetRespectGiver'),
+('ach_resolution_test','ACH_RespectEarned'),
+('ach_resolution_test','ACH_RespectGiven'),
+('ach_resolution_test','ACH_RoomDecoFloor'),
+('ach_resolution_test','ACH_RoomDecoFurniCount'),
+('ach_resolution_test','ACH_RoomDecoLandscape'),
+('ach_resolution_test','ACH_RoomDecoWallpaper'),
+('ach_resolution_test','ACH_RoomEntry'),
+('china_c24_resolution1','ACH_AllTimeHotelPresence'),
+('china_c24_resolution1','ACH_BattleBallPlayer'),
+('china_c24_resolution1','ACH_CameraPhotoCount'),
+('china_c24_resolution1','ACH_FriendListSize'),
+('china_c24_resolution1','ACH_GiftGiver'),
+('china_c24_resolution1','ACH_Login'),
+('china_c24_resolution1','ACH_PetFeeding'),
+('china_c24_resolution1','ACH_PetLover'),
+('china_c24_resolution1','ACH_PetRespectGiver'),
+('china_c24_resolution1','ACH_RespectEarned'),
+('china_c24_resolution1','ACH_RespectGiven'),
+('china_c24_resolution1','ACH_RoomDecoFloor'),
+('china_c24_resolution1','ACH_RoomDecoFurniCount'),
+('china_c24_resolution1','ACH_RoomDecoLandscape'),
+('china_c24_resolution1','ACH_RoomDecoWallpaper'),
+('china_c24_resolution1','ACH_RoomEntry'),
+('china_c24_resolution2','ACH_AllTimeHotelPresence'),
+('china_c24_resolution2','ACH_BattleBallPlayer'),
+('china_c24_resolution2','ACH_CameraPhotoCount'),
+('china_c24_resolution2','ACH_FriendListSize'),
+('china_c24_resolution2','ACH_GiftGiver'),
+('china_c24_resolution2','ACH_Login'),
+('china_c24_resolution2','ACH_PetFeeding'),
+('china_c24_resolution2','ACH_PetLover'),
+('china_c24_resolution2','ACH_PetRespectGiver'),
+('china_c24_resolution2','ACH_RespectEarned'),
+('china_c24_resolution2','ACH_RespectGiven'),
+('china_c24_resolution2','ACH_RoomDecoFloor'),
+('china_c24_resolution2','ACH_RoomDecoFurniCount'),
+('china_c24_resolution2','ACH_RoomDecoLandscape'),
+('china_c24_resolution2','ACH_RoomDecoWallpaper'),
+('china_c24_resolution2','ACH_RoomEntry'),
+('ny2013_extrares','ACH_AllTimeHotelPresence'),
+('ny2013_extrares','ACH_BattleBallPlayer'),
+('ny2013_extrares','ACH_CameraPhotoCount'),
+('ny2013_extrares','ACH_FriendListSize'),
+('ny2013_extrares','ACH_GiftGiver'),
+('ny2013_extrares','ACH_Login'),
+('ny2013_extrares','ACH_PetFeeding'),
+('ny2013_extrares','ACH_PetLover'),
+('ny2013_extrares','ACH_PetRespectGiver'),
+('ny2013_extrares','ACH_RespectEarned'),
+('ny2013_extrares','ACH_RespectGiven'),
+('ny2013_extrares','ACH_RoomDecoFloor'),
+('ny2013_extrares','ACH_RoomDecoFurniCount'),
+('ny2013_extrares','ACH_RoomDecoLandscape'),
+('ny2013_extrares','ACH_RoomDecoWallpaper'),
+('ny2013_extrares','ACH_RoomEntry'),
+('ny2013_res','ACH_AllTimeHotelPresence'),
+('ny2013_res','ACH_BattleBallPlayer'),
+('ny2013_res','ACH_CameraPhotoCount'),
+('ny2013_res','ACH_FriendListSize'),
+('ny2013_res','ACH_GiftGiver'),
+('ny2013_res','ACH_Login'),
+('ny2013_res','ACH_PetFeeding'),
+('ny2013_res','ACH_PetLover'),
+('ny2013_res','ACH_PetRespectGiver'),
+('ny2013_res','ACH_RespectEarned'),
+('ny2013_res','ACH_RespectGiven'),
+('ny2013_res','ACH_RoomDecoFloor'),
+('ny2013_res','ACH_RoomDecoFurniCount'),
+('ny2013_res','ACH_RoomDecoLandscape'),
+('ny2013_res','ACH_RoomDecoWallpaper'),
+('ny2013_res','ACH_RoomEntry');
+/*!40000 ALTER TABLE `resolution_achievements` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `resolution_furniture`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `resolution_furniture` WRITE;
+/*!40000 ALTER TABLE `resolution_furniture` DISABLE KEYS */;
+INSERT INTO `resolution_furniture` VALUES
+('ach_resolution_test',30,1),
+('china_c24_resolution1',30,1),
+('china_c24_resolution2',30,1),
+('ny2013_extrares',30,1),
+('ny2013_res',30,1);
+/*!40000 ALTER TABLE `resolution_furniture` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -109495,6 +110657,8 @@ INSERT INTO `role_permissions` VALUES
 (2,'command.unload'),
 (2,'command.unmute'),
 (2,'command.userinfo'),
+(2,'helper.chat_reviews'),
+(2,'helper.tool'),
 (2,'moderation.alert'),
 (2,'moderation.ban.soft'),
 (2,'moderation.caution'),
@@ -109591,6 +110755,8 @@ INSERT INTO `role_permissions` VALUES
 (3,'command.unload'),
 (3,'command.unmute'),
 (3,'command.userinfo'),
+(3,'helper.chat_reviews'),
+(3,'helper.tool'),
 (3,'moderation.alert'),
 (3,'moderation.ban.soft'),
 (3,'moderation.caution'),
@@ -109694,6 +110860,8 @@ INSERT INTO `role_permissions` VALUES
 (4,'command.update_bans'),
 (4,'command.update_filter'),
 (4,'command.userinfo'),
+(4,'helper.chat_reviews'),
+(4,'helper.tool'),
 (4,'moderation.alert'),
 (4,'moderation.ban.soft'),
 (4,'moderation.ip_ban'),
@@ -109813,6 +110981,8 @@ INSERT INTO `role_permissions` VALUES
 (5,'command.update_tickets'),
 (5,'command.update_vouchers'),
 (5,'command.userinfo'),
+(5,'helper.chat_reviews'),
+(5,'helper.tool'),
 (5,'moderation.alert'),
 (5,'moderation.ban.soft'),
 (5,'moderation.ip_ban'),
@@ -109943,6 +111113,8 @@ INSERT INTO `role_permissions` VALUES
 (6,'command.update_tickets'),
 (6,'command.update_vouchers'),
 (6,'command.userinfo'),
+(6,'helper.chat_reviews'),
+(6,'helper.tool'),
 (6,'moderation.alert'),
 (6,'moderation.ban.soft'),
 (6,'moderation.ip_ban'),
@@ -110081,6 +111253,8 @@ INSERT INTO `role_permissions` VALUES
 (7,'command.update_tickets'),
 (7,'command.update_vouchers'),
 (7,'command.userinfo'),
+(7,'helper.chat_reviews'),
+(7,'helper.tool'),
 (7,'moderation.alert'),
 (7,'moderation.ban.soft'),
 (7,'moderation.ip_ban'),
@@ -110258,6 +111432,8 @@ INSERT INTO `role_permissions` VALUES
 (8,'group.delete_limit_override'),
 (8,'group.delete_override'),
 (8,'group.management_override'),
+(8,'helper.chat_reviews'),
+(8,'helper.tool'),
 (8,'housekeeping.access'),
 (8,'housekeeping.alert'),
 (8,'housekeeping.economy'),
@@ -110461,6 +111637,8 @@ INSERT INTO `role_permissions` VALUES
 (9,'group.delete_limit_override'),
 (9,'group.delete_override'),
 (9,'group.management_override'),
+(9,'helper.chat_reviews'),
+(9,'helper.tool'),
 (9,'housekeeping.access'),
 (9,'housekeeping.alert'),
 (9,'housekeeping.economy'),
@@ -110616,6 +111794,32 @@ COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 
 --
+-- Dumping data for table `room_competition_furniture`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `room_competition_furniture` WRITE;
+/*!40000 ALTER TABLE `room_competition_furniture` DISABLE KEYS */;
+/*!40000 ALTER TABLE `room_competition_furniture` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `room_competitions`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `room_competitions` WRITE;
+/*!40000 ALTER TABLE `room_competitions` DISABLE KEYS */;
+INSERT INTO `room_competitions` VALUES
+(1,'africaDesert',7,1,5,'',0);
+/*!40000 ALTER TABLE `room_competitions` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
 -- Dumping data for table `room_models`
 --
 
@@ -110661,7 +111865,8 @@ INSERT INTO `room_models` VALUES
 ('model_wl',10,5,0,2,'xx3333333333xxxxxxxxxxxxxxxxxxxx\r\nxx3333333333xxxxxxxxxxxxxxxxxxxx\r\nxx3333333333xxxxxxxxxxxxxxxxxxxx\r\nxx3333333333211111111111111111xx\r\nxx3333333333211111111111111111xx\r\nxx3333333333xx1111111111111111xx\r\nxx3333333333xx1111111111111111xx\r\nxx3333333333211111111111111111xx\r\nxx3333333333211111111111111111xx\r\nxx3333333333xxxx11111111111111xx\r\nxx3333333333xxxx11111111111111xx\r\nxx3333333333xxxx1111111111xxxxxx\r\nxxxxxxxxxxxxxxxx1111111111xxxxxx\r\nxxxxxxxxxxxxxxxx0000000000xxxxxx\r\nxxxxx0000xxxxxxx0000000000xxxxxx\r\nxxxxx0000xxxxxxx0000000000xxxxxx\r\nxxxxxxxxxxxxxxxx0000000000xxxxxx\r\nxxxxxxxxxxxxxxxx0000000000xxxxxx\r\n000000xxxx0000000000000000xxxxxx\r\n000000xxxx0000000000000000xxxxxx\r\n000000xxxx0000000000000000xxxxxx\r\n000000xxxx0000000000000000xxxxxx\r\n000000xxxx0000000000000000xxxxxx\r\n000000xxxx0000000000000000xxxxxx\r\n00000000000000000000000000xxxxxx\r\n00000000000000000000000000xxxxxx\r\n0000000000000000000000xxxxxxxxxx\r\n0000000000000000000000xxxxxxxxxx\r\nxxxxxx00xxxxxx00000000xxxxxxxxxx\r\nxxxxxx0000000000000000xxxxxxxxxx\r\nxxxxxx0000000000000000xxxxxxxxxx\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',0,NULL,0,-1,1,0,0,0),
 ('model_x',0,12,0,2,'xxxxxxxxxxxxxxxxxxxx\r\nx000000000000000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nxxx00xxx0000xxx00xxx\r\nx000000x0000x000000x\r\nx000000x0000x000000x\r\nx000000x0000x000000x\r\nx000000x0000x000000x\r\n0000000x0000x000000x\r\nx000000x0000x000000x\r\nx000000x0000x000000x\r\nx000000x0000x000000x\r\nx000000x0000x000000x\r\nx000000x0000x000000x\r\nx000000xxxxxx000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nx000000000000000000x\r\nxxxxxxxxxxxxxxxxxxxx',2,NULL,0,-1,1,0,0,0),
 ('model_y',0,3,0,2,'xxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\nx00000000xx0000000000xx0000x\r\nx00000000xx0000000000xx0000x\r\n000000000xx0000000000xx0000x\r\nx00000000xx0000000000xx0000x\r\nx00000000xx0000xx0000xx0000x\r\nx00000000xx0000xx0000xx0000x\r\nx00000000xx0000xx0000000000x\r\nx00000000xx0000xx0000000000x\r\nxxxxx0000xx0000xx0000000000x\r\nxxxxx0000xx0000xx0000000000x\r\nxxxxx0000xx0000xxxxxxxxxxxxx\r\nxxxxx0000xx0000xxxxxxxxxxxxx\r\nx00000000xx0000000000000000x\r\nx00000000xx0000000000000000x\r\nx00000000xx0000000000000000x\r\nx00000000xx0000000000000000x\r\nx0000xxxxxxxxxxxxxxxxxx0000x\r\nx0000xxxxxxxxxxxxxxxxxx0000x\r\nx00000000000000000000000000x\r\nx00000000000000000000000000x\r\nx00000000000000000000000000x\r\nx00000000000000000000000000x\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxx',2,NULL,0,-1,1,0,0,0),
-('model_z',0,9,0,2,'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\n000000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',2,NULL,0,-1,1,0,0,0);
+('model_z',0,9,0,2,'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\n000000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nx00000000xx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxx00000000000000000000\r\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx',2,NULL,0,-1,1,0,0,0),
+('newcomer_11',4,4,1,2,'xxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxxxxxxxxx\r\nxxxx1111111\r\nxxxxx111111\r\nxxxxx111111\r\nxxxxx000000\r\nxxxxx000000\r\nxxx00000000\r\nxxx00000000\r\nxxx00000000\r\nxxx00000000',0,NULL,1,-1,1,0,0,0);
 /*!40000 ALTER TABLE `room_models` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -110743,6 +111948,224 @@ COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 
 --
+-- Dumping data for table `newcomer_gift_products`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_gift_products` WRITE;
+/*!40000 ALTER TABLE `newcomer_gift_products` DISABLE KEYS */;
+INSERT INTO `newcomer_gift_products` VALUES
+(1,1,'furni','fridge','','fridge',1),
+(2,1,'pet','','nux.gift.cat','1 0 FFFFFF Whiskers',1),
+(3,1,'pet','','nux.gift.dog','0 0 FFFFFF Buddy',1),
+(4,1,'pet','','nux.gift.pig','5 0 FFFFFF Truffle',1),
+(5,1,'club','','tooltip.habboclub','',3),
+(6,1,'furni','tv_luxus','','tv_luxus',1),
+(7,1,'furni','sofa_silo','','sofa_silo',1),
+(8,1,'furni','duck','','duck',1);
+/*!40000 ALTER TABLE `newcomer_gift_products` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `newcomer_gifts`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_gifts` WRITE;
+/*!40000 ALTER TABLE `newcomer_gifts` DISABLE KEYS */;
+INSERT INTO `newcomer_gifts` VALUES
+(1,1,2,1,'hof_furni/icons/fridge_icon.png',''),
+(2,2,1,1,'catalogue/pet_cat.png','${avatar.widget.nux.get.gift.d2s1g1}'),
+(3,2,1,2,'catalogue/pet_dog.png','${avatar.widget.nux.get.gift.d2s1g2}'),
+(4,2,1,3,'catalogue/pet_pig.png','${avatar.widget.nux.get.gift.d2s1g3}'),
+(5,2,2,1,'catalogue/hc_teaser.gif',''),
+(6,3,1,1,'hof_furni/icons/tv_luxus_icon.png',''),
+(7,3,1,2,'hof_furni/icons/sofa_silo_icon.png',''),
+(8,3,1,3,'hof_furni/icons/duck_icon.png','');
+/*!40000 ALTER TABLE `newcomer_gifts` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `newcomer_guide_choices`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_guide_choices` WRITE;
+/*!40000 ALTER TABLE `newcomer_guide_choices` DISABLE KEYS */;
+INSERT INTO `newcomer_guide_choices` VALUES
+(1,1,1,'proceed','${generic.proceed}','',NULL),
+(1,1,2,'tour','','',NULL),
+(1,2,1,'proceed','${generic.proceed}','',NULL),
+(1,3,1,'proceed','${generic.proceed}','',NULL),
+(2,1,1,'proceed','${generic.proceed}','',NULL),
+(3,1,1,'proceed','${generic.proceed}','',NULL),
+(3,2,1,'proceed','${generic.proceed}','',NULL);
+/*!40000 ALTER TABLE `newcomer_guide_choices` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `newcomer_guide_lines`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_guide_lines` WRITE;
+/*!40000 ALTER TABLE `newcomer_guide_lines` DISABLE KEYS */;
+INSERT INTO `newcomer_guide_lines` VALUES
+(0,1,1,'say','Welcome back, %username%!',4),
+(1,1,1,'say','Welcome to Habbo, %username%! - I\'m Frank, the Hotel manager. Click on the floor to walk and come on in, this is your home room!',8),
+(1,1,2,'say','Everybody loves ducks.',5),
+(1,1,3,'say','I\'ve worked here for YEARS, man.',4),
+(1,2,1,'gift','',0),
+(1,2,2,'say','Here\'s your first one: a refrigerator that\'s always full! You can find it in your inventory.',5),
+(1,2,3,'point','INVENTORY',1),
+(1,2,4,'say','Place your new refrigerator on the floor, then double-click it to get a refreshment.',6),
+(1,2,5,'say','Fridges are for fridge game. NOT for keeping food cold.',4),
+(1,3,1,'say','Bubblejuice is good for you.',4),
+(1,4,1,'link','helpBubble/add/CHAT_INPUT/nux.bot.info.chat.1/BOTTOM_BAR_INVENTORY/nux.bot.info.inventory.1/BOTTOM_BAR_MEMENU/nux.bot.info.memenu.1/BOTTOM_BAR_NAVIGATOR/nux.bot.info.navigator.1/BOTTOM_BAR_CATALOGUE/nux.bot.info.shop.1',0),
+(1,5,1,'say','Tomorrow I\'ll be giving you your very own pet - a cat, a dog or a pig!',6),
+(1,5,2,'say','See you tomorrow! Please go explore the hotel on your own',4),
+(2,1,1,'say','Hello, there! It\'s great to see you again. Welcome back!',5),
+(2,1,2,'say','Did you know we have pets in Habbo? Oh, yes! Everything from cats and dogs, to crocodiles, bears, frogs, pigs, monkeys and even monster plants!',7),
+(2,1,3,'say','For your gift today, you have three options. Please choose from the menu.',2),
+(2,1,4,'gift','',0),
+(2,1,5,'say','Anyone can receive gifts in Habbo.',4),
+(2,2,1,'say','You a member of Habbo Club yet?',4),
+(2,2,2,'say','I have another gift for you today...a Habbo Club membership!',4),
+(2,2,3,'gift','',0),
+(2,2,4,'say','For the next 3 days you will have access to Habbo Club and all it\'s awesome features - like exclusive clothes and hairstyles!',7),
+(2,2,5,'say','See you tomorrow, %username%!',4),
+(3,1,1,'say','Welcome back, %username%!',4),
+(3,1,2,'say','In Habbo we have a second currency that you earn on your every visit: Duckets! You can use it to buy many things from the <a href=\'event:catalog/open/ducket_furni\'>duckets section</a> of our shop!',9),
+(3,1,3,'say','Everyone loves receiving presents, right?',4),
+(3,1,4,'gift','',0),
+(3,1,5,'say','NEVER. CLICK. SUSPICIOUS. LINKS.',4),
+(3,2,1,'say','Have you enjoyed the Habbo Club? It is the ultimate way to express yourself and stand out from the crowd!',6),
+(3,2,2,'say','For the price of a soda you can join Habbo Club and get thousands of additional clothing, hair and accessory combinations!',7),
+(3,2,3,'say','You can extend your membership <a href=\'event:catalog/open/club_buy\'>by clicking here.</a>',5),
+(3,2,4,'say','Why don\'t you try out a new outfit :)',4),
+(3,3,1,'say','Well, enjoy the rest of your day!',4),
+(3,3,2,'say','Enjoy your stay, %username%!',4);
+/*!40000 ALTER TABLE `newcomer_guide_lines` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `newcomer_room_items`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_room_items` WRITE;
+/*!40000 ALTER TABLE `newcomer_room_items` DISABLE KEYS */;
+INSERT INTO `newcomer_room_items` VALUES
+(1,'10','pixel_floor_silver',3,9,0,0,'',''),
+(2,'10','cubie_nt_shelf_2_b',7,2,1,0,'','1'),
+(3,'10','chair_nt_polyfon',9,9,0,4,'',''),
+(4,'10','pixel_floor_silver',3,11,0,0,'',''),
+(5,'10','pixel_floor_silver',5,9,0,0,'',''),
+(6,'10','pixel_bed_blue',3,10,0.01,2,'',''),
+(7,'10','pixel_floor_silver',5,11,0,0,'',''),
+(8,'10','cubie_nt_shelf_1_b',9,2,1,0,'','4'),
+(9,'10','pura_nt_mdl26',7,5,1,0,'',''),
+(10,'10','anna_nt_table_blue',9,10,0,0,'',''),
+(11,'10','pura_nt_mdl16',9,5,1,0,'',''),
+(12,'10','pura_nt_mdl36',8,5,1,0,'',''),
+(13,'10','chair_nt_polyfon',10,9,0,4,'',''),
+(14,'10','cubie_nt_shelf_1_b',6,2,1,0,'','4'),
+(15,'10','chair_nt_polyfon',10,12,0,0,'',''),
+(16,'10','chair_nt_polyfon',9,12,0,0,'',''),
+(17,'10','usva_nt_shelf',8,4,1,0,'','1'),
+(18,'10','usva_nt_wallrug',0,0,0,0,':w=2,10 l=4,68 l','0'),
+(19,'10','val09_nt_wdrobe_g',0,0,0,0,':w=4,8 l=0,89 r','1'),
+(20,'10','window_nt_diner2',0,0,0,0,':w=4,2 l=4,67 l','0'),
+(21,'10','pixel_clock_blue',0,0,0,0,':w=2,10 l=4,55 l',''),
+(22,'11','bw_nt_pool_a1',7,9,0,0,'','0'),
+(23,'11','bw_nt_pool_a1',10,9,0,0,'','0'),
+(24,'11','rela_nt_hchair',4,9,0,4,'',''),
+(25,'11','rela_nt_stone',3,9,0,0,'','0'),
+(26,'11','bw_nt_pool_a1',8,12,0,0,'','0'),
+(27,'11','lc_nt_tile2',3,11,0,0,'',''),
+(28,'11','bw_nt_pool_a1',10,12,0,0,'','0'),
+(29,'11','bw_nt_pool_a1',7,12,0,0,'','0'),
+(30,'11','rela_nt_stone',3,10,0,0,'','0'),
+(31,'11','val12_nt_pillar1',3,9,0.8,0,'','2'),
+(32,'11','bw_nt_pool_a1',9,12,0,0,'','0'),
+(33,'11','rela_nt_rock',3,12,0,0,'','0'),
+(34,'11','tiki_nt_bflies',4,11,0,0,'','0'),
+(35,'11','bw_nt_pool_a1',9,9,0,0,'','0'),
+(36,'11','country_nt_rbw',3,9,0,2,'',''),
+(37,'11','bw_nt_pool_a1',10,11,0,0,'','0'),
+(38,'11','bw_nt_pool_a1',7,11,0,0,'','0'),
+(39,'11','coco_nt_sofatable_c3',5,11,0,0,'',''),
+(40,'11','lc_nt_tile2',3,9,0,0,'',''),
+(41,'11','usva5_nt_rug',9,4,1,0,'','0'),
+(42,'11','rela_nt_rock',3,10,0.4,0,'','0'),
+(43,'11','bw_nt_water_2',8,10,0,0,'','0'),
+(44,'11','tiki_nt_tray2',5,11,1.3,0,'',''),
+(45,'11','rela_nt_hchair',3,11,0,2,'',''),
+(46,'11','lc_nt_tile2',4,9,0,4,'',''),
+(47,'11','usva5_nt_rug',7,4,1,0,'','0'),
+(48,'11','rela_nt_stone',3,9,0.4,0,'','0'),
+(49,'11','bw_nt_pool_a1',8,9,0,0,'','0'),
+(50,'11','usva5_nt_rug',5,4,1,0,'','0'),
+(51,'11','bw_nt_pool_a3',7,10,0,2,'',''),
+(52,'11','bw_nt_pool_a1',10,10,0,0,'','0'),
+(53,'11','window_nt_skyscraper',0,0,0,0,':w=4,8 l=20,87 l',''),
+(54,'11','lt_nt_jngl_wall',0,0,0,0,':w=2,11 l=11,117 l',''),
+(55,'11','lt_nt_jngl_wall',0,0,0,0,':w=2,10 l=21,112 l',''),
+(56,'11','window_nt_skyscraper',0,0,0,0,':w=4,8 l=15,86 r',''),
+(57,'12','party_nt_chair',5,12,0,6,'','0'),
+(58,'12','usva5_nt_sofa',7,4,1,2,'',''),
+(59,'12','bb_nt_lightdiv',6,5,1,0,'','3'),
+(60,'12','party_nt_tube_bubble',5,7,0,2,'','2'),
+(61,'12','party_nt_bardesk',4,12,0,2,'','1'),
+(62,'12','usva5_nt_chair',10,3,1,4,'',''),
+(63,'12','party_nt_barcorn',4,10,0,4,'','1'),
+(64,'12','party_nt_bardesk',4,11,0,2,'','1'),
+(65,'12','party_nt_tube_lava',10,7,0,0,'','2'),
+(66,'12','party_nt_floor',8,9,0,0,'','1'),
+(67,'12','party_nt_chair',5,11,0,6,'','0'),
+(68,'12','rela_nt_plant',10,2,1,0,'',''),
+(69,'12','bb_nt_lightdiv',5,5,1,0,'','3'),
+(70,'12','party_nt_floor',6,10,0,0,'','1'),
+(71,'12','bb_nt_lightdiv',6,4,1,0,'','3'),
+(72,'12','party_nt_floor',6,9,0,0,'','1'),
+(73,'12','bb_nt_lightdiv',6,3,1,0,'','3'),
+(74,'12','party_nt_floor',8,10,0,0,'','1'),
+(75,'12','usva5_nt_chair',10,5,1,0,'',''),
+(76,'12','party_nt_shelf',0,0,0,0,':w=2,11 l=30,62 l','0'),
+(77,'12','cubie_nt_decal_2_p',0,0,0,0,':w=4,7 l=12,59 l','0'),
+(78,'12','party_nt_neon4',0,0,0,0,':w=4,2 l=9,58 l','1'),
+(79,'12','party_nt_led',0,0,0,0,':w=3,8 l=31,83 r','2'),
+(80,'12','cubie_nt_decal_1_p',0,0,0,0,':w=6,1 l=3,56 r','1');
+/*!40000 ALTER TABLE `newcomer_room_items` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `newcomer_rooms`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_rooms` WRITE;
+/*!40000 ALTER TABLE `newcomer_rooms` DISABLE KEYS */;
+INSERT INTO `newcomer_rooms` VALUES
+('10','%username%\'s  room','%username% has entered the building','model_h','2403','610','0.0',75,1),
+('11','%username%\'s  room','%username% has entered the building','newcomer_11','3104','307','1.10',75,1),
+('12','%username%\'s  room','%username% has entered the building','model_h','1902','409','0.0',75,1);
+/*!40000 ALTER TABLE `newcomer_rooms` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
 -- Dumping data for table `server_landing`
 --
 
@@ -110764,7 +112187,16 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `server_locale` WRITE;
 /*!40000 ALTER TABLE `server_locale` DISABLE KEYS */;
 INSERT INTO `server_locale` VALUES
+('moderation.ban.other_account','You cannot enter, because your computer or your connection is banned.'),
 ('moderation.kick.disallowed','You cannot kick this user!'),
+('moderation.sanction.alert','You got alerted for your actions.'),
+('moderation.sanction.ban','You were banned for %hours% hour(s).'),
+('moderation.sanction.ban_days','You were banned for %days% days.'),
+('moderation.sanction.ban_permanent','You were banned permanently.'),
+('moderation.sanction.default_message','Please follow the rules of this hotel.'),
+('moderation.sanction.mute','You were muted for %hours% hour(s).'),
+('moderation.sanction.reason','Reason: %reason%'),
+('moderation.sanction.trade_lock','You could not trade for %days% day(s).'),
 ('room.creation.model.not_found','Oops, that room model was not found.'),
 ('room.creation.name.too_short','Sorry, that room name is too short!'),
 ('room.item.already_placed','That item has already been placed, reload the room!'),
@@ -110798,6 +112230,7 @@ SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
 LOCK TABLES `server_settings` WRITE;
 /*!40000 ALTER TABLE `server_settings` DISABLE KEYS */;
 INSERT INTO `server_settings` VALUES
+('avatar.hot_looks.days','30'),
 ('badge.rarity.active_days','90'),
 ('badge.rarity.epic.min_owners','20'),
 ('badge.rarity.epic.percent','5'),
@@ -110828,7 +112261,21 @@ INSERT INTO `server_settings` VALUES
 ('camera.thumbnail.cooldown','15'),
 ('catalog.enabled','1'),
 ('catalog.group.purchase.cost','150'),
+('catalog.limited.announced_hours','24'),
+('catalog.limited.raffle_seconds','60'),
 ('catalog.marketplace.only_rare_ltd','0'),
+('chat_reviews.answer_seconds','30'),
+('chat_reviews.enabled','1'),
+('chat_reviews.guardians','5'),
+('chat_reviews.invalid_reports','3'),
+('chat_reviews.invalid_reports_hours','24'),
+('chat_reviews.mute_minutes_bad','0'),
+('chat_reviews.mute_minutes_very_bad','0'),
+('chat_reviews.record_lines','50'),
+('chat_reviews.record_minutes','15'),
+('chat_reviews.report_cooldown_seconds','300'),
+('chat_reviews.votes_needed','3'),
+('chat_reviews.voting_seconds','120'),
 ('club.limit.friends.member','800'),
 ('club.limit.friends.normal','300'),
 ('club.limit.rooms.member','100'),
@@ -110853,11 +112300,45 @@ INSERT INTO `server_settings` VALUES
 ('gamecenter.snowwar.raygun.enabled','1'),
 ('gamecenter.snowwar.restart.seconds','30'),
 ('global_home_room','0'),
+('group.blocking.enabled','0'),
 ('group.delete.member.limit','500'),
+('helpers.answer_seconds','30'),
+('helpers.enabled','1'),
+('helpers.queue_seconds','300'),
+('helpers.request_cooldown_seconds','60'),
+('helpers.reward_amount','0'),
+('helpers.reward_daily_limit','10'),
+('helpers.reward_type','0'),
 ('landing.bonus_rare.credits','120'),
 ('landing.bonus_rare.item_name','bonusbag26_3'),
 ('messenger.buddy_limit','5000'),
+('moderation.info_url',''),
+('moderation.report.appeal_days','180'),
+('moderation.report.muted_players','1'),
+('moderation.sanction.ladder','ALERT,MUTE:1,BAN:18,BAN:168,BAN:720,BAN_PERMANENT'),
+('moderation.sanction.probation_days','30'),
+('monsterplants.compost.enabled','1'),
+('monsterplants.harvest.enabled','1'),
+('newcomers.beginner_hours','24'),
+('newcomers.flow_enabled','1'),
+('newcomers.guide_chat_style','2'),
+('newcomers.guide_enabled','1'),
+('newcomers.guide_gender','M'),
+('newcomers.guide_look','hr-165-45.hd-180-1.ch-4286-62-66.cc-3039-73.lg-285-73.sh-290-1195.ha-4284-73-66.fa-3344-91'),
+('newcomers.guide_motto','Hotel manager'),
+('newcomers.guide_name','Frank'),
+('newcomers.lobby_room','0'),
+('newcomers.new_hours','168'),
+('newcomers.old_player_gifts','0'),
+('pets.breeding.chances','1,3,4'),
+('pets.breeding.level_chances','5,10,15'),
+('pets.respect.min_account_days','0'),
+('quests.daily_choices','0'),
+('rentable_spaces.enabled','1'),
+('respect.replenish.cost','20'),
+('respect.replenish.enabled','1'),
 ('room.background.allowed_hosts',''),
+('room.category.enforce','1'),
 ('room.chat.filter.banned_phrases.chances','6'),
 ('room.forced_effect.ambassador','178'),
 ('room.forced_effect.staff','102'),
@@ -110866,6 +112347,16 @@ INSERT INTO `server_settings` VALUES
 ('room.item.placement_limit','7500'),
 ('room.pets.placement_limit','25'),
 ('room.promotion.lifespan','120'),
+('room.queue.enabled','1'),
+('room.queue.max_spectators','25'),
+('room.queue.max_waiting','100'),
+('room.raid.active_seconds','120'),
+('room.raid.enabled','1'),
+('room.raid.guard_new_account_hours','72'),
+('room.raid.visitors_high','5'),
+('room.raid.visitors_low','12'),
+('room.raid.visitors_medium','8'),
+('room.raid.window_seconds','20'),
 ('trading.auto_exchange_redeemables','0'),
 ('user.currency_scheduler.credit_reward','100'),
 ('user.currency_scheduler.ducket_reward','100'),
@@ -110903,7 +112394,15 @@ INSERT INTO `talents` VALUES
 (1,'citizenship',0,'','A1 KUMIANKKA'),
 (2,'citizenship',1,'','A1 KUMIANKKA'),
 (3,'citizenship',2,'TRADE','A1 KUMIANKKA'),
-(4,'citizenship',3,'CITIZEN','A1 KUMIANKKA|pixel_walldeco');
+(4,'citizenship',3,'CITIZEN','A1 KUMIANKKA|pixel_walldeco'),
+(5,'helper',0,'',''),
+(6,'helper',1,'VOTE_IN_COMPETITIONS',''),
+(7,'helper',2,'',''),
+(8,'helper',3,'USE_GUIDE_TOOL',''),
+(9,'helper',4,'',''),
+(10,'helper',5,'JUDGE_CHAT_REVIEWS',''),
+(11,'helper',6,'',''),
+(12,'helper',7,'','');
 /*!40000 ALTER TABLE `talents` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
@@ -110928,8 +112427,54 @@ INSERT INTO `talents_sub_levels` VALUES
 (10,'citizenship',3,1,'ACH_RegistrationDuration2',3),
 (11,'citizenship',3,2,'ACH_HabboWayGraduate1',1),
 (12,'citizenship',3,3,'ACH_AllTimeHotelPresence3',120),
-(13,'citizenship',3,4,'ACH_FriendListSize1',2);
+(13,'citizenship',3,4,'ACH_FriendListSize1',2),
+(14,'helper',0,1,'ACH_RegistrationDuration1',1),
+(15,'helper',1,1,'ACH_RoomEntry1',5),
+(16,'helper',1,2,'ACH_AllTimeHotelPresence1',30),
+(17,'helper',1,3,'ACH_RespectGiven1',2),
+(18,'helper',2,1,'ACH_GuideTourTaker1',1),
+(19,'helper',2,2,'ACH_GuideRequester1',1),
+(20,'helper',2,3,'ACH_GuideFeedbackGiver1',1),
+(21,'helper',3,1,'ACH_HabboWayGraduate1',1),
+(22,'helper',4,1,'ACH_GuideRequestHandler1',1),
+(23,'helper',4,2,'ACH_GuideTourGiver1',1),
+(24,'helper',5,1,'ACH_GuideRequestHandler2',4),
+(25,'helper',5,2,'ACH_GuideRecommendation1',1),
+(26,'helper',5,3,'ACH_GuideOnDutyPresence1',30),
+(27,'helper',6,1,'ACH_GuideChatReviewer1',1),
+(28,'helper',6,2,'ACH_GuideRequestHandler3',5),
+(29,'helper',7,1,'ACH_GuideChatReviewer2',4);
 /*!40000 ALTER TABLE `talents_sub_levels` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `treasure_hunt_steps`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `treasure_hunt_steps` WRITE;
+/*!40000 ALTER TABLE `treasure_hunt_steps` DISABLE KEYS */;
+INSERT INTO `treasure_hunt_steps` VALUES
+(1,'first'),
+(1,'second'),
+(1,'third');
+/*!40000 ALTER TABLE `treasure_hunt_steps` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `treasure_hunts`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `treasure_hunts` WRITE;
+/*!40000 ALTER TABLE `treasure_hunts` DISABLE KEYS */;
+INSERT INTO `treasure_hunts` VALUES
+(1,'wf15',8,0,0,'',NULL);
+/*!40000 ALTER TABLE `treasure_hunts` ENABLE KEYS */;
 UNLOCK TABLES;
 COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
@@ -111075,8 +112620,22 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('214_RewardTracksOnCampaigns.sql','01edeabb06cd7ef61cecbc6840e14bf3a185428899ce06f2926fc24884325564','fresh_install',UTC_TIMESTAMP(6)),
 ('215_QuestsOnCampaigns.sql','23dbf26ba7f7c416767752c66ec8230c1a33295c74a65a3528c1cb543cdaaec9','fresh_install',UTC_TIMESTAMP(6)),
 ('216_UserWired.sql','326967521b6043b478bbcc9518671e3f79e8cf4726541f59c7a457ed945b730f','fresh_install',UTC_TIMESTAMP(6)),
+('217_Newcomers.sql','36d103cd995eba557d8d9b01a210cbcb8d33a1b44d862ff5cbe7c08b4fb87487','fresh_install',UTC_TIMESTAMP(6)),
+('218_NewcomerGuide.sql','2e8007c37106ab0623a2a6b6679ec39ddb3b4b80bcad0915a783e84fd4249dab','fresh_install',UTC_TIMESTAMP(6)),
+('219_NewcomerGifts.sql','3d3ef1c6a8e1552ab5dd1e542b3f76c5ac69e2585e39fc16965ad78786220d92','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
+('220_Helpers.sql','c94954f7117ede9bc43362dcde1d3b515122e49da26376d99b5288c7affae91b','fresh_install',UTC_TIMESTAMP(6)),
+('221_ChatReviews.sql','528d3a4b20e90b6dd38fba6fa7f1ffa01fb7597f313ddd022c020d3fe25cf3f7','fresh_install',UTC_TIMESTAMP(6)),
+('222_RoomQueue.sql','e686e9d056b1619bbf5bcc6e790bf81218ce344af647099347ed9d95c8c240c7','fresh_install',UTC_TIMESTAMP(6)),
+('223_RaidProtection.sql','997343a2d8650500528cd36a31e3cba472040184694b9a3c5fc286e28a6664d7','fresh_install',UTC_TIMESTAMP(6)),
+('224_Rentals.sql','5aa3a7148ba498a7e267eebbb0cae1640ecd19e2e01a6536da84d5086711e1f6','fresh_install',UTC_TIMESTAMP(6)),
+('225_LimitedRaffles.sql','727b239a916b1718f32c5aae7789afd71e7e989215b20a125ad60b7f144a9696','fresh_install',UTC_TIMESTAMP(6)),
+('226_CommunityGoals.sql','7e51f3126c2fafd2cc40b2ef97c7016682d09f629d4c6cb059a59f4ed8df4ebe','fresh_install',UTC_TIMESTAMP(6)),
+('227_DailyQuests.sql','b15ef60eb1a296302ea9d46e604f79c5e807b2a13a2b5bf09f1454b96cd5940b','fresh_install',UTC_TIMESTAMP(6)),
+('228_ResolutionsAndTreasureHunts.sql','326b34d54cb2cfa77183140fbb83dafae1226b273584a1a7454cca225a970f6c','fresh_install',UTC_TIMESTAMP(6)),
+('229_ReportsAndSanctions.sql','46a82d9496c9750ed3f3452385259a196d89c66b5db6f362c7c1f9152b556834','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
+('230_SmallFeatures.sql','d970f0db208b2ad8591a8207d6063828802c0b402ad1d5ce5249067c6d1f5216','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),
 ('25_UseUtcMarketplaceTimes.sql','98307bd5911e6b0b64538cc4163453bdb57a57db5ebc7fbc8fcfa9c800ea4bed','fresh_install',UTC_TIMESTAMP(6)),
 ('26_UseUtcGroupCreationTime.sql','06f8f2813596acc41612f60fc2060d4a0f01171b86f28175fc4392ca03910ec6','fresh_install',UTC_TIMESTAMP(6)),

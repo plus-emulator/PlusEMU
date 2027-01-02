@@ -28,6 +28,8 @@ public static class InteractionTypes
         }
 
         switch (type.ToLower()) {
+            case "rentable_space":
+                return InteractionType.RentableSpace;
             case "area_hide":
                 return InteractionType.AreaHide;
             case "invis_control":
@@ -116,6 +118,10 @@ public static class InteractionTypes
                 return InteractionType.SnowboardSlope;
             case "snowb_jump":
                 return InteractionType.SnowboardJump;
+            case "mystery_trophy":
+                return InteractionType.MysteryTrophy;
+            case "sticky_pole":
+                return InteractionType.StickyPole;
             case "mystery_box":
                 return InteractionType.MysteryBox;
             case "lowpool":
@@ -224,6 +230,8 @@ public static class InteractionTypes
                 return InteractionType.Tent;
             case "tent_small":
                 return InteractionType.TentSmall;
+            case "achievement_resolution":
+                return InteractionType.AchievementResolution;
             case "badge_display":
                 return InteractionType.BadgeDisplay;
             case "tile_walkmagic":

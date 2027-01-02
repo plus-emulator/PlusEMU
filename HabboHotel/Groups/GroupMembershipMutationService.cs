@@ -39,6 +39,11 @@ public interface IGroupMembershipMutationService
 {
     Task Accept(GameClient session, int groupId, int userId);
     Task Decline(GameClient session, int groupId, int userId);
+
+    /// <summary>Accepts every open request until the group is full. False when the player may not manage the group.</summary>
+    Task<bool> AcceptAll(GameClient session, int groupId);
+
+    Task Unblock(GameClient session, int groupId, int userId);
     Task GiveAdmin(GameClient session, int groupId, int userId);
     Task TakeAdmin(GameClient session, int groupId, int userId);
 }
@@ -51,8 +56,49 @@ public sealed class GroupMembershipMutationService(
     IGameClientManager clients,
     IGroupParticipationService participation,
     IGroupLimits limits,
-    IGroupInvitationService? invitations = null) : IGroupMembershipMutationService
+    IGroupInvitationService? invitations = null,
+    IGroupBlockStore? blocks = null) : IGroupMembershipMutationService
 {
+    private const int MostAcceptedAtOnce = 100;
+
+    public Task<bool> AcceptAll(GameClient session, int groupId)
+    {
+        if (!groups.TryGetGroup(groupId, out var group)) {
+            return Task.FromResult(false);
+        }
+
+        lock (group) {
+            if (!groups.TryGetGroup(group.Id, out var current) || !ReferenceEquals(current, group) || !MayAccept(session, group)) {
+                return Task.FromResult(false);
+            }
+
+            HabboGroupJoinFailedComposer? failure = null;
+
+            foreach (var userId in group.GetRequests.Take(MostAcceptedAtOnce).ToArray()) {
+                failure = Accept(session, group, userId) ?? failure;
+
+                if (group.IsFull) {
+                    break;
+                }
+            }
+
+            if (failure != null) {
+                session.Send(failure);
+            }
+
+            return Task.FromResult(true);
+        }
+    }
+
+    public Task Unblock(GameClient session, int groupId, int userId)
+    {
+        if (blocks != null && groups.TryGetGroup(groupId, out var group) && Manages(session, group) && blocks.Unblock(group.Id, userId)) {
+            session.Send(new UnknownGroupComposer(group.Id, userId));
+        }
+
+        return Task.CompletedTask;
+    }
+
     public Task Accept(GameClient session, int groupId, int userId)
     {
         if (!groups.TryGetGroup(groupId, out var group)) {
@@ -64,9 +110,7 @@ public sealed class GroupMembershipMutationService(
                 return Task.CompletedTask;
             }
 
-            var actor = session.GetHabbo();
-
-            if (actor.Id != group.CreatorId && !group.IsAdmin(actor.Id) && !actor.Access.Can(PermissionKeys.GroupAcceptAny)) {
+            if (!MayAccept(session, group)) {
                 return Task.CompletedTask;
             }
 
@@ -76,40 +120,50 @@ public sealed class GroupMembershipMutationService(
                 return Task.CompletedTask;
             }
 
-            if (group.IsFull) {
-                session.Send(new HabboGroupJoinFailedComposer(HabboGroupJoinFailedComposer.Full));
-
-                return Task.CompletedTask;
-            }
-
-            var identity = identities.Find(userId);
-            var limit = limits.For(userId);
-            var outcome = store.Accept(group.Id, userId, limit.Groups);
-
-            if (outcome == GroupJoinOutcome.LimitReached) {
-                session.Send(new HabboGroupJoinFailedComposer(limit.Club
-                    ? HabboGroupJoinFailedComposer.MemberMembershipLimit
-                    : HabboGroupJoinFailedComposer.MemberClubRequired));
-
-                return Task.CompletedTask;
-            }
-
-            if (outcome != GroupJoinOutcome.Inserted) {
-                return Task.CompletedTask;
-            }
-
-            group.HandleRequest(userId, true);
-            invitations?.Cancel(group.Id, userId);
-            SendMemberUpdate(session, group, userId, 2, identity);
-
-            if (clients.GetClientByUserId(userId) is { } member) {
-                participation.PublishApproval(member, group);
-                session.Send(new RefreshFavouriteGroupComposer(userId));
+            if (Accept(session, group, userId) is { } failure) {
+                session.Send(failure);
             }
 
             return Task.CompletedTask;
         }
     }
+
+    // The caller holds the group lock and has checked the rights and the request.
+    private HabboGroupJoinFailedComposer? Accept(GameClient session, Group group, int userId)
+    {
+        if (group.IsFull) {
+            return new(HabboGroupJoinFailedComposer.Full);
+        }
+
+        var identity = identities.Find(userId);
+        var limit = limits.For(userId);
+        var outcome = store.Accept(group.Id, userId, limit.Groups);
+
+        if (outcome == GroupJoinOutcome.LimitReached) {
+            return new(limit.Club ? HabboGroupJoinFailedComposer.MemberMembershipLimit : HabboGroupJoinFailedComposer.MemberClubRequired);
+        }
+
+        if (outcome != GroupJoinOutcome.Inserted) {
+            return null;
+        }
+
+        group.HandleRequest(userId, true);
+        invitations?.Cancel(group.Id, userId);
+        SendMemberUpdate(session, group, userId, 2, identity);
+
+        if (clients.GetClientByUserId(userId) is { } member) {
+            participation.PublishApproval(member, group);
+            session.Send(new RefreshFavouriteGroupComposer(userId));
+        }
+
+        return null;
+    }
+
+    private static bool Manages(GameClient session, Group group) =>
+        session.GetHabbo().Id == group.CreatorId || group.IsAdmin(session.GetHabbo().Id);
+
+    private static bool MayAccept(GameClient session, Group group) =>
+        Manages(session, group) || session.GetHabbo().Access.Can(PermissionKeys.GroupAcceptAny);
 
     public Task GiveAdmin(GameClient session, int groupId, int userId) =>
         SetAdmin(session, groupId, userId, true);

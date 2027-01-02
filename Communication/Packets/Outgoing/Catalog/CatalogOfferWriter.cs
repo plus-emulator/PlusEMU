@@ -10,7 +10,7 @@ public static class CatalogOfferWriter
     {
         packet.WriteInteger(offer.OfferId);
         packet.WriteString(offer.LocalizationId);
-        packet.WriteBoolean(false); //IsRentable
+        packet.WriteBoolean(offer.IsRental);
         packet.WriteInteger(offer.CostCredits);
         packet.WriteInteger(offer.Price);
         packet.WriteInteger(offer.PriceType);

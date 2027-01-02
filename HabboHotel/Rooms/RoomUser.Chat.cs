@@ -24,9 +24,12 @@ public partial class RoomUser
         var style = IsPet ? 0 : Temporary != null || colour != 0 ? colour : 2;
 
         room.SendChat(receiver => new ChatComposer(VirtualId, message, 0, style, receiver),
-            user => user.GetClient()?.GetHabbo() is { } habbo && (Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech)));
+            user => user.GetClient()?.GetHabbo() is { } habbo && Reaches(habbo), client => client.GetHabbo() is { } habbo && Reaches(habbo));
+
 
         room.GetRoomUserManager().TurnHeadsToward(this);
+
+        bool Reaches(Habbo habbo) => Temporary != null || !(IsPet ? habbo.AllowPetSpeech : habbo.AllowBotSpeech);
     }
 
     /// <summary>
@@ -124,6 +127,10 @@ public partial class RoomUser
     internal static string RoomFiltered(Room room, Habbo speaker, string message) =>
         room.WordFilterList.Count > 0 && !speaker.Access.Can(PermissionKeys.ChatFilterBypass) ? room.GetFilter().CheckMessage(message) : message;
 
+    /// <summary>A line of this user as the listener reads it. The listener's own word filter leaves their own lines alone.</summary>
+    internal string ReadBy(RoomUser listener, string message) =>
+        listener == this || listener.GetClient()?.GetHabbo() is not { } reader ? message : reader.WordFilter.Hide(message);
+
     /// <summary>Whether a line of this user carries to the listener: a tent keeps it inside, and the room limits the distance outside one.</summary>
     internal bool IsInEarshotOf(Room room, RoomUser listener)
     {
@@ -141,10 +148,11 @@ public partial class RoomUser
         habbo.HasSpoken = true;
         message = RoomFiltered(room, habbo, message);
         var gesture = _chatEmotions.GetEmotionsForText(message);
-        IServerPacket Packet(int receiver) => shout
-            ? new ShoutComposer(VirtualId, message, gesture, colour, receiver, audience?.IndicatorColour)
-            : new ChatComposer(VirtualId, message, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId,
+        IServerPacket Line(int receiver, string text) => shout
+            ? new ShoutComposer(VirtualId, text, gesture, colour, receiver, audience?.IndicatorColour)
+            : new ChatComposer(VirtualId, text, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId,
                 audience?.IndicatorColour);
+        IServerPacket Packet(RoomUser receiver) => Line(receiver.VirtualId, ReadBy(receiver, message));
 
         if (habbo.TentId > 0) {
             room.SendToTent(habbo.Id, habbo.TentId, Packet, audience);
@@ -175,7 +183,12 @@ public partial class RoomUser
                     continue;
                 }
 
-                client.Send(Packet(user.VirtualId));
+                client.Send(Packet(user));
+            }
+
+            if (audience == null) {
+                room.SendSpectatorChat((client, avatar) => Line(avatar, client.GetHabbo()?.WordFilter.Hide(message) ?? message),
+                    client => client.GetHabbo()?.IgnoresComponent?.IsIgnored(habbo.Id) != true);
             }
 
             room.GetRoomUserManager().TurnHeadsToward(this, audience == null ? null : audience.Hears);

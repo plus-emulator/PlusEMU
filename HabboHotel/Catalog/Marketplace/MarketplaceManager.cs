@@ -139,6 +139,49 @@ public class MarketplaceManager : IMarketplaceManager
         return (int)Math.Clamp(minutes, int.MinValue, int.MaxValue);
     }
 
+    public Task<IReadOnlyList<uint>> TryCancelAllOffers(Habbo habbo)
+    {
+        lock (habbo.InventoryMutationSync)
+            lock (habbo.WalletSync) {
+                if (habbo.WalletClosed || habbo.Inventory is not { } inventory) {
+                    return Task.FromResult<IReadOnlyList<uint>>([]);
+                }
+
+                var returned = MarketplaceCommit.Guard(habbo, () => new MarketplaceCancellationStore(_database).CancelAll(habbo.Id,
+                    id => _itemDataManager.Items.GetValueOrDefault(id), delivery => Prepare(habbo, delivery)), null);
+
+                if (returned is null) {
+                    return Task.FromResult<IReadOnlyList<uint>>([]);
+                }
+
+                foreach (var (_, item) in returned) {
+                    inventory.Furniture.AddItem(item);
+                    habbo.Client?.Send(new FurniListAddComposer(InventoryItemSnapshot.Capture(item, GuildFurnitureAppearance.Find(_groups, item.GroupId))));
+                    habbo.Client?.Send(new FurniListNotificationComposer(item.Id, item.IsFloorItem ? 1 : 2));
+                }
+
+                habbo.Client?.Send(new FurniListUpdateComposer());
+
+                return Task.FromResult<IReadOnlyList<uint>>(returned.Select(entry => entry.OfferId).ToArray());
+            }
+    }
+
+    private static InventoryItem Prepare(Habbo habbo, MarketplaceDelivery delivery)
+    {
+        var item = new Item
+        {
+            Id = delivery.FurniId,
+            OwnerId = (uint)habbo.Id,
+            Definition = delivery.Definition,
+            ExtraData = FurniExtraData.Load(delivery.Definition, delivery.ExtraData, keepLegacy: true),
+            UniqueNumber = delivery.LimitedNumber,
+            UniqueSeries = delivery.LimitedStack,
+            GroupId = delivery.GroupId
+        };
+
+        return item.ToInventoryItem() ?? throw new InvalidOperationException("Marketplace return could not be prepared.");
+    }
+
     public Task<bool> TryCancelOffer(Habbo habbo, uint offerId)
     {
         lock (habbo.InventoryMutationSync)
@@ -148,21 +191,7 @@ public class MarketplaceManager : IMarketplaceManager
                 }
 
                 var returned = MarketplaceCommit.Guard(habbo, () => new MarketplaceCancellationStore(_database).Cancel(habbo.Id, offerId,
-                    id => _itemDataManager.Items.GetValueOrDefault(id), delivery =>
-                    {
-                        var item = new Item
-                        {
-                            Id = delivery.FurniId,
-                            OwnerId = (uint)habbo.Id,
-                            Definition = delivery.Definition,
-                            ExtraData = FurniExtraData.Load(delivery.Definition, delivery.ExtraData, keepLegacy: true),
-                            UniqueNumber = delivery.LimitedNumber,
-                            UniqueSeries = delivery.LimitedStack,
-                            GroupId = delivery.GroupId
-                        };
-
-                        return item.ToInventoryItem() ?? throw new InvalidOperationException("Marketplace return could not be prepared.");
-                    }), null);
+                    id => _itemDataManager.Items.GetValueOrDefault(id), delivery => Prepare(habbo, delivery)), null);
 
                 if (returned is null) {
                     return Task.FromResult(false);

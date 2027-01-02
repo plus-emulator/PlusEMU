@@ -194,8 +194,8 @@ public sealed class GroupPresentationServiceTests
         Assert.Equal(HabbiconTestSupport.Incoming(expected).Buffer.ToArray(), payload);
     }
 
-    private static Group Group(GroupMembershipSnapshot membership, int creatorId = 1) => new(
-        7, "Group", "Description", "b01014", 42, creatorId,
+    private static Group Group(GroupMembershipSnapshot membership, int creatorId = 1, int id = 7) => new(
+        id, "Group", "Description", "b01014", 42, creatorId,
         DateTimeOffset.UnixEpoch, 0, 1, 2, 0, false, membership);
 
     private static (GameClient Client, List<(uint Header, byte[] Payload)> Sent) Client(int id) =>
@@ -235,6 +235,37 @@ public sealed class GroupPresentationServiceTests
         composer.Compose(packet);
 
         return packet.Writes.ToArray();
+    }
+
+    [Theory]
+    [InlineData(8, "group 7: False, group 8: True")]
+    [InlineData(0, "group 7: False, group 8: False")]
+    public void TheShopLearnsWhichGroupIsTheFavourite(int favouriteId, string expected)
+    {
+        var (client, sent) = HabbiconTestSupport.Client(new Habbo { Id = 1, HabboStats = new HabboStats(0, 0, 0, 0, 0, 0, 0, 0, favouriteId, "") });
+        var groups = Proxy<IGroupManager>((method, _) => method == nameof(IGroupManager.GetGroupsForUser)
+            ? new List<Group> { Group(GroupMembershipSnapshot.Empty), Group(GroupMembershipSnapshot.Empty, id: 8) }
+            : "FFFFFF");
+        var service = new GroupPresentationService(groups, new RecordingMemberStore(), Proxy<IGroupListStore>((_, _) => null),
+            Rooms(), Settings(), NoGroupInfo(), null!, TimeProvider.System);
+
+        service.ShowCatalogFurnitureConfiguration(client);
+
+        var reader = new PacketReader(Assert.Single(sent).Payload);
+        var marks = Enumerable.Range(0, reader.ReadInt()).Select(_ =>
+        {
+            var id = reader.ReadInt();
+            reader.ReadString();
+            reader.ReadString();
+            reader.ReadString();
+            reader.ReadString();
+            var isFavourite = reader.ReadBool();
+            reader.ReadInt();
+            reader.ReadBool();
+
+            return $"group {id}: {isFavourite}";
+        });
+        Assert.Equal(expected, string.Join(", ", marks));
     }
 
     private static MembersPayload DecodeMembers(byte[] payload)

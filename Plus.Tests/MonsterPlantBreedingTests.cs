@@ -20,7 +20,7 @@ using Xunit;
 
 namespace Plus.Tests;
 
-public sealed class MonsterPlantBreedingTests
+public sealed partial class MonsterPlantBreedingTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2040-01-01T00:00:00Z");
 
@@ -42,7 +42,7 @@ public sealed class MonsterPlantBreedingTests
 
         var bred = Assert.Single(world.Store.Bred);
         Assert.Equal((21, false, 22, false, "mnstr_seed", 1, 1),
-            (bred.First.PetId, bred.First.CanBreed, bred.Second.PetId, bred.Second.CanBreed, bred.Seed.ItemName, bred.Owner.Id, bred.Rarity));
+            (bred.First.PetId, bred.First.CanBreed, bred.Second.PetId, bred.Second.CanBreed, bred.Definition.ItemName, Assert.Single(bred.Seeds).Owner.Id, bred.Seeds[0].Rarity));
         Assert.Equal([(0, 2)], world.Genetics.Bred);
         Assert.False(world.Own.PetData!.Plant!.CanBreed);
         Assert.False(world.Other.PetData!.Plant!.CanBreed);
@@ -279,6 +279,210 @@ public sealed class MonsterPlantBreedingTests
         Assert.Single(world.Store.Bred);
     }
 
+    [Fact]
+    public async Task AnotherOwnersPlantBreedsAfterThatOwnerAcceptsAndBothGetASeed()
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: true);
+
+        await world.Request(0, 21, 22);
+
+        Assert.Empty(world.Store.Bred);
+        Assert.Equal([(3, 22, 21)], States(received));
+        world.Sent.Clear();
+        received.Clear();
+
+        await world.Request(friend, 2, 22, 21);
+
+        Assert.Equal([1, 2], Assert.Single(world.Store.Bred).Seeds.Select(seed => seed.Owner.Id));
+        Assert.Equal([(2, 21, 22)], States(world.Sent));
+        Assert.Equal([(2, 22, 21)], States(received));
+        Assert.Equal(900u, Assert.Single(world.Client.GetHabbo().Inventory!.Furniture.GetItems).Id);
+        Assert.Equal(901u, Assert.Single(friend.GetHabbo().Inventory!.Furniture.GetItems).Id);
+        var result = world.Sent.Single(p => p.Header == ServerPacketHeader.PetBreedingResultComposer).Payload;
+        Assert.Equal(result, received.Single(p => p.Header == ServerPacketHeader.PetBreedingResultComposer).Payload);
+        Assert.False(world.Own.PetData!.Plant!.CanBreed);
+        Assert.False(world.Other.PetData!.Plant!.CanBreed);
+    }
+
+    [Fact]
+    public async Task AnotherOwnerIsNotAskedWithoutBreedingPermission()
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: false);
+
+        await world.Request(0, 21, 22);
+        await world.Request(friend, 2, 22, 21);
+
+        Assert.Empty(States(received));
+        Assert.Empty(world.Store.Bred);
+    }
+
+    [Fact]
+    public async Task TheAskerCannotAcceptForTheOtherOwner()
+    {
+        var world = World();
+        world.AddFriend(allowsBreeding: true);
+
+        await world.Request(0, 21, 22);
+        await world.Request(2, 21, 22);
+        await world.Request(2, 22, 21);
+
+        Assert.Empty(world.Store.Bred);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EitherOwnerCanCancelAndTheOtherIsTold(bool askerCancels)
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: true);
+        await world.Request(0, 21, 22);
+        received.Clear();
+
+        await (askerCancels ? world.Request(1, 21, 22) : world.Request(friend, 1, 22, 21));
+
+        Assert.Equal(askerCancels ? [(1, 22, 21)] : [], States(received));
+        Assert.Equal(askerCancels ? [] : [(1, 21, 22)], States(world.Sent));
+        await world.Request(friend, 2, 22, 21);
+        Assert.Empty(world.Store.Bred);
+    }
+
+    [Fact]
+    public async Task ARequestEndsWhenTheAskerLeavesTheRoom()
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: true);
+        await world.Request(0, 21, 22);
+        received.Clear();
+        world.Reenter(world.Client);
+
+        await world.Request(friend, 2, 22, 21);
+
+        Assert.Empty(world.Store.Bred);
+        Assert.Equal([(1, 22, 21)], States(received));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheOwnerWhoStaysIsToldAtTheNextTickAndCanAskAgain(bool askerLeaves)
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: true);
+        await world.Request(0, 21, 22);
+        received.Clear();
+        world.Own.BotAi!.OnTimerTick();
+        Assert.Empty(States(world.Sent));
+
+        world.Reenter(askerLeaves ? world.Client : friend);
+        world.Own.BotAi.OnTimerTick();
+        world.Own.BotAi.OnTimerTick();
+
+        Assert.Equal(askerLeaves ? [] : [(1, 21, 22)], States(world.Sent));
+        Assert.Equal(askerLeaves ? [(1, 22, 21)] : [], States(received));
+        received.Clear();
+        await world.Request(0, 21, 22);
+        Assert.Equal([(3, 22, 21)], States(received));
+    }
+
+    [Fact]
+    public async Task AskingAnotherPlantCancelsTheEarlierRequest()
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: true);
+        var third = Deploy(world.Room, 23, "Viridis Third", 1, 2, 1);
+        third.PetData!.OwnerId = 2;
+        third.PetData.Plant!.BreedingPermission = true;
+        await world.Request(0, 21, 22);
+        received.Clear();
+
+        await world.Request(0, 21, 23);
+
+        Assert.Equal([(1, 22, 21), (3, 23, 21)], States(received));
+        Assert.Empty(States(world.Sent));
+        await world.Request(friend, 2, 22, 21);
+        Assert.Empty(world.Store.Bred);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task BreedingWithAnotherPlantCancelsTheOpenRequest(bool askingPlantBreeds)
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: true);
+        Deploy(world.Room, 23, "Viridis Third", 1, 2, 1).PetData!.OwnerId = askingPlantBreeds ? 1 : 2;
+        await world.Request(0, 21, 22);
+        received.Clear();
+
+        await (askingPlantBreeds ? world.Request(0, 21, 23) : world.Request(friend, 0, 22, 23));
+        world.Own.BotAi!.OnTimerTick();
+
+        Assert.Single(world.Store.Bred);
+        Assert.Equal([(1, 21, 22)], States(world.Sent));
+        Assert.Equal([(1, 22, 21)], States(received));
+    }
+
+    [Fact]
+    public async Task OneAnswerSettlesTheRequestsOfTwoOwnersWhoAskedEachOther()
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: true);
+        world.Own.PetData!.Plant!.BreedingPermission = true;
+        await world.Request(0, 21, 22);
+        await world.Request(friend, 0, 22, 21);
+        world.Sent.Clear();
+        received.Clear();
+
+        await world.Request(friend, 2, 22, 21);
+        world.Own.BotAi!.OnTimerTick();
+        world.Other.BotAi!.OnTimerTick();
+
+        Assert.Single(world.Store.Bred);
+        Assert.Equal([(2, 21, 22)], States(world.Sent));
+        Assert.Equal([(2, 22, 21)], States(received));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PickingUpEitherPlantCancelsTheRequest(bool askingPlantLeaves)
+    {
+        var world = World();
+        var (_, received) = world.AddFriend(allowsBreeding: true);
+        await world.Request(0, 21, 22);
+        received.Clear();
+        var asking = world.Own.BotAi!;
+
+        world.Room.GetRoomUserManager().RemoveBot((askingPlantLeaves ? world.Own : world.Other).VirtualId, false);
+
+        if (!askingPlantLeaves) {
+            asking.OnTimerTick();
+        }
+
+        Assert.Equal([(1, 21, 22)], States(world.Sent));
+        Assert.Equal([(1, 22, 21)], States(received));
+    }
+
+    [Fact]
+    public async Task AnOwnerWhoLeavesWhileThePlantsAreSavedDoesNotStopTheResult()
+    {
+        var world = World();
+        var (friend, received) = world.AddFriend(allowsBreeding: true);
+        await world.Request(0, 21, 22);
+        received.Clear();
+        world.Store.BeforeBreed = () => world.Room.GetRoomUserManager().RemoveUserFromRoom(world.Client, false);
+
+        await world.Request(friend, 2, 22, 21);
+
+        Assert.Equal([(2, 22, 21)], States(received));
+        Assert.Single(received, p => p.Header == ServerPacketHeader.PetBreedingResultComposer);
+        Assert.Equal(901u, Assert.Single(friend.GetHabbo().Inventory!.Furniture.GetItems).Id);
+        Assert.False(world.Own.PetData!.Plant!.CanBreed);
+    }
+
     [Theory]
     [InlineData(0, 2, 0, 0)]
     [InlineData(0, 2, 2, 2)]
@@ -294,6 +498,9 @@ public sealed class MonsterPlantBreedingTests
         Assert.Equal(rarity, bred);
         Assert.Equal([Math.Abs(first - second) + 1], bounds);
     }
+
+    private static IEnumerable<(int State, int OwnPetId, int OtherPetId)> States(IEnumerable<(uint Header, byte[] Payload)> packets) =>
+        packets.Where(p => p.Header == ServerPacketHeader.PlantBreedingStateComposer).Select(p => (Int(p.Payload, 0), Int(p.Payload, 4), Int(p.Payload, 8)));
 
     private static int Int(byte[] payload, int offset) => BinaryPrimitives.ReadInt32BigEndian(payload.AsSpan(offset, 4));
 
@@ -355,8 +562,35 @@ public sealed class MonsterPlantBreedingTests
     private sealed record Fixture(Room Room, GameClient Client, List<(uint Header, byte[] Payload)> Sent, RoomUser Own, RoomUser Other,
         RecordingStore Store, RecordingGenetics Genetics, MonsterPlantBreedingService Service, List<(string Action, int SeedUpdates)> Progress)
     {
-        public Task Request(int state, int ownPetId, int otherPetId) =>
-            new BreedPetsEvent(Service).Parse(Room, Client, HabbiconTestSupport.Incoming(state, ownPetId, otherPetId));
+        public Task Request(int state, int ownPetId, int otherPetId) => Request(Client, state, ownPetId, otherPetId);
+
+        public Task Request(GameClient client, int state, int ownPetId, int otherPetId) =>
+            new BreedPetsEvent(Service).Parse(Room, client, HabbiconTestSupport.Incoming(state, ownPetId, otherPetId));
+
+        public (GameClient Client, List<(uint Header, byte[] Payload)> Received) AddFriend(bool allowsBreeding)
+        {
+            var (client, received) = HabbiconTestSupport.Client(new Habbo
+            {
+                Id = 2,
+                Username = "friend",
+                CurrentRoom = Room,
+                Inventory = new InventoryComponent { Furniture = new FurnitureInventoryComponent([], []) }
+            });
+            Assert.True(Room.GetRoomUserManager().AddAvatarToRoom(client));
+            Other.PetData!.OwnerId = 2;
+            Other.PetData.Plant!.BreedingPermission = allowsBreeding;
+            received.Clear();
+            Sent.Clear();
+
+            return (client, received);
+        }
+
+        public void Reenter(GameClient client)
+        {
+            Room.GetRoomUserManager().RemoveUserFromRoom(client, false);
+            client.GetHabbo().CurrentRoom = Room;
+            Assert.True(Room.GetRoomUserManager().AddAvatarToRoom(client));
+        }
     }
 
     private sealed class RecordingGenetics : IMonsterPlantGenetics
@@ -375,7 +609,7 @@ public sealed class MonsterPlantBreedingTests
 
     private sealed class RecordingStore : IMonsterPlantStore
     {
-        public List<(MonsterPlant First, MonsterPlant Second, ItemDefinition Seed, Habbo Owner, int Rarity)> Bred { get; } = [];
+        public List<(MonsterPlant First, MonsterPlant Second, ItemDefinition Definition, IReadOnlyList<BredSeed> Seeds)> Bred { get; } = [];
         public bool Fail;
         public Action? BeforeBreed;
         public List<MonsterPlant> Treated { get; } = [];
@@ -386,20 +620,20 @@ public sealed class MonsterPlantBreedingTests
 
         public bool UseProduct(MonsterPlant plant, uint itemId, uint roomId, int ownerId) => throw new InvalidOperationException("Breeding uses no product.");
 
-        public Item? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition seed, Habbo owner, int rarity)
+        public IReadOnlyList<Item>? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition definition, IReadOnlyList<BredSeed> seeds)
         {
             BeforeBreed?.Invoke();
-            Bred.Add((first, second, seed, owner, rarity));
+            Bred.Add((first, second, definition, seeds));
 
             return Fail
                 ? null
-                : new Item
+                : seeds.Select((seed, index) => new Item
                 {
-                    Id = 900,
-                    OwnerId = (uint)owner.Id,
-                    Definition = seed,
-                    ExtraData = FurniExtraData.Load(seed, "rarity\t" + rarity, keepLegacy: false)
-                };
+                    Id = 900 + (uint)index,
+                    OwnerId = (uint)seed.Owner.Id,
+                    Definition = definition,
+                    ExtraData = FurniExtraData.Load(definition, "rarity\t" + seed.Rarity, keepLegacy: false)
+                }).ToArray();
         }
     }
 

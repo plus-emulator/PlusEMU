@@ -86,7 +86,7 @@ public sealed class RoomUserSnapshotService(IGroupManager groups, IGameClientMan
         return new(ai.BaseId, user.BotData.Name, user.BotData.Motto, user.BotData.Look.ToLowerInvariant(),
             user.VirtualId, user.X, user.Y, TextHandling.GetString(user.Z), user.RotBody, kind,
             user.BotData.Gender.ToLowerInvariant(), 0, "", 0, false, 0, user.BotData.OwnerId,
-            ResolveUsername(user.BotData.OwnerId), false, false, BotSkills: user.BotData.AiType == BotAiType.Generic ? GenericBotSkills : null);
+            ResolveUsername(user.BotData.OwnerId), false, false, BotSkills: user.BotData.Skills ?? (user.BotData.AiType == BotAiType.Generic ? GenericBotSkills : null));
     }
 
     private string ResolveUsername(int userId)

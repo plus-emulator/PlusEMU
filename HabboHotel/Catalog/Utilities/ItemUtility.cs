@@ -13,12 +13,12 @@ public static class ItemUtility
             return false;
         }
 
-        return definition.AllowGift && !offer.IsLimited && product.Amount <= 1 && (offer.CostPoints == 0 || offer is { PointsType: ActivityPointType.Diamonds, CostCredits: > 0 }) && !definition.IsRare &&
+        return definition.AllowGift && !offer.IsLimited && !offer.IsRental && product.Amount <= 1 && (offer.CostPoints == 0 || offer is { PointsType: ActivityPointType.Diamonds, CostCredits: > 0 }) && !definition.IsRare &&
             definition.InteractionType is not (InteractionType.Exchange or InteractionType.Badge or InteractionType.Teleport or InteractionType.WiredRoomLinker or InteractionType.Deal or InteractionType.Pet);
     }
 
     public static bool CanSelectAmount(CatalogOffer offer) =>
-        offer is { BulkPurchase: true, IsLimited: false, IsBundle: false } && offer.Product is { Type: CatalogProductType.Furni, Amount: <= 1 } product &&
+        offer is { BulkPurchase: true, IsLimited: false, IsRental: false, IsBundle: false } && offer.Product is { Type: CatalogProductType.Furni, Amount: <= 1 } product &&
         product.Definition!.InteractionType is not (InteractionType.Exchange or InteractionType.Badge or InteractionType.Deal);
 
     public static bool IsRare(Item item)

@@ -175,6 +175,11 @@ internal static class FurniExtraData
             return new LegacyDataFormat { Data = stored.Length == 0 || invalidGroupState ? "0" : stored };
         }
 
+        // The data of a space only says who rents it now, which the running rent knows.
+        if (definition.InteractionType == InteractionType.RentableSpace) {
+            return new MapDataFormat();
+        }
+
         if (definition.Type == ItemType.Floor && HighscoreDataFormat.TryDefinition(definition.ItemName, out var scoreType, out var clearType)) {
             var board = new HighscoreDataFormat { ScoreType = scoreType, ClearType = clearType };
 
@@ -239,6 +244,12 @@ internal static class FurniExtraData
                     display.Store(stored);
 
                     return display;
+                }
+            case InteractionType.AchievementResolution: {
+                    var challenge = new AchievementResolutionDataFormat();
+                    challenge.Store(stored);
+
+                    return challenge;
                 }
             case InteractionType.AreaHide:
                 return AreaHide.AreaHideState.Load(stored);

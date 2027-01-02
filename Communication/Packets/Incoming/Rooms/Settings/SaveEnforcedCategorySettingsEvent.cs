@@ -1,39 +1,16 @@
 using Plus.HabboHotel.GameClients;
-using Plus.HabboHotel.Navigator;
 using Plus.HabboHotel.Rooms;
 
 namespace Plus.Communication.Packets.Incoming.Rooms.Settings;
 
-internal class SaveEnforcedCategorySettingsEvent : IPacketEvent
+internal sealed class SaveEnforcedCategorySettingsEvent(IRoomManager rooms, IRoomCategoryService categories) : IPacketEvent
 {
-    private readonly IRoomManager _roomManager;
-    private readonly INavigatorManager _navigationManager;
-
-    public SaveEnforcedCategorySettingsEvent(IRoomManager roomManager, INavigatorManager navigatorManager)
-    {
-        _roomManager = roomManager;
-        _navigationManager = navigatorManager;
-    }
-
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
-        if (!_roomManager.TryGetRoom(packet.ReadUInt(), out var room)) {
-            return Task.CompletedTask;
+        if (rooms.TryGetRoom(packet.ReadUInt(), out var room)) {
+            var categoryId = packet.ReadInt();
+            categories.Save(room, session, categoryId, packet.ReadInt());
         }
-
-        if (!room.CheckRights(session, true)) {
-            return Task.CompletedTask;
-        }
-
-        var categoryId = packet.ReadInt();
-        var tradeSettings = packet.ReadInt();
-
-        if (tradeSettings < 0 || tradeSettings > 2) {
-            tradeSettings = 0;
-        }
-
-        _navigationManager.TryGetSearchResultList(categoryId, out var searchResultList);
-        categoryId = RoomCategoryChoice.Resolve(categoryId, searchResultList, session.GetHabbo().Access, session.GetHabbo().Id, room.OwnerId, applyOwnerRule: false);
 
         return Task.CompletedTask;
     }

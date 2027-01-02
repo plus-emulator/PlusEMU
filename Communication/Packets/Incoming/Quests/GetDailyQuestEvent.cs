@@ -1,21 +1,13 @@
-using Plus.Communication.Packets.Outgoing.LandingView;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Quests;
 
 namespace Plus.Communication.Packets.Incoming.Quests;
 
-internal class GetDailyQuestEvent : IPacketEvent
+internal sealed class GetDailyQuestEvent(IDailyQuests quests) : IPacketEvent
 {
-    private readonly IGameClientManager _clientManager;
-
-    public GetDailyQuestEvent(IGameClientManager clientManager)
-    {
-        _clientManager = clientManager;
-    }
-
     public Task Parse(GameClient session, IIncomingPacket packet)
     {
-        var usersOnline = _clientManager.Count;
-        session.Send(new ConcurrentUsersGoalProgressComposer(usersOnline));
+        quests.Show(session, packet.ReadBool(), packet.ReadInt());
 
         return Task.CompletedTask;
     }

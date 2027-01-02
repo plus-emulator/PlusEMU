@@ -17,8 +17,8 @@ internal static class InventoryFurnitureSerializer
         packet.WriteBoolean(item.Tradeable);
         packet.WriteBoolean(added ? item.StackableWhenAdded : item.Stackable);
         packet.WriteBoolean(item.MarketplaceSellable);
-        packet.WriteInteger(-1);
-        packet.WriteBoolean(false);
+        packet.WriteInteger(item.SecondsToExpiration);
+        packet.WriteBoolean(item.RentStarted);
         packet.WriteInteger(-1);
 
         if (!item.IsWallItem) {

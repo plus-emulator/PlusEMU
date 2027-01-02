@@ -189,7 +189,7 @@ public sealed class ModeratorTicketSnapshotTests
     }
 
     [Fact]
-    public async Task UserReportDispatchRejectsAMissingOnlineUser()
+    public async Task UserReportDispatchRejectsAnUnknownUser()
     {
         var (client, _, disconnected) = Connect(Person(1, "Sender", roomId: 99));
         var world = new TicketWorld();
@@ -659,6 +659,10 @@ public sealed class ModeratorTicketSnapshotTests
 
         private object? Users(string method, object?[] args)
         {
+            if (method == "GetUsername") {
+                return null;
+            }
+
             if (method != "GetById") {
                 throw new InvalidOperationException(method);
             }

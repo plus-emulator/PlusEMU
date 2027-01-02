@@ -1,4 +1,5 @@
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Sanctions;
 using Plus.HabboHotel.Permissions;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.UserData;
@@ -11,7 +12,8 @@ public interface ITradeModerationService
     Task Lock(GameClient actor, int userId, int minutes, string reason);
 }
 
-public sealed class TradeModerationService(IUserDataFactory users, IGameClientManager clients, IAccessControl access, ITradingLockService tradingLocks) : ITradeModerationService
+public sealed class TradeModerationService(IUserDataFactory users, IGameClientManager clients, IAccessControl access, ITradingLockService tradingLocks,
+    IPlayerSanctionRecord? sanctions = null) : ITradeModerationService
 {
     public async Task Lock(GameClient actor, int userId, int minutes, string reason)
     {
@@ -29,6 +31,8 @@ public sealed class TradeModerationService(IUserDataFactory users, IGameClientMa
 
         var days = Math.Clamp(minutes / 1440.0, 1, 365);
         tradingLocks.Set(userId, TimeSpan.FromDays(days));
-        clients.GetClientByUserId(userId)?.SendNotification($"You have been trade banned for {days} day(s)!\r\rReason:\r\r{StringCharFilter.WithoutMarkup(reason)}");
+        var text = StringCharFilter.WithoutMarkup(reason);
+        sanctions?.Add(userId, SanctionStep.TradeLock(days), text, actor.GetHabbo().Username);
+        clients.GetClientByUserId(userId)?.SendNotification($"You have been trade banned for {days} day(s)!\r\rReason:\r\r{text}");
     }
 }

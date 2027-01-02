@@ -29,6 +29,7 @@ using Plus.HabboHotel.Subscriptions;
 using Plus.HabboHotel.Users;
 using Plus.HabboHotel.Users.Authentication;
 using Plus.HabboHotel.Users.Effects;
+using Plus.HabboHotel.Users.Newcomers;
 using Plus.HabboHotel.Users.Process;
 using Plus.HabboHotel.Items.MysteryBoxes;
 using Plus.Plugins;
@@ -129,6 +130,27 @@ public class SsoLoginServiceTests
         await service.Login(client, "valid");
 
         Assert.Equal(new[] { "authenticate", "definitions", "cache", "rewards", "tracks", "calendar" }, calls);
+    }
+
+    [Fact]
+    public async Task ANewPlayerLearnsWhichScreensToOpenAndHowMuchHelpToExpect()
+    {
+        using var world = new LoginWorld(newcomers: Proxy<INewcomerService>((method, _) => method switch
+        {
+            nameof(INewcomerService.LoginActions) => new[] { LoginAction.ChooseStyle, LoginAction.ChooseRoom },
+            nameof(INewcomerService.LevelOf) => NoobnessLevel.Beginner,
+            nameof(INewcomerService.IsFirstLoginOfDay) => true,
+            _ => throw new NotSupportedException(method)
+        }));
+
+        await world.Service.Login(world.Client, "valid");
+
+        Assert.Equal(new byte[] { 0, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 7 }, world.Sent[0].Payload);
+        var headers = world.Sent.Select(packet => packet.Header).ToList();
+        Assert.Equal(headers.IndexOf(ServerPacketHeader.UserRightsComposer) - 1, headers.IndexOf(ServerPacketHeader.NoobnessLevelComposer));
+        Assert.Equal(headers.IndexOf(ServerPacketHeader.AchievementScoreComposer) + 1, headers.IndexOf(ServerPacketHeader.IsFirstLoginOfDayComposer));
+        Assert.Equal(new byte[] { 0, 0, 0, 2 }, world.Sent[headers.IndexOf(ServerPacketHeader.NoobnessLevelComposer)].Payload);
+        Assert.Equal(new byte[] { 1 }, world.Sent[headers.IndexOf(ServerPacketHeader.IsFirstLoginOfDayComposer)].Payload);
     }
 
     [Fact]
@@ -332,7 +354,7 @@ public class SsoLoginServiceTests
 
         public LoginWorld(IPlannedShutdown? plannedShutdown = null, IHabbiconService? habbicons = null,
             IHabbiconAchievementService? habbiconAchievements = null, IMysteryBoxService? mysteryBoxes = null, IGamePlugins? plugins = null,
-            IGroupInvitationService? groupInvitations = null)
+            IGroupInvitationService? groupInvitations = null, INewcomerService? newcomers = null)
         {
             var calls = Calls;
             var habbo = Habbo = new Habbo
@@ -367,7 +389,7 @@ public class SsoLoginServiceTests
                 Proxy<IRewardTrackManager>((_, _) => { calls.Add("tracks"); return null; }),
                 Proxy<ICampaignCalendarService>((_, _) => { calls.Add("calendar"); return null; }),
                 plannedShutdown: plannedShutdown, habbicons: habbicons, habbiconAchievements: habbiconAchievements, mysteryBoxes: mysteryBoxes, plugins: plugins,
-                groupInvitations: groupInvitations);
+                groupInvitations: groupInvitations, newcomers: newcomers);
         }
 
         public void Dispose()

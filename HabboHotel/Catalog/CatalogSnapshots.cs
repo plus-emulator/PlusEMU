@@ -14,7 +14,8 @@ public sealed record CatalogOfferSnapshot(
     int ClubLevel,
     bool CanSelectAmount,
     string PreviewImage,
-    bool OfferEnabled);
+    bool OfferEnabled,
+    bool IsRental = false);
 
 // A badge only carries its code, in ExtraParam.
 public sealed record CatalogProductSnapshot(

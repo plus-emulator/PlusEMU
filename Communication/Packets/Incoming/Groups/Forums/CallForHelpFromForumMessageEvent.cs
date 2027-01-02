@@ -13,7 +13,7 @@ internal sealed class CallForHelpFromForumMessageEvent(IGroupForumService servic
         var messageId = packet.ReadInt();
         var topic = packet.ReadInt();
         service.Report(session, groupId, threadId, messageId, topic,
-            SubmitNewTicketEvent.Cut(packet.ReadString(), SubmitNewTicketEvent.MaxMessageLength));
+            ReportChatReader.ReadMessage(packet));
 
         return Task.CompletedTask;
     }

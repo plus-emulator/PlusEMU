@@ -1,4 +1,4 @@
-using System.Text;
+using Plus.HabboHotel.Rooms.Chat.Filter;
 
 namespace Plus.HabboHotel.Rooms.Instance;
 
@@ -52,36 +52,8 @@ public class FilterComponent
         return true;
     }
 
-    // Words match the original text only, so a replacement is never matched again.
-    public string CheckMessage(string message)
-    {
-        if (_instance is not { } room) {
-            return message;
-        }
-
-        var words = room.WordFilterList;
-        var result = new StringBuilder(message.Length);
-
-        for (var i = 0; i < message.Length;) {
-            var match = 0;
-
-            foreach (var word in words) {
-                if (word.Length > match && message.AsSpan(i).StartsWith(word, StringComparison.OrdinalIgnoreCase)) {
-                    match = word.Length;
-                }
-            }
-
-            if (match > 0) {
-                result.Append("Bobba");
-                i += match;
-            }
-            else {
-                result.Append(message[i++]);
-            }
-        }
-
-        return result.ToString().TrimEnd(' ');
-    }
+    public string CheckMessage(string message) =>
+        _instance is { } room ? HiddenWords.Hide(message, room.WordFilterList).TrimEnd(' ') : message;
 
     public void Cleanup()
     {

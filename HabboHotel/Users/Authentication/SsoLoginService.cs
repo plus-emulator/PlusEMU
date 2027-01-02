@@ -9,6 +9,7 @@ using Plus.Communication.Packets.Outgoing.Inventory.AvatarEffect;
 using Plus.Communication.Packets.Outgoing.Inventory.AvatarEffects;
 using Plus.Communication.Packets.Outgoing.Moderation;
 using Plus.Communication.Packets.Outgoing.Navigator;
+using Plus.Communication.Packets.Outgoing.Newcomers;
 using Plus.Communication.Packets.Outgoing.Notifications;
 using Plus.Communication.Packets.Outgoing.Rooms.Session;
 using Plus.Communication.Packets.Outgoing.Sound;
@@ -28,6 +29,8 @@ using Plus.HabboHotel.Quests;
 using Plus.HabboHotel.Quests.DailyTasks;
 using Plus.HabboHotel.Rewards;
 using Plus.HabboHotel.Users.Effects;
+using Plus.HabboHotel.Users.Newcomers;
+using Plus.HabboHotel.Users.Newcomers.Guide;
 using Plus.HabboHotel.Users.Process;
 using Plus.Plugins;
 
@@ -64,6 +67,8 @@ public sealed class SsoLoginService : ISsoLoginService
     private readonly IMysteryBoxService? _mysteryBoxes;
     private readonly IGamePlugins? _plugins;
     private readonly IGroupInvitationService? _groupInvitations;
+    private readonly INewcomerService? _newcomers;
+    private readonly INewcomerJourneyService? _journeys;
 
     public SsoLoginService(IAuthenticator authenticate,
         IBadgeManager badgeManager,
@@ -77,8 +82,10 @@ public sealed class SsoLoginService : ISsoLoginService
         IBuildersClubService? buildersClub = null, IDailyTaskManager? dailyTasks = null,
         IPlannedShutdown? plannedShutdown = null, IHabbiconService? habbicons = null,
         IHabbiconAchievementService? habbiconAchievements = null, IMysteryBoxService? mysteryBoxes = null, IGamePlugins? plugins = null,
-        IGroupInvitationService? groupInvitations = null)
+        IGroupInvitationService? groupInvitations = null, INewcomerService? newcomers = null, INewcomerJourneyService? journeys = null)
     {
+        _newcomers = newcomers;
+        _journeys = journeys;
         _groupInvitations = groupInvitations;
         _plugins = plugins;
         _mysteryBoxes = mysteryBoxes;
@@ -110,7 +117,7 @@ public sealed class SsoLoginService : ISsoLoginService
 
         if (error == null) {
             session.UpdateResumeState();
-            session.Send(new AuthenticationOkComposer(session.GetHabbo().Id));
+            session.Send(new AuthenticationOkComposer(session.GetHabbo().Id, _newcomers?.LoginActions(session.GetHabbo())));
 
             // TODO @80O: Move to individual incoming message handlers.
             session.Send(new AvatarEffectsComposer(_avatarEffects.Capture(session.GetHabbo())));
@@ -118,6 +125,11 @@ public sealed class SsoLoginService : ISsoLoginService
             session.Send(new FavouritesComposer(session.GetHabbo().FavoriteRooms));
             session.Send(new FigureSetIdsComposer(session.GetHabbo().Clothing?.GetClothingParts ?? []));
             _groupInvitations?.SendCount(session);
+
+            if (_newcomers != null) {
+                session.Send(new NoobnessLevelComposer(_newcomers.LevelOf(session.GetHabbo())));
+            }
+
             session.Send(new UserRightsComposer(UserRightsSnapshot.Capture(session.GetHabbo().Access)));
             _clientAccessLists.Send(session.GetHabbo());
             session.Send(new AvailabilityStatusComposer(_plannedShutdown?.IsPending == true));
@@ -127,6 +139,11 @@ public sealed class SsoLoginService : ISsoLoginService
             }
 
             session.Send(new AchievementScoreComposer(session.GetHabbo().HabboStats?.AchievementPoints ?? 0));
+
+            if (_newcomers != null) {
+                session.Send(new IsFirstLoginOfDayComposer(_newcomers.IsFirstLoginOfDay(session.GetHabbo())));
+            }
+
             session.Send(new CfhTopicsInitComposer(CfhTopicCategorySnapshot.Capture(_moderationManager.UserActionPresets)));
             _achievementShowcase.ShowDefinitions(session);
             session.Send(SoundSettingsComposer.For(session.GetHabbo()));
@@ -157,6 +174,7 @@ public sealed class SsoLoginService : ISsoLoginService
             // The client never asks for its daily tasks at login, yet the toolbar counts the claimable ones (DailyTasksController.updateUnseenTasks).
             _dailyTasks?.SendActive(session);
             _calendars.Present(session);
+            _journeys?.OfferToOldPlayer(session);
 
             if (session.GetHabbo() is { } loggedIn) {
                 _plugins?.PlayerLoggedIn(loggedIn);

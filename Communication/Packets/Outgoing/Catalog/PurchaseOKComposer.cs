@@ -19,7 +19,7 @@ public class PurchaseOKComposer : IServerPacket
 
             packet.WriteInteger(_confirmation.OfferId);
             packet.WriteString(_confirmation.Name);
-            packet.WriteBoolean(false);
+            packet.WriteBoolean(_confirmation.IsRental);
             packet.WriteInteger(_confirmation.Credits);
             packet.WriteInteger(_confirmation.Points);
             packet.WriteInteger(_confirmation.PointsType);

@@ -172,7 +172,7 @@ public class AvatarWardrobeTests
             Untouched<Plus.HabboHotel.Quests.IQuestManager>(), Untouched<Plus.HabboHotel.Rooms.Chat.Filter.IWordFilterManager>(),
             Untouched<Plus.Database.IDatabase>(), TimeProvider.System, Untouched<Plus.HabboHotel.Rooms.Chat.Styles.IChatStyleManager>(),
             Untouched<Plus.HabboHotel.Quests.IRewardTrackManager>(), Untouched<Plus.HabboHotel.Users.Authentication.IAccountSessionGate>(),
-            Untouched<Plus.Core.Settings.ISettingsManager>());
+            Untouched<Plus.Core.Settings.ISettingsManager>(), null!);
         var habbo = new Habbo { Id = 7, Look = "hd-180-1", Gender = "M" };
         var (client, sent) = HabbiconTestSupport.Client(habbo);
 

@@ -5,14 +5,14 @@ using Plus.Utilities.DependencyInjection;
 
 namespace Plus.HabboHotel.Groups;
 
-/// <summary>A row of the members window. Rank: 0 owner, 1 admin, 2 member, 3 requested, 5 invited.</summary>
+/// <summary>A row of the members window. Rank: 0 owner, 1 admin, 2 member, 3 requested, 4 blocked, 5 invited.</summary>
 public sealed record GroupMemberRow(int Rank, int UserId, string Username, string Look, DateTimeOffset? Since, int InvitationId);
 
 [Singleton]
 public interface IGroupMemberStore
 {
     /// <summary>
-    /// One page of a members search: 0 members, 1 admins and the owner, 2 requests, 4 invited users. Owner first, then admins,
+    /// One page of a members search: 0 members, 1 admins and the owner, 2 requests, 3 blocked users, 4 invited users. Owner first, then admins,
     /// then members, each by join date. The name filter is "starts with" and not case-sensitive.
     /// </summary>
     (int Total, ImmutableArray<GroupMemberRow> Rows) Page(int groupId, int ownerId, int searchType, string filter, long offset, int limit);
@@ -28,6 +28,7 @@ public sealed class GroupMemberStore(IDatabase database) : IGroupMemberStore
                 " FROM group_memberships m INNER JOIN users u ON u.id = m.user_id WHERE m.group_id = @groupId" +
                 (searchType == 1 ? " AND (m.`rank` <> 0 OR m.user_id = @ownerId)" : ""), "`Rank`, m.joined_at, m.id"),
             2 => ("3 AS `Rank`, NULL AS Since, 0 AS InvitationId", " FROM group_requests r INNER JOIN users u ON u.id = r.user_id WHERE r.group_id = @groupId", "r.user_id"),
+            3 => ("4 AS `Rank`, b.created_at AS Since, 0 AS InvitationId", " FROM group_blocks b INNER JOIN users u ON u.id = b.user_id WHERE b.group_id = @groupId", "b.created_at, b.user_id"),
             4 => ("5 AS `Rank`, i.created_at AS Since, i.id AS InvitationId", " FROM group_invitations i INNER JOIN users u ON u.id = i.user_id WHERE i.group_id = @groupId", "i.id"),
             _ => ("", "", "")
         };

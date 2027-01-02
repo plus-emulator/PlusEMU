@@ -9,6 +9,15 @@ namespace Plus.HabboHotel.Rooms;
 
 public partial class Room
 {
+    private const int NoAvatar = -1;
+
+    private IReadOnlyList<GameClient> Spectators => Queue?.Spectators ?? [];
+
+    /// <summary>The clients that show this room: of the users in it, and of the spectators.</summary>
+    internal IEnumerable<GameClient> Viewers => _roomUserManager.GetRoomUsers().Select(user => user?.GetClient()).OfType<GameClient>().Concat(Spectators);
+
+    internal bool IsWatchedBy(GameClient client) => Spectators.Contains(client);
+
     public void SendObjects(GameClient session)
     {
         GetGameMap().SendPlacementHeightMap(session);
@@ -148,7 +157,7 @@ public partial class Room
         }
     }
 
-    public void SendToTent(int id, uint tentId, Func<int, IServerPacket> chat, Items.Wired.Speech.WiredSpeechAudience? audience = null)
+    public void SendToTent(int id, uint tentId, Func<RoomUser, IServerPacket> chat, Items.Wired.Speech.WiredSpeechAudience? audience = null)
     {
         if (!_tents.ContainsKey(tentId)) {
             return;
@@ -160,7 +169,7 @@ public partial class Room
                 continue;
             }
 
-            client.Send(chat(user.VirtualId));
+            client.Send(chat(user));
         }
     }
 
@@ -168,8 +177,9 @@ public partial class Room
 
     /// <summary>
     /// Sends a chat packet to everyone in the room. Each copy carries the viewer's own room index as its receiver, so <paramref name="chat"/> composes it per viewer.
+    /// A spectator has no room index; <paramref name="reaches"/> chooses among them as <paramref name="receives"/> does among the users.
     /// </summary>
-    public void SendChat(Func<int, IServerPacket> chat, Func<RoomUser, bool>? receives = null)
+    public void SendChat(Func<int, IServerPacket> chat, Func<RoomUser, bool>? receives = null, Func<GameClient, bool>? reaches = null)
     {
         if (_roomUserManager == null) {
             return;
@@ -181,6 +191,17 @@ public partial class Room
             }
 
             client.Send(chat(user.VirtualId));
+        }
+
+        SendSpectatorChat((_, avatar) => chat(avatar), reaches);
+    }
+
+    internal void SendSpectatorChat(Func<GameClient, int, IServerPacket> chat, Func<GameClient, bool>? reaches = null)
+    {
+        foreach (var client in Spectators) {
+            if (reaches?.Invoke(client) != false) {
+                client.Send(chat(client, NoAvatar));
+            }
         }
     }
 
@@ -288,7 +309,7 @@ public partial class Room
     {
         try {
             if (_roomUserManager is { } users) {
-                HandItemDelivery.Broadcast(this, actor, hand, users.GetRoomUsers());
+                HandItemDelivery.Broadcast(this, actor, hand, users.GetRoomUsers(), Spectators);
             }
         }
         catch (Exception e) {
@@ -320,6 +341,10 @@ public partial class Room
                     // SendBroadcast sends inside its loop, so this runs after the packet is queued for this viewer.
                     enqueued?.Invoke(user);
                 }
+
+                foreach (var client in withRightsOnly ? [] : Spectators) {
+                    yield return client;
+                }
             }
         }
         catch (Exception e) {
@@ -344,7 +369,7 @@ public partial class Room
                 return;
             }
 
-            var clients = _roomUserManager.GetRoomUsers().Select(user => user?.GetClient()).OfType<GameClient>().ToArray();
+            var clients = Viewers.ToArray();
             bool Maps(GameClient client, uint id) => client.Revision?.InternalIdToOutgoingIdMapping.ContainsKey(id) == true;
             GameClient.SendBroadcast(packet, clients.Where(client => Maps(client, packet.MessageId)));
             var fallback = clients.Where(client => !Maps(client, packet.MessageId) && Maps(client, Plus.Communication.Packets.Outgoing.ServerPacketHeader.ObjectUpdateComposer)).ToArray();
@@ -396,11 +421,13 @@ public partial class Room
             SendObjectsData([.. items.Where(item => visits?.TryGetValue(item, out var limit) != true || user.Visit <= limit)],
                 [.. audience.Select(member => member.GetClient()!)]);
         }
+
+        SendObjectsData(items, [.. Spectators]);
     }
 
     private void SendObjectsData(IReadOnlyList<Item> items, GameClient[] clients)
     {
-        if (items.Count == 0) {
+        if (items.Count == 0 || clients.Length == 0) {
             return;
         }
 
@@ -439,7 +466,7 @@ public partial class Room
                 return;
             }
 
-            GameClient.SendBroadcast(packets, _roomUserManager.GetRoomUsers().Select(user => user?.GetClient()).OfType<GameClient>().ToList());
+            GameClient.SendBroadcast(packets, Viewers.ToList());
         }
         catch (Exception e) {
             ExceptionLogger.LogException(e);

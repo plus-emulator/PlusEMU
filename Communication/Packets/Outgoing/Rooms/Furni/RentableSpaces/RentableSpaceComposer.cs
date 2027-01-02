@@ -1,18 +1,21 @@
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Rooms.RentableSpaces;
 
 namespace Plus.Communication.Packets.Outgoing.Rooms.Furni.RentableSpaces;
 
-public class RentableSpaceComposer : IServerPacket
+public sealed class RentableSpaceComposer(RentableSpaceStatus status) : IServerPacket
 {
     public uint MessageId => ServerPacketHeader.RentableSpaceComposer;
 
     public void Compose(IOutgoingPacket packet)
     {
-        packet.WriteBoolean(true); //Is rented y/n
-        packet.WriteInteger(-1); // Rental eligibility error code; zero means renting is allowed.
-        packet.WriteInteger(-1); // Renter user ID.
-        packet.WriteString(""); //Username of who owns.
-        packet.WriteInteger(360); //Time to expire.
-        packet.WriteInteger(-1); // Rental price.
+        packet.WriteBoolean(status.IsRented);
+        packet.WriteInteger((int)status.CanRent);
+        packet.WriteInteger(status.RenterId);
+        packet.WriteString(status.RenterName);
+        packet.WriteInteger(status.SecondsLeft);
+        packet.WriteInteger(status.Price);
+        // The Volt client reads the kind of the price here. Other clients stop before it and show credits.
+        packet.WriteInteger(status.PointsType);
     }
 }

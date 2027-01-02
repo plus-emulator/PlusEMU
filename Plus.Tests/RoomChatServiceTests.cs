@@ -291,6 +291,18 @@ public sealed class RoomChatServiceTests
 
     // Wired never reads the words of a whisper. A whisper reaches Wired as an empty whisper, so a keyword cannot match it.
     [Fact]
+    public async Task APlayerDoesNotReadTheWordsOfTheirOwnFilter()
+    {
+        var world = new World();
+        world.Recipient.GetHabbo().WordFilter = new(["secret"]);
+        await world.Service.Whisper(world.Sender, "Bob secret words", 0);
+        await world.Service.Whisper(world.Recipient, "Alice my secret", 0);
+
+        Assert.Equal(["Bobba words", "my secret"], world.RecipientPackets.Select(Message));
+        Assert.Equal(["secret words", "my secret"], world.SenderPackets.Select(Message));
+    }
+
+    [Fact]
     public async Task AWhisperReachesWiredAsAnEmptyWhisper()
     {
         var world = new World();
@@ -1338,7 +1350,7 @@ public sealed class RoomChatServiceTests
         }
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            if (targetMethod?.Name == nameof(IModerationManager.BanUser)) {
+            if (targetMethod?.Name == nameof(IModerationManager.BanAccount)) {
                 Expiry = (DateTimeOffset?)args![4];
 
                 return Task.CompletedTask;

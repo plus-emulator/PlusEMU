@@ -129,7 +129,7 @@ public sealed class RoomChatService(
             habbo.BannedPhraseCount++;
 
             if (habbo.BannedPhraseCount >= Convert.ToInt32(settingsManager.TryGetValue("room.chat.filter.banned_phrases.chances"))) {
-                await moderationManager.BanUser("System", ModerationBanType.Username, habbo.Username,
+                await moderationManager.BanAccount("System", habbo.Id, habbo.Username,
                     $"Spamming banned phrases ({message})", now.AddSeconds(78892200));
                 session.Disconnect();
 
@@ -256,7 +256,7 @@ public sealed class RoomChatService(
             habbo.BannedPhraseCount++;
 
             if (habbo.BannedPhraseCount >= Convert.ToInt32(settingsManager.TryGetValue("room.chat.filter.banned_phrases.chances"))) {
-                await moderationManager.BanUser("System", ModerationBanType.Username, habbo.Username,
+                await moderationManager.BanAccount("System", habbo.Id, habbo.Username,
                     $"Spamming banned phrases ({message})", now.AddSeconds(78892200));
                 session.Disconnect();
 
@@ -329,7 +329,7 @@ public sealed class RoomChatService(
 
         if (recipient.UserId != user.UserId
             && recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) != true) {
-            recipientClient.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
+            recipientClient.Send(new WhisperComposer(user.VirtualId, user.ReadBy(recipient, message), 0, user.LastBubble, recipient.VirtualId));
             room.GetRoomUserManager().TurnHeadsToward(user, listener => ReferenceEquals(listener, recipient));
         }
 

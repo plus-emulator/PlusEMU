@@ -152,6 +152,7 @@ public class TalentTrackPresentationTests
     {
         public List<string> Types { get; } = new();
         public void ShowLevels(GameClient session, string type) => Types.Add(type);
+        public void ShowLevel(GameClient session, string type) => Types.Add("level of " + type);
     }
 
     internal sealed class FixedTalents(List<TalentTrackLevel> levels) : ITalentTrackManager

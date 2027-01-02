@@ -391,7 +391,7 @@ public sealed class MonsterPlantSeedServiceTests
         }
 
         public void Save(MonsterPlant plant) { }
-        public Item? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition seed, Habbo owner, int rarity) => null;
+        public IReadOnlyList<Item>? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition definition, IReadOnlyList<BredSeed> seeds) => null;
         public bool UseProduct(MonsterPlant plant, uint itemId, uint roomId, int ownerId) => false;
     }
 
@@ -399,7 +399,7 @@ public sealed class MonsterPlantSeedServiceTests
     {
         public Pet? Plant(MonsterPlantSeedRequest request) => null;
         public void Save(MonsterPlant plant) => saved.Add(plant);
-        public Item? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition seed, Habbo owner, int rarity) => null;
+        public IReadOnlyList<Item>? Breed(MonsterPlant first, MonsterPlant second, ItemDefinition definition, IReadOnlyList<BredSeed> seeds) => null;
         public bool UseProduct(MonsterPlant plant, uint itemId, uint roomId, int ownerId) => false;
     }
 

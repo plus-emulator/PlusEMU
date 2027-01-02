@@ -27,6 +27,7 @@ public class Quest
     }
 
     public const string MainChain = "MAIN_CHAIN";
+    public const string DailyCategory = "daily";
 
     public int Id { get; }
     public string Category { get; }
@@ -43,6 +44,9 @@ public class Quest
 
     public string ChainCode { get; }
     public int SortOrder { get; }
+
+    /// <summary>A daily quest is offered on the hotel view and can be done again on another day.</summary>
+    public bool IsDaily => Category == DailyCategory;
 
     public string ActionName => QuestTypeUtillity.GetString(GoalType);
 

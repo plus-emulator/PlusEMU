@@ -1,10 +1,11 @@
 using System.Globalization;
 using Plus.HabboHotel.GameClients;
+using Plus.HabboHotel.Moderation.Sanctions;
 using Plus.HabboHotel.Users;
 
 namespace Plus.HabboHotel.Rooms.Chat.Commands.Moderator;
 
-internal class TradeBanCommand(ITradingLockService tradingLocks) : ITargetChatCommand
+internal class TradeBanCommand(ITradingLockService tradingLocks, IPlayerSanctionRecord? sanctions = null) : ITargetChatCommand
 {
     public string Key => "tradeban";
     public string Parameters => "%target% %length%";
@@ -25,6 +26,7 @@ internal class TradeBanCommand(ITradingLockService tradingLocks) : ITargetChatCo
 
         if (days == 0) {
             tradingLocks.Clear(target.Id);
+            sanctions?.End(target.Id, SanctionKind.TradeLock);
             target.TradingLockExpiresAt = null;
             target.Client?.SendNotification("Your outstanding trade ban has been removed.");
             session.SendWhisper($"You have successfully removed {target.Username}'s trade ban.");
@@ -32,6 +34,7 @@ internal class TradeBanCommand(ITradingLockService tradingLocks) : ITargetChatCo
         else {
             days = Math.Clamp(days, 1, 365);
             target.TradingLockExpiresAt = tradingLocks.Set(target.Id, TimeSpan.FromDays(days));
+            sanctions?.Add(target.Id, SanctionStep.TradeLock(days), "", session.GetHabbo().Username);
             target.Client?.SendNotification($"You have been trade banned for {days} day(s)!");
             session.SendWhisper($"You have successfully trade banned {target.Username} for {days} day(s).");
         }

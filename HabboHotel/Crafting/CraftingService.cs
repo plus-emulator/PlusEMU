@@ -108,7 +108,7 @@ public sealed class CraftingService(ICraftingStore store, IItemDataManager defin
                 }
 
                 selected = recipe.Ingredients.SelectMany(ingredient => inventory.Furniture.GetItems
-                    .Where(item => item.Definition.Id == ingredient.ItemId && item.OwnerId == (uint)habbo.Id && item.UniqueNumber == 0 && item.UniqueSeries == 0)
+                    .Where(item => item.Definition.Id == ingredient.ItemId && item.OwnerId == (uint)habbo.Id && item.Rental == null && item.UniqueNumber == 0 && item.UniqueSeries == 0)
                     .OrderBy(item => item.Id).Take(ingredient.Amount)).ToArray();
 
                 if (!recipe.Matches(Counts(selected))) {
@@ -246,7 +246,7 @@ public sealed class CraftingService(ICraftingStore store, IItemDataManager defin
 
         var selected = itemIds.Select(inventory.Furniture.GetItem).ToArray();
 
-        return selected.Any(item => item is null || item.OwnerId != (uint)habbo.Id || item.UniqueNumber != 0 || item.UniqueSeries != 0) ? null : selected.Select(item => item!).ToArray();
+        return selected.Any(item => item is null || item.OwnerId != (uint)habbo.Id || item.Rental != null || item.UniqueNumber != 0 || item.UniqueSeries != 0) ? null : selected.Select(item => item!).ToArray();
     }
 
     private static bool Active(GameClient session, Plus.HabboHotel.Users.Habbo habbo) =>

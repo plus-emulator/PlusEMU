@@ -7,6 +7,8 @@ namespace Plus.Tests.Plugins;
 internal sealed class RecordingPluginEvents : IPluginEvents
 {
     private readonly List<string> _seen = [];
+    private readonly List<int> _chatTargets = [];
+    private readonly List<int[]> _chatHeardBy = [];
 
     public Func<string, ChatDecision>? Chat { get; set; }
     public Func<int, int, WalkDecision>? Walk { get; set; }
@@ -21,6 +23,28 @@ internal sealed class RecordingPluginEvents : IPluginEvents
         {
             lock (_seen) {
                 return [.. _seen];
+            }
+        }
+    }
+
+    /// <summary>The target of each chat line that was told, 0 for a line without one.</summary>
+    public int[] ChatTargets
+    {
+        get
+        {
+            lock (_seen) {
+                return [.. _chatTargets];
+            }
+        }
+    }
+
+    /// <summary>The players who heard each chat line that was told.</summary>
+    public int[][] ChatHeardBy
+    {
+        get
+        {
+            lock (_seen) {
+                return [.. _chatHeardBy];
             }
         }
     }
@@ -50,7 +74,15 @@ internal sealed class RecordingPluginEvents : IPluginEvents
 
     public void PlayerLeftRoom(int playerId, int roomId) => Add($"leave {playerId} room {roomId}");
 
-    public void PlayerChatted(int playerId, int roomId, string text, byte kind) => Add($"chat {playerId} room {roomId} {(PluginChatKind)kind}: {text}");
+    public void PlayerChatted(int playerId, int roomId, string text, byte kind, int targetId = 0, IReadOnlyList<int>? heardBy = null)
+    {
+        lock (_seen) {
+            _chatTargets.Add(targetId);
+            _chatHeardBy.Add([.. heardBy ?? []]);
+        }
+
+        Add($"chat {playerId} room {roomId} {(PluginChatKind)kind}: {text}");
+    }
 
     public ChatDecision PlayerChatting(int playerId, int roomId, string text, byte kind)
     {

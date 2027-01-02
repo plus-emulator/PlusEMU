@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using Plus.HabboHotel.Users.Grants;
 using Plus.Plugin.Protocol;
 using Plus.PluginHost;
@@ -15,8 +15,11 @@ internal sealed class PluginHarness : IAsyncDisposable
 {
     public static readonly PlayerSnapshot Frank = new(42, "Frank", "hr-100-61", "M", "hello", 15);
 
-    public PluginHarness(Action<PluginOptions>? configure = null, IPluginProcessLauncher? launcher = null)
+    private readonly IPluginEnvironment _environment;
+
+    public PluginHarness(Action<PluginOptions>? configure = null, IPluginProcessLauncher? launcher = null, Func<FakeHotel, IPluginEnvironment>? environment = null)
     {
+        _environment = environment?.Invoke(Hotel) ?? Hotel;
         Root = Directory.CreateTempSubdirectory("plus-plugins-").FullName;
         Options = new() { Directory = Root, StartSeconds = 20, StopSeconds = 5, FirstRestartDelayMs = 50, LongestRestartDelayMs = 400 };
         configure?.Invoke(Options);
@@ -27,6 +30,8 @@ internal sealed class PluginHarness : IAsyncDisposable
     public string Root { get; }
     public PluginOptions Options { get; }
     public FakeHotel Hotel { get; } = new();
+    /// <summary>What the plugin manager wrote to the log of the emulator.</summary>
+    public ConcurrentQueue<(LogLevel Level, string Message)> EmulatorLog { get; } = new();
     public IPluginProcessLauncher Launcher { get; }
     public PluginManager Manager { get; private set; }
 
@@ -49,7 +54,7 @@ internal sealed class PluginHarness : IAsyncDisposable
         return this;
     }
 
-    public PluginManager NewManager() => Manager = new(Options, Launcher, Hotel, NullLogger.Instance, TimeProvider.System);
+    public PluginManager NewManager() => Manager = new(Options, Launcher, _environment, new RecordingLog(EmulatorLog), TimeProvider.System);
 
     public async Task<PluginHarness> Started()
     {
@@ -115,6 +120,16 @@ internal sealed class PluginHarness : IAsyncDisposable
         catch (IOException) {
         }
     }
+}
+
+internal sealed class RecordingLog(ConcurrentQueue<(LogLevel Level, string Message)> lines) : ILogger
+{
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+        lines.Enqueue((logLevel, formatter(state, exception)));
 }
 
 internal sealed partial class FakeHotel : IPluginEnvironment

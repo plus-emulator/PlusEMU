@@ -1,7 +1,10 @@
 using System.Buffers.Binary;
+using System.Reflection;
 using Plus.Communication.Packets.Outgoing;
 using Plus.HabboHotel.Items.Wired;
 using Plus.HabboHotel.Rooms;
+using Plus.Plugins;
+using Plus.Tests.Plugins;
 using Xunit;
 
 namespace Plus.Tests;
@@ -20,6 +23,26 @@ public partial class PlacedFurniRoomTests
 
         Assert.Equal([(header, 3)], Heard(speaker));
         Assert.Empty(Heard(_client));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PluginsAreToldThatOnlyTheWiredAudienceHeardTheMessage(bool shout)
+    {
+        var (visitor, speaker) = await SpeechRoom(0, (3, [0]));
+        var events = new RecordingPluginEvents();
+        var plugins = new GamePlugins();
+        plugins.Attach(events);
+        typeof(Room).GetField("_plugins", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(_room, plugins);
+        plugins.PlayerLoggedIn(speaker.GetHabbo()!);
+        plugins.PlayerEnteredRoom(speaker.GetHabbo()!, _room, visitor);
+
+        visitor.OnChat(0, "vis hello", shout);
+
+        Assert.NotEmpty(Heard(speaker));
+        Assert.Empty(Heard(_client));
+        Assert.Equal([visitor.HabboId], Assert.Single(events.ChatHeardBy));
     }
 
     [Fact]

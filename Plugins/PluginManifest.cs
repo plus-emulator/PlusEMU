@@ -19,7 +19,7 @@ public sealed partial record PluginManifest(string Id, string Name, string Versi
     public string? Photo { get; init; }
 
     /// <summary>The SDK version of this emulator. A plugin built for a newer one is refused.</summary>
-    public const string HostSdk = "1.8";
+    public const string HostSdk = "1.9";
 
     public const int LargestFile = 64 * 1024;
 

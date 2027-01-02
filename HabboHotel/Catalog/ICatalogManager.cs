@@ -19,6 +19,8 @@ public interface ICatalogManager
     ICollection<CatalogPage> Pages { get; }
     // Goes up by one each time the catalog is loaded.
     int Revision { get; }
+    // The pages and the revision of one load, published as one value.
+    CatalogLoad CurrentLoad { get; }
     ICollection<CatalogPromotion> Promotions { get; }
     ICollection<ClubOffer> ClubOffers { get; }
     bool TryGetClubOffer(int offerId, [NotNullWhen(true)] out ClubOffer? offer);

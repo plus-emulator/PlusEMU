@@ -20,6 +20,7 @@ These pages show you how to write, test and load a plugin. Start with [Your firs
 - Answer RCON commands, so a website can talk to it.
 - Send messages to its client part in Volt, and get messages back.
 - Check friendships, and show the friend list of a player in categories.
+- Read the pages of the catalogue, and run a text through the word filter.
 
 ## Pages
 
@@ -40,11 +41,13 @@ These pages show you how to write, test and load a plugin. Start with [Your firs
 15. [RCON commands](rcon-commands.md): commands for a website.
 16. [Messages to the client part](client-messages.md): talk to the part of the plugin in Volt.
 17. [Friends](friends.md): check friendships and show friend categories.
-18. [Testing with the fake hotel](testing.md): unit tests without a server.
-19. [When a plugin fails](failures.md): what the owner sees.
-20. [Limits](limits.md): time limits, sizes and what a hook may not do.
-21. [Updating a plugin](updating.md): a new version without lost data.
-22. [Build checks](build-checks.md): the warnings and errors of the SDK while it builds.
+18. [The catalogue](catalog.md): read the pages and their texts.
+19. [The word filter](word-filter.md): check a text before others see it.
+20. [Testing with the fake hotel](testing.md): unit tests without a server.
+21. [When a plugin fails](failures.md): what the owner sees.
+22. [Limits](limits.md): time limits, sizes and what a hook may not do.
+23. [Updating a plugin](updating.md): a new version without lost data.
+24. [Build checks](build-checks.md): the warnings and errors of the SDK while it builds.
 
 ## Words used on these pages
 

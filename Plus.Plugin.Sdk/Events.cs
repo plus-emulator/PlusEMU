@@ -62,7 +62,17 @@ public sealed record PlayerEnteredRoom(IPlayer Player, RoomInfo Room) : IPluginE
 
 public sealed record PlayerLeftRoom(IPlayer Player, RoomId RoomId) : IPluginEvent;
 
-public sealed record PlayerChatted(IPlayer Player, RoomId RoomId, string Text, ChatKind Kind) : IPluginEvent;
+public sealed record PlayerChatted(IPlayer Player, RoomId RoomId, string Text, ChatKind Kind) : IPluginEvent
+{
+    /// <summary>
+    /// The player who got a whisper. Null for a talk or a shout, when that player ignores the sender and so did not see the line,
+    /// and when the plugin does not know that player as online.
+    /// </summary>
+    public IPlayer? Target { get; init; }
+
+    /// <summary>The players the hotel sent this line to. The speaker is in it unless a Wired rule hides the line from the speaker too.</summary>
+    public IReadOnlyList<PlayerId> HeardBy { get; init; } = [];
+}
 
 /// <summary>A lossy event: the emulator drops it when the plugin is slow.</summary>
 public sealed record PlayerStepped(IPlayer Player, RoomId RoomId, AvatarId Avatar, Tile From, Tile To) : IPluginEvent;

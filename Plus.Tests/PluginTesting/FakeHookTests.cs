@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Plus.Plugin;
 using Plus.Plugin.Testing;
 using Xunit;
@@ -149,6 +150,42 @@ public sealed class FakeHookTests
         await hotel.SayAsync(frank, "hello");
 
         Assert.Equal(["later"], frank.Whispers);
+    }
+
+    [Fact]
+    public async Task WorkThatManyThreadsPostAtTheSameTimeRunsOnce()
+    {
+        const int threads = 8;
+        const int postsPerThread = 20_000;
+        await using var hotel = await Fake.Start<DemoPlugin>();
+        var frank = await hotel.InLobby("Frank");
+        var queue = hotel.Services.GetRequiredService<IPluginQueue>();
+        var runs = new int[threads * postsPerThread];
+        using var start = new Barrier(threads);
+        var posting = Task.WhenAll(Enumerable.Range(0, threads).Select(thread => Task.Factory.StartNew(() =>
+        {
+            start.SignalAndWait();
+
+            for (var post = 0; post < postsPerThread; post++) {
+                var item = thread * postsPerThread + post;
+                queue.Post(_ =>
+                {
+                    runs[item]++;
+
+                    return ValueTask.CompletedTask;
+                });
+            }
+        }, TaskCreationOptions.LongRunning)));
+
+        while (!posting.IsCompleted) {
+            await hotel.WalkAsync(frank, new(1, 1));
+        }
+
+        await posting;
+        await hotel.WalkAsync(frank, new(1, 1));
+
+        Assert.Equal(0, runs.Count(count => count != 1));
+        Assert.Empty(hotel.Failures);
     }
 
     [Fact]

@@ -617,6 +617,8 @@ internal sealed class PluginInstance : IPluginContext, IPluginBuilder
         _services.AddSingleton<IClientMessages>(new HostClientMessages(this));
         _services.AddSingleton<IRooms>(new HostRooms(this));
         _services.AddSingleton<IFurniDirectory>(new HostFurniDirectory(this));
+        _services.AddSingleton<ICatalog>(new HostCatalog(this));
+        _services.AddSingleton<IWordFilter>(new HostWordFilter(this));
         _plugin.Configure(this);
 
         foreach (var type in types.Where(type => type is { IsAbstract: false, IsClass: true })) {

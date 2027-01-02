@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
@@ -14,7 +15,7 @@ namespace Plus.Plugin.Testing;
 /// </summary>
 public sealed partial class FakeHotel : IAsyncDisposable
 {
-    private const string HostSdk = "1.8";
+    private const string HostSdk = "1.9";
     private const int LongestRconAnswer = 32_000;
     private const string HookCallError = "A hook cannot make calls, because the game waits for its answer. Use IPluginQueue.Post for work that makes calls.";
     private const int LargestFromClient = 8 * 1024;
@@ -43,7 +44,7 @@ public sealed partial class FakeHotel : IAsyncDisposable
 
     private readonly FakeHotelOptions _options;
     private readonly ServiceCollection _services = new();
-    private readonly Queue<(string What, Func<ValueTask> Work, Action<Exception>? Failed)> _queue = new();
+    private readonly ConcurrentQueue<(string What, Func<ValueTask> Work, Action<Exception>? Failed)> _queue = new();
     private readonly List<Failure> _failures = [];
     private readonly List<LogLine> _log = [];
     private readonly List<FakePlayer> _players = [];
@@ -60,6 +61,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
     private readonly Dictionary<PlayerId, TimeSpan> _lastWalk = [];
     private readonly CancellationTokenSource _stopping = new();
     private readonly PluginBase _plugin;
+    private readonly FakeCatalog _catalog;
+    private readonly FakeWordFilter _wordFilter;
     private IServiceProvider? _provider;
     private bool _stopped;
     private bool _draining;
@@ -77,6 +80,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
         Texts = new(plugin.Id, message => AddLog(PluginLogLevel.Warning, message));
         Storage = new MemoryStorage(this);
         Rooms = new(this);
+        _catalog = new(this);
+        _wordFilter = new(this);
     }
 
     /// <summary>Loads the plugin and starts it. Its commands, handlers, hooks, settings and tables are ready when this returns.</summary>
@@ -324,7 +329,31 @@ public sealed partial class FakeHotel : IAsyncDisposable
     /// The player says a line in their room. A line that starts with <c>:</c> and names a command of the plugin runs the command,
     /// when the player may use it. Any other line goes to the chat hooks, and then to the chat event when no hook stopped it.
     /// </summary>
-    public async Task<ChatResult> SayAsync(FakePlayer player, string text, ChatKind kind = ChatKind.Talk)
+    public Task<ChatResult> SayAsync(FakePlayer player, string text, ChatKind kind = ChatKind.Talk) =>
+        SayToAsync(player, text, kind, kind == ChatKind.Whisper ? [] : null);
+
+    /// <summary>The player says a line that only some players hear. It goes the way of <see cref="SayAsync(FakePlayer, string, ChatKind)"/>.</summary>
+    /// <param name="kind">A talk or a shout. A whisper uses <see cref="WhisperAsync"/>.</param>
+    /// <param name="heardBy">The players who hear the line. The speaker is added when missing, and a player who is named twice counts once. Each one must be in the speaker's room.</param>
+    public async Task<ChatResult> SayAsync(FakePlayer player, string text, ChatKind kind, IReadOnlyList<FakePlayer> heardBy)
+    {
+        ArgumentNullException.ThrowIfNull(heardBy);
+
+        if (kind == ChatKind.Whisper) {
+            throw new ArgumentException("A whisper has no list of hearers. Use WhisperAsync.", nameof(kind));
+        }
+
+        RequireRunning();
+        var room = RequireRoom(player);
+
+        if (heardBy.FirstOrDefault(hearer => hearer.RoomId != room) is { } absent) {
+            throw new ArgumentException($"{absent} is not in the room of {player}, so cannot hear the line.", nameof(heardBy));
+        }
+
+        return await SayToAsync(player, text, kind, heardBy);
+    }
+
+    private async Task<ChatResult> SayToAsync(FakePlayer player, string text, ChatKind kind, IReadOnlyList<FakePlayer>? heardBy)
     {
         RequireRunning();
         var room = RequireRoom(player);
@@ -337,6 +366,12 @@ public sealed partial class FakeHotel : IAsyncDisposable
             return new(ChatOutcome.Command, text, "");
         }
 
+        return await ChatAsync(player, room, text, kind, null, heardBy);
+    }
+
+    /// <param name="heardBy">The players who hear the line besides the speaker. Null means everyone in the room.</param>
+    private async Task<ChatResult> ChatAsync(FakePlayer player, RoomId room, string text, ChatKind kind, FakePlayer? target, IReadOnlyList<FakePlayer>? heardBy)
+    {
         foreach (var hook in HooksOf(typeof(PlayerChatting))) {
             var question = new PlayerChatting(player, room, text, kind);
             var answered = Ask(hook, question);
@@ -352,7 +387,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
             return await StoppedAsync(player, new(ChatOutcome.Stopped, text, ""));
         }
 
-        Publish(new PlayerChatted(player, room, text, kind));
+        var hearers = heardBy ?? _players.Where(other => other.RoomId == room);
+        Publish(new PlayerChatted(player, room, text, kind) { Target = target, HeardBy = [.. hearers.Prepend(player).Select(hearer => hearer.Id).Distinct()] });
         await StepAsync();
 
         return new(ChatOutcome.Shown, text, "");
@@ -701,6 +737,8 @@ public sealed partial class FakeHotel : IAsyncDisposable
         _services.AddSingleton<IClientMessages>(new FakeClient(this));
         _services.AddSingleton<IRooms>(Rooms);
         _services.AddSingleton<IFurniDirectory>(Rooms);
+        _services.AddSingleton<ICatalog>(_catalog);
+        _services.AddSingleton<IWordFilter>(_wordFilter);
         _plugin.Configure(new Context(this));
 
         foreach (var type in types) {

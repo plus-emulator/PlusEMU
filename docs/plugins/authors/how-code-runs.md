@@ -41,6 +41,8 @@ Each such class is made once, as a singleton. Its constructor gets what it asks 
 | `ISettings<T>`, `ITexts<T>` | The values of a settings class or a texts class |
 | `IClientMessages` | Messages to the client part |
 | `IRooms`, `IFurniDirectory` | Rooms and furniture definitions. See [The rooms API](rooms.md). |
+| `ICatalog` | The pages of the catalogue. See [The catalogue](catalog.md). |
+| `IWordFilter` | The word filter of the hotel. See [The word filter](word-filter.md). |
 | `IPluginQueue` | Work for the queue, from a hook |
 | `IPluginLog` | The plugin's log |
 | `IPluginContext`, `PluginInfo` | The plugin id, version and its own data folder |

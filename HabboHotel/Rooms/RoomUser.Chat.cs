@@ -153,9 +153,10 @@ public partial class RoomUser
             : new ChatComposer(VirtualId, text, gesture, colour, receiver, receiver == VirtualId ? trackingId : RoomChatPacket.NoTrackingId,
                 audience?.IndicatorColour);
         IServerPacket Packet(RoomUser receiver) => Line(receiver.VirtualId, ReadBy(receiver, message));
+        List<int>? heardBy = room.Plugins is { WantsChat: true } ? [] : null;
 
         if (habbo.TentId > 0) {
-            room.SendToTent(habbo.Id, habbo.TentId, Packet, audience);
+            room.SendToTent(habbo.Id, habbo.TentId, Packet, audience, heardBy);
             var toNotify = room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts);
 
             if (toNotify.Count > 0) {
@@ -184,6 +185,7 @@ public partial class RoomUser
                 }
 
                 client.Send(Packet(user));
+                heardBy?.Add(user.HabboId);
             }
 
             if (audience == null) {
@@ -214,6 +216,8 @@ public partial class RoomUser
             }
         }
 
-        room.Plugins?.PlayerChatted(habbo, room, message, shout ? PluginChatKind.Shout : PluginChatKind.Talk);
+        if (heardBy != null) {
+            room.Plugins?.PlayerChatted(habbo, room, message, shout ? PluginChatKind.Shout : PluginChatKind.Talk, heardBy: heardBy);
+        }
     }
 }

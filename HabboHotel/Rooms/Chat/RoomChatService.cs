@@ -149,9 +149,8 @@ public sealed class RoomChatService(
         }
 
         if (!habbo.Access.Can(PermissionKeys.ChatFilterBypass)) {
-            // The filter trims the end of the line, but the Says trigger still reads the trailing spaces.
-            var end = message.TrimEnd(' ').Length;
-            message = wordFilterManager.CheckMessage(message[..end]) + message[end..];
+            // The Says trigger still reads the trailing spaces.
+            message = KeepTrailingSpaces(message, wordFilterManager.CheckMessage);
         }
 
         questManager.ProgressUserQuest(session, QuestType.SocialChat);
@@ -327,13 +326,17 @@ public sealed class RoomChatService(
         // Both copies carry the room index of the recipient.
         session.Send(new WhisperComposer(user.VirtualId, message, 0, user.LastBubble, recipient.VirtualId));
 
-        if (recipient.UserId != user.UserId
-            && recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) != true) {
+        var ignored = recipientHabbo.IgnoresComponent?.IsIgnored(habbo.Id) == true;
+        var reachesOther = recipient.UserId != user.UserId && !ignored;
+
+        if (reachesOther) {
             recipientClient.Send(new WhisperComposer(user.VirtualId, user.ReadBy(recipient, message), 0, user.LastBubble, recipient.VirtualId));
             room.GetRoomUserManager().TurnHeadsToward(user, listener => ReferenceEquals(listener, recipient));
         }
 
-        plugins?.PlayerChatted(habbo, room, message, PluginChatKind.Whisper);
+        if (plugins is { WantsChat: true }) {
+            plugins.PlayerChatted(habbo, room, message, PluginChatKind.Whisper, ignored ? null : recipientHabbo, reachesOther ? [habbo.Id, recipientHabbo.Id] : [habbo.Id]);
+        }
 
         foreach (var notifiable in room.GetRoomUserManager().GetRoomUsersWithPermission(PermissionKeys.StaffReceiveAlerts)) {
             if (notifiable == null || notifiable.HabboId == recipient.HabboId || notifiable.HabboId == user.HabboId) {
@@ -378,6 +381,14 @@ public sealed class RoomChatService(
         message = Clean(message);
 
         return message.Length > 0 && !wordFilterManager.CheckBannedWords(message);
+    }
+
+    /// <summary>Runs a filter that trims the end of a line, and puts the trailing spaces of the line back.</summary>
+    internal static string KeepTrailingSpaces(string message, Func<string, string> filter)
+    {
+        var end = message.TrimEnd(' ').Length;
+
+        return filter(message[..end]) + message[end..];
     }
 
     // Longer talk is echoed with its first 200 characters.

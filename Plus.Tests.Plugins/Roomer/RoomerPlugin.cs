@@ -144,3 +144,124 @@ public sealed class RoomCommand(IRooms rooms, IFurniDirectory furni) : ICommand
         return "ok";
     }
 }
+
+[Command("catalog")]
+public sealed class CatalogCommand(ICatalog catalog) : ICommand
+{
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        try {
+            context.Reply(context.Arguments[0] switch
+            {
+                "revision" => (await catalog.RevisionAsync()).ToString(CultureInfo.InvariantCulture),
+                "pages" => Show(await catalog.PagesAsync()),
+                "permissions" => Permissions(await catalog.PagesAsync()),
+                "access" => Access(await catalog.PagesAsync()),
+                "sum" => Sum(await catalog.PagesAsync()),
+                "loads" => Loads(await catalog.PagesAsync()),
+                _ => "unknown",
+            });
+        }
+        catch (PluginCallException e) {
+            context.Reply($"error {e.Error}");
+        }
+        catch (Exception e) {
+            context.Reply($"error {e.GetType().Name}: {e.Message}");
+        }
+    }
+
+    private static string Show(CatalogPages catalogue) =>
+        $"{catalogue.Revision}:" + string.Join(';', catalogue.Pages.Select(page => $"{page.Id}/{page.ParentId}/{page.Caption}[{string.Join('|', page.Texts)}]"));
+
+    private static string Permissions(CatalogPages catalogue) => string.Join(';', catalogue.Pages.Select(page => $"{page.Id}={page.RequiredPermission}"));
+
+    private static string Access(CatalogPages catalogue) =>
+        string.Join(';', catalogue.Pages.Select(page => $"{page.Id}={page.RequiredPermission}/{page.IsSwitchedOn}/{page.RequiredClubLevel}"));
+
+    /// <summary>Counts the pages of the large catalogue of the tests, and those that came with their own caption and texts.</summary>
+    private static string Sum(CatalogPages catalogue)
+    {
+        var pages = catalogue.Pages;
+        var ordered = pages.Zip(pages.Skip(1)).All(pair => pair.First.Id < pair.Second.Id);
+        var whole = pages.Count(page => page.Caption == $"page {page.Id}" && page.Texts.SequenceEqual([$"{page.Id}:{new string('a', 600)}", "", $"{page.Id}:{new string('b', 500)}"]));
+
+        return $"pages={pages.Count} ids={pages.Select(page => page.Id).Distinct().Count()} ordered={ordered} whole={whole}";
+    }
+
+    private static string Loads(CatalogPages catalogue) =>
+        $"{catalogue.Revision} pages={catalogue.Pages.Count} captions={string.Join(',', catalogue.Pages.Select(page => page.Caption).Distinct())}";
+}
+
+[Command("filter")]
+public sealed class FilterCommand(IWordFilter filter) : ICommand
+{
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        var words = context.Arguments;
+
+        try {
+            if (words[0] == "long") {
+                var checkedText = await filter.CheckAsync(new string('é', int.Parse(words[1], CultureInfo.InvariantCulture)));
+                context.Reply($"{checkedText.Text.Length}|{checkedText.HasBannedWord}");
+
+                return;
+            }
+
+            // The length only: the text itself may be too long to whisper back.
+            if (words[0] == "size") {
+                var filtered = await filter.CheckAsync(words[1]);
+                context.Reply($"{filtered.Text.Length}|{filtered.HasBannedWord}");
+
+                return;
+            }
+
+            RoomId? room = words[1] == "-" ? null : new RoomId(int.Parse(words[1], CultureInfo.InvariantCulture));
+            var result = await filter.CheckAsync(string.Join(' ', words.Skip(2)), room);
+            context.Reply($"{result.Text}|{result.HasBannedWord}");
+        }
+        catch (PluginCallException e) {
+            context.Reply($"error {e.Error}");
+        }
+        catch (Exception e) {
+            context.Reply($"error {e.GetType().Name}: {e.Message}");
+        }
+    }
+}
+
+[Command("hide")]
+public sealed class HideCommand(IWordFilter filter) : ICommand
+{
+    public async ValueTask ExecuteAsync(CommandContext context)
+    {
+        var words = context.Arguments;
+
+        try {
+            // "long 5000" asks for one reader with a text of that length, "many 501" for that many readers.
+            if (words[0] == "long") {
+                var one = await filter.HideForAsync(new string('é', int.Parse(words[1], CultureInfo.InvariantCulture)), [new PlayerId(42)]);
+                context.Reply($"{one.Count}");
+
+                return;
+            }
+
+            if (words[0] == "many") {
+                var readers = Enumerable.Range(1, int.Parse(words[1], CultureInfo.InvariantCulture)).Select(id => new PlayerId(id)).ToList();
+                var many = await filter.HideForAsync("apple", readers);
+                context.Reply($"{many.Count}|{many.Values.Select(text => text.Length).DefaultIfEmpty().Max()}");
+
+                return;
+            }
+
+            // "7,8" are the readers, "-" is nobody.
+            var asked = words[0] == "-" ? [] : words[0].Split(',').Select(id => new PlayerId(int.Parse(id, CultureInfo.InvariantCulture))).ToList();
+            var hidden = await filter.HideForAsync(string.Join(' ', words.Skip(1)), asked);
+            context.Reply(hidden.Count == 0 ? "none" : string.Join(';', hidden.OrderBy(pair => pair.Key.Value).Select(pair => $"{pair.Key.Value}={pair.Value}")));
+        }
+        catch (PluginCallException e) {
+            context.Reply($"error {e.Error}");
+        }
+        catch (Exception e) {
+            context.Reply($"error {e.GetType().Name}: {e.Message}");
+        }
+    }
+}

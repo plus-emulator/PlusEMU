@@ -4,7 +4,7 @@
 Run it from the repository root after you change a message:
     python3 tools/plugin-protocol/messages.py
 
-Each row is: name, MessageKind member (None for a nested or body shape), fields.
+Each row is: name, MessageKind member (None for a nested or body shape), fields. A field may have a default value.
 A shape must come before the shapes that contain it.
 """
 from pathlib import Path
@@ -44,7 +44,7 @@ SHAPES = [
     ("PlayersGone", "PlayersGone", "ushort Plugin, PlayerSnapshot[] Players"),
     ("PlayerRoomEntry", None, "int PlayerId, int RoomId, string RoomName, int OwnerId, string OwnerName"),
     ("PlayerRoomExit", None, "int PlayerId, int RoomId"),
-    ("ChatLine", None, "int PlayerId, int RoomId, string Text, byte Kind"),
+    ("ChatLine", None, "int PlayerId, int RoomId, string Text, byte Kind, int TargetId, int[] HeardBy"),
     ("ChatAnswer", None, "bool Cancelled, string Reason, string Text"),
     ("WalkRequest", None, "int PlayerId, int RoomId, int FromX, int FromY, int ToX, int ToY, long SinceLastMicroseconds"),
     ("CancelAnswer", None, "bool Cancelled, string Reason"),
@@ -132,7 +132,7 @@ SHAPES = [
     ("RoomSnapshotRow", None, "RoomRow Room, int Width, int Length, TileRow[] Tiles, WiredAvatar[] Avatars, FurniSnapshot[] Furni, bool GameRunning, WiredTeam[] Teams"),
     ("FurniPlaceRow", None, "int DefinitionId, int X, int Y, int Rotation, string State, bool HasHeight, double Height"),
     ("FurniPlaceBatch", None, "int RoomId, int PlayerId, FurniPlaceRow[] Furni"),
-    ("FurniMoveRow", None, "int FurniId, int X, int Y, int Rotation"),
+    ("FurniMoveRow", None, 'int FurniId, int X, int Y, int Rotation, string State = "", bool HasHeight = false, double Height = 0'),
     ("FurniMoveBatch", None, "int RoomId, int PlayerId, FurniMoveRow[] Furni"),
     ("FurniPickUpBatch", None, "int RoomId, int PlayerId, int[] FurniIds"),
     ("BatchFailure", None, "int Index, string Reason"),
@@ -143,6 +143,13 @@ SHAPES = [
     ("RoomOwnerChange", None, "int RoomId, int NewOwnerId"),
     ("PlayerSend", None, "int PlayerId, int RoomId"),
     ("FurniDefinitionQuery", None, "int Id, string ItemName"),
+    ("CatalogQuery", None, "int AfterId"),
+    ("CatalogPageRow", None, "int Id, int ParentId, string Caption, string[] Texts, string RequiredPermission = \"\", bool IsSwitchedOn = true, int RequiredClubLevel = 0"),
+    ("CatalogPart", None, "int Revision, bool More, CatalogPageRow[] Pages"),
+    ("WordFilterQuery", None, "int RoomId, string Text"),
+    ("WordFilterAnswer", None, "string Text, bool HasBannedWord"),
+    ("WordFilterHideQuery", None, "string Text, int[] PlayerIds"),
+    ("WordFilterHideAnswer", None, "PlayerText[] Texts"),
     ("TemporaryAvatarRow", None, "byte Kind, string Name, string Look, string Gender, bool OnHorse"),
     ("TemporaryAvatarAdd", None, "int RoomId, bool HasTile, int X, int Y, int Rotation, TemporaryAvatarRow[] Avatars"),
     ("TemporaryAvatarIds", None, "int[] Ids"),
@@ -184,6 +191,11 @@ ENUMS = {
     "FurniHookStep": "byte",
 }
 
+# Enum fields that carry a set of flags: (shape, field) and the comment above their read call.
+FLAGS = {
+    ("FurniInteractionSpec", "Steps"): "A set of flags, so Known would refuse it. The registration refuses unknown steps with a reason.",
+}
+
 
 def main():
     names = {shape[0] for shape in SHAPES}
@@ -205,7 +217,7 @@ def main():
     ]
 
     for name, kind, fields in SHAPES:
-        parsed = [field.strip().split(" ") for field in fields.split(",")]
+        parsed = [field.split()[:2] for field in fields.split(",")]
         sizes[name] = sum(smallest(type_) for type_, _ in parsed)
         writes, reads = [], []
 
@@ -216,7 +228,9 @@ def main():
             elif type_ in ENUMS:
                 base = ENUMS[type_]
                 writes.append("writer." + PRIMITIVES[base][0].format(f"({base}){field}") + ";")
-                reads.append(f"WireCodec.Known(({type_}){PRIMITIVES[base][1]})")
+                read = f"({type_}){PRIMITIVES[base][1]}"
+                comment = FLAGS.get((name, field))
+                reads.append(f"// {comment}\n            {read}" if comment else f"WireCodec.Known({read})")
             elif type_.endswith("[]") and type_[:-2] in names:
                 item = type_[:-2]
                 writes.append(f"WireCodec.WriteList(writer, {field});")

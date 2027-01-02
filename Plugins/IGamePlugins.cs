@@ -33,8 +33,13 @@ public interface IGamePlugins
 
     void PlayerLeftRoom(RoomUser avatar, Room room);
 
-    /// <summary>The room, or the other player of a whisper, saw this line.</summary>
-    void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind);
+    /// <summary>The player said this line in the room, or whispered it to another player.</summary>
+    /// <param name="target">The player that a whisper is for. Null when that player ignores the sender and so did not see the line.</param>
+    /// <param name="heardBy">The players the hotel sent the line to.</param>
+    void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind, Habbo? target = null, IReadOnlyList<int>? heardBy = null);
+
+    /// <summary>True when a plugin asked for chat lines. The game does not collect who heard a line before.</summary>
+    bool WantsChat { get; }
 
     /// <summary>
     /// Asks the plugins before a chat line is shown. A plugin may change the text.
@@ -250,7 +255,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
         }
     }
 
-    public void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind)
+    public void PlayerChatted(Habbo habbo, Room room, string text, PluginChatKind kind, Habbo? target = null, IReadOnlyList<int>? heardBy = null)
     {
         try {
             if (Wanted(PluginEventType.PlayerChatted) is not { } events) {
@@ -260,7 +265,7 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
             lock (_order) {
                 // A line is told between "entered" and "left" of that room, never outside. A line said in the moment the player leaves is not told.
                 if (_online.TryGetValue(habbo.Id, out var known) && ReferenceEquals(known.Habbo, habbo) && known.Avatar != null && known.RoomId == (int)room.Id) {
-                    events.PlayerChatted(habbo.Id, known.RoomId, text, (byte)kind);
+                    events.PlayerChatted(habbo.Id, known.RoomId, text, (byte)kind, target?.Id ?? 0, heardBy);
                 }
             }
         }
@@ -268,6 +273,8 @@ public sealed class GamePlugins(ILogger<GamePlugins>? logger = null) : IGamePlug
             Report(e);
         }
     }
+
+    public bool WantsChat => Wanted(PluginEventType.PlayerChatted) != null;
 
     public bool PlayerChatting(Habbo habbo, Room room, PluginChatKind kind, ref string text)
     {

@@ -175,15 +175,41 @@ public sealed class WireFormatTests
     }
 
     [Fact]
+    public void ACataloguePageReadsBackThePermissionThatItNeeds()
+    {
+        var sent = new CatalogPart(4, true, [new(3, -1, "Staff", ["header"], "catalog.staff"), new(5, 3, "Furni", [], "")]);
+
+        var read = WireCodec.Decode<CatalogPart>(WireCodec.Encode(sent));
+
+        Assert.Equal([(3, "catalog.staff"), (5, "")], read.Pages.Select(page => (page.Id, page.RequiredPermission)));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(200)]
+    public void AChatLineReadsBackThePlayersWhoHeardItInTheirOrder(int hearers)
+    {
+        var heardBy = Enumerable.Range(1, hearers).Reverse().ToArray();
+
+        var line = WireCodec.Decode<ChatLine>(WireCodec.Encode(new ChatLine(42, 15, "hi", 1, 43, heardBy)));
+
+        Assert.Equal((42, 15, "hi", (byte)1, 43), (line.PlayerId, line.RoomId, line.Text, line.Kind, line.TargetId));
+        Assert.Equal(heardBy, line.HeardBy);
+    }
+
+    [Fact]
     public void TheMessagesForEventsQuestionsAndStorageReadBackWhatWasWritten()
     {
         var player = new PlayerSnapshot(42, "Frank", "hr-100-61", "M", "hello", 15);
         var cells = new Cell[] { new(42, ""), new(BitConverter.DoubleToInt64Bits(1.5), ""), new(0, "text") };
 
-        AssertRoundTrip(new Event(5, 2, 77, 9, WireCodec.Encode(new ChatLine(42, 15, "hi", 1))), m =>
+        AssertRoundTrip(new Event(5, 2, 77, 9, WireCodec.Encode(new ChatLine(42, 15, "hi", 1, 0, []))), m =>
         {
             Assert.Equal((77UL, 9UL), (m.Sequence, m.Version));
-            Assert.Equal(new ChatLine(42, 15, "hi", 1), WireCodec.Decode<ChatLine>(m.Body));
+            var line = WireCodec.Decode<ChatLine>(m.Body);
+            Assert.Equal((42, 15, "hi", (byte)1, 0), (line.PlayerId, line.RoomId, line.Text, line.Kind, line.TargetId));
+            Assert.Empty(line.HeardBy);
         });
         AssertRoundTrip(new PlayersOnline(3, 8, [player], []), m => Assert.Equal((3, 8UL, player), (m.Plugin, m.Version, m.Players[0])));
         AssertRoundTrip(new PlayersGone(3, [player]), m => Assert.Equal(player, m.Players[0]));

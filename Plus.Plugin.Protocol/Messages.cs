@@ -581,7 +581,7 @@ internal readonly record struct PlayerRoomExit(int PlayerId, int RoomId) : IWire
             reader.ReadInt32());
 }
 
-internal readonly record struct ChatLine(int PlayerId, int RoomId, string Text, byte Kind) : IWireBody<ChatLine>
+internal readonly record struct ChatLine(int PlayerId, int RoomId, string Text, byte Kind, int TargetId, int[] HeardBy) : IWireBody<ChatLine>
 {
     public void Write(WireWriter writer)
     {
@@ -589,13 +589,17 @@ internal readonly record struct ChatLine(int PlayerId, int RoomId, string Text, 
         writer.WriteInt32(RoomId);
         writer.WriteString(Text);
         writer.WriteByte(Kind);
+        writer.WriteInt32(TargetId);
+        writer.WriteInt32s(HeardBy);
     }
 
     public static ChatLine Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadInt32(),
             reader.ReadString(),
-            reader.ReadByte());
+            reader.ReadByte(),
+            reader.ReadInt32(),
+            reader.ReadInt32s());
 }
 
 internal readonly record struct ChatAnswer(bool Cancelled, string Reason, string Text) : IWireBody<ChatAnswer>
@@ -2202,6 +2206,103 @@ internal readonly record struct FurniDefinitionQuery(int Id, string ItemName) : 
     public static FurniDefinitionQuery Read(ref WireReader reader) =>
         new(reader.ReadInt32(),
             reader.ReadString());
+}
+
+internal readonly record struct CatalogQuery(int AfterId) : IWireBody<CatalogQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(AfterId);
+    }
+
+    public static CatalogQuery Read(ref WireReader reader) => new(reader.ReadInt32());
+}
+
+internal readonly record struct CatalogPageRow(int Id, int ParentId, string Caption, string[] Texts, string RequiredPermission = "", bool IsSwitchedOn = true, int RequiredClubLevel = 0) : IWireBody<CatalogPageRow>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Id);
+        writer.WriteInt32(ParentId);
+        writer.WriteString(Caption);
+        writer.WriteStrings(Texts);
+        writer.WriteString(RequiredPermission);
+        writer.WriteBool(IsSwitchedOn);
+        writer.WriteInt32(RequiredClubLevel);
+    }
+
+    public static CatalogPageRow Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadInt32(),
+            reader.ReadString(),
+            reader.ReadStrings(),
+            reader.ReadString(),
+            reader.ReadBool(),
+            reader.ReadInt32());
+}
+
+internal readonly record struct CatalogPart(int Revision, bool More, CatalogPageRow[] Pages) : IWireBody<CatalogPart>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(Revision);
+        writer.WriteBool(More);
+        WireCodec.WriteList(writer, Pages);
+    }
+
+    public static CatalogPart Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadBool(),
+            WireCodec.ReadList<CatalogPageRow>(ref reader, 25));
+}
+
+internal readonly record struct WordFilterQuery(int RoomId, string Text) : IWireBody<WordFilterQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteInt32(RoomId);
+        writer.WriteString(Text);
+    }
+
+    public static WordFilterQuery Read(ref WireReader reader) =>
+        new(reader.ReadInt32(),
+            reader.ReadString());
+}
+
+internal readonly record struct WordFilterAnswer(string Text, bool HasBannedWord) : IWireBody<WordFilterAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Text);
+        writer.WriteBool(HasBannedWord);
+    }
+
+    public static WordFilterAnswer Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadBool());
+}
+
+internal readonly record struct WordFilterHideQuery(string Text, int[] PlayerIds) : IWireBody<WordFilterHideQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Text);
+        writer.WriteInt32s(PlayerIds);
+    }
+
+    public static WordFilterHideQuery Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadInt32s());
+}
+
+internal readonly record struct WordFilterHideAnswer(PlayerText[] Texts) : IWireBody<WordFilterHideAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Texts);
+    }
+
+    public static WordFilterHideAnswer Read(ref WireReader reader) => new(WireCodec.ReadList<PlayerText>(ref reader, 8));
 }
 
 internal readonly record struct TemporaryAvatarRow(byte Kind, string Name, string Look, string Gender, bool OnHorse) : IWireBody<TemporaryAvatarRow>

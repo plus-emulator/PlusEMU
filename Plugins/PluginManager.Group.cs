@@ -636,6 +636,15 @@ internal sealed partial class PluginManager
                     case >= CallKind.RoomFind and <= CallKind.RoomOrderAvatars:
                         ((status, text), answer) = await _manager.RoomCallAsync(member, call);
                         break;
+                    case CallKind.CatalogRead:
+                        ((status, text), answer) = _manager.ReadCatalog(WireCodec.Decode<CatalogQuery>(call.Body));
+                        break;
+                    case CallKind.WordFilterCheck:
+                        ((status, text), answer) = _manager.CheckWords(WireCodec.Decode<WordFilterQuery>(call.Body));
+                        break;
+                    case CallKind.WordFilterHide:
+                        ((status, text), answer) = _manager.HideWords(WireCodec.Decode<WordFilterHideQuery>(call.Body));
+                        break;
                     default:
                         status = CallStatus.Invalid;
                         break;
@@ -646,6 +655,9 @@ internal sealed partial class PluginManager
             catch (PluginStorageException e) {
                 // The text of a storage error is written for the plugin author.
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, e.Message, []));
+            }
+            catch (HotelPartMissingException e) {
+                Connection.Send(new CallResult(call.Correlation, CallStatus.Unavailable, e.Message, []));
             }
             catch (WireFormatException) {
                 Connection.Send(new CallResult(call.Correlation, CallStatus.Invalid, Explain(CallStatus.Invalid), []));

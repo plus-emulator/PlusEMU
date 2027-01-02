@@ -20,7 +20,7 @@ using Xunit;
 
 namespace Plus.Tests;
 
-public sealed class MonsterPlantBreedingTests
+public sealed partial class MonsterPlantBreedingTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.Parse("2040-01-01T00:00:00Z");
 

@@ -211,6 +211,10 @@ public static class ClientPacketHeader
     public const uint BreedPetsEvent = 3656;
     public const uint ClassifyRoomUsersEvent = 611;
     public const uint ClassifyPeerUsersEvent = 1114;
+    public const uint ConfirmPetBreedingEvent = 839;
+    public const uint CancelPetBreedingEvent = 609;
+    public const uint HarvestPlantEvent = 180;
+    public const uint CompostPlantEvent = 2244;
     public const uint RemoveFriendEvent = 2852;
     public const uint RefreshCampaignEvent = 1079;
     public const uint AcceptFriendEvent = 1467;

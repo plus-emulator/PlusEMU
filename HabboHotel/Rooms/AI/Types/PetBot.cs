@@ -4,6 +4,7 @@ using Plus.Core;
 using Plus.HabboHotel.GameClients;
 using Plus.HabboHotel.Items;
 using Plus.HabboHotel.Items.DataFormat;
+using Plus.HabboHotel.Rooms.AI.Breeding;
 using Plus.HabboHotel.Rooms.PathFinding;
 using Plus.Utilities;
 using Plus.HabboHotel.Rooms.Chat.Pets.Commands;
@@ -25,12 +26,16 @@ public class PetBot : BotAi
     private readonly IPetLocale _locale;
     private readonly IPetCommandManager _commands;
     private readonly Random _random;
+    private readonly IPetNestBreedingService? _breeding;
+    private Item? _nest;
+    private TimeSpan _nestWait;
 
-    public PetBot(int virtualId, IPetLocale locale, IPetCommandManager commands, Random? random = null)
+    public PetBot(int virtualId, IPetLocale locale, IPetCommandManager commands, Random? random = null, IPetNestBreedingService? breeding = null)
     {
         _locale = locale;
         _commands = commands;
         _random = random ?? Random.Shared;
+        _breeding = breeding;
         _speechTimer = Random.Shared.Next(10, 60);
         _actionTimer = Random.Shared.Next(10, 30 + virtualId);
     }
@@ -138,7 +143,7 @@ public class PetBot : BotAi
             return;
         }
 
-        if (petData.Meal != null || _visitId != 0 && Visit(botRoom, pet, petData)) {
+        if (petData.Meal != null || _visitId != 0 && Visit(botRoom, pet, petData) || _nest != null && WaitAtNest(botRoom, pet, _nest)) {
             return;
         }
 
@@ -227,6 +232,7 @@ public class PetBot : BotAi
             RemovePetStatus();
             actor.UpdateNeeded = true;
             _visitId = 0;
+            _nest = null;
             _sentByWired = true;
             _actionTimer = _random.Next(2, 7);
             actor.MoveTo(tile);
@@ -291,6 +297,7 @@ public class PetBot : BotAi
     {
         var commands = PetCommandSet.For(petData.Type);
         RemovePetStatus();
+        _nest = null;
         pet.UpdateNeeded = true;
 
         if (!commands.HasLearned(commandId, petData.Level)) {
@@ -352,20 +359,48 @@ public class PetBot : BotAi
         {
             var boxes = room.GetRoomItemHandler().GetFloor.Where(item => item.Definition.BreedingPetType != null).ToList();
             var suitable = boxes.Where(item => item.Definition.BreedingPetType == petType).ToList();
-            var reachable = suitable
-                .OrderBy(item => Math.Max(Math.Abs(item.GetX - actor.X), Math.Abs(item.GetY - actor.Y)))
-                .FirstOrDefault(item => navigation.HasRoute(actor, item.GetX, item.GetY));
 
-            if (reachable != null) {
-                _actionTimer = 30;
-                actor.MoveTo(reachable.GetX, reachable.GetY);
+            foreach (var box in suitable.OrderBy(item => Math.Max(Math.Abs(item.GetX - actor.X), Math.Abs(item.GetY - actor.Y)))) {
+                // The second pet waits beside the box.
+                var spots = IsTaken(room, actor, box.Position) ? Around(box.Position).Where(tile => !IsTaken(room, actor, tile)) : [box.Position];
 
-                return;
+                foreach (var spot in spots) {
+                    if (actor.Coordinate == spot || navigation.HasRoute(actor, spot.X, spot.Y)) {
+                        _actionTimer = 30;
+                        _nest = box;
+                        _nestWait = NestPatience;
+                        actor.MoveTo(spot.X, spot.Y);
+
+                        return;
+                    }
+                }
             }
 
             owner.Send(new GoToBreedingNestFailureComposer(boxes.Count == 0 ? BreedingNestFailure.NoNest
                 : suitable.Count == 0 ? BreedingNestFailure.NoSuitableNest : BreedingNestFailure.NoPath));
         });
+    }
+
+    private static bool IsTaken(Room room, RoomUser pet, Point tile) =>
+        room.GetGameMap().GetRoomUsers(tile).Any(actor => !ReferenceEquals(actor, pet));
+
+    // The pet stays at the breeding box until it has bred, the owner of the box says no, or it has waited too long.
+    private bool WaitAtNest(Room room, RoomUser pet, Item nest)
+    {
+        if (pet.IsWalking) {
+            return true;
+        }
+
+        _nestWait -= RoomCycle.Interval;
+
+        if (_breeding != null && _nestWait > TimeSpan.Zero && ReferenceEquals(room.GetRoomItemHandler().GetItem(nest.Id), nest)
+            && PetNestBreedingService.IsBeside(nest, pet) && _breeding.Wait(room, nest, pet)) {
+            return true;
+        }
+
+        _nest = null;
+
+        return false;
     }
 
     private static Item? FindFood(Room room, RoomUser pet, Pet petData) => room.GetRoomItemHandler()
@@ -547,6 +582,8 @@ public class PetBot : BotAi
                 break;
         }
     }
+
+    private static readonly TimeSpan NestPatience = TimeSpan.FromMinutes(3);
 
     // About one action in six a pet goes to drink when there is water in the room.
     private const int DrinkChance = 6;

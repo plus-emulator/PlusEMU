@@ -39,7 +39,7 @@ These ids are reserved:
 
 - `plus`, `admin`, `core`, `volt`, `system`, `official`, `standard`, `plugins`, `themes` and `releases`.
 - The device names of Windows: `con`, `prn`, `aux`, `nul`, `com0` to `com9` and `lpt0` to `lpt9`.
-- Every word that a permission key or a rank limit of the hotel starts with: `ambassador`, `avatar`, `bot`, `camera`, `campaign`, `catalog`, `chat`, `club`, `command`, `furni`, `group`, `housekeeping`, `limit`, `moderation`, `navigator`, `rewardtrack`, `room` and `staff`. A plugin with the id `command` would own every key that starts with `command.`.
+- Every word that a permission key or a rank limit of the hotel starts with: `ambassador`, `avatar`, `bot`, `camera`, `campaign`, `catalog`, `chat`, `club`, `command`, `furni`, `group`, `helper`, `housekeeping`, `limit`, `moderation`, `navigator`, `rewardtrack`, `room` and `staff`. A plugin with the id `command` would own every key that starts with `command.`.
 
 The emulator refuses a new plugin with a reserved id. A plugin that the hotel ran before under such an id goes on, with a warning in the log.
 

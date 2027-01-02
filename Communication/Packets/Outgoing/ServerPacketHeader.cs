@@ -412,6 +412,8 @@ public static class ServerPacketHeader
     public const uint MarketplaceCancelAllOffersResultComposer = 1939;
     public const uint PetRespectFailedComposer = 3109;
     public const uint HotLooksComposer = 3792;
+    public const uint BadgeInfoComposer = 3961;
+    public const uint BadgeRequestStatusComposer = 614;
     // The number of the HTML5 client; the AIR client has no message for it.
     public const uint TeleportRelinkResultComposer = 425;
     public const uint MarketplaceBuyOfferResultComposer = 3793;

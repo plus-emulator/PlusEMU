@@ -315,6 +315,9 @@ public static class ClientPacketHeader
     public const uint CancelAllOffersEvent = 291;
     public const uint ReplenishRespectEvent = 668;
     public const uint GetHotLooksEvent = 1011;
+    public const uint GetBadgeInfoEvent = 1043;
+    public const uint RequestBadgeEvent = 105;
+    public const uint GetBadgeRequestStatusEvent = 1784;
     public const uint AcceptAllGroupMembershipsEvent = 3768;
     public const uint UnblockGroupMemberEvent = 3433;
     // The number of the HTML5 client; the AIR client has no message for it.

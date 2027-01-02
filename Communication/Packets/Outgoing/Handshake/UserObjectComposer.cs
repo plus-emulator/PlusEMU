@@ -30,7 +30,8 @@ public class UserObjectComposer : IServerPacket
         packet.WriteString((_user.LastOnlineAt?.ToUnixTimeSeconds() ?? 0).ToString(CultureInfo.InvariantCulture)); // Last-access timestamp.
         packet.WriteBoolean(_user.ChangingName); // Can change name
         packet.WriteBoolean(false);
-        packet.WriteString("");
+        packet.WriteBoolean(false); // Account trade locked
+        packet.WriteString(""); // Name colour
         packet.WriteInteger(_user.RespectReplenishesLeft);
         packet.WriteInteger(_user.DailyRespectLimit);
     }

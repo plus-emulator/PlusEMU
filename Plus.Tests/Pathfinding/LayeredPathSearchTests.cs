@@ -93,6 +93,31 @@ public class LayeredPathSearchTests
         }
     }
 
+    // The floor is open under furni that starts at 1.5 or higher.
+    [Theory]
+    [InlineData(new double[] { 0, 0.5, 1, 1.5, 1.5, 1.5 })]
+    [InlineData(new double[] { 0, 1, 2, 2, 2, 2 })]
+    [InlineData(new double[] { 3, 3, 3, 3, 3, 3 })]
+    public void AWalkOverRaisedFurniNeverFallsToTheFloorBelow(double[] row)
+    {
+        const double thickness = 0.15;
+        var settings = new PathfindingSettings { LayeringEnabled = true };
+        var (grid, inputs, compiler) = NavTest.Create(row.Length, 3, settings);
+
+        for (var x = 0; x < row.Length; x++) {
+            inputs.Publish(NavTest.Record((uint)(10 + x), 1 + x, [row.Length + x], z: row[x], h: thickness));
+        }
+
+        compiler.ApplyNow();
+        var route = new Route();
+
+        foreach (var (from, to) in new[] { (0, 5), (5, 0), (0, 3), (1, 2), (2, 3), (3, 4) }) {
+            Assert.Equal(PathOutcome.Found, Find(grid, new(new(), new NavPosition(from, 1, row[from] + thickness), to, 1), route, settings));
+            var walked = Enumerable.Range(1, Math.Abs(to - from)).Select(step => row[from + step * Math.Sign(to - from)] + thickness);
+            Assert.Equal(walked, route.Steps.ToArray().Select(step => grid.WalkZ[grid.SlotOf(step)]));
+        }
+    }
+
     [Fact]
     public void VerticalGapIsNeverAnEdge()
     {
@@ -117,8 +142,10 @@ public class LayeredPathSearchTests
         Assert.True(goal.Contains(bridge));
         Assert.False(goal.Contains(6));
         var route = new Route();
-        Assert.Equal(PathOutcome.Found, Find(grid, new(actor, grid.Position(6), 2, 1), route));
+        Assert.Equal(PathOutcome.Found, Find(grid, new(actor, grid.Position(2), 2, 1), route));
         Assert.Equal(new SurfaceRef(7, 0, SurfaceKind.Floor), route.GoalSurface);
+        Assert.Equal(PathOutcome.Found, Find(grid, new(actor, grid.Position(6), 2, 1), route));
+        Assert.Equal(new SurfaceRef(7, 32, SurfaceKind.Top), route.GoalSurface);
         Assert.Equal(PathOutcome.AlreadyThere, Find(grid, new(actor, grid.Position(bridge), 2, 1), route));
         var occupancy = new PlanningOccupancy(grid.SlotCapacity);
         occupancy.Targets[7] = TargetOccupancy.Stationary;

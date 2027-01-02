@@ -600,4 +600,27 @@ public static class ServerPacketHeader
     public const uint YouAreNotSpectatorComposer = 3438;
     public const uint RaidProtectionSettingsComposer = 2828;
     public const uint RaidProtectionSettingsResultComposer = 1665;
+
+    // Community goals and room competitions.
+    public const uint CommunityGoalProgressComposer = 2079;
+    public const uint CommunityGoalHallOfFameComposer = 1397;
+    public const uint CommunityVoteReceivedComposer = 3096;
+    public const uint CompetitionEntrySubmitResultComposer = 1525;
+    public const uint CompetitionVotingInfoComposer = 2065;
+    public const uint CompetitionRoomsDataComposer = 2264;
+    public const uint IsUserPartOfCompetitionComposer = 2446;
+    public const uint GuestRoomSearchResultComposer = 2884;
+
+    // Daily and seasonal quests.
+    public const uint QuestDailyComposer = 696;
+    public const uint SeasonalQuestsComposer = 2519;
+    public const uint SeasonalCalendarDailyOfferComposer = 2901;
+
+    // Achievement challenges in furni and treasure hunts.
+    public const uint AchievementResolutionsComposer = 1855;
+    public const uint AchievementResolutionProgressComposer = 2476;
+    public const uint AchievementResolutionCompletedComposer = 872;
+    public const uint TreasureHuntUpdateComposer = 1383;
+    public const uint TreasureHuntFailComposer = 1843;
+    public const uint TreasureHuntFirstWinnerComposer = 3978;
 }

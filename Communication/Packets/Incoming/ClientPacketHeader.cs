@@ -84,7 +84,7 @@ public static class ClientPacketHeader
     public const uint GetQuestListEvent = 625;
     public const uint StartQuestEvent = 314;
     public const uint GetCurrentQuestEvent = 2684;
-    public const uint CancelQuestEvent = 454;
+    public const uint RejectQuestEvent = 454;
 
     // Room Avatar
     public const uint ActionEvent = 2475;
@@ -219,7 +219,7 @@ public static class ClientPacketHeader
     public const uint UseHabboWheelEvent = 919;
     public const uint SaveRoomSettingsEvent = 1647;
     public const uint ToggleMoodlightEvent = 1583;
-    public const uint GetDailyQuestEvent = 2105;
+    public const uint GetConcurrentUsersGoalProgressEvent = 2105;
     public const uint SetMannequinNameEvent = 457;
     public const uint OneWayGateEvent = 1708;
     public const uint EventTrackerEvent = 65429;
@@ -602,4 +602,31 @@ public static class ClientPacketHeader
     public const uint ChangeQueueEvent = 2789;
     public const uint GetRaidProtectionSettingsEvent = 2491;
     public const uint SaveRaidProtectionSettingsEvent = 1629;
+
+    // Community goals and room competitions.
+    public const uint GetCommunityGoalProgressEvent = 3355;
+    public const uint GetCommunityGoalHallOfFameEvent = 1749;
+    public const uint CommunityGoalVoteEvent = 377;
+    public const uint GetConcurrentUsersRewardEvent = 178;
+    public const uint RoomCompetitionInitEvent = 3202;
+    public const uint SubmitRoomToCompetitionEvent = 3784;
+    public const uint VoteForRoomEvent = 3701;
+    public const uint CompetitionRoomsSearchEvent = 3731;
+    public const uint ForwardToACompetitionRoomEvent = 1461;
+    public const uint ForwardToASubmittableRoomEvent = 52;
+    public const uint ForwardToRandomCompetitionRoomEvent = 3839;
+    public const uint GetIsUserPartOfCompetitionEvent = 637;
+
+    // Daily and seasonal quests.
+    public const uint GetDailyQuestEvent = 1141;
+    public const uint ActivateQuestEvent = 1182;
+    public const uint CancelQuestEvent = 811;
+    public const uint StartCampaignEvent = 3413;
+    public const uint GetSeasonalQuestsOnlyEvent = 3488;
+    public const uint GetSeasonalCalendarDailyOfferEvent = 3581;
+
+    // Achievement challenges in furni and treasure hunts.
+    public const uint GetResolutionAchievementsEvent = 3430;
+    public const uint ResetResolutionAchievementEvent = 1631;
+    public const uint ProgressTreasureHuntEvent = 2886;
 }

@@ -706,7 +706,10 @@ internal sealed partial class PluginManager : IAsyncDisposable
                 PauseEvents(member);
             }
 
-            group.Connection?.Send(new Shutdown(false));
+            // A process that is ended at once must not run its stop code first.
+            if (group.EndReason == null) {
+                group.Connection?.Send(new Shutdown(false));
+            }
         }
 
         var callsUntil = Stopwatch.GetTimestamp() + (long)(_options.StopSeconds * (double)Stopwatch.Frequency);

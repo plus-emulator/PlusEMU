@@ -21,10 +21,11 @@ public partial class Room
     public void SendObjects(GameClient session)
     {
         GetGameMap().SendPlacementHeightMap(session);
-        var presentation = GetGameMap().StaticModel.Presentation;
-        session.Send(new FloorHeightMapComposer(GetGameMap().Model.GetRelativeHeightmap(), GetGameMap().StaticModel.WallHeight,
-            presentation.HalfScale, Plus.HabboHotel.Items.AreaHide.AreaHideState.EntryHides(this), cameraX: presentation.CameraX, cameraY: presentation.CameraY, cameraZ: presentation.CameraZ));
-        session.Send(new RoomVisualizationSettingsComposer(WallThickness, FloorThickness, Convert.ToBoolean(Hidewall)));
+
+        foreach (var packet in DescribeFloorPlan()) {
+            session.Send(packet);
+        }
+
         var snapshotUsers = _roomUserManager.GetUserList().Where(user => user != null).ToArray();
         // The entrant gets the users already in the room as one Users packet (empty when nobody is there) before the furni, and its own Users entry after the wall items.
         // It gets no status update for itself here; that follows in the next room cycle.
@@ -77,22 +78,15 @@ public partial class Room
 
     private void SendUserExtras(GameClient session, RoomUser user, RoomUser? entrant, bool includeEffect)
     {
-        if (user.IsBot && user.BotData.DanceId > 0) {
-            session.Send(new DanceComposer(user.VirtualId, user.BotData.DanceId));
-        }
-        else if (!user.IsBot && !user.IsPet && user.IsDancing) {
-            session.Send(new DanceComposer(user.VirtualId, user.DanceId));
-        }
-
-        if (user.IsAsleep) {
-            session.Send(new SleepComposer(user.VirtualId, true));
+        foreach (var packet in DescribeActivity(user)) {
+            session.Send(packet);
         }
 
         if (user.Hand.Snapshot is { Active: true } hand) {
             HandItemDelivery.SendEntry(this, user, hand, entrant, session);
         }
 
-        if (includeEffect && (!user.IsBot && user.ShownEffect > 0 || user.WiredEffect > 0)) {
+        if (includeEffect && ShowsEffect(user)) {
             session.Send(new AvatarEffectComposer(user.VirtualId, user.ShownEffect));
         }
     }

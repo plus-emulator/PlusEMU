@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -35,6 +36,7 @@ public sealed class CameraService : ICameraService, IDisposable
     private readonly CameraQuota _quota;
     private int _preparing;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+    internal const int DraftBudget = CameraRendererClient.MaxBody;
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(30);
     internal static readonly TimeSpan PreparationInterval = TimeSpan.FromSeconds(30);
     internal static readonly TimeSpan GeometryInterval = TimeSpan.FromSeconds(5);
@@ -312,6 +314,13 @@ public sealed class CameraService : ICameraService, IDisposable
             }
 
             var scene = capturing ? await CaptureAsync(room, session.GetHabbo()) : draft!.Scene;
+
+            if (capturing && !thumbnail && !HasRoomFor(state, scene)) {
+                Failure(session, parsed, false, false);
+
+                return;
+            }
+
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(generation.Token);
             deadline.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
             var image = await _renderer.Render(scene, viewport, effects, zoom, level, deadline.Token);
@@ -354,6 +363,17 @@ public sealed class CameraService : ICameraService, IDisposable
             Failure(session, parsed, thumbnail, quotaHit);
         }
     }
+
+    // A session keeps the rooms of its drafts for half an hour, so together they stay under one budget.
+    private static bool HasRoomFor(State state, JsonElement scene)
+    {
+        lock (state.Gate) {
+            return FitsBudget([.. state.Drafts.Values.Select(draft => draft.Scene), scene]);
+        }
+    }
+
+    internal static bool FitsBudget(IEnumerable<JsonElement> scenes) => scenes.Sum(scene => (long)JsonMarshal.GetRawUtf8Value(scene).Length) <= DraftBudget;
+
     private static void Failure(GameClient session, CameraParseResult? parsed, bool thumbnail, bool quota)
     {
         if (parsed?.Action == "delete" || parsed?.Command is CameraCommand.Delete) {

@@ -10,7 +10,7 @@ namespace Plus.HabboHotel.Camera;
 internal sealed record CameraRenderedImage(byte[] Png, byte[] SmallPng);
 internal sealed class CameraRendererClient : IDisposable
 {
-    private const int MaxBody = 2 * 1024 * 1024;
+    internal const int MaxBody = 16 * 1024 * 1024;
     private readonly HttpClient _http;
     private readonly CameraConfiguration _options;
     private readonly SemaphoreSlim _capacity;

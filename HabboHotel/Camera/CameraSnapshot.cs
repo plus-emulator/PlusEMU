@@ -77,6 +77,10 @@ public sealed record CameraScene(
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<PluginPhoto>? Plugins { get; init; }
+
+    /// <summary>The same room as <see cref="CameraRoomPackets"/>, for a client build that reads packets instead of the lists above.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Packets { get; init; }
 }
 
 public sealed record CameraBadgeParts(
@@ -107,8 +111,6 @@ internal readonly record struct CameraRoomShell(
 
 public static class CameraSnapshotBuilder
 {
-    public const int MaxItems = 5000;
-    public const int MaxUsers = 1000;
     public const int MaxHeightmapChars = 65536;
     public const int AvatarUser = 1;
     public const int AvatarPet = 2;
@@ -132,6 +134,18 @@ public static class CameraSnapshotBuilder
     public static CameraScene Capture(Room room, Habbo photographer)
     {
         ArgumentNullException.ThrowIfNull(room);
+
+        try {
+            return Read(room, photographer);
+        }
+        // The room cycle can change the statuses of a user while they are read or copied.
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IndexOutOfRangeException) {
+            return Read(room, photographer);
+        }
+    }
+
+    private static CameraScene Read(Room room, Habbo photographer)
+    {
         var map = room.GetGameMap();
         var model = map.Model;
         var shell = new CameraRoomShell(
@@ -149,43 +163,29 @@ public static class CameraSnapshotBuilder
             room.Floor == "0.0" ? null : room.Floor,
             room.Wallpaper == "0.0" ? null : room.Wallpaper,
             room.Landscape);
-        var items = room.GetRoomItemHandler().GetFloor.ToArray()
-            .Concat(room.GetRoomItemHandler().GetWall.ToArray())
-            .ToArray();
+        Item[] items = [.. room.VisibleFloorItems, .. room.VisibleWallItems];
         // GetRoomUsers() leaves out bots and pets, which clients still see.
         var users = room.GetRoomUserManager().GetUserList().ToArray();
 
-        return Compose(shell, items, users, photographer.Blocks.Blocked, room.Groups);
+        return Compose(shell, items, users, photographer.Blocks.Blocked, room.Groups) with { Packets = CameraRoomPackets.Capture(room, photographer) };
     }
 
     internal static CameraScene Compose(CameraRoomShell shell, IReadOnlyList<Item> items, IReadOnlyList<RoomUser> users,
         IReadOnlySet<int>? blockedUsers = null, IGroupManager? groups = null)
     {
-        if (items.Count > MaxItems || users.Count > MaxUsers) {
-            throw new InvalidOperationException("Room exceeds camera object limits");
-        }
-
         var itemCopy = items.ToArray();
         var userCopy = users.ToArray();
-        var sceneItems = new List<CameraSceneItem>(Math.Min(itemCopy.Length, MaxItems));
+        var sceneItems = new List<CameraSceneItem>(itemCopy.Length);
 
         foreach (var item in itemCopy) {
-            if (sceneItems.Count >= MaxItems) {
-                break;
-            }
-
             if (TryReadItem(item, out var sceneItem)) {
                 sceneItems.Add(sceneItem);
             }
         }
 
-        var sceneUsers = new List<CameraSceneUser>(Math.Min(userCopy.Length, MaxUsers));
+        var sceneUsers = new List<CameraSceneUser>(userCopy.Length);
 
         foreach (var user in userCopy) {
-            if (sceneUsers.Count >= MaxUsers) {
-                break;
-            }
-
             if (TryReadUser(user, out var sceneUser)) {
                 sceneUsers.Add(sceneUser.Type == AvatarUser && blockedUsers?.Contains(sceneUser.Id) == true ? sceneUser with { Blocked = true } : sceneUser);
             }

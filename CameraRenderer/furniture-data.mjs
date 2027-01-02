@@ -6,7 +6,7 @@ export async function fetchCameraData(url, headers = {}, signal) {
     const timeout = AbortSignal.timeout(10000);
     const response = await fetch(url, { headers, redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (response.status === 304) return { status: 304 };
-    if (!response.ok) throw new Error(`Camera data source returned ${response.status}: ${url}`);
+    if (!response.ok) throw Object.assign(new Error(`Camera data source returned ${response.status}: ${url}`), response.status === 404 ? { code: 'ENOENT' } : {});
     const chunks = [];
     let length = 0;
     for await (const chunk of response.body) {
@@ -15,6 +15,19 @@ export async function fetchCameraData(url, headers = {}, signal) {
         chunks.push(chunk);
     }
     return { status: response.status, etag: response.headers.get('etag'), headers: response.headers, body: Buffer.concat(chunks) };
+}
+
+// The version of a catalogue that the page loads itself. Photos within freshMs share one reading.
+export function createFileVersion({ load, freshMs = 15000 }) {
+    let known;
+    let readAt = -Infinity;
+    return async () => {
+        if (performance.now() - readAt < freshMs) return known;
+        const version = createHash('sha256').update(await load()).digest('hex');
+        known = { body: '', version };
+        readAt = performance.now();
+        return known;
+    };
 }
 
 export function createFurnitureDataSource({ url, filename }) {

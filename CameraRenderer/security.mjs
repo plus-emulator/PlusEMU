@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { isAbsolute, relative, sep } from 'node:path';
 import { adImageAddress } from './ad-images.mjs';
 
-export const MAX_BODY = 2 * 1024 * 1024;
+export const MAX_BODY = 16 * 1024 * 1024;
 export const MAX_PNG = 2 * 1024 * 1024;
 export const MAX_ACTIVE = 2;
 export const MAX_QUEUE = 4;
@@ -30,7 +30,9 @@ const ASSET_LAYOUTS = Object.freeze({
         extension: 'hab',
         folders: { furniture: 'assets/furniture', figure: 'assets/figure', effect: 'assets/effect', pet: 'assets/pet' },
         gamedata: Object.fromEntries(GAMEDATA_FILES.map(name => [name, `gamedata/${name}`]))
-    }
+    },
+    // The art folder of Volt 2, which its page reads as the client does.
+    volt: { extension: 'volt', folders: { furniture: 'furniture', figure: 'figure', effect: 'effect', pet: 'pet' }, gamedata: {} }
 });
 
 export function assetLayout(name) {
@@ -39,9 +41,19 @@ export function assetLayout(name) {
     return ASSET_LAYOUTS[name];
 }
 
+const PACKED_FILE = /^\/assets\/(packed\/(?:landscapes\/)?[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:volt|txt|json))$/;
+const ICON = /^\/icons\/([A-Za-z0-9_-][A-Za-z0-9_.-]*_icon\.png)$/;
+
+// The name of a furniture icon in the icon folder, or null.
+export const iconName = pathname => ICON.exec(pathname)?.[1] ?? null;
+
 export function nitroAssetRelative(pathname, layout = ASSET_LAYOUTS.nitro) {
-    const match = /^\/assets\/(furniture|figure|effect|pet)\/([A-Za-z0-9_.-]+\.(?:nitro|hab))$/.exec(pathname);
+    const packed = PACKED_FILE.exec(pathname);
+    if (packed && !pathname.includes('..')) return layout.extension === 'volt' ? packed[1] : null;
+    const match = /^\/assets\/(furniture|figure|effect|pet)\/((?:[A-Za-z0-9_-]+\/)?[A-Za-z0-9_.-]+\.(?:nitro|hab|volt))$/.exec(pathname);
     if (!match || match[2].includes('..')) return null;
+    // Only the figure art of Volt 2 has folders.
+    if (match[2].includes('/') && (layout.extension !== 'volt' || match[1] !== 'figure')) return null;
     return `${layout.folders[match[1]]}/${match[2]}`;
 }
 
@@ -83,8 +95,8 @@ export function buildEffectCatalogue(entries) {
     return catalogue;
 }
 
-// Browser traffic may only GET this origin's page, known gamedata, furniture/figure/effect/pet nitro, catalogue effect PNGs, and minted camera files.
-export function allowedBrowserRequest(method, href, serviceOrigin, catalogue) {
+// Browser traffic may only GET this origin's page, known gamedata, furniture/figure/effect/pet art, catalogue effect PNGs, and minted camera files.
+export function allowedBrowserRequest(method, href, serviceOrigin, catalogue, layout) {
     let url;
     try { url = new URL(href); }
     catch { return false; }
@@ -100,13 +112,23 @@ export function allowedBrowserRequest(method, href, serviceOrigin, catalogue) {
         catch { return false; }
     }
     if (path.startsWith('/camera/')) return mediaPath.test(path);
-    return nitroAssetRelative(path) !== null;
+    if (layout?.extension === 'volt' && iconName(path)) return true;
+    return nitroAssetRelative(path, layout) !== null;
 }
 
 // Whether a request that failed also fails the photo. The room is complete before plugins draw in it, so from then
 // on only the images of the photo effects count.
 export function spoilsPhoto(href, drawing) {
     return !drawing || new URL(href).pathname.startsWith('/c_images/Habbo-Stories/');
+}
+
+// A page that reads room packets draws what a player sees: a stand-in for art the hotel does not have, and nothing
+// for a picture from an address that is not allowed. Only its own files must be there; a wall photo is not one.
+// Art that the hotel has but that could not load (any status but 404) spoils the photo, because its print may have it.
+export function spoilsPacketPhoto(href, serviceOrigin, status = 404) {
+    const { origin, pathname } = new URL(href);
+    if (status !== 404 && origin === serviceOrigin && pathname.startsWith('/assets/')) return true;
+    return origin === serviceOrigin && !iconName(pathname) && !/^\/(?:camera|assets\/(?:furniture|figure|effect|pet|packed\/landscapes))\//.test(pathname);
 }
 
 // Serves Habbo-Stories/<catalogue effect>.png only. Any other trusted asset filename is refused.
@@ -192,11 +214,11 @@ function pluginDrawings(plugins) {
 }
 
 function validateScene(scene) {
-    if (!scene || !Number.isInteger(scene.roomId) || scene.roomId <= 0 || typeof scene.heightmap !== 'string' || scene.heightmap.length > 65536 || !Array.isArray(scene.items) || scene.items.length > 5000 || !Array.isArray(scene.users) || scene.users.length > 1000) throw new Error('Invalid server scene');
+    if (!scene || !Number.isInteger(scene.roomId) || scene.roomId <= 0 || typeof scene.heightmap !== 'string' || scene.heightmap.length > 65536 || !Array.isArray(scene.items) || !Array.isArray(scene.users) || (scene.packets !== undefined && (typeof scene.packets !== 'string' || !/^[A-Za-z0-9_-]+$/.test(scene.packets)))) throw new Error('Invalid server scene');
     // URLs are never a scene instruction. Photographs refer only to previously minted files, and a room ad only to its image.
     const scan = value => { if (hasAddress(value)) throw new Error('URL in scene'); };
     if (scene.plugins !== undefined) scene.plugins = pluginDrawings(scene.plugins);
-    const { items, ...rest } = scene;
+    const { items, packets, ...rest } = scene;
     scan(rest);
     scene.items = items.filter(item => {
         if (!item || typeof item !== 'object' || Array.isArray(item)) { scan(item); return true; }

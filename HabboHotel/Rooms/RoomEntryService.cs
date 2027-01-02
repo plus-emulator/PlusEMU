@@ -1,7 +1,6 @@
 using Plus.Communication.Packets.Outgoing.Navigator;
 using Plus.Communication.Packets.Outgoing.Rooms.Chat;
 using Plus.Communication.Packets.Outgoing.Rooms.Engine;
-using Plus.Communication.Packets.Outgoing.Rooms.FloorPlan;
 using Plus.Communication.Packets.Outgoing.Rooms.Queue;
 using Plus.Communication.Packets.Outgoing.Rooms.Session;
 using Plus.HabboHotel.GameClients;
@@ -98,19 +97,9 @@ public sealed class RoomEntryService(IQuestManager quests, TimeProvider clock, I
         session.Send(new UserNftChatStylesComposer());
         session.Send(new RoomReadyComposer(room.RoomId, room.ModelName));
 
-        if (room.GetGameMap()?.Model is { } model) {
-            session.Send(new RoomEntryTileComposer(model.DoorX, model.DoorY, model.DoorOrientation));
+        foreach (var packet in room.DescribeSurfaces()) {
+            session.Send(packet);
         }
-
-        if (room.Wallpaper != "0.0") {
-            session.Send(new RoomPropertyComposer("wallpaper", room.Wallpaper));
-        }
-
-        if (room.Floor != "0.0") {
-            session.Send(new RoomPropertyComposer("floor", room.Floor));
-        }
-
-        session.Send(new RoomPropertyComposer("landscape", room.Landscape));
     }
 
     private static void SendRoomState(GameClient session, Room room, bool isOwner)

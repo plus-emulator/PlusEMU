@@ -115,6 +115,16 @@ public class CameraContextTests
         }
     }
 
+    [Fact]
+    public void TheDraftsOfASessionShareOneBudget()
+    {
+        static JsonElement Scene(int length) => JsonSerializer.SerializeToElement(new string('A', length - 2));
+
+        var half = CameraService.DraftBudget / 2;
+        Assert.True(CameraService.FitsBudget([Scene(half), Scene(half)]));
+        Assert.False(CameraService.FitsBudget([Scene(half), Scene(half), Scene(3)]));
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);

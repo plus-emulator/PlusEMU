@@ -1,3 +1,4 @@
+using Plus.Communication.Packets;
 using Plus.Communication.Packets.Outgoing.Rooms.Furni.Wired;
 using Plus.HabboHotel.GameClients;
 
@@ -74,25 +75,25 @@ public partial class WiredComponent
     /// <summary>The room-wide visual state, sent on room entry; nothing is sent while there is none.</summary>
     public void SendVisualizationState(GameClient session)
     {
-        WiredVisualizationStateComposer? furni = null;
-        WiredVisualizationStateComposer? users = null;
+        foreach (var packet in DescribeVisualizationState()) {
+            session.Send(packet);
+        }
+    }
+
+    internal IReadOnlyList<IServerPacket> DescribeVisualizationState()
+    {
+        var packets = new List<IServerPacket>(2);
 
         lock (_visualizationGate) {
             if (_furniTransparency.Count + _furniHighlight.Count > 0) {
-                furni = new(false, [.. _furniTransparency.Values], [.. _furniHighlight.Values]);
+                packets.Add(new WiredVisualizationStateComposer(false, [.. _furniTransparency.Values], [.. _furniHighlight.Values]));
             }
 
             if (_userTransparency.Count + _userHighlight.Count > 0) {
-                users = new(true, [.. _userTransparency.Values], [.. _userHighlight.Values]);
+                packets.Add(new WiredVisualizationStateComposer(true, [.. _userTransparency.Values], [.. _userHighlight.Values]));
             }
         }
 
-        if (furni != null) {
-            session.Send(furni);
-        }
-
-        if (users != null) {
-            session.Send(users);
-        }
+        return packets;
     }
 }

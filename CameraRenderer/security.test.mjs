@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allowedBrowserRequest, assetLayout, buildEffectCatalogue, cameraEffectAsset, containedPath, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, QUEUE_WAIT_MS, renderedPngSize, SMALL_PNG_SIZE, spoilsPhoto, validateJob, validatePreparation } from './security.mjs';
+import { allowedBrowserRequest, assetLayout, buildEffectCatalogue, cameraEffectAsset, containedPath, JOB_DEADLINE_MS, MAX_ACTIVE, MAX_BODY, MAX_QUEUE, mediaPath, nitroAssetRelative, pageConfiguration, QUEUE_WAIT_MS, renderedPngSize, SMALL_PNG_SIZE, spoilsPacketPhoto, spoilsPhoto, validateJob, validatePreparation } from './security.mjs';
 
 const configured = [
     { name: 'dark_sepia', colorMatrix: [1, 0, 0, 0, 0], minLevel: 0, enabled: true },
@@ -33,6 +33,24 @@ test('the hotel files layout reads flat .hab folders and gamedata', () => {
     assert.equal(nitroAssetRelative('/assets/furniture/../secret.hab', layout), null);
     assert.equal(layout.gamedata['FurnitureData.json'], 'gamedata/FurnitureData.json');
     assert.equal(layout.gamedata['HabboAvatarActions.json'], 'gamedata/HabboAvatarActions.json');
+});
+
+test('the Volt layout reads packed files, landscapes and icons, and other layouts do not', () => {
+    const volt = assetLayout('volt');
+    const allow = (path, layout) => allowedBrowserRequest('GET', `http://camera.local${path}`, 'http://camera.local', catalogue, layout);
+    for (const path of ['/assets/furniture/hc26_3.volt', '/assets/figure/hh_human_shirt/10.volt', '/assets/packed/room.volt', '/assets/packed/landscapes/101.volt', '/assets/packed/furniture-names.txt', '/icons/chair_icon.png']) {
+        assert.equal(allow(path, volt), true, path);
+    }
+    for (const path of ['/assets/packed/room.volt', '/assets/packed/furniture-names.txt', '/icons/chair_icon.png']) assert.equal(allow(path, assetLayout('hotel-files')), false, path);
+    for (const path of ['/assets/furniture/chair/10.volt', '/assets/figure/../10.volt', '/assets/figure/a/b/10.volt', '/assets/packed/../secret.txt', '/assets/packed/a/b.txt', '/assets/packed/.hidden.txt', '/icons/../a_icon.png', '/icons/chair.png']) assert.equal(allow(path, volt), false, path);
+    assert.equal(nitroAssetRelative('/assets/packed/landscapes/101.volt', volt), 'packed/landscapes/101.volt');
+});
+
+test('a photo from packets goes on without missing art, but not without its own files', () => {
+    for (const path of ['/assets/furniture/chair.volt', '/assets/packed/landscapes/9.volt', '/icons/chair_icon.png', '/camera/0A1B2C3D-0000-4000-8000-000000000000.png']) assert.equal(spoilsPacketPhoto(`http://camera.local${path}`, 'http://camera.local'), false, path);
+    assert.equal(spoilsPacketPhoto('https://elsewhere.example/ad.png', 'http://camera.local'), false);
+    assert.equal(spoilsPacketPhoto('http://camera.local/assets/furniture/chair.volt', 'http://camera.local', 422), true);
+    for (const path of ['/assets/packed/room.volt', '/page/camera-page/main.js', '/c_images/Habbo-Stories/frame_gold.png']) assert.equal(spoilsPacketPhoto(`http://camera.local${path}`, 'http://camera.local'), true, path);
 });
 
 test('the default layout is the nitro assets layout and unknown layouts fail', () => {
@@ -192,7 +210,7 @@ test('an empty effect catalogue still accepts a capture with no effects', () => 
 test('a render job is capped at 20 seconds and nitro paths stay inside the asset root', () => {
     assert.equal(JOB_DEADLINE_MS, 20000);
     assert.ok(JOB_DEADLINE_MS < 30000);
-    assert.equal(MAX_BODY, 2 * 1024 * 1024);
+    assert.equal(MAX_BODY, 16 * 1024 * 1024);
     assert.equal(MAX_ACTIVE, 2);
     assert.equal(MAX_QUEUE, 4);
     assert.equal(QUEUE_WAIT_MS, 5000);
@@ -248,7 +266,9 @@ test('a preparation carries a validated scene and optionally its validated viewp
     assert.throws(() => validatePreparation(null), /Invalid preparation/);
     assert.throws(() => validatePreparation({}), /Invalid server scene/);
     assert.throws(() => validatePreparation({ scene: { ...scene(), roomId: 0 } }), /Invalid server scene/);
-    assert.throws(() => validatePreparation({ scene: { ...scene(), items: Array(5001).fill({}) } }), /Invalid server scene/);
+    assert.equal(validatePreparation({ scene: { ...scene(), items: Array(50001).fill({}) } }).scene.items.length, 50001);
+    assert.equal(validatePreparation({ scene: { ...scene(), packets: 'AAAA_-8' } }).scene.packets, 'AAAA_-8');
+    for (const packets of ['//evil.example', 12, null]) assert.throws(() => validatePreparation({ scene: { ...scene(), packets } }), /Invalid server scene/);
     assert.throws(() => validatePreparation({ scene: { ...scene(), wallpaper: 'https://evil.example/a.png' } }), /URL in scene/);
 });
 

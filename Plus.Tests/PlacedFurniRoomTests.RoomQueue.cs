@@ -173,6 +173,7 @@ public partial class PlacedFurniRoomTests
         var visitor = Knock(20);
         Switch(visitor, RoomQueueTarget.Spectators);
         visitor.GetHabbo().WordFilter = new(["pumpkin"]);
+        _room.WordFilterList = [];
         var speaker = _room.GetRoomUserManager().GetRoomUserByHabbo(Inside().GetHabbo().Id)!;
 
         speaker.OnChat(0, "a pumpkin here", false);

@@ -49,13 +49,16 @@ public sealed class GroupBlockTests
         await hotel.Removal.Block(member, hotel.Group.Id, Admin);
         await hotel.Removal.Block(member, hotel.Group.Id, Member);
         await hotel.Removal.Block(admin, hotel.Group.Id, Owner);
-        await hotel.Removal.Block(admin, hotel.Group.Id, Admin);
         Assert.Equal(0, hotel.Connection.ExecuteScalar<int>("SELECT COUNT(*) FROM group_blocks"));
         Assert.True(hotel.Group.IsMember(Member));
 
         await hotel.Removal.Block(admin, hotel.Group.Id, Member);
         await hotel.Members.Unblock(member, hotel.Group.Id, Member);
         Assert.Equal(1, hotel.Count("group_blocks", Member));
+
+        await hotel.Removal.Block(admin, hotel.Group.Id, Admin);
+        Assert.False(hotel.Group.IsMember(Admin));
+        Assert.Equal(0, hotel.Count("group_blocks", Admin));
     });
 
     [FoundationRuntimeDatabaseFact]

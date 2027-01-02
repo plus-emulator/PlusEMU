@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS `campaign_daily_offers` (
   CONSTRAINT `fk_campaign_daily_offers_campaign` FOREIGN KEY (`campaign_id`) REFERENCES `campaigns` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-INSERT IGNORE INTO `server_settings` (`key`, `value`) VALUES ('quests.daily_choices', '3');
+-- The number of easy and of hard quests for each day. 0: no daily quests.
+INSERT IGNORE INTO `server_settings` (`key`, `value`) VALUES ('quests.daily_choices', '0');
 
 INSERT INTO `quests` (`type`, `level_num`, `goal_type`, `goal_data`, `action`, `pixel_reward`)
 SELECT 'daily', new.level_num, new.goal_type, new.goal_data, new.action, 20 FROM (

@@ -22,7 +22,6 @@ public interface IDailyQuests
 public sealed class DailyQuests(IDailyQuestStore store, IQuestManager quests, IQuestProgressService progress, ISettingsManager settings, TimeProvider clock) : IDailyQuests
 {
     private const string ChoicesSetting = "quests.daily_choices";
-    private const int StandardChoices = 3;
 
     private readonly RequestPace _pace = new(clock, TimeSpan.FromMilliseconds(200));
 
@@ -96,7 +95,7 @@ public sealed class DailyQuests(IDailyQuestStore store, IQuestManager quests, IQ
         var today = Today();
         var levels = store.Load();
         var started = store.StartedOn(habbo.Id, today);
-        var amount = int.TryParse(settings.GetOptionalValue(ChoicesSetting), out var value) && value >= 0 ? value : StandardChoices;
+        var amount = int.TryParse(settings.GetOptionalValue(ChoicesSetting), out var value) && value > 0 ? value : 0;
         var offered = quests.GetQuests().Where(quest => quest.IsDaily && levels.ContainsKey(quest.Id) && quests.IsOpen(quest))
             .OrderBy(quest => Shuffle(today, quest.Id)).ToLookup(quest => levels[quest.Id]);
 

@@ -40,9 +40,13 @@ public sealed class DailyQuestTests(CampaignFeatureTables tables)
     });
 
     [FoundationRuntimeDatabaseFact]
-    public void WithoutChoicesThereIsNoQuest() => Run((world, _) =>
+    public void ANewHotelHasNoDailyQuests() => Run((world, connection) =>
     {
-        world.Choices = "0";
+        world.Choices = connection.QuerySingle<string>("SELECT value FROM server_settings WHERE `key` = 'quests.daily_choices'");
+
+        Assert.Equal((0, 0, 0), world.Ask(true, 0));
+
+        world.Choices = null;
 
         Assert.Equal((0, 0, 0), world.Ask(true, 0));
     });
@@ -158,7 +162,7 @@ public sealed class DailyQuestTests(CampaignFeatureTables tables)
         private readonly MySqlConnection _connection;
 
         public FakeTimeProvider Clock { get; } = new(Now);
-        public string Choices { get; set; } = "3";
+        public string? Choices { get; set; } = "3";
         public int AskedOffer { get; set; }
         public GameClient Client { get; }
         public QuestManager Quests { get; }

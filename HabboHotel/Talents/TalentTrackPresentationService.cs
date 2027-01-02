@@ -14,7 +14,17 @@ public interface ITalentTrackPresentationService
 
 public sealed class TalentTrackPresentationService(ITalentTrackManager talents, IAchievementManager achievements, ITalentTrackProgressionService progression) : ITalentTrackPresentationService
 {
-    public void ShowLevel(GameClient session, string type) => throw new NotImplementedException();
+    public void ShowLevel(GameClient session, string type)
+    {
+        var levels = TalentTrackSnapshot.Capture(talents.GetLevels().Where(level => level.Type == type), session.GetHabbo(), achievements.Achievements);
+
+        if (levels.Length == 0) {
+            return;
+        }
+
+        var last = levels[^1].Level;
+        session.Send(new TalentTrackLevelComposer(type, levels.FirstOrDefault(level => level.State != 2)?.Level ?? last, last));
+    }
 
     public void ShowLevels(GameClient session, string type)
     {

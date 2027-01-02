@@ -50,6 +50,18 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public void AnOlderClientWithoutTheLineIsTurnedAway()
+    {
+        FullRoom();
+
+        var visitor = Knock(20, isOlder: true);
+
+        Assert.Equal([ServerPacketHeader.CantConnectComposer, ServerPacketHeader.CloseConnectionComposer], visitor.Sent);
+        Assert.Equal(1, Int(visitor, ServerPacketHeader.CantConnectComposer));
+        Assert.Null(visitor.GetHabbo().QueuePlace);
+    }
+
+    [Fact]
     public void AFreePlaceGoesToTheFirstInTheLineAndTheOthersMoveUp()
     {
         FullRoom();
@@ -423,9 +435,11 @@ public partial class PlacedFurniRoomTests
 
     private TestClient Knock(int id, params string[] rights) => Knock(id, null, rights);
 
-    private TestClient Knock(int id, IRaidProtectionService? raids, string[] rights, DateTimeOffset? createdAt = null)
+    private TestClient Knock(int id, bool isOlder) => Knock(id, null, [], isOlder: isOlder);
+
+    private TestClient Knock(int id, IRaidProtectionService? raids, string[] rights, DateTimeOffset? createdAt = null, bool isOlder = false)
     {
-        var client = new TestClient();
+        var client = new TestClient { IsOlderClient = isOlder };
         var habbo = new Habbo { Id = id, Username = $"player{id}", Client = client, Access = rights.Length == 0 ? UserAccess.Empty : EditorTestSupport.Access(rights), AccountCreatedAt = createdAt };
         client.SetHabbo(habbo);
         habbo.SetHotelServices(TestGameClientManager.Empty, Proxy<IRoomManager>((_, args) =>

@@ -42,6 +42,22 @@ public class RevisionSelectionLoggingTests
         Assert.Same(cache.InternalRevision, second.Revision);
     }
 
+    [Theory]
+    [InlineData("HTML5", true)]
+    [InlineData("VOLT2", false)]
+    [InlineData("FLASH", false)]
+    public async Task OnlyTheFirstBrowserClientCountsAsOlder(string clientType, bool expected)
+    {
+        var cache = new RevisionsCache();
+        var server = CatalogSnapshotTestSupport.Proxy<IGameServer>((method, _) => throw new NotSupportedException(method));
+        var client = new FlashGameClient(server, new FlashPacketFactory(), TestLogging.GameClient);
+        using var hello = Hello(cache.InternalRevision.Name, clientType);
+
+        await new ClientHelloEvent(cache, new RecordingLogger()).Parse(client, new FlashIncomingPacket(hello));
+
+        Assert.Equal(expected, client.IsOlderClient);
+    }
+
     [Fact]
     public async Task UnknownRevisionDoesNotProduceASelectionLog()
     {
@@ -57,12 +73,12 @@ public class RevisionSelectionLoggingTests
         Assert.True(client.Closed.IsCancellationRequested);
     }
 
-    private static RecyclableMemoryStream Hello(string revision)
+    private static RecyclableMemoryStream Hello(string revision, string clientType = "private-client-metadata")
     {
         var stream = PlusMemoryStream.GetStream();
         var outgoing = new FlashOutgoingPacket(stream);
         outgoing.WriteString(revision);
-        outgoing.WriteString("private-client-metadata");
+        outgoing.WriteString(clientType);
         outgoing.WriteInt(2);
         outgoing.WriteInt(1);
 

@@ -60,6 +60,19 @@ public partial class PlacedFurniRoomTests
         Assert.Empty(world.Offers);
     }
 
+    [Fact]
+    public void AnOlderClientKeepsTheFirstDaysForLater()
+    {
+        var world = NewcomerHotel();
+        _client.IsOlderClient = true;
+
+        world.Service.EnterRoom(_client, _room);
+
+        Assert.Empty(Guides());
+        Assert.Empty(world.Calls);
+        Assert.Null(_client.GetHabbo().Journey);
+    }
+
     [Theory]
     [InlineData("newcomers.flow_enabled")]
     [InlineData("newcomers.guide_enabled")]

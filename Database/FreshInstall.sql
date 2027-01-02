@@ -1983,6 +1983,82 @@ CREATE TABLE `navigator_publics` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `newcomer_gift_products`
+--
+
+DROP TABLE IF EXISTS `newcomer_gift_products`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_gift_products` (
+  `gift_id` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `kind` enum('furni','pet','club','badge') NOT NULL DEFAULT 'furni',
+  `product_code` varchar(100) NOT NULL DEFAULT '',
+  `text_key` varchar(100) NOT NULL DEFAULT '',
+  `reward` varchar(100) NOT NULL DEFAULT '',
+  `amount` int(11) NOT NULL DEFAULT 1,
+  PRIMARY KEY (`gift_id`,`position`),
+  CONSTRAINT `fk_newcomer_gift_products_gift_id` FOREIGN KEY (`gift_id`) REFERENCES `newcomer_gifts` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_gifts`
+--
+
+DROP TABLE IF EXISTS `newcomer_gifts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_gifts` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `day` int(11) NOT NULL,
+  `step` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `picture` varchar(255) NOT NULL DEFAULT '',
+  `menu_text` varchar(100) NOT NULL DEFAULT '',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `day_step_position` (`day`,`step`,`position`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_guide_choices`
+--
+
+DROP TABLE IF EXISTS `newcomer_guide_choices`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_guide_choices` (
+  `day` int(11) NOT NULL,
+  `step` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `kind` enum('proceed','link','tour') NOT NULL DEFAULT 'proceed',
+  `label` varchar(100) NOT NULL DEFAULT '',
+  `link` varchar(255) NOT NULL DEFAULT '',
+  `next_step` int(11) DEFAULT NULL,
+  PRIMARY KEY (`day`,`step`,`position`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `newcomer_guide_lines`
+--
+
+DROP TABLE IF EXISTS `newcomer_guide_lines`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `newcomer_guide_lines` (
+  `day` int(11) NOT NULL,
+  `step` int(11) NOT NULL,
+  `position` int(11) NOT NULL,
+  `kind` enum('say','link','point','gift') NOT NULL DEFAULT 'say',
+  `text` varchar(500) NOT NULL DEFAULT '',
+  `pause_seconds` int(11) NOT NULL DEFAULT 4,
+  PRIMARY KEY (`day`,`step`,`position`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `newcomer_room_items`
 --
 
@@ -2796,6 +2872,28 @@ CREATE TABLE `room_promotions` (
   `category_id` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`room_id`),
   CONSTRAINT `fk_room_promotions_room_id` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `room_raid_protection`
+--
+
+DROP TABLE IF EXISTS `room_raid_protection`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `room_raid_protection` (
+  `room_id` int(10) NOT NULL,
+  `enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `sensitivity` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT '0 low, 1 medium, 2 high',
+  `action` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT '0 kick, 1 temporary ban',
+  `ban_seconds` int(11) NOT NULL DEFAULT 900,
+  `guard_enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `guard_seconds` int(11) NOT NULL DEFAULT 900,
+  `guard_sensitivity` tinyint(3) unsigned NOT NULL DEFAULT 1 COMMENT '0 low, 1 medium, 2 high',
+  `last_raid_at` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`room_id`),
+  CONSTRAINT `fk_room_raid_protection_room_id` FOREIGN KEY (`room_id`) REFERENCES `rooms` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -3651,6 +3749,44 @@ CREATE TABLE `user_navigator_view_modes` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `user_newcomer_gifts`
+--
+
+DROP TABLE IF EXISTS `user_newcomer_gifts`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_newcomer_gifts` (
+  `user_id` int(11) NOT NULL,
+  `day` int(11) NOT NULL,
+  `step` int(11) NOT NULL,
+  `gift_id` int(11) NOT NULL,
+  `received_at` datetime NOT NULL,
+  PRIMARY KEY (`user_id`,`day`,`step`),
+  CONSTRAINT `fk_user_newcomer_gifts_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `user_newcomer_journeys`
+--
+
+DROP TABLE IF EXISTS `user_newcomer_journeys`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `user_newcomer_journeys` (
+  `user_id` int(11) NOT NULL,
+  `day` int(11) NOT NULL DEFAULT 1,
+  `step` int(11) NOT NULL DEFAULT 1,
+  `line` int(11) NOT NULL DEFAULT 0,
+  `opens_on` date NOT NULL,
+  `has_guide` tinyint(1) NOT NULL DEFAULT 1,
+  `finished` tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (`user_id`),
+  CONSTRAINT `fk_user_newcomer_journeys_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `user_nft_outfits`
 --
 
@@ -4040,9 +4176,9 @@ CREATE TABLE `users` (
   `auth_ticket_session` char(32) DEFAULT NULL,
   `account_created` datetime DEFAULT NULL,
   `last_online` datetime DEFAULT NULL,
+  `newcomer_steps` tinyint(3) unsigned NOT NULL DEFAULT 3,
   `last_change` datetime DEFAULT NULL,
   `account_level` int(11) NOT NULL DEFAULT 8,
-  `newcomer_steps` tinyint(3) unsigned NOT NULL DEFAULT 3,
   PRIMARY KEY (`id`),
   UNIQUE KEY `username` (`username`) USING BTREE,
   KEY `ip_last` (`ip_last`),
@@ -110789,6 +110925,115 @@ COMMIT;
 SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
 
 --
+-- Dumping data for table `newcomer_gift_products`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_gift_products` WRITE;
+/*!40000 ALTER TABLE `newcomer_gift_products` DISABLE KEYS */;
+INSERT INTO `newcomer_gift_products` VALUES
+(1,1,'furni','fridge','','fridge',1),
+(2,1,'pet','','nux.gift.cat','1 0 FFFFFF Whiskers',1),
+(3,1,'pet','','nux.gift.dog','0 0 FFFFFF Buddy',1),
+(4,1,'pet','','nux.gift.pig','5 0 FFFFFF Truffle',1),
+(5,1,'club','','tooltip.habboclub','',3),
+(6,1,'furni','tv_luxus','','tv_luxus',1),
+(7,1,'furni','sofa_silo','','sofa_silo',1),
+(8,1,'furni','duck','','duck',1);
+/*!40000 ALTER TABLE `newcomer_gift_products` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `newcomer_gifts`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_gifts` WRITE;
+/*!40000 ALTER TABLE `newcomer_gifts` DISABLE KEYS */;
+INSERT INTO `newcomer_gifts` VALUES
+(1,1,2,1,'hof_furni/icons/fridge_icon.png',''),
+(2,2,1,1,'catalogue/pet_cat.png','${avatar.widget.nux.get.gift.d2s1g1}'),
+(3,2,1,2,'catalogue/pet_dog.png','${avatar.widget.nux.get.gift.d2s1g2}'),
+(4,2,1,3,'catalogue/pet_pig.png','${avatar.widget.nux.get.gift.d2s1g3}'),
+(5,2,2,1,'catalogue/hc_teaser.gif',''),
+(6,3,1,1,'hof_furni/icons/tv_luxus_icon.png',''),
+(7,3,1,2,'hof_furni/icons/sofa_silo_icon.png',''),
+(8,3,1,3,'hof_furni/icons/duck_icon.png','');
+/*!40000 ALTER TABLE `newcomer_gifts` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `newcomer_guide_choices`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_guide_choices` WRITE;
+/*!40000 ALTER TABLE `newcomer_guide_choices` DISABLE KEYS */;
+INSERT INTO `newcomer_guide_choices` VALUES
+(1,1,1,'proceed','${generic.proceed}','',NULL),
+(1,1,2,'tour','','',NULL),
+(1,2,1,'proceed','${generic.proceed}','',NULL),
+(1,3,1,'proceed','${generic.proceed}','',NULL),
+(2,1,1,'proceed','${generic.proceed}','',NULL),
+(3,1,1,'proceed','${generic.proceed}','',NULL),
+(3,2,1,'proceed','${generic.proceed}','',NULL);
+/*!40000 ALTER TABLE `newcomer_guide_choices` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
+-- Dumping data for table `newcomer_guide_lines`
+--
+
+SET @OLD_AUTOCOMMIT=@@AUTOCOMMIT, @@AUTOCOMMIT=0;
+LOCK TABLES `newcomer_guide_lines` WRITE;
+/*!40000 ALTER TABLE `newcomer_guide_lines` DISABLE KEYS */;
+INSERT INTO `newcomer_guide_lines` VALUES
+(0,1,1,'say','Welcome back, %username%!',4),
+(1,1,1,'say','Welcome to Habbo, %username%! - I\'m Frank, the Hotel manager. Click on the floor to walk and come on in, this is your home room!',8),
+(1,1,2,'say','Everybody loves ducks.',5),
+(1,1,3,'say','I\'ve worked here for YEARS, man.',4),
+(1,2,1,'gift','',0),
+(1,2,2,'say','Here\'s your first one: a refrigerator that\'s always full! You can find it in your inventory.',5),
+(1,2,3,'point','INVENTORY',1),
+(1,2,4,'say','Place your new refrigerator on the floor, then double-click it to get a refreshment.',6),
+(1,2,5,'say','Fridges are for fridge game. NOT for keeping food cold.',4),
+(1,3,1,'say','Bubblejuice is good for you.',4),
+(1,4,1,'link','helpBubble/add/CHAT_INPUT/nux.bot.info.chat.1/BOTTOM_BAR_INVENTORY/nux.bot.info.inventory.1/BOTTOM_BAR_MEMENU/nux.bot.info.memenu.1/BOTTOM_BAR_NAVIGATOR/nux.bot.info.navigator.1/BOTTOM_BAR_CATALOGUE/nux.bot.info.shop.1',0),
+(1,5,1,'say','Tomorrow I\'ll be giving you your very own pet - a cat, a dog or a pig!',6),
+(1,5,2,'say','See you tomorrow! Please go explore the hotel on your own',4),
+(2,1,1,'say','Hello, there! It\'s great to see you again. Welcome back!',5),
+(2,1,2,'say','Did you know we have pets in Habbo? Oh, yes! Everything from cats and dogs, to crocodiles, bears, frogs, pigs, monkeys and even monster plants!',7),
+(2,1,3,'say','For your gift today, you have three options. Please choose from the menu.',2),
+(2,1,4,'gift','',0),
+(2,1,5,'say','Anyone can receive gifts in Habbo.',4),
+(2,2,1,'say','You a member of Habbo Club yet?',4),
+(2,2,2,'say','I have another gift for you today...a Habbo Club membership!',4),
+(2,2,3,'gift','',0),
+(2,2,4,'say','For the next 3 days you will have access to Habbo Club and all it\'s awesome features - like exclusive clothes and hairstyles!',7),
+(2,2,5,'say','See you tomorrow, %username%!',4),
+(3,1,1,'say','Welcome back, %username%!',4),
+(3,1,2,'say','In Habbo we have a second currency that you earn on your every visit: Duckets! You can use it to buy many things from the <a href=\'event:catalog/open/ducket_furni\'>duckets section</a> of our shop!',9),
+(3,1,3,'say','Everyone loves receiving presents, right?',4),
+(3,1,4,'gift','',0),
+(3,1,5,'say','NEVER. CLICK. SUSPICIOUS. LINKS.',4),
+(3,2,1,'say','Have you enjoyed the Habbo Club? It is the ultimate way to express yourself and stand out from the crowd!',6),
+(3,2,2,'say','For the price of a soda you can join Habbo Club and get thousands of additional clothing, hair and accessory combinations!',7),
+(3,2,3,'say','You can extend your membership <a href=\'event:catalog/open/club_buy\'>by clicking here.</a>',5),
+(3,2,4,'say','Why don\'t you try out a new outfit :)',4),
+(3,3,1,'say','Well, enjoy the rest of your day!',4),
+(3,3,2,'say','Enjoy your stay, %username%!',4);
+/*!40000 ALTER TABLE `newcomer_guide_lines` ENABLE KEYS */;
+UNLOCK TABLES;
+COMMIT;
+SET AUTOCOMMIT=@OLD_AUTOCOMMIT;
+
+--
 -- Dumping data for table `newcomer_room_items`
 --
 
@@ -111014,8 +111259,15 @@ INSERT INTO `server_settings` VALUES
 ('messenger.buddy_limit','5000'),
 ('newcomers.beginner_hours','24'),
 ('newcomers.flow_enabled','1'),
+('newcomers.guide_chat_style','2'),
+('newcomers.guide_enabled','1'),
+('newcomers.guide_gender','M'),
+('newcomers.guide_look','hr-165-45.hd-180-1.ch-4286-62-66.cc-3039-73.lg-285-73.sh-290-1195.ha-4284-73-66.fa-3344-91'),
+('newcomers.guide_motto','Hotel manager'),
+('newcomers.guide_name','Frank'),
 ('newcomers.lobby_room','0'),
 ('newcomers.new_hours','168'),
+('newcomers.old_player_gifts','0'),
 ('room.background.allowed_hosts',''),
 ('room.chat.filter.banned_phrases.chances','6'),
 ('room.forced_effect.ambassador','178'),
@@ -111025,6 +111277,16 @@ INSERT INTO `server_settings` VALUES
 ('room.item.placement_limit','7500'),
 ('room.pets.placement_limit','25'),
 ('room.promotion.lifespan','120'),
+('room.queue.enabled','1'),
+('room.queue.max_spectators','25'),
+('room.queue.max_waiting','100'),
+('room.raid.active_seconds','120'),
+('room.raid.enabled','1'),
+('room.raid.guard_new_account_hours','72'),
+('room.raid.visitors_high','5'),
+('room.raid.visitors_low','12'),
+('room.raid.visitors_medium','8'),
+('room.raid.window_seconds','20'),
 ('trading.auto_exchange_redeemables','0'),
 ('user.currency_scheduler.credit_reward','100'),
 ('user.currency_scheduler.ducket_reward','100'),
@@ -111234,8 +111496,12 @@ INSERT INTO `schema_migrations` (`migration`, `checksum`, `source`, `applied_at`
 ('214_RewardTracksOnCampaigns.sql','01edeabb06cd7ef61cecbc6840e14bf3a185428899ce06f2926fc24884325564','fresh_install',UTC_TIMESTAMP(6)),
 ('215_QuestsOnCampaigns.sql','23dbf26ba7f7c416767752c66ec8230c1a33295c74a65a3528c1cb543cdaaec9','fresh_install',UTC_TIMESTAMP(6)),
 ('216_UserWired.sql','326967521b6043b478bbcc9518671e3f79e8cf4726541f59c7a457ed945b730f','fresh_install',UTC_TIMESTAMP(6)),
-('217_Newcomers.sql','4e1cd33db8cec2d6953378da81ee18ebc6c3fd582b66d51254bf97fc7978df33','fresh_install',UTC_TIMESTAMP(6)),
+('217_Newcomers.sql','36d103cd995eba557d8d9b01a210cbcb8d33a1b44d862ff5cbe7c08b4fb87487','fresh_install',UTC_TIMESTAMP(6)),
+('218_NewcomerGuide.sql','2e8007c37106ab0623a2a6b6679ec39ddb3b4b80bcad0915a783e84fd4249dab','fresh_install',UTC_TIMESTAMP(6)),
+('219_NewcomerGifts.sql','3d3ef1c6a8e1552ab5dd1e542b3f76c5ac69e2585e39fc16965ad78786220d92','fresh_install',UTC_TIMESTAMP(6)),
 ('22_UseUtcRoomBanExpiry.sql','ca86209ee491b6dc80cf57b7efae527d7cce394bf4dd10344c629a24c1b3cb01','fresh_install',UTC_TIMESTAMP(6)),
+('222_RoomQueue.sql','e686e9d056b1619bbf5bcc6e790bf81218ce344af647099347ed9d95c8c240c7','fresh_install',UTC_TIMESTAMP(6)),
+('223_RaidProtection.sql','997343a2d8650500528cd36a31e3cba472040184694b9a3c5fc286e28a6664d7','fresh_install',UTC_TIMESTAMP(6)),
 ('23_UseUtcRoomVisitTimes.sql','11d0b21dc464b3cd6479c6123735839aea9200b3f025facd262675e20480527b','fresh_install',UTC_TIMESTAMP(6)),
 ('24_UseUtcChatlogTimes.sql','a1357ee132b99872cb305fa96a763aa96cce685b8f94f167f6b24642c3122d56','fresh_install',UTC_TIMESTAMP(6)),
 ('25_UseUtcMarketplaceTimes.sql','98307bd5911e6b0b64538cc4163453bdb57a57db5ebc7fbc8fcfa9c800ea4bed','fresh_install',UTC_TIMESTAMP(6)),

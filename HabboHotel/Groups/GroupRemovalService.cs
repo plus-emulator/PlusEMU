@@ -37,7 +37,7 @@ public sealed class GroupRemovalService(
     TimeProvider? _clock = null) : IGroupRemovalService
 {
     public Task Block(GameClient session, int groupId, int userId) =>
-        _blocks == null || userId == session.GetHabbo().Id ? Task.CompletedTask : Remove(session, groupId, userId, isBlocking: true);
+        Remove(session, groupId, userId, isBlocking: _blocks is { IsEnabled: true } && userId != session.GetHabbo().Id);
 
     public Task Delete(GameClient session, int groupId)
     {

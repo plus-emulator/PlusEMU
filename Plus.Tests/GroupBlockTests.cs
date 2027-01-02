@@ -59,6 +59,26 @@ public sealed class GroupBlockTests
     });
 
     [FoundationRuntimeDatabaseFact]
+    public Task NobodyIsBlockedWhileTheHotelHasBlockingSwitchedOff() => Run(async hotel =>
+    {
+        Assert.Equal("0", hotel.Connection.QuerySingle<string>("SELECT `value` FROM server_settings WHERE `key` = 'group.blocking.enabled'"));
+        hotel.Settings.Values["group.blocking.enabled"] = "0";
+        var (owner, _) = hotel.Online(Owner);
+        var (member, _) = hotel.Online(Member);
+        await hotel.Removal.Block(owner, hotel.Group.Id, Member);
+        Assert.False(hotel.Group.IsMember(Member));
+        Assert.Equal(0, hotel.Count("group_blocks", Member));
+        await hotel.Participation.Join(member, hotel.Group.Id);
+
+        hotel.Settings.Values["group.blocking.enabled"] = "1";
+        await hotel.Removal.Block(owner, hotel.Group.Id, Member);
+        Assert.Equal(1, hotel.Count("group_blocks", Member));
+        hotel.Settings.Values["group.blocking.enabled"] = "0";
+        await hotel.Participation.Join(member, hotel.Group.Id);
+        Assert.True(hotel.Group.IsMember(Member));
+    });
+
+    [FoundationRuntimeDatabaseFact]
     public Task TheBlockedListShowsOnlyBlockedPlayers() => Run(async hotel =>
     {
         var (owner, _) = hotel.Online(Owner);
@@ -131,7 +151,7 @@ public sealed class GroupBlockTests
             var identities = CatalogSnapshotTestSupport.Proxy<IGroupMemberIdentityLookup>((_, args) => new GroupMemberIdentity((int)args[0]!, "Name", "look"));
             var sessions = new AccountSessionGate();
             var invitations = new GroupInvitationStore(database);
-            var blocks = new GroupBlockStore(database);
+            var blocks = new GroupBlockStore(database, Settings);
             var clock = new FixedTime();
             Participation = new(groups, info, clients, new GroupParticipationStore(database), sessions, Limits, invitations, blocks: blocks);
             Invitations = new(invitations, Participation, groups, clients, Limits, clock, blocks);
@@ -143,6 +163,7 @@ public sealed class GroupBlockTests
         public System.Data.IDbConnection Connection { get; }
         public Group Group { get; }
         public ChangingLimits Limits { get; } = new();
+        public TestRoomSettings Settings { get; } = new(new() { ["group.blocking.enabled"] = "1" });
         public GroupParticipationService Participation { get; }
         public GroupInvitationService Invitations { get; }
         public GroupRemovalService Removal { get; }

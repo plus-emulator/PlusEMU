@@ -10,6 +10,9 @@ CREATE TABLE IF NOT EXISTS `group_blocks` (
   CONSTRAINT `fk_group_blocks_user_id` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 1 lets the managers of a group block players.
+INSERT IGNORE INTO `server_settings` (`key`, `value`) VALUES ('group.blocking.enabled', '0');
+
 -- The day on which a player last bought new respects.
 ALTER TABLE `user_statistics` ADD COLUMN IF NOT EXISTS `respect_replenished_on` date DEFAULT NULL;
 

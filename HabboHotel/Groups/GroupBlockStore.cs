@@ -1,4 +1,5 @@
 using Dapper;
+using Plus.Core.Settings;
 using Plus.Database;
 using Plus.Utilities.DependencyInjection;
 
@@ -8,6 +9,9 @@ namespace Plus.HabboHotel.Groups;
 [Singleton]
 public interface IGroupBlockStore
 {
+    /// <summary>Whether the hotel lets groups block players. While it is off, earlier blocks do nothing.</summary>
+    bool IsEnabled { get; }
+
     bool IsBlocked(int groupId, int userId);
 
     /// <summary>Ends the membership, the request and the invitation of the user and blocks him, in one transaction.</summary>
@@ -16,10 +20,16 @@ public interface IGroupBlockStore
     bool Unblock(int groupId, int userId);
 }
 
-public sealed class GroupBlockStore(IDatabase database) : IGroupBlockStore
+public sealed class GroupBlockStore(IDatabase database, ISettingsManager settings) : IGroupBlockStore
 {
+    public bool IsEnabled => settings.GetOptionalValue("group.blocking.enabled") == "1";
+
     public bool IsBlocked(int groupId, int userId)
     {
+        if (!IsEnabled) {
+            return false;
+        }
+
         using var connection = database.Connection();
 
         return connection.ExecuteScalar<int>("SELECT COUNT(*) FROM group_blocks WHERE group_id = @groupId AND user_id = @userId", new { groupId, userId }) > 0;

@@ -155,7 +155,7 @@ public sealed class PetNestBreedingService(IGnomePackageStore store, ISettingsMa
     }
 
     private static Item? FindOwnNest(Room room, GameClient session, uint nestId) =>
-        ReferenceEquals(session.GetHabbo().CurrentRoom, room) && room.GetRoomItemHandler().GetItem(nestId) is { IsTemporary: false } nest
+        ReferenceEquals(session.GetHabbo().CurrentRoom, room) && room.GetRoomItemHandler().GetItem(nestId) is { IsTemporary: false, IsBuildersClub: false, Rental: null } nest
             && nest.OwnerId == session.GetHabbo().Id && nest.Definition.BreedingBabyType != null ? nest : null;
 
     private static bool IsAt(Room room, Item nest, RoomUser pet) =>

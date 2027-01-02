@@ -16,7 +16,7 @@ public interface IStickyPoleService
     void PlaceNote(Room room, GameClient session, uint itemId, string location, string colour, string text);
 }
 
-public sealed class StickyPoleService(IRoomItemPlacementService placement, IRoomInteractionStore store, IWordFilterManager wordFilter) : IStickyPoleService
+public sealed class StickyPoleService(IRoomItemPlacementService placement, IRoomInteractionStore store, IWordFilterManager wordFilter, TimeProvider clock) : IStickyPoleService
 {
     public bool AskForNote(Room room, GameClient session, uint itemId, string location)
     {
@@ -31,7 +31,7 @@ public sealed class StickyPoleService(IRoomItemPlacementService placement, IRoom
 
     public void PlaceNote(Room room, GameClient session, uint itemId, string location, string colour, string text)
     {
-        if (!IsVisitorWithPole(room, session) || !HoldsNote(session, itemId) || StickyNote.Write(session.GetHabbo(), colour, text, wordFilter) is not { } data) {
+        if (!IsVisitorWithPole(room, session) || room.CheckMute(session, clock.GetUtcNow()) || !HoldsNote(session, itemId) || StickyNote.Write(session.GetHabbo(), colour, text, wordFilter) is not { } data) {
             return;
         }
 

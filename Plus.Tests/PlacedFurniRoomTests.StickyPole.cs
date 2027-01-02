@@ -47,6 +47,16 @@ public partial class PlacedFurniRoomTests
     }
 
     [Fact]
+    public async Task AMutedVisitorCannotWriteANote()
+    {
+        var (visitor, service, written) = StickyPoleWorld(hasPole: true);
+        visitor.GetHabbo().TimeMuted = 60;
+        await new AddPoleNoteEvent(service).Parse(_room, visitor, ClientPacket(31, NoteSpot, "FFFF33", "hello"));
+        Assert.Empty(written);
+        Assert.Equal(2, FurnitureOf(visitor).Wall.Count);
+    }
+
+    [Fact]
     public void ThePoleDoesNotAskAPlayerWithRights()
     {
         var (_, service, _) = StickyPoleWorld(hasPole: true);
@@ -57,6 +67,7 @@ public partial class PlacedFurniRoomTests
     private (TestClient Visitor, StickyPoleService Service, List<(uint, int, string)> Written) StickyPoleWorld(bool hasPole)
     {
         AdmitOwner();
+        _room.MutedUsers = [];
         var visitor = AddMysteryGuest(8, "visitor");
         visitor.GetHabbo().Inventory = new InventoryComponent
         {
@@ -82,6 +93,6 @@ public partial class PlacedFurniRoomTests
         });
         var filter = Proxy<IWordFilterManager>((_, args) => ((string)args[0]!).Replace("bad", "***"));
 
-        return (visitor, new(PlacementService(() => { }), store, filter), written);
+        return (visitor, new(PlacementService(() => { }), store, filter, _interactionClock), written);
     }
 }

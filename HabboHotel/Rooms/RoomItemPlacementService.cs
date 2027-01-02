@@ -464,6 +464,12 @@ public sealed class RoomItemPlacementService(ISettingsManager settings, IAchieve
             return;
         }
 
+        if (room.GetRoomItemHandler().GetWallAndFloor.Count() > PlacementLimit) {
+            Notify(session, FurniRefusal.RoomFull);
+
+            return;
+        }
+
         // The sticky note comes out of the loaded inventory, so nothing is placed without one.
         if (habbo.Inventory is not { } inventory || inventory.Furniture.GetItem(itemId) is not { } item) {
             return;

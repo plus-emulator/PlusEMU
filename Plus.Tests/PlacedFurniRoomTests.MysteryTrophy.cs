@@ -43,6 +43,15 @@ public partial class PlacedFurniRoomTests
         Assert.NotNull(_room.GetRoomItemHandler().GetItem(60));
     }
 
+    [Fact]
+    public void ARentedMysteryTrophyStaysClosed()
+    {
+        var (store, service) = MysteryTrophyWorld(InteractionType.MysteryTrophy, 7);
+        PlacedItem(60).Rental = new(3600, null, _interactionClock);
+        service.Open(_room, _client, 60, "mine");
+        Assert.Empty(store.Openings);
+    }
+
     private (TestMysteryTrophyStore Store, MysteryTrophyService Service) MysteryTrophyWorld(InteractionType interaction, int ownerId)
     {
         AdmitOwner();

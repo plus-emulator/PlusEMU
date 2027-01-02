@@ -59,6 +59,8 @@ public sealed class GroupMembershipMutationService(
     IGroupInvitationService? invitations = null,
     IGroupBlockStore? blocks = null) : IGroupMembershipMutationService
 {
+    private const int MostAcceptedAtOnce = 100;
+
     public Task<bool> AcceptAll(GameClient session, int groupId)
     {
         if (!groups.TryGetGroup(groupId, out var group)) {
@@ -72,7 +74,7 @@ public sealed class GroupMembershipMutationService(
 
             HabboGroupJoinFailedComposer? failure = null;
 
-            foreach (var userId in group.GetRequests.ToArray()) {
+            foreach (var userId in group.GetRequests.Take(MostAcceptedAtOnce).ToArray()) {
                 failure = Accept(session, group, userId) ?? failure;
 
                 if (group.IsFull) {

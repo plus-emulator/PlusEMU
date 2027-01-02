@@ -26,7 +26,7 @@ public sealed class MysteryTrophyService(IMysteryTrophyStore store, IItemDataMan
         }
 
         lock (box) {
-            if (!ReferenceEquals(items.GetItem(itemId), box) || box.IsTemporary || box.OwnerId != session.GetHabbo().Id
+            if (!ReferenceEquals(items.GetItem(itemId), box) || box.IsTemporary || box.IsBuildersClub || box.Rental != null || box.OwnerId != session.GetHabbo().Id
                 || box.Definition?.InteractionType != InteractionType.MysteryTrophy || PickPrize() is not { } prize) {
                 return;
             }

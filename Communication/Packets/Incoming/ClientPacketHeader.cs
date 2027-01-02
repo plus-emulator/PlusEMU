@@ -456,7 +456,6 @@ public static class ClientPacketHeader
 
     //FriendList
     //public const uint FriendFurniConfirmLockEvent =;
-    //public const uint VisitUserEvent =;
 
     //crafting
     public const uint CraftEvent = 1990;

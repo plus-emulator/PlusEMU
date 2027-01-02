@@ -10,7 +10,7 @@ CONTAINER=${1:?mariadb container}
 DB=${2:?database}
 OUT="$(dirname "$0")/../Database/FreshInstall.sql"
 
-CONTENT_TABLES="achievements acl_permissions badge_definitions
+CONTENT_TABLES="achievements acl_permissions badge_definitions badge_requests
 bots_pet_commands bots_pet_responses bots_responses campaign_calendar_rewards campaign_calendars campaigns
 catalog_bot_presets catalog_club_offers catalog_deals catalog_items
 catalog_offer_limited catalog_offer_products catalog_offers catalog_page_images
@@ -19,7 +19,7 @@ club_gift_offers collectible_collections collectible_levels collectible_mintable
 collectible_shop_offers crafting_altars_recipes
 crafting_recipes crafting_recipes_ingredients daily_task_rewards daily_tasks furniture games_config groups_items habbicons
 habbicon_collections moderation_presets moderation_preset_action_categories
-moderation_preset_action_messages moderation_topics moderation_topic_actions mystery_box_prizes navigator_categories
+moderation_preset_action_messages moderation_topics moderation_topic_actions mystery_box_prizes mystery_trophy_prizes navigator_categories
 quests recycler_levels recycler_prizes recycler_settings reward_tracks reward_track_prizes
 reward_track_tasks reward_track_task_levels roles role_limits role_permissions room_chat_styles
 room_models room_music_disc_definitions room_music_songs safety_quiz_questions safety_quizzes

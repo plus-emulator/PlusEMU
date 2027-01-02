@@ -245,6 +245,9 @@ internal enum CallKind : ushort
 
     /// <summary>A text after the word filter of the hotel, and after the one of a loaded room. Room 0 is no room.</summary>
     WordFilterCheck = 231,
+
+    /// <summary>A text as each player sees it who hides a word of it with their own word filter.</summary>
+    WordFilterHide = 232,
 }
 
 /// <summary>How a column is stored. A cell carries a number or a text; the column type says how to read it.</summary>

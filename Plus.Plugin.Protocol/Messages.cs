@@ -2282,6 +2282,29 @@ internal readonly record struct WordFilterAnswer(string Text, bool HasBannedWord
             reader.ReadBool());
 }
 
+internal readonly record struct WordFilterHideQuery(string Text, int[] PlayerIds) : IWireBody<WordFilterHideQuery>
+{
+    public void Write(WireWriter writer)
+    {
+        writer.WriteString(Text);
+        writer.WriteInt32s(PlayerIds);
+    }
+
+    public static WordFilterHideQuery Read(ref WireReader reader) =>
+        new(reader.ReadString(),
+            reader.ReadInt32s());
+}
+
+internal readonly record struct WordFilterHideAnswer(PlayerText[] Texts) : IWireBody<WordFilterHideAnswer>
+{
+    public void Write(WireWriter writer)
+    {
+        WireCodec.WriteList(writer, Texts);
+    }
+
+    public static WordFilterHideAnswer Read(ref WireReader reader) => new(WireCodec.ReadList<PlayerText>(ref reader, 8));
+}
+
 internal readonly record struct TemporaryAvatarRow(byte Kind, string Name, string Look, string Gender, bool OnHorse) : IWireBody<TemporaryAvatarRow>
 {
     public void Write(WireWriter writer)
